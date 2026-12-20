@@ -226,6 +226,27 @@ fn parse<P: DeserializeOwned>(tool: &ToolEntry, args: &Json) -> Result<P, AgentE
     })
 }
 
+/// The version a `history_revert` or `version_revert` call goes back to.
+fn revert_target(
+    ws: &WorkspaceMut<'_>,
+    tool: &ToolEntry,
+    args: &Json,
+) -> Option<bae_sync::ProjectVersion> {
+    if tool.id == tools::HISTORY_REVERT {
+        let id = args.get("checkpoint")?.as_str()?;
+        return ws
+            .history
+            .checkpoint(&bae_sync::CheckpointId(id.to_owned()))
+            .map(|c| c.version);
+    }
+    if tool.kind == ToolKind::Command && tool.id == bae_sync::REVERT_COMMAND {
+        let json: bae_sync::history::VersionJson =
+            serde_json::from_value(args.get("version")?.clone()).ok()?;
+        return bae_sync::ProjectVersion::from_json(&json).ok();
+    }
+    None
+}
+
 fn changed_paths(event: &StageEvent) -> Vec<&PrimPath> {
     let mut paths: Vec<&PrimPath> = Vec::new();
     for c in &event.changes {
@@ -305,6 +326,29 @@ impl BaeMcpServer {
                 .with_as_user(self.options.as_user),
         );
         Ok(identity)
+    }
+
+    /// For `history_revert` and `version_revert`: starts making the version
+    /// the call goes back to on another thread (`prepare_revert`) and waits
+    /// for it here, on the server's thread, not the host's.
+    fn prepare_revert(&self, name: &str, args: &Json) -> Option<bae_sync::history::PreparedRevert> {
+        let revert = [tools::HISTORY_REVERT, bae_sync::REVERT_COMMAND]
+            .iter()
+            .any(|id| name == *id || name == tools::tool_name(id));
+        if !revert {
+            return None;
+        }
+        let (name, args) = (name.to_owned(), args.clone());
+        let prepared = self
+            .with_ws(move |ws| {
+                let tool = tools::resolve(ws.registry, &name)?;
+                let to = revert_target(ws, &tool, &args)?;
+                Some(bae_sync::history::prepare_revert(&ws.project.stage, &to))
+            })
+            .ok()
+            .flatten()?;
+        prepared.wait(HOST_TIMEOUT);
+        Some(prepared)
     }
 
     /// Run `f` with the workspace on the host and wait for its result.
@@ -387,6 +431,10 @@ impl BaeMcpServer {
         } else {
             args
         };
+        // A rollback's version is made on another thread first, so the host
+        // (the app's UI thread) replays no history running it (#1248); held
+        // until the call is done.
+        let prepared = self.prepare_revert(name, &args);
         let server = self.clone();
         let (wanted, call_args) = (name.to_owned(), args.clone());
         let (tool, result) = self
@@ -409,6 +457,7 @@ impl BaeMcpServer {
             _ => Ok(done),
         });
 
+        drop(prepared);
         let (author, agent) = {
             let s = self.session.lock();
             let s = s.as_ref().expect("bound above");

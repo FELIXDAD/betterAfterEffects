@@ -458,7 +458,8 @@ pub fn is_live(stage: &Stage, sublayer: &SublayerId, node: TreeID) -> bool {
 
 mod rollback;
 pub use rollback::{
-    GO_BACK_LABEL, UNDO_ONE_LABEL, can_undo_one, go_back, is_going_back, overwritten, undo_one,
+    GO_BACK_LABEL, UNDO_ONE_LABEL, can_undo_one, go_back, is_going_back, overwritten,
+    rollback_version, undo_one,
 };
 
 #[cfg(test)]

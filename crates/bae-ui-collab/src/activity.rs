@@ -215,7 +215,11 @@ impl Panel for ActivityLog {
         let whole = ui.available_rect_before_wrap();
         let bar = Rect::from_min_size(whole.min, vec2(whole.width(), BAR_H));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar));
-        self.bar_ui(&mut child, cx);
+        let preparing = cx
+            .resources
+            .get::<crate::SharedVersions>()
+            .and_then(|v| v.lock().preparing.clone());
+        self.bar_ui(&mut child, cx, preparing.as_deref());
         let list = Rect::from_min_max(pos2(whole.left(), bar.bottom() + 1.0), whole.max);
         ui.painter().hline(
             whole.x_range(),
@@ -230,7 +234,7 @@ impl Panel for ActivityLog {
 
 impl ActivityLog {
     /// Show: Everyone, Agents, then each person in the log (you first).
-    fn bar_ui(&mut self, ui: &mut Ui, cx: &PanelContext<'_>) {
+    fn bar_ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, preparing: Option<&str>) {
         let rect = ui.max_rect();
         let mut row = ui.new_child(
             egui::UiBuilder::new()
@@ -274,6 +278,20 @@ impl ActivityLog {
             .changed()
         {
             self.show = shows[at].clone();
+        }
+        // A rollback being prepared (its version is being made on another
+        // thread): what, and Cancel, instead of the buttons.
+        if let Some(what) = preparing {
+            row.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if dialog::button(ui, tr("Cancel"), 0.0).clicked() {
+                    cx.invoke(crate::versions::ids::CANCEL_RESTORE);
+                }
+                ui.label(tr("Preparing “{name}”...").replace("{name}", what));
+                ui.add(egui::Spinner::new());
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(100));
+            });
+            return;
         }
         let writable = !bae_ui::ProjectReadOnly::of(cx.resources);
         let entry = self.selected_entry().cloned();

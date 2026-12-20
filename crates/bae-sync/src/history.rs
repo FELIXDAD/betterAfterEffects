@@ -1210,7 +1210,6 @@ pub(crate) fn layer_at<'a>(
     if let Some(past) = prepared(live.id(), vv) {
         return Ok(LayerAt::Prepared(past));
     }
-    #[cfg(test)]
     REPLAYED.with(|n| n.set(n.get() + 1));
     Ok(LayerAt::Past(Box::new(past_layer(live.id(), doc, vv)?)))
 }
@@ -1227,117 +1226,328 @@ fn past_layer(id: &SublayerId, doc: &LoroDoc, vv: &VersionVector) -> Result<Subl
 }
 
 // ---- past layers made ahead ----
+//
+// Going back to a version needs each sublayer as it was then: its history
+// replayed back to there, which takes seconds on a project shared for a
+// while. It is done on threads of their own, never on the caller's (the
+// app's UI thread): for the newest named versions ahead of time
+// ([`prepare_past_layers`]), for any other rollback when it is asked for
+// ([`prepare_revert`]). [`layer_at`] takes what they made.
 
-/// A sublayer as it was at a version, made ahead of time.
+/// A sublayer as it was at a version, made (or being made) on another
+/// thread.
 struct Prepared {
     layer: SublayerId,
     version: VersionVector,
     /// `None` while it is being made.
     past: Option<Arc<Sublayer>>,
+    /// Wanted by the last [`prepare_past_layers`] call.
+    ahead: bool,
+    /// [`PreparedRevert`]s holding it.
+    holders: usize,
 }
 
-/// The sublayers [`prepare_past_layers`] made (or is making), for the
-/// versions it was last asked for.
+/// What [`prepare_past_layers`] and [`prepare_revert`] made or are making.
 static PREPARED: Mutex<Vec<Prepared>> = Mutex::new(Vec::new());
 
-#[cfg(test)]
+fn prepared_list() -> std::sync::MutexGuard<'static, Vec<Prepared>> {
+    PREPARED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 thread_local! {
-    /// Tests: sublayers [`layer_at`] replayed back to a version itself on
-    /// this thread.
-    pub(crate) static REPLAYED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// Sublayers [`layer_at`] replayed back to a version itself on this
+    /// thread ([`replays_on_this_thread`]).
+    static REPLAYED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread replayed a sublayer's history back to a
+/// version itself (instead of taking it from [`prepare_revert`] or
+/// [`prepare_past_layers`]): tests check that the app's UI thread never
+/// does.
+#[doc(hidden)]
+pub fn replays_on_this_thread() -> u64 {
+    REPLAYED.with(std::cell::Cell::get)
 }
 
 fn prepared(layer: &SublayerId, version: &VersionVector) -> Option<Arc<Sublayer>> {
-    PREPARED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
+    prepared_list()
         .iter()
         .find(|p| p.layer == *layer && p.version == *version)
         .and_then(|p| p.past.clone())
 }
 
-/// Makes, on a thread of its own, each sublayer of `stage` as it was at
-/// each of `versions` (the named versions Restore Version and Restore
-/// Layer go back to), for [`layer_at`] to take instead of replaying the
-/// sublayer's history on the caller's thread: on a project shared for a
-/// while that took seconds, the app not answering meanwhile (#1248). It
-/// replays a copy of each sublayer, taken under the document's barrier
-/// (as long as a snapshot export: the app's edits wait that long at most).
-/// What was made for versions not asked for any more is dropped (the
-/// memory of a whole project per version). Returns at once.
-pub fn prepare_past_layers(stage: &Stage, versions: &[ProjectVersion]) {
-    let mut jobs = Vec::new();
+/// One sublayer to make: its live document (a handle: copied on the worker)
+/// and the version.
+type Job = (SublayerId, LoroDoc, VersionVector);
+
+/// Registers `(layer, version)` in `list`; returns whether it has to be made.
+fn want(
+    list: &mut Vec<Prepared>,
+    layer: &SublayerId,
+    version: &VersionVector,
+    ahead: bool,
+    hold: bool,
+) -> bool {
+    if let Some(p) = list
+        .iter_mut()
+        .find(|p| p.layer == *layer && p.version == *version)
     {
-        let mut prepared = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
-        let wanted = |p: &Prepared| {
-            versions
-                .iter()
-                .any(|v| v.sublayers.get(&p.layer) == Some(&p.version))
-        };
-        prepared.retain(wanted);
-        for version in versions {
-            for (id, vv) in &version.sublayers {
-                let Some(live) = stage.sublayer(id) else {
-                    continue;
-                };
-                let now = live.doc().oplog_vv();
-                if vv.is_empty() || *vv == now || !now.includes_vv(vv) {
-                    continue;
-                }
-                if prepared.iter().any(|p| p.layer == *id && p.version == *vv) {
-                    continue;
-                }
-                prepared.push(Prepared {
-                    layer: id.clone(),
-                    version: vv.clone(),
-                    past: None,
-                });
-                jobs.push((id.clone(), live.doc().clone(), vv.clone()));
-            }
-        }
+        p.ahead |= ahead;
+        p.holders += usize::from(hold);
+        return false;
     }
-    if jobs.is_empty() {
-        return;
-    }
+    list.push(Prepared {
+        layer: layer.clone(),
+        version: version.clone(),
+        past: None,
+        ahead,
+        holders: usize::from(hold),
+    });
+    true
+}
+
+/// Makes `jobs` on a thread of its own, one after another, each from a copy
+/// of the live sublayer taken under the document's barrier (as long as a
+/// snapshot export: the app's edits wait that long at most), so replaying
+/// it blocks nobody. A sublayer that is not wanted any more by the time its
+/// turn comes is skipped. `done` runs when all are made (or failed).
+fn make(jobs: Vec<Job>, done: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
         .name("bae-sync-past-layers".into())
         .spawn(move || {
             for (id, doc, vv) in jobs {
-                let made = past_layer(&id, &doc.fork(), &vv);
-                let mut prepared = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
-                let slot = prepared
+                let wanted = prepared_list()
                     .iter()
-                    .position(|p| p.layer == id && p.version == vv);
+                    .any(|p| p.layer == id && p.version == vv && p.past.is_none());
+                if !wanted {
+                    continue;
+                }
+                let made = past_layer(&id, &doc.fork(), &vv);
+                let mut list = prepared_list();
+                let slot = list.iter().position(|p| p.layer == id && p.version == vv);
                 match (made, slot) {
-                    (Ok(past), Some(i)) => prepared[i].past = Some(Arc::new(past)),
+                    (Ok(past), Some(i)) => list[i].past = Some(Arc::new(past)),
                     // Not made: `layer_at` replays it as before.
                     (Err(_), Some(i)) => {
-                        prepared.remove(i);
+                        list.remove(i);
                     }
                     // Not wanted any more.
                     (_, None) => {}
                 }
             }
+            done();
         });
     if spawned.is_err() {
-        PREPARED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|p| p.past.is_some());
+        prepared_list().retain(|p| p.past.is_some());
     }
 }
 
-/// Tests: waits until [`prepare_past_layers`] made everything asked for.
+/// The sublayers of `stage` a rollback to `version` replays: each one it
+/// has now whose version then is not nothing (a sublayer added since goes
+/// back to empty, made without replaying). Also those at their version now:
+/// the user may edit them before the rollback is applied.
+fn jobs_for(stage: &Stage, version: &ProjectVersion) -> Vec<(SublayerId, LoroDoc, VersionVector)> {
+    version
+        .sublayers
+        .iter()
+        .filter_map(|(id, vv)| {
+            let live = stage.sublayer(id)?;
+            (!vv.is_empty() && live.doc().oplog_vv().includes_vv(vv))
+                .then(|| (id.clone(), live.doc().clone(), vv.clone()))
+        })
+        .collect()
+}
+
+/// Makes, on a thread of its own, each sublayer of `stage` as it was at
+/// each of `versions` (the newest named versions, which Restore Version
+/// and Restore Layer most often go back to), so a rollback to one of them
+/// is ready at once (#1248). What was made for versions not asked for any
+/// more, and that no [`PreparedRevert`] holds, is dropped (the memory of a
+/// whole project per version). Returns at once.
+pub fn prepare_past_layers(stage: &Stage, versions: &[ProjectVersion]) {
+    let mut jobs = Vec::new();
+    {
+        let mut list = prepared_list();
+        for p in list.iter_mut() {
+            p.ahead = false;
+        }
+        for version in versions {
+            for (id, doc, vv) in jobs_for(stage, version) {
+                if want(&mut list, &id, &vv, true, false) {
+                    jobs.push((id, doc, vv));
+                }
+            }
+        }
+        list.retain(|p| p.ahead || p.holders > 0);
+    }
+    if !jobs.is_empty() {
+        make(jobs, || {});
+    }
+}
+
+/// A rollback's sublayers as they were at its version, being made on a
+/// thread of its own ([`prepare_revert`]). While it is held, [`revert`],
+/// [`History::revert_to`] and the `version.revert` command take them from
+/// there instead of replaying history on the caller's thread; once it is
+/// ready they apply at once, to the project as it is then (edits made
+/// meanwhile are kept, as with any rollback). Dropping it cancels.
+pub struct PreparedRevert {
+    version: ProjectVersion,
+    keys: Vec<(SublayerId, VersionVector)>,
+    state: Arc<RevertState>,
+}
+
+#[derive(Default)]
+struct RevertState {
+    ready: Mutex<bool>,
+    changed: std::sync::Condvar,
+    /// Run once when ready ([`PreparedRevert::on_ready`]).
+    callbacks: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+impl RevertState {
+    fn finish(&self) {
+        *self.ready.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.changed.notify_all();
+        let callbacks =
+            std::mem::take(&mut *self.callbacks.lock().unwrap_or_else(|e| e.into_inner()));
+        for f in callbacks {
+            f();
+        }
+    }
+}
+
+/// Starts making what a rollback of `stage` to `version` needs (each
+/// sublayer as it was then) on a thread of its own, and returns at once:
+/// the work on the caller's thread is taking handles of the sublayers. Use
+/// it for every rollback the app's UI thread asks for (Restore Version,
+/// Restore Layer, going back to before a step of the activity log):
+///
+/// ```ignore
+/// let pending = bae_sync::history::prepare_revert(&stage, &to);
+/// pending.on_ready(move || wake_the_ui());   // or poll `is_ready()`
+/// // later, on the UI thread, once `pending.is_ready()`:
+/// let event = bae_sync::history::revert(&mut stage, &author, label, pending.version(), &scope)?;
+/// drop(pending); // or drop it before it is ready to cancel
+/// ```
+///
+/// Keep `pending` alive until the rollback is applied: it holds what was
+/// made. A version whose operations have not all arrived here yet is not
+/// made ([`revert`] then fails with `VersionNotAvailable`, as before).
+pub fn prepare_revert(stage: &Stage, version: &ProjectVersion) -> PreparedRevert {
+    let state = Arc::new(RevertState::default());
+    let mut keys = Vec::new();
+    let mut jobs = Vec::new();
+    {
+        let mut list = prepared_list();
+        for (id, doc, vv) in jobs_for(stage, version) {
+            keys.push((id.clone(), vv.clone()));
+            if want(&mut list, &id, &vv, false, true) {
+                jobs.push((id, doc, vv));
+            }
+        }
+    }
+    let pending = PreparedRevert {
+        version: version.clone(),
+        keys,
+        state: state.clone(),
+    };
+    // Also what another rollback or `prepare_past_layers` is still making.
+    let waiting = pending.missing();
+    if jobs.is_empty() && !waiting {
+        state.finish();
+    } else {
+        let keys = pending.keys.clone();
+        let watcher = state.clone();
+        make(jobs, move || {
+            // Made by another worker: wait for it too.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            while std::time::Instant::now() < deadline
+                && keys.iter().any(|(id, vv)| {
+                    prepared_list()
+                        .iter()
+                        .any(|p| p.layer == *id && p.version == *vv && p.past.is_none())
+                })
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            watcher.finish();
+        });
+    }
+    pending
+}
+
+impl PreparedRevert {
+    /// The version it goes back to.
+    pub fn version(&self) -> &ProjectVersion {
+        &self.version
+    }
+
+    /// Whether a sublayer it needs is still being made.
+    fn missing(&self) -> bool {
+        let list = prepared_list();
+        self.keys.iter().any(|(id, vv)| {
+            list.iter()
+                .any(|p| p.layer == *id && p.version == *vv && p.past.is_none())
+        })
+    }
+
+    /// Everything is made (or could not be: the rollback then replays
+    /// that sublayer, as before).
+    pub fn is_ready(&self) -> bool {
+        *self.state.ready.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Waits until it is ready, at most `timeout`; whether it is. Not on a
+    /// UI thread.
+    pub fn wait(&self, timeout: std::time::Duration) -> bool {
+        let ready = self.state.ready.lock().unwrap_or_else(|e| e.into_inner());
+        let (ready, _) = self
+            .state
+            .changed
+            .wait_timeout_while(ready, timeout, |ready| !*ready)
+            .unwrap_or_else(|e| e.into_inner());
+        *ready
+    }
+
+    /// Runs `f` once it is ready (at once if it is; else on the worker's
+    /// thread): wake the UI with it.
+    pub fn on_ready(&self, f: impl FnOnce() + Send + 'static) {
+        {
+            let mut callbacks = self
+                .state
+                .callbacks
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if !self.is_ready() {
+                callbacks.push(Box::new(f));
+                return;
+            }
+        }
+        f();
+    }
+}
+
+impl Drop for PreparedRevert {
+    /// Cancels: what only it held is dropped (a worker still making it
+    /// skips it).
+    fn drop(&mut self) {
+        let mut list = prepared_list();
+        for (id, vv) in &self.keys {
+            if let Some(p) = list.iter_mut().find(|p| p.layer == *id && p.version == *vv) {
+                p.holders = p.holders.saturating_sub(1);
+            }
+        }
+        list.retain(|p| p.ahead || p.holders > 0);
+    }
+}
+
+/// Tests: waits until everything asked for is made.
 #[doc(hidden)]
 pub fn wait_for_past_layers(timeout: std::time::Duration) -> bool {
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        if PREPARED
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .all(|p| p.past.is_some())
-        {
+        if prepared_list().iter().all(|p| p.past.is_some()) {
             return true;
         }
         if std::time::Instant::now() >= deadline {
@@ -2171,6 +2381,78 @@ mod prepared_tests {
             attr: "opacity".into(),
             value: Some(Value::Float(v)),
         }
+    }
+
+    /// A rollback prepared on another thread (`prepare_revert`): applied
+    /// once ready with nothing replayed on the caller's thread, to the
+    /// project as it is then; dropping the handle cancels it.
+    #[test]
+    fn a_prepared_revert_replays_nothing_and_keeps_later_edits() {
+        let root = SublayerId::root();
+        let mut stage = Stage::from_sublayers(vec![Sublayer::new(root.clone())]).unwrap();
+        for path in ["/comps", "/comps/main", "/comps/main/layers"] {
+            edit(&mut stage, layer(path));
+        }
+        for i in 0..10 {
+            edit(&mut stage, layer(&format!("/comps/main/layers/l{i}")));
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 50.0),
+            );
+        }
+        let version = ProjectVersion::current(&stage);
+        for i in 0..10 {
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 90.0),
+            );
+        }
+        let pending = prepare_revert(&stage, &version);
+        // Edited while it is being made.
+        edit(&mut stage, layer("/comps/main/layers/new"));
+        assert!(pending.wait(std::time::Duration::from_secs(30)));
+        let before = replays_on_this_thread();
+        let who = AuthorId::new("user:bob").unwrap();
+        let event = revert(
+            &mut stage,
+            &who,
+            "back",
+            pending.version(),
+            &RevertScope::Prim(p("/comps/main/layers/l2")),
+        )
+        .unwrap();
+        assert!(!event.is_empty());
+        assert_eq!(
+            replays_on_this_thread(),
+            before,
+            "replayed on the caller's thread"
+        );
+        let value = |s: &Stage, path: &str| s.prim(&p(path)).unwrap().value("opacity").cloned();
+        assert_eq!(
+            value(&stage, "/comps/main/layers/l2"),
+            Some(Value::Float(50.0))
+        );
+        assert_eq!(
+            value(&stage, "/comps/main/layers/l3"),
+            Some(Value::Float(90.0))
+        );
+        assert!(stage.prim(&p("/comps/main/layers/new")).is_some());
+        // The whole project too, with the same prepared version.
+        revert(
+            &mut stage,
+            &who,
+            "back",
+            pending.version(),
+            &RevertScope::Project,
+        )
+        .unwrap();
+        assert_eq!(replays_on_this_thread(), before);
+        assert!(stage.prim(&p("/comps/main/layers/new")).is_none());
+        drop(pending);
+        assert!(
+            prepared(&root, version.sublayers.get(&root).unwrap()).is_none(),
+            "cancelled"
+        );
     }
 
     /// A named version made ahead on another thread: restoring a layer to

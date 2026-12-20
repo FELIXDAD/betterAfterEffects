@@ -142,6 +142,7 @@ pub fn is_version_command(id: &str) -> bool {
             | ids::RESTORE_LAYER
             | ids::GO_BACK
             | ids::UNDO_ONE
+            | ids::CANCEL_RESTORE
             | ids::CREATE_BRANCH
             | ids::SWITCH
             | ids::RENAME_BRANCH
@@ -201,14 +202,24 @@ pub fn run_version(
             doc.return_to_current();
             VersionDone::Nothing
         }
-        ids::RESTORE if doc.restore_version(&id)? => VersionDone::Changed,
+        // Applied once the version is made on another thread
+        // (`Document::poll_restore`): nothing is replayed on this one.
+        ids::RESTORE => {
+            doc.begin_restore(crate::document::RestoreRequest::Version(id))?;
+            VersionDone::Nothing
+        }
         ids::RESTORE_LAYER => {
             let layer: bae_model::PrimPath = text("prim").parse()?;
-            if doc.restore_layer(&id, &layer, text("name"))? {
-                VersionDone::Changed
-            } else {
-                VersionDone::Nothing
-            }
+            doc.begin_restore(crate::document::RestoreRequest::Layer {
+                id,
+                layer,
+                name: text("name").to_owned(),
+            })?;
+            VersionDone::Nothing
+        }
+        ids::CANCEL_RESTORE => {
+            doc.cancel_restore();
+            VersionDone::Nothing
         }
         ids::GO_BACK | ids::UNDO_ONE => {
             let sublayer = bae_model::SublayerId::new(text("sublayer"))?;
@@ -220,11 +231,15 @@ pub fn run_version(
                 .and_then(|c| i32::try_from(c).ok())
                 .ok_or_else(|| anyhow::anyhow!("no counter"))?;
             let first = bae_model::loro::ID::new(peer, counter);
-            if doc.take_back(&sublayer, first, text("what"), inv.id == ids::UNDO_ONE)? {
-                VersionDone::Changed
-            } else {
-                VersionDone::Nothing
-            }
+            // Applied once the version is made on another thread
+            // (`Document::poll_restore`).
+            doc.begin_restore(crate::document::RestoreRequest::TakeBack {
+                sublayer,
+                first,
+                what: text("what").to_owned(),
+                only: inv.id == ids::UNDO_ONE,
+            })?;
+            VersionDone::Nothing
         }
         ids::CREATE_BRANCH => {
             let from = inv
