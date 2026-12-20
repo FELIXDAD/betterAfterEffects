@@ -576,6 +576,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         lines_menu: None,
         presence_sent: None,
         presence_due: None,
+        agent_pointers: crate::collab::AgentPointers::default(),
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
         collab_client: None,
@@ -670,6 +671,8 @@ struct Shell {
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
     presence_due: Option<Instant>,
+    /// Agents' pointers on their way (MCP calls, `bae_ui::pointers`).
+    agent_pointers: crate::collab::AgentPointers,
     /// Whom this user was told they are editing the same property as.
     editing_told: crate::collab::EditingTold,
     /// When the notice became “… is editing …”: a change right after it
@@ -1610,6 +1613,12 @@ impl Shell {
                     crate::collab::pointer_of(self.app.resource::<bae_ui_motion::SharedSession>())
                 })
                 .flatten(),
+            // The agents working here, for the others too.
+            agents: self
+                .app
+                .resource::<bae_ui::pointers::Pointers>()
+                .map(|p| crate::collab::agents_of(&p.of_source("agents")))
+                .unwrap_or_default(),
             ..presence
         };
         // Starting to change what someone else is changing: say so, once.
@@ -1823,6 +1832,24 @@ impl Shell {
                 job(ws);
             }
         });
+        // The agent's pointer goes to what it changed last.
+        if let Some(touch) = self.document.take_agent_touch() {
+            let time = session
+                .and_then(|s| {
+                    let s = s.lock();
+                    s.active_comp.as_ref().map(|c| s.time(c))
+                })
+                .unwrap_or_default();
+            if let Some(pointer) = crate::collab::agent_pointer(
+                self.document.stage(),
+                &touch,
+                time,
+                labels.last().map(String::as_str),
+            ) {
+                self.agent_pointers.push(Instant::now(), pointer);
+            }
+        }
+        self.step_agent_pointers();
         if let Some(label) = labels.last() {
             let text = match label.split_once(": ") {
                 Some((agent, title)) => format!("{agent}: {}", crate::i18n::tr(title)),
@@ -1837,6 +1864,22 @@ impl Shell {
         // per call made every call wait for the display's refresh (vsync,
         // 16.7 ms at 60 Hz) before the next one ran.
         self.schedule_repaint(AGENT_REDRAW);
+    }
+
+    /// Show the agents' pointers that are due ([`crate::collab::AgentPointers`]),
+    /// and look again when the next one is.
+    fn step_agent_pointers(&mut self) {
+        let now = Instant::now();
+        let (shown, next) = self.agent_pointers.step(now);
+        if let Some(shown) = shown {
+            if let Some(pointers) = self.app.resource::<bae_ui::pointers::Pointers>() {
+                pointers.set("agents", shown);
+            }
+            self.request_redraw();
+        }
+        if let Some(at) = next {
+            self.schedule_repaint(at.saturating_duration_since(now));
+        }
     }
 
     /// Follow both live language previews and changes to registered commands.
@@ -4148,6 +4191,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             let active = view.window.has_focus() || self.floats.borrow().any_focused();
             self.floats.borrow_mut().set_above(active);
         }
+        self.step_agent_pointers();
         self.pump_sync();
         self.show_native_menu();
         #[cfg(any(target_os = "macos", windows))]

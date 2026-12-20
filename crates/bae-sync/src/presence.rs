@@ -61,6 +61,10 @@ pub struct PresenceState {
     /// before this field keep it in `extra`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<PointerPos>,
+    /// Agents working in this user's app (MCP) and where their pointers
+    /// are. Clients from before this field keep it in `extra`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<AgentPresence>,
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -96,6 +100,18 @@ pub struct PointerPos {
     /// What its owner does there, in a few words ("Change Position").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doing: Option<String>,
+}
+
+/// An agent working in a user's app, as the others see it: its name, color
+/// and pointer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgentPresence {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub color: [u8; 3],
+    #[serde(default)]
+    pub pointer: PointerPos,
 }
 
 /// Playhead position: which comp, what time.

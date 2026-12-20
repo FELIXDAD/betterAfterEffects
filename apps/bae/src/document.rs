@@ -128,6 +128,14 @@ pub struct Document {
     /// The property the local user changed last, and when (what a shared
     /// project tells the others they are editing).
     edited: Arc<std::sync::Mutex<Option<(bae_model::PrimPath, String, std::time::Instant)>>>,
+    /// While an agent's calls run ([`Document::with_agent_workspace`]):
+    /// what they changed last, the prim and the attribute (`None`: the prim
+    /// itself). Agents edit as the user, so the calls tell them apart.
+    agent_change: Arc<std::sync::Mutex<Option<Changed>>>,
+    agent_busy: Arc<std::sync::atomic::AtomicBool>,
+    /// What an agent changed last, for its pointer
+    /// ([`Document::take_agent_touch`]).
+    agent_touch: Option<AgentTouch>,
     /// While shared: the local events since the last pump (the conflict
     /// tracker reads them in the same frame).
     local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
@@ -144,6 +152,18 @@ pub struct Document {
     /// What the last command's step says to its author
     /// ([`Document::take_edit_notes`]).
     edit_notes: Vec<bae_model::EditNote>,
+}
+
+/// A prim and one of its attributes (`None`: the prim itself).
+type Changed = (bae_model::PrimPath, Option<String>);
+
+/// What an agent changed last ([`Document::take_agent_touch`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentTouch {
+    pub agent: AuthorId,
+    pub path: bae_model::PrimPath,
+    /// `None`: the prim itself (created, moved, changed).
+    pub attr: Option<String>,
 }
 
 /// Something about the project the shell tells the user (mostly about
@@ -462,6 +482,9 @@ impl Document {
             aep: None,
             sharing: None,
             edited: Arc::default(),
+            agent_change: Arc::default(),
+            agent_busy: Arc::default(),
+            agent_touch: None,
             local_events: Arc::default(),
             closing: links::ClosingLinks::default(),
             lost_on_close: false,
@@ -511,6 +534,11 @@ impl Document {
 
     pub fn author(&self) -> &AuthorId {
         &self.author
+    }
+
+    /// What an agent changed since the last call (where its pointer goes).
+    pub fn take_agent_touch(&mut self) -> Option<AgentTouch> {
+        self.agent_touch.take()
     }
 
     /// Active file or project folder. Untitled projects have no location.
@@ -1284,6 +1312,9 @@ impl Document {
             }
             written.borrow_mut().push(label.to_owned());
         };
+        self.agent_change.lock().unwrap().take();
+        self.agent_busy
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let result = f(&mut bae_agent::WorkspaceMut {
             project: &mut self.project,
             registry: &registry,
@@ -1297,6 +1328,18 @@ impl Document {
                 read_only,
             }),
         });
+        self.agent_busy
+            .store(false, std::sync::atomic::Ordering::Relaxed);
+        // Who changed what: the agent the last call's label names.
+        let agent = written
+            .borrow()
+            .last()
+            .and_then(|l| l.split_once(": "))
+            .and_then(|(agent, _)| AuthorId::new(&format!("agent:{agent}")).ok());
+        if let (Some(agent), Some((path, attr))) = (agent, self.agent_change.lock().unwrap().take())
+        {
+            self.agent_touch = Some(AgentTouch { agent, path, attr });
+        }
         let changed = versions.history.version() != before;
         drop(versions);
         for job in queued.into_inner() {
@@ -2572,6 +2615,27 @@ impl Document {
                 && let Some(events) = queue.lock().unwrap().as_mut()
             {
                 events.push(event.clone());
+            }
+        }));
+        let touched = self.agent_change.clone();
+        let busy = self.agent_busy.clone();
+        self.watching.push(stage.subscribe(move |event| {
+            if !busy.load(std::sync::atomic::Ordering::Relaxed)
+                || event.origin == bae_model::EventOrigin::Remote
+            {
+                return;
+            }
+            let last = event.changes.iter().rev().find_map(|c| match c {
+                bae_model::Change::AttrChanged { path, attr, .. } => {
+                    Some((path.clone(), Some(attr.clone())))
+                }
+                bae_model::Change::PrimCreated { path }
+                | bae_model::Change::PrimChanged { path }
+                | bae_model::Change::PrimMoved { to: path, .. } => Some((path.clone(), None)),
+                _ => None,
+            });
+            if last.is_some() {
+                *touched.lock().unwrap() = last;
             }
         }));
         let edited = self.edited.clone();

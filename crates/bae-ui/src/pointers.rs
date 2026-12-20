@@ -75,6 +75,16 @@ impl Pointers {
         }
     }
 
+    /// The pointers of one source.
+    pub fn of_source(&self, source: &str) -> Vec<Pointer> {
+        self.0
+            .read()
+            .unwrap()
+            .get(source)
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// Every source's pointers.
     pub fn all(&self) -> Vec<Pointer> {
         let all = self.0.read().unwrap();

@@ -392,6 +392,69 @@ mod tests {
         service.shutdown();
     }
 
+    /// An agent's call moves its pointer to what it changed: over the layer
+    /// in the viewer, at the layer's position, in its color, saying what it
+    /// does; the user's own edits move no agent pointer.
+    #[test]
+    fn an_agent_call_puts_its_pointer_over_what_it_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let service = AgentService::new(Arc::new(AuditLog::new()));
+        service.apply(true, Some(dir.path()));
+        let mut doc = Document::new(None);
+        let comp = "/C";
+        let layer = "/C/L";
+        for (path, ty) in [(comp, "Comp"), (layer, "Layer")] {
+            call(
+                &service,
+                dir.path(),
+                &mut doc,
+                "prim_create",
+                json!({"path": path, "prim_type": ty}),
+            );
+        }
+        let _ = doc.take_agent_touch();
+        call(
+            &service,
+            dir.path(),
+            &mut doc,
+            "attr_set",
+            json!({"path": layer, "attr": "transform:position",
+                "value": {"type": "vec3", "value": [100.0, 60.0, 0.0]}}),
+        );
+        let touch = doc.take_agent_touch().expect("the agent's change");
+        assert_eq!(touch.agent.as_str(), "agent:claude-code");
+        assert_eq!(touch.path.as_str(), layer);
+        assert_eq!(touch.attr.as_deref(), Some("transform:position"));
+        let pointer = crate::collab::agent_pointer(
+            doc.stage(),
+            &touch,
+            bae_model::Time::ZERO,
+            Some("claude-code: Set Value"),
+        )
+        .expect("a pointer");
+        assert_eq!(pointer.name, "claude-code");
+        assert_eq!(pointer.kind, bae_ui::pointers::PointerKind::Agent);
+        assert_eq!(
+            pointer.at,
+            bae_ui::pointers::PointerAt::Viewer {
+                comp: comp.parse().unwrap(),
+                pos: [100.0, 60.0]
+            }
+        );
+        let doing = pointer.doing.unwrap();
+        assert!(doing.starts_with("Set Value · "), "{doing}");
+        assert!(doing.contains("Position"), "{doing}");
+        // The user's own edit: no agent pointer.
+        let inv = Invocation::with_params(
+            "attr.set",
+            json!({"path": layer, "attr": "transform:opacity",
+                "value": {"type": "float", "value": 70.0}}),
+        );
+        assert!(matches!(doc.run(&inv), Outcome::Changed));
+        assert_eq!(doc.take_agent_touch(), None);
+        service.shutdown();
+    }
+
     /// One tool call over the endpoint, the document running the jobs (as
     /// `Shell::run_agent_calls`); the call's result.
     fn call(
