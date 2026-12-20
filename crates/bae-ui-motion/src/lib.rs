@@ -55,6 +55,7 @@ mod live_preview;
 mod masks;
 mod media_browser;
 pub mod menus;
+pub mod origin;
 mod paint_panels;
 mod panel_columns;
 mod panels;
@@ -290,6 +291,10 @@ impl AppModule for MotionUiModule {
         // panel has focus.
         let handler: std::sync::Arc<dyn ActionHandler> = std::sync::Arc::new(menus::MotionActions);
         let _ = app.register_arc::<dyn ActionHandler>("bae-ui-motion", handler);
+        let _ = app.register_arc::<dyn ActionHandler>(
+            "bae-ui-motion.presence",
+            std::sync::Arc::new(presence::PresenceActions),
+        );
         let _ = app.register_arc::<dyn ActionHandler>(
             "bae-ui-motion.layer-styles",
             std::sync::Arc::new(layer_styles::Actions),

@@ -277,6 +277,8 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 - **2026-11-23 的放宽（Windows 32 → 50 MB，macOS 32 → 38 MB）**：用户原话：“可以进一步放宽，放进 50M 先，但是也不代表你们可以浪费体积”。macOS 的可执行文件一直约是 Windows 的 0.75 倍（MSVC 的 unwind 表更大；0.0.1：macOS 23.31 MB，Windows 31.07 MB），按这个比例给 38 MB，免得 macOS 先于 Windows 卡住，同时仍在 macOS 应用包 40 MB 以内。这是上限，不是目标，不浪费的规矩照旧：单个 PR 增加超过 0.3 MiB 要写明理由和去掉了哪些浪费（上一条）；PR 照常报 `cargo xtask size` 的结果；`panic = "abort"`（Windows 约 -7.1 MB，macOS 约 -3.2 MB，前提见 `docs/spec/dependencies.md` 第 9 节）和按 `cargo bloat` 清理大块仍在 0.0.1 之后的队列里，做完后按实测重新评估预算。
 - **2026-12-02 做完 `panic = "abort"`**（加上 bae-interop-ae、bae-package、bae-sync 改用 `opt-level = "s"`）：Windows `bae.exe` 约 52.5 → 35.5 MiB（本机 cargo-xwin 前后对比，期间 dev 还合进了新功能；CI 用 MSVC 链接，通常再小约 1.3 MiB），macOS 约 37.1 → 30.4 MiB。panic hook 在进程结束前先写崩溃报告，再把打开的工程另存一份恢复副本（`apps/bae/src/emergency.rs`，放在自动保存文件夹，名为“<工程名> crash recovery.bae”）；处理外部数据的线程启动、网络长度等改成返回错误；原生插件仍是单独的二进制，用自己的 `panic = "unwind"`。CI 用 `BAE_DEBUG_PANIC` 在两个平台的 release 程序上各验证一次。预算上限（Windows 50 MB、macOS 38 MB）不变。
 
+- **2026-12-20 体积清理**（macOS 离 38 MiB 上限只剩约 0.5 MiB；上限不变，分几个 PR，每个一类措施，数字以 CI 的 `packages_only` 运行为准）。第一批，没有取舍的：脚本宿主 JS 和效果着色器共用的 WGSL 文件只嵌一份；bae-cep 改用已经链接的 sha1 / sha2 0.11；冷路径（ExtendScript 引擎、版本历史面板、winit、AccessKit、symphonia）用 `opt-level = "s"`（bae-interop-ai 和 bae-interop-psd 用 `"s"` 反而变大，没加）。同一基线上 macOS 39,389,408 → 38,663,216 字节（37.56 → 36.87 MiB），Windows 46,117,376 → 45,299,200 字节（43.98 → 43.20 MiB）。后面几批：嵌入的 WGSL 去掉注释和缩进、`apps/bae` 用 `opt-level = "s"`、嵌入的 JS 压缩。
+
 ### 性能基准（由 `render/compositor` 建立，CI 记录趋势）
 
 - **B1 动效图形：** 1080p30，10 秒，50 个形状图层 + 10 个文字图层 + 模糊和发光。

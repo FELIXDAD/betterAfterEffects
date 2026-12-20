@@ -37,6 +37,7 @@ pub fn register_builtins(r: &mut CommandRegistry) {
         r.register(CreateSublayer),
         r.register(SetEditTarget),
         r.register(MoveOpinions),
+        r.register(MoveOpinionsUp),
         r.register(FlattenSublayer),
         r.register(SetAssetFile),
     ];
@@ -704,6 +705,72 @@ impl Command for MoveOpinions {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         move_opinions(tx, &p.path, p.attr.as_deref(), &p.from, &p.to, !p.keep)
+    }
+}
+
+pub struct MoveOpinionsUp;
+
+#[derive(Deserialize, JsonSchema)]
+pub struct MoveOpinionsUpParams {
+    /// The opinions to move, each into the sublayer that hides it.
+    pub moves: Vec<MoveUp>,
+}
+
+/// One attribute's opinion to move up.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct MoveUp {
+    pub path: PrimPath,
+    pub attr: String,
+    /// Sublayer the opinion is in (where the edit went, hidden).
+    pub from: SublayerId,
+    /// The stronger sublayer that hides it.
+    pub to: SublayerId,
+}
+
+impl Command for MoveOpinionsUp {
+    type Params = MoveOpinionsUpParams;
+    type Output = ();
+    const ID: &'static str = "opinion.move_up";
+    const TITLE: &'static str = "Edit in That Layer";
+    const DESCRIPTION: &'static str = "Move attribute opinions that a stronger sublayer hides up into that sublayer, as edits made there: agents' proposals above it are taken over as when editing (docs/spec/data-model.md section 5). All in one undo step.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
+        for m in p.moves {
+            let spec = tx
+                .stage()
+                .sublayer(&m.from)
+                .ok_or_else(|| ModelError::UnknownSublayer(m.from.clone()))?
+                .attr(&m.path, &m.attr)
+                .cloned()
+                .ok_or_else(|| {
+                    CommandError::Failed(format!(
+                        "{} has no opinion on {} {}",
+                        m.from, m.path, m.attr
+                    ))
+                })?;
+            tx.stage()
+                .sublayer(&m.to)
+                .ok_or_else(|| ModelError::UnknownSublayer(m.to.clone()))?;
+            tx.ensure_spec_in(&m.to, &m.path)?;
+            tx.apply_edit_to(
+                &m.to,
+                Op::SetAttr {
+                    path: m.path.clone(),
+                    attr: m.attr.clone(),
+                    spec: Some(spec),
+                },
+            )?;
+            tx.apply_to(
+                &m.from,
+                Op::SetAttr {
+                    path: m.path.clone(),
+                    attr: m.attr,
+                    spec: None,
+                },
+            )?;
+            prune_empty_specs(tx, &m.from, &m.path)?;
+        }
+        Ok(())
     }
 }
 

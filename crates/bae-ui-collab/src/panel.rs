@@ -1,7 +1,8 @@
 //! Window ▸ Version History: the project's named versions and automatic
 //! snapshots, newest first, under the current version. A version's details
 //! list what changed since it; View shows it read-only, Restore puts the
-//! project back to it (one step Edit ▸ Undo takes back), Rename… names it
+//! project back to it (one step Edit ▸ Undo takes back), Restore This Layer
+//! does the same for one layer listed there, Rename… names it
 //! (an automatic snapshot is kept that way), Delete removes it. Built like
 //! AE's list panels: a header row, 17 pt rows, the panel menu, a footer.
 
@@ -360,6 +361,7 @@ impl VersionHistory {
             Ok(diffs) => {
                 ui.label(tr("Changes since this version:"));
                 let me = cx.author.clone();
+                let read_only = bae_ui::ProjectReadOnly::of(cx.resources);
                 egui::ScrollArea::vertical()
                     .id_salt("version-diff")
                     .auto_shrink([false, false])
@@ -367,13 +369,55 @@ impl VersionHistory {
                         // By layer (the comp and other items by themselves),
                         // each line what changed and who changed it.
                         for (owner, changes) in by_layer(diffs) {
-                            ui.label(
-                                egui::RichText::new(bae_motion::query::display_name_of(
-                                    cx.stage, &owner,
-                                ))
-                                .strong()
-                                .color(color::TEXT_STRONG),
-                            );
+                            let name = bae_motion::query::display_name_of(cx.stage, &owner);
+                            let restore = restorable_layer(&owner, &changes);
+                            let header = ui.horizontal(|ui| {
+                                let label = ui.label(
+                                    egui::RichText::new(&name)
+                                        .strong()
+                                        .color(color::TEXT_STRONG),
+                                );
+                                if !restore {
+                                    return false;
+                                }
+                                let mut asked = false;
+                                label.context_menu(|ui| {
+                                    if ui
+                                        .add_enabled(
+                                            !read_only,
+                                            egui::Button::new(tr(RESTORE_LAYER)),
+                                        )
+                                        .clicked()
+                                    {
+                                        asked = true;
+                                        ui.close();
+                                    }
+                                });
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        let b = ui.add_enabled(
+                                            !read_only,
+                                            egui::Button::new(
+                                                egui::RichText::new(tr(RESTORE_LAYER))
+                                                    .size(theme::metrics::SMALL_FONT_SIZE),
+                                            )
+                                            .small(),
+                                        );
+                                        asked |= b
+                                            .labeled(
+                                                egui::WidgetType::Button,
+                                                &format!("{} {name}", tr(RESTORE_LAYER)),
+                                            )
+                                            .clicked();
+                                    },
+                                );
+                                asked
+                            });
+                            if header.inner {
+                                let name = layer_name_at(cx, c, &owner).unwrap_or(name);
+                                ask(cx, Ask::RestoreLayer(c.clone(), owner.clone(), name));
+                            }
                             for d in changes {
                                 change_row(ui, cx.stage, &owner, d, &me);
                             }
@@ -423,7 +467,13 @@ impl VersionHistory {
                     cx.invoke_with(ids::VIEW, serde_json::json!({ "id": c.id.0 }));
                 }
             }
-            if dialog::button(&mut row, tr("Restore..."), 0.0).clicked() {
+            // The document refuses it too; greyed so that it shows.
+            let writable = !bae_ui::ProjectReadOnly::of(cx.resources);
+            if row
+                .add_enabled_ui(writable, |ui| dialog::button(ui, tr("Restore..."), 0.0))
+                .inner
+                .clicked()
+            {
                 ask(cx, Ask::Restore(c.clone()));
             }
         } else if viewing.is_some()
@@ -499,7 +549,11 @@ fn row_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, c: &Checkpoint, shown: bool)
         cx.invoke_with(ids::VIEW, id);
         ui.close();
     }
-    if ui.button(tr("Restore...")).clicked() {
+    let writable = !bae_ui::ProjectReadOnly::of(cx.resources);
+    if ui
+        .add_enabled(writable, egui::Button::new(tr("Restore...")))
+        .clicked()
+    {
         ask(cx, Ask::Restore(c.clone()));
         ui.close();
     }
@@ -521,6 +575,33 @@ fn row_menu(ui: &mut Ui, cx: &mut PanelContext<'_>, c: &Checkpoint, shown: bool)
         ask(cx, Ask::Delete(c.clone()));
         ui.close();
     }
+}
+
+/// The button and menu item on a layer of a version's details.
+pub(crate) const RESTORE_LAYER: &str = "Restore This Layer...";
+
+/// A layer of the details that Restore This Layer can bring back: a layer
+/// (`…/layers/<layer>`, not the comp or another item) that existed in the
+/// version (not one added since).
+pub(crate) fn restorable_layer(owner: &PrimPath, changes: &[&PrimDiff]) -> bool {
+    let parts: Vec<&str> = owner.as_str().split('/').collect();
+    let is_layer = parts.len() >= 2 && parts[parts.len() - 2] == "layers";
+    is_layer
+        && !changes
+            .iter()
+            .any(|d| d.path == *owner && d.change == PrimChange::Added)
+}
+
+/// A layer's name at version `c` (one deleted since is not in the project).
+fn layer_name_at(cx: &PanelContext<'_>, c: &Checkpoint, layer: &PrimPath) -> Option<String> {
+    if cx.stage.prim(layer).is_some() {
+        return None;
+    }
+    let versions = cx.resources.get::<SharedVersions>()?;
+    let view = versions.lock().history.view(cx.stage, &c.id).ok()?;
+    view.stage()
+        .prim(layer)
+        .map(|_| bae_motion::query::display_name_of(view.stage(), layer))
 }
 
 /// The layer a changed prim belongs to (`…/layers/<layer>`), else the prim.
@@ -610,6 +691,8 @@ pub(crate) enum Ask {
     Save,
     Rename(Checkpoint),
     Restore(Checkpoint),
+    /// One layer (its path, its name) back to a version.
+    RestoreLayer(Checkpoint, PrimPath, String),
     Delete(Checkpoint),
     /// A name and a note for a branch of the line being edited, or of a
     /// version.
@@ -662,7 +745,9 @@ impl OpenDialog {
                 c.note.clone(),
             ),
             Ask::Rename(c) => (c.name.clone(), c.note.clone()),
-            Ask::Restore(_) | Ask::Delete(_) => (String::new(), String::new()),
+            Ask::Restore(_) | Ask::RestoreLayer(..) | Ask::Delete(_) => {
+                (String::new(), String::new())
+            }
         };
         OpenDialog {
             what,
@@ -712,6 +797,25 @@ impl OpenDialog {
                 );
                 let answer = dialog::alert(ctx, id, &alert)?;
                 Some((answer == 1).then(|| (ids::RESTORE, serde_json::json!({ "id": c.id.0 }))))
+            }
+            Ask::RestoreLayer(c, layer, name) => {
+                let alert = Alert::new(
+                    AlertKind::Warning,
+                    tr("Restore the layer “{layer}” to how it was in “{name}”? Edit > Undo takes this back.")
+                        .replace("{layer}", name)
+                        .replace("{name}", &shown_name(c).0),
+                    vec![
+                        AlertButton::new(tr("Cancel")).cancel(),
+                        AlertButton::new(tr("Restore")).default(),
+                    ],
+                );
+                let answer = dialog::alert(ctx, id, &alert)?;
+                Some((answer == 1).then(|| {
+                    (
+                        ids::RESTORE_LAYER,
+                        serde_json::json!({ "id": c.id.0, "prim": layer.as_str(), "name": name }),
+                    )
+                }))
             }
             Ask::Delete(c) => {
                 let alert = Alert::new(

@@ -16,17 +16,17 @@ use std::sync::Arc;
 
 static KEY: Shader = Shader {
     label: "bae.effects.difference_matte",
-    source: concat!(
+    source: &[
         include_str!("../../effects/sampled.wgsl"),
-        include_str!("difference.wgsl")
-    ),
+        include_str!("difference.wgsl"),
+    ],
 };
 static WIRE: Shader = Shader {
     label: "bae.effects.wire_removal",
-    source: concat!(
+    source: &[
         include_str!("../../effects/sampled.wgsl"),
-        include_str!("wire.wgsl")
-    ),
+        include_str!("wire.wgsl"),
+    ],
 };
 
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {

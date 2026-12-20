@@ -252,6 +252,19 @@ impl<T> FrameCache<T> {
         }
     }
 
+    /// Evicts least recently used frames until `bytes` more fit the shared
+    /// budget (something kept from one frame to the next needs them).
+    pub fn make_room(&mut self, bytes: u64) {
+        #[cfg(feature = "media")]
+        if let Some(shared) = self.shared {
+            while !shared.fits(bytes) && self.evict_oldest() {
+                self.account();
+            }
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = bytes;
+    }
+
     /// Evicts down to the current limit (after the GPU memory scale changed).
     pub fn fit(&mut self) {
         self.evict_to(self.capacity());
@@ -647,6 +660,27 @@ mod tests {
     /// stay within 1000, each giving up its own oldest frames first; a
     /// smaller shared budget (the preference, GPU memory pressure) applies at
     /// the next insert, dropping a cache frees its share.
+    /// Something kept from one frame to the next (mask pages) that did not
+    /// fit the shared budget gets room from the oldest frames, and only as
+    /// much as it needs.
+    #[cfg(feature = "media")]
+    #[test]
+    fn making_room_drops_the_oldest_frames_until_it_fits() {
+        static SHARED: bae_media::memory::SharedBudget = bae_media::memory::SharedBudget::new(1000);
+        let mut a: FrameCache<u32> = FrameCache::shared_in(1000, &SHARED);
+        for t in 0..10 {
+            a.insert(key(t), 0, 100, Vec::new(), 0);
+        }
+        assert!(!SHARED.fits(250));
+        a.make_room(250);
+        assert!(SHARED.fits(250));
+        assert_eq!((a.stats().bytes, SHARED.bytes()), (700, 700));
+        assert!(!a.contains(&key(2)) && a.contains(&key(3)));
+        // Already fits: nothing dropped.
+        a.make_room(300);
+        assert_eq!(a.stats().bytes, 700);
+    }
+
     #[cfg(feature = "media")]
     #[test]
     fn caches_of_all_viewers_share_one_budget() {

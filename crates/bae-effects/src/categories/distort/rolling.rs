@@ -21,11 +21,11 @@ use std::sync::Arc;
 mod definition;
 static SHADER: Shader = Shader {
     label: "bae.effects/rolling-shutter",
-    source: concat!(
+    source: &[
         include_str!("../../effects/sampled.wgsl"),
         include_str!("../../effects/temporal/flow_sampling.wgsl"),
-        include_str!("rolling.wgsl")
-    ),
+        include_str!("rolling.wgsl"),
+    ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, fmt: wgpu::TextureFormat) -> Result<(), RenderError> {
     SHADER.kernel(rt, fmt)?;

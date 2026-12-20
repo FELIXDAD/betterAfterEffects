@@ -566,6 +566,12 @@ impl GpuPreview {
         self.engine.renderer.pool_stats()
     }
 
+    /// Frames in the viewer renderer's frame cache (benchmarks).
+    #[cfg(test)]
+    pub(crate) fn cached_frames(&self) -> usize {
+        self.engine.renderer.frame_cache().stats().entries
+    }
+
     /// Whether the renderer keeps frames' working textures for the next one.
     #[cfg(test)]
     pub(crate) fn continuous(&self) -> bool {

@@ -314,6 +314,7 @@ const ZH: &[(&str, &str)] = &[
     ("New Sublayer", "新建工程层"),
     ("Set Edit Target", "设置编辑目标"),
     ("Push Down Overrides", "下推覆盖"),
+    ("Edit in That Layer", "改在那一层"),
     ("Merge Sublayer", "合并工程层"),
     ("Relink Asset", "重新链接素材"),
     ("This panel is not available.", "此面板不可用。"),
