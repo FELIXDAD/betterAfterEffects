@@ -135,6 +135,63 @@ pub fn arriving_sublayer_index(stage: &Stage, id: &bae_model::SublayerId) -> usi
         .count()
 }
 
+/// [`arriving_sublayer_index`] in a project that follows a published layout
+/// ([`crate::Layout`], someone who joined through a hub): a sublayer `order`
+/// lists goes where `order` puts it among the sublayers there (before the
+/// first it ranks after, else after the last it ranks before); one it does
+/// not list, by the usual rule.
+pub fn arriving_sublayer_index_in(
+    stage: &Stage,
+    id: &bae_model::SublayerId,
+    order: &[bae_model::SublayerId],
+) -> usize {
+    let rank = |s: &bae_model::SublayerId| order.iter().position(|o| o == s);
+    let Some(own) = rank(id) else {
+        return arriving_sublayer_index(stage, id);
+    };
+    let stack = stage.layer_stack();
+    if let Some(i) = stack.iter().position(|s| rank(s).is_some_and(|r| r > own)) {
+        return i;
+    }
+    match stack.iter().rposition(|s| rank(s).is_some_and(|r| r < own)) {
+        Some(i) => i + 1,
+        None => arriving_sublayer_index(stage, id),
+    }
+}
+
+/// Stack `stage`'s sublayers as `order` does: those it lists in its order,
+/// those it does not where a sublayer that arrives goes (proposal layers on
+/// top by ID, others at the bottom, in their order). Returns whether the
+/// order changed.
+pub fn follow_layout(
+    stage: &mut Stage,
+    order: &[bae_model::SublayerId],
+) -> Result<bool, SyncError> {
+    let current = stage.layer_stack().to_vec();
+    let listed = order.iter().filter(|id| current.contains(id));
+    let mut top: Vec<&bae_model::SublayerId> = current
+        .iter()
+        .filter(|id| !order.contains(id) && id.is_agent_proposal())
+        .collect();
+    top.sort();
+    let bottom = current
+        .iter()
+        .filter(|id| !order.contains(id) && !id.is_agent_proposal());
+    let wanted: Vec<bae_model::SublayerId> = top
+        .into_iter()
+        .chain(listed)
+        .chain(bottom)
+        .cloned()
+        .collect();
+    if wanted == current {
+        return Ok(false);
+    }
+    for (i, id) in wanted.iter().enumerate() {
+        stage.move_sublayer(id, i)?;
+    }
+    Ok(true)
+}
+
 fn stage_layer<'s>(stage: &'s Stage, doc: &DocKey) -> Result<&'s bae_model::Sublayer, SyncError> {
     doc.as_sublayer()
         .and_then(|id| stage.sublayer(id))
@@ -244,6 +301,31 @@ mod tests {
 
     fn at(stack: &[&str], id: &str) -> usize {
         arriving_sublayer_index(&stage(stack), &SublayerId::new(id).unwrap())
+    }
+
+    /// Placed by a published layout: where it puts the sublayer among those
+    /// there; one it does not list by the usual rule. Following it reorders
+    /// what is there.
+    #[test]
+    fn a_published_layout_places_and_orders_sublayers() {
+        let order: Vec<SublayerId> = ["notes", "agent/claude", "root"]
+            .iter()
+            .map(|s| SublayerId::new(s).unwrap())
+            .collect();
+        let at = |stack: &[&str], id: &str| {
+            super::arriving_sublayer_index_in(&stage(stack), &SublayerId::new(id).unwrap(), &order)
+        };
+        assert_eq!(at(&["root"], "notes"), 0);
+        assert_eq!(at(&["root"], "agent/claude"), 0);
+        assert_eq!(at(&["agent/claude", "root"], "notes"), 0);
+        assert_eq!(at(&["notes", "root"], "agent/claude"), 1);
+        assert_eq!(at(&["notes", "agent/claude"], "root"), 2);
+        assert_eq!(at(&["root"], "extra"), 1);
+        let mut s = stage(&["agent/zed", "root", "agent/claude", "extra", "notes"]);
+        assert!(super::follow_layout(&mut s, &order).unwrap());
+        let got: Vec<&str> = s.layer_stack().iter().map(SublayerId::as_str).collect();
+        assert_eq!(got, ["agent/zed", "notes", "agent/claude", "root", "extra"]);
+        assert!(!super::follow_layout(&mut s, &order).unwrap());
     }
 
     /// A proposal layer at the strongest end, among the others by ID; any

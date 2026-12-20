@@ -65,7 +65,11 @@
             } catch (err) {
                 e.value = null;
             }
-            if (expr !== "") e.expression = expr;
+            if (expr !== "") {
+                e.expression = expr;
+                // An expression that fails (say, an effect it names is gone).
+                if (p.expressionError) e.expressionError = p.expressionError;
+            }
             if (keyed) {
                 e.keys = [];
                 for (var k = 1; k <= p.numKeys; k++) {

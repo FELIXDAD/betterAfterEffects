@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+flate2.workspace = true
 bae-model.workspace = true
 glam = { workspace = true, features = ["serde"] }
 serde = { workspace = true, features = ["rc"] }
@@ -26,3 +27,7 @@ serde_json.workspace = true
 [[bench]]
 name = "expressions"
 harness = false
+
+[build-dependencies]
+# build.rs deflates the embedded scripts (inflated once at run time).
+flate2.workspace = true

@@ -2,6 +2,7 @@
 //! byte is written ([`unwritable`]): each with the comp and layer (or the
 //! footage item) it is on, for "Save as AE project" to say so.
 
+use super::effects::{self, EffectDefs};
 use super::{Importer, children, extension, name, split_path, string};
 use crate::Interchange;
 use bae_model::{PrimTree, Value};
@@ -28,8 +29,13 @@ pub enum Unwritable {
     /// An effect defined in the project itself (a pseudo effect, such as a
     /// Dropdown Menu Control).
     PseudoEffect(String),
-    /// An effect parameter of a kind this writer does not know.
+    /// An effect parameter of a kind this writer does not know, one BAE's
+    /// definition of one of AE's effects lacks, or one only BAE has (set
+    /// away from its default).
     EffectParameter(String),
+    /// One of AE's own effects BAE has no definition of (its parameters'
+    /// defaults and ranges are not known).
+    UnknownEffect(String),
     /// An expression that is turned off.
     DisabledExpression(String),
     /// A mask with variable-width feather.
@@ -55,6 +61,7 @@ impl std::fmt::Display for NotWritable {
             Unwritable::EffectData(e) => format!("the data of the effect {e}"),
             Unwritable::PseudoEffect(e) => format!("the effect {e}, defined in the project"),
             Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
+            Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
             Unwritable::DisabledExpression(p) => format!("the disabled expression on {p}"),
             Unwritable::MaskFeather(m) => format!("the variable-width feather of {m}"),
             Unwritable::WorkingGamma => "the working gamma".to_owned(),
@@ -68,10 +75,10 @@ impl std::fmt::Display for NotWritable {
 
 /// Everything in `doc` a new `.aep` cannot carry yet (empty: it can be
 /// written).
-pub fn unwritable(doc: &Interchange) -> Vec<NotWritable> {
+pub fn unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Vec<NotWritable> {
     let mut out = Vec::new();
     for t in &doc.prims {
-        walk(t, "", &mut out);
+        walk(t, "", &mut out, defs);
     }
     out
 }
@@ -85,7 +92,7 @@ fn ty(t: &PrimTree) -> &str {
     t.spec.prim_type.as_ref().map_or("", |p| p.as_str())
 }
 
-fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>) {
+fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn EffectDefs) {
     let mut push = |place: &str, what| {
         out.push(NotWritable {
             place: place.to_owned(),
@@ -172,6 +179,21 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>) {
                     push(&here, Unwritable::PseudoEffect(label.to_owned()));
                     continue;
                 }
+                let def: Option<bae_model::EffectDef> =
+                    string(effect, bae_model::effect::DEFINITION_ATTR)
+                        .and_then(|j| serde_json::from_str(j).ok())
+                        .or_else(|| defs.def(mn));
+                match effects::plan(effect, mn, def.as_ref()) {
+                    Ok(_) => {}
+                    Err(effects::Problem::NoDefinition) => {
+                        push(&here, Unwritable::UnknownEffect(label.to_owned()));
+                        continue;
+                    }
+                    Err(effects::Problem::Parameter(_)) => {
+                        push(&here, Unwritable::EffectParameter(label.to_owned()));
+                        continue;
+                    }
+                }
                 for (k, a) in &effect.spec.attrs {
                     let Some(id) = k.strip_prefix("param:") else {
                         continue;
@@ -223,6 +245,6 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>) {
         }
     }
     for c in &t.children {
-        walk(c, &here, out);
+        walk(c, &here, out, defs);
     }
 }

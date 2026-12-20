@@ -45,6 +45,10 @@ const CHECKPOINTS: &str = "checkpoints";
 const BRANCHES: &str = "branches";
 /// Root map: merge ID → merge record.
 const MERGES: &str = "merges";
+/// Root map: the stack and path mappings someone sharing the project last
+/// published ([`History::layout`]).
+const LAYOUT: &str = "layout";
+const K_PATH_MAPPINGS: &str = "path_mappings";
 const K_FROM: &str = "from";
 const K_FROM_CHECKPOINT: &str = "from_checkpoint";
 const K_BASE: &str = "base";
@@ -307,6 +311,42 @@ impl History {
     /// The underlying document (read-only use).
     pub fn doc(&self) -> &LoroDoc {
         &self.doc
+    }
+
+    /// The project's layout as someone sharing it last published it
+    /// ([`set_layout`](Self::set_layout)); `None` if nobody did (a project
+    /// shared only by older builds, which do not know it).
+    pub fn layout(&self) -> Option<Layout> {
+        let LoroValue::Map(m) = self.doc.get_map(LAYOUT).get_deep_value() else {
+            return None;
+        };
+        m.get(K_STACK)?;
+        let path_mappings = match m.get(K_PATH_MAPPINGS) {
+            Some(LoroValue::String(s)) => serde_json::from_str(s).unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        Some(Layout {
+            layer_stack: read_stack(m.get(K_STACK)),
+            path_mappings,
+        })
+    }
+
+    /// Publish `layout` as the project's (spec 2.5; last writer wins). Like a
+    /// version, not a command: not undone by Edit ▸ Undo. Returns whether it
+    /// changed anything. Older builds keep the map as it is and never read
+    /// it.
+    pub fn set_layout(&mut self, author: &AuthorId, layout: &Layout) -> Result<bool, SyncError> {
+        if self.layout().as_ref() == Some(layout) {
+            return Ok(false);
+        }
+        let map = self.doc.get_map(LAYOUT);
+        map.insert(K_STACK, stack_json(&layout.layer_stack))?;
+        let mappings = serde_json::to_string(&layout.path_mappings).expect("strings");
+        map.insert(K_PATH_MAPPINGS, mappings)?;
+        map.insert(K_AUTHOR, author.as_str())?;
+        map.insert(K_AT, now_ms())?;
+        self.commit(author, "layout.set");
+        Ok(true)
     }
 
     pub fn version(&self) -> VersionVector {
@@ -1644,6 +1684,17 @@ fn restore_tree(index: &NodeIndex<'_>, node: TreeID, name: String) -> PrimTree {
 pub(crate) fn deleted_branch(history: &LoroDoc, id: &BranchId) -> bool {
     let map = history.get_map(BRANCHES);
     map.get(id.as_str()).is_none() && map.get_last_editor(id.as_str()).is_some()
+}
+
+/// How a project's sublayers are stacked and its paths mapped, as someone
+/// sharing it published it ([`History::layout`], spec 2.5): `project.json`
+/// holds them, which a hub does not have, so someone joining through one
+/// starts from this.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layout {
+    /// Sublayer IDs, strongest first.
+    pub layer_stack: Vec<SublayerId>,
+    pub path_mappings: Vec<bae_model::PathMapping>,
 }
 
 // ---- syncing the history document ----

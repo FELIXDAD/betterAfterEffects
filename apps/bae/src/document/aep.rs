@@ -43,6 +43,10 @@ impl Document {
     pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<AepSource> {
         let source = self.aep.as_ref();
         let model = export::export(self.stage(), &Default::default());
+        // Effects BAE has are matched by the registries the effect crates
+        // published (as when opening an `.aep`).
+        let resources = bae_app::Resources::default();
+        let effects = AppEffects(bae_ui_motion::ae_effect_lookup(&resources));
         let source = source.filter(|s| aep::is_aep(&s.bytes));
         let bytes = match source {
             Some(prev)
@@ -56,11 +60,11 @@ impl Document {
                     return Err(not_exported(&model).into());
                 }
                 if let Some(prev) = source {
-                    let result = aep::encode_edits(&prev.bytes, &prev.model, &model)?;
+                    let result = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects)?;
                     anyhow::ensure!(result != prev.bytes, "no encoded AE change");
                     result
                 } else {
-                    aep::encode(&model).map_err(not_writable)?
+                    aep::encode(&model, &effects).map_err(not_writable)?
                 }
             }
         };
@@ -75,6 +79,24 @@ impl Document {
         })
     }
 }
+/// BAE's effect definitions (the registries the effect crates published),
+/// and the names AE shows for each of its effects that is not renamed (in
+/// English and in Chinese).
+struct AppEffects<F>(F);
+
+impl<F: Fn(&str) -> Option<bae_model::EffectDef>> aep::EffectDefs for AppEffects<F> {
+    fn def(&self, match_name: &str) -> Option<bae_model::EffectDef> {
+        (self.0)(match_name)
+    }
+    fn default_names(&self, match_name: &str) -> Vec<String> {
+        bae_ui_motion::effects::directory()
+            .iter()
+            .filter(|e| e.match_name == match_name)
+            .flat_map(|e| [e.name.to_owned(), e.name_zh.to_owned()])
+            .collect()
+    }
+}
+
 /// "Save as AE project" refused, with what and where in the UI's language
 /// (the save dialog shows it as it is).
 #[derive(Debug)]
@@ -224,6 +246,9 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         Unwritable::EffectParameter(e) => {
             tr("a parameter of the effect “{effect}”").replace("{effect}", e)
         }
+        Unwritable::UnknownEffect(e) => {
+            tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
+        }
         Unwritable::DisabledExpression(p) => {
             tr("the disabled expression on {property}").replace("{property}", p)
         }
@@ -243,6 +268,31 @@ mod tests {
     use crate::document::Outcome;
     use bae_ui::Invocation;
     use serde_json::json;
+
+    /// Each of AE's own effects BAE has can be written as AE's: BAE's
+    /// definition has each parameter AE has, of a kind that carries AE's
+    /// (`aep::missing_ae_params`). OCIO CDL Transform's Direction is a popup
+    /// in AE and a number in BAE.
+    #[test]
+    fn bae_defines_every_parameter_of_aes_own_effects() {
+        let mut missing: Vec<(String, Vec<u32>)> = bae_effects::builtins()
+            .iter()
+            .map(|b| b.registered_def())
+            .map(|d| {
+                (
+                    d.match_name.clone(),
+                    aep::missing_ae_params(&d.match_name, &d),
+                )
+            })
+            .filter(|(_, m)| !m.is_empty())
+            .collect();
+        missing.sort();
+        assert_eq!(
+            missing,
+            [("ADBE OCIO CDL Transform".to_owned(), vec![2])],
+            "{missing:?}"
+        );
+    }
 
     /// The same content in many places is one line naming three of them; at
     /// most ten lines, then how many places are left.

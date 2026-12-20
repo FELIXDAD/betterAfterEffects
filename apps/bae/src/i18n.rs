@@ -405,6 +405,10 @@ const ZH: &[(&str, &str)] = &[
         "“{what}”, which an AE project has no place for",
         "“{what}”（AE 项目里没有对应的设置）",
     ),
+    (
+        "the effect “{effect}”, which BAE does not know yet",
+        "BAE 还不认识的效果“{effect}”",
+    ),
     ("{places} and {n} more", "{places}，另有 {n} 处"),
     ("{n} more places", "还有 {n} 处"),
 ];
