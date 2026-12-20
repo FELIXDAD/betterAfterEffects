@@ -65,7 +65,10 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
     };
     let registries = runtime.registries().clone();
     let notices = runtime.with_host(|h| h.notices().clone());
-    let cache = dirs.cache.join("aex-plugins.json");
+    let cache = Arc::new(catalog::CacheFile::new(dirs.cache.join("aex-plugins.json")));
+    if !wait {
+        app.insert_resource(catalog::SaveOnExit(cache.clone()));
+    }
     let (pending, registering) = bae_app::PendingRegistrations::start();
     let register = move || {
         let folders = plugin_folders();

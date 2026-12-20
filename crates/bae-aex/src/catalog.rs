@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::UNIX_EPOCH;
 
 use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
@@ -163,6 +163,50 @@ pub struct Registered {
     pub from_ae: Vec<String>,
 }
 
+/// The description cache for one scan. The app can save a partial scan
+/// without keeping the descriptions alive after registration finishes.
+pub struct CacheFile {
+    path: PathBuf,
+    active: OnceLock<Weak<Scan>>,
+}
+
+impl CacheFile {
+    /// Use the catalog at this path for one registration pass.
+    pub fn new(path: PathBuf) -> Self {
+        Self {
+            path,
+            active: OnceLock::new(),
+        }
+    }
+
+    fn save(&self) {
+        let Some(scan) = self.active.get().and_then(Weak::upgrade) else {
+            return;
+        };
+        // Describing a file releases this lock. Never join a runner at exit.
+        let mut cache = scan.cache.lock();
+        if !cache.changed {
+            return;
+        }
+        let result = serde_json::to_vec(&*cache)
+            .map_err(std::io::Error::other)
+            .and_then(|bytes| bae_platform::settings::write_atomic(&self.path, &bytes));
+        match result {
+            Ok(()) => cache.changed = false,
+            Err(error) => tracing::warn!("Could not save AE plug-in descriptions: {error}"),
+        }
+    }
+}
+
+/// Owned by the app, independently of its detached scanner.
+pub(crate) struct SaveOnExit(pub Arc<CacheFile>);
+
+impl Drop for SaveOnExit {
+    fn drop(&mut self) {
+        self.0.save();
+    }
+}
+
 /// Finds the effects in `folders`, describes those not in the cache at
 /// `cache_file` (or described by another build of `runner_exe`) with
 /// `runner_exe`, and registers them. Publish the PiPL index before starting
@@ -171,7 +215,7 @@ pub fn register_installed(
     registries: &AppEffectRegistries,
     notices: &Notices,
     runner_exe: &Path,
-    cache_file: &Path,
+    cache_file: &CacheFile,
     folders: &[PathBuf],
     registering: bae_app::Registering,
 ) -> Registered {
@@ -181,9 +225,14 @@ pub fn register_installed(
         notices,
         runner_exe,
         cache_file,
-        folders,
+        scan(folders),
         registering,
-        Box::new(move |path| Runner::start(&runner).and_then(|mut r| r.describe(path))),
+        Box::new(move |path| {
+            let start = std::time::Instant::now();
+            let result = Runner::start(&runner).and_then(|mut r| r.describe(path));
+            tracing::debug!(file = ?path.file_name(), elapsed = ?start.elapsed(), "AE plug-in describe");
+            result
+        }),
     )
 }
 
@@ -198,18 +247,17 @@ fn register_with(
     registries: &AppEffectRegistries,
     notices: &Notices,
     runner_exe: &Path,
-    cache_file: &Path,
-    folders: &[PathBuf],
+    cache_file: &CacheFile,
+    (found, skipped): (Vec<Installed>, Vec<String>),
     registering: bae_app::Registering,
     describe: Describe,
 ) -> Registered {
-    let (found, skipped) = scan(folders);
     let done = Registered {
         problems: skipped,
         ..Registered::default()
     };
     let runner = stamp(runner_exe);
-    let cache = match std::fs::read(cache_file)
+    let cache = match std::fs::read(&cache_file.path)
         .ok()
         .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
     {
@@ -231,8 +279,18 @@ fn register_with(
     for f in found {
         files.entry(f.path.clone()).or_default().push(f);
     }
+    // Publish all names together, but let cached effects reach the menus
+    // before any unrelated runner can block or crash. Keep file order
+    // within each group. A project reader may still claim any job.
+    let mut files: Vec<_> = files.into_iter().collect();
+    files.sort_by_cached_key(|(path, _)| {
+        cache
+            .files
+            .get(path)
+            .is_none_or(|file| file.stamp != stamp(path))
+    });
     let learned = Arc::new(crate::learned::Learned::load(
-        cache_file.with_file_name("aex-learned.json"),
+        cache_file.path.with_file_name("aex-learned.json"),
     ));
     let scan = Arc::new(Scan {
         registries: registries.clone(),
@@ -243,6 +301,10 @@ fn register_with(
         learned,
         done: Mutex::new(done),
     });
+    cache_file
+        .active
+        .set(Arc::downgrade(&scan))
+        .expect("one scan per cache file");
     registering.run(files.into_iter().map(|(path, effects)| {
         let names = effects
             .iter()
@@ -251,15 +313,7 @@ fn register_with(
         let scan = scan.clone();
         (names, move || scan.register_file(path, effects))
     }));
-    let cache = scan.cache.lock();
-    if cache.changed
-        && let Ok(bytes) = serde_json::to_vec(&*cache)
-    {
-        if let Some(dir) = cache_file.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let _ = std::fs::write(cache_file, bytes);
-    }
+    cache_file.save();
     std::mem::take(&mut *scan.done.lock())
 }
 
@@ -469,6 +523,95 @@ fn register(
 mod tests {
     use super::*;
 
+    /// An unrelated file is still loading when the user exits. The effect
+    /// requested by the project should already be available next start,
+    /// even if that earlier file blocks again.
+    #[test]
+    fn early_exit_saves_project_effects_and_cache_hits_register_first() {
+        use bae_aex_host::caps::EffectCaps;
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        let root = std::env::temp_dir().join(format!("bae-aex-resume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let runner = root.join("runner");
+        let path = root.join("cache.json");
+        let mut found = Vec::new();
+        for name in ["Blocked", "Needed"] {
+            // Use synthetic PiPLs directly, independent of the host OS.
+            let path = root.join(format!("{name}.plugin"));
+            bae_aex_host::testing::effect_bundle(&path, name, name, 1);
+            let file = bae_aex_host::binary::read_plugin(&path).unwrap();
+            found.push(Installed {
+                path,
+                effect: 0,
+                descriptor: file.effects[0].clone(),
+                in_ae: false,
+            });
+        }
+        std::fs::write(&runner, "1").unwrap();
+        let registries = || AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let first = registries();
+        let (pending, registering) = bae_app::PendingRegistrations::start();
+        let cache = Arc::new(CacheFile::new(path.clone()));
+        let on_exit = SaveOnExit(cache.clone());
+        let (started, blocked) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let wait = Mutex::new(wait);
+        std::thread::scope(|scope| {
+            let files = found.clone();
+            scope.spawn(|| {
+                register_with(
+                    &first,
+                    &Notices::default(),
+                    &runner,
+                    &cache,
+                    (files, Vec::new()),
+                    registering,
+                    Box::new(move |file| {
+                        if file.ends_with("Blocked.plugin") {
+                            started.send(()).unwrap();
+                            wait.lock().recv_timeout(Duration::from_secs(5)).unwrap();
+                            return Ok(Vec::new());
+                        }
+                        Ok(vec![Ok(EffectInfo {
+                            name: "Needed".into(),
+                            category: "Test".into(),
+                            match_name: "Needed".into(),
+                            caps: EffectCaps::default(),
+                            params: Vec::new(),
+                            idle: false,
+                        })])
+                    }),
+                );
+            });
+            blocked.recv_timeout(Duration::from_secs(5)).unwrap();
+            pending.resolve("Needed");
+            drop(on_exit);
+            let second = registries();
+            let definitions = second.definitions.clone();
+            let done = register_with(
+                &second,
+                &Notices::default(),
+                &runner,
+                &CacheFile::new(path),
+                (found, Vec::new()),
+                bae_app::PendingRegistrations::start().1,
+                Box::new(move |file| {
+                    assert!(file.ends_with("Blocked.plugin"));
+                    assert!(definitions.get(&registry_id("Needed")).is_some());
+                    Ok(Vec::new())
+                }),
+            );
+            assert_eq!(done.effects, 1);
+            resume.send(()).unwrap();
+        });
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// A plug-in that hangs when its effects are read (its runner is
     /// stopped as not answering) is read once, not again right away; it
     /// is said not to be loaded, and the scan goes on to the next file.
@@ -517,8 +660,8 @@ mod tests {
             &registries,
             &notices,
             &runner,
-            &root.join("cache/aex-plugins.json"),
-            std::slice::from_ref(&folder),
+            &CacheFile::new(root.join("cache/aex-plugins.json")),
+            scan(std::slice::from_ref(&folder)),
             bae_app::PendingRegistrations::start().1,
             describe,
         );
@@ -565,8 +708,8 @@ mod tests {
                 &registries,
                 &notices,
                 &runner,
-                &cache,
-                std::slice::from_ref(&folder),
+                &CacheFile::new(cache.clone()),
+                scan(std::slice::from_ref(&folder)),
                 bae_app::PendingRegistrations::start().1,
                 describe,
             );
