@@ -1,0 +1,69 @@
+# AE 老工程的兼容规则
+
+老版本 AE 保存的工程，AE 26 打开时会按一些规则把它“升级”成现在的样子。BAE 读 `.aep` 时照做，不自己猜。这一页列出这些规则，每条写明依据：
+
+- **实测**：用 AE 26.2.1 打开老工程，或者打开从零搭的工程，用脚本（`tools/ae/aectl`）把每个图层读出来，再和 BAE 导入同一个文件的结果逐项比较。
+- **文档**：Adobe 公开的帮助、发布说明、官方社区公告。
+
+只参考 AE 的行为和公开文档，不看、不拷 AE 的实现。
+
+导入器的规则集中在 `crates/bae-interop-ae/src/aep/legacy.rs`。
+
+## 怎么判断是哪一版存的
+
+`.aep` 开头的 `svap` 块（`head` 块的第 4–7 字节也是它）记录了保存它的 AE 版本：
+
+| 文件 | `svap` |
+|---|---|
+| AE 18（Beta，2021 年 3 月，macOS）保存的官方基准工程 | `0b508416` |
+| AE 26.0 build 67（Windows），BAE 的写入器照它写 | `0f100643` |
+| AE 26.2.1 build 2（macOS）新建保存 | `0f910e02` |
+
+最后一个字节是构建号；小版本号、补丁号在中间的几位。主版本号怎么编码，这三个样本还定不下来。所以每条规则都不按版本号判断，而是看 AE 做那次改动时在文件里加的那部分：有，就是改动以后存的。
+
+## 规则
+
+### 1. 轨道遮罩：AE 23.0 以前，遮罩就是上面一层
+
+- **规则**：AE 23.0（2023 版）以前，轨道遮罩只能用紧挨着的上面一层，文件里不写遮罩图层。BAE 导入这种工程时，遮罩图层补成上面一层；最上面一层没有上面的图层，不补。
+- **怎么认**：图层头 `ldta` 只有 160 字节，AE 23 在第 160 字节加了遮罩图层 id，从此是 164 字节。
+- **AE 23 以后存的工程**：照文件读。只有遮罩类型、没有遮罩图层，就是没有遮罩。
+- **依据**：
+  - 文档：Adobe 在 AE 23.0 测试版公告里说，可以选任意图层做轨道遮罩，用了轨道遮罩的老工程打开时会做一次工程版本转换，结果正确（[Feature Focus: Selectable Track Matte Layers have arrived](https://community.adobe.com/t5/after-effects-beta-discussions/feature-focus-selectable-track-matte-layers-have-arrived/td-p/13110013)）。另见 Frame.io 对新旧做法的说明（[Apply a Track Matte to Multiple Layers in After Effects](https://blog.frame.io/2023/06/21/insider-tips-apply-a-track-matte-to-multiple-layers-in-after-effects/)）。
+  - 实测（2026-12-20，AE 26.2.1）：用 AE 打开上表里那个 2021 年的基准工程。14 个用了轨道遮罩的图层，`trackMatteLayer` 都是上面一层（序号减 1）。BAE 导入同一个文件后，15 个合成、169 个图层的遮罩类型和遮罩图层都和 AE 一致。其中三个 4K 素材层单独渲染第 175 帧，和 AE 的平均差从 57–84 级降到约 0.6 级。这个工程只在本机只读打开，不进仓库。
+  - 测试：`crates/bae-interop-ae/tests/write_aep.rs` 的 `track_mattes_of_projects_before_2023_are_the_layer_above`。用 BAE 的写入器从零写一个三层工程，再把 `ldta` 截成 160 字节，当作 AE 23 以前的格式。
+
+### 2. 表达式引擎：没存引擎的，是 Legacy ExtendScript
+
+- **规则**：工程的表达式引擎照文件读。`ExEn` 列表里的 `Utf8` 是 `javascript-1.0` 就是 JavaScript，是 `extendscript` 就是 Legacy ExtendScript。AE 16.0 以前存的工程没有 `ExEn`，用 Legacy ExtendScript。BAE 另存 `.aep` 时也照工程的设置写，以前总是写 `javascript-1.0`。
+- **依据**：
+  - 文档：Adobe 帮助说，AE 16.0 起有 JavaScript 表达式引擎，用旧版本保存的工程默认使用 Legacy ExtendScript，可以在“项目设置 › 表达式”里改（[Syntax differences between expression engines](https://helpx.adobe.com/after-effects/using/legacy-and-extend-script-engine.html)）。
+  - 实测（2026-12-20，AE 26.2.1）：新建工程默认写 `javascript-1.0`；把 `app.project.expressionEngine` 设成 `"extendscript"` 再保存，写的是 `extendscript`。那个 2021 年的基准工程里是 `javascript-1.0`，AE 26 读出来也是 `javascript-1.0`。
+  - 测试：`write_aep.rs` 的 `the_expression_engine_is_kept_and_old_projects_are_extendscript`，包括去掉 `ExEn` 的情况。
+- **BAE 里的效果**：Legacy ExtendScript 工程只接受 ES3 语法（`let`、箭头函数等报 AE 的语法错误），见 `crates/bae-anim/src/expr/mod.rs`。
+
+### 3. 蒙版羽化衰减：默认平滑
+
+- **规则**：蒙版的羽化衰减有“平滑”和“线性”两种，默认平滑。照文件读。
+- **依据**：
+  - 文档：AE 用户手册（CS6 / CC）写明“图层 › 蒙版 › 羽化衰减”默认是平滑（Smooth (default)），也可以选线性（[Adobe After Effects User Manual，第 407 页](https://www.manualsdir.com/manuals/753844/adobe-after-effects.html?page=407)）。
+  - 实测（2026-12-20，AE 26.2.1）：那个 2021 年工程里 26 个蒙版都是平滑。BAE 导入后，每个蒙版的模式、反转、衰减都和 AE 一致。
+- **还没做**：BAE 渲染蒙版时还不区分衰减方式，读进来的线性衰减按平滑画。
+
+### 4. 其他已经核对一致的
+
+同一个 2021 年的工程，下面这些 BAE 导入的结果和 AE 26 打开后读出来的逐图层一致，没有发现需要升级的地方：
+
+- 图层的“保持基础透明度”；
+- 蒙版模式和反转。
+
+## 还要核对的
+
+- 效果“合成选项”里引用的蒙版：另一项工作在核对，结果写进本页。
+- 更老的工程（AE CC 2018 以前）：手上没有样本。AE 26 只能“另存为”上一个大版本，所以要用实测得到的规则构造测试文件。
+
+## 怎么核对
+
+1. 拿 AE 锁，用 `tools/ae/aectl run` 跑一个只读脚本：打开工程，逐个合成、逐个图层读出 `hasTrackMatte`、`trackMatteType`、`trackMatteLayer`、`isTrackMatte`、`preserveTransparency`、`blendingMode`，以及每个蒙版的 `maskMode`、`inverted`、`maskFeatherFalloff`、`rotoBezier`、扩展和羽化。写成 JSON 后不保存关闭。
+2. 用 `bae_interop_ae::read_project` 读同一个文件，按合成名和图层序号对齐，逐项比较。
+3. 不一致的地方，就是导入器要补的规则。规则写进 `legacy.rs` 和本页，并配一条用从零搭的工程做的测试。
