@@ -79,7 +79,9 @@ pub fn fix_expressions(tx: &mut Transaction<'_>, old: &str, new: &str) -> Vec<(P
         .into_iter()
         .filter(|(path, attr, _)| {
             let stage = tx.stage();
-            let locked = stage.layer_of(path).is_some_and(|l| stage.is_layer_locked(&l));
+            let locked = stage
+                .layer_of(path)
+                .is_some_and(|l| stage.is_layer_locked(&l));
             !locked
                 && evaluator
                     .expression_error(stage, path, attr, Time::ZERO)
@@ -116,7 +118,11 @@ fn collect(stage: &Stage, path: &PrimPath, old: &str, out: &mut Vec<(PrimPath, S
             let Some(e) = view.attr(attr).and_then(|s| s.expression.as_ref()) else {
                 continue;
             };
-            if e.enabled && ['"', '\''].iter().any(|&q| e.source.contains(&quoted(old, q))) {
+            if e.enabled
+                && ['"', '\'']
+                    .iter()
+                    .any(|&q| e.source.contains(&quoted(old, q)))
+            {
                 out.push((path.clone(), attr.to_owned(), e.source.clone()));
             }
         }

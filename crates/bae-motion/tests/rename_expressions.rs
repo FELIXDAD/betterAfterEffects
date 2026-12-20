@@ -35,7 +35,12 @@ fn set(tx: &mut Transaction<'_>, path: &str, attr: &str, spec: AttrSpec) {
 
 fn named(tx: &mut Transaction<'_>, path: &str, t: PrimType, name: &str) {
     prim(tx, path, t);
-    set(tx, path, "name", AttrSpec::with_value(Value::String(name.into())));
+    set(
+        tx,
+        path,
+        "name",
+        AttrSpec::with_value(Value::String(name.into())),
+    );
 }
 
 fn comp(tx: &mut Transaction<'_>, id: &str, name: &str) {
@@ -46,7 +51,12 @@ fn comp(tx: &mut Transaction<'_>, id: &str, name: &str) {
 fn layer(tx: &mut Transaction<'_>, comp: &str, id: &str, name: &str) -> String {
     let path = format!("/comps/{comp}/layers/{id}");
     named(tx, &path, PrimType::LAYER, name);
-    set(tx, &path, "kind", AttrSpec::with_value(Value::Enum("null".into())));
+    set(
+        tx,
+        &path,
+        "kind",
+        AttrSpec::with_value(Value::Enum("null".into())),
+    );
     path
 }
 
@@ -61,7 +71,12 @@ fn slider(tx: &mut Transaction<'_>, layer: &str, id: &str, name: &str) {
         "match_name",
         AttrSpec::with_value(Value::String("ADBE Slider Control".into())),
     );
-    set(tx, &fx, "param:0001", AttrSpec::with_value(Value::Float(2.0)));
+    set(
+        tx,
+        &fx,
+        "param:0001",
+        AttrSpec::with_value(Value::Float(2.0)),
+    );
 }
 
 fn expr(tx: &mut Transaction<'_>, layer: &str, attr: &str, value: Value, src: &str, on: bool) {
@@ -86,14 +101,30 @@ const V3: Value = Value::Vec3([0.0; 3]);
 const CASES: &[(&str, &str, &str)] = &[
     ("same_dq", "/comps/A/layers/user1", "transform:position"),
     ("same_sq", "/comps/A/layers/user1", "transform:rotation"),
-    ("comment_dynamic", "/comps/A/layers/user1", "transform:opacity"),
+    (
+        "comment_dynamic",
+        "/comps/A/layers/user1",
+        "transform:opacity",
+    ),
     ("effect_other", "/comps/A/layers/user1", "transform:scale"),
-    ("effect_own", "/comps/A/layers/user1", "transform:anchor_point"),
+    (
+        "effect_own",
+        "/comps/A/layers/user1",
+        "transform:anchor_point",
+    ),
     ("substring", "/comps/A/layers/user4", "transform:position"),
-    ("working_comment", "/comps/A/layers/user4", "transform:rotation"),
+    (
+        "working_comment",
+        "/comps/A/layers/user4",
+        "transform:rotation",
+    ),
     ("locked", "/comps/A/layers/user5", "transform:position"),
     ("other_comp", "/comps/B/layers/user2", "transform:position"),
-    ("other_comp_own_ctrl", "/comps/B/layers/user2", "transform:rotation"),
+    (
+        "other_comp_own_ctrl",
+        "/comps/B/layers/user2",
+        "transform:rotation",
+    ),
     ("disabled", "/comps/B/layers/user2", "transform:opacity"),
     ("syntax_error", "/comps/B/layers/user2", "transform:scale"),
     ("dup_first", "/comps/C/layers/user3", "transform:position"),
@@ -183,7 +214,10 @@ fn sources(stage: &Stage) -> Vec<(&'static str, String)> {
 }
 
 /// The cases whose expression changed from `before` to `after`, with it.
-fn changed(before: &[(&'static str, String)], after: &[(&'static str, String)]) -> Vec<(&'static str, String)> {
+fn changed(
+    before: &[(&'static str, String)],
+    after: &[(&'static str, String)],
+) -> Vec<(&'static str, String)> {
     before
         .iter()
         .zip(after)
@@ -214,47 +248,83 @@ fn a_rename_rewrites_the_expressions_it_breaks_as_ae_does() {
     assert_eq!(
         rename(&mut stage, "/comps/A/layers/ctrl", "控制 ctrl"),
         [
-            s("same_dq", r#"thisComp.layer("控制 ctrl").transform.position"#),
+            s(
+                "same_dq",
+                r#"thisComp.layer("控制 ctrl").transform.position"#
+            ),
             s("same_sq", "thisComp.layer('控制 ctrl').rotation"),
             s(
                 "comment_dynamic",
                 "// thisComp.layer(\"控制 ctrl\")\nvar n = \"控制 ctrl\"; thisComp.layer(n).transform.opacity"
             ),
-            s("effect_other", r#"var s = thisComp.layer("控制 ctrl").effect("Gain")("Slider"); [s, s, s]"#),
+            s(
+                "effect_other",
+                r#"var s = thisComp.layer("控制 ctrl").effect("Gain")("Slider"); [s, s, s]"#
+            ),
             s(
                 "substring",
                 r#"thisComp.layer("控制 ctrl").transform.position + thisComp.layer("ctrlbox").transform.position * 0"#
             ),
-            s("other_comp", r#"comp("A").layer("控制 ctrl").transform.position"#),
-            s("syntax_error", r#"comp("A").layer("控制 ctrl").transform.scale +"#),
+            s(
+                "other_comp",
+                r#"comp("A").layer("控制 ctrl").transform.position"#
+            ),
+            s(
+                "syntax_error",
+                r#"comp("A").layer("控制 ctrl").transform.scale +"#
+            ),
         ]
     );
     assert_eq!(
         rename(&mut stage, "/comps/A", "A2"),
         [
-            s("other_comp", r#"comp("A2").layer("控制 ctrl").transform.position"#),
-            s("syntax_error", r#"comp("A2").layer("控制 ctrl").transform.scale +"#),
+            s(
+                "other_comp",
+                r#"comp("A2").layer("控制 ctrl").transform.position"#
+            ),
+            s(
+                "syntax_error",
+                r#"comp("A2").layer("控制 ctrl").transform.scale +"#
+            ),
         ]
     );
     assert_eq!(
         rename(&mut stage, "/comps/A/layers/ctrl/effects/gain", "Gain2"),
-        [s("effect_other", r#"var s = thisComp.layer("控制 ctrl").effect("Gain2")("Slider"); [s, s, s]"#)]
+        [s(
+            "effect_other",
+            r#"var s = thisComp.layer("控制 ctrl").effect("Gain2")("Slider"); [s, s, s]"#
+        )]
     );
     assert_eq!(
         rename(&mut stage, "/comps/A/layers/user1/effects/fx", "Fx2"),
-        [s("effect_own", r#"var a = effect("Fx2")("Slider") + thisLayer.effect("Fx2")(1); [a, a, 0]"#)]
+        [s(
+            "effect_own",
+            r#"var a = effect("Fx2")("Slider") + thisLayer.effect("Fx2")(1); [a, a, 0]"#
+        )]
     );
     // `layer("dup")` is the first of the two: renaming the second breaks
     // nothing.
-    assert_eq!(rename(&mut stage, "/comps/C/layers/dup_2", "dup_second"), []);
+    assert_eq!(
+        rename(&mut stage, "/comps/C/layers/dup_2", "dup_second"),
+        []
+    );
     assert_eq!(
         rename(&mut stage, "/comps/C/layers/dup", "dup_first"),
-        [s("dup_first", r#"thisComp.layer("dup_first").transform.position"#)]
+        [s(
+            "dup_first",
+            r#"thisComp.layer("dup_first").transform.position"#
+        )]
     );
     let before_quote = sources(&stage);
     let quoted = rename(&mut stage, "/comps/A/layers/ctrl", r#"q"uote"#);
-    assert_eq!(quoted[0], s("same_dq", r#"thisComp.layer("q\"uote").transform.position"#));
-    assert_eq!(quoted[1], s("same_sq", r#"thisComp.layer('q"uote').rotation"#));
+    assert_eq!(
+        quoted[0],
+        s("same_dq", r#"thisComp.layer("q\"uote").transform.position"#)
+    );
+    assert_eq!(
+        quoted[1],
+        s("same_sq", r#"thisComp.layer('q"uote').rotation"#)
+    );
     // The rename and the expressions it fixed are one undo step.
     stage.undo(&author).unwrap();
     assert_eq!(sources(&stage), before_quote);
@@ -262,8 +332,20 @@ fn a_rename_rewrites_the_expressions_it_breaks_as_ae_does() {
     // expression, a working one naming it in a comment, a locked layer.
     let last = sources(&stage);
     let unchanged = |case: &str| last.iter().find(|(c, _)| *c == case).unwrap().1.clone();
-    assert_eq!(unchanged("other_comp_own_ctrl"), r#"thisComp.layer("ctrl").rotation"#);
-    assert_eq!(unchanged("disabled"), r#"comp("A").layer("ctrl").transform.opacity"#);
-    assert_eq!(unchanged("working_comment"), "// uses \"ctrl\"\nthisComp.layer(1).rotation");
-    assert_eq!(unchanged("locked"), r#"thisComp.layer("ctrl").transform.position"#);
+    assert_eq!(
+        unchanged("other_comp_own_ctrl"),
+        r#"thisComp.layer("ctrl").rotation"#
+    );
+    assert_eq!(
+        unchanged("disabled"),
+        r#"comp("A").layer("ctrl").transform.opacity"#
+    );
+    assert_eq!(
+        unchanged("working_comment"),
+        "// uses \"ctrl\"\nthisComp.layer(1).rotation"
+    );
+    assert_eq!(
+        unchanged("locked"),
+        r#"thisComp.layer("ctrl").transform.position"#
+    );
 }

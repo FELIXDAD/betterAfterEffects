@@ -42,7 +42,6 @@ pub use curve::{Curve, CurveKind};
 pub use effect_params::{EffectParams, set_effect_params};
 pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, layer_timing};
-pub use rename::{fix_expressions, follow_renames};
 pub use evaluated::{
     AssetInfo, AttrError, CameraState, DataRef, EvaluatedComp, EvaluatedEffect, EvaluatedLayer,
     EvaluatedMask, EvaluatedPrim, FrameBlending, GeometryState, Iris, LayerQuality, LayerSource,
@@ -57,6 +56,7 @@ pub use expr::{
     set_compiled_expressions,
 };
 pub use reads::{ExprRead, ReadKind, reads_touched};
+pub use rename::{fix_expressions, follow_renames};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};
 pub use transform::{AutoOrientRotation, Transform, default_camera};
