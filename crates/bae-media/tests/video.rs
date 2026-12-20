@@ -936,6 +936,7 @@ fn decode_throughput_4k() {
     let frames = 90_u32;
     for (name, codec) in [
         ("H.264", Codec::H264 { gop: 30 }),
+        ("HEVC", Codec::Hevc { gop: 30 }),
         ("ProRes 422", Codec::ProRes422),
         ("ProRes 4444", Codec::ProRes4444),
     ] {
