@@ -538,6 +538,9 @@ pub struct TimelinePanel {
     /// The marquee box the last frame painted, for tests.
     #[cfg(test)]
     pub(crate) last_marquee: Option<Rect>,
+    /// The pointers drawn on the rows last frame and where.
+    #[cfg(test)]
+    pub(crate) last_pointers: Vec<(String, Pos2)>,
     /// The bottom-left pane buttons (Layer Switches, Transfer Controls,
     /// In/Out/Duration/Stretch, Render Time), for tests.
     #[cfg(test)]
@@ -2097,6 +2100,71 @@ impl TimelinePanel {
             },
             comp_layers,
         );
+
+        // Pointers (others', agents') on the rows at a time, and this user's
+        // for them: the row under it and the time there.
+        {
+            use bae_ui::pointers::PointerAt;
+            let stage = cx.stage;
+            let comp = info.path.clone();
+            let mut over = ui.new_child(egui::UiBuilder::new().max_rect(graph_body));
+            over.set_clip_rect(graph_body.intersect(ui.clip_rect()));
+            let mine = |p: Pos2| -> Option<PointerAt> {
+                let time = if p.x >= axis.left { axis.t(p.x) } else { now };
+                if let Some((_, path, attr)) = prop_rows.iter().find(|(r, _, _)| r.contains(p)) {
+                    return Some(PointerAt::Timeline {
+                        comp: comp.clone(),
+                        layer: query::owning_layer(stage, path),
+                        prop: Some((path.clone(), attr.clone())),
+                        time,
+                    });
+                }
+                layer_rows
+                    .iter()
+                    .find(|(r, _)| r.contains(p))
+                    .map(|(_, layer)| PointerAt::Timeline {
+                        comp: comp.clone(),
+                        layer: Some(layer.clone()),
+                        prop: None,
+                        time,
+                    })
+            };
+            let prop_y = |path: &PrimPath, attr: &str| {
+                prop_rows
+                    .iter()
+                    .find(|(_, p, a)| p == path && a == attr)
+                    .map(|(r, _, _)| r.center().y)
+            };
+            let place = |at: &PointerAt| -> Option<Pos2> {
+                match at {
+                    PointerAt::Timeline {
+                        comp: c,
+                        layer,
+                        prop,
+                        time,
+                    } if *c == comp => {
+                        let y = prop.as_ref().and_then(|(p, a)| prop_y(p, a)).or_else(|| {
+                            let layer = layer.as_ref()?;
+                            layer_rows
+                                .iter()
+                                .find(|(_, l)| l == layer)
+                                .map(|(r, _)| r.center().y)
+                        })?;
+                        Some(pos2(axis.x(*time), y))
+                    }
+                    // An agent changing a property: its row at the current time.
+                    PointerAt::Property { path, attr } => {
+                        prop_y(path, attr).map(|y| pos2(axis.x(now), y))
+                    }
+                    _ => None,
+                }
+            };
+            let _drawn = crate::presence::row_pointers(&over, cx, Some(&mine), Some(&place));
+            #[cfg(test)]
+            {
+                self.last_pointers = _drawn;
+            }
+        }
 
         let mut cti_body = graph_body;
         if self.graph_mode {

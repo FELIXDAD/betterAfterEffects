@@ -651,3 +651,119 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "没有其他人在编辑此项目。可以用“文件 > 协作”共享它。",
     ),
 ];
+
+/// The property rows a panel drew this frame ([`property_row`]).
+#[derive(Clone, Default)]
+struct Rows(Vec<(PrimPath, String, Rect)>);
+
+fn rows_id(cx: &PanelContext<'_>) -> egui::Id {
+    egui::Id::new(("pointer_rows", cx.panel.0.as_str()))
+}
+
+/// A property's row in a panel this frame (`rect`: the whole row), for the
+/// pointers on it ([`row_pointers`]).
+pub(crate) fn property_row(
+    ui: &Ui,
+    cx: &PanelContext<'_>,
+    path: &PrimPath,
+    attr: &str,
+    rect: Rect,
+) {
+    ui.ctx().data_mut(|d| {
+        d.get_temp_mut_or_default::<Rows>(rows_id(cx)).0.push((
+            path.clone(),
+            attr.to_owned(),
+            rect,
+        ));
+    });
+}
+
+/// Where a pointer on a property's row points: the middle of the row.
+fn on_row(rows: &[(PrimPath, String, Rect)], path: &PrimPath, attr: &str) -> Option<Pos2> {
+    rows.iter()
+        .find(|(p, a, _)| p == path && a == attr)
+        .map(|(_, _, r)| pos2(r.center().x, r.center().y))
+}
+
+/// Turns a point of a panel into where it is ([`row_pointers`]).
+pub(crate) type Locate<'a> = &'a dyn Fn(Pos2) -> Option<bae_ui::pointers::PointerAt>;
+/// Puts a pointer at a place of a panel ([`row_pointers`]).
+pub(crate) type Place<'a> = &'a dyn Fn(&bae_ui::pointers::PointerAt) -> Option<Pos2>;
+
+/// After a panel drew its rows ([`property_row`]): this user's pointer over
+/// one of them, for the others (`mine` turns a point into where it is; a
+/// property's row by default), and everyone's pointers on them, gliding
+/// from row to row (`place` puts the panel's own kinds of places, e.g. the
+/// Timeline's rows at a time; property rows are placed by default).
+/// Returns where they were drawn.
+pub(crate) fn row_pointers(
+    ui: &Ui,
+    cx: &PanelContext<'_>,
+    mine: Option<Locate<'_>>,
+    place: Option<Place<'_>>,
+) -> Vec<(String, Pos2)> {
+    use bae_ui::pointers::{PointerAt, Pointers, Trail};
+    let rows = ui
+        .ctx()
+        .data_mut(|d| d.remove_temp::<Rows>(rows_id(cx)))
+        .unwrap_or_default()
+        .0;
+    let clip = ui.clip_rect();
+    let session = crate::common::session(cx.resources);
+    let hover = ui
+        .input(|i| i.pointer.hover_pos())
+        .filter(|p| clip.contains(*p) && ui.rect_contains_pointer(clip));
+    let at = hover.and_then(|p| match mine {
+        Some(mine) => mine(p),
+        None => rows
+            .iter()
+            .find(|(_, _, r)| r.contains(p))
+            .map(|(path, attr, _)| PointerAt::Property {
+                path: path.clone(),
+                attr: attr.clone(),
+            }),
+    });
+    {
+        let mut s = session.lock();
+        match at {
+            Some(at) => s.my_pointer = Some((cx.panel.clone(), at)),
+            None => {
+                if s.my_pointer.as_ref().is_some_and(|(id, _)| id == cx.panel) {
+                    s.my_pointer = None;
+                }
+            }
+        }
+    }
+    let all = Pointers::of(cx.resources);
+    let targets: Vec<(Pos2, &bae_ui::pointers::Pointer)> = all
+        .iter()
+        .filter_map(|p| {
+            let at = match &p.at {
+                PointerAt::Property { path, attr } => on_row(&rows, path, attr),
+                _ => None,
+            }
+            .or_else(|| place.and_then(|place| place(&p.at)))?;
+            Some((at, p))
+        })
+        .collect();
+    let id = egui::Id::new(("pointer_trail", cx.panel.0.as_str()));
+    let mut trail: Trail = ui.ctx().data_mut(|d| d.remove_temp(id)).unwrap_or_default();
+    let (drawn, busy) = trail.update(std::time::Instant::now(), &targets);
+    ui.ctx().data_mut(|d| d.insert_temp(id, trail));
+    let painter = ui.painter().with_clip_rect(clip);
+    for d in &drawn {
+        bae_ui::pointers::paint(&painter, d);
+    }
+    if busy {
+        ui.ctx().request_repaint();
+    }
+    let drawn: Vec<(String, Pos2)> = drawn.into_iter().map(|d| (d.id, d.pos)).collect();
+    #[cfg(test)]
+    ui.ctx().data_mut(|d| {
+        d.insert_temp(
+            egui::Id::new(("pointer_drawn", cx.panel.0.as_str())),
+            drawn.clone(),
+        );
+    });
+    drawn
+}

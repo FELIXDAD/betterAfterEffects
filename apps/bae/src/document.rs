@@ -3890,8 +3890,10 @@ mod tests {
         let session = bae_ui_motion::SharedSession::default();
         session.lock().my_pointer = Some((
             bae_ui::PanelId::new("composition"),
-            comp.clone(),
-            [320.5, 180.25],
+            bae_ui::pointers::PointerAt::Viewer {
+                comp: comp.clone(),
+                pos: [320.5, 180.25],
+            },
         ));
         let pointer = crate::collab::pointer_of(Some(&session));
         assert_eq!(pointer.as_ref().and_then(|p| p.at), Some([320.5, 180.25]));

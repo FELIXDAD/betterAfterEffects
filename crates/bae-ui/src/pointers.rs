@@ -27,12 +27,18 @@ use crate::theme;
 pub enum PointerAt {
     /// Over `comp` in a viewer, at comp pixels from its top left corner.
     Viewer { comp: PrimPath, pos: [f64; 2] },
-    /// In `comp`'s Timeline: on `layer`'s row (or none) at `time`.
+    /// In `comp`'s Timeline: on `layer`'s row, or on the row of `prop` (a
+    /// prim and an attribute of it) when it shows, at `time`.
     Timeline {
         comp: PrimPath,
         layer: Option<PrimPath>,
+        prop: Option<(PrimPath, String)>,
         time: Time,
     },
+    /// On the row of a property (a prim and an attribute: a layer's
+    /// Position, an effect's parameter) wherever it shows: the Timeline,
+    /// Properties, Effect Controls.
+    Property { path: PrimPath, attr: String },
     /// On a control of a panel: the panel's kind (`effect_controls`) and the
     /// control's accessible name.
     Control { panel: String, control: String },
@@ -109,7 +115,7 @@ impl Pointers {
 pub const FADE: Duration = Duration::from_millis(300);
 
 /// Each shown pointer's place on screen, gliding to where it was last seen.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Trail {
     shown: HashMap<String, Shown>,
     last: Option<Instant>,

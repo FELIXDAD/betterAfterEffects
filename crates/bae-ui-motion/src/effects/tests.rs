@@ -2241,3 +2241,59 @@ fn effect_controls_mark_a_parameter_someone_else_is_changing() {
         .count();
     assert_eq!(marked, 1, "Blurriness");
 }
+
+/// An agent changing an effect's parameter has its pointer on that
+/// parameter's row in Effect Controls; this user's pointer over the row is
+/// that parameter, for the others.
+#[test]
+fn effect_controls_show_pointers_on_parameter_rows() {
+    use bae_ui::pointers::{Pointer, PointerAt, PointerKind, Pointers};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let attr = bae_model::effect::param_attr(1);
+    let pointers = Pointers::default();
+    fx.resources.insert(pointers.clone());
+    pointers.set(
+        "agents",
+        vec![Pointer {
+            id: "agent:claude#row".into(),
+            name: "claude".into(),
+            color: egui::Color32::from_rgb(0xd9, 0x4f, 0xc4),
+            kind: PointerKind::Agent,
+            at: PointerAt::Property {
+                path: effect.clone(),
+                attr: attr.clone(),
+            },
+            doing: Some("Set Value · Blurriness".into()),
+        }],
+    );
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    fx.frame("effect_controls", &mut panel);
+    let drawn: Vec<(String, Pos2)> = fx
+        .ctx
+        .data(|d| d.get_temp(egui::Id::new(("pointer_drawn", "effect_controls"))))
+        .unwrap_or_default();
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    assert_eq!(drawn[0].0, "agent:claude#row");
+    // Over that row: this user's pointer is on that parameter.
+    let at = drawn[0].1;
+    fx.frame_with_input(
+        "effect_controls",
+        &mut panel,
+        vec![egui::Event::PointerMoved(at)],
+    );
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert_eq!(
+        session.lock().my_pointer(),
+        Some(PointerAt::Property { path: effect, attr })
+    );
+}

@@ -1840,7 +1840,7 @@ impl Shell {
                     s.active_comp.as_ref().map(|c| s.time(c))
                 })
                 .unwrap_or_default();
-            if let Some(pointer) = crate::collab::agent_pointer(
+            for pointer in crate::collab::agent_pointer(
                 self.document.stage(),
                 &touch,
                 time,

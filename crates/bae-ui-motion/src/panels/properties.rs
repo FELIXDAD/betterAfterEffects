@@ -61,6 +61,16 @@ impl Panel for PropertiesPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
+        self.panel_ui(ui, cx);
+        // Pointers on the property rows (others', agents'), this user's
+        // for them.
+        crate::presence::row_pointers(ui, cx, None, None);
+    }
+}
+
+impl PropertiesPanel {
+    /// The panel's own drawing ([`Panel::ui`] adds the pointers after it).
+    fn panel_ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
         session.lock().sync(cx.stage);
         let layers: Vec<PrimPath> = session

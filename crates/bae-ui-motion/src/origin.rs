@@ -61,6 +61,7 @@ pub(crate) fn name_with_marker(
     path: &PrimPath,
     attr: &str,
 ) {
+    crate::presence::property_row(ui, cx, path, attr, rect);
     let marks = Marks::of(cx, path, attr);
     bae_ui::widgets::clipped_text(
         ui.painter(),
