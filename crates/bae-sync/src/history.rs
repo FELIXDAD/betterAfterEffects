@@ -13,6 +13,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bae_model::loro::{
@@ -1161,6 +1162,8 @@ pub fn view_at(
 pub(crate) enum LayerAt<'a> {
     Live(&'a Sublayer),
     Past(Sublayer),
+    /// Made ahead of time ([`prepare_past_layers`]).
+    Prepared(Arc<Sublayer>),
 }
 
 impl LayerAt<'_> {
@@ -1168,6 +1171,7 @@ impl LayerAt<'_> {
         match self {
             LayerAt::Live(s) => s,
             LayerAt::Past(s) => s,
+            LayerAt::Prepared(s) => s,
         }
     }
 
@@ -1175,6 +1179,10 @@ impl LayerAt<'_> {
         match self {
             LayerAt::Past(s) => Ok(s),
             LayerAt::Live(s) => Ok(Sublayer::from_snapshot(
+                s.id().clone(),
+                &s.export_snapshot()?,
+            )?),
+            LayerAt::Prepared(s) => Ok(Sublayer::from_snapshot(
                 s.id().clone(),
                 &s.export_snapshot()?,
             )?),
@@ -1198,14 +1206,144 @@ pub(crate) fn layer_at<'a>(
         // A collaborator's version whose ops have not arrived here yet.
         return Err(SyncError::VersionNotAvailable(live.id().clone()));
     }
+    if let Some(past) = prepared(live.id(), vv) {
+        return Ok(LayerAt::Prepared(past));
+    }
+    #[cfg(test)]
+    REPLAYED.with(|n| n.set(n.get() + 1));
+    Ok(LayerAt::Past(past_layer(live.id(), doc, vv)?))
+}
+
+/// `doc`, the sublayer `id`, as it was at `vv` (which it includes): its
+/// history replayed back to there, which takes seconds on a project shared
+/// for a while.
+fn past_layer(id: &SublayerId, doc: &LoroDoc, vv: &VersionVector) -> Result<Sublayer, SyncError> {
     let frontiers = doc.vv_to_frontiers(vv);
     let bytes = doc.export(ExportMode::SnapshotAt {
         version: Cow::Owned(frontiers),
     })?;
-    Ok(LayerAt::Past(Sublayer::from_snapshot(
-        live.id().clone(),
-        &bytes,
-    )?))
+    Ok(Sublayer::from_snapshot(id.clone(), &bytes)?)
+}
+
+// ---- past layers made ahead ----
+
+/// A sublayer as it was at a version, made ahead of time.
+struct Prepared {
+    layer: SublayerId,
+    version: VersionVector,
+    /// `None` while it is being made.
+    past: Option<Arc<Sublayer>>,
+}
+
+/// The sublayers [`prepare_past_layers`] made (or is making), for the
+/// versions it was last asked for.
+static PREPARED: Mutex<Vec<Prepared>> = Mutex::new(Vec::new());
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: sublayers [`layer_at`] replayed back to a version itself on
+    /// this thread.
+    pub(crate) static REPLAYED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+fn prepared(layer: &SublayerId, version: &VersionVector) -> Option<Arc<Sublayer>> {
+    PREPARED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|p| p.layer == *layer && p.version == *version)
+        .and_then(|p| p.past.clone())
+}
+
+/// Makes, on a thread of its own, each sublayer of `stage` as it was at
+/// each of `versions` (the named versions Restore Version and Restore
+/// Layer go back to), for [`layer_at`] to take instead of replaying the
+/// sublayer's history on the caller's thread: on a project shared for a
+/// while that took seconds, the app not answering meanwhile (#1248). It
+/// replays a copy of each sublayer, taken under the document's barrier
+/// (as long as a snapshot export: the app's edits wait that long at most).
+/// What was made for versions not asked for any more is dropped (the
+/// memory of a whole project per version). Returns at once.
+pub fn prepare_past_layers(stage: &Stage, versions: &[ProjectVersion]) {
+    let mut jobs = Vec::new();
+    {
+        let mut prepared = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
+        let wanted = |p: &Prepared| {
+            versions
+                .iter()
+                .any(|v| v.sublayers.get(&p.layer) == Some(&p.version))
+        };
+        prepared.retain(wanted);
+        for version in versions {
+            for (id, vv) in &version.sublayers {
+                let Some(live) = stage.sublayer(id) else {
+                    continue;
+                };
+                let now = live.doc().oplog_vv();
+                if vv.is_empty() || *vv == now || !now.includes_vv(vv) {
+                    continue;
+                }
+                if prepared.iter().any(|p| p.layer == *id && p.version == *vv) {
+                    continue;
+                }
+                prepared.push(Prepared {
+                    layer: id.clone(),
+                    version: vv.clone(),
+                    past: None,
+                });
+                jobs.push((id.clone(), live.doc().clone(), vv.clone()));
+            }
+        }
+    }
+    if jobs.is_empty() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("bae-sync-past-layers".into())
+        .spawn(move || {
+            for (id, doc, vv) in jobs {
+                let made = past_layer(&id, &doc.fork(), &vv);
+                let mut prepared = PREPARED.lock().unwrap_or_else(|e| e.into_inner());
+                let slot = prepared
+                    .iter()
+                    .position(|p| p.layer == id && p.version == vv);
+                match (made, slot) {
+                    (Ok(past), Some(i)) => prepared[i].past = Some(Arc::new(past)),
+                    // Not made: `layer_at` replays it as before.
+                    (Err(_), Some(i)) => {
+                        prepared.remove(i);
+                    }
+                    // Not wanted any more.
+                    (_, None) => {}
+                }
+            }
+        });
+    if spawned.is_err() {
+        PREPARED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|p| p.past.is_some());
+    }
+}
+
+/// Tests: waits until [`prepare_past_layers`] made everything asked for.
+#[doc(hidden)]
+pub fn wait_for_past_layers(timeout: std::time::Duration) -> bool {
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        if PREPARED
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .all(|p| p.past.is_some())
+        {
+            return true;
+        }
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 // ---- differences ----
@@ -1998,5 +2136,120 @@ impl DocSet for ProjectDocs<'_> {
             Route::Idle(line, id) => self.lines_mut().import(&line, id, &blobs),
             Route::Stage(_) | Route::Elsewhere => Ok(Imported::UnknownDoc),
         }
+    }
+}
+
+#[cfg(test)]
+mod prepared_tests {
+    use super::*;
+    use bae_model::{Op, PrimType, Specifier, Value};
+
+    fn p(s: &str) -> PrimPath {
+        PrimPath::new(s).unwrap()
+    }
+
+    fn edit(stage: &mut Stage, op: Op) {
+        let who = AuthorId::new("user:alice").unwrap();
+        stage
+            .transact(&who, "edit", |tx| tx.apply(op).map(|_| ()))
+            .unwrap();
+    }
+
+    fn layer(path: &str) -> Op {
+        Op::CreatePrim {
+            path: p(path),
+            specifier: Specifier::Def,
+            prim_type: Some(PrimType::new("Layer")),
+            index: None,
+        }
+    }
+
+    fn opacity(path: &str, v: f64) -> Op {
+        Op::SetValue {
+            path: p(path),
+            attr: "opacity".into(),
+            value: Some(Value::Float(v)),
+        }
+    }
+
+    /// A named version made ahead on another thread: restoring a layer to
+    /// it replays nothing on the caller's thread (the app's), and restores
+    /// the same as replaying there (#1248).
+    #[test]
+    fn restoring_a_layer_to_a_version_made_ahead_replays_nothing() {
+        let root = SublayerId::root();
+        let mut stage = Stage::from_sublayers(vec![Sublayer::new(root.clone())]).unwrap();
+        for path in ["/comps", "/comps/main", "/comps/main/layers"] {
+            edit(&mut stage, layer(path));
+        }
+        for i in 0..20 {
+            edit(&mut stage, layer(&format!("/comps/main/layers/l{i}")));
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 50.0),
+            );
+        }
+        let version = ProjectVersion::current(&stage);
+        // Edited since: changed, and one deleted.
+        for i in 0..20 {
+            edit(
+                &mut stage,
+                opacity(&format!("/comps/main/layers/l{i}"), 90.0),
+            );
+        }
+        edit(
+            &mut stage,
+            Op::DeletePrim {
+                path: p("/comps/main/layers/l3"),
+            },
+        );
+        let who = AuthorId::new("user:bob").unwrap();
+        let back = |stage: &mut Stage| {
+            revert(
+                stage,
+                &who,
+                "restore layer",
+                &version,
+                &RevertScope::Prim(p("/comps/main/layers/l3")),
+            )
+            .unwrap()
+        };
+
+        // Without it made ahead: replayed here.
+        let mut replayed = Stage::from_sublayers(vec![
+            Sublayer::from_snapshot(
+                root.clone(),
+                &stage.sublayer(&root).unwrap().export_snapshot().unwrap(),
+            )
+            .unwrap(),
+        ])
+        .unwrap();
+        REPLAYED.with(|n| n.set(0));
+        back(&mut replayed);
+        assert_eq!(REPLAYED.with(std::cell::Cell::get), 1);
+
+        prepare_past_layers(&stage, std::slice::from_ref(&version));
+        assert!(wait_for_past_layers(std::time::Duration::from_secs(30)));
+        REPLAYED.with(|n| n.set(0));
+        assert!(!back(&mut stage).is_empty());
+        assert_eq!(
+            REPLAYED.with(std::cell::Cell::get),
+            0,
+            "replayed on the caller's thread"
+        );
+        let restored = stage.prim(&p("/comps/main/layers/l3")).expect("restored");
+        assert_eq!(restored.value("opacity"), Some(&Value::Float(50.0)));
+        // Only that layer: the others keep their edits.
+        assert_eq!(
+            stage
+                .prim(&p("/comps/main/layers/l4"))
+                .unwrap()
+                .value("opacity"),
+            Some(&Value::Float(90.0))
+        );
+        assert_eq!(
+            bae_model::export_flattened_json(&stage),
+            bae_model::export_flattened_json(&replayed)
+        );
     }
 }

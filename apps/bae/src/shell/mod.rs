@@ -4211,6 +4211,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         let autosave_at = self.run_autosave();
         let snapshot_at = self.document.tick_versions(Instant::now());
+        self.document.prepare_versions();
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }

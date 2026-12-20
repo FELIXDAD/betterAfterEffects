@@ -116,6 +116,9 @@ pub struct Document {
     /// The project's named versions and automatic snapshots (an app
     /// resource too: the Version History panel reads it).
     versions: SharedVersions,
+    /// The line and history version [`Document::prepare_versions`] last
+    /// made the newest named versions ahead for.
+    prepared_versions: Option<(Line, bae_model::loro::VersionVector)>,
     /// Named versions or branches in the project's folder that could not be
     /// read: neither is written until they can ([`stored`]).
     unread: stored::Unread,
@@ -477,6 +480,7 @@ impl Document {
             display_name: String::new(),
             agent_commands: None,
             versions: SharedVersions::default(),
+            prepared_versions: None,
             unread: stored::Unread::default(),
             viewing: None,
             aep: None,
@@ -1177,6 +1181,32 @@ impl Document {
             Err(error) => tracing::warn!("automatic snapshot failed: {error}"),
         }
         self.versions.lock().auto.due_at().filter(|at| *at > now)
+    }
+
+    /// Has the project as it was at its newest named versions made on
+    /// another thread, once each time the versions change, so restoring
+    /// one (Restore Version, Restore Layer, an agent's `version_revert`)
+    /// does not replay the project's history while the app waits: on a
+    /// project shared for a while that took seconds (#1248). Cheap when
+    /// nothing changed: call it every turn of the event loop.
+    pub fn prepare_versions(&mut self) {
+        let (key, versions) = {
+            let v = self.versions.lock();
+            let key = (v.line.clone(), v.history.version());
+            if self.prepared_versions.as_ref() == Some(&key) {
+                return;
+            }
+            let named = v.history.named_checkpoints(&v.line);
+            let newest: Vec<_> = named
+                .into_iter()
+                .rev()
+                .take(PREPARED_VERSIONS)
+                .map(|c| c.version)
+                .collect();
+            (key, newest)
+        };
+        self.prepared_versions = Some(key);
+        bae_sync::history::prepare_past_layers(&self.project.stage, &versions);
     }
 
     /// Write the versions now when the project on disk is the one they name
@@ -2833,6 +2863,10 @@ pub const MERGE_LABEL: &str = "merge ";
 /// Start of a restored layer's undo label (`restore layer “<name>”`;
 /// localized like [`MERGE_LABEL`]).
 pub const RESTORE_LAYER_LABEL: &str = "restore layer ";
+
+/// Named versions [`Document::prepare_versions`] makes ahead (the newest):
+/// each holds the whole project as it was.
+const PREPARED_VERSIONS: usize = 3;
 
 /// A pinned copy of a line, built on the thread that calls it.
 pub type LineReader = Box<dyn FnOnce() -> Result<Stage, bae_sync::SyncError> + Send>;
