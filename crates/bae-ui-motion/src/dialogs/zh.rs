@@ -101,6 +101,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Render Settings and Output Module Settings (docs/reference/ae/ui/dialogs).
     ("Quality:", "品质:"),
     ("Best", "最佳"),
+    ("Draft", "草图"),
     ("Size:", "大小:"),
     ("Disk Cache:", "磁盘缓存:"),
     ("Read Only", "只读"),
@@ -199,6 +200,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "如果合成中没有音频，将输出静音音频轨道。",
     ),
     ("16 Bit", "16 位"),
+    ("8 Bit", "8 位"),
     ("32 Bit", "32 位"),
     ("Mono", "单声道"),
     ("Stereo", "立体声"),
@@ -467,6 +469,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Delete Custom Preset", "删除自定义预设"),
     ("Choose Name", "选择名称"),
     ("Custom Resolution", "自定义分辨率"),
+    ("Time", "时间"),
     (
         "A frame rate above 240 fps makes previews and renders much slower and uses more memory. Use {fps} fps anyway?",
         "帧率超过 240 fps 会让预览和渲染明显变慢，并占用更多内存。仍要使用 {fps} fps 吗？",
@@ -619,6 +622,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Horizontal:", "水平:"),
     ("Vertical:", "垂直:"),
     ("Expansion:", "扩展:"),
+    ("Expansion", "扩展"),
     ("Bounding Box", "定界框"),
     ("Top:", "顶部:"),
     ("Left:", "左侧:"),
