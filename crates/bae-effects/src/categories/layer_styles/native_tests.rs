@@ -119,10 +119,13 @@ fn styles_written_into_their_backdrop_match_a_copy() {
         in_place();
         let copied = copied(&gpu, &comp(5., true));
         assert_eq!(in_place(), 0);
+        assert_eq!(bae_render::testing::take_drawn_onto(), 0);
         let written = draw(&mut renderer(&gpu, cache), &comp(5., true));
         // Both styled layers have layers below them: each final pass went
-        // into its backdrop.
+        // into its backdrop. The top one's backdrop starts with the lower
+        // one's result: drawn onto it.
         assert_eq!(in_place(), 2, "cache {cache}");
+        assert_eq!(bae_render::testing::take_drawn_onto(), 1, "cache {cache}");
         assert!(
             copied.iter().any(|p| p != &copied[0]),
             "the frame has content"
@@ -136,6 +139,8 @@ fn backdrops_the_layer_cache_keeps_are_not_overwritten() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
+    // One styled layer over plain ones (its backdrop keeps its content key
+    // from frame to frame).
     let mut renderer = renderer(&gpu, true);
     // The styled layer's shadow distance by frame, and the final passes
     // written into its backdrop (the layers below it).
@@ -166,4 +171,13 @@ fn backdrops_the_layer_cache_keeps_are_not_overwritten() {
         counts.push(in_place());
     }
     assert_eq!(counts, frames.map(|(_, written)| written));
+    // Two: the top backdrop is drawn onto the lower style's result.
+    let mut renderer = self::renderer(&gpu, true);
+    for distance in [5., 5., 7., 9., 11., 13.] {
+        assert_eq!(
+            draw(&mut renderer, &comp(distance, true)),
+            copied(&gpu, &comp(distance, true)),
+            "two, distance {distance}"
+        );
+    }
 }

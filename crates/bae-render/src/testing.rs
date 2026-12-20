@@ -52,6 +52,20 @@ pub(crate) fn writable_inputs_allowed() -> bool {
     WRITABLE_INPUTS.with(std::cell::Cell::get)
 }
 
+thread_local! {
+    static DRAWN_ONTO: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Composites this thread drew onto the image their first op only copies
+/// (instead of drawing it into a texture of their own) since the last call.
+pub fn take_drawn_onto() -> u32 {
+    DRAWN_ONTO.with(|n| n.replace(0))
+}
+
+pub(crate) fn count_drawn_onto() {
+    DRAWN_ONTO.with(|n| n.set(n.get() + 1));
+}
+
 struct Allocator {
     pool: TexturePool,
     gpu: Arc<GpuContext>,

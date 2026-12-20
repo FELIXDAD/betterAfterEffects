@@ -413,6 +413,7 @@ pub(crate) fn execute(
     // it looks at), no cache keeping them. `overwritable` are their content
     // keys the layer cache would have kept.
     let candidates = overwrite_candidates(graph);
+    let onto_reader = onto_readers(graph);
     let writable_inputs = crate::testing::writable_inputs_allowed();
     let mut own = vec![false; graph.nodes.len()];
     let mut overwritable = Vec::new();
@@ -508,8 +509,11 @@ pub(crate) fn execute(
         if cached.is_none() && matches!(node.kind, NodeKind::Effect(_) | NodeKind::Source(_)) {
             ctx.flush_writes();
         }
-        // A composite drawn into a new texture of its own (not one handed on).
+        // A composite drawn into a new texture of its own (not one handed on),
+        // or an effect's output in the texture of an input it was given to
+        // overwrite.
         let mut fresh_composite = false;
+        let mut effect_owned = false;
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
@@ -519,7 +523,27 @@ pub(crate) fn execute(
                 Some(image) => image,
                 None => {
                     let px = node_pixels(node);
-                    let target = pool.acquire_target(device, format, px, node.pixel_scale)?;
+                    // Drawn onto the image its first op only copies, when
+                    // that image is this composite's to overwrite.
+                    let onto = match c.ops.first().map(|op| &op.input) {
+                        Some(&OpInput::Image(id))
+                            if own[id.index()] && onto_reader[id.index()] == Some(index) =>
+                        {
+                            outputs[id.index()].clone()
+                        }
+                        _ => None,
+                    };
+                    let (target, onto) = match onto {
+                        Some(mut image) => {
+                            image.content_key = None;
+                            crate::testing::count_drawn_onto();
+                            (image, true)
+                        }
+                        None => (
+                            pool.acquire_target(device, format, px, node.pixel_scale)?,
+                            false,
+                        ),
+                    };
                     let scratch_needed = c.ops.iter().any(|op| ctx.needs_backdrop(c, op));
                     let scratch = if scratch_needed {
                         Some(pool.acquire(device, format, px, node.pixel_scale)?)
@@ -544,6 +568,7 @@ pub(crate) fn execute(
                         scratch.as_ref(),
                         &outputs,
                         atlas.as_ref(),
+                        onto,
                     )?;
                     fresh_composite = true;
                     target
@@ -675,6 +700,10 @@ pub(crate) fn execute(
                 // holds is not that input's content any more.
                 if writable.contains(&true) {
                     image.content_key = None;
+                    effect_owned = effect_inputs
+                        .iter()
+                        .zip(&writable)
+                        .any(|((_, input), w)| *w && input.texture == image.texture);
                 }
                 // Handed back unchanged: the copy it would have had before,
                 // so what reads it samples the same texture as ever.
@@ -948,11 +977,18 @@ pub(crate) fn execute(
         {
             image = whole(&mut encoder, pool, device, &image)?;
         }
+        // Read by one effect as a layer it may overwrite, or as the first
+        // op of one composite that then draws onto it.
         let candidate = writable_inputs
-            && candidates[index]
-            && fresh_composite
             && !image.is_part()
-            && index != graph.output.index();
+            && index != graph.output.index()
+            && ((candidates[index] && fresh_composite)
+                || ((fresh_composite || effect_owned)
+                    && onto_reader[index].is_some_and(|c| {
+                        let reader = &graph.nodes[c];
+                        matches!(&reader.kind, NodeKind::Composite(rc)
+                            if ctx.copies_whole(reader, rc, &rc.ops[0], &image))
+                    })));
         let mut kept = surface_key.is_some();
         if let Some(key) = surface_key {
             let history = matches!(&node.kind, NodeKind::Effect(fx) if fx.feedback.is_some());
@@ -1085,6 +1121,24 @@ pub(crate) fn execute(
         histogram,
         overwritable,
     })
+}
+
+/// For each node read by nothing but one composite with more than one op,
+/// as the image of its first op: that composite (which may draw onto it).
+fn onto_readers(graph: &RenderGraph) -> Vec<Option<usize>> {
+    let readers = graph.use_counts();
+    let mut onto = vec![None; graph.nodes.len()];
+    for (index, node) in graph.nodes.iter().enumerate() {
+        if let NodeKind::Composite(c) = &node.kind
+            && c.ops.len() > 1
+            && let OpInput::Image(id) = c.ops[0].input
+            && readers[id.index()] == 1
+            && id != graph.output
+        {
+            onto[id.index()] = Some(index);
+        }
+    }
+    onto
 }
 
 /// Nodes whose only reader in the graph is one effect reading them as a
@@ -1496,6 +1550,13 @@ impl ExecCtx<'_> {
         let OpInput::Image(id) = op.input else {
             return None;
         };
+        let image = outputs[id.index()].as_ref()?;
+        self.copies_whole(node, c, op, image).then(|| image.clone())
+    }
+
+    /// Whether `op` of composite `node` draws `image` (its input) texel for
+    /// texel onto transparency ([`Self::pass_through`]).
+    fn copies_whole(&self, node: &Node, c: &CompositeNode, op: &LayerOp, image: &GpuImage) -> bool {
         let plain = op.blend == BlendMode::Normal
             && self.blend_kind(c, op) == BlendKind::Normal
             && op.opacity == 1.0
@@ -1511,21 +1572,20 @@ impl ExecCtx<'_> {
             && op.lighting.is_none()
             && op.occlusion.is_none();
         if !plain || !op.bounds.contains(&node.rect) {
-            return None;
+            return false;
         }
         let px = node_pixels(node);
         let covered = op.content.x0 <= f64::from(px.x0)
             && op.content.y0 <= f64::from(px.y0)
             && op.content.x1 >= f64::from(px.x1)
             && op.content.y1 >= f64::from(px.y1);
-        let image = outputs[id.index()].as_ref()?;
         let same = image.rect == px
             && image.pixel_scale == node.pixel_scale
             && image.alpha == ImageAlpha::Premultiplied
             && !image.is_part()
             && image.origin == [0, 0]
             && image.texture.format() == self.format;
-        (covered && same && shadow::casters(c, |_| false).is_empty()).then(|| image.clone())
+        covered && same && shadow::casters(c, |_| false).is_empty()
     }
 
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
@@ -1613,14 +1673,17 @@ impl ExecCtx<'_> {
         scratch: Option<&GpuImage>,
         outputs: &[Option<GpuImage>],
         atlas: Option<&ShadowAtlas>,
+        onto: bool,
     ) -> Result<(), RenderError> {
         let device = self.gpu.device();
         let tsize = target.texture_size();
         let mut planned: Vec<Planned> = Vec::with_capacity(c.ops.len());
         let mut samples: Vec<SampleData> = Vec::new();
         let mut lighting: Vec<[f32; 4]> = Vec::new();
-        let mut drawn_any = false;
-        for op in &c.ops {
+        // `onto`: the target already holds what the first op draws (it only
+        // copies its image, [`Self::copies_whole`]).
+        let mut drawn_any = onto;
+        for op in &c.ops[usize::from(onto)..] {
             let mut kind = self.blend_kind(c, op);
             let mut backdrop = kind == BlendKind::Replace;
             if backdrop && !drawn_any && self.blendable && op.blend.source_over_empty() {
@@ -1807,7 +1870,11 @@ impl ExecCtx<'_> {
 
         let format = self.format;
         let mut i = 0;
-        let mut load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let mut load = if onto {
+            wgpu::LoadOp::Load
+        } else {
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+        };
         let batch = batches_backdrops();
         loop {
             // The ops this pass draws: up to the next op reading the backdrop
