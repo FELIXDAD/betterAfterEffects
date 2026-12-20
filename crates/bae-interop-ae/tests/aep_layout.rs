@@ -1301,3 +1301,34 @@ fn what_ae_saves_of_bae_layer_styles_is_aes_own() {
         assert!(a == b, "layer {}: differs at {at:?}", i + 1);
     }
 }
+
+/// Each layer's record (`ldta`), in the file's order.
+fn layer_records<'a>(nodes: &[Node<'a>], out: &mut Vec<&'a [u8]>) {
+    for n in nodes {
+        if n.kind == Some(*b"Layr") {
+            out.extend(child(n, b"ldta").map(|c| c.data));
+        } else {
+            layer_records(&n.children, out);
+        }
+    }
+}
+
+/// Preserve Underlying Transparency (byte 103 bit 0), Bicubic sampling
+/// (byte 37 bit 6) and frame blending (byte 39 bit 4; Pixel Motion: byte 37
+/// bit 2) are where AE keeps them in each layer's record (t28).
+#[test]
+fn layer_switches_are_laid_out_as_ae() {
+    let ae = fixture("t28");
+    let bae = written_by_bae("t28", &ae);
+    let (mut theirs, mut ours) = (vec![], vec![]);
+    layer_records(&top(&ae), &mut theirs);
+    layer_records(&top(&bae), &mut ours);
+    assert_eq!(theirs.len(), 11);
+    assert_eq!(theirs.len(), ours.len());
+    let switches = |d: &[u8]| (d[37] & 0x44, d[39] & 0x10, d[103] & 1);
+    let looks: Vec<_> = theirs.iter().map(|d| switches(d)).collect();
+    assert!(looks.contains(&(0x44, 0x10, 1)), "{looks:?}");
+    for (i, (a, b)) in theirs.iter().zip(&ours).enumerate() {
+        assert_eq!(switches(a), switches(b), "layer {}", i + 1);
+    }
+}

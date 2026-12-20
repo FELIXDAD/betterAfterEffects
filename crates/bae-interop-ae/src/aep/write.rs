@@ -647,8 +647,21 @@ impl<'a> Index<'a> {
                     (39, 5, "locked", false),
                     (39, 6, "shy", false),
                     (39, 7, "collapse_transformation", false),
+                    (103, 0, "ae:preserveTransparency", false),
                 ],
             );
+            if string(t, "sampling") == Some("bicubic") {
+                ld[37] |= 0x40;
+            }
+            // Frame blending on, and Pixel Motion rather than Frame Mix.
+            match string(t, "ae:frameBlendingType") {
+                Some("frame_mix") => ld[39] |= 0x10,
+                Some("pixel_motion") => {
+                    ld[39] |= 0x10;
+                    ld[37] |= 4;
+                }
+                _ => {}
+            }
             word(&mut ld, 40, source);
             ld[59] = 1;
             // Dancing Dissolve: Dissolve with a flag of its own.

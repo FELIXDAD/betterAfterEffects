@@ -1073,11 +1073,26 @@ impl<'a> Reader<'a> {
             ("motion_blur", info.flags.motion_blur),
             ("time_remap_enabled", remap_on),
             ("ae:effectsActive", info.flags.effects),
+            ("ae:preserveTransparency", info.flags.preserve),
         ] {
             // Cameras and lights have only the video, solo, shy and lock switches.
             if av || matches!(attr, "enabled" | "solo" | "shy" | "locked") {
                 set(s, attr, Value::Bool(on));
             }
+        }
+        if av {
+            let sampling = if info.flags.bicubic {
+                "bicubic"
+            } else {
+                "bilinear"
+            };
+            set(s, "sampling", Value::Enum(sampling.into()));
+            let blending = match (info.flags.frame_blend, info.flags.pixel_motion) {
+                (false, _) => "no_frame_blend",
+                (true, false) => "frame_mix",
+                (true, true) => "pixel_motion",
+            };
+            set(s, "ae:frameBlendingType", Value::Enum(blending.into()));
         }
         if let Some(t) = BLEND_MODES
             .iter()
@@ -3227,6 +3242,13 @@ struct LayerFlags {
     solo: bool,
     three_d: bool,
     adjustment: bool,
+    /// Preserve Underlying Transparency.
+    preserve: bool,
+    /// Sampling: Bicubic (else Bilinear).
+    bicubic: bool,
+    /// Frame blending on; by Pixel Motion (else Frame Mix).
+    frame_blend: bool,
+    pixel_motion: bool,
     null: bool,
     guide: bool,
 }
@@ -3274,6 +3296,10 @@ impl LayerInfo {
             locked: f.bit(39, 5),
             shy: f.bit(39, 6),
             collapse: f.bit(39, 7),
+            preserve: f.bit(103, 0),
+            bicubic: f.bit(37, 6),
+            frame_blend: f.bit(39, 4),
+            pixel_motion: f.bit(37, 2),
         };
         let source = f.u32(40).filter(|s| *s != 0 && *s != u32::MAX);
         let src = source.and_then(|s| reader.item(s));
