@@ -8,6 +8,71 @@
 #![cfg_attr(not(feature = "media"), allow(dead_code))]
 
 pub(crate) use imp::FootageCache;
+
+/// Footage drawn as colour bars (or another placeholder) instead of its
+/// frame: the file could not be read (missing, a codec the system lacks, a
+/// frame the decoder failed on). Previews show the bars as AE does; an
+/// export says which file, layer and frames ([`footage_failed`]).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FootageFailure {
+    /// The file (or the footage item's name when it has no file).
+    pub file: String,
+    /// The layer it was drawn for (`None`: not known).
+    pub layer: Option<bae_model::PrimPath>,
+    /// What went wrong (the decoder's reason).
+    pub message: String,
+}
+
+/// More failures than this in one frame are dropped.
+const MAX_FAILURES: usize = 64;
+
+thread_local! {
+    static FAILURES: std::cell::RefCell<Vec<FootageFailure>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static LAYER: std::cell::RefCell<Option<bae_model::PrimPath>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The layer whose source this thread resolves or draws, until the guard
+/// goes (what [`footage_failed`] names).
+pub(crate) fn drawing_layer(layer: &bae_model::PrimPath) -> LayerGuard {
+    let before = LAYER.with(|l| l.replace(Some(layer.clone())));
+    LayerGuard(before)
+}
+
+/// Puts back the layer [`drawing_layer`] replaced.
+pub(crate) struct LayerGuard(Option<bae_model::PrimPath>);
+
+impl Drop for LayerGuard {
+    fn drop(&mut self) {
+        let before = self.0.take();
+        LAYER.with(|l| *l.borrow_mut() = before);
+    }
+}
+
+/// `file` was drawn as colour bars in the frame this thread renders
+/// (`message`: why): the renderer reports it with the frame
+/// ([`crate::RenderedFrame::footage_failures`]), so an export says which
+/// frames show bars instead of passing them as rendered.
+pub fn footage_failed(file: &str, message: &str) {
+    let layer = LAYER.with(|l| l.borrow().clone());
+    FAILURES.with(|f| {
+        let mut f = f.borrow_mut();
+        let failure = FootageFailure {
+            file: file.to_owned(),
+            layer,
+            message: message.to_owned(),
+        };
+        if f.len() < MAX_FAILURES && !f.contains(&failure) {
+            f.push(failure);
+        }
+    });
+}
+
+/// The failures [`footage_failed`] noted on this thread since the last call.
+pub fn take_footage_failures() -> Vec<FootageFailure> {
+    FAILURES.with(|f| std::mem::take(&mut *f.borrow_mut()))
+}
 #[cfg(feature = "media")]
 pub use imp::{FootageSource, shared_media_library};
 
@@ -252,6 +317,7 @@ mod imp {
                     if self.bars.get().is_none() {
                         tracing::warn!("{}: {error}; colour bars are drawn", self.path.display());
                     }
+                    super::footage_failed(&self.path.display().to_string(), &error.to_string());
                     return self
                         .bars
                         .get_or_init(|| crate::bars::ColorBars::new(self.size, None))

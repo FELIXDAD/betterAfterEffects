@@ -911,6 +911,7 @@ fn walk_screens(h: &mut Ui, mut each: impl FnMut(&str, &Ui)) {
             files: 30,
             first: tmp.clone(),
             seconds: 1.2,
+            warnings: Vec::new(),
         },
         bae_ui_motion::render_queue::ItemStatus::Stopped {
             done: 3,

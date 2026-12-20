@@ -181,7 +181,8 @@ impl RenderLog {
         status: &ItemStatus,
         cause: Option<&str>,
     ) -> Option<PathBuf> {
-        if self.file.is_none() && matches!(status, ItemStatus::Failed(_)) {
+        let warned = matches!(status, ItemStatus::Done { warnings, .. } if !warnings.is_empty());
+        if self.file.is_none() && (matches!(status, ItemStatus::Failed(_)) || warned) {
             self.file = Self::create(job).ok();
         }
         let (path, mut out) = self.file?;

@@ -593,6 +593,8 @@ pub(crate) fn execute(
                     effect_masks: &[],
                     compute: None,
                 };
+                // A file drawn as colour bars names this layer.
+                let _layer = crate::footage::drawing_layer(&src.layer);
                 match src.source.render(&mut ectx, &src.request) {
                     Ok(image) => image,
                     // Not ready yet: nothing this frame (drawn again later).

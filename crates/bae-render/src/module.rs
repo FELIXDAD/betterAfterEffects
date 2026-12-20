@@ -279,7 +279,8 @@ fn args(cmd: clap::Command) -> clap::Command {
             .help(
                 "Print a machine-readable JSON report (with per-stage timings). The exit \
                  code is 2 when an effect could not render some frames (they show the layer \
-                 without it; `failed_effects` lists them)",
+                 without it; `failed_effects` lists them) or footage could not be read \
+                 (colour bars were drawn; `failed_footage` lists it)",
             ),
     )
 }
@@ -710,6 +711,16 @@ fn run(
                         "frames": f.frames,
                     }))
                     .collect::<Vec<_>>(),
+                "failed_footage": report
+                    .failed_footage
+                    .iter()
+                    .map(|f| serde_json::json!({
+                        "file": f.file,
+                        "layers": f.layers.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+                        "message": f.message,
+                        "frames": f.frames,
+                    }))
+                    .collect::<Vec<_>>(),
             }))?
         );
     } else {
@@ -744,9 +755,10 @@ fn run(
             );
         }
     }
-    // Frames written without an effect that failed are not a clean render:
-    // a batch tells it from the exit code.
-    if report.failed_effects.is_empty() {
+    // Frames written without an effect that failed, or with colour bars for
+    // footage that could not be read, are not a clean render: a batch tells
+    // it from the exit code.
+    if report.failed_effects.is_empty() && report.failed_footage.is_empty() {
         Ok(ExitCode::SUCCESS)
     } else {
         Ok(ExitCode::from(2))
@@ -921,6 +933,105 @@ mod tests {
         let px = |x: u32, y: u32| &data[((y * w + x) * 4) as usize..((y * w + x) * 4 + 4) as usize];
         assert_eq!(px(16, 8)[3], 255, "{:?}", px(16, 8));
         assert_eq!(px(2, 2), &[0, 0, 0, 0]);
+    }
+
+    /// A movie that cannot be read (truncated: a copy that stopped half way)
+    /// renders as colour bars, and the render says so: `failed_footage`
+    /// and the exit code 2. The whole movie renders cleanly.
+    #[cfg(all(feature = "media", any(target_vendor = "apple", windows)))]
+    #[test]
+    fn footage_that_cannot_be_read_exits_with_2() {
+        if !has_gpu() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("clip.mp4");
+        let mut settings = bae_media::EncodeSettings::new(
+            &movie,
+            bae_media::VideoCodec::H264,
+            64,
+            32,
+            FrameRate::FPS_30,
+        );
+        settings.keyframe_interval = Some(30);
+        let mut writer = bae_media::MediaEncoders::builtin()
+            .create(&settings)
+            .unwrap();
+        for i in 0..30u32 {
+            writer
+                .push_frame_owned(bae_media::CpuFrame {
+                    width: 64,
+                    height: 32,
+                    format: bae_media::PixelFormat::Bgra8,
+                    data: vec![(i * 8) as u8; 64 * 32 * 4],
+                    alpha: bae_media::AlphaMode::Opaque,
+                    color: bae_media::ColorInfo::srgb(),
+                    pixel_aspect: bae_media::PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let render = |file: &std::path::Path, name: &str| {
+            let mut b = crate::fixture::SceneBuilder::new();
+            let comp = b
+                .comp("main", 64, 32, FrameRate::FPS_30, Time::ONE_SECOND)
+                .unwrap();
+            let asset = b.footage_asset("clip", file, None, Some([64, 32])).unwrap();
+            b.layer(&comp, "clip", "footage", Some(&asset)).unwrap();
+            let project_dir = dir.path().join(format!("{name}.bae"));
+            Project::from_stage(b.into_stage())
+                .save_as(&project_dir)
+                .unwrap();
+            let out = dir.path().join(format!("{name}.png"));
+            let m = args(clap::Command::new("render"))
+                .try_get_matches_from([
+                    "render",
+                    project_dir.to_str().unwrap(),
+                    "--comp",
+                    "main",
+                    "-o",
+                    out.to_str().unwrap(),
+                ])
+                .unwrap();
+            run(
+                &m,
+                test_gpu,
+                None,
+                None,
+                &[],
+                Default::default(),
+                &Wording::default(),
+            )
+            .unwrap()
+        };
+        assert_eq!(render(&movie, "whole"), ExitCode::SUCCESS);
+        let bytes = std::fs::read(&movie).unwrap();
+        let truncated = dir.path().join("truncated.mp4");
+        std::fs::write(&truncated, &bytes[..bytes.len() / 2]).unwrap();
+        assert_eq!(render(&truncated, "truncated"), ExitCode::from(2));
+        // Opens, but its frames do not decode: the movie data zeroed.
+        let mut garbled = bytes.clone();
+        let mut at = 0;
+        while at + 8 <= garbled.len() {
+            let mut size = u32::from_be_bytes(garbled[at..at + 4].try_into().unwrap()) as usize;
+            let mut header = 8;
+            // A 64-bit size follows the type.
+            if size == 1 && at + 16 <= garbled.len() {
+                size = u64::from_be_bytes(garbled[at + 8..at + 16].try_into().unwrap()) as usize;
+                header = 16;
+            }
+            if size < header || at + size > garbled.len() {
+                break;
+            }
+            if &garbled[at + 4..at + 8] == b"mdat" {
+                garbled[at + header..at + size].fill(0);
+            }
+            at += size;
+        }
+        assert!(garbled != bytes, "no movie data found");
+        let garbled_file = dir.path().join("garbled.mp4");
+        std::fs::write(&garbled_file, &garbled).unwrap();
+        assert_eq!(render(&garbled_file, "garbled"), ExitCode::from(2));
     }
 
     #[test]
