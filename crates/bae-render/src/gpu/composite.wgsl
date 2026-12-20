@@ -132,6 +132,7 @@ const FLAG_LIT_SAMPLES: u32 = 2048u;
 // farther.
 const FLAG_OCCLUDE: u32 = 16384u;
 const FLAG_BICUBIC: u32 = 32768u;
+const FLAG_AREA: u32 = 65536u;
 
 // AE's bicubic layer sampling: Keys' cubic convolution with a = -0.75
 // (matched to AE 26.2.1 renders of a magnified step).
@@ -186,6 +187,7 @@ fn bicubic(u: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
 @group(1) @binding(4) var t_mask: texture_2d<f32>;
 // Image shadow casters of the composite (exec/shadow.rs).
 @group(1) @binding(5) var t_shadow: texture_2d<f32>;
+@group(1) @binding(6) var t_area: texture_2d<f32>;
 
 struct VsOut {
     @builtin(position) pos: vec4<f32>,
@@ -449,6 +451,33 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
     return out;
 }
 
+// Each cell is the sum of a power-of-two square in the original source.
+// Weight partial cells by the covered fraction of their actual content,
+// including the smaller cells on the right and bottom. A footprint covering
+// the entire layer reads just the last level, with no edge approximation.
+fn large_area(a: vec2<f32>, b: vec2<f32>, rect: vec4<f32>) -> vec4<f32> {
+    let last = i32(textureNumLevels(t_area)) - 1;
+    let extent = b - a;
+    let level = select(clamp(i32(ceil(log2(max(extent.x, extent.y) / 128.0))), 0, last),
+                       last, all(a == rect.xy) && all(b == rect.zw));
+    let span = f32(4u << u32(level));
+    let origin = floor(rect.xy);
+    let first = vec2<i32>(floor((a - origin) / span));
+    let end = vec2<i32>(ceil((b - origin) / span));
+    var sum = vec4<f32>(0.0);
+    for (var y = first.y; y < end.y; y++) {
+        for (var x = first.x; x < end.x; x++) {
+            let cell = vec2<i32>(x, y);
+            let p = origin + vec2<f32>(cell) * span;
+            let lo = max(p, rect.xy);
+            let hi = min(p + span, rect.zw);
+            let fraction = (min(hi, b) - max(lo, a)) / (hi - lo);
+            sum += textureLoad(t_area, cell, level) * (fraction.x * fraction.y);
+        }
+    }
+    return sum;
+}
+
 // AE's Best-quality minification (measured in AE 26.2.1 at 10 to 80 %,
 // rotated, anisotropic, off the pixel grid): every source texel under a box
 // `widths` texels wide along the source axes, centred on the pixel, weighted
@@ -458,12 +487,16 @@ fn shade(o: u32, u: vec2<f32>, c: vec3<f32>) -> Shaded {
 // neighbouring texels are read with one bilinear lookup at the point that
 // weights them as the box does: 3 × 3 lookups at 25 %. A `straight` source's
 // colour is the average over the part inside (it is premultiplied after).
-fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<f32>, straight: bool) -> vec4<f32> {
+fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<f32>, straight: bool, reduced: bool) -> vec4<f32> {
     let w = max(widths, vec2<f32>(1.0));
     let a = max(u - 0.5 * w, rect.xy);
     let b = min(u + 0.5 * w, rect.zw);
     if any(b <= a) {
         return vec4<f32>(0.0);
+    }
+    let extent = b - a;
+    if reduced && extent.x * extent.y > 4096.0 {
+        return area_value(large_area(a, b, rect), w, a, b, straight);
     }
     let first = floor(a);
     let count = vec2<i32>(ceil(b) - first);
@@ -481,6 +514,10 @@ fn area_sample(u: vec2<f32>, widths: vec2<f32>, rect: vec4<f32>, inv_size: vec2<
             acc += textureSampleLevel(t_src, s_linear, vec2<f32>(px, py) * inv_size, 0.0) * ((wx0 + wx1) * (wy0 + wy1));
         }
     }
+    return area_value(acc, w, a, b, straight);
+}
+
+fn area_value(acc: vec4<f32>, w: vec2<f32>, a: vec2<f32>, b: vec2<f32>, straight: bool) -> vec4<f32> {
     let area = w.x * w.y;
     if straight {
         let inside = (b.x - a.x) * (b.y - a.y);
@@ -555,7 +592,7 @@ fn layer_px(d: Draw, di: u32, p: vec2<f32>, ix: vec4<f32>, iy: vec4<f32>, iw: ve
         } else if !minified {
             src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0);
         } else {
-            src = area_sample(u, widths, d.rect, d.src.xy, (flags & FLAG_STRAIGHT) != 0u);
+            src = area_sample(u, widths, d.rect, d.src.xy, (flags & FLAG_STRAIGHT) != 0u, (flags & FLAG_AREA) != 0u);
             // The box already weighs the layer's edge.
             k = 1.0;
         }

@@ -31,6 +31,7 @@ use crate::graph::{CompositeNode, LayerOp, Node, NodeId, NodeKind, OpInput, Rend
 use rustc_hash::FxHashMap;
 
 pub(crate) mod adjust;
+mod area;
 #[cfg(test)]
 mod backdrop_tests;
 pub(crate) mod dof;
@@ -1748,6 +1749,29 @@ impl ExecCtx<'_> {
                 OpInput::Image(id) => outputs[id.index()].as_ref().map(|i| &i.view),
                 OpInput::Solid { .. } => None,
             };
+            let area = src_view.and_then(|src| {
+                let n = data.extra[2] as usize;
+                let placements = &samples[samples.len() - n..];
+                let bounds = IRect::new(
+                    op.bounds.x0 - node.rect.x0,
+                    op.bounds.y0 - node.rect.y0,
+                    op.bounds.x1 - node.rect.x0,
+                    op.bounds.y1 - node.rect.y0,
+                );
+                if !area::needed(&data, placements, bounds) {
+                    return None;
+                }
+                data.mode[1] |= flags::AREA;
+                let (view, passes) = area::reduce(
+                    device,
+                    encoder,
+                    self.pipelines.area_pipeline(device),
+                    src,
+                    data.rect,
+                );
+                self.passes += passes;
+                Some(view)
+            });
             // A plane over 3D models reads their depth in the matte slot.
             let occlusion = op
                 .occlusion
@@ -1814,6 +1838,7 @@ impl ExecCtx<'_> {
                     dst_view,
                     mask_view,
                     shadow_view,
+                    area.as_ref(),
                 ))
             };
             let bounds = if op.blend.is_stencil() {
@@ -1843,7 +1868,7 @@ impl ExecCtx<'_> {
             let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Plain
                 && kind == BlendKind::Normal
-                && fl & !(flags::STRAIGHT | flags::CLAMP) == flags::TEXTURE
+                && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP) == flags::TEXTURE
                 && data.extra[0] == 0
             {
                 // Batching uses one hardware scissor. Keep each instance's
