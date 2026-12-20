@@ -309,6 +309,9 @@
   - 每次都发一条“插件没加载上”的通知，写明原因和什么时候再试；日志里也有。
   - runner 的错误输出（#1203 的崩溃报告、没给的 suite 和回调、插件自己的输出）以前继承 BAE 的错误输出，进不了日志文件（Windows 应用根本没有），描述和渲染都一样。现在逐行转进 BAE 日志，带 runner 的进程号：崩溃报告、没给的、被拒绝的是 warn，拿到的 suite 是 debug，其余 info。
 - [x] Windows 上 Mocha Pro 的 Apply Matte（2026-12-20）。插件请求主窗口时，辅助进程按需提供一个只接收消息的窗口。用带矩形样条的合成验证，渲染结果只保留矩形内的前景，未再出现 `SMART_RENDER failed (517)`。
+- [x] 卡住的插件不再卡住命令行（2026-12-20，一台装了 Red Giant Universe 的 Mac 上 `bae gpu-info` 扫描插件时一直不结束）：
+  - 只有用插件的子命令（`render`、`mcp`、`plugin`，`CliSubcommand::uses_plugins`）在启动时加载插件。`gpu-info`、`export-json`、`pack` 不再扫描。
+  - 读插件效果时 runner 没有按时回答（卡住），不再当场重读（以前一个卡住的文件要等两倍时间），照 #1219 的规则记一次“插件无法加载”，下次启动再试，连续 3 次放弃；扫描接着读下一个文件。真崩溃仍然当场重读一次。
 - [ ] 之后：自定义界面（PF_Cmd_EVENT）；.aep 导入时还原为插件效果；按 5090 统计的用量逐个测真实插件（Mocha、BSKLQRLHT、Deep Glow、Unmult、rg shadow）。
 
 ## 请求（其他工作流在这里留言）

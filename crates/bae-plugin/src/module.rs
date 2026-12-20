@@ -163,6 +163,7 @@ impl AppModule for PluginModule {
         let registry = app.registry::<CliSubcommand>();
         let plugin = CliSubcommand::new("plugin", "Check and list plugins")
             .with_args(args)
+            .uses_plugins()
             .with_run(|ctx| {
                 let dirs = ctx
                     .app

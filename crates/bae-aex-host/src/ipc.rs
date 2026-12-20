@@ -890,6 +890,22 @@ impl std::fmt::Display for RunnerError {
 
 impl std::error::Error for RunnerError {}
 
+/// How the messages of a runner BAE stopped for not answering in time
+/// start ([`Patience::give_up`], a load or describe past its time).
+const NOT_ANSWERING: [&str; 3] = [
+    "the plug-in did not answer within",
+    "the plug-in stopped working",
+    "the plug-in was still not done",
+];
+
+impl RunnerError {
+    /// BAE stopped the runner because it did not answer in time (a hang),
+    /// rather than the runner ending by itself.
+    pub fn timed_out(&self) -> bool {
+        matches!(self, RunnerError::Crashed(m) if NOT_ANSWERING.iter().any(|s| m.starts_with(s)))
+    }
+}
+
 /// How a runner that ended by itself ended, for the message that says the
 /// plug-in crashed: the Windows exception (`access violation, 0xC0000005`)
 /// or the signal (`SIGSEGV`) that ended it, or its exit code.
@@ -1580,6 +1596,27 @@ mod tests {
             "{:?}",
             asked.elapsed()
         );
+    }
+
+    /// A runner that does not answer is stopped as a hang; one that ends by
+    /// itself is a crash.
+    #[test]
+    fn a_hang_is_told_from_a_crash() {
+        let mut blind = script("blind-hang", "exec sleep 30");
+        blind.set_patience(quick());
+        let e = blind.receive_frame().unwrap_err();
+        assert!(e.timed_out(), "{e:?}");
+        let mut killed = script("killed-hang", "head -c 1 >/dev/null; kill -KILL $$");
+        let e = killed.describe(Path::new("x.plugin")).unwrap_err();
+        assert!(!e.timed_out(), "{e:?}");
+        let p = Patience::FRAME;
+        for why in [
+            p.give_up(Duration::from_secs(45), Some(Duration::from_secs(30))),
+            p.give_up(Duration::from_secs(600), Some(Duration::ZERO)),
+            p.give_up(Duration::from_secs(120), None),
+        ] {
+            assert!(RunnerError::Crashed(why.unwrap()).timed_out());
+        }
     }
 
     /// A runner that is killed while it works on a call says how it ended.

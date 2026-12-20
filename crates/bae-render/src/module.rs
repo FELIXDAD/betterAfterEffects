@@ -94,6 +94,7 @@ impl AppModule for RenderModule {
             "Render a composition without a window (PNG / TIFF / EXR sequences, movies)",
         )
         .with_args(args)
+        .uses_plugins()
         .with_run(|ctx| {
             let desc = ctx
                 .app

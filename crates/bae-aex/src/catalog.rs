@@ -308,9 +308,10 @@ impl Scan {
                 let described = MutexGuard::unlocked(&mut cache, || {
                     let first = (self.describe)(&path);
                     // A crash that does not happen again is passed over (a
-                    // quarantined file would only hang again).
+                    // quarantined file would only hang again, and so would
+                    // a plug-in that did not answer: it is tried next start).
                     match (&first, &blocked) {
-                        (Err(RunnerError::Crashed(why)), None) => {
+                        (Err(e @ RunnerError::Crashed(why)), None) if !e.timed_out() => {
                             tracing::warn!(
                                 "AE plug-in {}: the runner crashed reading its effects ({why}); reading them once more",
                                 path.display()
@@ -467,6 +468,74 @@ fn register(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A plug-in that hangs when its effects are read (its runner is
+    /// stopped as not answering) is read once, not again right away; it
+    /// is said not to be loaded, and the scan goes on to the next file.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_plugin_that_hangs_is_not_read_again_and_the_scan_goes_on() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use bae_aex_host::caps::EffectCaps;
+        let root = std::env::temp_dir().join(format!("bae-aex-hang-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("Plug-ins");
+        bae_aex_host::testing::effect_bundle(
+            &folder.join("Stuck.plugin"),
+            "Vendor Stuck",
+            "Stuck",
+            1,
+        );
+        bae_aex_host::testing::effect_bundle(&folder.join("Fine.plugin"), "Vendor Fine", "Fine", 1);
+        let runner = root.join("runner");
+        std::fs::write(&runner, "1").unwrap();
+        let stuck_reads = Arc::new(AtomicUsize::new(0));
+        let counted = stuck_reads.clone();
+        let describe: Describe = Box::new(move |path| {
+            if path.ends_with("Stuck.plugin") {
+                counted.fetch_add(1, Ordering::SeqCst);
+                return Err(RunnerError::Crashed(
+                    "the plug-in did not answer within 30 s and was stopped".into(),
+                ));
+            }
+            Ok(vec![Ok(EffectInfo {
+                name: "Fine".into(),
+                category: "Test".into(),
+                match_name: "Vendor Fine".into(),
+                caps: EffectCaps::default(),
+                params: Vec::new(),
+                idle: false,
+            })])
+        });
+        let notices = Notices::default();
+        let registries = AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let done = register_with(
+            &registries,
+            &notices,
+            &runner,
+            &root.join("cache/aex-plugins.json"),
+            std::slice::from_ref(&folder),
+            bae_app::PendingRegistrations::start().1,
+            describe,
+        );
+        assert_eq!(stuck_reads.load(Ordering::SeqCst), 1);
+        assert_eq!(done.effects, 1, "{:?}", done.problems);
+        assert!(
+            done.problems
+                .iter()
+                .any(|p| p.contains("did not answer") && p.ends_with("(1 of 3)")),
+            "{:?}",
+            done.problems
+        );
+        let posted = notices.take();
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0].plugin, "Stuck.plugin");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     /// A plug-in file whose effects crash the runner when read: read once
     /// more right away, tried again at the next starts, given up after

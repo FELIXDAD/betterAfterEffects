@@ -81,6 +81,7 @@ impl AppModule for McpCliModule {
                     .help("Language of the operating rules sent to the agent"),
             )
         })
+        .uses_plugins()
         .with_run(|ctx| {
             let m = ctx.matches;
             if m.get_flag("attach") {
