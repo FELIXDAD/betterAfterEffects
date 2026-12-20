@@ -314,6 +314,31 @@ fn current_layout(project: &Project) -> bae_sync::Layout {
     }
 }
 
+/// The port `bae-hub` listens on unless told otherwise (its
+/// `config::DEFAULT_PORT`; `deploy/README.md`).
+pub const HUB_PORT: u16 = 7341;
+
+/// A hub's address as typed in the dialog, as `host:port`: without a port
+/// the hub's own ([`HUB_PORT`]; ws:// would mean 80). Spaces, a `ws://` in
+/// front and a `/` after are dropped; a bare IPv6 address gets brackets.
+pub fn hub_address(typed: &str) -> String {
+    let a = typed.trim();
+    let a = a.strip_prefix("ws://").unwrap_or(a).trim_end_matches('/');
+    if let Some(rest) = a.strip_prefix('[') {
+        // [v6] or [v6]:port
+        return match rest.split_once(']') {
+            Some((_, port)) if port.starts_with(':') => a.to_owned(),
+            _ => format!("{a}:{HUB_PORT}"),
+        };
+    }
+    match a.matches(':').count() {
+        0 => format!("{a}:{HUB_PORT}"),
+        1 => a.to_owned(),
+        // A bare IPv6 address (no brackets, so no port).
+        _ => format!("[{a}]:{HUB_PORT}"),
+    }
+}
+
 /// What one [`Document::pump_sync`] brought.
 pub struct SyncPump {
     pub outcome: ConnectionOutcome,
@@ -1734,9 +1759,10 @@ impl Document {
     }
 
     /// Share the project as `project` on the hub at `address` (`host:port`,
-    /// over ws://): the hub gets what it does not have, and everyone on that
-    /// project gets the edits as they happen. In a new project this joins
-    /// it. `token`: the hub's, if it asks for one.
+    /// over ws://; without a port the hub's own, [`HUB_PORT`]): the hub gets
+    /// what it does not have, and everyone on that project gets the edits as
+    /// they happen. In a new project this joins it. `token`: the hub's, if
+    /// it asks for one.
     pub fn share_hub(
         &mut self,
         address: &str,
@@ -1746,6 +1772,7 @@ impl Document {
         wake: Arc<dyn Fn() + Send + Sync>,
     ) {
         self.stop_sharing();
+        let address = &hub_address(address);
         let target = Target::Hub {
             url: format!("ws://{address}/projects/{project}"),
             token,
@@ -2937,6 +2964,37 @@ mod tests {
         for doc in [&mut alice, &mut bob] {
             stop(doc);
         }
+    }
+
+    /// A hub's address typed without a port goes to the hub's own port
+    /// (7341, where `bae-hub` listens), not ws://'s 80.
+    #[test]
+    fn a_hub_address_without_a_port_uses_the_hubs() {
+        assert_eq!(HUB_PORT, bae_hub::config::DEFAULT_PORT);
+        for (typed, used) in [
+            ("192.168.1.20", "192.168.1.20:7341"),
+            (" nas.local ", "nas.local:7341"),
+            ("192.168.1.20:8000", "192.168.1.20:8000"),
+            ("ws://nas.local/", "nas.local:7341"),
+            ("[::1]", "[::1]:7341"),
+            ("[::1]:9000", "[::1]:9000"),
+            ("fe80::1", "[fe80::1]:7341"),
+        ] {
+            assert_eq!(hub_address(typed), used, "{typed}");
+        }
+        let mut doc = Document::new(None);
+        doc.share_hub(
+            "127.0.0.1",
+            "film",
+            None,
+            ClientId::new("alice").unwrap(),
+            Arc::new(|| {}),
+        );
+        assert!(matches!(
+            &doc.sharing().unwrap().place,
+            SharedPlace::Hub { address, .. } if address == "127.0.0.1:7341"
+        ));
+        doc.stop_sharing();
     }
 
     /// Two people change the same property at the same time: one is told
