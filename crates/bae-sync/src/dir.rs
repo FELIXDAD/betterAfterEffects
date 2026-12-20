@@ -1397,7 +1397,7 @@ impl DirTransport {
                 });
             }
             SourceKind::Log => {
-                let mut f = File::open(path).map_err(SyncError::io(path))?;
+                let mut f = open_log_to_read(path).map_err(SyncError::io(path))?;
                 let Some((header, header_len)) =
                     read_header(&mut f).map_err(SyncError::io(path))?
                 else {
@@ -1422,7 +1422,14 @@ impl DirTransport {
                 f.read_to_end(&mut buf).map_err(SyncError::io(path))?;
                 let (payloads, consumed) = parse_records(&buf);
                 src.offset += consumed as u64;
-                src.seen = Some(stamp);
+                // Bytes after the last whole record: one still being written,
+                // or zeros where the length grew before the data arrived (an
+                // SMB client, #1242). Not data and not damage: read from
+                // there again on the next poll, even if the file looks the
+                // same then.
+                if consumed == buf.len() {
+                    src.seen = Some(stamp);
+                }
                 out.extend(payloads.into_iter().filter_map(|p| Message::decode(p).ok()));
             }
         }
@@ -3191,7 +3198,7 @@ fn write_probe_path(project: &Path, client: &ClientId) -> PathBuf {
 
 /// Every record of the log at `path`, decoded.
 fn read_all_records(path: &Path) -> Result<Vec<Message>, SyncError> {
-    let mut f = File::open(path).map_err(SyncError::io(path))?;
+    let mut f = open_log_to_read(path).map_err(SyncError::io(path))?;
     let Some((_, _)) = read_header(&mut f).map_err(SyncError::io(path))? else {
         return Ok(Vec::new());
     };
@@ -3328,7 +3335,7 @@ fn summarize_log(
     max_read: u64,
 ) -> io::Result<Option<LogSummary>> {
     let stamp = |m: fs::Metadata| (m.len(), m.modified().ok());
-    let mut f = File::open(path)?;
+    let mut f = open_log_to_read(path)?;
     // The handle's attributes: opening revalidates them (NFS close-to-open).
     let before = stamp(f.metadata()?);
     let mut cont = None;
@@ -3470,6 +3477,30 @@ impl LogSummary {
 
 fn new_generation() -> String {
     uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// Open another client's log (or a log the cleanup reads) to read it.
+/// On macOS, uncached (`F_NOCACHE`, #1242): the SMB client keeps the pages
+/// of a file another computer appends to and serves them again, zeros
+/// where the data arrived since, for tens of seconds; an uncached read goes
+/// to the server (Apple's smbfs reads with `IO_NOCACHE` bypass the page
+/// cache). Elsewhere, and if the flag is refused, a plain open.
+pub(crate) fn open_log_to_read(path: &Path) -> io::Result<File> {
+    let f = File::open(path)?;
+    #[cfg(target_os = "macos")]
+    let _ = no_cache(&f);
+    Ok(f)
+}
+
+/// Turn the page cache off for reads through `f` (macOS `F_NOCACHE`).
+#[cfg(target_os = "macos")]
+fn no_cache(f: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: `fcntl` on a descriptor `f` owns, with an integer argument.
+    if unsafe { libc::fcntl(f.as_raw_fd(), libc::F_NOCACHE, 1) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 fn checksum(payload: &[u8]) -> [u8; 8] {
@@ -6912,6 +6943,56 @@ mod tests {
                 assert!(t.close().is_ok());
             }
         }
+    }
+
+    /// Where another's log grew but reads as zeros (#1242: macOS's SMB
+    /// client served cached pages, zeros where the data had arrived since;
+    /// a writer's length can also show before its data), nothing is taken
+    /// for data and the log is not judged damaged: the next poll reads from
+    /// there again, also when the file's length and time are the same by
+    /// then, and gets the record. Such logs are read uncached on macOS.
+    #[test]
+    fn a_tail_read_as_zeros_is_read_again_once_the_data_is_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut alice = transport(tmp.path(), "alice", quick());
+        let mut bob = transport(tmp.path(), "bob", quick());
+        drain(&mut alice);
+        drain(&mut bob);
+        bob.send(updates(&b.v1, &b.snap1)).unwrap();
+        let versions = |msgs: Vec<Message>| -> Vec<VersionVector> {
+            msgs.into_iter()
+                .filter_map(|m| match m {
+                    Message::Updates { version, .. } => Some(version),
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(versions(drain(&mut alice)), std::slice::from_ref(&b.v1));
+
+        let log = bob.log_path(&root());
+        let record = encode_record(&updates(&b.v2, &b.update).encode(), MAX_RECORD).unwrap();
+        let at = fs::metadata(&log).unwrap().len();
+        let when = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let file = OpenOptions::new().write(true).open(&log).unwrap();
+        file.set_len(at + record.len() as u64).unwrap();
+        file.set_modified(when).unwrap();
+        assert!(
+            versions(drain(&mut alice)).is_empty(),
+            "zeros are no record"
+        );
+        let mut file = OpenOptions::new().write(true).open(&log).unwrap();
+        file.seek(SeekFrom::Start(at)).unwrap();
+        file.write_all(&record).unwrap();
+        file.set_modified(when).unwrap();
+        drop(file);
+        assert_eq!(versions(drain(&mut alice)), std::slice::from_ref(&b.v2));
+        assert!(alice.last_error.is_none(), "{:?}", alice.last_error);
+
+        let f = open_log_to_read(&log).unwrap();
+        #[cfg(target_os = "macos")]
+        no_cache(&f).unwrap();
+        drop(f);
     }
 
     /// A log someone starts is read from the path their presence names,

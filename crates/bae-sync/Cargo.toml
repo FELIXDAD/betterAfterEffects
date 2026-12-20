@@ -31,5 +31,10 @@ rustc-hash.workspace = true
 notify = { workspace = true, optional = true }
 tungstenite = { workspace = true, optional = true }
 
+# `F_NOCACHE` when reading others' logs: macOS's SMB client otherwise serves
+# stale cached pages, zeros where the data arrived since (#1242).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
