@@ -1129,6 +1129,38 @@ pub(crate) fn plane_depth(
 /// feathered (a feather turned with the layer has no form here), varying in
 /// width or sampled for motion blur, or expanded under a scale that is not
 /// the same in every direction.
+/// What a pre-comp layer draws from, in its own pixels. A 2D pre-comp with
+/// Collapse Transformations on has no frame (AE): its layers show wherever
+/// they fall in this comp, also outside the pre-comp's size, with or without
+/// a track matte. Its source then also covers what this comp draws
+/// (`canvas`, mapped into the pre-comp at every motion sample); collapsed
+/// pre-comps inside it get that region in turn.
+fn collapsed_frame(layer: &RenderLayer, nested: &RenderComp, canvas: IRect, scale: f64) -> Rect {
+    let own = nested.rect();
+    if !layer.continuous || layer.matrix_3d.is_some() {
+        return own;
+    }
+    let drawn = Rect::new(
+        f64::from(canvas.x0) * scale,
+        f64::from(canvas.y0) * scale,
+        f64::from(canvas.x1) * scale,
+        f64::from(canvas.y1) * scale,
+    );
+    let mut out = own;
+    let transforms =
+        std::iter::once(&layer.transform).chain(layer.motion_samples.iter().map(|s| &s.transform));
+    for t in transforms.filter(|t| is_invertible(t)) {
+        let r = drawn.transformed_bounds(&t.inverse());
+        out = Rect::new(
+            out.x0.min(r.x0),
+            out.y0.min(r.y0),
+            out.x1.max(r.x1),
+            out.y1.max(r.y1),
+        );
+    }
+    out
+}
+
 fn placed_masks(masks: &[RenderMask], transform: &DAffine2) -> Option<Vec<RenderMask>> {
     let m = transform.matrix2;
     let (sx, sy) = (m.x_axis.length(), m.y_axis.length());
@@ -2434,7 +2466,12 @@ impl Builder<'_, '_> {
         let source_rect = match &content {
             Content::Solid { rect, .. } | Content::Fill { rect, .. } => *rect,
             Content::Source(src, _) | Content::Mix(src, _) => src.bounds().to_rect(),
-            Content::Comp(c) => c.rect(),
+            Content::Comp(c) => collapsed_frame(layer, c, canvas, scale),
+        };
+        // A pre-comp's effects see its own size as the layer's, collapsed or not.
+        let own_frame = match &content {
+            Content::Comp(c) => Some(c.rect()),
+            _ => None,
         };
         let effects = self.plan_effects(layer);
         // AE rasterizes 2D text/shape outlines after their transform. Filter
@@ -2505,7 +2542,7 @@ impl Builder<'_, '_> {
             layer_bounds: if vector_effects {
                 comp.rect()
             } else {
-                source_rect
+                own_frame.unwrap_or(source_rect)
             }
             .round_out(),
             frame_rate: comp.frame_rate,
