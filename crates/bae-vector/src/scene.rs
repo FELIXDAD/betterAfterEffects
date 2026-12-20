@@ -229,6 +229,12 @@ impl VectorScene {
         self.items.is_empty()
     }
 
+    /// Whether a group or paint blends in a mode drawn in passes of its own
+    /// ([`BlendMode::needs_passes`]).
+    pub fn needs_passes(&self) -> bool {
+        needs_passes(&self.items)
+    }
+
     /// Layer-space bounds of everything drawn (`sourceRectAtTime`, AE-SHP-009):
     /// exact curve bounds; `with_stroke` adds stroke extents (half the width,
     /// times the miter limit for miter joins). `None` when nothing is drawn.
@@ -264,6 +270,14 @@ fn transform_item(item: &mut DrawItem, t: Affine) {
             }
         }
     }
+}
+
+/// Whether `items` blend in a mode drawn in passes of its own, at any depth.
+pub fn needs_passes(items: &[DrawItem]) -> bool {
+    items.iter().any(|i| match i {
+        DrawItem::Layer(l) => l.blend.needs_passes() || needs_passes(&l.items),
+        _ => false,
+    })
 }
 
 /// Wraps a group's draws for its opacity (percent) and blend mode.

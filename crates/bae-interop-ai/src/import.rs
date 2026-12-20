@@ -989,6 +989,14 @@ pub fn blend_token(b: BlendMode) -> &'static str {
         BlendMode::Saturation => "saturation",
         BlendMode::Color => "color",
         BlendMode::Luminosity => "luminosity",
+        BlendMode::LinearBurn => "linear_burn",
+        BlendMode::DarkerColor => "darker_color",
+        BlendMode::Add => "add",
+        BlendMode::LighterColor => "lighter_color",
+        BlendMode::LinearLight => "linear_light",
+        BlendMode::VividLight => "vivid_light",
+        BlendMode::PinLight => "pin_light",
+        BlendMode::HardMix => "hard_mix",
     }
 }
 

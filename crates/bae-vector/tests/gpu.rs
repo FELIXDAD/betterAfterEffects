@@ -456,3 +456,126 @@ fn group_blend_modes_match_ae() {
         );
     }
 }
+
+/// The modes Vello has no mix for, drawn in passes (AE 26.2.1, 8 bpc, a
+/// rectangle over another where they overlap; at 100 % and 50 % group
+/// opacity on darker colours).
+#[test]
+fn group_blend_modes_drawn_in_passes_match_ae() {
+    let Some(gpu) = gpu() else { return };
+    let draw = |blend: BlendMode, top: [f32; 4], below: [f32; 4], opacity: f64| {
+        let mut over = ShapeGroup::new()
+            .with(rect(280.0, 180.0, -70.0, 0.0))
+            .with(fill(top));
+        over.blend = blend;
+        over.transform.opacity = opacity;
+        let under = ShapeGroup::new()
+            .with(rect(280.0, 180.0, 70.0, 0.0))
+            .with(fill(below));
+        let root = ShapeGroup::new()
+            .with(ShapeItem::Group(over))
+            .with(ShapeItem::Group(under));
+        let (img, r) = render(&gpu, &root, IRect::new(-100, -20, 20, 20), 1.0);
+        // Overlap, and the top rectangle alone (over transparency).
+        (at(&img, r, 0, 0), at(&img, r, -90, 0))
+    };
+    let (blue, orange) = ([0.2, 0.6, 0.8, 1.0], [0.9, 0.4, 0.2, 1.0]);
+    let (slate, brown) = ([0.2, 0.3, 0.4, 1.0], [0.5, 0.3, 0.1, 1.0]);
+    let cases = [
+        (BlendMode::LinearBurn, [26, 0, 0], [0, 0, 0], [64, 38, 13]),
+        (
+            BlendMode::DarkerColor,
+            [51, 153, 204],
+            [51, 77, 102],
+            [89, 77, 64],
+        ),
+        (
+            BlendMode::Add,
+            [255, 255, 255],
+            [179, 154, 128],
+            [154, 116, 77],
+        ),
+        (
+            BlendMode::LighterColor,
+            [230, 102, 51],
+            [128, 77, 26],
+            [128, 77, 26],
+        ),
+        (
+            BlendMode::LinearLight,
+            [76, 152, 203],
+            [0, 0, 0],
+            [64, 38, 13],
+        ),
+        (
+            BlendMode::VividLight,
+            [192, 127, 128],
+            [0, 0, 0],
+            [64, 38, 13],
+        ),
+        (
+            BlendMode::PinLight,
+            [102, 102, 152],
+            [102, 77, 26],
+            [115, 77, 26],
+        ),
+        (BlendMode::HardMix, [255, 0, 0], [0, 0, 0], [64, 38, 13]),
+    ];
+    let near = |got: [u8; 4], want: [u8; 3]| {
+        got[..3].iter().zip(want).all(|(&g, w)| g.abs_diff(w) <= 2) && got[3] == 255
+    };
+    for (blend, first, dark, half) in cases {
+        for (top, below, opacity, want) in [
+            (blue, orange, 100.0, first),
+            (slate, brown, 100.0, dark),
+            (slate, brown, 50.0, half),
+        ] {
+            let (overlap, alone) = draw(blend, top, below, opacity);
+            assert!(
+                near(overlap, want),
+                "{blend:?} {opacity} %: {overlap:?}, AE {want:?}"
+            );
+            let own = top.map(|c| (c * 255.0).round() as u8);
+            assert!(
+                opacity < 100.0 || near(alone, [own[0], own[1], own[2]]),
+                "{blend:?} alone: {alone:?}"
+            );
+        }
+    }
+    // What is drawn above it covers the result like anything else.
+    let mut burn = ShapeGroup::new()
+        .with(rect(280.0, 180.0, -70.0, 0.0))
+        .with(fill(slate));
+    burn.blend = BlendMode::LinearBurn;
+    let root = ShapeGroup::new()
+        .with(rect(20.0, 20.0, 0.0, 0.0))
+        .with(fill(RED))
+        .with(ShapeItem::Group(burn))
+        .with(ShapeItem::Group(
+            ShapeGroup::new()
+                .with(rect(280.0, 180.0, 70.0, 0.0))
+                .with(fill(brown)),
+        ));
+    let (img, r) = render(&gpu, &root, IRect::new(-20, -20, 20, 20), 1.0);
+    assert_eq!(at(&img, r, 0, 0), [255, 0, 0, 255]);
+    assert!(
+        near(at(&img, r, 15, 0), [0, 0, 0]),
+        "{:?}",
+        at(&img, r, 15, 0)
+    );
+    // Placed in the comp (the shape layer's transform, here a move): the same.
+    let source = ShapeSource::new(Arc::new(VectorScene::from_group(&root)));
+    let bounds = IRect::new(80, 30, 120, 70);
+    let placed = source.placed([1., 0., 0., 1., 100., 50.], bounds).unwrap();
+    let request = SourceRequest {
+        roi: bounds,
+        scale: 1.0,
+        time: Time::ZERO,
+    };
+    let image = testing::render_source(&gpu, placed.as_ref(), &request).unwrap();
+    let texels = testing::read_pixels(&gpu, &image).unwrap();
+    let [w, _] = image.texel_size();
+    let texel = |x: u32, y: u32| texels[(y * w + x) as usize].map(|v| (v * 255.0).round() as u8);
+    assert_eq!(texel(20, 20), [255, 0, 0, 255]);
+    assert!(near(texel(35, 20), [0, 0, 0]), "{:?}", texel(35, 20));
+}

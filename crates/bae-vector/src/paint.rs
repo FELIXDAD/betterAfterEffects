@@ -231,8 +231,9 @@ pub enum Brush {
     Gradient(Gradient),
 }
 
-/// Blend modes available to shape groups and paints (AE-SHP-005: the Lottie
-/// subset that Vello implements). Other AE layer modes fall back to normal.
+/// Blend modes available to shape groups and paints (AE-SHP-005): the Lottie
+/// subset Vello draws, and AE's other modes of the shape menu, which need
+/// passes of their own ([`BlendMode::needs_passes`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlendMode {
     #[default]
@@ -252,9 +253,34 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
+    LinearBurn,
+    DarkerColor,
+    Add,
+    LighterColor,
+    LinearLight,
+    VividLight,
+    PinLight,
+    HardMix,
 }
 
 impl BlendMode {
+    /// A mode Vello does not have: the item is rendered on its own and blended
+    /// with what is below it in a pass of its own (GPU only; the CPU fallback
+    /// draws it Normal).
+    pub fn needs_passes(self) -> bool {
+        matches!(
+            self,
+            BlendMode::LinearBurn
+                | BlendMode::DarkerColor
+                | BlendMode::Add
+                | BlendMode::LighterColor
+                | BlendMode::LinearLight
+                | BlendMode::VividLight
+                | BlendMode::PinLight
+                | BlendMode::HardMix
+        )
+    }
+
     /// From a project blend-mode token (`bae_model::schema::BLEND_MODES`).
     /// `None` for modes shapes cannot draw yet.
     pub fn from_token(token: &str) -> Option<Self> {
@@ -275,6 +301,14 @@ impl BlendMode {
             "saturation" => BlendMode::Saturation,
             "color" => BlendMode::Color,
             "luminosity" => BlendMode::Luminosity,
+            "linear_burn" => BlendMode::LinearBurn,
+            "darker_color" => BlendMode::DarkerColor,
+            "add" => BlendMode::Add,
+            "lighter_color" => BlendMode::LighterColor,
+            "linear_light" => BlendMode::LinearLight,
+            "vivid_light" => BlendMode::VividLight,
+            "pin_light" => BlendMode::PinLight,
+            "hard_mix" => BlendMode::HardMix,
             _ => return None,
         })
     }
