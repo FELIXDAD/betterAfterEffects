@@ -131,6 +131,8 @@ const BAE_ONLY: &[&str] = &[
     "shell.file.branches.switch_to",
     "shell.file.branches.rename",
     "shell.file.branches.delete",
+    // Window ▸ Activity Log (#1267).
+    "shell.window.activity_log",
 ];
 
 /// The rest of AE's menu bar (`menu.*` ids) comes from the AE command catalog,
