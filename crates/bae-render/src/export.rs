@@ -2442,6 +2442,11 @@ fn export_continuous(
                 rc = evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?;
             }
             let eval = t0.elapsed();
+            // Back-pressure belongs before submitting the next frame. A full
+            // staging ring already represents the requested in-flight limit.
+            if run.readback.is_full() {
+                run.wait_one()?;
+            }
             let t1 = Instant::now();
             // Effects reading other frames evaluate them with the same
             // evaluator; effects that render ahead see the frames to come.
@@ -2519,10 +2524,6 @@ fn export_continuous(
                         .unwrap_or_else(|| frame.unwrap_or_default()),
                     float_work,
                 )?);
-            }
-            // Every staging buffer busy: collect the oldest frame first.
-            if run.readback.is_full() {
-                run.wait_one()?;
             }
             let sink = run.sink.as_ref().expect("created");
             let (format, alpha) = (sink.readback_format(), sink.alpha().output(rc.background));
