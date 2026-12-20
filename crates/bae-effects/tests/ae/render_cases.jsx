@@ -107,7 +107,21 @@
                 mask.maskMode = MaskMode.NONE;
             }
         }
-        var fx = layer.property("ADBE Effect Parade").addProperty(c.effect);
+        var fx;
+        if (c.preset) {
+            // Settings a script cannot set (Curves' curve): one of AE's own
+            // presets (the path under AE's Presets folder), keeping only its
+            // `c.effect` (BAE's side has the same settings in the case).
+            layer.applyPreset(new File(Folder.appPackage.parent.fsName + "/Presets/" + c.preset));
+            var parade = layer.property("ADBE Effect Parade");
+            for (var e = parade.numProperties; e >= 1; e--) {
+                if (parade.property(e).matchName !== c.effect) parade.property(e).remove();
+            }
+            if (parade.numProperties !== 1) throw new Error(c.name + ": " + c.preset + " has no single " + c.effect);
+            fx = parade.property(1);
+        } else {
+            fx = layer.property("ADBE Effect Parade").addProperty(c.effect);
+        }
         for (var id in c.params) {
             if (c.effect === "ADBE Lumetri" && Number(id) >= 1000) continue;
             var pad = ("0000" + id).slice(-4);
@@ -140,7 +154,9 @@
         // Reuse the same image and LUT across depths. AE opens its picker on addProperty.
         var key = c.input + "/" + c.lut;
         var comp = c.lut && lutComps[key] ? lutComps[key] : makeComp(c);
-        if (c.points || c.wheels) {
+        // Lumetri's curves and wheels go into the project's data; a preset
+        // brings its own (`makeComp`).
+        if ((c.points || c.wheels) && !c.preset) {
             comp = lumetriCustomComp(comp, c, ROOT);
             footage = {};
             lutComps = {};
