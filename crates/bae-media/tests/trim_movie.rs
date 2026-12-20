@@ -166,7 +166,7 @@ fn difference(a: &bae_media::CpuFrame, b: &bae_media::CpuFrame) -> (f32, f32) {
 }
 
 /// An exact re-encode keeps the picture: the clip's decoded pixels are the
-/// source's, within the rounding of one more encode. 8-bit H.264 is handed
+/// source's, within the noise of one more encode. 8-bit H.264 is handed
 /// to the encoder as the decoder's own 4:2:0, without a round trip through
 /// RGB; the untagged source (BT.601 at this size) gives the clip its matrix.
 #[test]
@@ -187,13 +187,24 @@ fn reencode_keeps_the_source_colors() {
         .trim(&request(&source, &output, 5..15, TrimMode::Reencode))
         .unwrap();
     let (mut src, mut clip) = (open(&source), open(&output));
+    // The matrix itself: on this pale texture BT.709 read as BT.601 (or the
+    // reverse) moves pixels by 0.5–1.4 / 255 on average, at most 2.8, less
+    // than the noise of the encode, so the pixels cannot tell.
+    let matrix = clip.info().video.as_ref().unwrap().color.matrix;
+    assert_eq!(matrix, bae_media::MatrixCoefficients::Bt601);
     for i in 0_i64..10 {
         let a = src.decode_cpu(&FrameRequest::new(5 + i)).unwrap();
         let b = clip.decode_cpu(&FrameRequest::new(i)).unwrap();
         let (mean, max) = difference(&a, &b);
         println!("frame {i}: mean {mean:.2}, max {max:.1} (of 255)");
-        // Windows' trim tests allow 6/255 a channel.
-        assert!(mean < 1.0 && max < 6.0, "frame {i}: mean {mean}, max {max}");
+        // Noise of one more encode of the grain: the last P frames before the
+        // next keyframe reached 7.9 / 255 at single pixels on CI's VideoToolbox
+        // (2–5 here). Video range read as full range moves the code bars' 20
+        // and 235 by 13 and 17.
+        assert!(
+            mean < 1.0 && max < 12.0,
+            "frame {i}: mean {mean}, max {max}"
+        );
     }
 }
 
