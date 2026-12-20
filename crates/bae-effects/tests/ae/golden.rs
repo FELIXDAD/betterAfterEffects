@@ -41,4 +41,5 @@ fn matches_after_effects() {
 }
 
 include!("categories/noise_grain/amplitude.rs");
+include!("categories/noise_grain/statistics.rs");
 include!("categories/transition/block_dissolve.rs");
