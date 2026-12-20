@@ -1506,13 +1506,14 @@ pub(crate) fn limited_range(start: i64, end: i64, frames: i64) -> Option<(i64, i
 pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'static str) -> String {
     match error {
         RenderError::Write { path, source } => {
-            write_failure(path, WriteProblem::from_kind(source.kind()), tr)
+            write_failure(path, WriteProblem::from_error(source), tr)
         }
         error => error.to_string(),
     }
 }
 
-/// The sentence for `path` the render could not write.
+/// The sentences for `path` the render could not write: which file or
+/// folder, why, and what to do about it.
 fn write_failure(
     path: &Path,
     problem: WriteProblem,
@@ -1524,20 +1525,33 @@ fn write_failure(
         .filter(|p| !p.as_os_str().is_empty())
         .map_or_else(|| file.clone(), |p| p.display().to_string());
     match problem {
-        WriteProblem::DiskFull => {
-            tr("There is not enough disk space to write “{file}”.").replace("{file}", &file)
-        }
+        WriteProblem::DiskFull => tr(
+            "There is not enough disk space to write “{file}”. Free up some space or choose another output folder.",
+        )
+        .replace("{file}", &file),
         // An existing file that is read-only, or a folder that is.
-        WriteProblem::NoPermission if path.is_file() => {
-            tr("You don't have permission to replace “{file}”.").replace("{file}", &file)
-        }
-        WriteProblem::NoPermission => {
-            tr("You don't have permission to write to “{folder}”.").replace("{folder}", &folder)
-        }
+        WriteProblem::NoPermission if path.is_file() => tr(
+            "You don't have permission to replace “{file}”. Choose another file name, or make the file writable.",
+        )
+        .replace("{file}", &file),
+        WriteProblem::NoPermission => tr(
+            "You don't have permission to write to “{folder}”. Choose another output folder.",
+        )
+        .replace("{folder}", &folder),
         WriteProblem::FolderMissing => {
-            tr("The folder “{folder}” does not exist.").replace("{folder}", &folder)
+            tr("The folder “{folder}” does not exist. Choose another output folder.")
+                .replace("{folder}", &folder)
         }
-        WriteProblem::Other => tr("“{file}” could not be written.").replace("{file}", &file),
+        WriteProblem::InUse => {
+            tr("“{file}” is in use by another program. Close it there, then render again.")
+                .replace("{file}", &file)
+        }
+        WriteProblem::PathTooLong => tr(
+            "The path “{file}” is too long. Choose a shorter output folder or file name.",
+        )
+        .replace("{file}", &file),
+        WriteProblem::Other => tr("“{file}” could not be written. The render log has the details.")
+            .replace("{file}", &file),
     }
 }
 
@@ -3255,22 +3269,33 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("The composition no longer exists.", "合成已不存在。"),
     // A render that failed (#302): writing the output, preparing the project.
     (
-        "There is not enough disk space to write “{file}”.",
-        "磁盘空间不足，无法写入“{file}”。",
+        "There is not enough disk space to write “{file}”. Free up some space or choose another output folder.",
+        "磁盘空间不足，无法写入“{file}”。请清出一些空间，或者换一个输出文件夹。",
     ),
     (
-        "You don't have permission to replace “{file}”.",
-        "没有权限替换“{file}”。",
+        "You don't have permission to replace “{file}”. Choose another file name, or make the file writable.",
+        "没有权限替换“{file}”。请换一个文件名，或者把这个文件改成可写。",
     ),
     (
-        "You don't have permission to write to “{folder}”.",
-        "没有权限写入“{folder}”。",
+        "You don't have permission to write to “{folder}”. Choose another output folder.",
+        "没有权限写入“{folder}”。请换一个输出文件夹。",
     ),
     (
-        "The folder “{folder}” does not exist.",
-        "文件夹“{folder}”不存在。",
+        "The folder “{folder}” does not exist. Choose another output folder.",
+        "文件夹“{folder}”不存在。请换一个输出文件夹。",
     ),
-    ("“{file}” could not be written.", "无法写入“{file}”。"),
+    (
+        "“{file}” is in use by another program. Close it there, then render again.",
+        "“{file}”正被别的程序占用。请在那个程序里关掉它，再重新渲染。",
+    ),
+    (
+        "The path “{file}” is too long. Choose a shorter output folder or file name.",
+        "路径“{file}”太长。请换一个短一些的输出文件夹或文件名。",
+    ),
+    (
+        "“{file}” could not be written. The render log has the details.",
+        "无法写入“{file}”。详情见渲染日志。",
+    ),
     (
         "The project could not be prepared for rendering.",
         "无法准备要渲染的项目。",
@@ -3657,43 +3682,78 @@ mod tests {
             path: movie.clone(),
             source,
         };
-        let cases = [
+        let disk_full = (
+            format!(
+                "There is not enough disk space to write “{file}”. Free up some space or choose another output folder."
+            ),
+            format!("磁盘空间不足，无法写入“{file}”。请清出一些空间，或者换一个输出文件夹。"),
+        );
+        let no_permission = (
+            format!(
+                "You don't have permission to write to “{folder}”. Choose another output folder."
+            ),
+            format!("没有权限写入“{folder}”。请换一个输出文件夹。"),
+        );
+        let in_use = (
+            format!("“{file}” is in use by another program. Close it there, then render again."),
+            format!("“{file}”正被别的程序占用。请在那个程序里关掉它，再重新渲染。"),
+        );
+        let too_long = (
+            format!("The path “{file}” is too long. Choose a shorter output folder or file name."),
+            format!("路径“{file}”太长。请换一个短一些的输出文件夹或文件名。"),
+        );
+        let mut cases = vec![
             // How bae-media reports AVAssetWriter's AVErrorDiskFull.
             (
                 write(Error::new(
                     ErrorKind::StorageFull,
                     "AVAssetWriter: cannot append a frame: Disk Full",
                 )),
-                format!("There is not enough disk space to write “{file}”."),
-                format!("磁盘空间不足，无法写入“{file}”。"),
+                disk_full.clone(),
             ),
             (
                 write(Error::from(ErrorKind::QuotaExceeded)),
-                format!("There is not enough disk space to write “{file}”."),
-                format!("磁盘空间不足，无法写入“{file}”。"),
+                disk_full.clone(),
             ),
             (
                 write(Error::from(ErrorKind::PermissionDenied)),
-                format!("You don't have permission to write to “{folder}”."),
-                format!("没有权限写入“{folder}”。"),
+                no_permission.clone(),
             ),
             (
                 write(Error::from(ErrorKind::ReadOnlyFilesystem)),
-                format!("You don't have permission to write to “{folder}”."),
-                format!("没有权限写入“{folder}”。"),
+                no_permission.clone(),
             ),
             (
                 write(Error::from(ErrorKind::NotFound)),
-                format!("The folder “{folder}” does not exist."),
-                format!("文件夹“{folder}”不存在。"),
+                (
+                    format!("The folder “{folder}” does not exist. Choose another output folder."),
+                    format!("文件夹“{folder}”不存在。请换一个输出文件夹。"),
+                ),
             ),
+            (write(Error::from(ErrorKind::ResourceBusy)), in_use.clone()),
             (
                 write(Error::from(ErrorKind::IsADirectory)),
-                format!("“{file}” could not be written."),
-                format!("无法写入“{file}”。"),
+                (
+                    format!("“{file}” could not be written. The render log has the details."),
+                    format!("无法写入“{file}”。详情见渲染日志。"),
+                ),
             ),
         ];
-        for (error, en, zh_text) in cases {
+        // As Windows reports them, for image sequences and (through
+        // bae-media) for the movies Media Foundation writes.
+        #[cfg(windows)]
+        cases.extend([
+            (write(Error::from_raw_os_error(112)), disk_full.clone()),
+            (write(Error::from_raw_os_error(5)), no_permission.clone()),
+            (write(Error::from_raw_os_error(32)), in_use.clone()),
+            (write(Error::from_raw_os_error(206)), too_long.clone()),
+        ]);
+        // ENAMETOOLONG.
+        #[cfg(target_os = "macos")]
+        cases.push((write(Error::from_raw_os_error(63)), too_long.clone()));
+        #[cfg(target_os = "linux")]
+        cases.push((write(Error::from_raw_os_error(36)), too_long.clone()));
+        for (error, (en, zh_text)) in cases {
             assert_eq!(failure_message(&error, |s| s), en, "{error}");
             assert_eq!(failure_message(&error, zh), zh_text, "{error}");
         }
@@ -3714,7 +3774,7 @@ mod tests {
         let error = write(Error::from(ErrorKind::PermissionDenied));
         assert_eq!(
             failure_message(&error, zh),
-            format!("没有权限替换“{file}”。")
+            format!("没有权限替换“{file}”。请换一个文件名，或者把这个文件改成可写。")
         );
         // Other errors keep their message (the queue's own are translated).
         let own = RenderError::Other("Output modules must use different files.".into());

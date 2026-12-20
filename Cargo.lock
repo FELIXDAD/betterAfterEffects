@@ -883,6 +883,7 @@ dependencies = [
  "bae-gpu",
  "bae-interop-psd",
  "bae-model",
+ "bae-platform",
  "bytemuck",
  "cpal",
  "exr",
@@ -928,6 +929,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tracing",
+ "unicode-normalization",
  "zip",
 ]
 

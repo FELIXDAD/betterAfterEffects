@@ -29,9 +29,10 @@ pub fn editable_on_locked_layer(attr: &str) -> bool {
     )
 }
 
-/// Sublayer IDs that differ only in case map to the same file on macOS/Windows.
+/// Sublayer IDs that differ only in case or Unicode normalization form map to
+/// the same files on macOS/Windows ([`SublayerId::file_key`]).
 fn same_file_name(a: &SublayerId, b: &SublayerId) -> bool {
-    a.as_str().eq_ignore_ascii_case(b.as_str())
+    a.same_file_as(b)
 }
 
 /// Handle returned by [`Stage::subscribe`].
@@ -191,8 +192,8 @@ impl Stage {
         let mut map: FxHashMap<SublayerId, Sublayer> = FxHashMap::default();
         for s in sublayers {
             let id = s.id().clone();
-            if map.keys().any(|k| same_file_name(k, &id)) {
-                return Err(ModelError::SublayerExists(id));
+            if let Some(existing) = map.keys().find(|k| same_file_name(k, &id)) {
+                return Err(ModelError::SublayerExists(existing.clone()));
             }
             map.insert(id, s);
         }
@@ -262,16 +263,37 @@ impl Stage {
         Ok(())
     }
 
-    /// Add an empty sublayer at `index` in the stack (0 = strongest).
+    /// Add an empty sublayer at `index` in the stack (0 = strongest). Refused
+    /// when it would share its files with one the stage has
+    /// ([`ModelError::SublayerExists`], naming that one) or when part of its ID
+    /// names a device on Windows ([`ModelError::DeviceName`]); sublayers made
+    /// elsewhere ([`Stage::insert_sublayer`]) are only checked for the first.
     pub fn create_sublayer(&mut self, id: SublayerId, index: usize) -> Result<StageEvent> {
+        if let Some(part) = id.device_name_part() {
+            return Err(ModelError::DeviceName {
+                part: part.to_owned(),
+                id,
+            });
+        }
         self.insert_sublayer(Sublayer::new(id), index)
+    }
+
+    /// The sublayer of the stage whose files `id`'s would be: `id` itself, or
+    /// one whose ID differs only in case or Unicode normalization form
+    /// ([`SublayerId::file_key`]).
+    pub fn sublayer_sharing_files(&self, id: &SublayerId) -> Option<&SublayerId> {
+        if let Some((k, _)) = self.sublayers.get_key_value(id) {
+            return Some(k);
+        }
+        let key = id.file_key();
+        self.sublayers.keys().find(|k| k.file_key() == key)
     }
 
     /// Add a loaded sublayer at `index` in the stack (0 = strongest).
     pub fn insert_sublayer(&mut self, sublayer: Sublayer, index: usize) -> Result<StageEvent> {
         let id = sublayer.id().clone();
-        if self.sublayers.keys().any(|k| same_file_name(k, &id)) {
-            return Err(ModelError::SublayerExists(id));
+        if let Some(existing) = self.sublayer_sharing_files(&id) {
+            return Err(ModelError::SublayerExists(existing.clone()));
         }
         self.sublayers.insert(id.clone(), sublayer);
         self.stack.insert(index.min(self.stack.len()), id.clone());

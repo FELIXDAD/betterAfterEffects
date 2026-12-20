@@ -45,6 +45,12 @@ pub struct LogsRead {
     /// first record is not a header, a base snapshot that does not decode):
     /// links skip them too.
     pub skipped: Vec<PathBuf>,
+    /// Sublayers someone made that were not added, each with the one the
+    /// stage has whose files they would share: their IDs differ only in case
+    /// or Unicode normalization form (spec 4.1; two machines made them, or
+    /// an earlier version did). Their edits are not in the stage; a sharing
+    /// app leaves them out too.
+    pub not_added: Vec<(SublayerId, SublayerId)>,
 }
 
 /// How long [`read_logs`] keeps reading a folder that keeps changing.
@@ -202,6 +208,13 @@ impl Targets<'_> {
             if let Some((Line::Main, id)) = doc.line_sublayer()
                 && self.stage.sublayer(id).is_none()
             {
+                if let Some(existing) = self.stage.sublayer_sharing_files(id) {
+                    let clash = (id.clone(), existing.clone());
+                    if !out.not_added.contains(&clash) {
+                        out.not_added.push(clash);
+                    }
+                    continue;
+                }
                 let at = crate::docs::arriving_sublayer_index(self.stage, id);
                 self.stage.insert_sublayer(Sublayer::new(id.clone()), at)?;
                 out.added_sublayers.push(id.clone());
@@ -391,7 +404,9 @@ impl Reader {
         };
         src.unreadable = None;
         self.skipped.remove(path);
-        if header.doc != doc.as_str() {
+        // Another spelling of the document's folder is fine (spec 4.1): the
+        // records name their document, as links read them.
+        if header.doc != doc.as_str() && file_key_of(&header.doc) != file_key(&doc) {
             return Ok(());
         }
         if src.generation.as_deref() != Some(header.generation.as_str()) {

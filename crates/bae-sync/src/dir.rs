@@ -537,6 +537,10 @@ pub struct DirTransport {
     /// sent once the log was found newer, or before, while the log lacked
     /// them (`behind`, `too_large`).
     refused: BTreeSet<DocKey>,
+    /// Documents whose log would be the file of our log of another document
+    /// (the value; [`DirTransport::refuse_same_files`]): nothing is written
+    /// for them, and their edits are in no file.
+    same_files: BTreeMap<DocKey, DocKey>,
     /// Documents whose log had to be rewritten from a snapshot (they were
     /// `behind`) that is larger than a log record, and that snapshot's
     /// size; or whose log lacks an update larger than a log record, and
@@ -792,6 +796,7 @@ impl DirTransport {
             behind: BTreeMap::new(),
             newer: BTreeMap::new(),
             refused: BTreeSet::new(),
+            same_files: BTreeMap::new(),
             too_large: BTreeMap::new(),
             unsplittable: BTreeSet::new(),
             inbox: VecDeque::new(),
@@ -917,7 +922,15 @@ impl DirTransport {
             .behind
             .keys()
             .map(|doc| (doc.clone(), NotWritten::Rewriting));
-        let mut out: Vec<_> = newer.chain(too_large).chain(behind).collect();
+        let same_files = self
+            .same_files
+            .keys()
+            .map(|doc| (doc.clone(), NotWritten::SameFiles));
+        let mut out: Vec<_> = newer
+            .chain(too_large)
+            .chain(behind)
+            .chain(same_files)
+            .collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
         out
     }
@@ -1090,7 +1103,7 @@ impl DirTransport {
                 continue;
             }
             if stem == self.client.as_str() && !self.is_read_only() {
-                if !self.own.contains_key(&doc) && !self.newer.contains_key(&doc) {
+                if !self.has_own_log(&doc) {
                     let r = self.adopt_own(&doc, &path);
                     self.note(r);
                 }
@@ -1334,7 +1347,12 @@ impl DirTransport {
                     return Ok(());
                 };
                 if header.doc != src.doc.as_str() {
-                    return Ok(());
+                    // Another spelling of the document's folder (spec 4.1):
+                    // the log is of the document its header names.
+                    match DocKey::parse(&header.doc) {
+                        Ok(named) if file_key(&named) == file_key(&src.doc) => src.doc = named,
+                        _ => return Ok(()),
+                    }
                 }
                 if src.generation.as_deref() != Some(header.generation.as_str()) {
                     src.generation = Some(header.generation);
@@ -1366,8 +1384,24 @@ impl DirTransport {
     fn adopt_own(&mut self, doc: &DocKey, path: &Path) -> Result<(), SyncError> {
         let mut f = File::open(path).map_err(SyncError::io(path))?;
         let header = read_header_kind(&mut f).map_err(SyncError::io(path))?;
+        let mut doc = doc.clone();
+        let doc = &mut doc;
         let (header, header_len) = match header {
             Header::Known(h, len) if h.doc == doc.as_str() => (h, len),
+            // Our log of a document whose name differs from `doc` only in
+            // case or Unicode normalization form: the folder lists it with
+            // the spelling its folder was made with (spec 4.1). It is that
+            // document's log, not a damaged one.
+            Header::Known(h, len) if file_key_of(&h.doc) == file_key(doc) => {
+                let Ok(named) = DocKey::parse(&h.doc) else {
+                    return Ok(());
+                };
+                if self.own.contains_key(&named) || self.newer.contains_key(&named) {
+                    return Ok(());
+                }
+                *doc = named;
+                (h, len)
+            }
             Header::Newer(version) => {
                 drop(f);
                 self.found_newer(doc, path, version);
@@ -2005,6 +2039,61 @@ impl DirTransport {
         Ok(true)
     }
 
+    /// Whether we have a log of `doc`, or of a document whose name differs
+    /// only in case or Unicode normalization form (spec 4.1): the same file
+    /// where file names ignore those.
+    fn has_own_log(&self, doc: &DocKey) -> bool {
+        if self.own.contains_key(doc) || self.newer.contains_key(doc) {
+            return true;
+        }
+        let key = file_key(doc);
+        self.own
+            .keys()
+            .chain(self.newer.keys())
+            .any(|d| file_key(d) == key)
+    }
+
+    /// `doc`'s log would be the same file as our log of another document:
+    /// their names differ only in case or Unicode normalization form, which
+    /// file names on macOS, Windows and most SMB shares ignore (spec 4.1).
+    /// The document whose log came first keeps the file: writing `doc`'s would
+    /// replace it, or put both documents in one log. `doc`'s edits are taken
+    /// and not written (`same_files`, [`NotWritten::SameFiles`]). Checked on
+    /// every file system: a folder copied to one that ignores case would
+    /// lose one of them then.
+    fn refuse_same_files(&mut self, doc: &DocKey) -> bool {
+        if self.same_files.contains_key(doc) {
+            return true;
+        }
+        let ours = |d: &DocKey| {
+            self.own.contains_key(d)
+                || self.newer.contains_key(d)
+                || self.behind.contains_key(d)
+                || self.too_large.contains_key(d)
+        };
+        if ours(doc) {
+            return false;
+        }
+        let key = file_key(doc);
+        let other = self
+            .own
+            .keys()
+            .chain(self.newer.keys())
+            .chain(self.behind.keys())
+            .chain(self.too_large.keys())
+            .find(|d| file_key(d) == key)
+            .cloned();
+        let Some(other) = other else {
+            return false;
+        };
+        self.set_error(format!(
+            "{}: {SAME_FILES} {other} {SAME_FILES_WHY}; edits to {doc} are not written",
+            self.log_path(doc).display()
+        ));
+        self.same_files.insert(doc.clone(), other);
+        true
+    }
+
     // ---- cleanup of departed clients (§4.7) ----
     //
     // Every client ID that ever wrote (each app install, each agent process)
@@ -2590,6 +2679,8 @@ impl Transport for DirTransport {
             return;
         }
         let newer = self.newer.contains_key(doc);
+        // Its log path is another document's log: not ours to delete.
+        let shared = self.same_files.remove(doc).is_some();
         self.own.remove(doc);
         self.behind.remove(doc);
         self.too_large.remove(doc);
@@ -2601,7 +2692,7 @@ impl Transport for DirTransport {
         self.folder.remove(doc);
         self.sources.retain(|_, src| src.doc != *doc);
         self.notes_changed();
-        if self.is_read_only() || newer {
+        if self.is_read_only() || newer || shared {
             return;
         }
         let path = self.log_path(doc);
@@ -2644,7 +2735,7 @@ impl Transport for DirTransport {
                     // fills, and a delta after it would claim ops it lacks.
                     return Ok(());
                 }
-                if self.refuse_newer(&doc)? {
+                if self.refuse_newer(&doc)? || self.refuse_same_files(&doc) {
                     return Ok(());
                 }
                 let record = match self.record_of(&msg) {
@@ -2680,7 +2771,7 @@ impl Transport for DirTransport {
             Message::Snapshot { doc, version, .. } => {
                 let doc = doc.clone();
                 self.awaited.remove(&doc);
-                if self.refuse_newer(&doc)? {
+                if self.refuse_newer(&doc)? || self.refuse_same_files(&doc) {
                     return Ok(());
                 }
                 let record = match self.record_of(&msg) {
@@ -2774,6 +2865,14 @@ impl Transport for DirTransport {
                      bytes) is larger than a log record ({} bytes): edits to this document were \
                      not written",
                     self.record_limit()
+                ),
+            ));
+        }
+        if let Some((doc, other)) = self.same_files.iter().find(|(d, _)| held(d)) {
+            return Err(SyncError::not_written(
+                self.log_path(doc),
+                format!(
+                    "{SAME_FILES} {other} {SAME_FILES_WHY}: edits to this document were not written"
                 ),
             ));
         }
@@ -3364,6 +3463,25 @@ fn next_record(buf: &[u8]) -> Option<(&[u8], usize)> {
 
 /// Why a log is left alone.
 const NEWER_LOG: &str = "written by a newer version of BAE";
+
+/// Why a document's log is not written ([`DirTransport::refuse_same_files`]),
+/// before the name of the document whose log it would be.
+const SAME_FILES: &str = "its log would be the same file as the log of";
+
+/// Why that is ([`SAME_FILES`]), after the other document's name.
+const SAME_FILES_WHY: &str = "(the names differ only in case or Unicode form, which macOS and \
+     Windows do not tell apart in file names)";
+
+/// [`file_key_of`] of `doc`'s name.
+fn file_key(doc: &DocKey) -> String {
+    file_key_of(doc.as_str())
+}
+
+/// A document's name as file names on macOS, Windows and most SMB shares
+/// compare it: case and Unicode normalization form do not count (spec 4.1).
+fn file_key_of(name: &str) -> String {
+    bae_model::file_key(name)
+}
 
 /// A log's first record, as far as this build can tell.
 #[derive(Debug)]
@@ -4169,6 +4287,126 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+    }
+
+    /// Whether file names in `dir` ignore case (macOS, Windows).
+    fn ignores_case(dir: &Path) -> bool {
+        let probe = dir.join("CaseProbe");
+        fs::write(&probe, b"").unwrap();
+        let r = dir.join("caseprobe").exists();
+        fs::remove_file(&probe).unwrap();
+        r
+    }
+
+    fn doc(id: &str) -> DocKey {
+        DocKey::parse(id).unwrap()
+    }
+
+    fn updates_of(doc: &DocKey, version: &VersionVector, data: &[u8]) -> Message {
+        Message::Updates {
+            doc: doc.clone(),
+            version: version.clone(),
+            data: data.to_vec(),
+        }
+    }
+
+    /// Two documents whose names differ only in case or Unicode form (two
+    /// machines made such sublayers, or an earlier version did) would have
+    /// one log file where file names ignore those (spec 4.1). The one
+    /// written first keeps it; the other is taken and not written, on every
+    /// file system (a folder copied to one that ignores case would lose one
+    /// of them then).
+    #[test]
+    fn a_document_whose_log_would_be_another_documents_is_not_written() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        let (upper, lower) = (doc("fx/Ä"), doc("fx/ä"));
+        t.send(updates_of(&upper, &b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&upper);
+        let before = fs::read(&path).unwrap();
+        t.send(updates_of(&lower, &b.v1, &b.snap1)).unwrap();
+        t.send(Message::Snapshot {
+            doc: lower.clone(),
+            version: b.v2.clone(),
+            data: b.snap2.clone(),
+        })
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), before);
+        if !ignores_case(tmp.path()) {
+            assert!(!t.log_path(&lower).exists());
+        }
+        assert_eq!(t.not_written(), [(lower.clone(), NotWritten::SameFiles)]);
+        let notes = t.notes();
+        assert!(
+            notes
+                .last_error
+                .as_deref()
+                .is_some_and(|e| e.contains("only in case")),
+            "{notes:?}"
+        );
+        // The first goes on as before.
+        t.send(updates_of(&upper, &b.v2, &b.update)).unwrap();
+        assert_eq!(
+            summarize(&fs::read(&path).unwrap(), &upper, (0, None)).records,
+            2
+        );
+        // Its edits are in no file: closing says so. Forgetting it (the
+        // session dropped it) leaves the other document's log alone.
+        assert!(t.close().unwrap_err().is_not_written());
+        t.forget(&lower);
+        assert!(path.exists());
+        assert!(t.not_written().is_empty());
+        assert!(t.close().is_ok());
+    }
+
+    /// Where file names ignore case, a document's folder may be spelled as
+    /// another document's (`updates/fx/Ä/` made first, our log of `fx/ä`
+    /// went in there): the folder lists our log under that spelling. It is
+    /// still ours (not set aside as damaged on the next start, and appended
+    /// to), and others read it as the document its header names.
+    #[test]
+    fn a_log_listed_under_another_spelling_of_its_document_is_read_and_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        if !ignores_case(tmp.path()) {
+            return;
+        }
+        let b = blobs();
+        let lower = doc("fx/ä");
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        fs::create_dir_all(tmp.path().join(UPDATES).join("fx").join("Ä")).unwrap();
+        t.send(updates_of(&lower, &b.v1, &b.snap1)).unwrap();
+        drop(t);
+        let listed = |dir: &Path| -> Vec<String> {
+            fs::read_dir(dir.join(UPDATES).join("fx").join("Ä"))
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(listed(tmp.path()), ["a.log"]);
+
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates_of(&lower, &b.v2, &b.update)).unwrap();
+        assert_eq!(listed(tmp.path()), ["a.log"], "nothing set aside");
+        assert_eq!(t.stats().repairs, 0);
+        let path = t.log_path(&lower);
+        assert_eq!(
+            summarize(&fs::read(&path).unwrap(), &lower, (0, None)).records,
+            2
+        );
+
+        let mut reader = transport(tmp.path(), "b", quick());
+        let read: Vec<DocKey> = drain(&mut reader)
+            .into_iter()
+            .filter_map(|m| match m {
+                Message::Updates { doc, .. } => Some(doc),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(read, [lower.clone(), lower]);
     }
 
     #[test]

@@ -242,13 +242,21 @@ pub enum MatrixCoefficients {
 }
 
 impl MatrixCoefficients {
-    /// Red and blue luma weights for Y'CbCr conversion. Untagged SD video
-    /// uses BT.601, larger pictures use BT.709.
-    pub(crate) fn luma_weights(self, width: u32, height: u32) -> (f32, f32) {
+    /// The matrix a `width` × `height` picture is read with: untagged SD
+    /// video uses BT.601, larger pictures BT.709.
+    pub(crate) fn resolved(self, width: u32, height: u32) -> Self {
         match self {
+            Self::Unspecified if width <= 720 && height <= 576 => Self::Bt601,
+            Self::Unspecified => Self::Bt709,
+            other => other,
+        }
+    }
+
+    /// Red and blue luma weights for Y'CbCr conversion ([`Self::resolved`]).
+    pub(crate) fn luma_weights(self, width: u32, height: u32) -> (f32, f32) {
+        match self.resolved(width, height) {
             Self::Bt601 => (0.299, 0.114),
             Self::Bt2020Ncl | Self::Bt2020Cl => (0.2627, 0.0593),
-            Self::Unspecified if width <= 720 && height <= 576 => (0.299, 0.114),
             _ => (0.2126, 0.0722),
         }
     }

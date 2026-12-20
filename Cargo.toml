@@ -140,6 +140,9 @@ loro = "1.18.0"
 loro-internal = "1.18.0"
 rquickjs = "0.14.0"
 rquickjs-sys = "0.14.0"
+# Comparing sublayer IDs as file names (macOS and Windows ignore case and
+# Unicode normalization form); already in the tree through rmcp.
+unicode-normalization = "0.1.26"
 
 # ---- serialization, errors, logging, CLI ----
 serde = { version = "1.0.229", features = ["derive"] }
