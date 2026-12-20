@@ -51,6 +51,8 @@ mod project_warmup;
 pub use project_warmup::{prepare_distribution, prepare_project};
 pub mod profile;
 mod target;
+#[cfg(test)]
+mod target_tests;
 
 use std::sync::{Arc, OnceLock};
 

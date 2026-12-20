@@ -401,12 +401,7 @@ impl Setup {
         let output = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
         let rt = gpu::runtime(target.gpu());
         let kernel = image_grid::kernel(&rt, target.format(), LABEL, SOURCE, UNIFORM_SIZE)?;
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(LABEL),
-                timestamp_writes: None,
-            });
+        let pass = target.compute_pass();
         for (i, step) in steps.iter().enumerate() {
             let first = i == 0;
             let last = i == steps.len() - 1;
@@ -444,9 +439,8 @@ impl Setup {
                     Resource::View(&dst.view),
                 ],
             );
-            gpu::dispatch(&mut pass, &kernel, &group, &[offset], rects[i + 1].size());
+            gpu::dispatch(pass, &kernel, &group, &[offset], rects[i + 1].size());
         }
-        drop(pass);
         Ok(output)
     }
 }

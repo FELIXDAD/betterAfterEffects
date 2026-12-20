@@ -151,14 +151,8 @@ pub(crate) fn sample_grid(
             gpu::Resource::View(&out.view),
         ],
     );
-    let mut pass = target
-        .encoder()
-        .begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("bae.effects.sample_grid"),
-            timestamp_writes: None,
-        });
-    gpu::dispatch(&mut pass, &k, &group, &[offset], rect.size());
-    drop(pass);
+    let pass = target.compute_pass();
+    gpu::dispatch(pass, &k, &group, &[offset], rect.size());
     Ok(out)
 }
 

@@ -115,13 +115,7 @@ pub(super) fn dispatch_to(
             Resource::View(&image.view),
         ],
     );
-    let mut pass = target
-        .encoder()
-        .begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(entry),
-            timestamp_writes: None,
-        });
-    gpu::dispatch(&mut pass, &kernel, &group, &[offset], out.size());
-    drop(pass);
+    let pass = target.compute_pass();
+    gpu::dispatch(pass, &kernel, &group, &[offset], out.size());
     Ok(())
 }

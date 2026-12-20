@@ -79,13 +79,8 @@ pub(super) fn encode(
     resources.extend(levels.iter().map(|level| Resource::View(&level.view)));
     resources.push(Resource::View(&out.view));
     let group = rt.bind_group(&kernel, &resources);
-    let mut encoder = target
-        .encoder()
-        .begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(LABEL),
-            timestamp_writes: None,
-        });
-    gpu::dispatch(&mut encoder, &kernel, &group, &offsets, pass.roi.size());
+    let encoder = target.compute_pass();
+    gpu::dispatch(encoder, &kernel, &group, &offsets, pass.roi.size());
     Ok(out)
 }
 
