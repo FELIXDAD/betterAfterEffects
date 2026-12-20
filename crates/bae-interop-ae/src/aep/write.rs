@@ -373,6 +373,11 @@ impl<'a> Index<'a> {
                     .is_some_and(|p| p.spec.attrs == t.spec.attrs) => {}
                 _ => asset(t, id, &mut item)?,
             }
+            // AE does not save a project whose footage items and comps
+            // have no guide list.
+            if ty != 1 {
+                item.list(b"Gide", guides());
+            }
             out.list(b"Item", item);
             if ty == 4 {
                 let mut fee = Chunks::default();
@@ -519,11 +524,20 @@ impl<'a> Index<'a> {
             }
             l.leaf(b"ldta", &ld);
             l.text(label);
-            if i == 10 && !children(&t.children, "markers").is_empty() {
-                let mut group = Chunks::group("");
+            let mut group = Chunks::group("");
+            if i == 10 {
                 group.markers(t, clock)?;
-                l.list(b"tdgp", group.end());
             }
+            let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
+            group.subgroup(
+                "ADBE Transform Group",
+                hidden_transform(i, [f64::from(w) / 2., f64::from(h) / 2.], zoom, clock)?,
+            );
+            if i < 10 {
+                group.subgroup("ADBE Camera Options Group", Chunks::group("-_0_/-"));
+            }
+            l.list(b"tdgp", group.end());
+            l.list(b"Gide", guides());
             out.layer(
                 match i {
                     0 => b"DLay",
@@ -834,8 +848,79 @@ impl<'a> Index<'a> {
             }
         }
         out.list(b"tdgp", root.end());
+        out.list(b"Gide", guides());
         Ok(out)
     }
+}
+
+/// An empty guide list (`Gide`), as AE writes one in every footage item,
+/// comp and layer: without them AE opens a project but does not save it
+/// (`Project.save` answers false).
+fn guides() -> Chunks {
+    let mut g = Chunks::default();
+    g.leaf(b"gdta", &[0; 8]);
+    g.records(16, 2, &[]);
+    g
+}
+
+/// The Transform group of hidden layer `i` of a comp (`center`: the comp's;
+/// `zoom`: its default camera zoom), as AE writes it: the default camera
+/// (0), the six side views (1–6: 5000 pixels out, front, left, top, back,
+/// right, bottom), the three custom views (7–9: a default zoom out, up and
+/// to the left, centre and right), the marker layer (10). Without it AE
+/// does not save the project.
+fn hidden_transform(i: usize, center: [f64; 2], zoom: f64, timing: Timing) -> Result<Chunks> {
+    let [x, y] = center;
+    let number = |v: f64| AttrSpec::with_value(Value::Float(v));
+    let point = |v: [f64; 3]| AttrSpec::with_value(Value::Vec3(v));
+    let mut props: Vec<(&str, AttrSpec)> = Vec::new();
+    if i < 10 {
+        props.push(("ADBE Anchor Point", point([x, y, 0.])));
+        let position = match i {
+            1 => Some([x, y, -5000.]),
+            2 => Some([x - 5000., y, 0.]),
+            3 => Some([x, y - 5000., 0.]),
+            4 => Some([x, y, 5000.]),
+            5 => Some([x + 5000., y, 0.]),
+            6 => Some([x, y + 5000., 0.]),
+            7 => Some([x - zoom, y - zoom, -zoom]),
+            8 => Some([x, y - zoom, -zoom]),
+            9 => Some([x + zoom, y - zoom, -zoom]),
+            _ => None,
+        };
+        if let Some(p) = position {
+            props.push(("ADBE Position", point(p)));
+        }
+        for mn in ["ADBE Position_0", "ADBE Position_1", "ADBE Position_2"] {
+            props.push((mn, number(0.)));
+        }
+        if !(1..=6).contains(&i) {
+            props.push(("ADBE Scale", point([100.; 3])));
+        }
+        props.push(("ADBE Rotate Z", number(0.)));
+        props.push(("ADBE Opacity", number(100.)));
+    } else {
+        props.push(("ADBE Position_0", number(0.)));
+        props.push(("ADBE Position_1", number(0.)));
+        props.push(("ADBE Orientation", point([0.; 3])));
+        props.push(("ADBE Rotate X", number(0.)));
+        props.push(("ADBE Rotate Y", number(0.)));
+    }
+    props.push(("ADBE Envir Appear in Reflect", number(1.)));
+    let mut transform = Chunks::group("-_0_/-");
+    for (mn, a) in &props {
+        if *mn == "ADBE Orientation" {
+            transform.orientation(a, timing)?;
+        } else {
+            let units = if matches!(*mn, "ADBE Scale" | "ADBE Opacity") {
+                [100.; 3]
+            } else {
+                [1.; 3]
+            };
+            transform.property(mn, a, timing, units)?;
+        }
+    }
+    Ok(transform)
 }
 /// `t` without the camera options at AE's defaults for the comp (its
 /// zoom and focus distance, the aperture). AE leaves them out of its files

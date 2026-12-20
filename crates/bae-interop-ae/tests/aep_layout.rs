@@ -171,6 +171,7 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
     let mut name: Option<String> = None;
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut layers = 0;
+    let mut hidden = 0;
     for n in nodes {
         if &n.id == b"tdmn" {
             name = Some(utf8(n.data));
@@ -188,6 +189,11 @@ fn streams(nodes: &[Node<'_>], path: &str, masks: &[u32], out: &mut BTreeMap<Str
             (b"Layr", None) => {
                 layers += 1;
                 format!("layer {layers}")
+            }
+            // The default camera, side and custom views, the marker layer.
+            (b"DLay" | b"SLay" | b"CLay" | b"SecL", None) => {
+                hidden += 1;
+                format!("hidden {hidden}")
             }
             (b"Item", None) if child(n, b"cdta").is_some() => {
                 format!(
@@ -687,6 +693,127 @@ fn effect_parameters_are_listed_as_in_ae() {
         assert!(!ours.is_empty(), "{name}");
         for (effect, params) in &ours {
             assert_eq!(Some(params), theirs.get(effect), "{name}: {effect}");
+        }
+    }
+}
+
+/// Every footage item, comp and layer (the comps' hidden views and marker
+/// layer too) has a guide list (`Gide`), empty, as AE writes it: without
+/// them AE opens the project but does not save it.
+#[test]
+fn every_item_and_layer_has_a_guide_list_as_in_ae() {
+    fn guide_lists<'a>(nodes: &[Node<'a>], out: &mut Vec<(String, Option<Vec<u8>>)>) {
+        for n in nodes {
+            let kind = n.kind.unwrap_or_default();
+            let item = &kind == b"Item" && child(n, b"sfdt").is_none();
+            let layer = matches!(&kind, b"Layr" | b"DLay" | b"SLay" | b"CLay" | b"SecL");
+            if item || layer {
+                let guides = list(n, b"Gide").map(|g| {
+                    let mut bytes = child(g, b"gdta").unwrap().data.to_vec();
+                    bytes.extend(child(list(g, b"list").unwrap(), b"lhd3").unwrap().data);
+                    bytes
+                });
+                out.push((String::from_utf8_lossy(&kind).into_owned(), guides));
+            }
+            guide_lists(&n.children, out);
+        }
+    }
+    for name in ["t25", "t22", "t23", "t24"] {
+        let ae_bytes = fixture(name);
+        let bae_bytes = written_by_bae(name, &ae_bytes);
+        let (mut theirs, mut ours) = (vec![], vec![]);
+        guide_lists(&top(&ae_bytes), &mut theirs);
+        guide_lists(&top(&bae_bytes), &mut ours);
+        let empty = theirs[0].1.clone().expect("AE writes guide lists");
+        assert!(
+            theirs.iter().all(|(_, g)| g.as_ref() == Some(&empty)),
+            "{name}"
+        );
+        assert!(!ours.is_empty());
+        for (kind, guides) in &ours {
+            assert_eq!(guides.as_ref(), Some(&empty), "{name}: {kind}");
+        }
+    }
+}
+
+/// The comps' hidden layers (the default camera, the six side views 5000
+/// pixels out, the three custom views a default zoom out, the marker
+/// layer) carry the Transform values AE gives them, whatever the comp's
+/// size and pixel aspect (t17's six comps, t22, t25).
+#[test]
+fn hidden_layers_are_placed_as_in_ae() {
+    fn values(nodes: &[Node<'_>], out: &mut Vec<Vec<(String, Vec<u8>)>>) {
+        for n in nodes {
+            if matches!(
+                &n.kind.unwrap_or_default(),
+                b"DLay" | b"SLay" | b"CLay" | b"SecL"
+            ) {
+                let root = list(n, b"tdgp").expect("a property group");
+                let mut name = String::new();
+                let mut transform = None;
+                for c in &root.children {
+                    if &c.id == b"tdmn" {
+                        name = utf8(c.data);
+                    } else if c.kind == Some(*b"tdgp") && name == "ADBE Transform Group" {
+                        transform = Some(c);
+                    }
+                }
+                let mut props = vec![];
+                let mut mn = String::new();
+                for c in &transform.expect("a Transform group").children {
+                    if &c.id == b"tdmn" {
+                        mn = utf8(c.data);
+                    } else if c.kind == Some(*b"tdbs") {
+                        props.push((mn.clone(), child(c, b"cdat").unwrap().data.to_vec()));
+                    } else if c.kind == Some(*b"otst") {
+                        let t = list(c, b"tdbs").unwrap();
+                        props.push((mn.clone(), child(t, b"cdat").unwrap().data.to_vec()));
+                    }
+                }
+                out.push(props);
+                continue;
+            }
+            values(&n.children, out);
+        }
+    }
+    for name in ["t17", "t22", "t25"] {
+        let ae_bytes = fixture(name);
+        let bae_bytes = written_by_bae(name, &ae_bytes);
+        let (mut theirs, mut ours) = (vec![], vec![]);
+        values(&top(&ae_bytes), &mut theirs);
+        values(&top(&bae_bytes), &mut ours);
+        assert_eq!(theirs.len(), ours.len(), "{name}");
+        assert_eq!(theirs.len() % 11, 0, "{name}");
+        // Doubles within 1e-6 (AE keeps the default zoom as 1777.77777773).
+        let doubles = |d: &[u8]| -> Vec<f64> {
+            d.as_chunks::<8>()
+                .0
+                .iter()
+                .map(|b| f64::from_be_bytes(*b))
+                .collect()
+        };
+        for (i, (t, o)) in theirs.iter().zip(&ours).enumerate() {
+            let same = t.len() == o.len()
+                && t.iter().zip(o).all(|((mt, dt), (mo, dout))| {
+                    let (vt, vo) = (doubles(dt), doubles(dout));
+                    mt == mo
+                        && vt.len() == vo.len()
+                        && vt
+                            .iter()
+                            .zip(&vo)
+                            .all(|(a, b)| (a - b).abs() <= 1e-6 * a.abs().max(1.))
+                });
+            let show = |p: &[(String, Vec<u8>)]| -> Vec<String> {
+                p.iter()
+                    .map(|(mn, d)| format!("{mn} {:?}", &doubles(d)[..3.min(d.len() / 8)]))
+                    .collect()
+            };
+            assert!(
+                same,
+                "{name}: hidden layer {i}\n{:#?}\n{:#?}",
+                show(t),
+                show(o)
+            );
         }
     }
 }

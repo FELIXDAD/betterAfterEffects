@@ -1282,26 +1282,37 @@ fn aep_animator_defaults_and_index_selector_round_trip() {
 /// Every prim under `path` (itself included) with its attributes, by its
 /// path below `path`; AE's ids are left out (a new file numbers its items
 /// again).
-fn prims_below(
+/// Each prim below `path` (by its path below it) with its attributes;
+/// `by_place`: effects by their place in the stack and without their
+/// names (AE saves an effect not renamed under its name in AE's language).
+fn prims_below_as(
     r: &Run,
     path: &PrimPath,
+    by_place: bool,
 ) -> std::collections::BTreeMap<String, Vec<(String, bae_model::AttrSpec)>> {
     let mut out = std::collections::BTreeMap::new();
-    let mut todo = vec![path.clone()];
-    while let Some(p) = todo.pop() {
+    let mut todo = vec![(path.clone(), String::new(), false)];
+    while let Some((p, below, effect)) = todo.pop() {
         let Some(view) = r.stage.prim(&p) else {
             continue;
         };
         let mut attrs: Vec<_> = view
             .attr_names()
             .into_iter()
-            .filter(|n| *n != bae_model::AE_ID)
+            .filter(|n| *n != bae_model::AE_ID && !(effect && *n == "name"))
             .filter_map(|n| Some((n.to_owned(), view.attr(n)?.clone())))
             .collect();
         attrs.sort_by(|a, b| a.0.cmp(&b.0));
-        let below = p.as_str()[path.as_str().len()..].to_owned();
+        let effects = by_place && p.as_str().ends_with("/effects");
+        for (i, c) in view.children().into_iter().enumerate() {
+            let name = if effects {
+                format!("#{i}")
+            } else {
+                c.as_str().rsplit('/').next().unwrap_or_default().to_owned()
+            };
+            todo.push((c, format!("{below}/{name}"), effects));
+        }
         out.insert(below, attrs);
-        todo.extend(view.children());
     }
     out
 }
@@ -1356,9 +1367,18 @@ fn assert_fresh_aep_round_trip(name: &str) {
     let dir = tempdir();
     let file = dir.join(format!("{name}_bae.aep"));
     std::fs::write(&file, bytes).unwrap();
-    let mut back = Run::new();
-    let again = back.import(&file);
+    assert_reads_back_as(name, &r, &report, &file, false);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `file` (BAE's `.aep` of fixture `name`, or what AE saved of it) imports
+/// as the fixture did into `r` (`report`): each footage item, comp, layer
+/// and their contents the same.
+/// `by_ae`: `file` is what AE saved (effects by their place, see
+/// `prims_below_as`).
+fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path, by_ae: bool) {
+    let mut back = Run::new();
+    let again = back.import(file);
     assert_eq!(report.comps.len(), again.comps.len(), "{again:#?}");
     // BAE's file keeps the first import's folder.
     let inner = format!("{}{}", again.folder, report.folder);
@@ -1371,12 +1391,15 @@ fn assert_fresh_aep_round_trip(name: &str) {
         let Some(other) = again
             .assets
             .iter()
-            .find(|c| comp_name(&back, c) == comp_name(&r, asset))
+            .find(|c| comp_name(&back, c) == comp_name(r, asset))
         else {
             errors.push(format!("{asset}: not written"));
             continue;
         };
-        let (ours, theirs) = (prims_below(&r, asset), prims_below(&back, other));
+        let (ours, theirs) = (
+            prims_below_as(r, asset, by_ae),
+            prims_below_as(&back, other, by_ae),
+        );
         for (k, a) in &ours[""] {
             match theirs[""].iter().find(|(n, _)| n == k) {
                 Some((_, b)) if same_attr(a, b, roots) => {}
@@ -1388,17 +1411,39 @@ fn assert_fresh_aep_round_trip(name: &str) {
         let other = again
             .comps
             .iter()
-            .find(|c| comp_name(&back, c) == comp_name(&r, comp))
+            .find(|c| comp_name(&back, c) == comp_name(r, comp))
             .unwrap_or_else(|| panic!("{comp} not written"));
-        let (ours, theirs) = (prims_below(&r, comp), prims_below(&back, other));
+        let (ours, theirs) = (
+            prims_below_as(r, comp, by_ae),
+            prims_below_as(&back, other, by_ae),
+        );
         for (path, attrs) in &ours {
             let Some(t) = theirs.get(path) else {
                 errors.push(format!("{comp}{path}: missing"));
                 continue;
             };
+            // What AE saves leaves out what it does not use at its default
+            // (a star's inner radius on a polygon): read back, the default.
+            let ty = PrimPath::new(&format!("{comp}{path}"))
+                .ok()
+                .and_then(|p| r.stage.prim(&p))
+                .and_then(|v| v.prim_type().cloned());
+            let at_default = |k: &str, a: &bae_model::AttrSpec| {
+                let default = ty
+                    .as_ref()
+                    .and_then(|ty| bae_model::schema::attr_def(ty, k))
+                    .and_then(|d| d.default.to_value());
+                a.keyframes.is_empty()
+                    && a.expression.is_none()
+                    && a.value
+                        .as_ref()
+                        .zip(default.as_ref())
+                        .is_some_and(|(v, d)| same_value(v, d, roots))
+            };
             for (k, a) in attrs {
                 match t.iter().find(|(n, _)| n == k) {
                     Some((_, b)) if same_attr(a, b, roots) => {}
+                    None if by_ae && at_default(k, a) => {}
                     b => errors.push(format!("{comp}{path} {k}: {a:?} != {b:?}")),
                 }
             }
@@ -1410,6 +1455,75 @@ fn assert_fresh_aep_round_trip(name: &str) {
         }
     }
     assert!(errors.is_empty(), "{name}:\n{}", errors.join("\n"));
+}
+
+/// Each fixture BAE can write, written as a new `.aep` (as
+/// `assert_fresh_aep_round_trip` writes it) into the folder in
+/// `BAE_NEW_AEP_OUT` as `<fixture>_bae.aep`, for After Effects to open and
+/// save (`tools/ae/aep_check --save-copy`). Without the variable it writes
+/// nothing.
+#[test]
+fn new_aep_files_for_after_effects_to_save() {
+    let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") else {
+        return;
+    };
+    std::fs::create_dir_all(&out).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
+    let mut names: Vec<String> = std::fs::read_dir(fixtures)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.ok()?.file_name().into_string().ok()?;
+            Some(name.strip_suffix(".aep.gz")?.to_owned())
+        })
+        .collect();
+    names.sort();
+    for name in names {
+        let mut r = Run::new();
+        import_aep(&mut r, &name);
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        match bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes(&name))) {
+            Ok(bytes) => {
+                std::fs::write(Path::new(&out).join(format!("{name}_bae.aep")), bytes).unwrap();
+            }
+            Err(e) => eprintln!("{name}: {e}"),
+        }
+    }
+}
+
+/// What After Effects saved after opening BAE's own `.aep` of each fixture
+/// (`new_aep_files_for_after_effects_to_save`, then `tools/ae/aep_check
+/// --save-copy <folder>`; the folder in `BAE_AE_SAVED_COPIES`) reads back
+/// as the fixture: AE saved the project and kept what BAE wrote. Effects go
+/// by their place (AE names one not renamed in its own language). Without
+/// the variable it checks nothing (the copies are AE's files, kept out of
+/// the repository).
+#[test]
+fn what_ae_saves_of_new_aep_files_reads_back_the_same() {
+    let Some(dir) = std::env::var_os("BAE_AE_SAVED_COPIES") else {
+        return;
+    };
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.ok()?.file_name().into_string().ok()?;
+            Some(name.strip_suffix("_bae.aep")?.to_owned())
+        })
+        .collect();
+    names.sort();
+    assert!(!names.is_empty(), "no <fixture>_bae.aep in {dir:?}");
+    let mut failed = vec![];
+    for name in names {
+        let mut r = Run::new();
+        let report = import_aep(&mut r, &name);
+        let copy = Path::new(&dir).join(format!("{name}_bae.aep"));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_reads_back_as(&name, &r, &report, &copy, true)
+        }));
+        if outcome.is_err() {
+            failed.push(name);
+        }
+    }
+    assert!(failed.is_empty(), "differ: {failed:?}");
 }
 
 /// build_t23.jsx: sequences (PNG, TIFF, EXR; a missing frame, conformed
