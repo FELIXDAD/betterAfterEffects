@@ -144,6 +144,18 @@
         }
         result.comps.push(comp);
     }
+    // aep_check --save-copy: the project as AE saves it.
+    if (typeof BAE_AEP_CHECK_SAVE === "string") {
+        var copy = new File(BAE_AEP_CHECK_SAVE);
+        try {
+            // AE answers false, and writes nothing, for a project it cannot
+            // save.
+            app.project.save(copy);
+            result.savedCopy = copy.exists;
+        } catch (e) {
+            result.savedCopy = String(e);
+        }
+    }
     app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
     return ser(result);
 })();
