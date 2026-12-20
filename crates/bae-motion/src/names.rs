@@ -3,6 +3,12 @@
 //! are created; they are project data, so switching the language later renames
 //! nothing. The app sets the language at startup ([`set_chinese`]); anything
 //! else (tests, tools without a locale) gets English.
+//!
+//! Only the display name (`name`) is in the UI language. A prim's path
+//! segment made from a default name is always the English one
+//! ([`english_default`], used by [`crate::query::sanitize_name`]), as AE's
+//! match names do not change with the language: the same commands give the
+//! same paths in the Chinese app and in `bae mcp`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -98,6 +104,27 @@ pub fn localized(en: &'static str) -> &'static str {
     ZH.iter().find(|(e, _)| *e == en).map_or(en, |(_, zh)| zh)
 }
 
+/// The English default name for `name` when it is one in Simplified Chinese,
+/// with or without its number ("矩形 1" → "Rectangle 1", "形状图层" →
+/// "Shape Layer"); `None` for any other name. Path segments come from it, so
+/// they do not depend on the language the items were named in.
+pub fn english_default(name: &str) -> Option<String> {
+    let name = name.trim();
+    let (base, number) = match name.rsplit_once(' ') {
+        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+            (base, Some(n))
+        }
+        _ => (name, None),
+    };
+    // The folders' segments are English already (`folder_name`); their
+    // Chinese names are also those of Comp, Footage and Solid.
+    let (en, _) = ZH[3..].iter().find(|(_, zh)| *zh == base)?;
+    Some(match number {
+        Some(n) => format!("{en} {n}"),
+        None => (*en).to_owned(),
+    })
+}
+
 /// Name of the layer Create Shapes / Masks from Text makes from the layer
 /// `name` (AE 26: "<name> Outlines"; zh_CN "“<name>”轮廓", `$$$/AE/BEE/LStr/0712`).
 pub fn outlines_name(name: &str) -> String {
@@ -131,6 +158,31 @@ mod tests {
             &ZH[..3].iter().map(|(e, _)| *e).collect::<Vec<_>>(),
             &["comps", "assets", "solids"]
         );
+        // Each Chinese default name (past the folders) is one English name.
+        let mut zh: Vec<_> = ZH[3..].iter().map(|(_, zh)| *zh).collect();
+        zh.sort_unstable();
+        zh.dedup();
+        assert_eq!(zh.len(), ZH.len() - 3, "duplicate Chinese names");
+    }
+
+    #[test]
+    fn chinese_default_names_map_to_english_ones() {
+        assert_eq!(english_default("矩形 1").as_deref(), Some("Rectangle 1"));
+        assert_eq!(
+            english_default("矩形路径 12").as_deref(),
+            Some("Rectangle Path 12")
+        );
+        assert_eq!(english_default("形状图层").as_deref(), Some("Shape Layer"));
+        assert_eq!(
+            english_default("修剪路径 1").as_deref(),
+            Some("Trim Paths 1")
+        );
+        assert_eq!(english_default("合成 3").as_deref(), Some("Comp 3"));
+        assert_eq!(english_default("纯色 1").as_deref(), Some("Solid 1"));
+        // Not a default name: the name stays.
+        assert_eq!(english_default("标题 1"), None);
+        assert_eq!(english_default("矩形 A"), None);
+        assert_eq!(english_default("Rectangle 1"), None);
     }
 }
 
