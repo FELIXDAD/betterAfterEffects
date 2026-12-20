@@ -2078,3 +2078,41 @@ fn edits_made_before_a_compaction_snapshot_over_the_limit_are_not_lost() {
     }
     assert_eq!(reader.version(&root), Some(author.oplog_vv()));
 }
+
+/// With `watch`, a folder made after the link opened (`branches/`, made with
+/// the first branch saved) is watched too: a file written in it wakes the
+/// reader. It used to be watched only if it was there when the link opened,
+/// so a new branch's base snapshot was read only every poll interval.
+#[cfg(feature = "watch")]
+#[test]
+fn a_folder_made_later_is_watched_too() {
+    let (_tmp, dir) = project_dir();
+    let slow = DirConfig {
+        poll_interval: Duration::from_secs(3600),
+        watch: true,
+        ..DirConfig::default()
+    };
+    let mut b = Client::open(&dir, "b", slow, 2);
+    b.pump();
+    b.pump();
+    let branches = dir.join(bae_sync::BRANCHES_DIR);
+    assert!(!branches.exists());
+    // Let the watcher settle so the first scan's own events are behind us.
+    std::thread::sleep(Duration::from_millis(300));
+    b.pump();
+    let woken = |b: &mut Client, what: &str| {
+        let polls = b.dir.stats().polls;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while b.dir.stats().polls == polls {
+            b.pump();
+            assert!(Instant::now() < deadline, "no wake-up from {what}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    fs::create_dir_all(branches.join("0".repeat(32))).unwrap();
+    woken(&mut b, "making branches/");
+    std::thread::sleep(Duration::from_millis(300));
+    b.pump();
+    fs::write(branches.join("0".repeat(32)).join("root.loro"), b"x").unwrap();
+    woken(&mut b, "a file in branches/");
+}

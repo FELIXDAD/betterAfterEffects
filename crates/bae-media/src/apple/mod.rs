@@ -60,18 +60,21 @@ use objc2_core_media::{
 use objc2_core_video::{
     CVColorPrimariesGetIntegerCodePointForString, CVMetalTexture, CVMetalTextureCache,
     CVMetalTextureGetTexture, CVPixelBuffer, CVPixelBufferGetBaseAddress,
-    CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetPixelFormatType,
-    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
-    CVPixelBufferUnlockBaseAddress, CVTransferFunctionGetIntegerCodePointForString,
-    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey,
-    kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf,
-    kCVReturnSuccess,
+    CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
+    CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane,
+    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
+    CVTransferFunctionGetIntegerCodePointForString, kCVPixelBufferIOSurfacePropertiesKey,
+    kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
+    kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf,
+    kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
+    kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVReturnSuccess,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL, NSValue};
 use objc2_metal::{MTLDevice, MTLPixelFormat, MTLTexture, MTLTextureType};
 
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame, PixelFormat};
-use crate::gpu::{MediaGpu, SourceTexture};
+use crate::gpu::{MediaGpu, SourceTexture, YuvTextures};
 use crate::meta::{
     AlphaMode, ColorInfo, ColorPrimaries, ColorRange, MatrixCoefficients, MediaInfo, MediaKind,
     PixelAspect, SampleType, TransferFunction, VideoInfo,
@@ -486,7 +489,27 @@ impl AvSource {
             video.alpha = alpha;
             video.matte = matte;
         }
-        let pixel_format = if video.bit_depth > 8 || video.alpha.has_alpha() {
+        // 10-bit HEVC comes as the decoder's own 4:2:0 and converts in BAE's
+        // shader: VideoToolbox's conversion to half floats gave one of two
+        // results under load (#1082). Constant-luminance BT.2020 and alpha
+        // keep VideoToolbox's conversion.
+        let native_yuv = video.codec == "hevc"
+            && video.bit_depth > 8
+            && !video.alpha.has_alpha()
+            && matches!(
+                video.color.matrix,
+                MatrixCoefficients::Bt709
+                    | MatrixCoefficients::Bt601
+                    | MatrixCoefficients::Bt2020Ncl
+                    | MatrixCoefficients::Unspecified
+            );
+        let pixel_format = if native_yuv {
+            if video.color.range == ColorRange::Full {
+                kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+            } else {
+                kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            }
+        } else if video.bit_depth > 8 || video.alpha.has_alpha() {
             kCVPixelFormatType_64RGBAHalf
         } else {
             kCVPixelFormatType_32BGRA
@@ -1022,12 +1045,8 @@ impl AvSource {
         Ok(cache)
     }
 
-    /// Wraps a decoded pixel buffer as a `wgpu::Texture` (no copy).
-    fn wrap(
-        &mut self,
-        gpu: &MediaGpu,
-        buffer: CFRetained<CVPixelBuffer>,
-    ) -> Result<(wgpu::Texture, wgpu::TextureFormat), MediaError> {
+    /// The Metal device of `gpu` and this source's texture cache for it.
+    fn metal(&mut self, gpu: &MediaGpu) -> Result<CFRetained<CVMetalTextureCache>, MediaError> {
         let ctx = gpu.context().clone();
         // SAFETY: only the device handle is cloned out of the closure.
         let device =
@@ -1037,7 +1056,16 @@ impl AvSource {
                         "hardware video decoding needs the Metal backend".into(),
                     )
                 })?;
-        let cache = self.texture_cache(&device)?;
+        self.texture_cache(&device)
+    }
+
+    /// Wraps a decoded pixel buffer as a `wgpu::Texture` (no copy).
+    fn wrap(
+        &mut self,
+        gpu: &MediaGpu,
+        buffer: CFRetained<CVPixelBuffer>,
+    ) -> Result<(wgpu::Texture, wgpu::TextureFormat), MediaError> {
+        let cache = self.metal(gpu)?;
         let width = CVPixelBufferGetWidth(&buffer);
         let height = CVPixelBufferGetHeight(&buffer);
         let (mtl_format, format) = match CVPixelBufferGetPixelFormatType(&buffer) {
@@ -1055,77 +1083,185 @@ impl AvSource {
                 )));
             }
         };
-        let mut out: *mut CVMetalTexture = std::ptr::null_mut();
-        // SAFETY: valid cache and IOSurface-backed pixel buffer; `out` receives +1.
-        let status = unsafe {
-            CVMetalTextureCache::create_texture_from_image(
-                None,
-                &cache,
-                &buffer,
-                None,
-                mtl_format,
-                width,
-                height,
-                0,
-                NonNull::from(&mut out),
-            )
-        };
-        let cv_texture = NonNull::new(out)
-            .filter(|_| status == kCVReturnSuccess)
-            // SAFETY: created with a +1 retain count.
-            .map(|ptr| unsafe { CFRetained::from_raw(ptr) })
-            .ok_or_else(|| {
-                platform_error(format!("CVMetalTextureCacheCreateTextureFromImage failed ({status})"))
-            })?;
-        let mtl: Retained<ProtocolObject<dyn MTLTexture>> =
-            CVMetalTextureGetTexture(&cv_texture)
-                .ok_or_else(|| platform_error("CVMetalTextureGetTexture returned nil"))?;
-        let keep_alive = KeepAlive {
-            _texture: cv_texture,
-            _buffer: buffer,
-            _cache: cache.clone(),
-        };
-        let (width, height) = (width as u32, height as u32);
-        // SAFETY: `mtl` is a 2D, single-mip texture of `format` and `width`×`height`
-        // on the shared device; the drop callback keeps its IOSurface alive until
-        // wgpu releases the texture (after the GPU finished using it).
-        let texture = unsafe {
-            let hal = wgpu::hal::metal::Device::texture_from_raw(
-                mtl,
-                format,
-                MTLTextureType::Type2D,
-                1,
-                1,
-                wgpu::hal::CopyExtent {
-                    width,
-                    height,
-                    depth: 1,
-                },
-                Some(Box::new(move || drop(keep_alive))),
-            );
-            ctx.device()
-                .create_texture_from_hal::<wgpu::hal::api::Metal>(
-                    hal,
-                    &wgpu::TextureDescriptor {
-                        label: Some("bae.media.avfoundation"),
-                        size: wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgpu::TextureDimension::D2,
-                        format,
-                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                        view_formats: &[],
-                    },
-                    wgpu::TextureUses::RESOURCE,
-                )
-        };
+        let texture =
+            texture_from_plane(gpu, &cache, &buffer, 0, mtl_format, format, width, height)?;
         cache.flush(0);
         Ok((texture, format))
     }
+
+    /// Wraps a decoded 10-bit 4:2:0 pixel buffer (`x420` / `xf20`) as its
+    /// luma (`R16Uint`) and Cb Cr (`Rg16Uint`) planes (no copy).
+    fn wrap_yuv(
+        &mut self,
+        gpu: &MediaGpu,
+        buffer: &CFRetained<CVPixelBuffer>,
+    ) -> Result<(wgpu::Texture, wgpu::Texture), MediaError> {
+        let cache = self.metal(gpu)?;
+        let plane = |i| {
+            (
+                CVPixelBufferGetWidthOfPlane(buffer, i),
+                CVPixelBufferGetHeightOfPlane(buffer, i),
+            )
+        };
+        let ((lw, lh), (cw, ch)) = (plane(0), plane(1));
+        let luma = texture_from_plane(
+            gpu,
+            &cache,
+            buffer,
+            0,
+            MTLPixelFormat::R16Uint,
+            wgpu::TextureFormat::R16Uint,
+            lw,
+            lh,
+        )?;
+        let chroma = texture_from_plane(
+            gpu,
+            &cache,
+            buffer,
+            1,
+            MTLPixelFormat::RG16Uint,
+            wgpu::TextureFormat::Rg16Uint,
+            cw,
+            ch,
+        )?;
+        cache.flush(0);
+        Ok((luma, chroma))
+    }
+}
+
+/// Plane `plane` of an IOSurface-backed pixel buffer as a `wgpu::Texture` of
+/// `format` (no copy). Its Metal texture, the buffer and the texture cache
+/// stay alive until wgpu drops the texture ([`KeepAlive`]).
+#[allow(clippy::too_many_arguments)]
+fn texture_from_plane(
+    gpu: &MediaGpu,
+    cache: &CFRetained<CVMetalTextureCache>,
+    buffer: &CFRetained<CVPixelBuffer>,
+    plane: usize,
+    mtl_format: MTLPixelFormat,
+    format: wgpu::TextureFormat,
+    width: usize,
+    height: usize,
+) -> Result<wgpu::Texture, MediaError> {
+    let ctx = gpu.context();
+    let mut out: *mut CVMetalTexture = std::ptr::null_mut();
+    // SAFETY: valid cache and IOSurface-backed pixel buffer with this plane;
+    // `out` receives +1.
+    let status = unsafe {
+        CVMetalTextureCache::create_texture_from_image(
+            None,
+            cache,
+            buffer,
+            None,
+            mtl_format,
+            width,
+            height,
+            plane,
+            NonNull::from(&mut out),
+        )
+    };
+    let cv_texture = NonNull::new(out)
+        .filter(|_| status == kCVReturnSuccess)
+        // SAFETY: created with a +1 retain count.
+        .map(|ptr| unsafe { CFRetained::from_raw(ptr) })
+        .ok_or_else(|| {
+            platform_error(format!("CVMetalTextureCacheCreateTextureFromImage failed ({status})"))
+        })?;
+    let mtl: Retained<ProtocolObject<dyn MTLTexture>> = CVMetalTextureGetTexture(&cv_texture)
+        .ok_or_else(|| platform_error("CVMetalTextureGetTexture returned nil"))?;
+    let keep_alive = KeepAlive {
+        _texture: cv_texture,
+        _buffer: buffer.clone(),
+        _cache: cache.clone(),
+    };
+    let (width, height) = (width as u32, height as u32);
+    // SAFETY: `mtl` is a 2D, single-mip texture of `format` and `width`×`height`
+    // on the shared device; the drop callback keeps its IOSurface alive until
+    // wgpu releases the texture (after the GPU finished using it).
+    let texture = unsafe {
+        let hal = wgpu::hal::metal::Device::texture_from_raw(
+            mtl,
+            format,
+            MTLTextureType::Type2D,
+            1,
+            1,
+            wgpu::hal::CopyExtent {
+                width,
+                height,
+                depth: 1,
+            },
+            Some(Box::new(move || drop(keep_alive))),
+        );
+        ctx.device()
+            .create_texture_from_hal::<wgpu::hal::api::Metal>(
+                hal,
+                &wgpu::TextureDescriptor {
+                    label: Some("bae.media.avfoundation"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::TextureUses::RESOURCE,
+            )
+    };
+    Ok(texture)
+}
+
+/// A decoder's own 10-bit 4:2:0 picture ([`AvSource::open`] asks for it for
+/// 10-bit HEVC).
+fn is_native_yuv(buffer: &CVPixelBuffer) -> bool {
+    let format = CVPixelBufferGetPixelFormatType(buffer);
+    format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+}
+
+/// The two planes of a 10-bit 4:2:0 pixel buffer packed P010-style (luma
+/// rows, then Cb Cr rows, two bytes a sample), and their layout.
+fn packed_yuv(buffer: &CVPixelBuffer) -> Result<(crate::yuv::YuvLayout, Vec<u8>), MediaError> {
+    let layout = crate::yuv::YuvLayout {
+        width: CVPixelBufferGetWidthOfPlane(buffer, 0) as u32,
+        height: CVPixelBufferGetHeightOfPlane(buffer, 0) as u32,
+        bits: 10,
+    };
+    let (cw, ch) = layout.chroma_size();
+    if (
+        CVPixelBufferGetWidthOfPlane(buffer, 1),
+        CVPixelBufferGetHeightOfPlane(buffer, 1),
+    ) != (cw as usize, ch as usize)
+    {
+        return Err(platform_error("unexpected 4:2:0 chroma plane size"));
+    }
+    let mut data = Vec::with_capacity(layout.len());
+    // SAFETY: lock / read / unlock of a valid two-plane pixel buffer; each
+    // plane's rows are `bytes_per_row` apart and hold its width's samples.
+    unsafe {
+        let status = CVPixelBufferLockBaseAddress(buffer, CVPixelBufferLockFlags::ReadOnly);
+        if status != kCVReturnSuccess {
+            return Err(platform_error(format!(
+                "CVPixelBufferLockBaseAddress failed ({status})"
+            )));
+        }
+        for (plane, rows, row) in [
+            (0, layout.height, layout.width as usize * 2),
+            (1, ch, cw as usize * 4),
+        ] {
+            let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane).cast::<u8>();
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane);
+            for y in 0..rows as usize {
+                data.extend_from_slice(std::slice::from_raw_parts(base.add(y * stride), row));
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(buffer, CVPixelBufferLockFlags::ReadOnly);
+    }
+    Ok((layout, data))
 }
 
 /// The color of delivered frames: VideoToolbox applied the file's Y'CbCr
@@ -1185,6 +1321,26 @@ impl MediaSource for AvSource {
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
         let buffer = self.pixel_buffer(request.index)?;
         let video = self.info.video.as_ref().expect("movies have a picture");
+        if is_native_yuv(&buffer) {
+            // The GPU conversion's arithmetic on the CPU (same pixels).
+            let (layout, packed) = packed_yuv(&buffer)?;
+            let (width, height) = (
+                video.width.min(layout.width),
+                video.height.min(layout.height),
+            );
+            let transform = crate::yuv::YuvTransform::new(&video.color, 10, width, height);
+            let data = crate::yuv::to_rgba_half(&packed, layout, width, height, &transform)
+                .ok_or_else(|| platform_error("short 4:2:0 picture"))?;
+            return Ok(CpuFrame {
+                width,
+                height,
+                format: PixelFormat::Rgba16Float,
+                data,
+                alpha: video.alpha,
+                color: rgb_color(&video.color),
+                pixel_aspect: video.pixel_aspect,
+            });
+        }
         let format = match CVPixelBufferGetPixelFormatType(&buffer) {
             f if f == kCVPixelFormatType_32BGRA => PixelFormat::Bgra8,
             f if f == kCVPixelFormatType_64RGBAHalf => PixelFormat::Rgba16Float,
@@ -1280,6 +1436,27 @@ impl MediaSource for AvSource {
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
         let buffer = timing::time(Stage::Decode, || self.pixel_buffer(request.index))?;
+        if is_native_yuv(&buffer) {
+            let (luma, chroma) = timing::time(Stage::Upload, || self.wrap_yuv(gpu, &buffer))?;
+            let video = self.info.video.as_ref().expect("movies have a picture");
+            let (luma_view, chroma_view) = (
+                luma.create_view(&wgpu::TextureViewDescriptor::default()),
+                chroma.create_view(&wgpu::TextureViewDescriptor::default()),
+            );
+            return gpu.convert_yuv(
+                &YuvTextures {
+                    luma: &luma_view,
+                    chroma: &chroma_view,
+                    format: wgpu::TextureFormat::R16Uint,
+                    bits: 10,
+                    width: video.width.min(luma.width()),
+                    height: video.height.min(luma.height()),
+                    color: video.color.clone(),
+                    pixel_aspect: video.pixel_aspect,
+                },
+                request,
+            );
+        }
         let (texture, format) = timing::time(Stage::Upload, || self.wrap(gpu, buffer))?;
         let video = self.info.video.as_ref().expect("movies have a picture");
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());

@@ -41,7 +41,7 @@ fn kernel(
         rt,
         format,
         LABEL,
-        bae_vision::SEGMENT_SHADER,
+        &[bae_vision::SEGMENT_SHADER],
         entry,
         BYTES,
         4,

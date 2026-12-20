@@ -360,3 +360,130 @@ fn a_colleagues_sublayer_is_not_taken_over() {
         }]
     );
 }
+
+/// “Edit in That Layer” (`opinion.move_up`): every hidden edit of a step
+/// moves up into the sublayer that hides it, in one undo step.
+#[test]
+fn hidden_edits_move_up_into_the_layers_that_hide_them_in_one_step() {
+    let mut fx = Fx::new();
+    let comp = fx.comp.clone();
+    let a = path(&fx.user("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    let b = path(&fx.user("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    let anim = SublayerId::new("anim/shot010").unwrap();
+    fx.stage.create_sublayer(anim.clone(), 1).unwrap();
+    fx.stage.set_edit_target(&anim).unwrap();
+    let bob = AuthorId::new("user:bob").unwrap();
+    let op = "transform:opacity";
+    for layer in [&a, &b] {
+        fx.reg
+            .execute(
+                &mut fx.stage,
+                &bob,
+                "attr.set",
+                set(layer, op, "float", json!(20.0)),
+            )
+            .unwrap();
+    }
+    let edits: Vec<Json> = [&a, &b]
+        .iter()
+        .map(|l| json!({"path": l, "attr": op, "time": 0, "value": {"type": "float", "value": 90.0}}))
+        .collect();
+    let (_, notes) = fx.run_user("attr.set_many", json!({ "edits": edits }));
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    let moves: Vec<Json> = notes
+        .iter()
+        .map(|n| match n {
+            EditNote::Hidden { path, attr, by } => {
+                json!({"path": path, "attr": attr, "from": "root", "to": by})
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    fx.user("opinion.move_up", json!({ "moves": moves }));
+    for layer in [&a, &b] {
+        assert_eq!(fx.value(layer, op), Some(Value::Float(90.0)));
+        assert_eq!(fx.source(layer, op).as_deref(), Some("anim/shot010"));
+        assert!(
+            fx.stage
+                .sublayer(&SublayerId::root())
+                .unwrap()
+                .attr(layer, op)
+                .is_none()
+        );
+    }
+    fx.stage.undo(&fx.user.clone()).unwrap();
+    for layer in [&a, &b] {
+        assert_eq!(fx.value(layer, op), Some(Value::Float(20.0)), "one undo");
+    }
+}
+
+/// Stack `[agent/claude, anim/shot010, root]`, both upper sublayers set the
+/// attribute: the edit in root is hidden by the colleague's sublayer; moved
+/// up there it takes the proposal above it over (#1113), so it shows, in the
+/// same undo step.
+#[test]
+fn moving_up_under_a_proposal_takes_the_proposal_over() {
+    let mut fx = Fx::new();
+    let comp = fx.comp.clone();
+    let solid = path(&fx.user("layer.create", json!({"comp": comp, "kind": "solid"}))["path"]);
+    let anim = SublayerId::new("anim/shot010").unwrap();
+    fx.stage.create_sublayer(anim.clone(), 1).unwrap();
+    assert_eq!(
+        fx.stage.layer_stack(),
+        &[proposal(), anim.clone(), SublayerId::root()]
+    );
+    let op = "transform:opacity";
+    fx.stage.set_edit_target(&anim).unwrap();
+    let bob = AuthorId::new("user:bob").unwrap();
+    fx.reg
+        .execute(
+            &mut fx.stage,
+            &bob,
+            "attr.set",
+            set(&solid, op, "float", json!(20.0)),
+        )
+        .unwrap();
+    fx.agent("attr.set", set(&solid, op, "float", json!(50.0)));
+    let (_, notes) = fx.run_user("attr.set", set(&solid, op, "float", json!(90.0)));
+    assert_eq!(
+        notes,
+        vec![EditNote::Hidden {
+            path: solid.clone(),
+            attr: op.into(),
+            by: anim.clone(),
+        }]
+    );
+    assert_eq!(fx.value(&solid, op), Some(Value::Float(50.0)));
+    let out = fx
+        .reg
+        .execute(
+            &mut fx.stage,
+            &fx.user.clone(),
+            "opinion.move_up",
+            json!({"moves": [{"path": solid, "attr": op, "from": "root", "to": anim}]}),
+        )
+        .unwrap();
+    assert_eq!(out.event.notes, vec![taken(&solid, op)]);
+    assert_eq!(fx.value(&solid, op), Some(Value::Float(90.0)));
+    assert_eq!(fx.source(&solid, op).as_deref(), Some("anim/shot010"));
+    assert!(!fx.proposes(&solid, op));
+    fx.stage.undo(&fx.user.clone()).unwrap();
+    assert_eq!(fx.value(&solid, op), Some(Value::Float(50.0)));
+    assert!(fx.proposes(&solid, op));
+    assert_eq!(
+        fx.stage
+            .sublayer(&anim)
+            .unwrap()
+            .attr(&solid, op)
+            .and_then(|s| s.value.clone()),
+        Some(Value::Float(20.0))
+    );
+    assert_eq!(
+        fx.stage
+            .sublayer(&SublayerId::root())
+            .unwrap()
+            .attr(&solid, op)
+            .and_then(|s| s.value.clone()),
+        Some(Value::Float(90.0))
+    );
+}

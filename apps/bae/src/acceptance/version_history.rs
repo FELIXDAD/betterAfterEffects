@@ -93,6 +93,139 @@ fn save_version_view_and_restore_through_the_ui() {
     assert_eq!(h.state().layer_names(), [solid]);
 }
 
+/// The Restore This Layer button on the row of `layer` (its name as the
+/// details list it) in a version's details.
+fn restore_layer_button(h: &Ui, layer: &str) -> Option<egui::Rect> {
+    let buttons = find_texts(h, |t| t == "Restore This Layer...");
+    find_texts(h, |t| t == layer).into_iter().find_map(|label| {
+        buttons
+            .iter()
+            .find(|b| b.left() > label.right() && (b.center().y - label.center().y).abs() < 8.0)
+            .copied()
+    })
+}
+
+/// Selects the version `name` in the Version History panel afresh (its
+/// details compare it with the project now).
+fn select_version(h: &mut Ui, name: &str) {
+    let current = find_text(h, "Current Version").expect("current version row");
+    click_at(h, current.center());
+    settle(h);
+    let row = find_text(h, name).expect("the version in the panel");
+    click_at(h, row.center());
+    settle(h);
+}
+
+/// Restore This Layer in a version's details, after its question, puts only
+/// that layer back in one undo step; a layer deleted since comes back; a
+/// layer added since has no such button; read-only it is greyed (#737).
+#[test]
+fn one_layer_is_restored_through_the_ui() {
+    let mut h = gui();
+    new_comp(&mut h);
+    new_solid(&mut h);
+    new_solid(&mut h);
+    let layers = h.state().layers();
+    let (top, bottom) = (layers[0].clone(), layers[1].clone());
+    let (top_was, bottom_was) = (h.state().name(&top), h.state().name(&bottom));
+    h.state_mut().dispatch(Invocation::with_params(
+        bae_ui_collab::ids::CREATE,
+        serde_json::json!({ "name": "Cut 1", "note": "" }),
+    ));
+    settle(&mut h);
+    assert_eq!(named(&h).len(), 1);
+    rename(&mut h, &top, "Title v2");
+    rename(&mut h, &bottom, "Bottom v2");
+    new_solid(&mut h);
+    let added = h.state().layers()[0].clone();
+    let added_name = h.state().name(&added);
+
+    assert!(h.state_mut().menu("shell.window.version_history"));
+    settle(&mut h);
+    to_front(&mut h, "version_history");
+    select_version(&mut h, "Cut 1");
+    assert!(
+        restore_layer_button(&h, "Title v2").is_some(),
+        "no Restore This Layer on a layer of the version"
+    );
+    assert!(
+        restore_layer_button(&h, &added_name).is_none(),
+        "a layer added since can be restored"
+    );
+
+    // Read-only: greyed, nothing is asked.
+    let read_only = h
+        .state()
+        .app
+        .resources()
+        .get::<bae_ui::ProjectReadOnly>()
+        .cloned()
+        .expect("the shell's read-only flag");
+    read_only.set(true);
+    settle(&mut h);
+    let button = restore_layer_button(&h, "Title v2").expect("the button, greyed");
+    click_at(&mut h, button.center());
+    settle(&mut h);
+    assert!(
+        find_texts(&h, |t| t.starts_with("Restore the layer")).is_empty(),
+        "a read-only project asked to restore a layer"
+    );
+    read_only.set(false);
+    settle(&mut h);
+
+    // One layer back, after the question; the other keeps its change.
+    let button = restore_layer_button(&h, "Title v2").expect("the button");
+    click_at(&mut h, button.center());
+    settle(&mut h);
+    assert!(
+        find_text(
+            &h,
+            "Restore the layer “Title v2” to how it was in “Cut 1”? Edit > Undo takes this back."
+        )
+        .is_some(),
+        "no question before restoring the layer"
+    );
+    assert_eq!(h.state().name(&top), "Title v2", "restored without asking");
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+    assert_eq!(h.state().name(&top), top_was);
+    assert_eq!(h.state().name(&bottom), "Bottom v2");
+    assert!(h.state().stage().prim(&added).is_some());
+    assert_eq!(
+        h.state().doc.undo_state().0.as_deref(),
+        Some("Restore Layer “Title v2”")
+    );
+    let (m, k) = cmd(Key::Z);
+    key(&mut h, m, k);
+    assert_eq!(h.state().name(&top), "Title v2");
+
+    // A layer deleted since comes back as it was in the version.
+    h.state_mut().invoke(Invocation::with_params(
+        "layer.delete",
+        serde_json::json!({ "layers": [bottom] }),
+    ));
+    settle(&mut h);
+    assert!(h.state().stage().prim(&bottom).is_none());
+    select_version(&mut h, "Cut 1");
+    let button = restore_layer_button(&h, bottom.name()).expect("the deleted layer's button");
+    click_at(&mut h, button.center());
+    settle(&mut h);
+    assert!(
+        find_text(
+            &h,
+            &format!(
+                "Restore the layer “{bottom_was}” to how it was in “Cut 1”? Edit > Undo takes this back."
+            )
+        )
+        .is_some(),
+        "the question does not name the deleted layer as it was"
+    );
+    key(&mut h, Modifiers::NONE, Key::Enter);
+    settle(&mut h);
+    assert_eq!(h.state().name(&bottom), bottom_was);
+    assert_eq!(h.state().name(&top), "Title v2");
+}
+
 /// After a reconnect the window says what merged (here: another person's
 /// change of the comp's name) and OK (Enter) closes it.
 #[test]

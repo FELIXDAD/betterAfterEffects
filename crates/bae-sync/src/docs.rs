@@ -36,6 +36,15 @@ pub trait DocSet {
     /// Import updates or a snapshot of `doc`.
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError>;
 
+    /// Whether `doc` is gone for good: a deleted branch's document (spec
+    /// 5.7; branch IDs are never reused). A session does not offer, import
+    /// or count it, and tells the transport to forget it once the remote
+    /// lists it ([`crate::Transport::forget`]). The default: none is.
+    fn retired(&self, doc: &DocKey) -> bool {
+        let _ = doc;
+        false
+    }
+
     /// Import several payloads of `doc` at once; each comes with its version (the
     /// sender had every op up to it). The default imports them one by one,
     /// skipping payloads the document already contains, and merges the events.
@@ -108,6 +117,24 @@ impl DocSet for Stage {
     }
 }
 
+/// Where a sublayer someone else made goes in a stack that does not have it
+/// yet (spec 2.5: the stack order is not synced). An agent's proposal layer
+/// (`agent/…`, [`bae_model::SublayerId::is_agent_proposal`]) goes at the
+/// strongest end, where the agent's own machine puts it, so its proposal
+/// shows as it does there; among the proposal layers at that end, by ID, so
+/// that machines that get several end with the same order. Any other goes
+/// at the weakest end.
+pub fn arriving_sublayer_index(stage: &Stage, id: &bae_model::SublayerId) -> usize {
+    let stack = stage.layer_stack();
+    if !id.is_agent_proposal() {
+        return stack.len();
+    }
+    stack
+        .iter()
+        .take_while(|s| s.is_agent_proposal() && s.as_str() < id.as_str())
+        .count()
+}
+
 fn stage_layer<'s>(stage: &'s Stage, doc: &DocKey) -> Result<&'s bae_model::Sublayer, SyncError> {
     doc.as_sublayer()
         .and_then(|id| stage.sublayer(id))
@@ -139,6 +166,23 @@ impl MemDocs {
     fn entry(&mut self, doc: DocKey) -> &LoroDoc {
         self.docs.entry(doc).or_default()
     }
+
+    /// Drop the documents of branches the history (`@history`, when held)
+    /// says were deleted; they are not made again on import either
+    /// ([`DocSet::retired`]). Returns those dropped. The relay calls it
+    /// after each pump.
+    pub fn drop_retired(&mut self) -> Vec<DocKey> {
+        let retired: Vec<DocKey> = self
+            .docs
+            .keys()
+            .filter(|doc| self.retired(doc))
+            .cloned()
+            .collect();
+        for doc in &retired {
+            self.docs.remove(doc);
+        }
+        retired
+    }
 }
 
 impl DocSet for MemDocs {
@@ -167,7 +211,62 @@ impl DocSet for MemDocs {
     }
 
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
-        self.entry(doc.clone()).import(data)?;
+        if !self.retired(doc) {
+            self.entry(doc.clone()).import(data)?;
+        }
         Ok(Imported::Done(None))
+    }
+
+    fn retired(&self, doc: &DocKey) -> bool {
+        match (doc.line_sublayer(), self.docs.get(&DocKey::History)) {
+            (Some((crate::Line::Branch(id), _)), Some(history)) => {
+                crate::history::deleted_branch(history, &id)
+            }
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bae_model::{Stage, Sublayer, SublayerId};
+
+    use super::arriving_sublayer_index;
+
+    fn stage(ids: &[&str]) -> Stage {
+        Stage::from_sublayers(
+            ids.iter()
+                .map(|id| Sublayer::new(SublayerId::new(id).unwrap()))
+                .collect(),
+        )
+        .unwrap()
+    }
+
+    fn at(stack: &[&str], id: &str) -> usize {
+        arriving_sublayer_index(&stage(stack), &SublayerId::new(id).unwrap())
+    }
+
+    /// A proposal layer at the strongest end, among the others by ID; any
+    /// other sublayer at the weakest end. Two machines that each made one
+    /// proposal layer and got the other's end with the same order.
+    #[test]
+    fn proposal_layers_arrive_on_top_by_id_others_below() {
+        assert_eq!(at(&["root"], "agent/claude"), 0);
+        assert_eq!(at(&["root"], "notes"), 1);
+        assert_eq!(at(&["agent/b", "root"], "agent/a"), 0);
+        assert_eq!(at(&["agent/a", "root"], "agent/b"), 1);
+        assert_eq!(at(&["agent/a", "agent/c", "root"], "agent/b"), 1);
+        assert_eq!(at(&["agent/a", "root"], "notes"), 2);
+        // A proposal layer below another layer (moved there by someone)
+        // does not count: the new one still goes on top.
+        assert_eq!(at(&["root", "agent/a"], "agent/b"), 0);
+        for (here, there) in [("agent/a", "agent/b"), ("agent/b", "agent/a")] {
+            let mut s = stage(&[here, "root"]);
+            let id = SublayerId::new(there).unwrap();
+            let i = arriving_sublayer_index(&s, &id);
+            s.insert_sublayer(Sublayer::new(id), i).unwrap();
+            let order: Vec<&str> = s.layer_stack().iter().map(SublayerId::as_str).collect();
+            assert_eq!(order, ["agent/a", "agent/b", "root"]);
+        }
     }
 }

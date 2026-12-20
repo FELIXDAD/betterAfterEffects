@@ -178,6 +178,10 @@
 
 - 存盘链路要写的一段增量超过 1 GiB 时，不再先报"正在重写"、在 Relay 线程上导出一整份快照再发现放不下，直接报"the snapshot to rewrite it with is larger than a log record"（快照包含这段增量，一样放不下）。"正在重写"的 warn 不再列这个起因；卸载时 error 里每个文档的原因写成"the snapshot to rewrite its log with is at least …"（增量超过上限时没有导出快照，只知道它至少这么大）。README 的"消息大小与内存"、部署文档的排错表跟着改。
 
+### 2026-12-19（`sync/deleted-branches-leave`，09 做）
+
+- 有人删掉一个分支以后，Hub 丢掉这个分支的文档，不再在每个 `Hello` 周期把它重发给每个客户端（以前一直重发整个分支文档）。存盘链路删掉 Hub 自己在工程目录里的日志，重启后不再加载。见 spec 5.7。
+
 ## 请求（其他工作流在这里留言）
 
 ### 来自 09 collab/sync（2026-11-20）

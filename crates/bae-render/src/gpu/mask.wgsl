@@ -13,24 +13,36 @@
 //
 // Every mask of a frame shares atlas pages: each raster is a region with a zero
 // gutter, draws are scissored to it, and reads stay inside it (src_rect).
+// Everything is computed in region-local texels (and bilinear reads are done
+// here from them, not by the sampler from page uv), so a region's texels do
+// not depend on where the atlas put it: a raster kept from the frame before
+// can be copied to its next place unchanged.
 
 struct Edge {
+    // Ends in region texels.
     p0: vec2<f32>,
     p1: vec2<f32>,
-    // Right end of the quad (texels), channel (0 path, 1 outline), target size.
+    // The region's origin in its page, and the page (target) size.
+    origin: vec2<f32>,
+    size: vec2<f32>,
+    // Right end of the quad (region texels), channel (0 path, 1 outline).
     xmax: f32,
     chan: u32,
-    size: vec2<f32>,
     // Winding contribution: 1, or 1/N for variable-width feather contours.
     weight: f32,
     pad: f32,
 }
 
 struct Pass {
-    // Target texel (in its page) -> source texel (in its region): s = t * map.xy + map.zw.
+    // Target texel (in its region) -> source texel (in its region):
+    // s = t * map.xy + map.zw.
     map: vec4<f32>,
-    // Source texture size (w, h, 1/w, 1/h).
-    src: vec4<f32>,
+    // The target region's origin in its page (x, y).
+    origin: vec4<f32>,
+    // First texel of the target's window (x, y) and of the source's (z, w):
+    // regions hold windows of whole rasters, and texels are computed in the
+    // whole raster's coordinates (the same as for a layer shown whole).
+    window: vec4<f32>,
     // Blur direction (x, y), sigma (source texels), radius (taps each side).
     blur: vec4<f32>,
     // Layer frame in source texels (x0, y0, x1, y1).
@@ -63,7 +75,7 @@ fn vs_edge(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> 
     let y1 = max(ceil(max(e.p0.y, e.p1.y)), y0 + 1.0);
     let cx = vi == 1u || vi == 4u || vi == 5u;
     let cy = vi == 2u || vi == 3u || vi == 5u;
-    let p = vec2<f32>(select(x0, x1, cx), select(y0, y1, cy));
+    let p = vec2<f32>(select(x0, x1, cx), select(y0, y1, cy)) + e.origin;
     var out: EdgeOut;
     out.pos = vec4<f32>(p.x / e.size.x * 2.0 - 1.0, 1.0 - p.y / e.size.y * 2.0, 0.0, 1.0);
     out.edge = ii;
@@ -85,7 +97,7 @@ fn area_g(t: f32) -> f32 {
 @fragment
 fn fs_edge(in: EdgeOut) -> @location(0) vec4<f32> {
     let e = edges[in.edge];
-    let cell = floor(in.pos.xy);
+    let cell = floor(in.pos.xy) - e.origin;
     let ya = max(min(e.p0.y, e.p1.y), cell.y);
     let yb = min(max(e.p0.y, e.p1.y), cell.y + 1.0);
     if yb <= ya {
@@ -137,12 +149,13 @@ fn clip_cov(c: vec4<f32>, cell: vec2<f32>) -> f32 {
     return x * y;
 }
 
-// Coverage of texel `cell` of the source region (0 outside it).
+// Coverage of texel `cell` of the whole source raster (0 outside its window).
 fn load_cov(pd: Pass, cell: vec2<i32>) -> f32 {
-    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(pd.src_rect.zw)) {
+    let local = cell - vec2<i32>(pd.window.zw);
+    if any(local < vec2<i32>(0)) || any(local >= vec2<i32>(pd.src_rect.zw)) {
         return 0.0;
     }
-    let t = textureLoad(t_in, cell + vec2<i32>(pd.src_rect.xy), 0);
+    let t = textureLoad(t_in, local + vec2<i32>(pd.src_rect.xy), 0);
     if pd.mode.x != 0u {
         return t.x;
     }
@@ -158,15 +171,34 @@ fn load_cov(pd: Pass, cell: vec2<i32>) -> f32 {
     return c;
 }
 
+// Texel `cell` of the source region (0 in the gutter around it).
+fn load_region(pd: Pass, cell: vec2<i32>) -> f32 {
+    if any(cell < vec2<i32>(0)) || any(cell >= vec2<i32>(pd.src_rect.zw)) {
+        return 0.0;
+    }
+    return textureLoad(t_in, cell + vec2<i32>(pd.src_rect.xy), 0).x;
+}
+
 @fragment
 fn fs_pass(in: FullOut) -> @location(0) vec4<f32> {
     let pd = passes[in.pass_index];
-    let s = in.pos.xy * pd.map.xy + pd.map.zw;
+    // Target and source texels in their whole rasters' coordinates.
+    let t = (in.pos.xy - pd.origin.xy) + pd.window.xy;
+    let s = t * pd.map.xy + pd.map.zw;
     var c: f32;
     if pd.mode.x == 2u {
-        // Half a texel into the region's zero gutter, no further.
-        let sl = clamp(s, vec2<f32>(-0.5), pd.src_rect.zw + 0.5);
-        c = textureSampleLevel(t_in, s_linear, (sl + pd.src_rect.xy) * pd.src.zw, 0.0).x;
+        // Bilinear, half a texel into the region's zero gutter, no further.
+        let p = clamp(s - pd.window.zw, vec2<f32>(-0.5), pd.src_rect.zw + 0.5) - 0.5;
+        let i = floor(p);
+        let f = p - i;
+        let a = vec2<i32>(i);
+        let top = mix(load_region(pd, a), load_region(pd, a + vec2<i32>(1, 0)), f.x);
+        let bottom = mix(
+            load_region(pd, a + vec2<i32>(0, 1)),
+            load_region(pd, a + vec2<i32>(1, 1)),
+            f.x,
+        );
+        c = mix(top, bottom, f.y);
     } else {
         let base = vec2<i32>(floor(s));
         let r = i32(pd.blur.w);

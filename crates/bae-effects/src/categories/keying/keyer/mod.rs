@@ -20,10 +20,10 @@ macro_rules! shader {
     ($name:literal) => {
         Shader {
             label: concat!("bae.effects.keying.", $name),
-            source: concat!(
+            source: &[
                 include_str!("../../../effects/sampled.wgsl"),
-                include_str!(concat!($name, ".wgsl"))
-            ),
+                include_str!(concat!($name, ".wgsl")),
+            ],
         }
     };
 }

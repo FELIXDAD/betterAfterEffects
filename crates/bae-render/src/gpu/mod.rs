@@ -157,12 +157,12 @@ pub(crate) struct DrawData {
     pub matte: [f32; 4],
     pub target: [f32; 4],
     pub mode: [u32; 4],
-    /// Input texel `u` → mask texture uv: `u · xy + zw`.
+    /// Input texel `u` → mask region texel: `u · xy + zw`.
     pub mask_uv: [f32; 4],
     /// Mask value `a + b · sample` (x, y); z: the blend gamma of Blend Colors
     /// Using 1.0 Gamma (0: blend the stored values).
     pub mask_val: [f32; 4],
-    /// The mask's region in its atlas page (uv min x, y, max x, y).
+    /// The mask's region in its atlas page (origin x, y and size in texels).
     pub mask_clip: [f32; 4],
     /// Forward homography w row (input texel → target texel) and, in `w`, the
     /// near-plane weight below which geometry is clipped.
@@ -176,6 +176,9 @@ pub(crate) struct DrawData {
     /// The plane's camera depth `a·x + b·y + c` at target texel (x, y); w: 1
     /// perspective (it is `1 / depth`), 2 orthographic.
     pub occlusion: [f32; 4],
+    /// The first texel of the mask's window (x, y): `mask_uv` gives texels
+    /// of the whole mask, its region holds the window.
+    pub mask_window: [f32; 4],
 }
 
 /// One motion-blur sample of a draw: target texel → input texel homography,
@@ -1086,11 +1089,15 @@ impl MaskBlend {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(crate) struct EdgeData {
+    /// Ends in region texels.
     pub p0: [f32; 2],
     pub p1: [f32; 2],
+    /// The region's origin in its page.
+    pub origin: [f32; 2],
+    /// The page size.
+    pub size: [f32; 2],
     pub xmax: f32,
     pub chan: u32,
-    pub size: [f32; 2],
     /// Winding contribution (1; 1/N for variable-width feather contours).
     pub weight: f32,
     pub _pad: f32,
@@ -1100,8 +1107,13 @@ pub(crate) struct EdgeData {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 pub(crate) struct MaskPassData {
+    /// Target region texel → source region texel: `t · xy + zw`.
     pub map: [f32; 4],
-    pub src: [f32; 4],
+    /// The target region's origin in its page (x, y).
+    pub origin: [f32; 4],
+    /// First texel of the target's window (x, y) and of the source's (z, w):
+    /// regions hold windows of whole rasters, computed in their texels.
+    pub window: [f32; 4],
     pub blur: [f32; 4],
     pub clip: [f32; 4],
     pub value: [f32; 4],
@@ -1348,11 +1360,12 @@ mod tests {
 
     #[test]
     fn draw_record_matches_wgsl_layout() {
-        // 22 vec4s: the WGSL struct stride.
-        assert_eq!(std::mem::size_of::<DrawData>(), 352);
+        // 23 vec4s: the WGSL struct stride.
+        assert_eq!(std::mem::size_of::<DrawData>(), 368);
         assert_eq!(std::mem::size_of::<SampleData>(), 48);
-        assert_eq!(std::mem::size_of::<EdgeData>(), 40);
-        assert_eq!(std::mem::size_of::<MaskPassData>(), 112);
+        // 4 vec2s and 4 scalars: `struct Edge` in mask.wgsl.
+        assert_eq!(std::mem::size_of::<EdgeData>(), 48);
+        assert_eq!(std::mem::size_of::<MaskPassData>(), 128);
     }
 
     #[test]

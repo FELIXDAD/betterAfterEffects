@@ -440,6 +440,104 @@ class ConflictRepairTest(Base):
         self.assertIn("a.txt", msg)
 
 
+class ProgressDocUnionTest(Base):
+    """Both sides added to a progress document (docs/workstreams/*.md): the train keeps
+    both, dev's first; anything else there is still a conflict."""
+    DOC = "docs/workstreams/09-sync.md"
+    BASE = "# 09\n\n## 进度\n\n### old\n\n- done\n\n## 请求\n\n- none\n"
+
+    def branches(self, pr_files, dev_files):
+        repo = self.make_repo()
+        self.commit(repo, {self.DOC: self.BASE}, "doc")
+        run(repo, "git", "push", "-q", "origin", "HEAD:dev")
+        run(repo, "git", "checkout", "-qb", "feat")
+        head = self.commit(repo, pr_files, "pr")
+        run(repo, "git", "push", "-q", "origin", "feat")
+        run(repo, "git", "checkout", "-q", "dev")
+        self.commit(repo, dev_files, "dev")
+        run(repo, "git", "push", "-q", "origin", "dev")
+        return repo, head
+
+    def repair(self, repo, head, sh=None):
+        patches = [mock.patch.object(mt, "fetch_pr_head",
+                                     side_effect=lambda n: run(repo, "git", "fetch", "-q", "origin"))]
+        if sh:
+            patches.append(mock.patch.object(mt, "sh", side_effect=sh))
+        for p in patches:
+            p.start()
+        try:
+            return mt.try_conflict_repair(pr(headRefName="feat", headRefOid=head))
+        finally:
+            for p in patches:
+                p.stop()
+
+    def entry(self, name):
+        return self.BASE.replace("## 请求", "### %s\n\n- %s\n\n## 请求" % (name, name))
+
+    def test_both_added_entries_are_kept_dev_first(self):
+        repo, head = self.branches({self.DOC: self.entry("pr")}, {self.DOC: self.entry("dev")})
+        ok, msg = self.repair(repo, head)
+        self.assertTrue(ok, msg)
+        self.assertIn(self.DOC, msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        merged = run(repo, "git", "show", "origin/feat:" + self.DOC)
+        self.assertNotIn("<<<<<<<", merged)
+        self.assertNotIn(">>>>>>>", merged)
+        self.assertLess(merged.index("### dev"), merged.index("### pr"))
+        self.assertIn("### old", merged)
+        self.assertTrue(merged.rstrip().endswith("- none"))
+        subject = run(repo, "git", "log", "-1", "--format=%s", "origin/feat")
+        self.assertIn("keep both sides' additions to " + self.DOC, subject)
+        self.assertEqual(len(run(repo, "git", "log", "-1", "--format=%P", "origin/feat").split()), 2)
+
+    def test_a_line_changed_on_both_sides_is_still_a_conflict(self):
+        repo, head = self.branches({self.DOC: self.BASE.replace("- done", "- done (pr)")},
+                                   {self.DOC: self.BASE.replace("- done", "- done (dev)")})
+        ok, msg = self.repair(repo, head)
+        self.assertFalse(ok)
+        self.assertIn(self.DOC, msg)
+        self.assertIn("两边改了同样的行", msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        self.assertEqual(run(repo, "git", "rev-parse", "origin/feat"), head, "nothing pushed")
+
+    def test_an_addition_next_to_a_change_is_still_a_conflict(self):
+        # The PR changes a line, dev adds right after it: not only additions on both sides.
+        repo, head = self.branches({self.DOC: self.BASE.replace("- done", "- done, really")},
+                                   {self.DOC: self.BASE.replace("- done", "- done\n- more")})
+        ok, msg = self.repair(repo, head)
+        self.assertFalse(ok)
+        self.assertIn(self.DOC, msg)
+
+    def test_with_cargo_lock_both_are_resolved(self):
+        repo, head = self.branches({self.DOC: self.entry("pr"), "Cargo.lock": "lock-pr\n"},
+                                   {self.DOC: self.entry("dev"), "Cargo.lock": "lock-dev\n"})
+        real_sh = mt.sh
+
+        def fake_sh(cmd, **kw):
+            if cmd[:2] == ["cargo", "metadata"]:
+                with open(os.path.join(kw["cwd"], "Cargo.lock"), "a") as f:
+                    f.write("regenerated\n")
+                return (0, "{}", "")
+            return real_sh(cmd, **kw)
+        ok, msg = self.repair(repo, head, sh=fake_sh)
+        self.assertTrue(ok, msg)
+        self.assertIn("regenerate Cargo.lock", msg)
+        self.assertIn(self.DOC, msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        self.assertEqual(run(repo, "git", "show", "origin/feat:Cargo.lock"), "lock-dev\nregenerated")
+        merged = run(repo, "git", "show", "origin/feat:" + self.DOC)
+        self.assertLess(merged.index("### dev"), merged.index("### pr"))
+
+    def test_with_another_conflict_nothing_is_resolved(self):
+        repo, head = self.branches({self.DOC: self.entry("pr"), "a.txt": "pr\n"},
+                                   {self.DOC: self.entry("dev"), "a.txt": "dev\n"})
+        ok, msg = self.repair(repo, head)
+        self.assertFalse(ok)
+        self.assertIn("a.txt", msg)
+        run(repo, "git", "fetch", "-q", "origin")
+        self.assertEqual(run(repo, "git", "rev-parse", "origin/feat"), head, "nothing pushed")
+
+
 class CommitIdentityTest(Base):
     """The train's own commits name config.toml's identity even on a machine whose git
     has none, globally or in the runner clone (git would otherwise invent user@host)."""

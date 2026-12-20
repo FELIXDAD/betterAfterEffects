@@ -118,6 +118,7 @@ pub fn is_version_command(id: &str) -> bool {
             | ids::VIEW
             | ids::RETURN
             | ids::RESTORE
+            | ids::RESTORE_LAYER
             | ids::CREATE_BRANCH
             | ids::SWITCH
             | ids::RENAME_BRANCH
@@ -178,6 +179,14 @@ pub fn run_version(
             VersionDone::Nothing
         }
         ids::RESTORE if doc.restore_version(&id)? => VersionDone::Changed,
+        ids::RESTORE_LAYER => {
+            let layer: bae_model::PrimPath = text("prim").parse()?;
+            if doc.restore_layer(&id, &layer, text("name"))? {
+                VersionDone::Changed
+            } else {
+                VersionDone::Nothing
+            }
+        }
         ids::CREATE_BRANCH => {
             let from = inv
                 .params
@@ -938,6 +947,8 @@ pub const ZH: &[(&str, &str)] = &[
     ),
     ("Restore “{name}”", "恢复“{name}”"),
     ("Restore Automatic Snapshot", "恢复自动快照"),
+    ("Restore Layer", "恢复图层"),
+    ("Restore Layer “{name}”", "恢复图层“{name}”"),
     ("Merge “{name}”", "合并“{name}”"),
     ("Before merging “{name}”", "合并“{name}”之前"),
     ("Branch “{name}”", "分支“{name}”"),

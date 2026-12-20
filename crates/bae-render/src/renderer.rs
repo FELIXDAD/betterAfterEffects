@@ -67,6 +67,12 @@ pub struct FrameStats {
     pub draw_calls: usize,
     /// Render passes.
     pub passes: usize,
+    /// Mask rasters drawn (rasterised and feathered).
+    pub masks_drawn: usize,
+    /// Mask rasters reused from the frame before (the same inputs).
+    pub masks_reused: usize,
+    /// Bytes of mask pages kept for the next frame.
+    pub mask_bytes_kept: u64,
     /// CPU time building the graph.
     pub build: Duration,
     /// CPU time encoding and submitting.
@@ -576,6 +582,9 @@ impl Renderer {
     pub fn set_continuous(&mut self, on: bool) {
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(false);
+        if !on {
+            self.mask_buffers.release();
+        }
         if !self.batch {
             self.drawn_before = None;
         }
@@ -593,6 +602,9 @@ impl Renderer {
     pub fn set_continuous_preview(&mut self, on: bool) {
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(on);
+        if !on {
+            self.mask_buffers.release();
+        }
         if !self.batch {
             self.drawn_before = on.then(Default::default);
         }
@@ -877,6 +889,7 @@ impl Renderer {
             self.pool
                 .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
             if bae_media::memory::under_pressure() {
+                self.mask_buffers.release();
                 self.pool.trim();
             }
         }
@@ -1000,6 +1013,12 @@ impl Renderer {
         }
         let encode_start = Instant::now();
         let feedback = graph.nodes.iter().any(|node|matches!(&node.kind, crate::graph::NodeKind::Effect(fx) if fx.feedback.is_some()));
+        // The mask pages the frame before reused did not fit the GPU memory
+        // budget: this renderer's oldest cached frames make room for them.
+        let short = std::mem::take(&mut self.mask_buffers.short);
+        if short > 0 {
+            self.frames.make_room(short);
+        }
         let tiles = (self.frames.stats().budget > 0 || feedback).then(|| crate::exec::TileCache {
             whole_surfaces: request.roi.is_some(),
             frames: &mut self.frames,
@@ -1097,6 +1116,9 @@ impl Renderer {
                     draws: graph.draw_count(),
                     draw_calls: executed.draw_calls,
                     passes: executed.passes,
+                    masks_drawn: self.mask_buffers.drawn,
+                    masks_reused: self.mask_buffers.reused,
+                    mask_bytes_kept: self.mask_buffers.kept_bytes(),
                     build,
                     encode,
                 },

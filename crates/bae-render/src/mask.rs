@@ -285,13 +285,55 @@ pub struct MaskRaster {
     pub sigma: [f32; 2],
     /// The layer frame in raster texels: coverage outside it is 0 (decal border).
     pub clip: Option<[f32; 4]>,
+    /// The texels drawn (x0, y0, x1, y1 of the raster's texels): all of them
+    /// for a layer shown whole; for a layer the view cuts off, the part it
+    /// shows plus the blur's reach, snapped out to [`WINDOW_GRID`] texels.
+    pub window: [u32; 4],
 }
 
 impl MaskRaster {
-    /// Raster size in texels.
+    /// Size in texels of what is drawn (the window).
     pub fn texels(&self) -> [u32; 2] {
+        let [x0, y0, x1, y1] = self.window;
+        [x1 - x0, y1 - y0]
+    }
+
+    /// The whole raster's size in texels.
+    pub fn full_texels(&self) -> [u32; 2] {
         texels_xy(self.rect, self.pixel_scale)
     }
+
+    /// The window covering `visible` (layer pixels): its texels plus what the
+    /// feather and the bilinear reads reach, snapped out to [`WINDOW_GRID`]
+    /// texels (it changes only when the visible part crosses a grid line).
+    fn window_for(&self, visible: IRect) -> [u32; 4] {
+        let reach = self.sigma.map(|s| kernel_radius(s) as i64 + 2);
+        let full = self.full_texels();
+        let origin = [f64::from(self.rect.x0), f64::from(self.rect.y0)];
+        let lo = [visible.x0, visible.y0];
+        let hi = [visible.x1, visible.y1];
+        let mut w = [0u32; 4];
+        for i in 0..2 {
+            let a =
+                ((f64::from(lo[i]) - origin[i]) / self.pixel_scale[i]).floor() as i64 - reach[i];
+            let b = ((f64::from(hi[i]) - origin[i]) / self.pixel_scale[i]).ceil() as i64 + reach[i];
+            w[i] = snap_down(a).clamp(0, i64::from(full[i])) as u32;
+            w[i + 2] = snap_up(b).clamp(i64::from(w[i]), i64::from(full[i])) as u32;
+        }
+        w
+    }
+}
+
+/// Grid (texels of a raster, from its origin) the window of a layer cut off
+/// by the view snaps out to.
+pub const WINDOW_GRID: i64 = 128;
+
+fn snap_down(v: i64) -> i64 {
+    v.div_euclid(WINDOW_GRID) * WINDOW_GRID
+}
+
+fn snap_up(v: i64) -> i64 {
+    (v + WINDOW_GRID - 1).div_euclid(WINDOW_GRID) * WINDOW_GRID
 }
 
 /// The mask stage of a layer.
@@ -309,6 +351,8 @@ pub struct MaskNode {
     pub rect: IRect,
     /// Layer pixels per accumulator texel.
     pub pixel_scale: f64,
+    /// The accumulator texels drawn ([`MaskRaster::window`]).
+    pub window: [u32; 4],
 }
 
 impl MaskNode {
@@ -393,29 +437,88 @@ impl<'a> MaskStack<'a> {
         }
     }
 
-    /// Plans the GPU work for an output covering `region` (layer pixels) at
-    /// `pixel_scale` layer pixels per texel. `frame` is the layer frame for
+    /// Plans the GPU work for an output covering `visible` (layer pixels) at
+    /// `pixel_scale` layer pixels per texel, of a layer whose output would
+    /// cover `full` were it shown whole. `frame` is the layer frame for
     /// raster layers (coverage outside it is 0 before feathering).
+    ///
+    /// The rasters are planned for `full` and only their window over
+    /// `visible` is drawn: a layer the view cuts off gets the very texels it
+    /// would have shown whole, whatever the cut. Rasters too large to plan
+    /// whole are planned for `visible` instead (feathered ones snapped out to
+    /// [`WINDOW_GRID`] layer pixels, so they change less often).
     pub fn plan(
         &self,
         layer: &PrimPath,
-        region: IRect,
+        full: IRect,
+        visible: IRect,
         pixel_scale: f64,
         frame: Option<Rect>,
     ) -> MaskNode {
-        let largest = f64::from(region.width().max(region.height()).max(1));
-        let pixel_scale = pixel_scale.max(largest / MAX_TEXELS);
+        let side = |r: IRect| f64::from(r.width().max(r.height()).max(1));
+        if side(full) / pixel_scale <= MAX_TEXELS {
+            let rasters: Option<Vec<MaskRaster>> = self
+                .masks
+                .iter()
+                .map(|m| {
+                    let (mut r, resized) = plan_raster(m, full, pixel_scale, frame);
+                    r.window = r.window_for(visible);
+                    (!resized).then_some(r)
+                })
+                .collect();
+            if let Some(rasters) = rasters {
+                let acc = crate::source::texels_for(full, pixel_scale);
+                let mut window = [0u32; 4];
+                for i in 0..2 {
+                    let (lo, hi) = if i == 0 {
+                        (visible.x0 - full.x0, visible.x1 - full.x0)
+                    } else {
+                        (visible.y0 - full.y0, visible.y1 - full.y0)
+                    };
+                    let a = (f64::from(lo) / pixel_scale).floor() as i64 - 1;
+                    let b = (f64::from(hi) / pixel_scale).ceil() as i64 + 1;
+                    window[i] = snap_down(a).clamp(0, i64::from(acc[i])) as u32;
+                    window[i + 2] =
+                        snap_up(b).clamp(i64::from(window[i]), i64::from(acc[i])) as u32;
+                }
+                return MaskNode {
+                    layer: layer.clone(),
+                    rasters,
+                    init: self.init,
+                    rect: full,
+                    pixel_scale,
+                    window,
+                };
+            }
+        }
+        let pixel_scale = pixel_scale.max(side(visible) / MAX_TEXELS);
+        let snapped = IRect::new(
+            snap_down(i64::from(visible.x0)) as i32,
+            snap_down(i64::from(visible.y0)) as i32,
+            snap_up(i64::from(visible.x1)) as i32,
+            snap_up(i64::from(visible.y1)) as i32,
+        )
+        .intersect(&full);
         let rasters = self
             .masks
             .iter()
-            .map(|m| plan_raster(m, region, pixel_scale, frame))
+            .map(|m| {
+                let feathered = sigma_px(m).iter().any(|s| *s > 0.0);
+                let region = if feathered { snapped } else { visible };
+                let (mut r, _) = plan_raster(m, region, pixel_scale, frame);
+                let [w, h] = r.full_texels();
+                r.window = [0, 0, w, h];
+                r
+            })
             .collect();
+        let [w, h] = crate::source::texels_for(visible, pixel_scale);
         MaskNode {
             layer: layer.clone(),
             rasters,
             init: self.init,
-            rect: region,
+            rect: visible,
             pixel_scale,
+            window: [0, 0, w, h],
         }
     }
 }
@@ -553,7 +656,14 @@ pub fn to_bez_path(path: &BezierPath) -> BezPath {
 }
 
 /// Plans one mask's raster for an output `region` (layer px) at `pixel_scale`.
-fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Rect>) -> MaskRaster {
+/// The raster of `m` covering `region`, and whether it had to be reduced to
+/// fit [`MAX_TEXELS`].
+fn plan_raster(
+    m: &RenderMask,
+    region: IRect,
+    pixel_scale: f64,
+    frame: Option<Rect>,
+) -> (MaskRaster, bool) {
     let sigma = sigma_px(m);
     // Reduce each axis so its sigma keeps 3–6 texels: the blur costs at most
     // 37 taps per pass whatever the feather, on a buffer a fraction of the size.
@@ -583,7 +693,8 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
         f64::from(rect.width().max(1)),
         f64::from(rect.height().max(1)),
     ];
-    if (0..2).any(|i| side[i] / (pixel_scale * reduce[i]) > MAX_TEXELS) {
+    let resized = (0..2).any(|i| side[i] / (pixel_scale * reduce[i]) > MAX_TEXELS);
+    if resized {
         for i in 0..2 {
             reduce[i] = reduce[i].max((side[i] / (MAX_TEXELS * pixel_scale)).ceil());
         }
@@ -710,17 +821,21 @@ fn plan_raster(m: &RenderMask, region: IRect, pixel_scale: f64, frame: Option<Re
             ((f.y1 - oy) / ps[1]) as f32,
         ]
     });
-    MaskRaster {
-        mode: m.mode,
-        value: mask_value(m),
-        expansion,
-        edges,
-        xmax: xmax.clamp(-1.0, tw as f32),
-        rect,
-        pixel_scale: ps,
-        sigma: [(sigma[0] / ps[0]) as f32, (sigma[1] / ps[1]) as f32],
-        clip,
-    }
+    (
+        MaskRaster {
+            mode: m.mode,
+            value: mask_value(m),
+            expansion,
+            edges,
+            xmax: xmax.clamp(-1.0, tw as f32),
+            rect,
+            pixel_scale: ps,
+            sigma: [(sigma[0] / ps[0]) as f32, (sigma[1] / ps[1]) as f32],
+            clip,
+            window: [0, 0, tw, th],
+        },
+        resized,
+    )
 }
 
 /// Texels covering `rect` (pixels) at `pixel_scale` pixels per texel per axis.
@@ -808,7 +923,7 @@ mod tests {
         assert!(reach(&smooth[0]) > reach(&contours[0]));
         assert!(reach(&smooth[FEATHER_STEPS - 1]) < reach(&contours[FEATHER_STEPS - 1]));
         // The raster draws them at 1/N winding each.
-        let r = plan_raster(&m, IRect::new(-40, -40, 140, 140), 1.0, None);
+        let (r, _) = plan_raster(&m, IRect::new(-40, -40, 140, 140), 1.0, None);
         assert!(
             r.edges
                 .iter()
@@ -896,6 +1011,7 @@ mod tests {
         let node = stack.plan(
             &PrimPath::new("/c/l").unwrap(),
             IRect::new(0, 0, 100, 100),
+            IRect::new(0, 0, 100, 100),
             1.0,
             Some(Rect::from_size(100.0, 100.0)),
         );
@@ -912,6 +1028,7 @@ mod tests {
         let node = MaskStack::new(&masks).unwrap().plan(
             &PrimPath::new("/c/l").unwrap(),
             IRect::new(0, 0, 100, 100),
+            IRect::new(0, 0, 100, 100),
             1.0,
             None,
         );
@@ -926,6 +1043,7 @@ mod tests {
         let node = MaskStack::new(&masks).unwrap().plan(
             &PrimPath::new("/c/l").unwrap(),
             IRect::new(0, 0, 100, 100),
+            IRect::new(0, 0, 100, 100),
             1.0,
             None,
         );
@@ -939,6 +1057,7 @@ mod tests {
         let masks = [m];
         let node = MaskStack::new(&masks).unwrap().plan(
             &PrimPath::new("/c/l").unwrap(),
+            IRect::new(0, 0, 40, 40),
             IRect::new(0, 0, 40, 40),
             1.0,
             None,

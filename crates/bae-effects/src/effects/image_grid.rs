@@ -73,16 +73,25 @@ pub(crate) fn kernel_with_inputs(
     uniform_size: u32,
     input_count: u32,
 ) -> Result<Arc<Kernel>, RenderError> {
-    kernel_at(rt, format, label, source, "main", uniform_size, input_count)
+    kernel_at(
+        rt,
+        format,
+        label,
+        &[source],
+        "main",
+        uniform_size,
+        input_count,
+    )
 }
 
 /// [`kernel_with_inputs`] for a module with its own entry point (a pass that
-/// fills workgroup memory before it evaluates pixels).
+/// fills workgroup memory before it evaluates pixels), its source in parts
+/// (joined only when the kernel is built).
 pub(crate) fn kernel_at(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     label: &'static str,
-    source: &str,
+    source: &[&str],
     entry: &'static str,
     uniform_size: u32,
     input_count: u32,
@@ -96,13 +105,12 @@ pub(crate) fn kernel_at(
         let format_name = crate::blur::format_name(format)?;
         Ok(KernelSource {
             label,
-            wgsl: [
-                CHANNEL_MATH,
-                include_str!("../shaders/image_grid.wgsl"),
-                source,
-            ]
-            .concat()
-            .replace("WORKING_FORMAT", format_name),
+            wgsl: [CHANNEL_MATH, include_str!("../shaders/image_grid.wgsl")]
+                .iter()
+                .chain(source)
+                .copied()
+                .collect::<String>()
+                .replace("WORKING_FORMAT", format_name),
             entry,
             bindings: std::iter::once((0, Binding::Uniform(uniform_size)))
                 .chain((1..=input_count).map(|slot| (slot, Binding::Texture)))

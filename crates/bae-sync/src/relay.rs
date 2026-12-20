@@ -328,6 +328,9 @@ impl Relay {
                 break;
             }
         }
+        // Deleted branches leave (spec 5.7): no peer is sent them again, and
+        // the store's session tells its folder to forget them.
+        self.docs.drop_retired();
         out
     }
 

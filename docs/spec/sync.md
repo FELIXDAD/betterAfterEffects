@@ -50,7 +50,7 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 ```
 
 - `Hello` 的 `ack` 没有时写 0，否则写 `ack + 1`。旧版本不写 `seq`、`ack`，解码为 `seq = 0`、没有 `ack`。
-- 当前协议版本 `PROTOCOL_VERSION = 1`。以后只以兼容的方式扩展：新字段追加在已有字段之后（旧版本解码时忽略多出来的字节），新消息用新的类型字节（旧版本收到未知类型时跳过，`SyncError::UnknownMessage`）。
+- 当前协议版本 `PROTOCOL_VERSION = 2`（加了分支，见 5.7；0.1.x 是 1）。以后只以兼容的方式扩展：新字段追加在已有字段之后（旧版本解码时忽略多出来的字节），新消息用新的类型字节（旧版本收到未知类型时跳过，`SyncError::UnknownMessage`）。
 - Hub 模式一条消息就是一个 WebSocket 二进制帧；共享目录模式见第 4 节的记录格式。
 
 ### 2.4 会话规则（`SyncSession`）
@@ -94,7 +94,12 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 
 ### 2.5 别人新建的工程层
 
-工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
+工程层的层叠顺序在 `project.json` 里，不在 CRDT 里，所以协作者新建的工程层不会自动出现在本地层叠中。会话收到本地没有的文档时只报告（`unknown_docs`），由应用决定插到层叠的什么位置：
+
+- 一般的工程层加在最弱的一端。
+- Agent 的提案层（`agent/…`，`SublayerId::is_agent_proposal`）加在最强的一端，和提议的那台机器上一样，提案的值才盖得住 root。最强一端已经有提案层时按 ID 排序，几台机器各自收到别人的提案层后，顺序相同。规则在 `bae_sync::arriving_sublayer_index`，应用加入共享时和 `read_logs`（4.9）都用它（`a_collaborators_proposal_layer_arrives_on_top`，`proposal_layers_arrive_on_top_by_id_others_below`）。
+- 以前提案层也加在最弱的一端，在协作者那里被 root 盖住，命令行渲染也没有提案，只有提议的那台机器看得到（#1125）。
+- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
 
 ### 2.6 线程
 
@@ -232,7 +237,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 ### 4.4 读
 
-- 每隔 `poll_interval`（默认 1 秒）轮询一次；开启 `watch` feature 时文件变化会提前唤醒轮询（SMB 的变更通知不可靠，轮询始终保留）。
+- 每隔 `poll_interval`（默认 1 秒）轮询一次；开启 `watch` feature 时文件变化会提前唤醒轮询（SMB 的变更通知不可靠，轮询始终保留）。监视的是 `updates/`、`sublayers/`、`branches/`、`presence/` 和工程目录本身（不递归）：这几个目录后来才建的（`branches/` 在第一次保存分支时才有），建目录的事件唤醒轮询，那次轮询把它加进来。以前只监视打开链路时已经在的，后来的要等轮询间隔才读（`a_folder_made_later_is_watched_too`）。
 - 每次轮询（以及回答会话的 `Hello` 时的立即重读）先确认 `updates/` 还在、是个目录（只读打开、打开时还没有 `updates/` 时确认工程目录本身；打开时有 `updates/`，或者是 7.4 的重连，就和可写的一样确认 `updates/`）：NAS 共享断开、U 盘拔掉、权限被收回时，`recv`（或 `send` 那次 `Hello`）返回这个 I/O 错误，链路失败，`Connection` 进入 `Offline` 按退避重试（7.4），目录回来后重新连接并补齐。以前缺了的目录按空目录读，链路一直显示在线、已同步，修改其实只在本地（`a_folder_that_goes_away_is_offline_until_it_is_back`）。Linux 上卸载后留下的空挂载点只有工程目录、没有 `updates/`，所以也算不在了（`a_read_only_link_needs_the_updates_it_found`）。轮询之间的写入发现自己的日志不见了时，也先做这个检查：文件夹不在就让这次 `send` 直接失败，不去要修复用的快照（4.3 的写入反正也写不进去）。
 - 两次轮询之间写入不会把消失的文件夹重新建出来（4.3）：这期间的修改让 `send` 失败，链路离线，修改算 `unsynced`，文件夹回来后补上（`an_edit_right_after_the_folder_goes_away_is_not_written_locally`）。
 - 每个日志记住 `(generation, 已读到的位置, 长度, 修改时间)`。长度和修改时间都没变就不打开文件；`generation` 变了就从头读；否则从上次的位置往后读。每 `full_check_every`（默认 30）次轮询无论如何都打开一次（时间戳粒度粗、SMB 属性缓存过期的情况）。
@@ -304,6 +309,8 @@ sum     := BLAKE3(payload) 的前 8 字节
   - 一轮清理分几次轮询做完时每个文档最多一次轮询删掉、每个日志只读一次；一轮最多接管一个文档，下一轮接管下一个，最后离开的日志都删掉；日志分块读和一次读完结果一样。
   - 单元测试：日志摘要（以快照开头的版本、上界、哪些情况算不完整）及其增量读取（追加、半条记录、换 `generation`、变短）、替换规则（第 3、4 条）；压缩只用包含整个日志的快照覆盖；在"打开日志"和"写入"之间日志被删或被截短时，追加后的检查发现并修复；容器在"选中"和"删除"之间被重写成不再包含 L 时不删 L。后两个用只在测试里编译的钩子在那一刻插手。修复请求丢了会再要、压缩请求丢了日志长一倍会再要、第一次扫描漏掉的自己的日志在写之前读回来、本机时钟快了也不删别人刚写的心跳文件（测试里把本机时钟调快）。
 
+- 删掉的分支的日志（5.7，`Transport::forget` 过的文档）：离开的客户端的原样删掉，不接管（不读摘要、不找容器）。删之前照样确认文件在读完之后没变过、主人确实离开了。
+
 ### 4.8 还没做
 
 - 多台机器经 NAS 的实测。之后应用再打开 4.7 的清理（`inactive_after: Some(DirConfig::RECOMMENDED_INACTIVE_AFTER)`），重点看 macOS smbfs 的 `flock`、NFS 的锁是否像预期那样互相冲突。
@@ -318,7 +325,7 @@ sum     := BLAKE3(payload) 的前 8 字节
   - `updates/` 下所有人的日志：工程层、`@history`、分支。规则同 4.2、4.4：跳过读不了的文档目录，停在半条或坏的记录前。
   - 基础快照里比打开时新的（读的同时有人保存了），以及不在层叠里的工程层的快照。
   - 合并顺序：先 `@history`（它列出分支），再主线（分支从它 fork），最后分支（`Lines::refresh` 补上历史里有、本地还没有的分支）。
-  - 日志里有、层叠里没有的工程层（别人新建的），加在层叠最弱的一端，和应用加入共享时一样（2.5），`LogsRead::added_sublayers` 列出它们。
+  - 日志里有、层叠里没有的工程层（别人新建的），加在应用加入共享时加的位置（2.5，`arriving_sublayer_index`）：一般加在层叠最弱的一端，Agent 的提案层加在最强的一端，`LogsRead::added_sublayers` 列出它们。以前提案层也加在最弱的一端，命令行渲染出来没有提案（#1125，`a_proposal_layer_only_the_logs_have_is_read_on_top`）。
   - 不传 `history` 就不读分支；不传 `lines` 就不读分支的日志。
 - **什么都不写**：不建目录、不加锁、不写日志和在线状态文件、不清理（4.7）。所以共享的人察觉不到，没有写权限也能读。
   - 没有 `updates/` 的目录（没共享过）、`.baez` 文件和其他不是目录的路径：没有可合并的，直接返回。
@@ -524,7 +531,11 @@ sum     := BLAKE3(payload) 的前 8 字节
 | `checkpoints` | map | 这条线的命名版本和自动快照，结构同 5.1 的 `checkpoints` |
 
 - 合并记录在另一个根 map `merges`（键是 UUID v7）：`{source, target, author, at, before}`，`source`、`target` 是线（空串是主线），`before` 是合并前自动建的命名版本 ID（`History::record_merge`、`merges`）。
-- 同时建分支不冲突（ID 不同）；同时改名后写者胜。删除分支删掉它的元数据（连同它的版本），之后它的文档不再同步，保存时删掉 `branches/<branch-id>/`，共享目录里的日志由 4.7 清理。
+- 同时建分支不冲突（ID 不同）；同时改名后写者胜。删除分支删掉它的元数据（连同它的版本），保存时删掉 `branches/<branch-id>/`。之后它的文档从各处离开：
+  - **删掉的和还没听说的分得开**：历史文档里它的条目有过、现在没了，就是删掉的（`History::is_deleted_branch`：Loro 的 map 里删掉的键仍记得最后的编辑者，存盘、加载、增量导入之后都一样）。还没听说的分支不算：它的文档可能先于条目到，照样保存。分支 ID 不重用，删了就一直是删了（`a_deleted_branch_is_told_from_one_not_heard_of`）。
+  - **会话**：`DocSet::retired` 对这些文档为真（`ProjectDocs` 和 Hub 的 `MemDocs` 都看自己的历史文档）。会话不再提供、不导入、不算没同步。这条链路上出现过的（对方列出、发来过或发过去过的），会话告诉传输层忘掉它（`Transport::forget`，每条链路每个文档一次；不看对方最近的 `Hello`：共享目录在写完之前就回答了会话的 `Hello`，列不出刚发过去的）。
+  - **Hub**：`MemDocs` 每次 pump 之后丢掉这些文档，之后再来也不建（`MemDocs::drop_retired`）；存盘链路忘掉它时，删掉 Hub 自己在工程目录里的日志，重启后不再加载（`services/bae-hub/tests/branches.rs` 的 `a_branch_deleted_through_the_hub_leaves_it`，以及 `a_relays_folder_drops_a_deleted_branch`）。以前 Hub 一直留着它，客户端的 `Hello` 又不列它，Hub 每个 `Hello` 周期（5 秒）都把整个分支文档（带基点之前的全部历史）给每个客户端再发一遍，重启后又从工程目录加载回来（`a_branch_deleted_through_a_hub_leaves_it`：小测试项目里 10 个周期两个客户端收了 6825 字节，现在是 0）。
+  - **共享目录**：每个写过它的客户端发现分支删了，就删掉自己的日志（新格式的不碰，只读打开的不删），也不再读别人的。离开了的客户端的日志由清理（4.7，开了 `inactive_after` 时）原样删掉，不接管：里面的东西不用留。应用默认不开清理，这些日志要等写它们的客户端回来自己删（`a_deleted_branch_leaves_the_shared_folder`）。以前规格说"由 4.7 清理"，其实清理把它们当普通日志接管，向会话要一份它已经没有的快照，一直删不掉。
 - 主线的版本仍在根 `checkpoints`。分支上的版本放在分支自己的 `checkpoints` 里，不放根上：放在根上的话，旧版本会把分支上的版本当作主线的打开（报 `VersionNotAvailable`），它的自动快照清理还会把包含基点的分支快照当作"更新的、包含它的"快照，去稀疏主线的快照。
 - 自动快照（5.5）按线（`AutoSnapshots::line`，应用每条线一个）：只给正在编辑的线做，清理只在同一条线的快照之间比较（分支的版本包含基点，跨线比较会误删主线的快照）。
 - `History` 里按线的方法都带 `line`（`create_checkpoint`、`checkpoints`、`named_checkpoints`、`auto_snapshots`、`checkpoints_where`）；按 ID 的（`checkpoint`、`rename_checkpoint`、`delete_checkpoint`、`view`、`revert_to`、`diff`）在所有线里找，`Checkpoint::line` 说明是哪条线的。

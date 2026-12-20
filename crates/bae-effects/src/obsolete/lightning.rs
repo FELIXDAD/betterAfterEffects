@@ -11,7 +11,7 @@ use bae_gpu::wgpu;
 
 static COMPOSE: Shader = Shader {
     label: "bae.effects.legacy_lightning_blend",
-    source: concat!(
+    source: &[
         include_str!("../effects/sampled.wgsl"),
         include_str!("../shaders/generated_blend.wgsl"),
         "
@@ -20,8 +20,8 @@ fn evaluate(p: vec2f) -> vec4f {
     let background = fx_sample(input_tex, u.images[0], p, false);
     let bolt = aux_a(p);
     return generated_blend(background, bolt.rgb, bolt.a, u.stage);
-}"
-    ),
+}",
+    ],
 };
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     COMPOSE.kernel(rt, format)?;
