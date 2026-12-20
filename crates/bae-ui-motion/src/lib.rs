@@ -54,6 +54,7 @@ mod layer_styles;
 mod live_preview;
 mod masks;
 mod media_browser;
+mod media_library;
 pub mod menus;
 pub mod origin;
 mod paint_panels;
