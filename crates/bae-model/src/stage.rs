@@ -477,6 +477,7 @@ impl Stage {
             memo: FxHashMap::default(),
             restored: Vec::new(),
             restoring: false,
+            existed: Vec::new(),
             next_ae_id: None,
         };
         let done = f(&mut tx).and_then(|r| tx.number_new().map(|()| r).map_err(E::from));
@@ -776,6 +777,11 @@ pub struct Transaction<'s> {
     restored: Vec<PrimPath>,
     /// Inside [`Transaction::restoring`].
     restoring: bool,
+    /// Prims a create op of this step wrote a spec for while the project
+    /// already had them: an `over` (the parents a sublayer needs for a new
+    /// child), or a sublayer's opinion on another's prim. Not made here, so
+    /// not numbered ([`Transaction::number_new`]).
+    existed: Vec<PrimPath>,
     /// The AE id the next prim made in this step gets (read from the
     /// project when the step makes its first).
     next_ae_id: Option<i64>,
@@ -918,11 +924,16 @@ impl Transaction<'_> {
     /// stays with its prim.
     fn number_new(&mut self) -> Result<()> {
         let restored = |p: &PrimPath| self.restored.iter().any(|r| r == p || r.is_ancestor_of(p));
+        // What came into the project in this step: a spec for a prim it
+        // already had (an `over` for a new child's parents, in an agent's
+        // proposal say) is not new, and neither is anything under it (#1249).
         let created: Vec<PrimPath> = self
             .changes
             .iter()
             .filter_map(|c| match c {
-                Change::PrimCreated { path } if !restored(path) => Some(path.clone()),
+                Change::PrimCreated { path } if !restored(path) && !self.existed.contains(path) => {
+                    Some(path.clone())
+                }
                 _ => None,
             })
             .collect();
@@ -1341,6 +1352,11 @@ impl Transaction<'_> {
     pub fn apply_to(&mut self, sublayer: &SublayerId, op: Op) -> Result<()> {
         self.check_write(sublayer)?;
         self.check_locks(&op)?;
+        if let Op::CreatePrim { path, .. } | Op::RestorePrim { path, .. } = &op
+            && self.stage.has_prim(path)
+        {
+            self.existed.push(path.clone());
+        }
         let layer = self
             .stage
             .sublayers
@@ -1357,6 +1373,7 @@ impl Transaction<'_> {
         if let Op::CreatePrim { path, .. } = &op
             && sublayer == &self.target
             && !self.restoring
+            && !self.existed.contains(path)
         {
             self.number_made(path)?;
         }
