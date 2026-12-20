@@ -21,11 +21,13 @@
 //! first. Nothing is copied back to system memory: a dropped layer is drawn
 //! again when needed (the finished frames keep their RAM preview cache).
 //!
-//! A composite an effect could overwrite instead of copying
+//! An image something could overwrite instead of copying is kept only when
+//! the frame before drew the same one: a composite an effect writes into
 //! ([`crate::EncodeContext::writable_effect_layer`], the backdrop of a layer
-//! style) is kept only when the frame before drew the same one: in playback
-//! it changes every frame and would never be found, while an edit above it
-//! draws it again once and then finds it here.
+//! style), or an image a composite draws onto because its first op only
+//! copies it. In playback such an image changes every frame and would never
+//! be found, while an edit above it draws it again once and then finds it
+//! here.
 
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Weak};
