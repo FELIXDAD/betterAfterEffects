@@ -3,8 +3,11 @@
 //!
 //! The GPU pass ([`MediaGpu::upload_yuv`](crate::MediaGpu::upload_yuv)) and
 //! the CPU fallback here use the same coefficients and the same chroma
-//! placement (MPEG-2 / H.264 / HEVC default: co-sited with the even luma
-//! columns, centred between two luma rows), so both give the same pixels.
+//! placement, so both give the same pixels: co-sited with the even luma
+//! columns, and a quarter of a row below the even luma rows. That is where
+//! After Effects reads 4:2:0 (measured in #1138; the MPEG-2 placement, half
+//! way between two rows, differed from AE by up to 0.1 at horizontal colour
+//! edges).
 //! Like a decoder's own RGB output the result stays in the source's transfer
 //! curve and primaries, full range and clipped to `0..1`.
 
@@ -115,15 +118,16 @@ impl YuvTransform {
 }
 
 /// The two chroma rows for luma row `y` and the weight of the first: chroma
-/// row `j` sits between luma rows `2j` and `2j + 1`, at `y / 2 − 1/4`.
+/// row `j` sits at luma row `2j + 1/4`, so luma row `y` reads at chroma row
+/// `y / 2 − 1/8` (where After Effects reads 4:2:0, measured in #1138).
 #[cfg_attr(not(windows), allow(dead_code))] // Windows readback; tested everywhere
 fn chroma_rows(y: u32, rows: u32) -> (u32, u32, f32) {
     let last = rows.saturating_sub(1);
     let j = y / 2;
     if y.is_multiple_of(2) {
-        (j.saturating_sub(1).min(last), j.min(last), 0.25)
+        (j.saturating_sub(1).min(last), j.min(last), 0.125)
     } else {
-        (j.min(last), (j + 1).min(last), 0.75)
+        (j.min(last), (j + 1).min(last), 0.625)
     }
 }
 
@@ -262,13 +266,13 @@ pub(crate) fn to_rgba_half(
         let mut blended = vec![[0f32; 2]; last.0 + 1];
         for (n, out_row) in band.chunks_exact_mut(row_bytes).enumerate() {
             let y = first + n;
-            // Chroma row j sits at luma row 2j + 1/2, so luma row y reads at
-            // chroma row y/2 − 1/4.
+            // Chroma row j sits at luma row 2j + 1/4 (where After Effects
+            // reads 4:2:0, #1138), so luma row y reads at chroma row y/2 − 1/8.
             let k = y / 2;
             let (y0, y1, f_y) = if y.is_multiple_of(2) {
-                (k.saturating_sub(1), k, 0.75)
+                (k.saturating_sub(1), k, 0.875)
             } else {
-                (k, k + 1, 0.25)
+                (k, k + 1, 0.375)
             };
             let (y0, y1) = (y0.min(last.1) * chroma_row, y1.min(last.1) * chroma_row);
             for (x, pair) in blended.iter_mut().enumerate() {
@@ -445,10 +449,10 @@ mod tests {
     }
 
     #[test]
-    fn chroma_rows_are_centred_between_luma_rows() {
-        assert_eq!(chroma_rows(0, 2), (0, 0, 0.25));
-        assert_eq!(chroma_rows(1, 2), (0, 1, 0.75));
-        assert_eq!(chroma_rows(2, 2), (0, 1, 0.25));
-        assert_eq!(chroma_rows(3, 2), (1, 1, 0.75));
+    fn chroma_rows_sit_a_quarter_row_below_even_luma_rows() {
+        assert_eq!(chroma_rows(0, 2), (0, 0, 0.125));
+        assert_eq!(chroma_rows(1, 2), (0, 1, 0.625));
+        assert_eq!(chroma_rows(2, 2), (0, 1, 0.125));
+        assert_eq!(chroma_rows(3, 2), (1, 1, 0.625));
     }
 }

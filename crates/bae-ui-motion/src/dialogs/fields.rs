@@ -100,7 +100,8 @@ pub(crate) fn timecode_field(
             }
         }
     }
-    if resp.clicked() {
+    // A click or an accessibility focus opens it for typing.
+    if resp.clicked() || bae_ui::a11y::focus_requested(&resp) {
         state.editing = Some(text);
         state.focus = true;
         ui.ctx().request_repaint();

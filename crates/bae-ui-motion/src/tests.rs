@@ -7425,6 +7425,47 @@ fn comps_with_effects_that_may_wait_render_off_the_ui_thread() {
     ));
 }
 
+/// The user is back after 5 minutes without input, when the window is
+/// focused again, or at the first frame after 5 minutes without any; then
+/// the comp is looked at again only if runners were stopped meanwhile.
+#[test]
+fn a_user_coming_back_warms_up_again_only_after_runners_were_stopped() {
+    use crate::gpu_preview::{AWAY, PrepareKey, Presence};
+    use std::time::{Duration, Instant};
+    let t0 = Instant::now();
+    let mut p = Presence::default();
+    // The window is focused at the start.
+    assert!(p.returned(t0, false, true));
+    assert!(!p.returned(t0, true, true));
+    assert!(!p.returned(t0 + Duration::from_secs(60), true, true));
+    // Away for 5 minutes: the first input is a return, the next not.
+    let back = t0 + Duration::from_secs(60) + AWAY;
+    assert!(p.returned(back, true, true));
+    assert!(!p.returned(back + Duration::from_secs(1), true, true));
+    // Another window, then this one again.
+    assert!(!p.returned(back + Duration::from_secs(2), false, false));
+    assert!(p.returned(back + Duration::from_secs(3), false, true));
+    // Idle behind other windows, no frame drawn for 5 minutes (not even
+    // when the focus went): the next frame is a return.
+    let later = back + Duration::from_secs(3) + AWAY;
+    assert!(p.returned(later, false, true));
+    assert!(!p.returned(later + Duration::from_secs(1), false, true));
+
+    let mut key = PrepareKey::default();
+    let comp = PrimPath::new("/comps/Main").unwrap();
+    let at = (comp.clone(), 1, Some(1));
+    assert!(key.due(at.clone(), false));
+    // Back, but nothing was stopped: not again.
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(!key.due(at.clone(), false));
+    // Runners stopped while away: back means again, once.
+    bae_render::effect::readiness_lost();
+    assert!(!key.due(at.clone(), false));
+    key.user_returned(bae_render::effect::readiness_generation());
+    assert!(key.due(at.clone(), false));
+    assert!(!key.due(at, false));
+}
+
 /// The comp shown is looked at once per comp, project version and effect
 /// table (plug-ins registered after it was shown), never while busy (an
 /// edit, a drag, playback): once that ends.

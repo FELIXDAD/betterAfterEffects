@@ -428,7 +428,8 @@ impl Widget for HotNumber<'_> {
             if resp.drag_stopped() {
                 state.carry = 0.0;
             }
-            if resp.clicked() {
+            // A click or an accessibility focus opens it for typing.
+            if resp.clicked() || crate::a11y::focus_requested(&resp) {
                 state.editing = Some(text.clone());
                 state.focus = true;
                 ui.ctx().request_repaint();

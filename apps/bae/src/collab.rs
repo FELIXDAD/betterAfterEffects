@@ -411,6 +411,27 @@ pub fn presence_step(
     }
 }
 
+/// The names people go by ([`bae_ui::history::AuthorNames`]): what each
+/// wrote to the project's history (`History::names`), else, while they are
+/// online, what their presence says. Agents are named by their account.
+pub fn author_names(
+    history: &bae_sync::History,
+    online: &[Collaborator],
+) -> std::collections::BTreeMap<bae_model::AuthorId, String> {
+    let mut names = history.names();
+    for c in online {
+        if let Some(author) = &c.author
+            && !c.name.is_empty()
+        {
+            names
+                .entry(author.clone())
+                .or_insert_with(|| c.name.clone());
+        }
+    }
+    names.retain(|author, _| !author.is_agent());
+    names
+}
+
 /// Someone else on the project as the panels show them.
 pub fn collaborator(
     peer: PeerPresence,
@@ -432,6 +453,7 @@ pub fn collaborator(
     let mut c = Collaborator {
         id: peer.client.as_str().to_owned(),
         name,
+        author: s.user.clone(),
         color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
         selection: s.selection,
         open: s.open,
@@ -1080,6 +1102,67 @@ mod tests {
         ConnectionState::Online {
             since: Instant::now(),
         }
+    }
+
+    /// The name someone goes by: the history's, else their presence's
+    /// while online, else none (their account name shows); agents keep
+    /// theirs (#1158).
+    #[test]
+    fn names_come_from_the_history_then_the_presence() {
+        let author = |a: &str| bae_model::AuthorId::new(a).unwrap();
+        let mut history = bae_sync::History::new();
+        history
+            .set_name(&author("user:alice"), Some("小林"))
+            .unwrap();
+        history
+            .set_name(&author("agent:claude"), Some("Helper"))
+            .unwrap();
+        let online = |a: &str, name: &str| Collaborator {
+            author: Some(author(a)),
+            name: name.into(),
+            ..Default::default()
+        };
+        let names = author_names(
+            &history,
+            &[
+                online("user:alice", "alice"),
+                online("user:bob", "Alex"),
+                online("user:carol", ""),
+                Collaborator {
+                    name: "anonymous".into(),
+                    ..Default::default()
+                },
+            ],
+        );
+        assert_eq!(
+            names.into_iter().collect::<Vec<_>>(),
+            [
+                (author("user:alice"), "小林".to_owned()),
+                (author("user:bob"), "Alex".to_owned()),
+            ]
+        );
+        let shown = bae_ui::history::AuthorNames::default();
+        shown.set(author_names(&history, &[online("user:bob", "Alex")]));
+        let label = |a: &str| {
+            bae_ui::history::author_label_named(Some(&author(a)), &author("user:me"), Some(&shown))
+                .0
+        };
+        assert_eq!(label("user:alice"), "小林");
+        assert_eq!(label("user:bob"), "Alex");
+        assert_eq!(label("user:carol"), "carol");
+        assert_eq!(
+            label("agent:claude"),
+            bae_ui::history::author_label(Some(&author("agent:claude")), &author("user:me")).0
+        );
+        assert_eq!(
+            bae_ui::history::author_label_named(
+                Some(&author("user:bob")),
+                &author("user:bob"),
+                Some(&shown)
+            )
+            .0,
+            "You"
+        );
     }
 
     /// On a hub too old for branches, an online, editable link says so
