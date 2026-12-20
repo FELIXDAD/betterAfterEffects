@@ -426,6 +426,11 @@ pub mod keys {
     pub const AUTO_SNAPSHOTS: &str = "project.auto_snapshots";
     pub const AUTO_SNAPSHOT_MINUTES: &str = "project.auto_snapshot_minutes";
     pub const KEEP_SNAPSHOTS: &str = "project.keep_snapshots";
+    /// BAE: in a team project's folder, delete the logs of collaborators
+    /// away this many days once another log holds everything in them
+    /// (bae-sync spec 4.7); off: keep every log.
+    pub const CLEAN_DEPARTED: &str = "project.clean_departed_logs";
+    pub const DEPARTED_DAYS: &str = "project.departed_after_days";
     // Import
     pub const STILL_DURATION: &str = "import.still_footage_duration_timecode";
     pub const SEQUENCE_FPS: &str = "import.sequence_footage_fps";
