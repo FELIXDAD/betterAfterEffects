@@ -78,7 +78,9 @@ fn value_noise(q: vec2<f32>, footprint: vec2<f32>, e: Evolution) -> f32 {
 // Screen and maximum weigh octave i >= 1 by 0.95^i w_i (the sum by g 0.95^(i-1)).
 // Cloudy, Terrain, Subscale, Small Bumps, Strings and Threads are matched in
 // statistics only (histogram, mean, contrast per complexity): a measured map
-// of n plus finer noise for the variation that does not follow n.
+// of n plus finer noise for the variation that does not follow n. Its scale
+// and Terrain's offset follow AE's correlation over 1–16 px (12-20,
+// fractal_noise_statistics_match_ae): Strings at 1.35x, Terrain coarser.
 
 const COMBINE_SUM: u32 = 0u;
 const COMBINE_SCREEN: u32 = 1u;
@@ -161,10 +163,10 @@ fn octave(q: vec2<f32>, footprint: vec2<f32>, e: Evolution, t: u32) -> vec2<f32>
         case 15u, 16u, 17u, 18u, 19u, 20u: {
             // Subscale and Threads vary at a finer scale, the others at the octave's.
             let finer = t == 17u || t == 20u;
-            let k = select(1.0, 1.786, finer);
+            let k = select(select(select(1.0, 0.5, t == 16u), 1.35, t == 19u), 1.786, finer);
             let x = value_noise(q * k + vec2<f32>(23.1, 7.7), footprint * k, e);
             let m = table_value(t, n);
-            return vec2<f32>(n, m.x + m.y * (x - 0.5));
+            return vec2<f32>(n, m.x + select(1.0, 0.85, t == 16u) * m.y * (x - 0.5));
         }
         default: { return vec2<f32>(n, n); }
     }
@@ -212,7 +214,7 @@ fn render_fractal(c: vec4<f32>, px: BaePixel, e:Evolution, sub_offset_px:vec2f, 
         if !centered { q += vec2<f32>(19.0, 37.0); }
         if params.perspective_offset != 0u { q += origin / size * (100.0 / params.sub_scaling - 1.0); }
     }
-    var v = sp.x + sum / (1.0 + sp.z * weights);
+    var v = sp.x + sum / (1.0 + sp.z * weights) + select(0.0, -0.095, t == 16u);
     if combine == COMBINE_SCREEN { v = 1.0 - screen; }
     if combine == COMBINE_MAX { v = peak; }
     v = select(v, 1.0-v, params.invert != 0u);
