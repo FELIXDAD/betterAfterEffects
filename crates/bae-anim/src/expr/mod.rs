@@ -2623,13 +2623,48 @@ fn find_content<'a>(
     };
     let index = match which {
         fast::Which::Index(i) => i.wrapping_sub(1),
-        fast::Which::Name(name) => items.iter().position(|p| content_name(p) == name)?,
+        // AE: by name, else the first of that match name (what its pick
+        // whip writes: `("ADBE Vector Group")`).
+        fast::Which::Name(name) => items
+            .iter()
+            .position(|p| content_name(p) == name)
+            .or_else(|| items.iter().position(|p| shape_match_name(p) == Some(name)))?,
     };
     Some((items.get(index)?, index + 1))
 }
 
 fn content_name(p: &crate::eval::CompiledPrim) -> String {
     p.static_str("name").unwrap_or(p.path.name()).to_owned()
+}
+
+/// AE's match name of a shape item (its kind; an operator's by operator).
+fn shape_match_name(p: &crate::eval::CompiledPrim) -> Option<&'static str> {
+    Some(match p.prim_type.as_ref()?.as_str() {
+        "ShapeGroup" => "ADBE Vector Group",
+        "Path" => "ADBE Vector Shape - Group",
+        "Rect" => "ADBE Vector Shape - Rect",
+        "Ellipse" => "ADBE Vector Shape - Ellipse",
+        "Star" => "ADBE Vector Shape - Star",
+        "Fill" => "ADBE Vector Graphic - Fill",
+        "Stroke" => "ADBE Vector Graphic - Stroke",
+        "GradientFill" => "ADBE Vector Graphic - G-Fill",
+        "GradientStroke" => "ADBE Vector Graphic - G-Stroke",
+        "ShapeOperator" => match p.static_str("operator")? {
+            "merge" => "ADBE Vector Filter - Merge",
+            "offset" => "ADBE Vector Filter - Offset",
+            "pucker_bloat" => "ADBE Vector Filter - PB",
+            "repeater" => "ADBE Vector Filter - Repeater",
+            "round_corners" => "ADBE Vector Filter - RC",
+            "trim" => "ADBE Vector Filter - Trim",
+            "twist" => "ADBE Vector Filter - Twist",
+            "roughen" => "ADBE Vector Filter - Roughen",
+            "wiggle_paths" => "ADBE Vector Filter - Wiggler",
+            "zig_zag" => "ADBE Vector Filter - Zigzag",
+            "wiggle_transform" => "ADBE Vector Filter - Wiggle Transform",
+            _ => return None,
+        },
+        _ => return None,
+    })
 }
 
 /// A layer, effect or parameter named or numbered in a JS call.

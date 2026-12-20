@@ -790,18 +790,96 @@ function __content(c, l, parent, which) {
   }
   return new __ShapeItem(c, l, info);
 }
+// A shape item, callable as AE's property groups are: a group's
+// `("Contents")` / `("ADBE Vectors Group")` and `("Transform")`, an item's
+// properties by name or match name (`fill("ADBE Vector Fill Color")`).
+// Works with `new` (it returns the callable).
 function __ShapeItem(c, l, info) {
-  this.__c = c; this.__l = l; this.__p = info.path; this.__t = info.type; this.__o = info.op;
-  this.name = info.name; this.propertyIndex = info.index;
+  var item = (which) => __shapeMember(item, which);
+  delete item.name; // The item's own name below, not the arrow's.
+  Object.setPrototypeOf(item, __ShapeItem.prototype);
+  item.__c = c; item.__l = l; item.__p = info.path; item.__t = info.type; item.__o = info.op;
+  item.name = info.name; item.propertyIndex = info.index;
+  return item;
 }
+// A shape group's members as AE numbers and names them (1 is Blend Mode).
+var __SHAPE_GROUP_MEMBERS = {
+  2: "contents", "Contents": "contents", "内容": "contents", "ADBE Vectors Group": "contents",
+  3: "transform", "Transform": "transform", "变换": "transform", "ADBE Vector Transform Group": "transform",
+};
+// Shape items' properties by AE name, Chinese name and match name, to the
+// item's members (`__SHAPE_PROPS`, `__OPERATOR_PROPS`).
+var __SHAPE_MEMBERS = (function () {
+  var size = { "Size": "size", "大小": "size" }, position = { "Position": "position", "位置": "position" };
+  var opacity = { "Opacity": "opacity", "不透明度": "opacity" }, color = { "Color": "color", "颜色": "color" };
+  var stroke = { "Stroke Width": "strokeWidth", "描边宽度": "strokeWidth", "Miter Limit": "miterLimit",
+                 "ADBE Vector Stroke Width": "strokeWidth", "ADBE Vector Stroke Miter Limit": "miterLimit" };
+  var gradient = { "Start Point": "startPoint", "End Point": "endPoint", "Highlight Length": "highlightLength",
+                   "Highlight Angle": "highlightAngle", "ADBE Vector Grad Start Pt": "startPoint",
+                   "ADBE Vector Grad End Pt": "endPoint", "ADBE Vector Grad HiLite Length": "highlightLength",
+                   "ADBE Vector Grad HiLite Angle": "highlightAngle" };
+  function all() { return Object.assign.apply(null, [{}].concat([].slice.call(arguments))); }
+  return {
+    Rect: all(size, position, { "Roundness": "roundness", "圆度": "roundness", "ADBE Vector Rect Size": "size",
+               "ADBE Vector Rect Position": "position", "ADBE Vector Rect Roundness": "roundness" }),
+    Ellipse: all(size, position, { "ADBE Vector Ellipse Size": "size", "ADBE Vector Ellipse Position": "position" }),
+    // AE spells the roundness match names "Roundess".
+    Star: all(position, { "Points": "points", "Rotation": "rotation", "Inner Radius": "innerRadius",
+               "Outer Radius": "outerRadius", "Inner Roundness": "innerRoundness",
+               "Outer Roundness": "outerRoundness", "ADBE Vector Star Points": "points",
+               "ADBE Vector Star Position": "position", "ADBE Vector Star Rotation": "rotation",
+               "ADBE Vector Star Inner Radius": "innerRadius", "ADBE Vector Star Outer Radius": "outerRadius",
+               "ADBE Vector Star Inner Roundess": "innerRoundness",
+               "ADBE Vector Star Outer Roundess": "outerRoundness" }),
+    Path: { "Path": "path", "路径": "path", "ADBE Vector Shape": "path" },
+    Fill: all(color, opacity, { "ADBE Vector Fill Color": "color", "ADBE Vector Fill Opacity": "opacity" }),
+    Stroke: all(color, opacity, stroke, { "ADBE Vector Stroke Color": "color",
+                 "ADBE Vector Stroke Opacity": "opacity" }),
+    GradientFill: all(opacity, gradient, { "ADBE Vector Fill Opacity": "opacity" }),
+    GradientStroke: all(opacity, gradient, stroke, { "ADBE Vector Stroke Opacity": "opacity" }),
+    trim: { "Start": "start", "End": "end", "Offset": "offset", "ADBE Vector Trim Start": "start",
+            "ADBE Vector Trim End": "end", "ADBE Vector Trim Offset": "offset" },
+    repeater: { "Copies": "copies", "Offset": "offset", "ADBE Vector Repeater Copies": "copies",
+                "ADBE Vector Repeater Offset": "offset" },
+  };
+})();
+function __shapeMember(item, which) {
+  var own = Object.prototype.hasOwnProperty;
+  if (item.__t === "ShapeGroup") {
+    switch (own.call(__SHAPE_GROUP_MEMBERS, which) ? __SHAPE_GROUP_MEMBERS[which] : undefined) {
+      case "contents": return __callableGroup("Contents", function (x) { return item.content(x); });
+      case "transform": return item.transform;
+    }
+  } else {
+    var map = __SHAPE_MEMBERS[item.__t === "ShapeOperator" ? item.__o : item.__t];
+    if (map && own.call(map, which)) return item[map[which]];
+  }
+  throw __noMember(which, "Group");
+}
+// A shape group's transform by AE name and match name.
+var __SHAPE_TRANSFORM = [
+  ["anchorPoint", "anchor_point", "Anchor Point", "ADBE Vector Anchor"],
+  ["position", "position", "Position", "ADBE Vector Position"],
+  ["scale", "scale", "Scale", "ADBE Vector Scale"],
+  ["skew", "skew", "Skew", "ADBE Vector Skew"],
+  ["skewAxis", "skew_axis", "Skew Axis", "ADBE Vector Skew Axis"],
+  ["rotation", "rotation", "Rotation", "ADBE Vector Rotation"],
+  ["opacity", "opacity", "Opacity", "ADBE Vector Group Opacity"],
+];
 __ShapeItem.prototype = {
   content: function (which) { return __content(this.__c, this.__l, this.__p, which); },
   get transform() {
     if (this.__t !== "ShapeGroup") return undefined;
     var c = this.__c, l = this.__l, p = this.__p;
-    var t = {};
-    [["anchorPoint", "anchor_point"], ["position", "position"], ["scale", "scale"], ["skew", "skew"],
-     ["skewAxis", "skew_axis"], ["rotation", "rotation"], ["opacity", "opacity"]].forEach(function (n) {
+    var t = (which) => {
+      for (var i = 0; i < __SHAPE_TRANSFORM.length; i++) {
+        var n = __SHAPE_TRANSFORM[i];
+        if (which === i + 1 || which === n[2] || which === n[3]) return t[n[0]];
+      }
+      throw __noMember(which, "Group");
+    };
+    Object.defineProperty(t, "name", { value: "Transform" });
+    __SHAPE_TRANSFORM.forEach(function (n) {
       Object.defineProperty(t, n[0], { get: function () { return __prop(c, l, p, "transform:" + n[1]); } });
     });
     return t;
