@@ -784,12 +784,65 @@ impl Panel for PreviewPanel {
     }
 }
 
+/// The Preview panel's frame rate presets after Auto.
+const PREVIEW_RATES: [f64; 12] = [
+    8.0, 10.0, 12.0, 15.0, 23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0,
+];
+
+/// The Preview panel's frame rate: typed, from 1 to 999 fps like a
+/// composition's own rate (no question above 240 fps: Composition Settings
+/// asks that), or picked from the presets. The first preset is Auto, the
+/// composition's rate in brackets. The new rate when it changed (`None` is Auto).
+fn preview_fps(ui: &mut Ui, fps: Option<f64>, auto: f64) -> Option<Option<f64>> {
+    use crate::dialogs::fps_text;
+    let id = ui.id().with("preview-fps");
+    let auto_text = format!("({auto:.2})");
+    let mut text = ui
+        .data(|d| d.get_temp::<String>(id))
+        .unwrap_or_else(|| fps.map_or_else(|| auto_text.clone(), fps_text));
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let r = ui
+            .add(
+                egui::TextEdit::singleline(&mut text)
+                    .desired_width(52.0)
+                    .text_color(color::TEXT_STRONG),
+            )
+            .labeled(egui::WidgetType::TextEdit, tr("Frame Rate"));
+        if r.changed() {
+            ui.data_mut(|d| d.insert_temp(id, text.clone()));
+        }
+        if r.lost_focus() {
+            ui.data_mut(|d| d.remove::<String>(id));
+            picked = typed_preview_fps(&text).map(Some);
+        }
+        let items: Vec<Option<String>> = std::iter::once(auto_text)
+            .chain(PREVIEW_RATES.iter().map(|r| fps_text(*r)))
+            .map(Some)
+            .collect();
+        let menu =
+            crate::dialogs::menu_button(ui, id.with("menu"), &items, tr("Frame Rate Presets"));
+        if let Some(i) = menu {
+            ui.data_mut(|d| d.remove::<String>(id));
+            picked = Some((i > 0).then(|| PREVIEW_RATES[i - 1]));
+        }
+    });
+    picked.filter(|p| *p != fps)
+}
+
+/// A typed preview frame rate: a number from 1 to 999 fps
+/// ([`bae_motion::comp::FRAME_RATE_RANGE`]). Anything else keeps the rate.
+fn typed_preview_fps(text: &str) -> Option<f64> {
+    text.trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|f| bae_motion::comp::FRAME_RATE_RANGE.contains(f))
+}
+
 /// Each shortcut has its own playback settings.
 fn preview_options(ui: &mut Ui, session: &SharedSession, info: Option<&query::CompInfo>) {
     use crate::session::{PreviewRange, PreviewShortcut};
-    const RATES: [f64; 12] = [
-        8.0, 10.0, 12.0, 15.0, 23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0,
-    ];
     let lw = 82.0;
     let mut shortcut = session.lock().preview.selected;
     ui.add_space(4.0);
@@ -848,15 +901,8 @@ fn preview_options(ui: &mut Ui, session: &SharedSession, info: Option<&query::Co
         ui.vertical(|ui| {
             ui.label(tr("Frame Rate"));
             let auto = info.map_or(30.0, |i| i.frame_rate.as_f64());
-            let mut names = vec![format!("({auto:.2})")];
-            names.extend(RATES.iter().map(|r| format!("{r}")));
-            let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-            let mut i = o
-                .fps
-                .and_then(|f| RATES.iter().position(|r| (r - f).abs() < 1e-3))
-                .map_or(0, |p| p + 1);
-            if widgets::dropdown(ui, "preview-fps", &mut i, &refs, 70.0).changed() {
-                o.fps = (i > 0).then(|| RATES[i - 1]);
+            if let Some(fps) = preview_fps(ui, o.fps, auto) {
+                o.fps = fps;
             }
         });
         ui.vertical(|ui| {

@@ -1256,8 +1256,14 @@ fn tabs(ui: &mut Ui, selected: &mut usize, names: &[&str]) {
     });
 }
 
-/// A small chevron button opening a menu (the frame rate presets).
-fn menu_button(ui: &mut Ui, id: Id, items: &[Option<String>], label: &str) -> Option<usize> {
+/// A small chevron button opening a menu (the frame rate presets, here and in
+/// the Preview panel).
+pub(crate) fn menu_button(
+    ui: &mut Ui,
+    id: Id,
+    items: &[Option<String>],
+    label: &str,
+) -> Option<usize> {
     let (rect, resp) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::click());
     let resp = resp.labeled(egui::WidgetType::Button, label);
     let chev = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(12.0));
