@@ -164,7 +164,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     y /= max(n, 1.0);
     let centre = vec2<f32>(id.xy * d) + vec2<f32>(f32(d - 1u) * 0.5);
-    let pos = vec2<f32>(centre.x * 0.5, centre.y * 0.5 - 0.25);
+    // Chroma column i at luma column 2i, chroma row j at luma row 2j + 1/4:
+    // where After Effects reads 4:2:0 (measured, #1138).
+    let pos = vec2<f32>(centre.x * 0.5, centre.y * 0.5 - 0.125);
     let last = vec2<i32>((vec2<u32>(p.width, p.height) + 1u) / 2u) - 1;
     let base = floor(pos);
     let f = pos - base;
