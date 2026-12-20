@@ -809,6 +809,74 @@ fn aep_essential_graphics_import_and_render_per_layer() {
     assert!((opacity("instance_B") - 0.5).abs() < 1e-6);
 }
 
+/// build_t32.jsx: Essential Graphics properties of a text layer's animators
+/// (a selector's Offset on the third animator, the second animator's
+/// Position) are read from the .aep onto that selector or animator, with no
+/// report line, and the pre-comp layer's values (as AE reads them back:
+/// Offset 25, Slide Position 0, 10, 0) drive them.
+#[test]
+fn aep_essential_graphics_of_text_animators() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t32");
+    let unread: Vec<_> = report
+        .entries
+        .iter()
+        .filter(|e| {
+            let e = format!("{e:?}");
+            ["Offset", "Slide", "Essential", "not read from .aep"]
+                .iter()
+                .any(|w| e.contains(w))
+        })
+        .collect();
+    assert!(unread.is_empty(), "{unread:#?}");
+    let ticker = PrimPath::new("/t32_aep/Ticker").unwrap();
+    let animators = "/t32_aep/Ticker/layers/Ruler/animators";
+    let mut listed: Vec<(String, String, String, String)> =
+        bae_model::essential::properties(&r.stage, &ticker)
+            .into_iter()
+            .map(|p| {
+                let ty = r
+                    .stage
+                    .prim(&p.target)
+                    .and_then(|v| v.prim_type().cloned())
+                    .map_or_else(String::new, |t| t.as_str().to_owned());
+                (p.name, p.target.to_string(), ty, p.attr)
+            })
+            .collect();
+    listed.sort();
+    assert_eq!(
+        listed,
+        [
+            (
+                "Offset".to_owned(),
+                // The selector, the animator's own child in BAE.
+                format!("{animators}/On/Range"),
+                "TextSelector".to_owned(),
+                "offset".to_owned()
+            ),
+            (
+                "Slide Position".to_owned(),
+                format!("{animators}/Slide"),
+                "TextAnimator".to_owned(),
+                "animator:position".to_owned()
+            ),
+        ]
+    );
+    let instance = "/t32_aep/Main/layers/instance";
+    for p in bae_model::essential::properties(&r.stage, &ticker) {
+        let want = match p.name.as_str() {
+            "Offset" => Value::Float(25.0),
+            _ => Value::Vec3([0.0, 10.0, 0.0]),
+        };
+        assert_eq!(
+            r.value(instance, &p.override_attr()),
+            Some(want),
+            "{}",
+            p.name
+        );
+    }
+}
+
 /// .aep → BAE → AE script: the list in AE's words, the layers' values in
 /// AE's units (BAE_ESSENTIAL_JSX=<file> also writes the script, to run in AE).
 #[test]
