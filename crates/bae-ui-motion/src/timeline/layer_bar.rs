@@ -265,7 +265,7 @@ impl TimelinePanel {
                     if resp.hovered() {
                         ui.ctx().set_cursor_icon(CursorIcon::Grab);
                     }
-                    if resp.drag_started()
+                    if resp.drag_started_by(egui::PointerButton::Primary)
                         && !locked
                         && let Some(p) = ui
                             .input(|i| i.pointer.press_origin())
@@ -350,7 +350,7 @@ impl TimelinePanel {
         }
         // A locked layer's bar does not move or trim (AE). The drag starts where the
         // button went down.
-        if resp.drag_started()
+        if resp.drag_started_by(egui::PointerButton::Primary)
             && !locked
             && let Some(p) = ui
                 .input(|i| i.pointer.press_origin())

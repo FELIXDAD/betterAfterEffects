@@ -168,7 +168,7 @@ impl Columns {
                 &format!("{width:.0}"),
             )
             .on_hover_cursor(CursorIcon::ResizeHorizontal);
-        if handle.dragged() {
+        if handle.dragged_by(egui::PointerButton::Primary) {
             width = (width + handle.drag_delta().x).clamp(min, bounds);
             self.split = Some(width);
         }
@@ -217,7 +217,7 @@ impl Columns {
                 tr("Scroll Timeline Columns"),
                 &format!("{:.0}", self.offset),
             );
-        if drag.dragged() {
+        if drag.dragged_by(egui::PointerButton::Primary) {
             self.offset =
                 (self.offset + drag.drag_delta().x * max_offset / travel).clamp(0.0, max_offset);
         }
@@ -388,7 +388,7 @@ impl Columns {
                     &format!("{:.0}", cols.width(c)),
                 )
                 .on_hover_cursor(CursorIcon::ResizeHorizontal);
-            if resp.dragged() {
+            if resp.dragged_by(egui::PointerButton::Primary) {
                 let width = (cols.width(c) + resp.drag_delta().x).clamp(c.spec().2, 640.0);
                 self.widths[c as usize] = width;
             }

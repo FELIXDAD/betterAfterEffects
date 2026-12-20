@@ -145,7 +145,7 @@ impl TimelinePanel {
                         &common::timecode(info, m.time),
                     ]),
                 );
-            if resp.drag_started()
+            if resp.drag_started_by(egui::PointerButton::Primary)
                 && let Some(pos) = ui
                     .input(|i| i.pointer.press_origin())
                     .or(resp.interact_pointer_pos())
@@ -198,7 +198,7 @@ impl TimelinePanel {
             .interact(bin, ui.id().with("marker_bin"), Sense::drag())
             .labeled(egui::WidgetType::Button, tr("Comp Marker Bin"))
             .on_hover_text(tr("Drag to create a comp marker"));
-        if resp.drag_started() {
+        if resp.drag_started_by(egui::PointerButton::Primary) {
             self.drag = Some(Drag::MarkerFromBin);
         }
         if matches!(self.drag, Some(Drag::MarkerFromBin))

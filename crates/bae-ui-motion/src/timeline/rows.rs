@@ -380,7 +380,7 @@ impl TimelinePanel {
                             &mut self.eval,
                         );
                     }
-                    if resp.drag_started() && !locked {
+                    if resp.drag_started_by(egui::PointerButton::Primary) && !locked {
                         if !layer_selected {
                             select_layer(session, stage, layer, egui::Modifiers::NONE);
                         }
@@ -542,7 +542,7 @@ impl TimelinePanel {
                         let mods = ui.input(|i| i.modifiers);
                         cx.invoke_with("layer.set_parent", parent_params(&layers, None, now, mods));
                     }
-                    if wresp.drag_started() {
+                    if wresp.drag_started_by(egui::PointerButton::Primary) {
                         let layers = if layer_selected {
                             session.lock().selected_layers.clone()
                         } else {
@@ -1499,10 +1499,10 @@ impl TimelinePanel {
                     })
                     .inner;
                 let to = bae_model::Value::Time(rate.frame_to_time(frames.round() as i64));
-                if resp.drag_stopped() {
+                if resp.drag_stopped_by(egui::PointerButton::Primary) {
                     child.data_mut(|d| d.remove::<f64>(scrub_key));
                     common::Edit::Commit(to)
-                } else if resp.dragged() {
+                } else if resp.dragged_by(egui::PointerButton::Primary) {
                     child.data_mut(|d| d.insert_temp(scrub_key, frames));
                     common::Edit::Live(to)
                 } else if resp.changed() {
@@ -1643,7 +1643,7 @@ impl TimelinePanel {
                 // The field loses focus on this press: keep its selection.
                 self.expr_press = self.caret(path, attr);
             }
-            if wresp.drag_started() {
+            if wresp.drag_started_by(egui::PointerButton::Primary) {
                 let w = crate::expr::Whip {
                     path: path.clone(),
                     attr: attr.to_owned(),

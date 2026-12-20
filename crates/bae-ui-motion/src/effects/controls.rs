@@ -1957,9 +1957,11 @@ fn slider_area(
             Value::Float(v)
         }
     };
-    if resp.drag_stopped() || (resp.changed() && !resp.dragged()) {
+    if resp.drag_stopped_by(egui::PointerButton::Primary)
+        || (resp.changed() && !resp.dragged_by(egui::PointerButton::Primary))
+    {
         Some(Edit::Commit(to_value(v)))
-    } else if resp.dragged() {
+    } else if resp.dragged_by(egui::PointerButton::Primary) {
         Some(Edit::Live(to_value(v)))
     } else {
         None
@@ -1994,9 +1996,9 @@ fn angle_dial(ui: &mut Ui, v: f64) -> Option<Edit> {
     let deg = (f64::from(d.y).atan2(f64::from(d.x)).to_degrees() + 90.0).rem_euclid(360.0);
     let revs = (v / 360.0).floor();
     let value = Value::Float(revs * 360.0 + deg);
-    if resp.drag_stopped() || resp.clicked() {
+    if resp.drag_stopped_by(egui::PointerButton::Primary) || resp.clicked() {
         Some(Edit::Commit(value))
-    } else if resp.dragged() {
+    } else if resp.dragged_by(egui::PointerButton::Primary) {
         Some(Edit::Live(value))
     } else {
         None
@@ -2138,11 +2140,11 @@ fn hot_number(
             )
         })
         .inner;
-    if resp.drag_stopped() {
+    if resp.drag_stopped_by(egui::PointerButton::Primary) {
         ui.data_mut(|d| d.remove::<f64>(key));
         return Num::Commit(v);
     }
-    if resp.dragged() {
+    if resp.dragged_by(egui::PointerButton::Primary) {
         ui.data_mut(|d| d.insert_temp(key, v));
         return Num::Live(v);
     }

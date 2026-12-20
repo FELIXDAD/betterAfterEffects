@@ -528,11 +528,11 @@ fn number(
             ui.add(hot)
         })
         .inner;
-    if resp.drag_stopped() {
+    if resp.drag_stopped_by(egui::PointerButton::Primary) {
         ui.data_mut(|d| d.remove::<f64>(key));
         return Num::Commit(v);
     }
-    if resp.dragged() {
+    if resp.dragged_by(egui::PointerButton::Primary) {
         ui.data_mut(|d| d.insert_temp(key, v));
         return Num::Live(v);
     }

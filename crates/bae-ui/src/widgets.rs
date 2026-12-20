@@ -385,15 +385,15 @@ impl Widget for HotNumber<'_> {
                 ui.allocate_exact_size(vec2(width, height), Sense::click_and_drag());
             let spoken = format!("{text}{}", self.suffix);
             resp = resp.labeled_value(egui::WidgetType::DragValue, self.label, &spoken);
-            let resp_hover = resp.hovered() || resp.dragged();
+            let resp_hover = resp.hovered() || resp.dragged_by(egui::PointerButton::Primary);
             if resp_hover {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
             }
 
-            if resp.dragged() {
+            if resp.dragged_by(egui::PointerButton::Primary) {
                 // From where it was pressed, as AE: the few pixels egui
                 // waits before calling it a drag count too.
-                let dx = if resp.drag_started() {
+                let dx = if resp.drag_started_by(egui::PointerButton::Primary) {
                     ui.input(|i| {
                         i.pointer
                             .press_origin()
@@ -425,7 +425,7 @@ impl Widget for HotNumber<'_> {
                     }
                 }
             }
-            if resp.drag_stopped() {
+            if resp.drag_stopped_by(egui::PointerButton::Primary) {
                 state.carry = 0.0;
             }
             // A click or an accessibility focus opens it for typing.
@@ -1005,8 +1005,10 @@ pub fn ae_slider(
         Sense::click_and_drag()
     };
     let mut resp = ui.interact(rect, id, sense);
+    // The primary button only: a middle-button drag pans the panel (AE).
     if let Some(p) = resp.interact_pointer_pos()
         && resp.is_pointer_button_down_on()
+        && ui.input(|i| i.pointer.primary_down())
         && max > min
     {
         let t = f64::from(((p.x - left) / width).clamp(0.0, 1.0));
@@ -1750,5 +1752,68 @@ mod hot_number_tests {
         h.frame(vec![Event::Text("9".into())]);
         h.key(Key::Escape, Modifiers::NONE);
         assert_eq!(h.values[0], 5.0);
+    }
+    fn button(pos: egui::Pos2, button: PointerButton, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// A middle-button drag pans the panel a value is in (AE): it does not
+    /// scrub a hot number or move a slider; the primary button does.
+    #[test]
+    fn only_the_primary_button_drags_values() {
+        let mut h = H {
+            ctx: egui::Context::default(),
+            values: [3.0, 7.0],
+            rects: Vec::new(),
+        };
+        h.frame(Vec::new());
+        let a = h.rects[0].center();
+        let drag = |h: &mut H, which| {
+            h.frame(vec![Event::PointerMoved(a), button(a, which, true)]);
+            for i in 1..=5 {
+                h.frame(vec![Event::PointerMoved(a + vec2(10.0 * i as f32, 0.0))]);
+            }
+            h.frame(vec![button(a + vec2(50.0, 0.0), which, false)]);
+            h.frame(Vec::new());
+        };
+        drag(&mut h, PointerButton::Middle);
+        assert_eq!(h.values, [3.0, 7.0]);
+        drag(&mut h, PointerButton::Primary);
+        assert!(h.values[0] > 3.0, "{}", h.values[0]);
+
+        let ctx = egui::Context::default();
+        let track = Rect::from_min_size(pos2(10.0, 10.0), vec2(200.0, 20.0));
+        let mut value = 0.0;
+        let run = |events: Vec<Event>, value: &mut f64| {
+            let raw = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 200.0))),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                super::ae_slider(ui, track, value, 0.0..=100.0, "Amount");
+            });
+            out.textures_delta.clear();
+        };
+        let mid = track.center();
+        run(Vec::new(), &mut value);
+        run(
+            vec![
+                Event::PointerMoved(mid),
+                button(mid, PointerButton::Middle, true),
+            ],
+            &mut value,
+        );
+        run(vec![Event::PointerMoved(mid + vec2(30.0, 0.0))], &mut value);
+        run(vec![button(mid, PointerButton::Middle, false)], &mut value);
+        assert_eq!(value, 0.0);
+        run(vec![button(mid, PointerButton::Primary, true)], &mut value);
+        run(vec![button(mid, PointerButton::Primary, false)], &mut value);
+        assert!((value - 50.0).abs() < 1.0, "{value}");
     }
 }

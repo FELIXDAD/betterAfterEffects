@@ -305,7 +305,7 @@ impl TimelinePanel {
             }
             // The drag starts where the button went down (egui reports it a few
             // points later), so the keyframes stay under the pointer.
-            if resp.drag_started()
+            if resp.drag_started_by(egui::PointerButton::Primary)
                 && let Some(pos) = ui
                     .input(|i| i.pointer.press_origin())
                     .or(resp.interact_pointer_pos())
