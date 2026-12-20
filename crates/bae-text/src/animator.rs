@@ -223,8 +223,13 @@ pub fn layout_animated(
         })
     });
     let replaced = replace_characters(doc, groups);
+    // The document as it is (not with characters an animator replaces, which
+    // change from frame to frame): shaped once ([`crate::FontSystem::shaped`]).
+    let mut layout = match &replaced {
+        Some(doc) => crate::layout::shape_text(fonts, doc, individual_chars),
+        None => fonts.shaped(doc, individual_chars),
+    };
     let doc = replaced.as_ref().unwrap_or(doc);
-    let mut layout = crate::layout::shape_text(fonts, doc, individual_chars);
     // Variable Font Axes: shaped again with each character's axes moved,
     // so its advance follows (AE: 0 leaves the axis as the font has it).
     let offsets = axis_offsets(doc, groups);
