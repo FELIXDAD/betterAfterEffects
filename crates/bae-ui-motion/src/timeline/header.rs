@@ -177,7 +177,7 @@ impl TimelinePanel {
             if tresp.hovered() {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
             }
-            if tresp.dragged() {
+            if tresp.dragged_by(egui::PointerButton::Primary) {
                 let frames = (tresp.drag_delta().x / 3.0).round() as i64;
                 if frames != 0 {
                     let mut s = session.lock();
@@ -504,7 +504,7 @@ impl TimelinePanel {
             };
             self.run_queued(id, cx.stage, session);
         }
-        if nav_resp.drag_started()
+        if nav_resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(pos) = ui
                 .input(|i| i.pointer.press_origin())
                 .or(nav_resp.interact_pointer_pos())
@@ -676,7 +676,7 @@ impl TimelinePanel {
         if wa_resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
-        if wa_resp.drag_started()
+        if wa_resp.drag_started_by(egui::PointerButton::Primary)
             && let Some(pos) = wa_resp.interact_pointer_pos()
         {
             let near_start = (pos.x - wa.left()).abs() <= handle_w;
@@ -717,7 +717,9 @@ impl TimelinePanel {
                 json!({"comp": info.path, "start": Time::ZERO, "end": info.duration}),
             );
         }
-        if wa_resp.drag_stopped() && matches!(self.drag, Some(Drag::WorkArea { .. })) {
+        if wa_resp.drag_stopped_by(egui::PointerButton::Primary)
+            && matches!(self.drag, Some(Drag::WorkArea { .. }))
+        {
             self.drag = None;
             if (ws, we) != (info.work_area.start, info.work_area.end) {
                 cx.invoke_with(
@@ -726,7 +728,7 @@ impl TimelinePanel {
                 );
             }
         }
-        if (ruler_resp.clicked() || ruler_resp.dragged())
+        if (ruler_resp.clicked() || ruler_resp.dragged_by(egui::PointerButton::Primary))
             && let Some(pos) = ruler_resp.interact_pointer_pos()
         {
             let sound = ui.input(|i| i.modifiers.command);
@@ -749,13 +751,16 @@ impl TimelinePanel {
                 }
             }
             let mut s = session.lock();
-            if !self.display.live && ruler_resp.dragged() && s.held_viewer_time.is_none() {
+            if !self.display.live
+                && ruler_resp.dragged_by(egui::PointerButton::Primary)
+                && s.held_viewer_time.is_none()
+            {
                 s.held_viewer_time = Some((info.path.clone(), now));
             }
             s.scrub_to(cx, info, t, sound);
             self.drag = Some(Drag::Cti);
         }
-        if ruler_resp.drag_stopped() {
+        if ruler_resp.drag_stopped_by(egui::PointerButton::Primary) {
             session.lock().held_viewer_time = None;
             session.lock().stop();
             self.drag = None;
@@ -922,7 +927,7 @@ impl TimelinePanel {
                 tr("Zoom"),
                 &format!("{:.0}%", self.zoom * 100.0),
             );
-        if (resp.dragged() || resp.clicked())
+        if (resp.dragged_by(egui::PointerButton::Primary) || resp.clicked())
             && let Some(at) = resp.interact_pointer_pos()
         {
             let z = ((at.x - from) / (to - from)).clamp(0.0, 1.0);
@@ -940,7 +945,7 @@ impl TimelinePanel {
             4.0,
             Stroke::new(
                 2.0,
-                if resp.hovered() || resp.dragged() {
+                if resp.hovered() || resp.dragged_by(egui::PointerButton::Primary) {
                     color::TEXT_STRONG
                 } else {
                     color::TEXT

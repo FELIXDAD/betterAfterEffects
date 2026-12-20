@@ -87,6 +87,114 @@ fn alt_wheel_zooms_time_around_the_pointer_and_a_middle_drag_pans() {
     );
 }
 
+/// A middle-button drag from `a` to `b`: the commands every frame asked for.
+fn middle_drag(h: &mut H, tl: &mut TimelinePanel, a: Pos2, b: Pos2) -> Vec<String> {
+    let mut asked = Vec::new();
+    let mut frame = |h: &mut H, tl: &mut TimelinePanel, e: Event| {
+        let r = h.frame(tl, vec![e], Modifiers::NONE);
+        asked.extend(r.invocations.iter().map(|i| i.id.clone()));
+    };
+    frame(h, tl, Event::PointerMoved(a));
+    frame(h, tl, middle(a, true));
+    for i in 1..=6 {
+        frame(h, tl, Event::PointerMoved(a + (b - a) * (i as f32 / 6.0)));
+    }
+    frame(h, tl, middle(b, false));
+    let r = h.frame(tl, Vec::new(), Modifiers::NONE);
+    asked.extend(r.invocations.iter().map(|i| i.id.clone()));
+    asked
+}
+
+/// A point 10 pt into the part of `r` the time graph shows.
+fn visible_x(tl: &TimelinePanel, r: Rect) -> f32 {
+    r.left().max(tl.last_axis.unwrap().left) + 10.0
+}
+
+/// A middle-button drag only pans (AE), wherever it starts: over a selected
+/// layer's bar or its In edge, a keyframe, the work area or the ruler it
+/// moves, trims and scrubs nothing. A primary drag on the bar still moves it.
+#[test]
+fn a_middle_drag_over_a_layer_bar_pans_and_moves_nothing() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let comp = h.comp.clone();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.run(
+        "layer.trim",
+        json!({"layers": [layer], "in_point": 2 * SEC, "out_point": 6 * SEC}),
+    );
+    h.run(
+        "comp.set_work_area",
+        json!({"comp": comp, "start": Time(3 * SEC), "end": Time(7 * SEC)}),
+    );
+    h.keys(ROT, &[(3.0, float(10.0)), (5.0, float(90.0))]);
+    h.session().lock().set_time(&info, Time::from_seconds(1.0));
+    let mut tl = h.bars();
+    assert_eq!(h.session().lock().selected_layers, vec![layer.clone()]);
+    // Zoomed in, so a sideways pan shows.
+    let over = pos2(x_of(&tl, 4.0), bar_rect(&tl, &layer).center().y);
+    h.frame(&mut tl, vec![Event::PointerMoved(over)], Modifiers::NONE);
+    h.frame(&mut tl, vec![wheel(6.0, alt())], alt());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let timing = |h: &H| {
+        let t = query::layer_timing(&h.stage, &layer);
+        (t.start_time, t.in_point, t.out_point)
+    };
+    let work_area = |h: &H| {
+        let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+        (wa.start, wa.end)
+    };
+    let before = (timing(&h), h.times(ROT), work_area(&h));
+    let now = |h: &H| h.session().lock().time(&comp);
+    let time_before = now(&h);
+    let key = h.key(ROT, 3.0);
+    // Where each drag starts, taken after the pans before it.
+    type At = fn(&TimelinePanel, &PrimPath, &KeyRef) -> Pos2;
+    let starts: [(&str, At); 5] = [
+        ("bar", |tl, l, _| bar_rect(tl, l).center()),
+        ("in edge", |tl, l, _| {
+            let bar = bar_rect(tl, l);
+            pos2(bar.left() + 1.0, bar.center().y)
+        }),
+        ("keyframe", |tl, _, k| bar_key(tl, k)),
+        ("work area", |tl, _, _| {
+            let wa = tl.last_work_area.unwrap();
+            pos2(visible_x(tl, wa), wa.center().y)
+        }),
+        ("ruler", |tl, _, _| {
+            let wa = tl.last_work_area.unwrap();
+            pos2(visible_x(tl, wa), wa.top() - 10.0)
+        }),
+    ];
+    for (what, at) in starts {
+        let from = at(&tl, &layer, &key);
+        let start = tl.last_axis.unwrap().start;
+        let asked = middle_drag(&mut h, &mut tl, from, from + vec2(80.0, 0.0));
+        assert!(asked.is_empty(), "{what}: {asked:?}");
+        assert_eq!(
+            (timing(&h), h.times(ROT), work_area(&h)),
+            before,
+            "{what} changed"
+        );
+        assert_eq!(now(&h), time_before, "{what}: the time moved");
+        assert!(
+            tl.last_axis.unwrap().start < start,
+            "{what}: no pan ({:?} !< {start:?})",
+            tl.last_axis.unwrap().start
+        );
+        assert!(tl.drag.is_none(), "{what}: a drag is left: {:?}", tl.drag);
+    }
+    // The primary button still moves the bar.
+    let bar = bar_rect(&tl, &layer);
+    let r = h.drag(
+        &mut tl,
+        bar.center(),
+        bar.center() + vec2(40.0, 0.0),
+        Modifiers::NONE,
+    );
+    assert_eq!(r.invocations[0].id, "layer.shift_time");
+}
+
 #[test]
 fn a_full_layer_stack_reaches_the_footer_and_wheel_zoom_does_not_scroll_it() {
     let mut h = H::new();

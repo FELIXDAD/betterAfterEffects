@@ -165,7 +165,7 @@ impl TimelinePanel {
                 egui::WidgetType::Button,
                 &bae_ui::a11y::context(&[layer_ctx, tr("Track Matte Pick Whip")]),
             );
-        if wresp.drag_started() && !locked {
+        if wresp.drag_started_by(egui::PointerButton::Primary) && !locked {
             self.drag = Some(Drag::MatteWhip {
                 layer: layer.clone(),
                 origin: whip.center(),

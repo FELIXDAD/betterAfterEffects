@@ -244,3 +244,45 @@ fn wheel_modifiers_set_the_zoom_speed_and_zoom_drags_zoom_to_an_area() {
         area.center()
     );
 }
+
+/// A middle-button drag over a selected layer pans the view (AE's hand) and
+/// moves nothing; the primary button still moves the layer.
+#[test]
+fn a_middle_drag_over_a_selected_layer_only_pans() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 120.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let position = h.value(&solid, "transform:position");
+    let a = h.screen(320.0, 180.0);
+    let b = a + vec2(60.0, 30.0);
+    let middle = |pos, pressed| Event::PointerButton {
+        pos,
+        button: PointerButton::Middle,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let mut asked = Vec::new();
+    let mut step = |h: &mut H, events| {
+        let r = h.frame(events, Modifiers::NONE);
+        asked.extend(r.invocations.into_iter().map(|inv| inv.id));
+    };
+    step(&mut h, vec![Event::PointerMoved(a), middle(a, true)]);
+    for i in 1..=6 {
+        step(
+            &mut h,
+            vec![Event::PointerMoved(a + (b - a) * (i as f32 / 6.0))],
+        );
+    }
+    step(&mut h, vec![middle(b, false)]);
+    step(&mut h, Vec::new());
+    assert!(asked.is_empty(), "{asked:?}");
+    assert_eq!(h.value(&solid, "transform:position"), position);
+    assert!(
+        h.screen(320.0, 180.0).distance(b) < 1.0,
+        "the view did not pan: {:?}",
+        h.screen(320.0, 180.0)
+    );
+    let r = h.drag((320.0, 180.0), (340.0, 180.0), Modifiers::NONE);
+    assert!(!r.invocations.is_empty(), "the primary drag moved nothing");
+}
