@@ -120,6 +120,38 @@ impl EvalCache {
     }
 }
 
+/// The [`EvalCache`] actions share when they need a comp evaluated (an
+/// arrow-key nudge needs the selected layers' current transforms): compiled
+/// comps survive between calls and an edit recompiles only the layers it
+/// touched, instead of compiling the whole comp on every key press. Nothing
+/// sets overrides or image samples on it, so it gives the values a throwaway
+/// [`Evaluator`] gives.
+#[derive(Clone, Default)]
+pub(crate) struct ActionEval(Arc<std::sync::Mutex<EvalCache>>);
+
+impl ActionEval {
+    /// `comp` at comp time `time`.
+    pub(crate) fn evaluate_comp(
+        &self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<bae_anim::EvaluatedComp, bae_anim::EvalError> {
+        let mut cache = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        cache.get(stage).evaluate_comp(stage, comp, time)
+    }
+}
+
+/// The app's [`ActionEval`] (a thread's own without one, as in panel tests).
+pub(crate) fn action_eval(resources: &Resources) -> ActionEval {
+    resources.get::<ActionEval>().cloned().unwrap_or_else(|| {
+        thread_local! {
+            static LOCAL: ActionEval = ActionEval::default();
+        }
+        LOCAL.with(Clone::clone)
+    })
+}
+
 /// `0:00:01:00` timecode of a comp time (AE's default display).
 pub(crate) fn timecode(info: &CompInfo, t: Time) -> String {
     let frame = info.frame_rate.time_to_frame(t + info.display_start);

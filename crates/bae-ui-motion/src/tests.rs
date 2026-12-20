@@ -7562,3 +7562,129 @@ fn properties_mark_a_value_someone_else_is_changing() {
     );
     assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
 }
+
+/// Arrow-key nudges evaluate the comp with the shared cache
+/// ([`crate::common::ActionEval`]) instead of compiling it each time: nudge
+/// after nudge, the edits are the ones a fresh evaluation gives, for a layer
+/// with an expression, a parented layer, a 3D layer, a time-remapped pre-comp
+/// layer and all of them at once.
+#[test]
+fn nudges_match_a_fresh_evaluation() {
+    use crate::viewer::transform::{Kind, TransformDrag};
+    use bae_anim::glam::DVec2;
+
+    let mut h = Harness::new();
+    let path = |v: serde_json::Value| PrimPath::new(v["path"].as_str().unwrap()).unwrap();
+    let (comp, solid, shape) = h.comp_with_layers();
+    let inner = path(h.run("comp.create", json!({"width": 320, "height": 180})));
+    h.run(
+        "layer.create",
+        json!({"comp": inner, "kind": "solid", "color": [0.0, 1.0, 0.0, 1.0]}),
+    );
+    let pre = path(h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "pre_comp", "source": inner}),
+    ));
+    h.run(
+        "layer.time_remap",
+        json!({"layers": [pre], "enabled": true}),
+    );
+    let parent = path(h.run("layer.create", json!({"comp": comp, "kind": "null"})));
+    h.run(
+        "attr.set",
+        json!({"path": parent, "attr": "transform:rotation", "value": Value::Float(30.0)}),
+    );
+    h.run(
+        "layer.set_parent",
+        json!({"layers": [shape], "parent": parent}),
+    );
+    h.run(
+        "attr.set_expression",
+        json!({"path": solid, "attr": "transform:position",
+               "source": "value + [time * 10, 5]"}),
+    );
+    let three = path(h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "solid", "color": [0.0, 0.0, 1.0, 1.0]}),
+    ));
+    h.run(
+        "attr.set",
+        json!({"path": three, "attr": "three_d", "value": Value::Bool(true)}),
+    );
+    h.session().lock().open_comp(&comp);
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().set_time(&info, Time::from_seconds(1.0));
+    let time = h.session().lock().time(&comp);
+    let all = vec![solid.clone(), shape.clone(), three.clone(), pre.clone()];
+    for layers in [vec![solid], vec![shape], vec![three], vec![pre], all] {
+        h.session().lock().selected_layers = layers.clone();
+        for (dx, dy) in [(1.0, 0.0), (0.0, -10.0), (3.0, 3.0)] {
+            // What the nudge committed before the cache: a fresh evaluation.
+            let fresh = bae_anim::evaluate_comp(&h.stage, &comp, time).unwrap();
+            let mut drag =
+                TransformDrag::new(&h.stage, &fresh, &layers, Kind::Move { start: DVec2::ZERO });
+            drag.update(DVec2::new(dx, dy), false, None);
+            let expected = drag.commit(&h.stage, time);
+            let mut requests = PanelRequests::default();
+            let id = PanelId::new("timeline");
+            let mut cx = PanelContext::new(
+                &id,
+                "Timeline",
+                &h.stage,
+                &h.author,
+                &h.resources,
+                &mut requests,
+            );
+            assert!(crate::viewer::nudge_layers(
+                &mut cx,
+                &h.session(),
+                dx,
+                dy,
+                1.0
+            ));
+            assert_eq!(requests.invocations.len(), 1);
+            assert_eq!(requests.invocations[0].id, "attr.set_many");
+            assert_eq!(
+                requests.invocations[0].params["edits"],
+                json!(expected),
+                "{layers:?} nudged by {dx}, {dy}"
+            );
+            h.apply(requests);
+        }
+    }
+    let cached = crate::common::action_eval(&h.resources)
+        .evaluate_comp(&h.stage, &comp, time)
+        .unwrap();
+    assert_eq!(
+        cached,
+        bae_anim::evaluate_comp(&h.stage, &comp, time).unwrap()
+    );
+}
+
+/// The Project panel's footage check runs again after edits that can add,
+/// remove or change footage items, not after a layer's value changes (a
+/// nudge, a drag, undo of one).
+#[test]
+fn footage_is_rechecked_after_footage_edits_only() {
+    use crate::footage_status::footage_changed;
+
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    // The stage keeps its change journal once asked (the check asks every
+    // frame).
+    let before = h.stage.revision();
+    let _ = h.stage.changes_since(before);
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "transform:position",
+               "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+    );
+    assert!(!footage_changed(&h.stage, before));
+    let before = h.stage.revision();
+    // Prims created (a footage item, or anything else): checked again.
+    h.run(
+        "layer.create",
+        json!({"comp": comp, "kind": "solid", "color": [0.0, 1.0, 0.0, 1.0]}),
+    );
+    assert!(footage_changed(&h.stage, before));
+}

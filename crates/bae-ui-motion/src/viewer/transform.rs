@@ -914,7 +914,10 @@ pub(crate) fn nudge_layers(
     if layers.is_empty() {
         return false;
     }
-    let Ok(comp) = bae_anim::evaluate_comp(cx.stage, &comp_path, time) else {
+    // The shared cache: only layers edited since the last nudge are compiled
+    // again (compiling all of a big comp per key press took milliseconds).
+    let eval = crate::common::action_eval(cx.resources);
+    let Ok(comp) = eval.evaluate_comp(cx.stage, &comp_path, time) else {
         return false;
     };
     let mag = if mag > 0.0 { mag } else { 1.0 };
