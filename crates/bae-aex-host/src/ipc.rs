@@ -863,6 +863,10 @@ pub enum RunnerError {
     /// The plug-in walked layers' properties BAE did not send
     /// ([`Reply::NeedsLayerTrees`]).
     NeedsLayerTrees,
+    /// The frame was no longer wanted past [`Patience::min`]
+    /// ([`Runner::set_wanted`]): the runner was stopped. Not the plug-in's
+    /// fault.
+    Abandoned,
 }
 
 impl std::fmt::Display for RunnerError {
@@ -873,6 +877,10 @@ impl std::fmt::Display for RunnerError {
             RunnerError::NeedsLayerTrees => {
                 write!(f, "the plug-in walks layers' properties BAE did not send")
             }
+            RunnerError::Abandoned => write!(
+                f,
+                "the frame was no longer wanted; the plug-in working on it was stopped"
+            ),
         }
     }
 }
@@ -894,6 +902,9 @@ pub struct Runner {
     /// Tells whether it works on a frame ([`Runner::watch_cpu`]).
     cpu: Option<CpuTime>,
     patience: Patience,
+    /// Tells whether the frame it renders is still wanted
+    /// ([`Runner::set_wanted`]).
+    wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl Runner {
@@ -944,7 +955,16 @@ impl Runner {
             alive: true,
             cpu: None,
             patience: Patience::FRAME,
+            wanted: None,
         })
+    }
+
+    /// A frame past [`Patience::min`] that `wanted` says nobody wants any
+    /// more (a preview moved on) is given up: the runner is stopped
+    /// ([`RunnerError::Abandoned`]). `None`: every frame is waited for (an
+    /// export).
+    pub fn set_wanted(&mut self, wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>) {
+        self.wanted = wanted;
     }
 
     /// Frames are waited for as long as `cpu` shows the runner working
@@ -1039,6 +1059,10 @@ impl Runner {
             last = (now, cpu);
             if let Some(why) = p.give_up(now - asked, quiet) {
                 return Err(self.stop(why));
+            }
+            if now - asked >= p.min && self.wanted.as_ref().is_some_and(|w| !w()) {
+                self.stop("the frame was no longer wanted".into());
+                return Err(RunnerError::Abandoned);
             }
         }
     }
@@ -1351,6 +1375,33 @@ mod tests {
         assert!(matches!(reply, Ok(Reply::Rendered)), "{reply:?}");
         assert!(asked.elapsed() >= Duration::from_millis(1000));
         assert!(slow.alive());
+    }
+
+    /// A preview's frame nobody wants any more is given up once `min` has
+    /// passed, never before, however the runner works on it; the runner is
+    /// stopped. One still wanted is waited for.
+    #[test]
+    fn a_frame_nobody_wants_is_given_up_after_the_first_seconds() {
+        let mut busy = watched(script("unwanted", "while :; do :; done"));
+        let wanted = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let w = wanted.clone();
+        busy.set_wanted(Some(std::sync::Arc::new(move || {
+            w.load(std::sync::atomic::Ordering::Relaxed)
+        })));
+        let asked = std::time::Instant::now();
+        let flip = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            wanted.store(false, std::sync::atomic::Ordering::Relaxed);
+        });
+        let e = busy.receive_frame().unwrap_err();
+        flip.join().unwrap();
+        let took = asked.elapsed();
+        assert!(matches!(e, RunnerError::Abandoned), "{e:?}");
+        assert!(
+            took >= Duration::from_millis(300) && took < Duration::from_millis(1500),
+            "{took:?}"
+        );
+        assert!(!busy.alive());
     }
 
     /// A runner that waits (no CPU use) is stopped once `stall` passed; one

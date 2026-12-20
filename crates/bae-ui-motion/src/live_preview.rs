@@ -238,15 +238,26 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             continue;
         }
         let started = std::time::Instant::now();
-        let rendered = engine.render(
-            &stage,
-            &rc,
-            job.resolution,
-            job.display,
-            job.roi,
-            target.take(),
-            None,
-        );
+        // A newer request (a drag moved on) makes this frame unwanted: an
+        // AE plug-in stuck on it is given up.
+        let wanted: bae_render::effect::FrameWanted = {
+            let shared = shared.clone();
+            Arc::new(move || {
+                let state = shared.state.lock().unwrap();
+                state.pending.is_none() && !state.shutdown
+            })
+        };
+        let rendered = bae_render::effect::with_frame_wanted(wanted, || {
+            engine.render(
+                &stage,
+                &rc,
+                job.resolution,
+                job.display,
+                job.roi,
+                target.take(),
+                None,
+            )
+        });
         let Ok((out, source, _)) = rendered else {
             continue;
         };

@@ -411,8 +411,23 @@ impl Plugin {
         }
         self.start_own(&mut state)?;
         let state = &mut *state;
-        match call(state.runner.as_mut().unwrap(), &mut state.memory) {
+        // A preview's frame nobody wants any more is given up after the
+        // first seconds; an export's is not.
+        let runner = state.runner.as_mut().unwrap();
+        runner.set_wanted(bae_render::effect::frame_wanted());
+        let result = call(runner, &mut state.memory);
+        if let Some(runner) = state.runner.as_mut() {
+            runner.set_wanted(None);
+        }
+        match result {
             Ok(v) => Ok(v),
+            // Not the plug-in's fault: no crash counted, nobody told.
+            Err(RunnerError::Abandoned) => {
+                tracing::debug!("{}: {}", self.name, RunnerError::Abandoned);
+                state.runner = None;
+                state.memory = None;
+                Err(RunnerError::Abandoned.to_string())
+            }
             Err(RunnerError::Crashed(why)) => {
                 state.runner = None;
                 state.memory = None;
@@ -2035,6 +2050,28 @@ mod tests {
 
     fn queued(plugin: &Plugin) -> bool {
         plugin.queued.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    /// A frame given up because nobody wanted it any more stops the runner
+    /// but is not a crash: three of them do not disable the effect.
+    #[test]
+    fn frames_given_up_are_not_crashes() {
+        #[cfg(windows)]
+        let program = std::path::Path::new(r"C:\Windows\System32\more.com");
+        #[cfg(not(windows))]
+        let program = std::path::Path::new("/bin/cat");
+        let plugin = unstartable("GivenUp");
+        for _ in 0..3 {
+            plugin.state.lock().runner = Some(Runner::start(program).unwrap());
+            let e = plugin
+                .with_runner(|_| -> Result<(), RunnerError> { Err(RunnerError::Abandoned) })
+                .unwrap_err();
+            assert_eq!(e, RunnerError::Abandoned.to_string());
+            assert!(plugin.state.lock().runner.is_none());
+        }
+        let state = plugin.state.lock();
+        assert!(!state.disabled);
+        assert!(state.crashes.is_empty());
     }
 
     /// The runner warms up only while memory allows, and not for a
