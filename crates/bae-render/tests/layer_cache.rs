@@ -50,27 +50,28 @@ impl Effect for Tint {
             IRect::new(px(roi.x0), px(roi.y0), px(roi.x1), px(roi.y1)),
             s,
         )?;
-        ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("test.tint"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &out.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: grey,
-                        g: grey,
-                        b: grey,
-                        a: 1.0,
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test.tint"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: grey,
+                            g: grey,
+                            b: grey,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
         Ok(out)
     }
 }

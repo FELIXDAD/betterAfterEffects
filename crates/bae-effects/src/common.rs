@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use bae_gpu::wgpu;
 use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
 
 use crate::gpu::{self, Binding, KernelKey, KernelSource, Resource, UniformWriter};
@@ -61,14 +60,8 @@ pub(crate) fn premultiplied(
             Resource::View(&out.view),
         ],
     );
-    let mut pass = target
-        .encoder()
-        .begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("bae.effects.premultiply"),
-            timestamp_writes: None,
-        });
-    gpu::dispatch(&mut pass, &kernel, &group, &[offset], r.size());
-    drop(pass);
+    let pass = target.compute_pass();
+    gpu::dispatch(pass, &kernel, &group, &[offset], r.size());
     Ok(out)
 }
 

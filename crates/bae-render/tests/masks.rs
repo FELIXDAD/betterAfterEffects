@@ -540,22 +540,23 @@ impl Effect for OpaqueFill {
         );
         let _ = params;
         let out = ctx.allocate(rect, s)?;
-        ctx.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("test.opaque"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &out.view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test.opaque"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
         Ok(out)
     }
 }
@@ -1166,7 +1167,7 @@ impl Effect for PassThrough {
                 .gpu
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-            let done = std::mem::replace(ctx.encoder, fresh);
+            let done = ctx.replace_encoder(fresh);
             ctx.gpu.queue().submit([done.finish()]);
         }
         Ok(input.clone())

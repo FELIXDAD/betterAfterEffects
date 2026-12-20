@@ -551,6 +551,7 @@ pub(crate) fn execute(
                     effect_inputs: &[],
                     intermediates: None,
                     effect_masks: &[],
+                    compute: None,
                 };
                 match src.source.render(&mut ectx, &src.request) {
                     Ok(image) => image,
@@ -637,6 +638,7 @@ pub(crate) fn execute(
                     effect_inputs: &effect_inputs,
                     intermediates: image_cache,
                     effect_masks: &effect_masks,
+                    compute: None,
                 };
                 let image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => image,

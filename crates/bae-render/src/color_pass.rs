@@ -234,7 +234,7 @@ impl ColorPasses {
         out.channels = image.channels.clone();
         draw(
             ctx.gpu.device(),
-            ctx.encoder,
+            ctx.encoder(),
             &compiled,
             prepared,
             &image.view,

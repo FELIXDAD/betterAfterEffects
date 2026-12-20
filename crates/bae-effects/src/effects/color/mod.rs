@@ -138,12 +138,7 @@ fn dispatch(
     bindings.extend(inputs.iter().map(|image| Resource::View(&image.view)));
     let group = rt.bind_group(&kernel, &bindings);
     let offset = gpu::push_uniform(&rt, u);
-    let mut pass = target
-        .encoder()
-        .begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some(entry),
-            timestamp_writes: None,
-        });
-    gpu::dispatch(&mut pass, &kernel, &group, &[offset], size);
+    let pass = target.compute_pass();
+    gpu::dispatch(pass, &kernel, &group, &[offset], size);
     Ok(())
 }

@@ -263,13 +263,8 @@ impl Pass {
                 Resource::View(&out.view),
             ],
         );
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(LABEL),
-                timestamp_writes: None,
-            });
-        gpu::dispatch(&mut pass, &kernel, &group, &[offset], self.roi.size());
+        let pass = target.compute_pass();
+        gpu::dispatch(pass, &kernel, &group, &[offset], self.roi.size());
         Ok(out)
     }
 }

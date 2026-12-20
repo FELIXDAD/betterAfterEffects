@@ -148,7 +148,6 @@ impl TargetEffect for Warp {
         let bytes = HEADER + if mesh { GRID_BYTES } else { 0 };
         let rt = gpu::runtime(target.gpu());
         let kernel = pipeline(&rt, target.format(), group)?;
-        let label = GROUPS[group].0;
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
         let mut w = UniformWriter::with_size(bytes);
         image_grid::image_coords(&mut w, 0, input, grid);
@@ -222,14 +221,8 @@ impl TargetEffect for Warp {
                 Resource::View(&out.view),
             ],
         );
-        let mut pass = target
-            .encoder()
-            .begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(label),
-                timestamp_writes: None,
-            });
-        gpu::dispatch(&mut pass, &kernel, &group, &[offset], roi.size());
-        drop(pass);
+        let pass = target.compute_pass();
+        gpu::dispatch(pass, &kernel, &group, &[offset], roi.size());
         Ok(out)
     }
 }

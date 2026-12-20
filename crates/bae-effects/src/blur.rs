@@ -753,9 +753,9 @@ impl Plan {
             };
             prepared.push((k, group, offset, groups));
         }
-        let encoder = target.encoder();
         let mut profiler = crate::profile::PROFILER.lock();
         if let Some(timer) = profiler.as_mut() {
+            let encoder = target.encoder();
             // Profiling: one pass per step, each with timestamps.
             for ((k, group, offset, groups), s) in prepared.iter().zip(&self.steps) {
                 let [w, h] = s.dst_rect.size();
@@ -772,10 +772,7 @@ impl Plan {
             return Ok(output);
         }
         drop(profiler);
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-            label: Some("bae.effects.blur"),
-            timestamp_writes: None,
-        });
+        let pass = target.compute_pass();
         for (k, group, offset, groups) in &prepared {
             if groups.contains(&0) {
                 continue;
@@ -784,7 +781,6 @@ impl Plan {
             pass.set_bind_group(0, group, &[*offset]);
             pass.dispatch_workgroups(groups[0], groups[1], groups[2]);
         }
-        drop(pass);
         Ok(output)
     }
 }

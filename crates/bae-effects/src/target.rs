@@ -34,8 +34,15 @@ pub trait EffectTarget {
     fn gpu(&self) -> &Arc<GpuContext>;
     /// Working texture format.
     fn format(&self) -> wgpu::TextureFormat;
-    /// The frame's command encoder.
+    /// The frame's command encoder. Ends the open compute pass first
+    /// ([`Self::compute_pass`]), so what is recorded next comes after every
+    /// dispatch before it.
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder;
+    /// A compute pass open on the frame's encoder, shared by consecutive
+    /// dispatches: each pass costs a command buffer of its own on some
+    /// backends (Metal), more than the dispatches in it, and dispatches in one
+    /// pass still run in order with their dependencies synchronised.
+    fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static>;
     /// Submits the work encoded so far and goes on in a new encoder, so that
     /// no single submission runs long: Windows resets a device whose
     /// submission takes about two seconds (a slow GPU, WARP on a slow CPU).
@@ -82,6 +89,7 @@ impl EffectTarget for EncodeContext<'_> {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        self.end_compute_pass();
         bae_render::Effect::render(effect, self, p, input, roi)
     }
     fn gpu(&self) -> &Arc<GpuContext> {
@@ -93,7 +101,11 @@ impl EffectTarget for EncodeContext<'_> {
     }
 
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
-        self.encoder
+        EncodeContext::encoder(self)
+    }
+
+    fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
+        EncodeContext::compute_pass(self)
     }
 
     fn flush(&mut self) {
@@ -103,7 +115,7 @@ impl EffectTarget for EncodeContext<'_> {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("bae.effects.flush"),
             });
-        let done = std::mem::replace(self.encoder, fresh);
+        let done = self.replace_encoder(fresh);
         self.gpu.queue().submit([done.finish()]);
     }
 
@@ -197,6 +209,9 @@ pub const IMAGE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDIN
 pub struct Standalone {
     gpu: Arc<GpuContext>,
     format: wgpu::TextureFormat,
+    /// The compute pass open on `encoder` ([`EffectTarget::compute_pass`]);
+    /// declared first so it ends before the encoder goes.
+    compute: Option<wgpu::ComputePass<'static>>,
     encoder: wgpu::CommandEncoder,
     pool: Vec<(wgpu::Texture, bool)>,
     layers: Vec<(LayerDependency, GpuImage)>,
@@ -225,6 +240,7 @@ impl Standalone {
         Self {
             gpu,
             format,
+            compute: None,
             encoder,
             pool: Vec::new(),
             layers: Vec::new(),
@@ -245,6 +261,7 @@ impl Standalone {
 
     /// Submits the recorded work and starts a new encoder.
     pub fn submit(&mut self) -> wgpu::SubmissionIndex {
+        self.compute = None;
         let encoder = std::mem::replace(
             &mut self.encoder,
             self.gpu
@@ -262,6 +279,7 @@ impl Standalone {
 
     /// The command encoder (to record extra work, e.g. timer resolves).
     pub fn encoder_mut(&mut self) -> &mut wgpu::CommandEncoder {
+        self.compute = None;
         &mut self.encoder
     }
 
@@ -311,11 +329,25 @@ impl EffectTarget for Standalone {
     }
 
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self.compute = None;
         &mut self.encoder
+    }
+
+    fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
+        let encoder = &mut self.encoder;
+        self.compute.get_or_insert_with(|| {
+            encoder
+                .begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("bae.effects.standalone"),
+                    timestamp_writes: None,
+                })
+                .forget_lifetime()
+        })
     }
 
     /// Unlike [`Standalone::submit`], the pool's textures stay taken.
     fn flush(&mut self) {
+        self.compute = None;
         let fresh = self
             .gpu
             .device()
@@ -368,6 +400,7 @@ impl Standalone {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        self.compute = None;
         let Standalone {
             gpu,
             format,

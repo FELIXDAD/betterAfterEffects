@@ -721,7 +721,7 @@ impl Effect for DeclarativeEffect {
         }
         self.encode(
             &gpu,
-            ctx.encoder,
+            ctx.encoder(),
             &program,
             &values,
             &frame,

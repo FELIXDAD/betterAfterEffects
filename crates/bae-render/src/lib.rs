@@ -39,6 +39,8 @@ pub mod blend;
 pub mod cache;
 pub mod camera;
 mod color_pass;
+#[cfg(test)]
+mod compute_pass_tests;
 mod display_color;
 pub mod effect;
 mod error;
