@@ -283,6 +283,9 @@ fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
         ("Comp", "guides" | "markers_locked" | "poster_time")
             | ("Asset", "guides")
             | ("Layer", "markers_locked" | "hide_locked_masks")
+            // The plug-in providing an effect: AE finds it by the effect's
+            // matchName.
+            | ("Effect", "plugin:id" | "plugin:version")
     )
 }
 
@@ -1033,6 +1036,18 @@ fn relative_path(from: &Path, to: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+
+    /// A plug-in effect names its plug-in (`plugin:id`, `plugin:version`):
+    /// AE finds the plug-in by the effect's matchName, so they stay out of
+    /// the project without making it unsavable.
+    #[test]
+    fn a_plugin_effects_provider_is_left_to_its_match_name() {
+        assert!(kept_out_of_ae("Effect", "plugin:id"));
+        assert!(kept_out_of_ae("Effect", "plugin:version"));
+        assert!(!kept_out_of_ae("Effect", "param:0050"));
+        assert!(!kept_out_of_ae("Layer", "plugin:id"));
+    }
+
     use super::*;
 
     /// An absolute path on this platform ("/a" is not one on Windows).
