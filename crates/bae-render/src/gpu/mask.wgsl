@@ -4,8 +4,10 @@
 // edge; its quad spans the edge's rows from the edge to the texel containing the
 // right bound of the path (right of it all windings cancel). A texel receives the signed area of the texel that lies to the right of
 // the edge (within the edge's rows), so after additive blending every texel holds
-// its winding number, fractional along edges (anti-aliasing). R: path, G:
-// expansion outline.
+// its winding number, fractional along edges (anti-aliasing). R: path.
+// G: the expansion outline's coverage, drawn by tile instances (chan 2) that
+// do not overlap: 1 for a tile wholly within the distance, else per texel from
+// the distance to the tile's path segments (src/mask.rs, Outline).
 //
 // vs_full/fs_pass: resolve (fill rule, expansion, layer-frame clip), separable
 // Gaussian feather, and the combine pass (bilinear upsample, inversion and
@@ -18,6 +20,10 @@
 // not depend on where the atlas put it: a raster kept from the frame before
 // can be copied to its next place unchanged.
 
+// chan 0: a path edge. chan 2: an outline tile, p0..p1 its texels, xmax the
+// distance (layer px), weight the index of its first segment, pad how many
+// (0: wholly within the distance). chan 3: a segment (never drawn), p0 and p1
+// in layer px from the raster's origin, origin the layer px per texel.
 struct Edge {
     // Ends in region texels.
     p0: vec2<f32>,
@@ -25,7 +31,7 @@ struct Edge {
     // The region's origin in its page, and the page (target) size.
     origin: vec2<f32>,
     size: vec2<f32>,
-    // Right end of the quad (region texels), channel (0 path, 1 outline).
+    // Right end of the quad (region texels), channel.
     xmax: f32,
     chan: u32,
     // Winding contribution: 1, or 1/N for variable-width feather contours.
@@ -69,10 +75,16 @@ struct EdgeOut {
 @vertex
 fn vs_edge(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> EdgeOut {
     let e = edges[ii];
-    let x0 = floor(min(e.p0.x, e.p1.x));
-    let x1 = max(floor(e.xmax) + 1.0, x0 + 1.0);
-    let y0 = floor(min(e.p0.y, e.p1.y));
-    let y1 = max(ceil(max(e.p0.y, e.p1.y)), y0 + 1.0);
+    var x0 = floor(min(e.p0.x, e.p1.x));
+    var x1 = max(floor(e.xmax) + 1.0, x0 + 1.0);
+    var y0 = floor(min(e.p0.y, e.p1.y));
+    var y1 = max(ceil(max(e.p0.y, e.p1.y)), y0 + 1.0);
+    if e.chan == 2u {
+        x0 = e.p0.x;
+        y0 = e.p0.y;
+        x1 = e.p1.x;
+        y1 = e.p1.y;
+    }
     let cx = vi == 1u || vi == 4u || vi == 5u;
     let cy = vi == 2u || vi == 3u || vi == 5u;
     let p = vec2<f32>(select(x0, x1, cx), select(y0, y1, cy)) + e.origin;
@@ -94,10 +106,45 @@ fn area_g(t: f32) -> f32 {
     return t - 0.5 * t * t;
 }
 
+// Coverage of texel `cell` by the outline tile `e`: the texels within the
+// distance of the path, ramping over one texel across it.
+fn outline_cov(e: Edge, cell: vec2<f32>) -> f32 {
+    let n = u32(e.pad);
+    if n == 0u {
+        return 1.0;
+    }
+    let first = u32(e.weight);
+    let ps = edges[first].origin;
+    let q = (cell + 0.5) * ps;
+    var best = 3.0e38;
+    var dir = vec2<f32>(0.0);
+    for (var i = 0u; i < n; i++) {
+        let s = edges[first + i];
+        let ab = s.p1 - s.p0;
+        let t = clamp(dot(q - s.p0, ab) / max(dot(ab, ab), 1e-20), 0.0, 1.0);
+        let v = q - (s.p0 + ab * t);
+        let d2 = dot(v, v);
+        if d2 < best {
+            best = d2;
+            dir = v;
+        }
+    }
+    let d = sqrt(best);
+    // Layer px per texel across the boundary.
+    var step = max(ps.x, ps.y);
+    if d > 1e-6 {
+        step = length(ps * dir) / d;
+    }
+    return clamp((e.xmax - d) / step + 0.5, 0.0, 1.0);
+}
+
 @fragment
 fn fs_edge(in: EdgeOut) -> @location(0) vec4<f32> {
     let e = edges[in.edge];
     let cell = floor(in.pos.xy) - e.origin;
+    if e.chan == 2u {
+        return vec4<f32>(0.0, outline_cov(e, cell), 0.0, 0.0);
+    }
     let ya = max(min(e.p0.y, e.p1.y), cell.y);
     let yb = min(max(e.p0.y, e.p1.y), cell.y + 1.0);
     if yb <= ya {
@@ -117,8 +164,7 @@ fn fs_edge(in: EdgeOut) -> @location(0) vec4<f32> {
     } else {
         avg = (area_g(tb) - area_g(ta)) / (tb - ta);
     }
-    let v = sign(dy) * (yb - ya) * avg * e.weight;
-    return select(vec4<f32>(v, 0.0, 0.0, 0.0), vec4<f32>(0.0, v, 0.0, 0.0), e.chan == 1u);
+    return vec4<f32>(sign(dy) * (yb - ya) * avg * e.weight, 0.0, 0.0, 0.0);
 }
 
 struct FullOut {
