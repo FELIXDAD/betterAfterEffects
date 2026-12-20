@@ -23,6 +23,14 @@ pub trait EffectParams: Send + Sync {
     /// The position AE gives parameter `id` ([`Self::id_at`]'s inverse):
     /// `thisProperty.propertyIndex`, and what the pick whip writes.
     fn position(&self, match_name: &str, id: u32) -> Option<usize>;
+    /// The defaults of effect `match_name`'s parameters that are the same on
+    /// any layer, by id: what a parameter an instance does not store reads
+    /// as (the model leaves defaults out; AE has a value for every
+    /// parameter). Empty for an effect the app does not know.
+    fn defaults(&self, match_name: &str) -> Vec<(u32, bae_model::Value)> {
+        let _ = match_name;
+        Vec::new()
+    }
 }
 
 static PARAMS: RwLock<Option<Arc<dyn EffectParams>>> = RwLock::new(None);

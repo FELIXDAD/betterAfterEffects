@@ -1231,7 +1231,8 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 names.push(n);
             }
         }
-        let params: Vec<(String, Prop)> = names
+        let match_name = setting_str(&ev, et, fx::MATCH_NAME).unwrap_or_default();
+        let mut params: Vec<(String, Prop)> = names
             .iter()
             .filter_map(|name| {
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
@@ -1239,6 +1240,16 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 Some((id.to_owned(), Prop::from_spec(&spec, Some(et), &ep, name)?))
             })
             .collect();
+        // A parameter left at its default is not stored: it reads as the
+        // default (`effect("Gain")("Slider")` on a new Slider Control is 0).
+        if let Some(defs) = crate::effect_params::effect_params() {
+            for (id, value) in defs.defaults(&match_name) {
+                let id = format!("{id:04}");
+                if !params.iter().any(|(i, _)| *i == id) {
+                    params.push((id, Prop::Static(value)));
+                }
+            }
+        }
         let fixed_params = params
             .iter()
             .map(|(id, p)| match p {
@@ -1254,7 +1265,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 .and_then(Value::as_str)
                 .unwrap_or(ev.name())
                 .to_owned(),
-            match_name: setting_str(&ev, et, fx::MATCH_NAME).unwrap_or_default(),
+            match_name,
             enabled: setting(&ev, et, fx::ENABLED)
                 .and_then(|v| v.as_bool())
                 .unwrap_or(true),
