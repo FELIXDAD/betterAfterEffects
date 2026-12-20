@@ -752,9 +752,14 @@ impl Workspace {
             }
             fullscreen = s.fullscreen_preview();
             drop(s);
-            // Follow (Window ▸ Collaborators): the view stays on theirs.
+            // Follow (Window ▸ Collaborators): the view stays on theirs; Esc
+            // stops it unless a field or a menu takes it.
             if let Some(collaborators) = resources.get::<bae_ui::presence::Collaborators>() {
-                bae_ui_motion::presence::follow(session, doc.stage(), collaborators);
+                let escape = collaborators.following().is_some()
+                    && ui.memory(|m| m.focused().is_none())
+                    && !egui::Popup::is_any_open(ui.ctx())
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                bae_ui_motion::presence::follow(session, doc.stage(), collaborators, escape);
             }
         }
         if fullscreen && self.fullscreen_before_preview.is_none() {

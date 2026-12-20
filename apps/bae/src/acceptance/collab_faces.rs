@@ -89,6 +89,14 @@ fn faces_named(h: &Ui, name: &str) -> Vec<egui::Rect> {
         .collect()
 }
 
+/// Buttons whose accessible name is `name`.
+fn buttons(h: &Ui, name: &str) -> Vec<egui::Rect> {
+    h.query_all_by_role(egui::accesskit::Role::Button)
+        .filter(|n| n.accesskit_node().label().is_some_and(|l| l == name))
+        .map(|n| n.rect())
+        .collect()
+}
+
 /// A window wide enough for five faces next to the status.
 fn wide() -> Ui {
     gui_sized(Gui::new(), egui::vec2(2400.0, 1000.0))
@@ -220,4 +228,100 @@ fn faces_give_way_in_a_narrow_window() {
         }
         assert_eq!(tools(&h), tools_before, "the faces took the tools' place");
     }
+}
+
+/// Window ▸ Collaborators: a row's Follow button goes where they are and
+/// keeps the view on theirs ("Following", a frame and a bar in the viewer);
+/// it stops on a second click, on the bar, on Esc, or when the user moves
+/// the time themselves. A face in the toolbar follows too; the name alone
+/// goes there once.
+#[test]
+fn follow_keeps_the_view_on_them_until_the_user_moves() {
+    let mut h = wide();
+    new_comp(&mut h);
+    new_solid(&mut h);
+    let comp = h.state().active_comp().expect("a comp");
+    let layer = h.state().layers()[0].clone();
+    let info = bae_motion::query::comp_info(h.state().stage(), &comp).unwrap();
+    let sec = |s: i64| bae_model::Time(bae_model::Time::ONE_SECOND.0 * s);
+    let at = |s: i64| person("c-1", "小林", &comp, sec(s), std::slice::from_ref(&layer));
+    set_others(&mut h, vec![at(2)]);
+    shared(&mut h, 1);
+    assert!(h.state_mut().menu("shell.window.collaborators"));
+    settle(&mut h);
+    to_front(&mut h, "collaborators");
+    settle(&mut h);
+    let following = |h: &Ui| {
+        h.state()
+            .app
+            .resources()
+            .get::<Collaborators>()
+            .unwrap()
+            .following()
+    };
+    let bar = "Following 小林 · Press Esc or click here to stop";
+
+    // Follow: there at once, the button says so, the viewer too.
+    h.state().session().lock().selected_layers.clear();
+    settle(&mut h);
+    let button = buttons(&h, "Follow 小林");
+    assert_eq!(button.len(), 1, "no Follow button");
+    click_at(&mut h, button[0].center());
+    settle(&mut h);
+    assert_eq!(following(&h).as_deref(), Some("c-1"));
+    assert_eq!(h.state().now(), sec(2));
+    assert_eq!(h.state().selected_layers(), std::slice::from_ref(&layer));
+    assert_eq!(buttons(&h, "Following 小林").len(), 1);
+    assert!(find_text(&h, bar).is_some(), "no bar in the viewer");
+    // Her time moves: so does the view.
+    set_others(&mut h, vec![at(3)]);
+    assert_eq!(h.state().now(), sec(3));
+    // The button again: stops.
+    let button = buttons(&h, "Following 小林");
+    click_at(&mut h, button[0].center());
+    settle(&mut h);
+    assert_eq!(following(&h), None);
+    assert!(find_text(&h, bar).is_none());
+    set_others(&mut h, vec![at(4)]);
+    assert_eq!(h.state().now(), sec(3), "still following");
+
+    // The user's own move stops it.
+    let button = buttons(&h, "Follow 小林");
+    click_at(&mut h, button[0].center());
+    settle(&mut h);
+    assert_eq!(h.state().now(), sec(4));
+    h.state().session().lock().set_time(&info, sec(1));
+    settle(&mut h);
+    assert_eq!(following(&h), None, "the user's move did not stop it");
+    set_others(&mut h, vec![at(5)]);
+    assert_eq!(h.state().now(), sec(1));
+
+    // A face in the toolbar follows; Esc stops.
+    let face = faces_named(&h, "小林");
+    click_at(&mut h, face[0].center());
+    settle(&mut h);
+    assert_eq!(following(&h).as_deref(), Some("c-1"));
+    assert_eq!(h.state().now(), sec(5));
+    key(&mut h, egui::Modifiers::NONE, egui::Key::Escape);
+    settle(&mut h);
+    assert_eq!(following(&h), None, "Esc did not stop it");
+
+    // The bar in the viewer stops it too.
+    click_at(&mut h, face[0].center());
+    settle(&mut h);
+    let stop = find_text(&h, bar).expect("the bar");
+    click_at(&mut h, stop.center());
+    settle(&mut h);
+    assert_eq!(following(&h), None, "the bar did not stop it");
+
+    // The name alone goes there once.
+    set_others(&mut h, vec![at(6)]);
+    let row = faces_named(&h, "小林")
+        .into_iter()
+        .find(|r| r.width() > 100.0)
+        .expect("the row");
+    click_at(&mut h, egui::pos2(row.left() + 30.0, row.center().y));
+    settle(&mut h);
+    assert_eq!(h.state().now(), sec(6));
+    assert_eq!(following(&h), None);
 }

@@ -510,6 +510,10 @@ pub struct Session {
     /// Automatically key animatable UI value edits.
     pub auto_key: bool,
     pub(crate) held_viewer_time: Option<(PrimPath, Time)>,
+    /// While following someone (Window ▸ Collaborators): the comp and time
+    /// [`crate::presence::follow`] last put the view on; the user's own move
+    /// away from it stops following.
+    pub(crate) follow_view: Option<(PrimPath, Time)>,
     pub(crate) channel_frame: Option<Arc<crate::gpu_preview::ChannelFrame>>,
     /// Last UI frame in which a visible timeline requested per-layer CPU timings.
     pub(crate) timing_column_frame: Option<u64>,

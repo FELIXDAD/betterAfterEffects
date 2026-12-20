@@ -4,10 +4,11 @@
 //! viewer), their playhead as a thin line in the Timeline, dots on the comps
 //! they have open (Project panel, comp tabs), and Window ▸ Collaborators:
 //! one row per person saying where they are ("Comp 1 ▸ Text 3 ▸ Transform ▸
-//! Position"), a click to go there, Follow to keep the view on theirs; and
-//! their faces in the toolbar ([`faces`]): a circle in their color with the
-//! first letter of their name, the same place on hover, the same jump on a
-//! click.
+//! Position"), a click to go there once, a Follow button to go there and keep
+//! the view on theirs (the viewer then has a frame in their color and says
+//! so, [`follow_bar`]); and their faces in the toolbar ([`faces`]): a circle
+//! in their color with the first letter of their name, the same place on
+//! hover, a click follows them as their Follow button does.
 //! A property someone else is changing right now gets a small square in
 //! their color after its name (Timeline property and layer rows, Effect
 //! Controls, Properties; [`editing_marks`]), and the shell tells this user
@@ -269,11 +270,27 @@ pub(crate) fn jump(cx: &mut PanelContext<'_>, session: &SharedSession, c: &Colla
 }
 
 /// Keep the view on the followed collaborator's comp and time (the shell
-/// calls it every frame).
-pub fn follow(session: &SharedSession, stage: &Stage, collaborators: &Collaborators) {
+/// calls it every frame, `escape`: Esc was pressed with nothing else taking
+/// it). Following stops, as in Figma, when the user goes elsewhere on their
+/// own: moves the time or opens another comp (anything but this following
+/// changed what [`Session::follow_view`](crate::session::Session) recorded),
+/// or presses Esc.
+pub fn follow(session: &SharedSession, stage: &Stage, collaborators: &Collaborators, escape: bool) {
+    let mut s = session.lock();
     let Some(id) = collaborators.following() else {
+        s.follow_view = None;
         return;
     };
+    let moved = s
+        .follow_view
+        .as_ref()
+        .is_some_and(|(comp, time)| s.active_comp.as_ref() != Some(comp) || s.time(comp) != *time);
+    if escape || moved {
+        s.follow_view = None;
+        drop(s);
+        collaborators.follow(None);
+        return;
+    }
     let people = collaborators.get();
     let Some((comp, time)) = people
         .iter()
@@ -285,18 +302,86 @@ pub fn follow(session: &SharedSession, stage: &Stage, collaborators: &Collaborat
     let Some(info) = query::comp_info(stage, &comp) else {
         return;
     };
-    let mut s = session.lock();
     if s.active_comp.as_ref() != Some(&comp) {
         s.open_comp(&comp);
     }
     if s.time(&comp) != time {
         s.set_time(&info, time);
     }
+    let now = s.time(&comp);
+    s.follow_view = Some((comp, now));
 }
 
-/// Go where a collaborator is (a face in the toolbar): `{id}` (their
-/// [`Collaborator::id`]).
+/// Follow `c` (go where they are, then keep the view on theirs), or stop
+/// following them if this already does: their Follow button, their face in
+/// the toolbar.
+pub(crate) fn toggle_follow(
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    collaborators: &Collaborators,
+    c: &Collaborator,
+) {
+    if collaborators.following().as_deref() == Some(c.id.as_str()) {
+        collaborators.follow(None);
+        return;
+    }
+    jump(cx, session, c);
+    session.lock().follow_view = None;
+    collaborators.follow(Some(c.id.clone()));
+}
+
+/// The viewer while following someone: a frame in their color around
+/// `area` and, at its top, "Following Alex · Press Esc or click here to
+/// stop" (a click stops).
+pub(crate) fn follow_bar(ui: &Ui, cx: &PanelContext<'_>, area: Rect) {
+    let Some(collaborators) = cx.resources.get::<Collaborators>() else {
+        return;
+    };
+    let Some(id) = collaborators.following() else {
+        return;
+    };
+    let people = collaborators.get();
+    let Some(c) = people.iter().find(|c| c.id == id) else {
+        return;
+    };
+    ui.painter().rect_stroke(
+        area.shrink(1.0),
+        0.0,
+        Stroke::new(2.0, c.color),
+        egui::StrokeKind::Inside,
+    );
+    let text = tr("Following {name} · Press Esc or click here to stop").replace("{name}", &c.name);
+    let font = theme::small();
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.clone(), font, ink_on(c.color));
+    let size = galley.size() + vec2(16.0, 6.0);
+    let bar = Rect::from_center_size(pos2(area.center().x, area.top() + 2.0 + size.y / 2.0), size);
+    let resp = ui
+        .interact(bar, ui.id().with("follow_bar"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    let resp = bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, &text);
+    let p = ui.painter();
+    p.rect_filled(bar, 3.0, c.color);
+    p.galley(bar.center() - galley.size() / 2.0, galley, ink_on(c.color));
+    #[cfg(test)]
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(egui::Id::new(FOLLOW_BAR_TEST), bar));
+    if resp.clicked() {
+        collaborators.follow(None);
+    }
+}
+
+/// Where [`follow_bar`] drew its bar (tests read it from the context's data).
+#[cfg(test)]
+pub(crate) const FOLLOW_BAR_TEST: &str = "presence.follow_bar.rect";
+
+/// Go where a collaborator is, once: `{id}` (their [`Collaborator::id`]).
 pub const GO_TO: &str = "presence.go_to";
+
+/// Follow a collaborator, or stop following them ([`toggle_follow`]; a
+/// face in the toolbar): `{id}`.
+pub const FOLLOW: &str = "presence.follow";
 
 /// Faces in the toolbar at most; with more people the last says "+N".
 const MAX_FACES: usize = 5;
@@ -318,7 +403,7 @@ pub(crate) fn initial(name: &str) -> String {
 /// The others on the shared project as faces in the toolbar, in `ui` laid
 /// out right to left (left of the sharing status): each a circle in their
 /// color with [`initial`], their name and [`location`] on hover and for
-/// screen readers, a click goes where they are ([`GO_TO`]). More than
+/// screen readers, a click follows them ([`FOLLOW`], again: stops). More than
 /// [`MAX_FACES`] people, or fewer faces than that fit: the last one says
 /// "+N" (a click opens Window ▸ Collaborators). Nothing without others, or
 /// without room for one face (a narrow window: the tools before it give way
@@ -364,7 +449,7 @@ pub fn faces(ui: &mut Ui, resources: &bae_app::Resources, stage: &Stage) -> Opti
         let resp = face(ui, c.color, &initial(&c.name), &said);
         if resp.on_hover_text(tip).clicked() {
             out = Some(Invocation::with_params(
-                GO_TO,
+                FOLLOW,
                 serde_json::json!({ "id": c.id }),
             ));
         }
@@ -395,23 +480,31 @@ fn face(ui: &mut Ui, fill: Color32, text: &str, said: &str) -> egui::Response {
     bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, said)
 }
 
-/// Runs [`GO_TO`] (a face clicked in the toolbar) whichever panel has focus.
+/// Runs [`GO_TO`] and [`FOLLOW`] (a face clicked in the toolbar) whichever
+/// panel has focus.
 #[derive(Debug, Default)]
 pub(crate) struct PresenceActions;
 
 impl bae_ui::ActionHandler for PresenceActions {
     fn actions(&self) -> Vec<String> {
-        vec![GO_TO.to_owned()]
+        vec![GO_TO.to_owned(), FOLLOW.to_owned()]
     }
 
     fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
-        if inv.id != GO_TO {
+        if inv.id != GO_TO && inv.id != FOLLOW {
             return false;
         }
         let id = inv.id_param().unwrap_or_default();
         let people = others(cx.resources);
-        if let Some(c) = people.iter().find(|c| c.id == id) {
-            let session = crate::common::session(cx.resources);
+        let Some(c) = people.iter().find(|c| c.id == id) else {
+            return true;
+        };
+        let session = crate::common::session(cx.resources);
+        if inv.id == FOLLOW {
+            if let Some(collaborators) = cx.resources.get::<Collaborators>().cloned() {
+                toggle_follow(cx, &session, &collaborators, c);
+            }
+        } else {
             jump(cx, &session, c);
         }
         true
@@ -463,7 +556,7 @@ impl Panel for CollaboratorsPanel {
                         color::TEXT_STRONG,
                     );
                     let place = location(cx.stage, c);
-                    let follow_w = 64.0;
+                    let follow_w = 84.0;
                     p.with_clip_rect(rect.with_max_x(rect.right() - follow_w)).text(
                         pos2(rect.left() + 20.0, rect.top() + 28.0),
                         Align2::LEFT_CENTER,
@@ -473,20 +566,18 @@ impl Panel for CollaboratorsPanel {
                     );
                     let text = format!("{} {place}", c.name);
                     let resp = bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, &text);
-                    let toggle = Rect::from_min_max(
-                        pos2(rect.right() - follow_w, rect.top()),
-                        pos2(rect.right(), rect.top() + 24.0),
+                    let button = Rect::from_min_max(
+                        pos2(rect.right() - follow_w, rect.top() + 6.0),
+                        pos2(rect.right() - 4.0, rect.top() + 26.0),
                     );
-                    let mut on = following.as_deref() == Some(c.id.as_str());
-                    let mut toggle_ui = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(toggle)
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    let changed =
-                        bae_ui::widgets::checkbox(&mut toggle_ui, &mut on, tr("Follow")).changed();
-                    if changed {
-                        collaborators.follow(on.then(|| c.id.clone()));
+                    let on = following.as_deref() == Some(c.id.as_str());
+                    let pressed = follow_button(ui, button, c, on).clicked();
+                    #[cfg(test)]
+                    ui.ctx().data_mut(|d| {
+                        d.insert_temp(egui::Id::new((FOLLOW_BUTTON_TEST, c.id.as_str())), button)
+                    });
+                    if pressed {
+                        toggle_follow(cx, &session, &collaborators, c);
                     } else if resp.clicked() {
                         jump(cx, &session, c);
                     }
@@ -501,10 +592,57 @@ impl Panel for CollaboratorsPanel {
     }
 }
 
+/// Where a row's Follow button is (tests read it from the context's data,
+/// keyed with the collaborator's id).
+#[cfg(test)]
+pub(crate) const FOLLOW_BUTTON_TEST: &str = "presence.follow_button.rect";
+
+/// A row's Follow button: "Follow", or "Following" filled with their color
+/// while this follows them.
+fn follow_button(ui: &Ui, rect: Rect, c: &Collaborator, on: bool) -> egui::Response {
+    let label = if on { tr("Following") } else { tr("Follow") };
+    let resp = ui.interact(
+        rect,
+        ui.id().with(("follow", c.id.as_str())),
+        Sense::click(),
+    );
+    let p = ui.painter();
+    let (fill, ink) = if on {
+        (c.color, ink_on(c.color))
+    } else if resp.hovered() {
+        (color::HOVER, color::TEXT_STRONG)
+    } else {
+        (Color32::TRANSPARENT, color::TEXT)
+    };
+    p.rect_filled(rect, 3.0, fill);
+    if !on {
+        p.rect_stroke(
+            rect,
+            3.0,
+            Stroke::new(1.0, color::DIVIDER),
+            egui::StrokeKind::Inside,
+        );
+    }
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        theme::small(),
+        ink,
+    );
+    let said = format!("{label} {}", c.name);
+    bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, &said)
+}
+
 /// Chinese strings.
 pub(crate) const ZH: &[(&str, &str)] = &[
     ("Collaborators", "协作者"),
     ("Follow", "跟随"),
+    ("Following", "正在跟随"),
+    (
+        "Following {name} · Press Esc or click here to stop",
+        "正在跟随 {name} · 按 Esc 或点这里停止",
+    ),
     ("Effect Controls: {name}", "效果控件：{name}"),
     ("On “{name}”", "在“{name}”上"),
     ("Click to go where they are.", "点按以转到对方所在的位置。"),
