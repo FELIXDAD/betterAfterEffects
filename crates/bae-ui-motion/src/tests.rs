@@ -7758,3 +7758,44 @@ fn footage_is_rechecked_after_footage_edits_only() {
     );
     assert!(footage_changed(&h.stage, before));
 }
+
+/// The selected layers a viewer loop goes through are the same, in the same
+/// order, whether the selection is looked up in a list (a few layers) or a
+/// set (many): comp order for `layers_in`, selection order for `layers_at`.
+#[test]
+fn selected_layer_lookups_give_the_list_lookups_layers() {
+    let mut h = Harness::new();
+    let (comp, _, _) = h.comp_with_layers();
+    for _ in 0..40 {
+        h.run("layer.create", json!({"comp": comp, "kind": "null"}));
+    }
+    let evaluated = bae_anim::evaluate_comp(&h.stage, &comp, Time::ZERO).unwrap();
+    let all: Vec<PrimPath> = evaluated.layers.iter().map(|l| l.path.clone()).collect();
+    let missing = PrimPath::new("/comps/gone/layers/x").unwrap();
+    for n in [0, 3, 16, 17, all.len()] {
+        // Every third layer from the back, and one the comp does not have.
+        let mut selected: Vec<PrimPath> = all.iter().rev().step_by(3).take(n).cloned().collect();
+        selected.insert(selected.len() / 2, missing.clone());
+        let listed: Vec<&PrimPath> = evaluated
+            .layers
+            .iter()
+            .filter(|l| selected.contains(&l.path))
+            .map(|l| &l.path)
+            .collect();
+        let found: Vec<&PrimPath> = crate::common::layers_in(&evaluated, &selected)
+            .map(|l| &l.path)
+            .collect();
+        assert_eq!(found, listed, "{n} selected");
+        let in_order: Vec<&PrimPath> = selected
+            .iter()
+            .filter_map(|p| evaluated.layer(p))
+            .map(|l| &l.path)
+            .collect();
+        let at: Vec<&PrimPath> = crate::common::layers_at(&evaluated, &selected)
+            .map(|l| &l.path)
+            .collect();
+        assert_eq!(at, in_order, "{n} selected, in selection order");
+        let set = crate::common::PathSet::new(&selected);
+        assert!(all.iter().all(|p| set.contains(p) == selected.contains(p)));
+    }
+}

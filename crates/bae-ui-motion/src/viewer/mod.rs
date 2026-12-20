@@ -2169,10 +2169,8 @@ impl Panel for CompositionViewer {
         }
         // Text being edited shows its caret alone (AE: no box, no anchor).
         let text_edited = self.type_tool.edited_layer().cloned();
-        for l in comp
-            .layers
-            .iter()
-            .filter(|l| selected.contains(&l.path) && text_edited.as_ref() != Some(&l.path))
+        for l in
+            common::layers_in(&comp, &selected).filter(|l| text_edited.as_ref() != Some(&l.path))
         {
             let c = self
                 .prefs

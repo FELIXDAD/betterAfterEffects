@@ -64,18 +64,13 @@ impl Selection {
             (s.selected_effects.clone(), s.selected_layers.clone())
         };
         // Only a selected layer's selected tracker owns the Selection tool.
-        let Some((layer, effect)) = comp
-            .layers
-            .iter()
-            .filter(|layer| layers.contains(&layer.path))
-            .find_map(|layer| {
-                layer
-                    .effects
-                    .iter()
-                    .find(|e| e.enabled && e.match_name == MATCH_NAME && selected.contains(&e.path))
-                    .map(|e| (layer, e))
-            })
-        else {
+        let Some((layer, effect)) = crate::common::layers_in(comp, &layers).find_map(|layer| {
+            layer
+                .effects
+                .iter()
+                .find(|e| e.enabled && e.match_name == MATCH_NAME && selected.contains(&e.path))
+                .map(|e| (layer, e))
+        }) else {
             *self = Self::default();
             return false;
         };

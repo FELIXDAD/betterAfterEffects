@@ -38,6 +38,7 @@ pub(super) fn paint(
     looking_through: Option<&PrimPath>,
 ) {
     let (w, h) = (f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0);
+    let selected = crate::common::PathSet::new(selected);
     for l in &comp.layers {
         if !matches!(l.kind, LayerKind::Camera | LayerKind::Light) || !l.visible {
             continue;

@@ -748,19 +748,14 @@ impl TimelinePanel {
                 }
                 // AE: a closed group shows where the keyframes inside it are.
                 if !*open && !self.graph_mode {
-                    let tree = props::layer_tree(stage, layer);
-                    let mut times = std::collections::BTreeSet::new();
-                    if let Some(children) = super::group_children(&tree, id) {
-                        super::key_times(stage, children, &mut times);
-                    }
+                    let times = self.closed_group_keys(stage, layer, id);
                     let graph = Rect::from_min_max(pos2(axis.left, rect.top()), rect.max);
                     let p = graph_ui.painter().with_clip_rect(graph);
-                    for t in &times {
+                    for t in times.iter() {
                         p.circle_filled(pos2(axis.x(*t), cy), 2.5, color::TEXT_DIM);
                     }
                     #[cfg(test)]
-                    self.last_summary
-                        .push((id.clone(), times.into_iter().collect()));
+                    self.last_summary.push((id.clone(), times.to_vec()));
                 }
                 let x = l + cols.x(Column::Name) + row.depth as f32 * 14.0;
                 let tw = Rect::from_center_size(pos2(x + 6.0, cy), vec2(12.0, 12.0));

@@ -299,10 +299,7 @@ pub(crate) struct TransformDrag {
 impl TransformDrag {
     /// A drag of `layers` (they must be in `comp`).
     pub fn new(stage: &Stage, comp: &EvaluatedComp, layers: &[PrimPath], kind: Kind) -> Self {
-        let edits = comp
-            .layers
-            .iter()
-            .filter(|l| layers.contains(&l.path))
+        let edits = crate::common::layers_in(comp, layers)
             .map(|l| LayerEdit::of(stage, comp, l))
             .collect();
         TransformDrag {

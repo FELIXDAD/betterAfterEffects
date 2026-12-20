@@ -942,7 +942,7 @@ pub(super) fn frame(
         {
             return Press::Target(l);
         }
-        for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+        for l in crate::common::layers_in(comp, &selected) {
             if let Some(style) = style
                 && let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode))
                 && let Some(part) = g.hit(view, pos, style)
@@ -1712,7 +1712,7 @@ pub(super) fn frame(
             .as_ref()
             .and_then(|d| d.edits.first().map(|e| (&e.path, d)));
         let pointer = hover.unwrap_or_default();
-        for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+        for l in crate::common::layers_in(comp, &selected) {
             let Some(g) = Gizmo::of(l, view, gizmo_axes(style, options.axis_mode)) else {
                 continue;
             };
@@ -1907,7 +1907,7 @@ pub(super) fn center_anchors(
         (s.selected_layers.clone(), s.time(&info.path))
     };
     let mut edits = Vec::new();
-    for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for l in crate::common::layers_in(comp, &selected) {
         let Some((a, b)) = render::layer_bounds(l) else {
             continue;
         };

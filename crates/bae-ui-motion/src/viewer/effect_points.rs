@@ -70,7 +70,7 @@ fn handles(
         return Vec::new();
     };
     let mut out = Vec::new();
-    for layer in comp.layers.iter().filter(|l| layers.contains(&l.path)) {
+    for layer in crate::common::layers_in(comp, &layers) {
         let label = cx
             .stage
             .prim(&layer.path)
@@ -291,7 +291,7 @@ fn crypto_pick(
     if frame.comp != comp.path || frame.time != now {
         return None;
     }
-    for layer in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for layer in crate::common::layers_in(comp, &selected) {
         let Some(info) = frame.layers.get(&layer.path) else {
             continue;
         };

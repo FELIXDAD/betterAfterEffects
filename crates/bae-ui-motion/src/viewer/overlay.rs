@@ -144,7 +144,7 @@ pub(super) fn masks(
     view: &View,
     selected: &[PrimPath],
 ) {
-    for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for l in crate::common::layers_in(comp, selected) {
         for m in l
             .masks
             .iter()
@@ -194,7 +194,7 @@ pub(crate) fn editable_paths(
     shapes: Option<super::prefs::ViewerPrefs>,
 ) -> Vec<EditablePath> {
     let mut out = Vec::new();
-    for l in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for l in crate::common::layers_in(comp, selected) {
         // A locked mask cannot be selected or edited (AE).
         for m in l.masks.iter().filter(|m| {
             crate::masks::shown(stage, &l.path, &m.path) && !crate::masks::locked(stage, &m.path)

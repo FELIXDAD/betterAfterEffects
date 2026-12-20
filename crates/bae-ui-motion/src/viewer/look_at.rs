@@ -31,8 +31,9 @@ pub(crate) const ACTIONS: &[(&str, &str)] = &[
 /// camera that moves). 2D layers are not seen through the camera.
 fn points(comp: &EvaluatedComp, only: Option<&[PrimPath]>, skip: Option<usize>) -> Vec<DVec3> {
     let mut out = Vec::new();
+    let only = only.map(crate::common::PathSet::new);
     for (i, l) in comp.layers.iter().enumerate() {
-        if Some(i) == skip || !l.visible || only.is_some_and(|o| !o.contains(&l.path)) {
+        if Some(i) == skip || !l.visible || only.as_ref().is_some_and(|o| !o.contains(&l.path)) {
             continue;
         }
         if matches!(l.kind, LayerKind::Camera | LayerKind::Light) {

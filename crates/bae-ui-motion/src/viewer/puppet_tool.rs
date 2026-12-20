@@ -129,7 +129,7 @@ fn color(kind: &str) -> Color32 {
 /// The pins of the `selected` layers' Puppet effects.
 fn handles(selected: &[PrimPath], comp: &EvaluatedComp, view: &View) -> Vec<Handle> {
     let mut out = Vec::new();
-    for layer in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for layer in crate::common::layers_in(comp, selected) {
         for e in layer
             .effects
             .iter()
@@ -244,7 +244,7 @@ pub(crate) struct PuppetFrame {
 fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painter: &Painter) {
     use bae_effects::effects::puppet::{DENSITY, EXPANSION, OUTLINES, REFINEMENT, deform, mesh_of};
     let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(250, 215, 40, 150));
-    for layer in comp.layers.iter().filter(|l| selected.contains(&l.path)) {
+    for layer in crate::common::layers_in(comp, selected) {
         let Some((min, max)) = crate::render::layer_bounds(layer) else {
             continue;
         };
