@@ -6,7 +6,9 @@
 //!   ([`plan_trim`]); every video and audio track is copied for that range.
 //! * **Re-encode:** exact frames, decoded with [`AvSource`] and written with
 //!   [`AvWriterEncoder`] (ProRes 422 HQ, or 4444 when the source has alpha,
-//!   unless the request names a codec).
+//!   unless the request names a codec). 8-bit H.264 and HEVC go to the encoder
+//!   as the decoder's own 4:2:0 picture, as on Windows: converting each 4K
+//!   frame to RGB first took ~40 ms.
 
 use std::path::Path;
 
@@ -106,22 +108,34 @@ fn reencode(
         crate::meta::AlphaMode::Opaque
     };
     settings.color = video.color.clone();
+    // The clip is tagged with the matrix BAE reads the source with, also when
+    // the source is untagged (BT.601 for SD): its Y'CbCr goes over as it is.
+    settings.color.matrix = video.color.matrix.resolved(video.width, video.height);
     settings.pixel_aspect = video.pixel_aspect;
-    let mut encoder: Box<dyn Encoder> = Box::new(super::AvWriterEncoder::new(&settings)?);
+    let mut encoder = Box::new(super::AvWriterEncoder::new(&settings)?);
     for index in plan.first_frame..=plan.last_frame {
-        let frame = match source.decode_cpu(&FrameRequest::new(index)) {
-            Ok(frame) => frame,
-            Err(error) => {
-                encoder.abort();
-                return Err(error);
-            }
-        };
-        if let Err(error) = encoder.push_frame(&frame) {
+        if let Err(error) = write_frame(source, &mut encoder, index) {
             encoder.abort();
             return Err(error);
         }
     }
     encoder.finish().map(|_| ())
+}
+
+/// Writes source frame `index`: the decoder's own 8-bit 4:2:0 picture as it
+/// is (the encoder takes YCbCr, so there is no reason to go through RGB);
+/// anything else, or a picture of another size, decoded to RGB as before.
+fn write_frame(
+    source: &mut AvSource,
+    encoder: &mut super::AvWriterEncoder,
+    index: i64,
+) -> Result<(), MediaError> {
+    let buffer = source.pixel_buffer(index)?;
+    if super::native_yuv_bits(&buffer) == Some(8) && encoder.push_pixel_buffer(&buffer)? {
+        return Ok(());
+    }
+    let frame = source.decode_cpu(&FrameRequest::new(index))?;
+    encoder.push_frame(&frame)
 }
 
 struct TrackCopy {
