@@ -1098,10 +1098,13 @@ fn param_row(
             );
         } else {
             // A checkbox's name is beside its box: its marks stay at the end
-            // of the (empty) name column, in line with the others.
+            // of the (empty) name column, in line with the others, and so
+            // does its row for the pointers on it.
+            let w = (left + value_x(ui) - 4.0 - ui.cursor().left()).max(0.0);
+            let row = Rect::from_min_size(ui.cursor().min, vec2(w, ROW_H));
+            crate::presence::property_row(ui, cx, effect, &attr, row);
             let marks = crate::origin::Marks::of(cx, effect, &attr);
             if !marks.is_empty() {
-                let w = (left + value_x(ui) - 4.0 - ui.cursor().left()).max(0.0);
                 let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
                 marks.paint_at_end(ui, r, effect, &attr);
             }
