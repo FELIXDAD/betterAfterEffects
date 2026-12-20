@@ -48,6 +48,7 @@ pub(crate) mod flags {
     pub const OCCLUDE: u32 = 16384;
     /// Magnified texture sampling with AE's bicubic (Keys, a = −0.75).
     pub const BICUBIC: u32 = 32768;
+    pub const AREA: u32 = 65536;
 }
 
 /// Which fragment entry point a composite pipeline uses: plain draws never pay
@@ -345,6 +346,7 @@ pub(crate) struct Pipelines {
     layout: wgpu::PipelineLayout,
     pub draws_layout: wgpu::BindGroupLayout,
     pub textures_layout: wgpu::BindGroupLayout,
+    area: Option<wgpu::ComputePipeline>,
     /// By target format, blend kind and motion blur (`fs_motion`).
     composite: FxHashMap<(wgpu::TextureFormat, BlendKind, Variant), wgpu::RenderPipeline>,
     pub sampler: wgpu::Sampler,
@@ -428,6 +430,7 @@ impl Shared {
             layout: b.layout.clone(),
             draws_layout: b.draws_layout.clone(),
             textures_layout: b.textures_layout.clone(),
+            area: None,
             composite: FxHashMap::default(),
             sampler: b.sampler.clone(),
             dummy: b.dummy.clone(),
@@ -673,6 +676,14 @@ impl Pipelines {
                 },
                 tex(4),
                 tex(5),
+                wgpu::BindGroupLayoutEntry {
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    ..tex(6)
+                },
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -732,6 +743,10 @@ impl Pipelines {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(&dummy),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&dummy),
+                },
             ],
         });
 
@@ -786,6 +801,7 @@ impl Pipelines {
             layout,
             draws_layout,
             textures_layout,
+            area: None,
             composite: FxHashMap::default(),
             sampler,
             dummy,
@@ -908,6 +924,22 @@ impl Pipelines {
         self.composite.get(&key)
     }
 
+    pub fn area_pipeline(&mut self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+        self.area.get_or_insert_with(|| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("bae-render.area"),
+                layout: None,
+                module: &device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("bae-render.area"),
+                    source: wgpu::ShaderSource::Wgsl(wgsl!("area.wgsl").into()),
+                }),
+                entry_point: Some("cs_area"),
+                compilation_options: Default::default(),
+                cache: None,
+            })
+        })
+    }
+
     /// A texture bind group (unused slots get the dummy texture; `shadow` is
     /// the shadow atlas of lit layers).
     #[allow(clippy::too_many_arguments)]
@@ -919,14 +951,19 @@ impl Pipelines {
         dst: Option<&wgpu::TextureView>,
         mask: Option<&wgpu::TextureView>,
         shadow: Option<&wgpu::TextureView>,
+        area: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
         let key: TextureKey = [src, matte, dst, mask, shadow].map(|v| v.cloned());
+        // A reduction belongs to just this draw. Do not retain its texture.
+        if area.is_some() {
+            return self.create_textures(device, src, matte, dst, mask, shadow, area);
+        }
         let frame = self.frame;
         if let Some((group, used)) = self.bind_groups.get_mut(&key) {
             *used = frame;
             return group.clone();
         }
-        let group = self.create_textures(device, src, matte, dst, mask, shadow);
+        let group = self.create_textures(device, src, matte, dst, mask, shadow, area);
         self.bind_groups.insert(key, (group.clone(), frame));
         group
     }
@@ -940,6 +977,7 @@ impl Pipelines {
         dst: Option<&wgpu::TextureView>,
         mask: Option<&wgpu::TextureView>,
         shadow: Option<&wgpu::TextureView>,
+        area: Option<&wgpu::TextureView>,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bae-render.textures"),
@@ -968,6 +1006,10 @@ impl Pipelines {
                 wgpu::BindGroupEntry {
                     binding: 5,
                     resource: wgpu::BindingResource::TextureView(shadow.unwrap_or(&self.dummy)),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(area.unwrap_or(&self.dummy)),
                 },
             ],
         })

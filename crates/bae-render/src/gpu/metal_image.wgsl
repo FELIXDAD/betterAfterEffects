@@ -49,7 +49,7 @@ fn fs_image(in: ImageVertex) -> @location(0) vec4<f32> {
         src = textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * in.sampling.xy, 0.0);
     } else {
         // The box already weighs the layer's edge.
-        src = area_sample(u, in.widths, in.rect, in.sampling.xy, in.straight != 0u);
+        src = area_sample(u, in.widths, in.rect, in.sampling.xy, in.straight != 0u, false);
         k = 1.0;
     }
     if in.straight != 0u {

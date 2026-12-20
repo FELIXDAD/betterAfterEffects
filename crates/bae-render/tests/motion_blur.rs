@@ -336,3 +336,37 @@ fn nested_samples_use_the_layers_essential_properties() {
         "{xs:?}"
     );
 }
+
+#[test]
+fn tiny_projected_image_integrates_odd_edges_at_each_shutter_position() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut comp = comp_with_samples(2);
+    let mut inner = RenderComp::new(p("/comps/inner"), 1025, 513);
+    let mut fill = solid([1025, 513]);
+    fill.path = p("/comps/inner/layers/fill");
+    inner.layers.push(fill);
+    let mut layer = RenderLayer::new(
+        p("/comps/main/layers/inner"),
+        LayerContent::Comp(Arc::new(inner)),
+    );
+    let at = |x| {
+        DAffine2::from_translation(DVec2::new(x, 10.0))
+            * DAffine2::from_scale(DVec2::splat(1.0 / 1024.0))
+    };
+    layer.transform = at(10.5);
+    layer.motion_samples = [10.0, 11.0]
+        .into_iter()
+        .map(|x| LayerSample {
+            transform: at(x),
+            matrix_3d: None,
+        })
+        .collect();
+    comp.layers.push(layer);
+    let img = render(&mut r, &comp);
+    for x in 10..=11 {
+        let alpha = img.px(x, 10)[3];
+        assert!(alpha.abs_diff(64) <= 1, "x {x}: {alpha}");
+    }
+    assert_eq!(img.px(12, 10)[3], 0);
+}
