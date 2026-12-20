@@ -969,6 +969,43 @@ fn key_takes_a_property_for_its_index() {
 }
 
 #[test]
+fn angle_control_omitted_default_keeps_the_pick_whip_connected() {
+    let scene = stage(|b| {
+        let layer = b.layer(MAIN, "Card", "solid");
+        b.set(&layer, "three_d", true);
+        b.prim(&format!("{layer}/effects"), PrimType::FOLDER);
+        for name in ["Tilt", "Turn"] {
+            let fx = format!("{layer}/effects/{name}");
+            b.prim(&fx, PrimType::EFFECT)
+                .set(&fx, "match_name", "ADBE Angle Control")
+                .set(&fx, "name", name);
+            if name == "Turn" {
+                let mut angle = AttrSpec::default();
+                angle.keyframes.insert(secs(0.0), Keyframe::linear(10.0));
+                angle.keyframes.insert(secs(1.0), Keyframe::linear(30.0));
+                b.spec(&fx, "param:0001", angle);
+            }
+        }
+        b.expr(
+            &layer,
+            "transform:rotation_x",
+            13.0,
+            r#"value + effect("Tilt")("ADBE Angle Control-0001")"#,
+        );
+        b.expr(
+            &layer,
+            "transform:rotation",
+            5.0,
+            r#"value + effect("Turn")("ADBE Angle Control-0001")"#,
+        );
+    });
+    let frame = eval(&scene, 0.5);
+    assert!(frame.errors.is_empty(), "{:?}", frame.errors);
+    assert_eq!(frame.layers[0].transform.rotation.x, 13.0);
+    assert_eq!(frame.layers[0].transform.rotation.z, 25.0);
+}
+
+#[test]
 fn expression_controls_by_name_index_and_layer_reference() {
     let s = stage(|b| {
         let l = b.layer(MAIN, "controls", "null");

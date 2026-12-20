@@ -1270,6 +1270,12 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 }
             }
         }
+        // AE can omit the Angle property entirely when it is zero. The
+        // pick whip still targets it, including in headless evaluations
+        // where the application's effect definitions are not installed.
+        if match_name == "ADBE Angle Control" && !params.iter().any(|(id, _)| id == "0001") {
+            params.push(("0001".into(), Prop::Static(Value::Float(0.0))));
+        }
         let fixed_params = params
             .iter()
             .map(|(id, p)| match p {
