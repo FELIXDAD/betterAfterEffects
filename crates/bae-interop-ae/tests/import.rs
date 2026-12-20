@@ -2260,3 +2260,63 @@ fn layers_showing_their_footages_styles_export_them() {
     );
     assert!(exported(&r).is_none());
 }
+
+/// build_t28.jsx: each layer's Preserve Underlying Transparency, sampling
+/// and frame blending (Frame Mix, Pixel Motion), on solids and pre-comp
+/// layers, are read from AE's file and come back from BAE's own `.aep`.
+#[test]
+fn layer_switches_are_read_and_round_trip_through_a_new_aep() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t28");
+    let expected: &[(&str, bool, &str, &str)] = &[
+        ("defaults", false, "bilinear", "off"),
+        ("preserve", true, "bilinear", "off"),
+        ("bicubic", false, "bicubic", "off"),
+        ("frame mix", false, "bilinear", "frame_mix"),
+        ("pixel motion", false, "bilinear", "pixel_motion"),
+        ("pre-comp defaults", false, "bilinear", "off"),
+        ("pre-comp frame mix", false, "bilinear", "frame_mix"),
+        ("pre-comp pixel motion", false, "bilinear", "pixel_motion"),
+        ("pre-comp all", true, "bicubic", "pixel_motion"),
+        ("draft bicubic", false, "bicubic", "off"),
+    ];
+    let layers: Vec<PrimPath> = r
+        .stage
+        .traverse()
+        .into_iter()
+        .filter(|p| {
+            r.stage
+                .prim(p)
+                .is_some_and(|v| v.is_a(&bae_model::PrimType::LAYER))
+        })
+        .collect();
+    let mut seen = 0;
+    for &(name, preserve, sampling, blending) in expected {
+        let layer = layers
+            .iter()
+            .find(|p| r.value(p.as_str(), "name") == Some(Value::String(name.into())))
+            .unwrap_or_else(|| panic!("layer {name}"));
+        // Unset: the schema's default.
+        let got = |attr: &str, default: Value| r.value(layer.as_str(), attr).unwrap_or(default);
+        let off = Value::Bool(false);
+        assert_eq!(
+            got("preserve_transparency", off),
+            Value::Bool(preserve),
+            "{name}"
+        );
+        let (bilinear, none) = (Value::Enum("bilinear".into()), Value::Enum("off".into()));
+        assert_eq!(
+            got("sampling", bilinear),
+            Value::Enum(sampling.into()),
+            "{name}"
+        );
+        assert_eq!(
+            got("frame_blending", none),
+            Value::Enum(blending.into()),
+            "{name}"
+        );
+        seen += 1;
+    }
+    assert_eq!(seen, expected.len());
+    assert_fresh_aep_round_trip("t28");
+}
