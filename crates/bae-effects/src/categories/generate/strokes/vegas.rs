@@ -265,7 +265,7 @@ pub(super) fn contour_kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderErr
         rt,
         FORMAT,
         LABEL,
-        include_str!("vegas.wgsl"),
+        bae_gpu::wgsl!("vegas.wgsl"),
         UNIFORM_SIZE,
         1,
     )

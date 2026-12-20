@@ -23,9 +23,9 @@ fn kernel(
         || {
             let wgsl = [
                 image_grid::CHANNEL_MATH,
-                include_str!("../../../shaders/image_grid.wgsl"),
-                include_str!("../../../shaders/generated_blend.wgsl"),
-                include_str!("bucket.wgsl"),
+                bae_gpu::wgsl!("../../../shaders/image_grid.wgsl"),
+                bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl"),
+                bae_gpu::wgsl!("bucket.wgsl"),
             ]
             .concat()
             .replace("bae_unpremultiply", "fx_unpremult")

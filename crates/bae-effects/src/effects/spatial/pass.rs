@@ -7,7 +7,7 @@ use bae_gpu::wgpu;
 use std::sync::Arc;
 
 const UNIFORM_SIZE: u32 = 160;
-const SOURCE: &str = include_str!("spatial.wgsl");
+const SOURCE: &str = bae_gpu::wgsl!("spatial.wgsl");
 const ENTRIES: &[&str] = &[
     "matte_choke",
     "directional",
@@ -48,7 +48,7 @@ fn pipeline(
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: "bae.effects.spatial",
-            wgsl: format!("{SOURCE}\n{}", include_str!("stylize/stylize.wgsl"))
+            wgsl: format!("{SOURCE}\n{}", bae_gpu::wgsl!("stylize/stylize.wgsl"))
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,
             bindings: vec![

@@ -125,7 +125,7 @@ impl Pass {
             ];
             let mut source = [
                 image_grid::CHANNEL_MATH,
-                include_str!("../shaders/image_grid.wgsl"),
+                bae_gpu::wgsl!("../shaders/image_grid.wgsl"),
                 &snippet.wgsl,
             ]
             .concat();
@@ -141,7 +141,7 @@ impl Pass {
                 names.push(format!("table{i}"));
             }
             let names: Vec<_> = names.iter().map(String::as_str).collect();
-            source += &include_str!("lut.wgsl")
+            source += &bae_gpu::wgsl!("lut.wgsl")
                 .replace("WORKING_FORMAT", crate::blur::format_name(format)?)
                 .replace(
                     "APPLY_LUT",

@@ -86,10 +86,11 @@ fn write_shaders(buf: &mut String, shaders: &[(String, ShaderInfo)]) -> Result<(
                 .map(|binding| binding.location.1)
                 .collect::<Vec<_>>();
             writeln!(buf, "            wgsl: WgslSource {{")?;
+            // BAE patch: shipped without comments, indentation and blank lines.
             writeln!(
                 buf,
                 "                code: Cow::Borrowed({:?}),",
-                info.source
+                minify_wgsl(&info.source)
             )?;
             writeln!(
                 buf,
@@ -105,6 +106,23 @@ fn write_shaders(buf: &mut String, shaders: &[(String, ShaderInfo)]) -> Result<(
     writeln!(buf, "    }};")?;
     writeln!(buf, "}}")?;
     Ok(())
+}
+
+/// BAE patch: `src` without `//` comments, indentation and blank lines (WGSL has no
+/// string literals, so `//` always starts a comment). Tokens and their order are
+/// unchanged; the same rule as `bae_gpu::wgsl_text`.
+#[cfg_attr(not(feature = "wgsl"), allow(dead_code))]
+fn minify_wgsl(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    for line in src.lines() {
+        let code = line.split_once("//").map_or(line, |(code, _)| code);
+        let code = code.trim_matches([' ', '\t', '\r']);
+        if !code.is_empty() {
+            out.push_str(code);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 #[cfg(not(feature = "msl"))]

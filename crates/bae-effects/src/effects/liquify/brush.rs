@@ -26,7 +26,7 @@ pub(super) fn kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
             Ok(KernelSource {
                 label: LABEL,
                 entry: "brush",
-                wgsl: include_str!("brush.wgsl").into(),
+                wgsl: bae_gpu::wgsl!("brush.wgsl").into(),
                 bindings: vec![
                     (0, Binding::Uniform(64)),
                     (1, Binding::ReadBuffer),

@@ -50,7 +50,7 @@ pub(crate) struct DisplayColor {
 }
 
 fn source(snippet: &GpuSnippet) -> String {
-    let mut s = String::from(include_str!("gpu/output.wgsl"));
+    let mut s = String::from(bae_gpu::wgsl!("gpu/output.wgsl"));
     s.push('\n');
     s.push_str(&snippet.wgsl);
     s.push_str(&format!(
