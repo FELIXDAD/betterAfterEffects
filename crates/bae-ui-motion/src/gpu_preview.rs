@@ -419,6 +419,8 @@ pub(crate) struct GpuPreview {
     /// ([`comp_may_wait`]), for which comp, project version and effect
     /// table.
     may_wait: Option<(CompKey, bool)>,
+    /// Whether the user came back after being away.
+    presence: Presence,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -519,6 +521,7 @@ impl GpuPreview {
             live_warm_frame: None,
             effects_prepared: PrepareKey::default(),
             may_wait: None,
+            presence: Presence::default(),
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -1180,16 +1183,32 @@ impl GpuPreview {
     /// ready in the background ([`bae_render::Effect::prepare`]: an AE
     /// plug-in starts and warms up its runner, one plug-in after another)
     /// when the comp, the project or the effect table changed (plug-ins
-    /// found after the comp was shown), so a frame that shows them does
-    /// not wait for that. Not while `busy` (an edit, a drag, playback):
-    /// the comp is looked at once that ends.
+    /// found after the comp was shown), and when the user comes back
+    /// (`input`, `focused`: [`Presence`]) after runners were stopped for
+    /// going unused, so a frame that shows them does not wait for that.
+    /// Not while `busy` (an edit, a drag, playback): the comp is looked at
+    /// once that ends.
     pub(crate) fn prepare_effects(
         &mut self,
         resources: &Resources,
         stage: &Stage,
         comp: &bae_model::PrimPath,
         busy: bool,
+        input: bool,
+        focused: bool,
     ) {
+        // Back after being away, with runners stopped meanwhile: again.
+        if self
+            .presence
+            .returned(std::time::Instant::now(), input, focused)
+        {
+            let readiness = bae_render::effect::readiness_generation();
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "the user came back (effects let go of what they had ready {readiness} times)"
+            );
+            self.effects_prepared.user_returned(readiness);
+        }
         let effects = resources.get::<PreviewEffects>();
         let key = (
             comp.clone(),
@@ -1202,7 +1221,13 @@ impl GpuPreview {
         let Some(effects) = effects else {
             return;
         };
-        for effect in comp_effects(stage, comp) {
+        let names = comp_effects(stage, comp);
+        tracing::debug!(
+            target: "bae_ui_motion::viewer",
+            "the effects of {comp} get ready ({} kinds)",
+            names.len()
+        );
+        for effect in names {
             if let Some(e) = effects.0.get(&bae_render::effect::registry_id(&effect)) {
                 e.prepare();
             }
@@ -1597,19 +1622,74 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
 pub(crate) type CompKey = (bae_model::PrimPath, u64, Option<u64>);
 
 /// The comp, project version and effect table whose effects were last
-/// asked to get ready ([`GpuPreview::prepare_effects`]).
+/// asked to get ready ([`GpuPreview::prepare_effects`]), and how many times
+/// effects had let go of that then ([`bae_render::effect::readiness_lost`]).
 #[derive(Debug, Default)]
-pub(crate) struct PrepareKey(Option<CompKey>);
+pub(crate) struct PrepareKey {
+    key: Option<CompKey>,
+    readiness: u64,
+}
 
 impl PrepareKey {
     /// Whether to look at the comp of `key` now: never while `busy`, then
     /// once for each comp, project version and effect table.
     pub(crate) fn due(&mut self, key: CompKey, busy: bool) -> bool {
-        if busy || self.0.as_ref() == Some(&key) {
+        if busy || self.key.as_ref() == Some(&key) {
             return false;
         }
-        self.0 = Some(key);
+        self.key = Some(key);
+        self.readiness = bae_render::effect::readiness_generation();
         true
+    }
+
+    /// The user came back ([`Presence`]): the comp is looked at again if
+    /// effects let go of what they had ready since (`readiness`).
+    pub(crate) fn user_returned(&mut self, readiness: u64) {
+        if readiness != self.readiness {
+            self.key = None;
+            self.readiness = readiness;
+        }
+    }
+}
+
+/// The user is away after this long without pointer or keyboard input.
+pub(crate) const AWAY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Whether the user came back to the window: the first pointer or keyboard
+/// input after [`AWAY`] without, the window focused again, or the first
+/// frame after [`AWAY`] without any (an app idle behind others draws
+/// none, not even when it loses the focus).
+#[derive(Debug, Default)]
+pub(crate) struct Presence {
+    last_input: Option<std::time::Instant>,
+    last_frame: Option<std::time::Instant>,
+    focused: bool,
+}
+
+impl Presence {
+    /// This frame's input (`input`: pointer or keys) and focus at `now`:
+    /// whether the user just came back.
+    pub(crate) fn returned(&mut self, now: std::time::Instant, input: bool, focused: bool) -> bool {
+        let away = |t: Option<std::time::Instant>| {
+            t.is_some_and(|t| now.saturating_duration_since(t) >= AWAY)
+        };
+        let back =
+            (input && away(self.last_input)) || (focused && !self.focused) || away(self.last_frame);
+        if focused != self.focused || back {
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "presence: focused {} -> {focused}, input {input}, since input {:?}, since frame {:?}, back {back}",
+                self.focused,
+                self.last_input.map(|t| now.saturating_duration_since(t)),
+                self.last_frame.map(|t| now.saturating_duration_since(t)),
+            );
+        }
+        if input {
+            self.last_input = Some(now);
+        }
+        self.last_frame = Some(now);
+        self.focused = focused;
+        back
     }
 }
 

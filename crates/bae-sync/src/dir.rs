@@ -1859,7 +1859,7 @@ impl DirTransport {
         let path = self.log_path(doc);
         #[cfg(test)]
         seam::hit(seam::Point::FreshWrite, &path);
-        match File::open(&path).and_then(|mut f| read_header_kind(&mut f)) {
+        match transient(&path, || File::open(&path)).and_then(|mut f| read_header_kind(&mut f)) {
             Ok(Header::Newer(v)) => {
                 self.found_newer(doc, &path, v);
                 // What we were to write is not written: `close` says so.
@@ -1894,7 +1894,7 @@ impl DirTransport {
             f.write_all(&bytes)?;
             f.sync_all()?;
             drop(f);
-            fs::rename(&tmp, &path)
+            transient(&path, || fs::rename(&tmp, &path))
         };
         if let Err(e) = write() {
             let _ = fs::remove_file(&tmp);
@@ -2742,7 +2742,7 @@ impl Transport for DirTransport {
 /// write first). `false`: the log is gone or was replaced and must be rewritten.
 fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
     let path = own.path.clone();
-    let actual = match fs::metadata(&path) {
+    let actual = match transient(&path, || fs::metadata(&path)) {
         // Something other than a file in the log's place is an error, not a log
         // that was cut short: a directory's length means nothing (0 on Windows,
         // 64 plus 32 per entry on APFS, 4096 on ext4), so comparing it with
@@ -2757,7 +2757,9 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
     if actual < own.len {
         return Ok(false);
     }
-    let mut f = match OpenOptions::new().read(true).append(true).open(&path) {
+    let mut f = match transient(&path, || {
+        OpenOptions::new().read(true).append(true).open(&path)
+    }) {
         Ok(f) => f,
         // Deleted since the check above (by a cleanup pass that took us for gone).
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -2774,9 +2776,7 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
         // FILE_WRITE_DATA, which setting the end of the file needs, so
         // `f.set_len` fails there with access denied. `f` then appends at the new
         // end of the file.
-        OpenOptions::new()
-            .write(true)
-            .open(&path)
+        transient(&path, || OpenOptions::new().write(true).open(&path))
             .and_then(|w| w.set_len(own.len))
             .map_err(SyncError::io(&path))?;
     }
@@ -2824,6 +2824,70 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
     }
     own.len = expected;
     Ok(true)
+}
+
+/// How long a step on our own log waits out Windows refusing it for a
+/// moment ([`transient`]).
+#[cfg(windows)]
+const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
+
+/// `op` on our own log, tried again while Windows refuses it for a moment:
+/// a log deleted while someone has it open stays "delete pending" under its
+/// name until they close it (opening it, or renaming a file onto it, fails
+/// with access denied meanwhile), and a program holding it without sharing
+/// it (a virus scanner, a backup) makes opening it a sharing or lock
+/// violation. A link used to fail on the first such refusal: a hub's store
+/// said its project directory failed and saved nothing until it reopened
+/// the link 5 seconds later; an app's shared-folder link went offline and
+/// connected again. Still refused after `TRANSIENT_WAIT`: that error, its
+/// message saying how long it waited (a log that was deleted is not found
+/// by then, and repaired as usual). Other errors, and access denied for good
+/// ([`is_transient`]), are returned at once; elsewhere such a refusal lasts:
+/// `op` runs once there.
+///
+/// The wait blocks the caller: `DirTransport` runs on a thread of its own
+/// in the app and in the hub (`ThreadedTransport`), never on the UI's or
+/// the relay's.
+fn transient<T>(path: &Path, mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    #[cfg(windows)]
+    {
+        let start = Instant::now();
+        loop {
+            match op() {
+                Err(e) if is_transient(&e, path) => {
+                    let waited = start.elapsed();
+                    if waited >= TRANSIENT_WAIT {
+                        let message =
+                            format!("{e} (still refused after {:.1} s)", waited.as_secs_f64());
+                        return Err(io::Error::new(e.kind(), message));
+                    }
+                    std::thread::sleep(LOCK_RETRY);
+                }
+                r => return r,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        op()
+    }
+}
+
+/// A refusal that passes: a sharing or lock violation (32, 33: another
+/// program has the file open), or access denied while `path` (the log's
+/// place) holds no directory and no read-only file. Windows also denies
+/// access to a log deleted while someone has it open ("delete pending"), and
+/// to a rename onto one held without sharing deletion; a directory or a
+/// read-only file in the log's place denies it for good, so that fails at
+/// once, as before (`a_log_refused_for_good_fails_at_once`).
+#[cfg(windows)]
+fn is_transient(e: &io::Error, path: &Path) -> bool {
+    if matches!(e.raw_os_error(), Some(32 | 33)) {
+        return true;
+    }
+    e.kind() == io::ErrorKind::PermissionDenied
+        && !fs::metadata(path).is_ok_and(|m| m.is_dir() || m.permissions().readonly())
 }
 
 /// Create the directory `dir` if it is not there; its parent must be.
@@ -3931,6 +3995,131 @@ mod tests {
         let s = summary_of(&path);
         assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
         assert!(t.close().is_ok());
+    }
+
+    /// Windows refuses a step on our log for a moment while another program
+    /// has it open: a virus scanner or a backup that does not share it, or
+    /// anyone at all once it was deleted (it stays "delete pending" under its
+    /// name until they close it). The step waits for them instead of failing
+    /// the link (a hub's store said its project directory failed and saved
+    /// nothing until it reopened the link).
+    #[cfg(windows)]
+    #[test]
+    fn a_log_another_program_holds_for_a_moment_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ: u32 = 0x1;
+        const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+        // Open like that program, and close again after a moment.
+        fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
+            let f = OpenOptions::new()
+                .read(true)
+                .share_mode(share)
+                .open(path)
+                .unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(f);
+            })
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+
+        // Not shared for writing: appending is a sharing violation.
+        let held = hold(&path, SHARE_READ);
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        held.join().unwrap();
+        assert_eq!(summary_of(&path).records, 2);
+        assert_eq!(t.stats().repairs, 0);
+
+        // Not shared for deleting: compacting, the rename onto it is refused.
+        let held = hold(&path, SHARE_READ);
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        held.join().unwrap();
+        let s = summary_of(&path);
+        assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
+        assert_eq!(t.stats().compactions, 1);
+
+        // Deleted while open: gone once it is closed, and repaired as any
+        // deleted log. (Where deleting removes the name at once, as on NTFS
+        // with POSIX semantics, it is gone from the start.) What the appends
+        // above asked for (compacting the log) is not what this looks at.
+        t.inbox.clear();
+        let held = hold(&path, SHARE_ALL);
+        fs::remove_file(&path).unwrap();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        held.join().unwrap();
+        assert_eq!(t.stats().repairs, 1);
+        // Asked for a snapshot (again 100 ms later if this runner reads
+        // slowly: how often is not what this looks at).
+        assert!(requests(&mut t) >= 1);
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        let s = summary_of(&path);
+        assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
+        assert!(t.close().is_ok());
+    }
+
+    /// Held for longer than that: the step fails as before, and its error
+    /// says how long it waited.
+    #[cfg(windows)]
+    #[test]
+    fn a_log_held_for_longer_fails_saying_how_long_it_waited() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0x1)
+            .open(&path)
+            .unwrap();
+        let started = Instant::now();
+        let e = t.send(updates(&b.v2, &b.update)).unwrap_err();
+        assert!(started.elapsed() >= TRANSIENT_WAIT, "{e}");
+        assert!(e.to_string().contains("(still refused after 2."), "{e}");
+        drop(held);
+    }
+
+    /// A read-only file or a directory in the log's place refuses for good:
+    /// the step fails at once, as before, without waiting.
+    #[cfg(windows)]
+    #[test]
+    // On Windows `set_readonly(false)` only clears the read-only attribute.
+    #[allow(clippy::permissions_set_readonly_false)]
+    fn a_log_refused_for_good_fails_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&path, perms.clone()).unwrap();
+        let started = Instant::now();
+        assert!(t.send(updates(&b.v2, &b.update)).is_err());
+        assert!(
+            started.elapsed() < TRANSIENT_WAIT,
+            "{:?}",
+            started.elapsed()
+        );
+        perms.set_readonly(false);
+        fs::set_permissions(&path, perms).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        let started = Instant::now();
+        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        assert!(
+            started.elapsed() < TRANSIENT_WAIT,
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

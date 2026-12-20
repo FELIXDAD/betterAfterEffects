@@ -77,6 +77,9 @@ struct State {
     idle: bool,
     /// The active comp and project stamp its idle hooks last saw.
     idled: Option<(Option<u32>, u64)>,
+    /// When the runner last rendered or answered (it is stopped after
+    /// [`OWN_IDLE`] without).
+    used: Option<Instant>,
 }
 
 /// The plug-ins of the registered effects (for idle time).
@@ -126,10 +129,13 @@ pub fn idle(
 /// preview), each in a runner of its own while BAE goes on.
 #[derive(Default)]
 struct Ahead {
-    /// Runners free to take a frame.
-    idle: Vec<(Runner, MemoryBuffer)>,
+    /// Runners free to take a frame, with when each became free (it is
+    /// stopped after [`AHEAD_IDLE`]).
+    idle: Vec<((Runner, MemoryBuffer), Instant)>,
     /// Runners started, idle or rendering.
     runners: usize,
+    /// What they and the ones starting hold of [`AHEAD_SLOTS`].
+    charged: u64,
     /// Runners being started (and warmed up) in the background.
     starting: usize,
     /// Frames being rendered or rendered.
@@ -155,6 +161,9 @@ struct AheadFrame {
     /// Where its output is in its runner's frame memory.
     at: u64,
     job: std::thread::JoinHandle<Rendered>,
+    /// When it was started: one never asked for holds its runner until it
+    /// is stopped with the idle ones ([`Plugin::reclaim`]).
+    started: Instant,
 }
 
 /// A frame rendered ahead, done: the runner back (`None`: it died), its
@@ -270,8 +279,9 @@ fn ramp(frame: &Frame) -> Vec<u8> {
     row.repeat(h)
 }
 
-/// What the system must have free (without swapping) for another plug-in's
-/// runner to warm up ahead of its first frame ([`Plugin::prepare`]): a
+/// What the system must have free (without swapping) for another runner
+/// to start ahead of time (warming up, [`Plugin::prepare`], or rendering
+/// ahead, [`Plugin::start_ahead_runners`]): a
 /// Sapphire runner holds 0.1–0.4 GB once it rendered (ten effects, 30
 /// runners: 3.8 GB at most), a 4K float frame in and out another 0.27 GB;
 /// 2 GiB leaves the rest to the frames being rendered and the preview cache.
@@ -296,23 +306,47 @@ enum Warmed {
 /// asked for, and whether the thread doing it runs.
 struct WarmUpQueue {
     plugins: Vec<(std::sync::Weak<Plugin>, WarmUp)>,
-    running: bool,
+    /// Threads warming up ([`warm_up_threads`]).
+    running: usize,
 }
 
 static WARM_UP_QUEUE: Mutex<WarmUpQueue> = Mutex::new(WarmUpQueue {
     plugins: Vec::new(),
-    running: false,
+    running: 0,
 });
 
-/// Warms the queued plug-ins' runners up, one after another, while memory
-/// allows; ends when the queue is empty.
+/// Plug-ins warmed up at once with memory to spare ([`warm_up_threads`]).
+/// Ten Sapphire effects one after another took about 5 s, the user's
+/// first edit after coming back waiting for the rest; a few of them spend
+/// 2 s in their first frame however busy the machine is.
+const WARM_UP_PARALLEL: usize = 3;
+
+/// Threads warming plug-ins up: [`WARM_UP_PARALLEL`] while the system has
+/// twice [`WARM_UP_ROOM`] free (`available`), else one.
+fn warm_up_threads(available: Option<u64>) -> usize {
+    match available {
+        Some(free) if free >= 2 * WARM_UP_ROOM => WARM_UP_PARALLEL,
+        _ => 1,
+    }
+}
+
+/// The system has [`WARM_UP_ROOM`] free for another runner (or does not
+/// tell).
+fn room_for_runner() -> bool {
+    bae_platform::memory::available_bytes().is_none_or(|free| free >= WARM_UP_ROOM)
+}
+
+/// Warms the queued plug-ins' runners up, one after another on each of up
+/// to [`warm_up_threads`] threads, while memory allows; a thread ends when
+/// the queue is empty, or when memory got short and others still run.
 fn warm_up_queued() {
-    let room = || bae_platform::memory::available_bytes().is_none_or(|free| free >= WARM_UP_ROOM);
+    let room = room_for_runner;
     loop {
         let next = {
             let mut queue = WARM_UP_QUEUE.lock();
-            if queue.plugins.is_empty() {
-                queue.running = false;
+            let allowed = warm_up_threads(bae_platform::memory::available_bytes());
+            if queue.plugins.is_empty() || queue.running > allowed {
+                queue.running -= 1;
                 return;
             }
             queue.plugins.remove(0)
@@ -324,6 +358,121 @@ fn warm_up_queued() {
                 .queued
                 .store(false, std::sync::atomic::Ordering::Release);
         }
+    }
+}
+
+/// A runner rendering frames ahead that took none for this long is
+/// stopped: playback and idle caching hand them frames back to back, so
+/// one idle for 30 s belongs to a preview that ended; starting one again
+/// costs 40–90 ms in the background (#1084).
+const AHEAD_IDLE: Duration = Duration::from_secs(30);
+
+/// The effect's own runner unused for this long is stopped, unless its
+/// plug-in asked for idle time (AEGP idle hooks): an effect not rendered
+/// for half an hour is not one the user is working with (or no longer in
+/// the project). Starting it again costs its next frame 20–90 ms and the
+/// plug-in's first-frame setup: ten Sapphire effects took 5.2 s more on
+/// the first edit after their runners had been stopped. A viewer the user
+/// comes back to warms them up again in the background.
+const OWN_IDLE: Duration = Duration::from_secs(30 * 60);
+
+/// [`OWN_IDLE`] while the system has less than [`WARM_UP_ROOM`] free: the
+/// memory is needed then.
+const OWN_IDLE_SHORT: Duration = Duration::from_secs(5 * 60);
+
+/// How often [`reclaim_idle`] looks for idle runners.
+const RECLAIM_EVERY: Duration = Duration::from_secs(5);
+
+/// Memory the runners rendering ahead may hold, all plug-ins together: an
+/// eighth of the memory (16 GB: 2 GiB). Without a known memory size, 1 GiB.
+fn ahead_budget() -> u64 {
+    ahead_budget_for(bae_platform::memory::total_bytes())
+}
+
+/// [`ahead_budget`] with `total` bytes of memory.
+fn ahead_budget_for(total: Option<u64>) -> u64 {
+    total.map_or(1 << 30, |total| total / 8)
+}
+
+/// What a runner rendering ahead frames of `frame_bytes` (input and
+/// output together) is counted with against [`ahead_budget`]: 8 times
+/// that, at least 64 MiB. Measured: S_Glow at 4K 8 bpc (66 MB in and out)
+/// holds 0.59 GB; ten Sapphire effects at 1080p (17 MB) 70 MB a runner.
+/// 16 GB then keeps 4 runners rendering 8-bit 4K ahead, 16 at 1080p.
+fn runner_charge(frame_bytes: usize) -> u64 {
+    (frame_bytes as u64).saturating_mul(8).max(64 << 20)
+}
+
+/// The memory the runners rendering ahead hold, counted across plug-ins
+/// against [`ahead_budget`]: a runner's [`runner_charge`] is taken before it
+/// starts and given back when it stops (idle for [`AHEAD_IDLE`], dead, or
+/// not started). The first runner is always allowed. A plug-in that finds
+/// no room renders its frames at their time in its own runner, without
+/// waiting.
+#[derive(Debug, Default)]
+struct Slots(std::sync::atomic::AtomicU64);
+
+impl Slots {
+    /// Takes `bytes` if they fit in `cap` with what is taken (or nothing
+    /// is).
+    fn take(&self, bytes: u64, cap: u64) -> bool {
+        use std::sync::atomic::Ordering;
+        self.0
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n == 0 || n.saturating_add(bytes) <= cap).then_some(n.saturating_add(bytes))
+            })
+            .is_ok()
+    }
+
+    /// Gives `bytes` back.
+    fn give(&self, bytes: u64) {
+        use std::sync::atomic::Ordering;
+        let _ = self.0.try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            Some(n.saturating_sub(bytes))
+        });
+    }
+
+    /// Bytes taken.
+    #[cfg(test)]
+    fn taken(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
+    }
+}
+
+/// The app's runners rendering ahead ([`Slots`], [`ahead_budget`]).
+static AHEAD_SLOTS: Slots = Slots(std::sync::atomic::AtomicU64::new(0));
+
+/// Starts the thread that stops idle runners ([`reclaim_idle`]) once.
+fn start_reclaimer() {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("bae-aex-reclaim".into())
+        .spawn(|| {
+            loop {
+                std::thread::sleep(RECLAIM_EVERY);
+                reclaim_idle(Instant::now());
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::debug!("idle runners are not stopped: {e}");
+    }
+}
+
+/// Stops the registered plug-ins' runners idle too long
+/// ([`Plugin::reclaim`]).
+fn reclaim_idle(now: Instant) {
+    let plugins: Vec<Arc<Plugin>> = PLUGINS
+        .lock()
+        .iter()
+        .filter_map(std::sync::Weak::upgrade)
+        .collect();
+    let room = room_for_runner();
+    for plugin in plugins {
+        // Dropped here, off the plug-in's locks.
+        drop(plugin.reclaim(now, &AHEAD_SLOTS, room));
     }
 }
 
@@ -410,6 +559,8 @@ impl Plugin {
             return Err("disabled".into());
         }
         self.start_own(&mut state)?;
+        start_reclaimer();
+        state.used = Some(Instant::now());
         let state = &mut *state;
         // A preview's frame nobody wants any more is given up after the
         // first seconds; an export's is not.
@@ -491,8 +642,9 @@ impl Plugin {
     /// Gets the effect's own runner ready in the background: started,
     /// loaded and through `warm` (its first frame, when a GPU plug-in
     /// compiles its pipelines), so the first frame a viewer asks for does
-    /// not wait for that. Plug-ins warm up one after another on one thread
-    /// ([`warm_up_queued`]), each only while the system has
+    /// not wait for that. Plug-ins warm up one after another on one thread,
+    /// on up to three with memory to spare ([`warm_up_threads`],
+    /// [`warm_up_queued`]), each only while the system has
     /// [`WARM_UP_ROOM`] free. Does nothing for a plug-in whose runner is up,
     /// that is queued already, or that is disabled.
     pub(crate) fn prepare(self: &Arc<Self>, warm: impl FnOnce() -> WarmUp) {
@@ -510,19 +662,24 @@ impl Plugin {
         }
         let mut queue = WARM_UP_QUEUE.lock();
         queue.plugins.push((Arc::downgrade(self), warm()));
-        if !queue.running {
+        let threads = warm_up_threads(bae_platform::memory::available_bytes())
+            .min(queue.running + queue.plugins.len());
+        while queue.running < threads {
             match std::thread::Builder::new()
                 .name("bae-aex-warm-up".into())
                 .spawn(warm_up_queued)
             {
-                Ok(_) => queue.running = true,
+                Ok(_) => queue.running += 1,
                 Err(e) => {
                     tracing::debug!("no runner warm-up: {e}");
-                    for (plugin, _) in queue.plugins.drain(..) {
-                        if let Some(plugin) = plugin.upgrade() {
-                            plugin.queued.store(false, Ordering::Release);
+                    if queue.running == 0 {
+                        for (plugin, _) in queue.plugins.drain(..) {
+                            if let Some(plugin) = plugin.upgrade() {
+                                plugin.queued.store(false, Ordering::Release);
+                            }
                         }
                     }
+                    break;
                 }
             }
         }
@@ -550,6 +707,8 @@ impl Plugin {
         if let Some(runner) = state.runner.as_mut() {
             warm.run(runner);
         }
+        state.used = Some(Instant::now());
+        start_reclaimer();
         timing!(
             "{}: own runner started and loaded in {}, warmed up in {}",
             self.name,
@@ -561,7 +720,90 @@ impl Plugin {
 
     /// An idle runner for a frame rendered ahead, if one is ready.
     fn ahead_runner(&self) -> Option<(Runner, MemoryBuffer)> {
-        self.ahead.lock().idle.pop()
+        self.ahead.lock().idle.pop().map(|(r, _)| r)
+    }
+
+    /// How many more runners to render ahead in `pool` asks for, as far
+    /// as `slots` has room in `cap` at `charge` each: what they take is
+    /// charged to `ahead`.
+    fn take_ahead_slots(
+        ahead: &mut Ahead,
+        pool: usize,
+        slots: &Slots,
+        cap: u64,
+        charge: u64,
+    ) -> usize {
+        let missing = pool.saturating_sub(ahead.runners + ahead.starting);
+        let n = (0..missing).take_while(|_| slots.take(charge, cap)).count();
+        ahead.charged += charge * n as u64;
+        n
+    }
+
+    /// A runner rendering ahead stopped or did not start: its share of
+    /// what `ahead` holds goes back to `slots`.
+    fn release_ahead(ahead: &mut Ahead, slots: &Slots) {
+        let alive = (ahead.runners + ahead.starting).max(1) as u64;
+        let share = ahead.charged / alive;
+        let share = if alive == 1 { ahead.charged } else { share };
+        ahead.charged -= share;
+        slots.give(share);
+    }
+
+    /// Stops the runners left idle too long ([`AHEAD_IDLE`] for those
+    /// rendering ahead; for the effect's own one [`OWN_IDLE`], or
+    /// [`OWN_IDLE_SHORT`] without `room` in memory, unless its plug-in
+    /// asked for idle time), giving their slots back to `slots`.
+    /// A plug-in rendering at the time is left alone. The runners come
+    /// back to be dropped off the locks (setting a plug-in down takes up
+    /// to 2 s); the next frame that needs one starts it again.
+    fn reclaim(&self, now: Instant, slots: &Slots, room: bool) -> Vec<Runner> {
+        let own_idle = if room { OWN_IDLE } else { OWN_IDLE_SHORT };
+        let mut stopped = Vec::new();
+        if let Some(mut ahead) = self.ahead.try_lock() {
+            // Frames rendered ahead that nothing asked for (the preview
+            // stopped): their runners count as idle since then.
+            let (stale, frames): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.frames)
+                .into_iter()
+                .partition(|f| {
+                    f.job.is_finished() && now.saturating_duration_since(f.started) >= AHEAD_IDLE
+                });
+            ahead.frames = frames;
+            for f in stale {
+                ahead.discarded += 1;
+                match f.job.join().map_or(None, |(r, _)| r) {
+                    Some(runner) => ahead.idle.push((runner, f.started)),
+                    None => {
+                        Self::release_ahead(&mut ahead, slots);
+                        ahead.runners -= 1;
+                    }
+                }
+            }
+            let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.idle)
+                .into_iter()
+                .partition(|(_, since)| now.saturating_duration_since(*since) >= AHEAD_IDLE);
+            ahead.idle = keep;
+            for _ in &old {
+                Self::release_ahead(&mut ahead, slots);
+                ahead.runners -= 1;
+            }
+            stopped.extend(old.into_iter().map(|((r, _), _)| r));
+        }
+        if let Some(mut state) = self.state.try_lock()
+            && !state.idle
+            && state
+                .used
+                .is_some_and(|t| now.saturating_duration_since(t) >= own_idle)
+            && let Some(runner) = state.runner.take()
+        {
+            state.memory = None;
+            state.used = None;
+            stopped.push(runner);
+            bae_render::effect::readiness_lost();
+        }
+        if !stopped.is_empty() {
+            timing!("{}: {} idle runner(s) stopped", self.name, stopped.len());
+        }
+        stopped
     }
 
     /// Starts the runners frames are rendered ahead in, up to `pool`, each
@@ -571,14 +813,26 @@ impl Plugin {
     /// work in the plug-in (a GPU plug-in compiling its pipelines on its first
     /// frame in a process) happens meanwhile rather than on a frame the
     /// render thread waits for.
-    fn start_ahead_runners(self: &Arc<Self>, pool: usize, warm: impl FnOnce() -> WarmUp) {
+    fn start_ahead_runners(
+        self: &Arc<Self>,
+        pool: usize,
+        frame_bytes: usize,
+        warm: impl FnOnce() -> WarmUp,
+    ) {
         let mut ahead = self.ahead.lock();
-        let missing = pool.saturating_sub(ahead.runners + ahead.starting);
-        if missing == 0 {
+        // Nothing missing, or the system short of memory (as for warming
+        // runners up): the frames render in the effect's own runner.
+        if pool <= ahead.runners + ahead.starting || !room_for_runner() {
             return;
         }
+        let charge = runner_charge(frame_bytes);
+        let slots = Self::take_ahead_slots(&mut ahead, pool, &AHEAD_SLOTS, ahead_budget(), charge);
+        if slots == 0 {
+            return;
+        }
+        start_reclaimer();
         let warm = Arc::new(warm());
-        for _ in 0..missing {
+        for i in 0..slots {
             let plugin = Arc::clone(self);
             let warm = Arc::clone(&warm);
             let spawned = std::thread::Builder::new()
@@ -588,6 +842,9 @@ impl Plugin {
                 Ok(_) => ahead.starting += 1,
                 Err(e) => {
                     tracing::debug!("{}: no runner to render ahead: {e}", self.name);
+                    let unused = charge * (slots - i) as u64;
+                    ahead.charged -= unused;
+                    AHEAD_SLOTS.give(unused);
                     break;
                 }
             }
@@ -626,21 +883,29 @@ impl Plugin {
             }
         };
         let mut ahead = self.ahead.lock();
-        ahead.starting -= 1;
         match runner {
             Some(runner) => {
+                ahead.starting -= 1;
                 ahead.runners += 1;
-                ahead.idle.push((runner, None));
+                ahead.idle.push(((runner, None), Instant::now()));
             }
-            None => ahead.off = true,
+            None => {
+                ahead.off = true;
+                Self::release_ahead(&mut ahead, &AHEAD_SLOTS);
+                ahead.starting -= 1;
+            }
         }
     }
 
-    /// Gives a frame rendered ahead's runner back.
+    /// Gives a frame rendered ahead's runner back (`None`: it died, and
+    /// its slot goes back to [`AHEAD_SLOTS`]).
     fn give_back(ahead: &mut Ahead, runner: Option<(Runner, MemoryBuffer)>) {
         match runner {
-            Some(r) => ahead.idle.push(r),
-            None => ahead.runners -= 1,
+            Some(r) => ahead.idle.push((r, Instant::now())),
+            None => {
+                Self::release_ahead(ahead, &AHEAD_SLOTS);
+                ahead.runners -= 1;
+            }
         }
     }
 
@@ -1070,9 +1335,10 @@ impl AexEffect {
         if times.is_empty() {
             return Ok(());
         }
-        let pool = pool_size(self.frame_bytes(params));
+        let frame_bytes = self.frame_bytes(params);
+        let pool = pool_size(frame_bytes);
         self.plugin
-            .start_ahead_runners(pool, || self.warm_up(params, depth));
+            .start_ahead_runners(pool, frame_bytes, || self.warm_up(params, depth));
         let passes = FramePasses::get(ctx.gpu);
         // Each frame's input goes into its runner's frame memory on the GPU;
         // the runners start once all of it is there.
@@ -1219,6 +1485,7 @@ impl AexEffect {
                 output: out,
                 at: layout.output.start as u64,
                 job,
+                started: Instant::now(),
             });
         }
         Ok(())
@@ -2034,6 +2301,210 @@ mod tests {
         );
     }
 
+    /// A process that stands in for a runner: it runs until its input
+    /// closes (when the runner is dropped).
+    fn stand_in() -> Runner {
+        #[cfg(windows)]
+        let program = std::path::Path::new(r"C:\Windows\System32\more.com");
+        #[cfg(not(windows))]
+        let program = std::path::Path::new("/bin/cat");
+        Runner::start(program).unwrap()
+    }
+
+    /// Memory is taken while it fits under the cap (the first runner
+    /// always) and given back; giving back more than was taken does not
+    /// wrap.
+    #[test]
+    fn runner_memory_is_taken_up_to_the_cap_and_given_back() {
+        let mb = 1u64 << 20;
+        let slots = Slots::default();
+        // The first is allowed even when it alone is over the cap.
+        assert!(slots.take(300 * mb, 200 * mb));
+        assert!(!slots.take(mb, 200 * mb));
+        slots.give(300 * mb);
+        assert!(slots.take(100 * mb, 200 * mb) && slots.take(100 * mb, 200 * mb));
+        assert!(!slots.take(mb, 200 * mb));
+        slots.give(100 * mb);
+        assert!(slots.take(100 * mb, 200 * mb));
+        slots.give(900 * mb);
+        assert_eq!(slots.taken(), 0);
+    }
+
+    /// An eighth of the memory, at 8 times a runner's frames (input and
+    /// output): 16 GB keeps 4 runners rendering 8-bit 4K, 16 at 1080p.
+    #[test]
+    fn the_runner_budget_follows_the_memory_and_the_frames() {
+        let gb = 1u64 << 30;
+        let budget = ahead_budget_for(Some(16 * gb));
+        assert_eq!(budget, 2 * gb);
+        let frame = |w: u64, h: u64| (2 * w * h * 4) as usize;
+        assert_eq!(budget / runner_charge(frame(3840, 2160)), 4);
+        assert_eq!(budget / runner_charge(frame(1920, 1080)), 16);
+        assert_eq!(runner_charge(frame(64, 64)), 64 << 20);
+        assert_eq!(ahead_budget_for(None), gb);
+        assert!(ahead_budget() > 0);
+    }
+
+    /// A plug-in starts only as many runners to render ahead as the memory
+    /// the others left allows: none, and its frames render in its own
+    /// runner.
+    #[test]
+    fn a_plugin_starts_only_the_runners_the_budget_leaves() {
+        let mb = 1u64 << 20;
+        let slots = Slots::default();
+        let mut ahead = Ahead::default();
+        // Others hold 300 of 400 MB.
+        assert!(slots.take(300 * mb, 400 * mb));
+        let take =
+            |ahead: &mut Ahead| Plugin::take_ahead_slots(ahead, 2, &slots, 400 * mb, 100 * mb);
+        assert_eq!(take(&mut ahead), 1);
+        assert_eq!((slots.taken(), ahead.charged), (400 * mb, 100 * mb));
+        ahead.starting = 1;
+        assert_eq!(take(&mut ahead), 0);
+        // The others give theirs back: this one gets its second.
+        slots.give(300 * mb);
+        assert_eq!(take(&mut ahead), 1);
+        assert_eq!(ahead.charged, 200 * mb);
+        // Its runners stop: all of it goes back.
+        ahead.starting = 2;
+        Plugin::release_ahead(&mut ahead, &slots);
+        ahead.starting = 1;
+        Plugin::release_ahead(&mut ahead, &slots);
+        assert_eq!((slots.taken(), ahead.charged), (0, 0));
+    }
+
+    /// Runners rendering ahead idle for 30 s (also those holding a frame
+    /// nothing took) and the effect's own runner unused for 30 minutes, 5
+    /// when memory is short, are stopped and what they held is given back;
+    /// then the plug-in starts runners to render ahead again. Busy ones,
+    /// recent ones and the runner of a plug-in that asked for idle time
+    /// stay.
+    #[test]
+    fn idle_runners_are_stopped_and_start_again_when_needed() {
+        let mb = 1u64 << 20;
+        let plugin = unstartable("Idle");
+        let slots = Slots::default();
+        let take =
+            |ahead: &mut Ahead| Plugin::take_ahead_slots(ahead, 2, &slots, 400 * mb, 100 * mb);
+        let t0 = Instant::now();
+        {
+            let mut ahead = plugin.ahead.lock();
+            assert_eq!(take(&mut ahead), 2);
+            ahead.idle.push(((stand_in(), None), t0));
+            ahead
+                .idle
+                .push(((stand_in(), None), t0 + Duration::from_secs(20)));
+            ahead.runners = 2;
+            let mut state = plugin.state.lock();
+            state.runner = Some(stand_in());
+            state.used = Some(t0);
+        }
+        // A frame rendered ahead that nothing asked for holds the third.
+        {
+            let mut ahead = plugin.ahead.lock();
+            assert_eq!(
+                Plugin::take_ahead_slots(&mut ahead, 3, &slots, 400 * mb, 100 * mb),
+                1
+            );
+            ahead.runners = 3;
+            let job = std::thread::spawn(|| -> Rendered { (Some((stand_in(), None)), Ok(())) });
+            while !job.is_finished() {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            ahead.frames.push(AheadFrame {
+                effect: PrimPath::new("/comp/layers/solid/effects/fx").unwrap(),
+                time: Time::ZERO,
+                values: Vec::new(),
+                frame: default_warm_up(0).frame,
+                output: IRect::new(0, 0, 1, 1),
+                at: 0,
+                job,
+                started: t0,
+            });
+        }
+        // 10 s later: nothing is idle long enough.
+        assert!(
+            plugin
+                .reclaim(t0 + Duration::from_secs(10), &slots, true)
+                .is_empty()
+        );
+        // 31 s: the first runner rendering ahead and the one whose frame
+        // nothing took.
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(31), &slots, true);
+        assert_eq!(stopped.len(), 2);
+        {
+            let ahead = plugin.ahead.lock();
+            assert_eq!(
+                (ahead.runners, ahead.frames.len(), ahead.discarded),
+                (1, 0, 1)
+            );
+        }
+        assert_eq!(slots.taken(), 100 * mb);
+        assert!(plugin.state.lock().runner.is_some());
+        // 6 minutes: the other one; the own runner stays while memory
+        // allows, and goes when it is short.
+        let lost = bae_render::effect::readiness_generation();
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, true);
+        assert_eq!(stopped.len(), 1);
+        assert_eq!(slots.taken(), 0);
+        assert!(plugin.state.lock().runner.is_some());
+        assert_eq!(bae_render::effect::readiness_generation(), lost);
+        let stopped = plugin.reclaim(t0 + Duration::from_secs(360), &slots, false);
+        assert_eq!(stopped.len(), 1);
+        assert!(plugin.state.lock().runner.is_none());
+        assert!(bae_render::effect::readiness_generation() > lost);
+        // With room, 30 minutes.
+        let roomy = unstartable("Roomy");
+        roomy.state.lock().runner = Some(stand_in());
+        roomy.state.lock().used = Some(t0);
+        assert!(
+            roomy
+                .reclaim(t0 + Duration::from_secs(29 * 60), &slots, true)
+                .is_empty()
+        );
+        assert_eq!(
+            roomy
+                .reclaim(t0 + Duration::from_secs(30 * 60), &slots, true)
+                .len(),
+            1
+        );
+        // Playback again: the plug-in starts its runners to render ahead.
+        {
+            let mut ahead = plugin.ahead.lock();
+            assert!(!ahead.off);
+            assert_eq!((ahead.runners, ahead.idle.len(), ahead.charged), (0, 0, 0));
+            assert_eq!(take(&mut ahead), 2);
+        }
+        // A plug-in with idle hooks keeps its own runner; one rendering is
+        // left alone.
+        let hooked = unstartable("Hooked");
+        {
+            let mut state = hooked.state.lock();
+            state.runner = Some(stand_in());
+            state.used = Some(t0);
+            state.idle = true;
+        }
+        assert!(
+            hooked
+                .reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .is_empty()
+        );
+        let busy = unstartable("Busy");
+        busy.state.lock().runner = Some(stand_in());
+        busy.state.lock().used = Some(t0);
+        let rendering = busy.state.lock();
+        assert!(
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .is_empty()
+        );
+        drop(rendering);
+        assert_eq!(
+            busy.reclaim(t0 + Duration::from_secs(3600), &slots, true)
+                .len(),
+            1
+        );
+    }
+
     /// A plug-in whose runner cannot start (its files are not there).
     fn unstartable(name: &str) -> Arc<Plugin> {
         let dir = std::env::temp_dir().join(format!("bae-aex-warm-{}", std::process::id()));
@@ -2072,6 +2543,18 @@ mod tests {
         let state = plugin.state.lock();
         assert!(!state.disabled);
         assert!(state.crashes.is_empty());
+    }
+
+    /// Three plug-ins warm up at once while twice the room a runner needs is
+    /// free, one at a time below that or when the memory is unknown.
+    #[test]
+    fn plugins_warm_up_three_at_once_with_memory_to_spare() {
+        let gib = 1u64 << 30;
+        assert_eq!(warm_up_threads(Some(8 * gib)), 3);
+        assert_eq!(warm_up_threads(Some(2 * WARM_UP_ROOM)), 3);
+        assert_eq!(warm_up_threads(Some(2 * WARM_UP_ROOM - 1)), 1);
+        assert_eq!(warm_up_threads(Some(gib)), 1);
+        assert_eq!(warm_up_threads(None), 1);
     }
 
     /// The runner warms up only while memory allows, and not for a
@@ -2122,10 +2605,10 @@ mod tests {
         assert!(plugins.iter().all(|p| !queued(p)));
         assert!(made.load(std::sync::atomic::Ordering::Relaxed) <= 6);
         assert!(made.load(std::sync::atomic::Ordering::Relaxed) >= 3);
-        while WARM_UP_QUEUE.lock().running && Instant::now() < deadline {
+        while WARM_UP_QUEUE.lock().running > 0 && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(!WARM_UP_QUEUE.lock().running);
+        assert_eq!(WARM_UP_QUEUE.lock().running, 0);
         assert!(plugins.iter().all(|p| p.state.lock().runner.is_none()));
         // Done: it may be asked again.
         let before = made.load(std::sync::atomic::Ordering::Relaxed);

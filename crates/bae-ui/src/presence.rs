@@ -7,7 +7,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use bae_model::{PrimPath, Time};
+use bae_model::{AuthorId, PrimPath, Time};
 use egui::Color32;
 
 /// Another person on the shared project.
@@ -16,6 +16,9 @@ pub struct Collaborator {
     /// Stable while they stay connected (their client ID).
     pub id: String,
     pub name: String,
+    /// Who they are in the project's history (their edits' author), when
+    /// they say ([`crate::history::AuthorNames`]).
+    pub author: Option<AuthorId>,
     pub color: Color32,
     pub selection: Vec<PrimPath>,
     /// Comps open in their viewer and Timeline.

@@ -125,7 +125,8 @@ impl DialogHost for Host {
         let mut summary = dialogs.1.lock().unwrap();
         if let Some(s) = summary.as_ref() {
             let id = egui::Id::new("bae-ui-collab.merge-summary");
-            if conflicts::summary_ui(ctx, id, s, cx.stage, cx.author).is_some() {
+            let names = bae_ui::history::AuthorNames::of(cx.resources);
+            if conflicts::summary_ui(ctx, id, s, cx.stage, cx.author, &names).is_some() {
                 *summary = None;
             }
             return;
