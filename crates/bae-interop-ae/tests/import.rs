@@ -877,6 +877,75 @@ fn aep_essential_graphics_of_text_animators() {
     }
 }
 
+/// build_t32.jsx → BAE → AE script: each animator's selector goes back in
+/// its `selectors` group, as AE has it and as the AE import script reads
+/// it, and the property published from a selector points there
+/// (BAE_TEXT_SELECTORS_JSX=<file> also writes the script, to run in AE).
+#[test]
+fn text_selectors_and_their_published_properties_export_back_to_ae() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t32");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    if let Ok(out) = std::env::var("BAE_TEXT_SELECTORS_JSX") {
+        std::fs::write(out, bae_interop_ae::jsx::to_jsx(&doc)).unwrap();
+    }
+    fn find<'a>(trees: &'a [bae_model::PrimTree], name: &str) -> Option<&'a bae_model::PrimTree> {
+        trees.iter().find_map(|t| {
+            if t.name == name {
+                Some(t)
+            } else {
+                find(&t.children, name)
+            }
+        })
+    }
+    fn kid<'a>(t: &'a bae_model::PrimTree, name: &str) -> Option<&'a bae_model::PrimTree> {
+        t.children.iter().find(|c| c.name == name)
+    }
+    let ticker = find(&doc.prims, "Ticker").unwrap();
+    let ruler = find(&ticker.children, "Ruler").unwrap();
+    let animators = kid(ruler, "animators").unwrap();
+    for a in &animators.children {
+        // Only the group under the animator; the selector inside it.
+        let names: Vec<&str> = a.children.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, ["selectors"], "{}", a.name);
+        let selectors = &a.children[0];
+        assert!(selectors.spec.prim_type.is_none());
+        let sel: Vec<_> = selectors
+            .children
+            .iter()
+            .map(|c| {
+                (
+                    c.name.as_str(),
+                    c.spec.prim_type.as_ref().map(|t| t.as_str()),
+                )
+            })
+            .collect();
+        assert_eq!(sel, [("Range", Some("TextSelector"))], "{}", a.name);
+    }
+    let essential = kid(ticker, "essential").unwrap();
+    let mut targets: Vec<(String, String)> = essential
+        .children
+        .iter()
+        .map(|e| {
+            let target = match &e.spec.attrs["target"].value {
+                Some(Value::PrimRef(p)) => p.to_string(),
+                other => panic!("{other:?}"),
+            };
+            let name = e.spec.attrs["name"].value.as_ref().unwrap();
+            (name.as_str().unwrap().to_owned(), target)
+        })
+        .collect();
+    targets.sort();
+    let ruler_path = |rest: &str| format!("/comps/Ticker/layers/Ruler/animators/{rest}");
+    assert_eq!(
+        targets,
+        [
+            ("Offset".to_owned(), ruler_path("On/selectors/Range")),
+            ("Slide Position".to_owned(), ruler_path("Slide")),
+        ]
+    );
+}
+
 /// .aep → BAE → AE script: the list in AE's words, the layers' values in
 /// AE's units (BAE_ESSENTIAL_JSX=<file> also writes the script, to run in AE).
 #[test]

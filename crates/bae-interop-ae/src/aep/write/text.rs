@@ -281,7 +281,7 @@ impl Chunks {
         for a in children(&t.children, "animators") {
             let mut animator = Self::named(a);
             let mut selectors = Self::group("-_0_/-");
-            for sel in &a.children {
+            for sel in children(&a.children, "selectors") {
                 let mn = string(sel, "match_name")
                     .ok_or_else(|| format_error("missing selector type"))?;
                 let mut props = Self::named(sel);

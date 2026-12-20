@@ -46,6 +46,10 @@ pub struct ExportOptions {
 }
 
 /// The interchange document of the whole project on `stage`.
+/// The group a text animator's selectors are in, in the file (AE's "Text
+/// Selectors"; the .aep reader and the AE export script write the same).
+const SELECTORS: &str = "selectors";
+
 pub fn export(stage: &Stage, options: &ExportOptions) -> Interchange {
     export_mapped(stage, options).0
 }
@@ -725,6 +729,9 @@ impl Exporter {
             attrs.insert("match_name".into(), AttrSpec::with_value(Value::String(mn)));
         }
         let mut children = Vec::new();
+        // A text animator's selectors: in its `selectors` group, as AE has
+        // them (in BAE they are the animator's own children).
+        let mut selectors = Vec::new();
         // Folders and assets are flat items; a comp's prims follow it.
         if !matches!(prim_type, "Folder" | "Asset" | "Project") || container {
             for c in &tree.children {
@@ -733,6 +740,8 @@ impl Exporter {
                 if cty.is_empty() || cty == "Folder" {
                     // BAE's layers / masks / effects … folders: the file's untyped containers.
                     children.push(self.prim_in(c, "", &cpath, &ctx, true));
+                } else if prim_type == "TextAnimator" && cty == "TextSelector" {
+                    selectors.push(self.prim(c, cty, &cpath, &ctx));
                 } else if exportable(cty) {
                     children.push(self.prim(c, cty, &cpath, &ctx));
                 } else {
@@ -744,6 +753,13 @@ impl Exporter {
                     );
                 }
             }
+        }
+        if !selectors.is_empty() {
+            children.push(PrimTree {
+                name: SELECTORS.to_owned(),
+                spec: PrimSpec::default(),
+                children: selectors,
+            });
         }
         // A layer showing its footage's layer styles (a PSD layer's): a copy
         // of them, as its own.
@@ -971,15 +987,31 @@ impl Exporter {
 
     fn follow(&self, v: Value) -> Value {
         match v {
-            Value::PrimRef(p) => Value::PrimRef(self.link(&p)),
+            Value::PrimRef(p) => Value::PrimRef(self.reference(&p)),
             other => other,
         }
+    }
+
+    /// Where a reference to the BAE prim at `path` points in the file:
+    /// folders, assets and comps followed, a text selector in its animator's
+    /// `selectors` group.
+    fn reference(&self, path: &PrimPath) -> PrimPath {
+        let grouped = (self.types.get(path.as_str()).map(String::as_str) == Some("TextSelector"))
+            .then(|| {
+                path.parent()?
+                    .child(SELECTORS)
+                    .ok()?
+                    .child(path.name())
+                    .ok()
+            })
+            .flatten();
+        self.link(grouped.as_ref().unwrap_or(path))
     }
 
     /// A shared setting: references followed, times and rates as AE counts them.
     fn setting(&self, prim_type: &str, name: &str, v: &Value, ctx: &Ctx) -> Value {
         match v {
-            Value::PrimRef(p) => Value::PrimRef(self.link(p)),
+            Value::PrimRef(p) => Value::PrimRef(self.reference(p)),
             Value::FrameRate(r) => Value::FrameRate(time::ae_rate(*r)),
             Value::Time(t) if prim_type == "Marker" && name == "time" => {
                 Value::Time(ctx.key_time(*t))
@@ -1171,7 +1203,7 @@ mod tests {
         let attrs = |p: &str| -> Vec<String> {
             let t = find(
                 &doc.prims,
-                &format!("/comps/Main/layers/T/animators/a1/{p}"),
+                &format!("/comps/Main/layers/T/animators/a1/selectors/{p}"),
             );
             t.spec.attrs.keys().cloned().collect()
         };
