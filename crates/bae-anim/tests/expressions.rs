@@ -1433,6 +1433,72 @@ fn shape_contents_in_expressions() {
     assert_eq!(ec.layers[0].transform.rotation.z, 300.0 + 500.0 + 1.0 + 1.0);
 }
 
+/// Shape contents as AE's pick whip writes them in projects: groups called
+/// like functions by match name (`("ADBE Vector Group")` is the first
+/// group), properties by match name or name, the group's transform too; a
+/// path reached so keeps its path methods.
+#[test]
+fn shape_contents_by_match_name() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "S", "shape");
+        let g = format!("{l}/contents/g");
+        b.prim(&format!("{l}/contents"), PrimType::FOLDER)
+            .prim(&g, PrimType::SHAPE_GROUP)
+            .set(&g, "name", "Group 1")
+            .set(&g, "transform:position", Value::Vec2([40.0, 50.0]))
+            .prim(&format!("{g}/contents"), PrimType::FOLDER)
+            .prim(&format!("{g}/contents/p"), PrimType::PATH)
+            .set(&format!("{g}/contents/p"), "name", "Path 1")
+            .set(&format!("{g}/contents/p"), "path", rect_path())
+            .prim(&format!("{g}/contents/f"), PrimType::FILL)
+            .set(&format!("{g}/contents/f"), "name", "Fill 1")
+            .set(&format!("{g}/contents/f"), "color", Value::Color([0.25, 0.5, 1.0, 1.0]))
+            .expr(
+                &l,
+                "transform:rotation",
+                0.0,
+                r#"var c = thisLayer("ADBE Root Vectors Group")("ADBE Vector Group")("ADBE Vectors Group");
+                   c("ADBE Vector Graphic - Fill")("ADBE Vector Fill Color").value[0] * 4
+                   + c(1)("ADBE Vector Shape").pointOnPath(0.875)[1]
+                   + thisLayer("Contents")("Group 1")("Contents")("Fill 1")("Color")[2]
+                   + thisLayer("ADBE Root Vectors Group")(1)("ADBE Vector Transform Group")("ADBE Vector Position")[1]"#,
+            )
+            .expr(
+                &l,
+                "transform:position",
+                Value::Vec3([0.0; 3]),
+                r#"var q = thisLayer("ADBE Root Vectors Group")(1)("ADBE Vectors Group")(1)("ADBE Vector Shape");
+                   q.pointOnPath(0.125) - content(1).content(1).path.pointOnPath(0.125) + q.tangentOnPath(0.125)"#,
+            )
+            .expr(
+                &l,
+                "transform:opacity",
+                100.0,
+                r#"try { thisLayer("ADBE Root Vectors Group")("ADBE Vector Graphic - Stroke"); 0 }
+                   catch (e) { 50 }"#,
+            );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let l = &ec.layers[0];
+    // Fill red 0.25 × 4, the path at 87.5 % (y 175), fill blue 1, group y 50.
+    let r = l.transform.rotation.z;
+    assert!((r - (1.0 + 175.0 + 1.0 + 50.0)).abs() < 1e-9, "{r}");
+    // The same point either way, plus the tangent (1, 0) along the top edge.
+    assert!(
+        (l.transform.position.x - 1.0).abs() < 1e-9,
+        "{:?}",
+        l.transform.position
+    );
+    assert!(
+        l.transform.position.y.abs() < 1e-9,
+        "{:?}",
+        l.transform.position
+    );
+    // No stroke: AE's error.
+    assert_eq!(l.transform.opacity, 50.0);
+}
+
 /// Camera, light and material options, AE property names and property groups.
 #[test]
 fn camera_light_material_and_property_names() {
