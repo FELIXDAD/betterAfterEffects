@@ -58,6 +58,39 @@ pub const TEXT_EDIT_ACTIONS: &[&str] = &[
     "motion.select_all",
 ];
 
+/// Whether a native menu command `id` runs now. A text field with the
+/// keyboard (`text_focused`) gets [`TEXT_EDIT_ACTIONS`] also while a modal
+/// dialog is open (a hub's token pasted into the hub dialog, a name into
+/// Save Version…, #1159); anything else asks the workspace (`accepts`:
+/// `Workspace::accepts_native_menu`, which holds every command but Quit
+/// while a modal dialog is open).
+pub fn native_menu_runs(id: &str, text_focused: bool, accepts: impl FnOnce() -> bool) -> bool {
+    (text_focused && TEXT_EDIT_ACTIONS.contains(&id)) || accepts()
+}
+
+/// The input a focused text field gets for a [`TEXT_EDIT_ACTIONS`] command
+/// (`clipboard`: the text Paste pastes).
+pub fn text_edit_event(id: &str, clipboard: impl FnOnce() -> String) -> egui::Event {
+    let key = |key: egui::Key, shift: bool| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers {
+            shift,
+            ..egui::Modifiers::COMMAND
+        },
+    };
+    match id {
+        ids::UNDO => key(egui::Key::Z, false),
+        ids::REDO => key(egui::Key::Z, true),
+        "edit.cut" => egui::Event::Cut,
+        "edit.copy" => egui::Event::Copy,
+        "edit.paste" => egui::Event::Paste(clipboard()),
+        _ => key(egui::Key::A, false),
+    }
+}
+
 /// The modifiers of the key press that fired a native key equivalent (`None`
 /// when the menu was used with the mouse). AppKit fires a key equivalent on extra
 /// modifiers too (the ⌃8 item on ⌃⌥8, issue #281): the shell then hands the press

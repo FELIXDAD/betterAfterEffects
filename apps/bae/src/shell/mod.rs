@@ -28,7 +28,7 @@ mod font_changes;
 mod import_options;
 #[cfg(target_os = "macos")]
 mod mac_panels;
-mod menu;
+pub(crate) mod menu;
 mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
@@ -3840,18 +3840,17 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .and_then(|m| m.contributed_invocation(id))
                     .unwrap_or_else(|| menu::invocation(id));
                 // Cut, Copy, Paste, Select All, Undo and Redo edit a focused
-                // text field also in a modal dialog (a hub's token pasted into
-                // the hub dialog); every other command waits for the dialog.
-                let text_edit = menu::TEXT_EDIT_ACTIONS.contains(&inv.id.as_str())
-                    && self
-                        .view
-                        .as_ref()
-                        .is_some_and(|v| v.egui_ctx.text_edit_focused());
-                if !text_edit
-                    && !self
-                        .workspace
+                // text field also in a modal dialog; every other command waits
+                // for the dialog.
+                let text_focused = self
+                    .view
+                    .as_ref()
+                    .is_some_and(|v| v.egui_ctx.text_edit_focused())
+                    || self.floats.borrow_mut().focused().is_some_and(|f| f.typing);
+                if !menu::native_menu_runs(&inv.id, text_focused, || {
+                    self.workspace
                         .accepts_native_menu(self.app.resources(), &inv)
-                {
+                }) {
                     return;
                 }
                 // A CEP page with the keyboard gets them (macOS: the menu
@@ -3877,26 +3876,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                     && let Some(view) = self.view.as_mut()
                     && (view.egui_ctx.text_edit_focused() || typing_float.is_some())
                 {
-                    let key = |key: egui::Key, shift: bool| egui::Event::Key {
-                        key,
-                        physical_key: Some(key),
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers {
-                            shift,
-                            ..egui::Modifiers::COMMAND
-                        },
-                    };
-                    let event = match inv.id.as_str() {
-                        ids::UNDO => key(egui::Key::Z, false),
-                        ids::REDO => key(egui::Key::Z, true),
-                        "edit.cut" => egui::Event::Cut,
-                        "edit.copy" => egui::Event::Copy,
-                        "edit.paste" => {
-                            egui::Event::Paste(view.egui_state.clipboard_text().unwrap_or_default())
-                        }
-                        _ => key(egui::Key::A, false),
-                    };
+                    let event = menu::text_edit_event(&inv.id, || {
+                        view.egui_state.clipboard_text().unwrap_or_default()
+                    });
                     // The text field's window: a floating one with the
                     // keyboard, else the main window.
                     match typing_float {
