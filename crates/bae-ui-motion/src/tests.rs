@@ -7523,3 +7523,42 @@ fn properties_mark_values_decided_above_the_edit_target() {
     assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
     assert_eq!(count(&crate::origin::tip(&anim)), 1, "{labels:?}");
 }
+
+/// Properties: someone else changing Position right now gets an editing
+/// mark, beside the source marker of the agent's proposal that decides it.
+#[test]
+fn properties_mark_a_value_someone_else_is_changing() {
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let agent = bae_model::SublayerId::new("agent/claude").unwrap();
+    h.stage.create_sublayer(agent.clone(), 0).unwrap();
+    h.stage.set_edit_target(&agent).unwrap();
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "transform:position",
+               "value": {"type": "vec3", "value": [10.0, 20.0, 0.0]}}),
+    );
+    h.stage
+        .set_edit_target(&bae_model::SublayerId::root())
+        .unwrap();
+    let others = bae_ui::presence::Collaborators::default();
+    others.set(vec![bae_ui::presence::Collaborator {
+        id: "p1".into(),
+        name: "小林".into(),
+        color: egui::Color32::from_rgb(200, 60, 40),
+        editing: vec![(solid.clone(), "transform:position".to_owned())],
+        ..Default::default()
+    }]);
+    h.resources.insert(others);
+    h.session().lock().selected_layers = vec![solid.clone()];
+    let mut props = crate::PropertiesPanel::default();
+    h.labels("properties", &mut props);
+    let labels = h.labels("properties", &mut props);
+    let count = |tip: &str| labels.iter().filter(|l| *l == tip).count();
+    assert_eq!(
+        count(&crate::presence::editing_tip("小林")),
+        1,
+        "{labels:?}"
+    );
+    assert_eq!(count(&crate::origin::tip(&agent)), 1, "{labels:?}");
+}

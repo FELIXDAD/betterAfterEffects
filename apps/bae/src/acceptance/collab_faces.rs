@@ -29,6 +29,7 @@ fn person(
         playhead: Some((comp.clone(), time)),
         property: None,
         panel: None,
+        editing: Vec::new(),
         elsewhere: None,
     }
 }

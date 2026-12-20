@@ -9,7 +9,7 @@
 
 pub(crate) use imp::FootageCache;
 #[cfg(feature = "media")]
-pub use imp::FootageSource;
+pub use imp::{FootageSource, shared_media_library};
 
 #[cfg(not(feature = "media"))]
 mod imp {
@@ -339,6 +339,23 @@ mod imp {
         sources: FxHashMap<SourceKey, Result<Arc<FootageSource>, String>>,
     }
 
+    type Shared = (Weak<GpuContext>, Weak<MediaLibrary>, Weak<MediaGpu>);
+    /// The libraries renderers share, one per GPU context ([`shared_library`]).
+    static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
+
+    /// The library the renderers on `gpu` share, while one is open (never
+    /// opens one). It remembers which files failed to open or decode
+    /// ([`MediaLibrary::open_error`]): the Project panel and the Timeline
+    /// mark that footage as unreadable (#1175).
+    pub fn shared_media_library(gpu: &Arc<GpuContext>) -> Option<Arc<MediaLibrary>> {
+        SHARED
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(ctx, ..)| std::ptr::eq(ctx.as_ptr(), Arc::as_ptr(gpu)))
+            .and_then(|(_, library, _)| library.upgrade())
+    }
+
     /// The library of renderers on `gpu` that were not given one: the
     /// viewer, playback, the live preview, background and render-queue
     /// renderers all decode in the same movie decoders and share one cache of
@@ -346,8 +363,6 @@ mod imp {
     /// movie, and fill its own gigabyte of frames). It closes once no
     /// renderer on `gpu` uses it.
     fn shared_library(gpu: &Arc<GpuContext>) -> (Arc<MediaLibrary>, Arc<MediaGpu>) {
-        type Shared = (Weak<GpuContext>, Weak<MediaLibrary>, Weak<MediaGpu>);
-        static SHARED: Mutex<Vec<Shared>> = Mutex::new(Vec::new());
         let mut shared = SHARED.lock().unwrap();
         shared.retain(|(ctx, library, media)| {
             ctx.strong_count() > 0 && library.strong_count() > 0 && media.strong_count() > 0

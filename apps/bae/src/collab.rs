@@ -330,15 +330,24 @@ pub fn color_of(client: &ClientId) -> Color32 {
     bae_ui::theme::label_color(1 + (hash % 16) as usize)
 }
 
+/// How long a property counts as being edited after the last drag step,
+/// keystroke or change: others' marks go a few seconds after this user stops.
+pub const EDITING_NOW: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// What this user shows the others: who, in which color, what they selected
 /// and have open, their comp and time, the property they edit (`edited`,
-/// else the one selected in the Timeline) and the panel in front.
+/// else the one selected in the Timeline), the panel in front, and the
+/// properties they are changing right now: those the session noted within
+/// [`EDITING_NOW`] and `just_changed` (the last property changed, by any
+/// command, within it).
+#[allow(clippy::too_many_arguments)]
 pub fn local_presence(
     author: &AuthorId,
     name: &str,
     color: Color32,
     session: Option<&bae_ui_motion::SharedSession>,
     edited: Option<(PrimPath, String)>,
+    just_changed: Option<(PrimPath, String)>,
     panel: Option<String>,
     workspace: &str,
 ) -> PresenceState {
@@ -359,8 +368,20 @@ pub fn local_presence(
             time: s.time(&comp),
             comp,
         });
-        // The advisory lock: the comp being worked on.
+        // The advisory lock: the comp being worked on, and the prims of the
+        // properties being changed.
         state.editing = s.active_comp.clone().into_iter().collect();
+        let mut props = s.editing_props(EDITING_NOW);
+        props.extend(just_changed.clone());
+        for (path, attr) in props {
+            if !state.editing.contains(&path) {
+                state.editing.push(path.clone());
+            }
+            let p = PropertyRef { path, attr };
+            if !state.editing_props.contains(&p) {
+                state.editing_props.push(p);
+            }
+        }
         if state.property.is_none() {
             state.property = s.selected_props.first().map(|(path, attr)| PropertyRef {
                 path: path.clone(),
@@ -369,6 +390,56 @@ pub fn local_presence(
         }
     }
     state
+}
+
+/// The others' properties this user was told they are editing (their
+/// client ID, prim, attribute): told once, and again only after they
+/// stopped ([`editing_notice`]).
+#[derive(Debug, Default)]
+pub struct EditingTold(Vec<(String, PrimPath, String)>);
+
+/// The notice when this user starts changing a property someone else is
+/// changing now: “Xiaolin is editing Shape Layer 1 ▸ Position”. Nothing is
+/// blocked (both edits merge, the conflict notices explain the result); each
+/// person and property once, until that person stops changing it.
+pub fn editing_notice(
+    stage: &bae_model::Stage,
+    mine: &[PropertyRef],
+    others: &[Collaborator],
+    told: &mut EditingTold,
+) -> Option<String> {
+    told.0
+        .retain(|(id, p, a)| others.iter().any(|c| c.id == *id && c.changing(p, a)));
+    let mut notice = None;
+    for m in mine {
+        for c in others
+            .iter()
+            .filter(|c| c.elsewhere.is_none() && c.changing(&m.path, &m.attr))
+        {
+            let key = (c.id.clone(), m.path.clone(), m.attr.clone());
+            if told.0.contains(&key) {
+                continue;
+            }
+            told.0.push(key);
+            if notice.is_none() {
+                let owner = bae_motion::query::owning_layer(stage, &m.path)
+                    .unwrap_or_else(|| m.path.clone());
+                notice = Some(
+                    tr("{name} is editing {layer} ▸ {property}")
+                        .replace("{name}", &c.name)
+                        .replace(
+                            "{layer}",
+                            &bae_motion::query::display_name_of(stage, &owner),
+                        )
+                        .replace(
+                            "{property}",
+                            &bae_ui_motion::attr_display_name(stage, &m.path, &m.attr),
+                        ),
+                );
+            }
+        }
+    }
+    notice
 }
 
 /// Whether two of this user's states differ only in the playhead's time
@@ -460,6 +531,11 @@ pub fn collaborator(
         playhead: s.playhead.map(|p| (p.comp, p.time)),
         property: s.property.map(|p| (p.path, p.attr)),
         panel: s.panel,
+        editing: s
+            .editing_props
+            .into_iter()
+            .map(|p| (p.path, p.attr))
+            .collect(),
         elsewhere: None,
     };
     if theirs != *here {
@@ -1358,5 +1434,74 @@ mod tests {
         assert!(before_new_branch(&doc, &new_branch("Client")).is_none());
         doc.stop_sharing();
         hub.shutdown();
+    }
+
+    /// Starting to change a property someone else is changing: told once,
+    /// with their name, the layer and the property; not again while they
+    /// keep at it; again once they stopped and started over. Nothing else
+    /// happens (the edit is not blocked).
+    #[test]
+    fn starting_to_edit_what_someone_else_edits_is_told_once() {
+        let mut stage = bae_model::Stage::new();
+        let reg = bae_model::CommandRegistry::with_builtins();
+        let me = bae_model::AuthorId::new("user:alex").unwrap();
+        for (path, ty) in [
+            ("/Comp1", "Comp"),
+            ("/Comp1/layers", "Folder"),
+            ("/Comp1/layers/Shape", "Layer"),
+        ] {
+            reg.execute(
+                &mut stage,
+                &me,
+                "prim.create",
+                serde_json::json!({"path": path, "prim_type": ty}),
+            )
+            .unwrap();
+        }
+        reg.execute(
+            &mut stage,
+            &me,
+            "attr.set",
+            serde_json::json!({"path": "/Comp1/layers/Shape", "attr": "name",
+                "value": {"type": "string", "value": "Shape Layer 1"}}),
+        )
+        .unwrap();
+        let layer: PrimPath = "/Comp1/layers/Shape".parse().unwrap();
+        let position = "transform:position";
+        let mine = [PropertyRef {
+            path: layer.clone(),
+            attr: position.into(),
+        }];
+        let xiaolin = |editing: bool| Collaborator {
+            id: "p1".into(),
+            name: "小林".into(),
+            editing: if editing {
+                vec![(layer.clone(), position.to_owned())]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        };
+        let mut told = EditingTold::default();
+        let first = editing_notice(&stage, &mine, &[xiaolin(true)], &mut told);
+        assert_eq!(
+            first.as_deref(),
+            Some("小林 is editing Shape Layer 1 ▸ Position")
+        );
+        assert_eq!(
+            editing_notice(&stage, &mine, &[xiaolin(true)], &mut told),
+            None
+        );
+        // Not changing anything this user changes: nothing.
+        assert_eq!(
+            editing_notice(&stage, &[], &[xiaolin(true)], &mut told),
+            None
+        );
+        // They stopped, then started again.
+        assert_eq!(
+            editing_notice(&stage, &mine, &[xiaolin(false)], &mut told),
+            None
+        );
+        assert!(editing_notice(&stage, &mine, &[xiaolin(true)], &mut told).is_some());
     }
 }

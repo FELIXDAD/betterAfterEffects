@@ -182,6 +182,8 @@
 
 **如果真实测试不达标**：先在外壳层面修（egui-winit 是小 crate，必要时 fork 或给上游提 PR），其次对文字工具这类重度输入场景用原生文本控件（NSTextView / Win32 EDIT）叠在 egui 上只负责输入；目前没有证据需要替换整个界面框架。
 
+2026-12-20，Windows 输入。文字编辑时，Ctrl+Alt 产生的可打印字符交给文本框。合成查看器的回归测试确认，同帧输入 ś 不增加渲染项，单按 Ctrl+Alt+S 仍添加一个单帧渲染项。测试使用模拟按键事件，未更改系统键盘布局。
+
 ## 请求（其他工作流在这里留言）
 
 - 致 01 core/foundation：本分支临时加入了根 `Cargo.toml`（成员 `crates/*`，因为空通配会报错）和 `rust-toolchain.toml`，以便 UI crate 能单独构建；foundation 合并后以 foundation 的版本为准。

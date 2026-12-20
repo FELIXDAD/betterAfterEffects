@@ -41,6 +41,7 @@
 
 ## 进度
 
+- [x] 在线状态里的“正在编辑”细到图层和属性（2026-12-19，#737 协作盘点第 5 组第 1 条）：`PresenceState` 新增 `editing_props`（`[{path, attr}]`，正在拖、正在输入、刚改过 4 秒内的属性），`editing` 加上这些属性所在的图层。旧版本客户端把新字段留在 `extra` 里原样转发（有测试）。规格 6.1、6.2。
 - [x] Hub 的 WebSocket 客户端传输（PR E，feature `hub`）：`HubTransport`，回环延迟中位数 2.9 ms；测试里有基于 `Relay` 的参考 Hub
 - [x] 同步协议与 Transport 抽象（PR A，#14 已合并）：`Message` 二进制编码、`SyncSession`、`DocSet`、`Relay`（Hub 端逻辑）、`MemoryTransport`；规格见 `docs/spec/sync.md`
 - [x] 共享目录模式（PR B）：`DirTransport`（每客户端追加日志、校验和、撕裂尾部修复、只压缩自己的日志、文件锁、基础快照也作为来源）、`ThreadedTransport`（I/O 放后台线程）、可选 `watch` feature（notify 文件监听 + 轮询兜底）、会话按文档批量导入；模拟 SMB 1–3 秒延迟下收敛；一小时编辑 `updates/` 只有 26 KB
@@ -359,6 +360,9 @@
 
 - Hub 测试 `a_change_over_the_store_record_limit_is_reported_not_saved` 在 Windows CI 上偶尔失败：测试删掉 Hub 的日志后，下一次写被拒绝访问（os error 5），Hub 报“项目目录失败”、停止存盘。链路只在写的那一刻开着自己的日志，同一个进程里的删除碰不到开着的句柄；拒绝来自外部程序（杀毒、索引）短暂占着日志或改名前的临时文件。用户机器上一样会发生，所以修产品，不改测试。
 - 自己日志的打开、截断、改名在 Windows 上遇到共享冲突、锁冲突，或被拒绝访问而日志的位置上是能写的文件时，最多重试 2 秒，到时间还不行照旧报错并写明等了多久（spec 4.3）；位置上是目录或只读文件时照旧马上报错。重试在链路自己的线程上，不占界面线程。新加只在 Windows 上跑的测试（不共享写、不共享删、删掉后还开着、占得更久、永久拒绝五种）。翻了最近 120 次失败的 CI，`bae-hub`、`bae-sync` 里没有别的这类失败。
+### 2026-12-20 Hub 地址不写端口时按 7341 连（`collab/hub-default-port`）
+
+- Hub 对话框地址栏的提示原来是 `100.64.0.1:7878`，照着填连不上；改成 `192.168.1.20:7341`。地址里不写端口时原来按 ws:// 的 80 连，现在按 Hub 的默认端口 7341（`document::hub_address`），也去掉多余的空格、`ws://` 和结尾的 `/`，裸 IPv6 加方括号。用户文档和截图跟着改。
 
 ## 请求（其他工作流在这里留言）
 

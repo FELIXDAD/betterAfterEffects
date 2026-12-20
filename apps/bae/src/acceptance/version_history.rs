@@ -403,6 +403,11 @@ fn the_hub_dialog_asks_for_address_project_and_token() {
     for label in ["Share Project to Hub", "Address:", "Project:", "Token:"] {
         assert!(find_text(&h, label).is_some(), "no {label}");
     }
+    // The hint is an address that works: the hub's port.
+    assert!(
+        find_text(&h, "192.168.1.20:7341").is_some(),
+        "no address hint with the hub's port"
+    );
     key(&mut h, Modifiers::NONE, Key::Escape);
     settle(&mut h);
     assert!(find_text(&h, "Share Project to Hub").is_none());

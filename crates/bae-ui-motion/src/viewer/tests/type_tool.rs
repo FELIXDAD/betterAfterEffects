@@ -964,3 +964,136 @@ fn backspace_deletes_while_typing_new_text() {
     let r = h.commit_text();
     assert_eq!(one(&r, "text.create")["text"], "你");
 }
+
+/// The node of the last frame's accessibility tree labelled `label`.
+fn access_node(h: &H, label: &str) -> egui::accesskit::NodeId {
+    h.access
+        .as_ref()
+        .expect("accessibility on")
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some(label))
+        .map(|(id, _)| *id)
+        .unwrap_or_else(|| panic!("no node {label:?}"))
+}
+
+fn access_action(node: egui::accesskit::NodeId, action: egui::accesskit::Action) -> Event {
+    Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
+        action,
+        target_tree: egui::accesskit::TreeId::ROOT,
+        target_node: node,
+        data: None,
+    })
+}
+
+/// A press in the viewer that keeps the text being edited (with Cmd, or
+/// beside the text: the Type tool moves the layer) holds the keyboard only
+/// until it is released. A click or an accessibility press (screen reader,
+/// automation) on a panel's font size afterwards takes the keyboard: the
+/// typed size changes the characters selected in the viewer, and the text
+/// keeps what it had. Before, the held keyboard went back to the text, which
+/// took "144". The Character and the Properties panel, drawn before or after
+/// the viewer.
+#[test]
+fn the_font_size_takes_the_keyboard_from_text_being_edited() {
+    let key = |key, pressed, modifiers| Event::Key {
+        key,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers,
+    };
+    let cmd = Modifiers::MAC_CMD | Modifiers::COMMAND;
+    let mut failed = Vec::new();
+    for panel in ["character", "properties"] {
+        for side_first in [false, true] {
+            for keep in ["cmd-click on the text", "click beside the text"] {
+                for by in ["accessibility", "pointer"] {
+                    let what = format!("{panel}, drawn first {side_first}, {keep}, {by}");
+                    let mut h = H::new();
+                    h.fonts();
+                    h.side = Some(match panel {
+                        "character" => {
+                            Box::new(crate::ae_panels::character::CharacterPanel::default())
+                        }
+                        _ => Box::new(crate::PropertiesPanel::default()) as Box<dyn Panel>,
+                    });
+                    h.side_first = side_first;
+                    let layer = path(
+                        &h.run(
+                            "text.create",
+                            json!({"comp": h.comp, "text": "Hello", "position": [100.0, 200.0]}),
+                        )["path"],
+                    );
+                    h.tools().lock().set(Tool::TypeHorizontal);
+                    h.frame(Vec::new(), Modifiers::NONE);
+                    h.click(101.0, 180.0, Modifiers::NONE);
+                    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer), "{what}");
+                    let mut all = Vec::new();
+                    // Editing goes on (the layer does not move: no drag).
+                    all.push(match keep {
+                        "cmd-click on the text" => h.click(101.0, 180.0, cmd),
+                        _ => h.click(400.0, 180.0, Modifiers::NONE),
+                    });
+                    assert_eq!(h.viewer.type_tool.edited_layer(), Some(&layer), "{what}");
+                    // Select "ll": to the start, two steps right, two with Shift.
+                    for (k, mods, n) in [
+                        (Key::Home, Modifiers::NONE, 1),
+                        (Key::ArrowRight, Modifiers::NONE, 2),
+                        (Key::ArrowRight, Modifiers::SHIFT, 2),
+                    ] {
+                        for _ in 0..n {
+                            all.push(h.frame(vec![key(k, true, mods), key(k, false, mods)], mods));
+                        }
+                    }
+                    all.push(h.frame(Vec::new(), Modifiers::NONE));
+                    let label = bae_ui::tr("Set the font size");
+                    if by == "accessibility" {
+                        let size = access_node(&h, label);
+                        all.push(h.frame(
+                            vec![access_action(size, egui::accesskit::Action::Click)],
+                            Modifiers::NONE,
+                        ));
+                    } else {
+                        let p = h.labeled(label).expect("font size");
+                        h.move_to(p, Modifiers::NONE, Vec::new());
+                        all.push(h.pointer_button(p, true, Modifiers::NONE));
+                        all.push(h.pointer_button(p, false, Modifiers::NONE));
+                    }
+                    all.push(h.frame(Vec::new(), Modifiers::NONE));
+                    all.push(h.frame(vec![Event::Text("144".into())], Modifiers::NONE));
+                    all.push(h.frame(
+                        vec![
+                            key(Key::Enter, true, Modifiers::NONE),
+                            key(Key::Enter, false, Modifiers::NONE),
+                        ],
+                        Modifiers::NONE,
+                    ));
+                    all.push(h.frame(Vec::new(), Modifiers::NONE));
+                    let editing = h.viewer.type_tool.edited_layer().is_some();
+                    if editing {
+                        // Show what the text took.
+                        all.push(h.commit_text());
+                    }
+                    for r in &all {
+                        h.apply(r);
+                    }
+                    let doc = h.doc(&layer);
+                    let got = (
+                        editing,
+                        doc.text.clone(),
+                        doc.style_at(2).font_size,
+                        doc.style_at(0).font_size,
+                    );
+                    let want = (false, "Hello".to_string(), 144.0, doc.style.font_size);
+                    if got != want {
+                        failed.push(format!(
+                            "{what}: (editing, text, “ll” size, “He” size) {got:?}, want {want:?}"
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
+}

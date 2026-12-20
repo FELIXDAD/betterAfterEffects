@@ -98,3 +98,33 @@ fn a_property_decided_above_the_edit_target_is_marked() {
         pos2(rotation.right() + 7.0, rotation.center().y)
     ));
 }
+
+/// Someone else changing a property right now: an editing mark after its
+/// name (and on its layer's row), named for screen readers and on hover.
+#[test]
+fn a_property_someone_else_is_changing_is_marked() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    let others = bae_ui::presence::Collaborators::default();
+    others.set(vec![bae_ui::presence::Collaborator {
+        id: "p1".into(),
+        name: "小林".into(),
+        color: egui::Color32::from_rgb(200, 60, 40),
+        editing: vec![(layer.clone(), POS.to_owned())],
+        ..Default::default()
+    }]);
+    h.resources.insert(others);
+    let mut tl = TimelinePanel::default();
+    h.session().lock().reveal.insert(
+        layer.clone(),
+        crate::session::Reveal::Attrs(vec![POS.into(), ROT.into()]),
+    );
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let labels = h.labels(&mut tl);
+    let tip = crate::presence::editing_tip("小林");
+    assert_eq!(
+        labels.iter().filter(|l| **l == tip).count(),
+        2,
+        "the Position row and the layer's row: {labels:?}"
+    );
+}

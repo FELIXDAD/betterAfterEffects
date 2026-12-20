@@ -169,7 +169,8 @@ impl TimelinePanel {
             let tresp = ui
                 .interact(tc, ui.id().with("cti_scrub"), Sense::click_and_drag())
                 .labeled_value(egui::WidgetType::DragValue, tr("Current Time"), &primary);
-            if tresp.clicked() {
+            // A click or an accessibility focus opens it for typing.
+            if tresp.clicked() || bae_ui::a11y::focus_requested(&tresp) {
                 self.time_edit = Some(primary.clone());
                 ui.data_mut(|d| d.remove::<bool>(ui.id().with("time_edit")));
             }
