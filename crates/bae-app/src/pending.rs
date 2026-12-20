@@ -1,62 +1,115 @@
-//! Registrations still running in the background (a resource): code that
-//! looks entries up by name, such as reading an AE project, waits for them,
-//! so an entry on its way is not taken as missing.
+//! Background registrations needed while reading a project. The reader can
+//! run a particular registration itself as soon as its names are known.
 
-use parking_lot::{Condvar, Mutex};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, OnceLock, Weak};
 
-/// How many background registrations are still running.
-#[derive(Clone, Debug, Default)]
-pub struct PendingRegistrations(Arc<(Mutex<usize>, Condvar)>);
+type Job = Arc<LazyLock<(), Box<dyn FnOnce() + Send>>>;
+type Index = HashMap<String, Job>;
 
-/// One background registration; finished when dropped.
-#[derive(Debug)]
-pub struct Registering(PendingRegistrations);
+/// Shared by project readers. Only the scanner keeps the index alive.
+#[derive(Clone)]
+pub struct PendingRegistrations(Arc<OnceLock<Weak<Index>>>);
+
+/// The scanner publishes the names once, then runs the jobs in discovery order.
+pub struct Registering {
+    pending: PendingRegistrations,
+}
 
 impl PendingRegistrations {
-    /// A registration starts.
-    pub fn begin(&self) -> Registering {
-        *self.0.0.lock() += 1;
-        Registering(self.clone())
+    /// Create the reader and scanner before spawning the worker.
+    pub fn start() -> (Self, Registering) {
+        let pending = Self(Arc::default());
+        (pending.clone(), Registering { pending })
     }
 
-    /// Blocks until no registration is running. Not on the UI thread.
-    pub fn wait(&self) {
-        let (count, done) = &*self.0;
-        let mut n = count.lock();
-        while *n > 0 {
-            done.wait(&mut n);
+    /// Off the UI thread. Wait for discovery, then run or join only this job.
+    pub fn resolve(&self, name: &str) {
+        if let Some(index) = self.0.wait().upgrade()
+            && let Some(job) = index.get(name)
+        {
+            LazyLock::force(job);
+        }
+    }
+}
+
+impl Registering {
+    /// Names from the same source share one job, even when requested concurrently.
+    pub fn run<F>(self, entries: impl IntoIterator<Item = (Vec<String>, F)>)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let mut index = Index::new();
+        let mut jobs = Vec::new();
+        for (names, load) in entries {
+            let job: Job = Arc::new(LazyLock::new(Box::new(load)));
+            for name in names {
+                index.insert(name, job.clone());
+            }
+            jobs.push(job);
+        }
+        let index = Arc::new(index);
+        let _ = self.pending.0.set(Arc::downgrade(&index));
+        for job in jobs {
+            LazyLock::force(&job);
         }
     }
 }
 
 impl Drop for Registering {
     fn drop(&mut self) {
-        let (count, done) = &*self.0.0;
-        *count.lock() -= 1;
-        done.notify_all();
+        // A failed spawn or discovery must also release readers.
+        let _ = self.pending.0.set(Weak::new());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    };
+    use std::time::Duration;
 
     #[test]
-    fn waiting_ends_when_the_last_registration_does() {
-        let pending = PendingRegistrations::default();
-        pending.wait();
-        let (a, b) = (pending.begin(), pending.begin());
-        let start = Instant::now();
-        let t = std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(30));
-            drop(a);
-            std::thread::sleep(Duration::from_millis(30));
-            drop(b);
+    fn requested_names_share_one_job_and_skip_unrelated_work() {
+        let (pending, scanner) = PendingRegistrations::start();
+        let (started, blocked) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let worker = std::thread::spawn(move || {
+            let slow: Box<dyn FnOnce() + Send> = Box::new(move || {
+                started.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            });
+            scanner.run([
+                (vec!["unrelated".into()], slow),
+                (
+                    vec!["first".into(), "second".into()],
+                    Box::new(move || {
+                        count.fetch_add(1, Ordering::Relaxed);
+                    }),
+                ),
+            ]);
         });
-        pending.wait();
-        assert!(start.elapsed() >= Duration::from_millis(60));
-        t.join().unwrap();
+        blocked.recv().unwrap();
+        pending.resolve("missing");
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        pending.resolve("second");
+        pending.resolve("first");
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        resume.send(()).unwrap();
+        worker.join().unwrap();
+        pending.resolve("second");
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn failed_discovery_releases_readers() {
+        let (pending, scanner) = PendingRegistrations::start();
+        drop(scanner);
+        pending.resolve("missing");
     }
 }

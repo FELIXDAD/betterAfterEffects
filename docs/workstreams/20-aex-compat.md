@@ -98,7 +98,7 @@
     - 渲染时用 UNFLATTEN 交给插件，帧结束后用 DISPOSE 释放。
     - 读 `.aep` 时，BAE 不认识的自定义数据（`aRbp`，例如 Mocha AE 的跟踪数据）原样存成该参数的 bytes，不再只列为"未读取"。
     - 协议里这部分数据用 base64 传（复用 bae-model 的 `base64_bytes`）。
-  - 打开工程时，如果 AE 插件还在后台注册，读工程的线程会等注册完成（bae-app 的 `PendingRegistrations`）；否则这些效果会变成占位效果，参数值也会丢。File ▸ Import 在界面线程上执行，不等待。
+  - 打开工程时，读工程的线程直接取已注册的效果。缺少定义时，按 matchName 查 PiPL 清单，只加载或等待对应的插件文件。同一文件的多个效果共用一次注册，其他插件继续在后台加载。清单里没有的效果仍保留为占位效果。File ▸ Import 在界面线程上执行，不等待。
   - 补齐常用的 PF 工具回调：
     - 采样：utils 里的 subpixel / area（8、16 位）和 begin / end_sampling，以及 Sampling 8 / 16 / Float suite。像素中心在整数坐标上，双线性采样，图外按透明处理。
     - premultiply；get_pixel_data8 / 16；iterate_lut；iterate_generic（按顺序逐次调用）。

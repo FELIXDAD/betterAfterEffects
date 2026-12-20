@@ -66,9 +66,17 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
     let registries = runtime.registries().clone();
     let notices = runtime.with_host(|h| h.notices().clone());
     let cache = dirs.cache.join("aex-plugins.json");
+    let (pending, registering) = bae_app::PendingRegistrations::start();
     let register = move || {
         let folders = plugin_folders();
-        let done = catalog::register_installed(&registries, &notices, &runner, &cache, &folders);
+        let done = catalog::register_installed(
+            &registries,
+            &notices,
+            &runner,
+            &cache,
+            &folders,
+            registering,
+        );
         for p in &done.problems {
             tracing::info!("AE plug-in not loaded: {p}");
         }
@@ -84,22 +92,10 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
         register();
         return;
     }
-    // Projects read meanwhile wait, so their AE effects are not placeholders.
-    let pending = match app.resource::<bae_app::PendingRegistrations>() {
-        Some(p) => p.clone(),
-        None => {
-            let p = bae_app::PendingRegistrations::default();
-            app.insert_resource(p.clone());
-            p
-        }
-    };
-    let registering = pending.begin();
+    app.insert_resource(pending);
     if let Err(e) = std::thread::Builder::new()
         .name("bae-aex-scan".into())
-        .spawn(move || {
-            register();
-            drop(registering);
-        })
+        .spawn(register)
     {
         tracing::warn!("AE plug-ins are not loaded: {e}");
     }
