@@ -2081,9 +2081,59 @@ pub struct ExportReport {
     pub stats: ExportStats,
     /// Things not rendered faithfully (deduplicated).
     pub warnings: Vec<String>,
+    /// Effects that could not render some frames and were left out of them
+    /// (an AE plug-in that failed or crashed): those frames show the layer
+    /// without the effect. Each is also among the warnings.
+    pub failed_effects: Vec<FailedEffect>,
     /// Stopped through the cancel flag: `frames` are the ones rendered before
     /// (all written), the rest of the range was not rendered.
     pub stopped: bool,
+}
+
+/// An effect left out of some frames of an export ([`ExportReport`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FailedEffect {
+    /// The effect's name.
+    pub effect: String,
+    /// What went wrong.
+    pub message: String,
+    /// The frames (frame numbers, or positions in the export when it has
+    /// none) that show the layer without it.
+    pub frames: Vec<i64>,
+}
+
+impl FailedEffect {
+    /// The warning that says so: `effect “Swarm” could not render frames
+    /// 0–2, 15 and was left out of them: SMART_RENDER failed (515)`.
+    pub fn warning(&self) -> String {
+        let mut spans: Vec<(i64, i64)> = Vec::new();
+        for &f in &self.frames {
+            match spans.last_mut() {
+                Some((_, end)) if *end + 1 == f => *end = f,
+                _ => spans.push((f, f)),
+            }
+        }
+        let frames = spans
+            .iter()
+            .map(|&(a, b)| {
+                if a == b {
+                    a.to_string()
+                } else {
+                    format!("{a}–{b}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let noun = if self.frames.len() == 1 {
+            "frame"
+        } else {
+            "frames"
+        };
+        format!(
+            "effect “{}” could not render {noun} {frames} and was left out of them: {}",
+            self.effect, self.message
+        )
+    }
 }
 
 /// A frame submitted for readback, not yet handed to the sink.
@@ -2289,6 +2339,8 @@ fn export_continuous(
         on_frame,
     };
     let mut warnings: Vec<String> = Vec::new();
+    let mut failures: std::collections::BTreeMap<crate::effect::EffectFailure, Vec<i64>> =
+        std::collections::BTreeMap::new();
     let mut stopped = false;
     // sampleImage: export waits for the sampled pixels (the preview never does).
     let samples = Arc::new(bae_anim::ImageSamples::new());
@@ -2341,6 +2393,12 @@ fn export_continuous(
             let rendered = renderer
                 .render_frame_with(&rc, job.request, Some(&mut frames))
                 .map_err(at)?;
+            for f in &rendered.effect_failures {
+                failures
+                    .entry(f.clone())
+                    .or_default()
+                    .push(frame.unwrap_or(index as i64));
+            }
             let render = t1.elapsed();
             run.stats.eval += eval;
             run.stats.render += render;
@@ -2431,10 +2489,20 @@ fn export_continuous(
     stats.bytes = written.bytes;
     stats.encoder_threads = written.threads;
     stats.wall = started.elapsed();
+    let failed_effects: Vec<FailedEffect> = failures
+        .into_iter()
+        .map(|(f, frames)| FailedEffect {
+            effect: f.effect,
+            message: f.message,
+            frames,
+        })
+        .collect();
+    warnings.extend(failed_effects.iter().map(FailedEffect::warning));
     Ok(ExportReport {
         frames: run.frames,
         stats,
         warnings,
+        failed_effects,
         stopped,
     })
 }
