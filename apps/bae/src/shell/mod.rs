@@ -3816,6 +3816,13 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        // During a Windows sizing loop several WM_SIZE/WM_PAINT pairs can
+        // arrive before about_to_wait. A frame for the previous size cannot
+        // satisfy the next paint, even though all viewports draw together.
+        #[cfg(windows)]
+        if matches!(event, WindowEvent::Resized(_)) {
+            self.redrawn = false;
+        }
         // The user is at work: a shared folder's large compaction waits
         // (#1110).
         if matches!(
