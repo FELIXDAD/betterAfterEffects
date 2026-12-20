@@ -21,7 +21,7 @@ Windows x64 和 Apple Silicon macOS 各走一遍，每台约 16 分钟。两个�
 | 输出 | Windows x64 | macOS arm64 | 打开文件后核对 |
 | --- | --- | --- | --- |
 | H.264 MP4 | 用默认的 H.264，导出 `冒烟.mp4` | 同左 | 用系统播放器从头播到尾，约 2 秒。能看到图片移动和倾斜文字，能听到原 WAV。 |
-| QuickTime MOV | 展开“格式”，确认 Apple ProRes 的几项置灰。选“QuickTime (H.264)”，导出 `冒烟.mov`。 | 选“QuickTime (Apple ProRes 422 HQ)”，导出 `冒烟.mov`。 | 用系统播放器（Mac 用 QuickTime Player）播放，核对时长、画面变化和声音。 |
+| QuickTime MOV | 在输出模块设置里把“格式”选为“QuickTime”，点“格式选项...”，“视频编解码器”选“H.264”，导出 `冒烟.mov`。核对编解码器列表里没有 Apple ProRes（系统写不了的编解码器不列出，不是置灰）。 | “格式”选“QuickTime”，点“格式选项...”，“视频编解码器”选“Apple ProRes 422 HQ”，点“确定”，导出 `冒烟.mov`。 | 用系统播放器（Mac 用 QuickTime Player）播放，核对时长、画面变化和声音。 |
 | PNG 序列 | 在空子目录导出 `冒烟_[####].png` | 同左 | 恰好 48 张，编号 0000–0047 连续。打开首尾各一张，文字均可见，图片位置不同。 |
 
 ## 记录结果
