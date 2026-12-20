@@ -1036,6 +1036,19 @@ impl AnimEvaluator {
 }
 
 impl CompEvaluator for AnimEvaluator {
+    fn worker(&self) -> Option<Box<dyn CompEvaluator + Send>> {
+        #[cfg(feature = "media")]
+        if self.preview_audio.is_some() {
+            return None;
+        }
+        let mut worker = Self::new(None)
+            .with_assets(self.assets.clone())
+            .with_purpose(self.purpose);
+        worker.set_proxy_use(self.proxies);
+        worker.set_nested_switches(self.propagate_switches);
+        Some(Box::new(worker))
+    }
+
     fn evaluate(
         &mut self,
         stage: &Stage,
