@@ -96,16 +96,8 @@ impl LayerSource for MotionFrame {
                 ..request
             },
         )?;
-        let mut ctx = EncodeContext {
-            gpu: ctx.gpu,
-            encoder: ctx.encoder,
-            format: ctx.format,
-            allocator: ctx.allocator,
-            intermediates: None,
-            effect_inputs: &[(self.next.clone(), next)],
-            effect_masks: &[],
-            compute: None,
-        };
+        let inputs = [(self.next.clone(), next)];
+        let mut ctx = ctx.nested(&inputs, &[]);
         self.effect.render(
             &mut ctx,
             &EffectParams::new(&self.instance),

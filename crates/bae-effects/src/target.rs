@@ -101,8 +101,7 @@ impl EffectTarget for EncodeContext<'_> {
     }
 
     fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
-        self.end_compute_pass();
-        self.encoder
+        EncodeContext::encoder(self)
     }
 
     fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
@@ -110,14 +109,13 @@ impl EffectTarget for EncodeContext<'_> {
     }
 
     fn flush(&mut self) {
-        self.end_compute_pass();
         let fresh = self
             .gpu
             .device()
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("bae.effects.flush"),
             });
-        let done = std::mem::replace(self.encoder, fresh);
+        let done = self.replace_encoder(fresh);
         self.gpu.queue().submit([done.finish()]);
     }
 

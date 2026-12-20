@@ -204,8 +204,9 @@ pub struct SourceRequest {
 pub struct EncodeContext<'a> {
     /// The shared GPU context.
     pub gpu: &'a Arc<GpuContext>,
-    /// The frame's command encoder (work is submitted with the frame).
-    pub encoder: &'a mut wgpu::CommandEncoder,
+    /// The frame's command encoder (work is submitted with the frame):
+    /// reached through [`Self::encoder`], which ends the open compute pass.
+    pub(crate) encoder: &'a mut wgpu::CommandEncoder,
     /// Working texture format.
     pub format: wgpu::TextureFormat,
     pub(crate) allocator: &'a mut dyn ImageAllocator,
@@ -219,9 +220,10 @@ pub struct EncodeContext<'a> {
 impl EncodeContext<'_> {
     /// A compute pass open on the frame's encoder, shared by the dispatches
     /// that follow one another: each pass costs a command buffer of its own
-    /// on some backends (Metal), more than the dispatches in it. Whatever
-    /// uses `encoder` otherwise (a copy, a render pass, a submission) ends it
-    /// first ([`Self::end_compute_pass`]); dropping the context ends it too.
+    /// on some backends (Metal), more than the dispatches in it. Everything
+    /// that hands out the encoder for other work (a copy, a render pass, a
+    /// submission) ends it first ([`Self::encoder`], [`Self::replace_encoder`]);
+    /// dropping the context ends it too.
     pub fn compute_pass(&mut self) -> &mut wgpu::ComputePass<'static> {
         let encoder = &mut *self.encoder;
         self.compute.get_or_insert_with(|| {
@@ -234,10 +236,45 @@ impl EncodeContext<'_> {
         })
     }
 
-    /// Ends the open compute pass, so `encoder` can record other work after
+    /// Ends the open compute pass: what is recorded next comes after
     /// everything dispatched so far.
     pub fn end_compute_pass(&mut self) {
         self.compute = None;
+    }
+
+    /// The frame's command encoder, for anything but dispatches (copies,
+    /// render passes): ends the open compute pass first, so what it records
+    /// comes after every dispatch before it.
+    pub fn encoder(&mut self) -> &mut wgpu::CommandEncoder {
+        self.end_compute_pass();
+        self.encoder
+    }
+
+    /// Puts `fresh` in place of the frame's encoder and returns the one with
+    /// the work so far (to submit it mid-frame), the open compute pass ended.
+    pub fn replace_encoder(&mut self, fresh: wgpu::CommandEncoder) -> wgpu::CommandEncoder {
+        self.end_compute_pass();
+        std::mem::replace(self.encoder, fresh)
+    }
+
+    /// A context over the same encoder and pool with other effect inputs
+    /// (an effect run inside a source), the open compute pass ended.
+    pub(crate) fn nested<'b>(
+        &'b mut self,
+        effect_inputs: &'b [(LayerDependency, GpuImage)],
+        effect_masks: &'b [(MaskSelect, GpuImage)],
+    ) -> EncodeContext<'b> {
+        self.end_compute_pass();
+        EncodeContext {
+            gpu: self.gpu,
+            encoder: self.encoder,
+            format: self.format,
+            allocator: self.allocator,
+            intermediates: None,
+            effect_inputs,
+            effect_masks,
+            compute: None,
+        }
     }
 
     /// Reads a derived GPU surface previously encoded for these inputs.

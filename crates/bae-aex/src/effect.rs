@@ -1426,7 +1426,7 @@ impl AexEffect {
             let alpha = image.alpha;
             passes.to_ae(
                 ctx.gpu,
-                ctx.encoder,
+                ctx.encoder(),
                 &image.texture,
                 [0, 0],
                 [w, h],
@@ -1435,7 +1435,7 @@ impl AexEffect {
                 frames.target(),
                 layout.input.start as u64,
             );
-            frames.record_written(ctx.encoder, 0..layout.output.start);
+            frames.record_written(ctx.encoder(), 0..layout.output.start);
             started.push((
                 t,
                 values,
@@ -1593,10 +1593,15 @@ impl AexEffect {
             .map_err(|e| e.to_string())?;
         let size = image.texel_size();
         let len = size[0] as usize * size[1] as usize * depth.pixel_bytes();
-        frames.fetch(ctx.gpu, ctx.encoder, memory, at as usize..at as usize + len)?;
+        frames.fetch(
+            ctx.gpu,
+            ctx.encoder(),
+            memory,
+            at as usize..at as usize + len,
+        )?;
         FramePasses::get(ctx.gpu).from_ae(
             ctx.gpu,
-            ctx.encoder,
+            ctx.encoder(),
             frames.target(),
             at,
             size,
@@ -1723,7 +1728,7 @@ impl AexEffect {
             // plug-in renders once they are there.
             passes.to_ae(
                 ctx.gpu,
-                ctx.encoder,
+                ctx.encoder(),
                 &input.texture,
                 [0, 0],
                 [w, h],
@@ -1735,7 +1740,7 @@ impl AexEffect {
             for ((o, image), r) in others.iter().zip(&layout.others) {
                 passes.to_ae(
                     ctx.gpu,
-                    ctx.encoder,
+                    ctx.encoder(),
                     &image.texture,
                     [0, 0],
                     [o.width, o.height],
@@ -1745,7 +1750,7 @@ impl AexEffect {
                     r.start as u64,
                 );
             }
-            frames.record_written(ctx.encoder, 0..layout.output.start);
+            frames.record_written(ctx.encoder(), 0..layout.output.start);
             flush(ctx).map_err(RunnerError::Failed)?;
             frames
                 .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
@@ -1820,7 +1825,7 @@ fn flush(ctx: &mut EncodeContext<'_>) -> Result<(), String> {
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("bae.aex-effect"),
         });
-    let recorded = std::mem::replace(&mut *ctx.encoder, fresh);
+    let recorded = ctx.replace_encoder(fresh);
     let index = ctx.gpu.queue().submit([recorded.finish()]);
     ctx.gpu
         .device()

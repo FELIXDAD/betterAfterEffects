@@ -966,7 +966,7 @@ impl NativeEffect {
         let mut scratch = self.scratch.lock().pop().unwrap_or_default();
         let readback = TextureReadback::record_reusing(
             &gpu,
-            ctx.encoder,
+            ctx.encoder(),
             &input.texture,
             region,
             scratch.staging.take(),
@@ -977,7 +977,7 @@ impl NativeEffect {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("bae.native-effect"),
             });
-        let recorded = std::mem::replace(&mut *ctx.encoder, fresh);
+        let recorded = ctx.replace_encoder(fresh);
         gpu.queue().submit([recorded.finish()]);
         // Converted from the mapped staging rows straight into the plugin's
         // (shared) input memory: no copy of the frame in between.

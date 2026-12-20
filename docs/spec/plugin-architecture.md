@@ -205,14 +205,15 @@ layer, delivered as a layer-space coverage image (alpha). `render` reads them wi
 `graph::CompFrames` (`eval::EvaluatorFrames`, passed by `Renderer::render_frame_with`;
 the preview and export pass one); frames that use them are not frame-cached.
 Recording *(12-20)*: `render` records into the frame's command encoder
-(`EncodeContext::encoder`). Dispatches that follow one another share one compute pass,
+(`EncodeContext::encoder()`). Dispatches that follow one another share one compute pass,
 `EncodeContext::compute_pass()` (in `bae-effects`, `EffectTarget::compute_pass()`): on
 Metal every pass costs a command buffer and an encoder of its own, more than the
 dispatches in it. Whatever records other work — a copy, a render pass, a submission —
-ends the pass first (`EncodeContext::end_compute_pass()`; `EffectTarget::encoder()` and
-`flush()` do it), so it comes after every dispatch before it. The pass also ends when
-the effect returns. An effect that uses `EncodeContext::encoder` directly while it has a
-pass open gets wgpu's "encoder is locked" error.
+ends the pass first, so it comes after every dispatch before it. The encoder is not a
+public field: `encoder()`, `replace_encoder(fresh)` (a mid-frame submission) and the
+nested context frame blending makes all end the pass before handing the encoder out, as
+do `EffectTarget::encoder()` and `flush()` (`end_compute_pass()` ends it alone). The pass
+also ends when the effect returns.
 
 Parameter *definitions* are `bae_model::EffectDef` / `EffectRegistry` (02, merged in
 PR #11). Every form ends up as these two objects:
