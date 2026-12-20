@@ -185,8 +185,55 @@ fn describe(event: &StageEvent) -> String {
     }
 }
 
+/// The names people go by, by author (an app resource the shell keeps up
+/// to date): what each recorded in the project's history (their
+/// preferences' name for collaborators), else what their presence says
+/// while they are online. People not in it show by their account name.
+#[derive(Clone, Debug, Default)]
+pub struct AuthorNames(
+    std::sync::Arc<std::sync::RwLock<std::collections::BTreeMap<AuthorId, String>>>,
+);
+
+impl AuthorNames {
+    /// Replace the names; whether they changed.
+    pub fn set(&self, names: std::collections::BTreeMap<AuthorId, String>) -> bool {
+        let mut current = self.0.write().unwrap();
+        if *current == names {
+            return false;
+        }
+        *current = names;
+        true
+    }
+
+    pub fn get(&self, author: &AuthorId) -> Option<String> {
+        self.0.read().unwrap().get(author).cloned()
+    }
+
+    /// The names of `resources` (none without the resource).
+    pub fn of(resources: &bae_app::Resources) -> Self {
+        resources.get::<AuthorNames>().cloned().unwrap_or_default()
+    }
+}
+
 /// How an author is shown: "You", "Agent claude-01", or the user name.
 pub fn author_label(author: Option<&AuthorId>, me: &AuthorId) -> (String, Color32) {
+    author_label_named(author, me, None)
+}
+
+/// [`author_label`], people by the name they go by ([`AuthorNames`]) when
+/// it is known, else by their account name.
+pub fn author_label_named(
+    author: Option<&AuthorId>,
+    me: &AuthorId,
+    names: Option<&AuthorNames>,
+) -> (String, Color32) {
+    if let Some(a) = author
+        && a != me
+        && !a.is_agent()
+        && let Some(name) = names.and_then(|n| n.get(a))
+    {
+        return (name, color::TEXT_STRONG);
+    }
     match author {
         None => (tr("Collaborator").to_owned(), color::TEXT_DIM),
         Some(a) if a == me => (tr("You").to_owned(), color::TEXT),
@@ -222,6 +269,7 @@ impl Panel for HistoryPanel {
         let entries = log.entries();
         let stage = cx.stage;
         let me = cx.author.clone();
+        let names = AuthorNames::of(cx.resources);
         egui::Frame::NONE
             .inner_margin(egui::Margin::symmetric(10, 6))
             .show(ui, |ui| {
@@ -258,7 +306,7 @@ impl Panel for HistoryPanel {
                             if self.mine_only && e.author.as_ref() != Some(&me) {
                                 continue;
                             }
-                            entry_row(ui, e, &me);
+                            entry_row(ui, e, &me, &names);
                         }
                     });
             });
@@ -285,8 +333,8 @@ impl HistoryPanel {
     }
 }
 
-fn entry_row(ui: &mut Ui, e: &HistoryEntry, me: &AuthorId) {
-    let (who, who_color) = author_label(e.author.as_ref(), me);
+fn entry_row(ui: &mut Ui, e: &HistoryEntry, me: &AuthorId, names: &AuthorNames) {
+    let (who, who_color) = author_label_named(e.author.as_ref(), me, Some(names));
     ui.horizontal(|ui| {
         let prefix = match e.origin {
             EventOrigin::Undo => format!("{} ", tr("Undo")),

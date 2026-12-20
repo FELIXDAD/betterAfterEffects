@@ -117,6 +117,8 @@ impl AppModule for ShellModule {
         app.insert_resource(feed);
         // File ▸ Collaborate: the shared project's state in the toolbar.
         app.insert_resource(crate::collab::SharedSync::default());
+        // The names people go by, for notices, summaries and the panels.
+        app.insert_resource(bae_ui::history::AuthorNames::default());
         // The switch that greys what would change a project the user may
         // only read (menus, panel values, viewer tools).
         app.insert_resource(bae_ui::ProjectReadOnly::default());
@@ -505,6 +507,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     crate::i18n::apply_setting(prefs.current().str(bae_prefs::keys::LANGUAGE));
     bae_ui::settings::apply(&prefs.current());
     document.set_undo_limit(prefs.current().levels_of_undo());
+    document.set_display_name(prefs.current().str(bae_prefs::keys::COLLABORATOR_NAME));
     let mut workspace = Workspace::new(&mut app, workbench_state);
     workspace.restore_project_workspace(&document);
     #[cfg(target_os = "macos")]
@@ -1431,6 +1434,10 @@ impl Shell {
         let Some(pumped) = self.document.pump_sync() else {
             return;
         };
+        // Names that came with the history, before the notices name anyone.
+        if self.publish_names() {
+            self.request_redraw();
+        }
         if pumped.branch_gone {
             self.note_line();
             self.set_notice(
@@ -1441,8 +1448,12 @@ impl Shell {
         }
         // Someone else's edit met one of ours: the newest says so.
         if let Some(edit) = pumped.notices.last() {
-            let mut text =
-                bae_ui_collab::notice_text(self.document.stage(), edit, self.document.author());
+            let mut text = bae_ui_collab::notice_text(
+                self.document.stage(),
+                edit,
+                self.document.author(),
+                &bae_ui::history::AuthorNames::of(self.app.resources()),
+            );
             if pumped.notices.len() > 1 {
                 text.push_str(
                     &tr(" ({n} more)").replace("{n}", &(pumped.notices.len() - 1).to_string()),
@@ -1614,6 +1625,25 @@ impl Shell {
                 .map(|p| crate::collab::collaborator(p, &versions.line, &versions.history))
                 .collect(),
         );
+        drop(versions);
+        self.publish_names();
+    }
+
+    /// The names people go by ([`bae_ui::history::AuthorNames`]): whether
+    /// they changed.
+    fn publish_names(&self) -> bool {
+        let Some(names) = self.app.resource::<bae_ui::history::AuthorNames>() else {
+            return false;
+        };
+        let online = self
+            .app
+            .resource::<bae_ui::presence::Collaborators>()
+            .map(|c| c.get())
+            .unwrap_or_default();
+        names.set(crate::collab::author_names(
+            &self.document.versions().lock().history,
+            &online,
+        ))
     }
 
     /// What the toolbar shows of the shared project.
@@ -1651,6 +1681,8 @@ impl Shell {
             bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
         }
         self.document.set_undo_limit(prefs.levels_of_undo());
+        self.document
+            .set_display_name(prefs.str(bae_prefs::keys::COLLABORATOR_NAME));
         apply_version_prefs(&self.document, &prefs);
         if let Some(menu) = &mut self.menu {
             menu.set_undo_state(self.document.undo_state());
