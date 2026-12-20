@@ -148,13 +148,6 @@ impl AppModule for ShellModule {
                 }
             }
         });
-        app.registry::<bae_ui::ActionInfo>().batch(|tx| {
-            for (id, title) in menu::COLLAB_ACTIONS {
-                if !tx.contains(id) {
-                    let _ = tx.register(owner.clone(), id, bae_ui::ActionInfo::new(title));
-                }
-            }
-        });
     }
 }
 
@@ -584,6 +577,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         lines_menu: None,
         presence_sent: None,
         presence_due: None,
+        solo_on_network: false,
         agent_pointers: crate::collab::AgentPointers::default(),
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
@@ -679,6 +673,9 @@ struct Shell {
     /// that only moved waits until `presence_due`.
     presence_sent: Option<(bae_sync::PresenceState, Instant)>,
     presence_due: Option<Instant>,
+    /// The AE project open was read from a network volume: the toolbar
+    /// says how to edit it together.
+    solo_on_network: bool,
     /// Agents' pointers on their way (MCP calls, `bae_ui::pointers`).
     agent_pointers: crate::collab::AgentPointers,
     /// Whom this user was told they are editing the same property as.
@@ -1165,6 +1162,7 @@ impl Shell {
     /// project: recent projects, the auto-save interval, and a project that
     /// was shared opens shared again.
     fn run_file_command(&mut self, inv: &Invocation) -> Option<files::FileOutcome> {
+        let before = self.document.location().map(std::path::Path::to_owned);
         // Saves record the open comps; another project restores its own.
         let outcome = self.with_dialogs(inv, |shell, dialogs| {
             crate::view_state::run_file_command(
@@ -1216,13 +1214,19 @@ impl Shell {
         if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
             file.set(self.document.location().map(std::path::Path::to_owned));
         }
-        if outcome == Some(files::FileOutcome::Replaced)
-            && self
-                .document
-                .location()
-                .is_some_and(crate::collab::was_shared)
+        // A project folder or `.baez` opened or saved: edited together
+        // with whoever else has it open (nothing to share or join).
+        if matches!(
+            outcome,
+            Some(files::FileOutcome::Replaced | files::FileOutcome::Saved)
+        ) && inv.id != ids::SAVE_A_COPY
         {
-            self.start_sharing();
+            // Somewhere else now: not known to be on a NAS (not asked
+            // here, on the UI thread).
+            if before.as_deref() != self.document.location() {
+                self.solo_on_network = false;
+            }
+            self.join_team();
         }
         self.report_sharing();
         // Another project, or a save that left the shared folder: the badge
@@ -1316,7 +1320,10 @@ impl Shell {
         }
     }
 
-    /// File ▸ Collaborate and the status popup's buttons.
+    /// The status popup's Retry and the hub dialogs. Sharing, joining,
+    /// stopping and working offline are no longer offered (a project
+    /// folder is edited together as soon as it is open, and stays linked);
+    /// they are kept for the hub and for tests.
     fn run_collab(&mut self, inv: &Invocation) {
         match inv.id.as_str() {
             crate::collab::ids::SHARE => {
@@ -1433,6 +1440,26 @@ impl Shell {
         }
         self.forget_presence();
         self.publish_collaborators();
+        self.publish_sync();
+    }
+
+    /// The open project joins the others editing it if it is a project
+    /// folder or a `.baez` ([`crate::collab::join_team`]). Not one that may not be
+    /// written: it opens as it is (a folder on a read-only share without
+    /// logs yet); the reason is logged.
+    fn join_team(&mut self) {
+        if self.smoke.is_some() {
+            return;
+        }
+        let (client, wake) = self.link_parts();
+        match crate::collab::join_team(&mut self.document, client, wake) {
+            Ok(true) => {
+                self.forget_presence();
+                self.publish_collaborators();
+            }
+            Ok(false) => {}
+            Err(error) => tracing::warn!("editing together: {error:#}"),
+        }
         self.publish_sync();
     }
 
@@ -1752,7 +1779,8 @@ impl Shell {
         ))
     }
 
-    /// What the toolbar shows of the shared project.
+    /// What the toolbar shows of the shared project, or of a single-file
+    /// project edited alone.
     fn publish_sync(&self) {
         let read_only = self.document.read_only();
         if let Some(flag) = self.app.resource::<bae_ui::ProjectReadOnly>() {
@@ -1762,6 +1790,14 @@ impl Shell {
             return;
         };
         shared.set(crate::collab::sync_view(&self.document));
+        let solo = self
+            .document
+            .location()
+            .filter(|l| !crate::collab::is_team_project(l))
+            .map(|_| crate::collab::SoloView {
+                on_network: self.solo_on_network,
+            });
+        shared.set_solo(solo);
     }
 
     /// Preferences changed (OK in the dialog): apply what the shell owns.
@@ -2740,11 +2776,24 @@ impl Shell {
                     source,
                 );
                 self.back_to_last_line();
-                // Join asked for it; a project that was shared opens shared,
-                // from every way of opening it (a second launch hands its
-                // paths over through file.open_project too).
+                // A project folder or `.baez` opens edited together with
+                // whoever else has it open, from every way of opening it (a
+                // second launch hands its paths over through
+                // file.open_project too); an AE project opened from a NAS
+                // says how to edit it together.
+                self.solo_on_network = job.on_network();
                 if join || job.was_shared() {
                     self.start_sharing();
+                } else {
+                    self.join_team();
+                }
+                if self
+                    .document
+                    .location()
+                    .is_some_and(|l| !crate::collab::is_team_project(l))
+                    && self.solo_on_network
+                {
+                    self.set_notice(tr(crate::collab::SAVE_AS_FOLDER_TO_SHARE).to_owned());
                 }
                 // Not shared: the old project's badge, collaborators and
                 // the one followed go (#737 F).
@@ -3911,14 +3960,8 @@ impl ApplicationHandler<UserEvent> for Shell {
                         .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
                 }
                 // `bae <project>` on a folder that was shared joins it again.
-                if self.smoke.is_none()
-                    && self.document.sharing().is_none()
-                    && self
-                        .document
-                        .location()
-                        .is_some_and(crate::collab::was_shared)
-                {
-                    self.start_sharing();
+                if self.smoke.is_none() && self.document.sharing().is_none() {
+                    self.join_team();
                 }
             }
             Err(error) => self.fail(event_loop, &error),

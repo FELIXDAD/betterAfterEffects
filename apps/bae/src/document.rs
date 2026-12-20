@@ -2028,30 +2028,34 @@ impl Document {
 
     // ---- sharing ----
 
-    /// Share the project with everyone who opens its `.bae` folder: edits
-    /// go out to the folder and come in from it as they happen. `wake` is
-    /// called on a background thread whenever [`Document::pump_sync`] should
-    /// run soon.
+    /// Share the project with everyone who opens its `.bae` folder or its
+    /// `.baez` (through the hidden folder next to it,
+    /// [`crate::collab::team_folder`]): edits go out to the folder and come
+    /// in from it as they happen. `wake` is called on a background thread
+    /// whenever [`Document::pump_sync`] should run soon.
     pub fn share(
         &mut self,
         client: ClientId,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> anyhow::Result<()> {
-        let folder = self.folder_location().map(Path::to_owned).context(tr(
-            "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
-        ))?;
+        let (location, folder) = self
+            .location()
+            .and_then(|l| Some((l.to_owned(), crate::collab::team_folder(l)?)))
+            .context(tr(
+                "Only a project folder (.bae) can be shared. Save the project as a .bae folder first.",
+            ))?;
         self.stop_sharing();
         // The mark of a shared folder, made now (with the save before it)
         // rather than by the connection's thread: quitting right after
         // sharing still opens shared next time. On a helper thread, waited
         // for briefly: a NAS that stopped answering does not hold up the UI
         // (#1056); the link then retries until the mark is there.
-        let marked = mark_shared(folder.clone());
+        let marked = mark_shared(location.clone(), folder.clone());
         if let Ok(Err(error)) = marked.recv_timeout(MARK_WAIT) {
             return Err(error).with_context(|| folder.display().to_string());
         }
-        let target = Target::Folder(folder.clone());
-        self.start_sharing(SharedPlace::Folder(folder), target, client, wake);
+        let target = Target::Folder(folder);
+        self.start_sharing(SharedPlace::Folder(location), target, client, wake);
         Ok(())
     }
 
@@ -3135,15 +3139,21 @@ const MARK_WAIT: std::time::Duration = std::time::Duration::from_millis(200);
 /// Make the mark of a shared folder (`updates/`) on a helper thread, in a
 /// project folder only (an empty mount point left by a share that went away
 /// has no `project.json`: nothing is made there, and the link, a rejoin,
-/// does not take it either).
-fn mark_shared(folder: PathBuf) -> std::sync::mpsc::Receiver<std::io::Result<()>> {
+/// does not take it either). For a `.baez` (`project`), in the hidden
+/// folder next to it (`folder`), made too while the package is there.
+fn mark_shared(
+    project: PathBuf,
+    folder: PathBuf,
+) -> std::sync::mpsc::Receiver<std::io::Result<()>> {
     let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("bae-share-mark".into())
         .spawn({
             let tx = tx.clone();
             move || {
-                let made = if folder.join(MANIFEST).is_file() {
+                let made = if is_baez(&project) && project.is_file() {
+                    fs::create_dir_all(folder.join("updates")).and_then(|()| hide(&folder))
+                } else if !is_baez(&project) && folder.join(MANIFEST).is_file() {
                     fs::create_dir_all(folder.join("updates"))
                 } else {
                     Err(std::io::Error::new(
@@ -3158,6 +3168,22 @@ fn mark_shared(folder: PathBuf) -> std::sync::mpsc::Receiver<std::io::Result<()>
         let _ = tx.send(Err(error));
     }
     rx
+}
+
+/// A `.baez`'s team folder stays out of sight: its name starts with a dot
+/// (hidden on macOS and Linux), and on Windows it is marked hidden.
+fn hide(folder: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
+        use windows::core::HSTRING;
+        // SAFETY: a NUL-terminated path for the call.
+        unsafe { SetFileAttributesW(&HSTRING::from(folder), FILE_ATTRIBUTE_HIDDEN) }
+            .map_err(std::io::Error::other)?;
+    }
+    #[cfg(not(windows))]
+    let _ = folder;
+    Ok(())
 }
 
 /// Two paths name the same file or folder (symlinks and `..` resolved).

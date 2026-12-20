@@ -23,6 +23,9 @@ pub(super) struct ProjectRead {
     /// The project read is a folder that was shared (`collab::was_shared`,
     /// looked at on the worker: the folder may be on a slow NAS, #1056).
     shared: Arc<AtomicBool>,
+    /// The file is on a network volume (`collab::on_network_volume`, also
+    /// looked at on the worker).
+    network: Arc<AtomicBool>,
 }
 
 impl ProjectRead {
@@ -38,10 +41,15 @@ impl ProjectRead {
         let failed = tx.clone();
         let shared = Arc::new(AtomicBool::new(false));
         let was_shared = shared.clone();
+        let network = Arc::new(AtomicBool::new(false));
+        let on_network = network.clone();
         let spawned = std::thread::Builder::new()
             .name("bae-open-project".into())
             .spawn(move || {
                 let read = crate::files::read_project(&file, &lookup);
+                if crate::collab::on_network_volume(&file) {
+                    on_network.store(true, Ordering::Release);
+                }
                 if let Ok((opened, _)) = &read
                     && opened
                         .project
@@ -56,13 +64,24 @@ impl ProjectRead {
         if let Err(error) = spawned {
             let _ = failed.send(Err(error.into()));
         }
-        ProjectRead { path, rx, shared }
+        ProjectRead {
+            path,
+            rx,
+            shared,
+            network,
+        }
     }
 
     /// The project read was shared (it opens shared again); known once
     /// [`ProjectRead::poll`] gave it.
     pub fn was_shared(&self) -> bool {
         self.shared.load(Ordering::Acquire)
+    }
+
+    /// The file read is on a network volume; known once
+    /// [`ProjectRead::poll`] gave it.
+    pub fn on_network(&self) -> bool {
+        self.network.load(Ordering::Acquire)
     }
 
     /// The project once it is read.

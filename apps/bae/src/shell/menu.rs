@@ -149,25 +149,18 @@ pub fn key_press_for_ui(
 
 /// BAE's own entries, beyond AE's menus: the History and Agent panels (a group
 /// after AE's panels in Window) and the Agent workspace (sorted among AE's
-/// workspaces in Window ▸ Workspace).
-/// File ▸ Collaborate: action ids and English titles (the shell runs them).
-pub const COLLAB_ACTIONS: [(&str, &str); 4] = [
-    (crate::collab::ids::SHARE, "Share Project to Folder..."),
-    (crate::collab::ids::JOIN, "Join Shared Project..."),
-    (crate::collab::ids::STOP, "Stop Sharing"),
-    (crate::collab::ids::OFFLINE, "Work Offline"),
-];
-
+/// workspaces in Window ▸ Workspace), and File ▸ Collaborate's panels.
 pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
     // File ▸ Collaborate, after Revert (File's second group ends at 11).
     let collab = |title: &str, id: &str, group: i32, order: i32| {
         MenuItemSpec::new(&["File", "Collaborate"], title, id)
             .at(vec![MenuPos::new(1, 12), MenuPos::new(group, order)])
     };
-    let sharing = |cx: &MenuContext<'_>| {
-        cx.resources
-            .get::<crate::collab::SharedSync>()
-            .is_some_and(|s| s.is_sharing())
+    let collab_panel = |panel: &str, title: &str, order: i32| {
+        let open = panel.to_owned();
+        collab(title, ids::OPEN_PANEL, 0, order)
+            .params(serde_json::json!({ "id": panel, "toggle": true }))
+            .checked_when(move |cx| cx.panel_open(&open))
     };
     // File ▸ Branches, after Save Version….
     let branch = |title: &str, id: &str, group: i32, order: i32| {
@@ -188,45 +181,19 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             .checked_when(move |cx| cx.panel_open(&open))
     };
     vec![
+        // File ▸ Collaborate: whoever opens a project folder edits it with
+        // the others; what is left here is to look at who and what.
         (
-            "shell.file.collaborate.share",
-            collab(COLLAB_ACTIONS[0].1, COLLAB_ACTIONS[0].0, 0, 1),
+            "shell.file.collaborate.collaborators",
+            collab_panel("collaborators", "Collaborators", 1),
         ),
         (
-            "shell.file.collaborate.join",
-            collab(COLLAB_ACTIONS[1].1, COLLAB_ACTIONS[1].0, 0, 2),
+            "shell.file.collaborate.activity_log",
+            collab_panel("activity_log", "Activity Log", 2),
         ),
         (
-            "shell.file.collaborate.share_hub",
-            collab(
-                "Share Project to Hub...",
-                bae_ui_collab::ids::SHARE_HUB_DIALOG,
-                0,
-                3,
-            ),
-        ),
-        (
-            "shell.file.collaborate.join_hub",
-            collab(
-                "Join Hub Project...",
-                bae_ui_collab::ids::JOIN_HUB_DIALOG,
-                0,
-                4,
-            ),
-        ),
-        (
-            "shell.file.collaborate.offline",
-            collab(COLLAB_ACTIONS[3].1, COLLAB_ACTIONS[3].0, 1, 3)
-                .enabled_when(sharing)
-                .checked_when(|cx| {
-                    cx.resources
-                        .get::<crate::collab::SharedSync>()
-                        .is_some_and(|s| s.is_offline())
-                }),
-        ),
-        (
-            "shell.file.collaborate.stop",
-            collab(COLLAB_ACTIONS[2].1, COLLAB_ACTIONS[2].0, 1, 4).enabled_when(sharing),
+            "shell.file.collaborate.version_history",
+            collab_panel("version_history", "Version History", 3),
         ),
         ("shell.window.history", panel("history", "History", 1)),
         (

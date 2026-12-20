@@ -73,6 +73,8 @@ windows-core = { workspace = true, features = ["std"] }
 # `shell::open_documents` adds `application:openURLs:` to winit's app delegate. Both
 # crates are already linked through winit / wgpu-hal / muda.
 [target.'cfg(target_os = "macos")'.dependencies]
+# statfs: is a project on a network volume (already in the tree via bae-aex).
+libc.workspace = true
 objc2.workspace = true
 objc2-foundation = { workspace = true, features = ["NSArray", "NSGeometry", "objc2-core-foundation", "NSLocale", "NSString", "NSURL", "NSUserDefaults"] }
 

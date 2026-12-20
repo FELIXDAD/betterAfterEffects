@@ -712,6 +712,17 @@ pub(crate) fn save_picked(
     {
         return FileOutcome::Cancelled;
     }
+    // A `.baez` others edit keeps their edits since its last save in the
+    // hidden folder next to it: another project must not take its place
+    // (and their edits).
+    if crate::document::is_baez(&path) && !is_open_project && crate::collab::others_edit(&path) {
+        dialogs.error(&format!(
+            "{}\n\n{}",
+            tr("Could not save the project."),
+            tr(SHARED_TARGET).replace("{file}", &path.display().to_string())
+        ));
+        return FileOutcome::Failed;
+    }
     let result = if is_bae_project_dir(&path) && !is_open_project {
         // #737 D: a shared folder keeps everyone's edits and versions since
         // its last save in `updates/`; replacing it would delete them. Not
@@ -777,8 +788,10 @@ pub fn save_a_copy(doc: &Document, dialogs: &mut dyn FileDialogs) -> FileOutcome
         || is_bae_project_dir(&path)
         || (is_ae_project(&path) && path.exists())
         || is_foreign_folder(&path)
+        || crate::collab::others_edit(&path)
     {
-        // A copy never replaces a project (the open one or another).
+        // A copy never replaces a project (the open one or another, nor
+        // takes the place of a `.baez` others edit).
         dialogs.error(&format!(
             "{}\n\n{}",
             tr("Could not save the project."),

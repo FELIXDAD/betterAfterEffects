@@ -115,13 +115,11 @@ const BAE_ONLY: &[&str] = &[
     "shell.window.workspace.agent",
     // File ▸ Scripts ▸ Open Script Editor... (#763).
     "motion.file.script_editor",
-    // File ▸ Collaborate: sharing a project through a folder.
-    "shell.file.collaborate.share",
-    "shell.file.collaborate.join",
-    "shell.file.collaborate.stop",
-    "shell.file.collaborate.offline",
-    "shell.file.collaborate.share_hub",
-    "shell.file.collaborate.join_hub",
+    // File ▸ Collaborate: who and what (a project folder is edited together
+    // by whoever opens it).
+    "shell.file.collaborate.collaborators",
+    "shell.file.collaborate.activity_log",
+    "shell.file.collaborate.version_history",
     "shell.window.collaborators",
     // Window ▸ Version History, File ▸ Save Version….
     "shell.window.version_history",
@@ -1219,4 +1217,33 @@ fn ctrl_alt_shift_p_opens_the_most_recent_project() {
     );
     let ids: Vec<_> = h.state().dispatched.iter().map(|i| i.id.clone()).collect();
     assert_eq!(ids, [bae_ui::action::ids::OPEN_RECENT], "{ids:?}");
+}
+
+/// Whoever opens a project folder edits it with the others: File ▸
+/// Collaborate has nothing to share, join, stop or take offline, and no
+/// hub; it opens who and what.
+#[test]
+fn collaborate_has_no_sharing_or_disconnecting() {
+    let h = gui();
+    let ids: Vec<String> = h.state().menu_items().into_iter().map(|i| i.id).collect();
+    for gone in [
+        "shell.file.collaborate.share",
+        "shell.file.collaborate.join",
+        "shell.file.collaborate.stop",
+        "shell.file.collaborate.offline",
+        "shell.file.collaborate.share_hub",
+        "shell.file.collaborate.join_hub",
+    ] {
+        assert!(
+            !ids.iter().any(|i| i == gone),
+            "{gone} is still in the menus"
+        );
+    }
+    for here in [
+        "shell.file.collaborate.collaborators",
+        "shell.file.collaborate.activity_log",
+        "shell.file.collaborate.version_history",
+    ] {
+        assert!(ids.iter().any(|i| i == here), "{here} is not in the menus");
+    }
 }

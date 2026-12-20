@@ -1,13 +1,15 @@
-//! Sharing a project through a folder (workstream 09's `bae_sync::Connection`
-//! on the project's `.bae` folder, usually on a NAS share): File ▸
-//! Collaborate ▸ Share Project to Folder… / Join Shared Project… / Stop
-//! Sharing, the connection's state in the toolbar, and its texts in the UI
-//! language (the engine's own error texts only under Details).
+//! Editing a project together through its folder (workstream 09's
+//! `bae_sync::Connection` on the project's `.bae` folder, usually on a NAS
+//! share): opening a project folder links it ([`join_team`]), nothing to
+//! share, join or stop; the connection's state in the toolbar, and its
+//! texts in the UI language (the engine's own error texts only under
+//! Details). A `.baez` is edited together through a hidden folder next to
+//! it ([`team_folder`]); an AE project by one person at a time
+//! ([`SoloView`]).
 //!
 //! Everyone who opens the same `.bae` folder edits the same project: each
 //! BAE appends its edits to its own log in the folder and reads the others'
 //! (spec §4), so edits show up on the other machines within about a second.
-//! A project that was shared once opens shared again.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -25,16 +27,16 @@ use crate::i18n::tr;
 
 /// Invocations the shell runs.
 pub mod ids {
-    /// File ▸ Collaborate ▸ Share Project to Folder…: the project's `.bae`
-    /// folder is shared (an untitled project is saved as one first).
+    /// Share the project's `.bae` folder (an untitled project is saved as
+    /// one first); no longer in the menus, opening a folder links it.
     pub const SHARE: &str = "collab.share";
-    /// File ▸ Collaborate ▸ Join Shared Project…: open a shared `.bae` folder.
+    /// Open a `.bae` folder and link it (no longer in the menus).
     pub const JOIN: &str = "collab.join";
-    /// File ▸ Collaborate ▸ Stop Sharing.
+    /// Stop the link (no longer offered: a project folder stays linked).
     pub const STOP: &str = "collab.stop";
     /// The status popup's Retry.
     pub const RETRY: &str = "collab.retry";
-    /// File ▸ Collaborate ▸ Work Offline (a toggle): the link closes until
+    /// Work offline (a toggle; no longer offered): the link closes until
     /// it is chosen again; then what merged meanwhile is summarized.
     pub const OFFLINE: &str = "collab.offline";
 }
@@ -51,6 +53,117 @@ pub fn is_command(id: &str) -> bool {
 /// (`Document::share` makes the folder for them).
 pub fn was_shared(project: &Path) -> bool {
     project.join("updates").is_dir()
+}
+
+/// Whoever opens a project folder (`.bae`) or a `.baez` package edits it
+/// together with the others who have it open: there is nothing to share or
+/// join. A folder saved before (no `updates/`) becomes one the first time
+/// it is opened. An After Effects project is edited by one person at a
+/// time. By name: no disk access (the folder may be on a NAS that stopped
+/// answering, #1056).
+pub fn is_team_project(location: &Path) -> bool {
+    team_folder(location).is_some()
+}
+
+/// Where the edits of those who have the project at `location` open go
+/// (`updates/`, `presence/`): a `.bae` folder itself; for a `.baez`, a
+/// hidden folder next to it, `.<file name>-team` (`Film.baez`:
+/// `.Film.baez-team`), as a package is one file. A copy of the `.baez`
+/// alone is the project as last saved. `None`: an After Effects project.
+/// By name: no disk access.
+pub fn team_folder(location: &Path) -> Option<std::path::PathBuf> {
+    let ext = |e: &str| {
+        location
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case(e))
+    };
+    if ext(bae_interop_ae::AEP_EXTENSION) {
+        return None;
+    }
+    if crate::document::is_baez(location) {
+        let mut hidden = std::ffi::OsString::from(".");
+        hidden.push(location.file_name()?);
+        hidden.push(TEAM_SUFFIX);
+        return Some(location.with_file_name(hidden));
+    }
+    Some(location.to_owned())
+}
+
+/// The end of the name of a `.baez`'s [`team_folder`].
+pub const TEAM_SUFFIX: &str = "-team";
+
+/// Others edit the project at `location` (or did, and their edits since
+/// its last save are in its [`team_folder`]): it may not be replaced by
+/// another project. Touches the disk.
+pub fn others_edit(location: &Path) -> bool {
+    team_folder(location).is_some_and(|folder| was_shared(&folder))
+}
+
+/// The open project joins the others editing it (a `.bae` folder or a
+/// `.baez`, [`is_team_project`]) unless it is already linked: what the shell does
+/// whenever a project becomes the one open (opened, saved as a folder,
+/// given on the command line). `Ok(false)`: not a team project.
+pub fn join_team(
+    doc: &mut crate::document::Document,
+    client: ClientId,
+    wake: Arc<dyn Fn() + Send + Sync>,
+) -> anyhow::Result<bool> {
+    let Some(location) = doc.location() else {
+        return Ok(false);
+    };
+    if !is_team_project(location) || doc.sharing().is_some() {
+        return Ok(false);
+    }
+    doc.share(client, wake)?;
+    Ok(true)
+}
+
+/// A project that is not edited together ([`is_team_project`]): an After
+/// Effects project. What the toolbar says about it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SoloView {
+    /// It is on a network volume (a NAS): others may want to open it too.
+    pub on_network: bool,
+}
+
+/// The hint for an AE project opened from a network volume.
+pub const SAVE_AS_FOLDER_TO_SHARE: &str = "Save it as .bae or .baez to edit it together with others at the same time; when it is done, save it as an AE project for those who use AE.";
+
+/// Whether `path` is on a network volume (SMB, AFP, NFS, WebDAV; a UNC path
+/// on Windows). Touches the disk: not on the UI thread.
+pub fn on_network_volume(path: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: a zeroed statfs is a valid out parameter; `c` outlives the call.
+        let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `c` is a NUL-terminated path, `fs` a valid buffer.
+        if unsafe { libc::statfs(c.as_ptr(), &mut fs) } != 0 {
+            return false;
+        }
+        let name: Vec<u8> = fs
+            .f_fstypename
+            .iter()
+            .take_while(|b| **b != 0)
+            .map(|b| *b as u8)
+            .collect();
+        matches!(
+            name.as_slice(),
+            b"smbfs" | b"afpfs" | b"nfs" | b"webdav" | b"cifs"
+        )
+    }
+    #[cfg(windows)]
+    {
+        path.as_os_str().to_string_lossy().starts_with(r"\\")
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 /// Merge into `stage` (and `history`) the edits of everyone sharing the
@@ -1077,30 +1190,28 @@ pub const PRESENCE_TOO_LARGE: &str = "Others cannot see your selection";
 /// [`PRESENCE_TOO_LARGE`] in the popup.
 pub const PRESENCE_TOO_LARGE_DETAIL: &str = "Your selection is too large to send: the others cannot see what you have selected. Select fewer items.";
 
-/// The shared project, if any (an app resource the shell updates).
+/// The project edited together, if any, else a single-file project edited
+/// alone (an app resource the shell updates).
 #[derive(Clone, Default)]
-pub struct SharedSync(Arc<Mutex<Option<SyncView>>>);
+pub struct SharedSync(Arc<Mutex<(Option<SyncView>, Option<SoloView>)>>);
 
 impl SharedSync {
     pub fn set(&self, view: Option<SyncView>) {
-        *self.0.lock().unwrap() = view;
+        self.0.lock().unwrap().0 = view;
     }
 
     pub fn get(&self) -> Option<SyncView> {
-        self.0.lock().unwrap().clone()
+        self.0.lock().unwrap().0.clone()
     }
 
-    pub fn is_sharing(&self) -> bool {
-        self.0.lock().unwrap().is_some()
+    /// A project edited alone ([`SoloView`]), `None` for one edited
+    /// together or none at all.
+    pub fn set_solo(&self, solo: Option<SoloView>) {
+        self.0.lock().unwrap().1 = solo;
     }
 
-    /// Shared, and working offline.
-    pub fn is_offline(&self) -> bool {
-        self.0
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|v| v.status.is_none())
+    pub fn solo(&self) -> Option<SoloView> {
+        self.0.lock().unwrap().1.clone()
     }
 }
 
@@ -1140,6 +1251,9 @@ pub fn status_line_counting(
 
 /// [`status_line`] before what the hub does with branches.
 fn connection_line(status: &ConnectionStatus, hub: bool, count: bool) -> (String, Color32) {
+    if !hub {
+        return folder_line(status, count);
+    }
     let (unresponsive, offline) = if hub {
         (
             tr("The hub is not responding"),
@@ -1168,6 +1282,27 @@ fn connection_line(status: &ConnectionStatus, hub: bool, count: bool) -> (String
             RED,
         ),
         ConnectionState::Failed { failure, .. } => (failure_text(*failure, hub).to_owned(), RED),
+    }
+}
+
+/// A project folder's line: connected, reconnecting (the link retries on
+/// its own; nobody disconnects by hand), read-only, or what keeps it from
+/// connecting.
+fn folder_line(status: &ConnectionStatus, count: bool) -> (String, Color32) {
+    match &status.state {
+        ConnectionState::Connecting => (tr("Connecting…").to_owned(), AMBER),
+        ConnectionState::Unresponsive { .. } | ConnectionState::Offline { .. } => {
+            (tr("Reconnecting…").to_owned(), AMBER)
+        }
+        ConnectionState::Online { .. } if status.access == Access::Read => {
+            (tr(READ_ONLY).to_owned(), AMBER)
+        }
+        ConnectionState::Online { .. } if status.peers > 0 && count => (
+            tr("Online · {n} others").replace("{n}", &status.peers.to_string()),
+            GREEN,
+        ),
+        ConnectionState::Online { .. } => (tr("Online").to_owned(), GREEN),
+        ConnectionState::Failed { failure, .. } => (failure_text(*failure, false).to_owned(), RED),
     }
 }
 
@@ -1262,7 +1397,8 @@ fn details(view: &SyncView) -> Option<String> {
 }
 
 /// The connection's state in the toolbar, left of the workspaces; a click
-/// shows the folder, Details, Retry and Stop Sharing. The others' faces
+/// shows the folder, Details and Retry. An AE project says it is
+/// edited by one person at a time. The others' faces
 /// follow it on the left ([`bae_ui_motion::presence::faces`]).
 pub struct Badge;
 
@@ -1273,7 +1409,44 @@ impl ToolbarBadge for Badge {
         resources: &bae_app::Resources,
         stage: &bae_model::Stage,
     ) -> Option<Invocation> {
-        let view = resources.get::<SharedSync>()?.get()?;
+        let sync = resources.get::<SharedSync>()?;
+        let Some(view) = sync.get() else {
+            // An AE project: edited alone, says so.
+            let solo = sync.solo()?;
+            let text = tr("Single-user editing");
+            let galley = ui.painter().layout_no_wrap(
+                text.to_owned(),
+                bae_ui::theme::body(),
+                bae_ui::theme::color::TEXT_DIM,
+            );
+            let size = egui::vec2(galley.size().x + 26.0, 22.0);
+            let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+            let p = ui.painter();
+            if resp.hovered() {
+                p.rect_filled(rect, 4.0, bae_ui::theme::color::HOVER);
+            }
+            p.circle_filled(
+                egui::pos2(rect.left() + 9.0, rect.center().y),
+                4.0,
+                bae_ui::theme::color::TEXT_DIM,
+            );
+            p.galley(
+                egui::pos2(rect.left() + 19.0, rect.center().y - galley.size().y / 2.0),
+                galley,
+                bae_ui::theme::color::TEXT_DIM,
+            );
+            let resp = bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, text);
+            egui::Popup::menu(&resp).show(|ui| {
+                ui.set_min_width(300.0);
+                ui.label(tr(
+                    "This project is a single file: one person edits it at a time.",
+                ));
+                if solo.on_network {
+                    ui.label(tr(SAVE_AS_FOLDER_TO_SHARE));
+                }
+            });
+            return None;
+        };
         let notes = sync_notes(&view);
         let line = |count: bool| {
             let (text, mut dot) = match &view.status {
@@ -1282,7 +1455,7 @@ impl ToolbarBadge for Badge {
                     matches!(view.place, crate::document::SharedPlace::Hub { .. }),
                     count,
                 ),
-                None => (tr("Working Offline").to_owned(), AMBER),
+                None => (tr("Reconnecting…").to_owned(), AMBER),
             };
             let mut text = read_only_text(&view, text);
             // The state stays shown; what needs attention follows it.
@@ -1341,7 +1514,13 @@ impl ToolbarBadge for Badge {
             ui.set_min_width(300.0);
             match &view.place {
                 crate::document::SharedPlace::Folder(folder) => {
-                    ui.label(egui::RichText::new(tr("Shared Folder")).strong());
+                    // A `.baez`: the package (its team folder is hidden).
+                    let title = if crate::document::is_baez(folder) {
+                        "Project"
+                    } else {
+                        "Project Folder"
+                    };
+                    ui.label(egui::RichText::new(tr(title)).strong());
                     ui.label(folder.display().to_string());
                 }
                 crate::document::SharedPlace::Hub { address, project } => {
@@ -1379,29 +1558,21 @@ impl ToolbarBadge for Badge {
                         ui.label(egui::RichText::new(details).small());
                     });
             }
-            ui.separator();
             let retry = view.status.as_ref().is_some_and(|s| {
                 matches!(
                     s.state,
                     ConnectionState::Offline { .. } | ConnectionState::Failed { .. }
                 )
             });
-            if retry && ui.button(tr("Retry")).clicked() {
-                out = Some(Invocation::new(ids::RETRY));
-                ui.close();
-            }
-            let offline = if view.status.is_some() {
-                tr("Work Offline")
-            } else {
-                tr("Work Online")
-            };
-            if ui.button(offline).clicked() {
-                out = Some(Invocation::new(ids::OFFLINE));
-                ui.close();
-            }
-            if ui.button(tr("Stop Sharing")).clicked() {
-                out = Some(Invocation::new(ids::STOP));
-                ui.close();
+            // It reconnects on its own; Retry only tries at once. Nobody
+            // disconnects by hand: whoever has the project open edits it
+            // with the others.
+            if retry {
+                ui.separator();
+                if ui.button(tr("Retry")).clicked() {
+                    out = Some(Invocation::new(ids::RETRY));
+                    ui.close();
+                }
             }
         });
         // The others' faces, left of the status.
@@ -1421,12 +1592,13 @@ pub const UNSENT_AFTER_STOP: &str = "Some of your changes did not reach the shar
 pub const CLOSE_FAILED: &str = "Some changes may not have reached the shared project “{place}”.";
 
 /// A save put the project outside its shared folder (`{file}`: the project
-/// now, `{place}`: the folder).
+/// now, `{place}`: the folder). Saved as a project folder it is edited
+/// together too, but by whoever opens it there.
 pub const LEFT_FOLDER: &str =
-    "“{file}” is not shared. Your collaborators keep working in “{place}”.";
+    "“{file}” is a separate project. Your collaborators keep working in “{place}”.";
 
 /// [`LEFT_FOLDER`], when some edits did not reach the folder.
-pub const LEFT_FOLDER_UNSENT: &str = "“{file}” is not shared. Some of your changes did not reach “{place}”; they are saved in “{file}”.";
+pub const LEFT_FOLDER_UNSENT: &str = "“{file}” is a separate project. Some of your changes did not reach “{place}”; they are saved in “{file}”.";
 
 /// A collaborator's sublayer was not added (`{layer}`): its name differs from
 /// one the project has (`{existing}`) only in case or in how a character is
@@ -1498,6 +1670,19 @@ pub const ZH: &[(&str, &str)] = &[
     ),
     ("Shared · {n} online", "已共享 · {n} 人在线"),
     ("Shared", "已共享"),
+    ("Online", "已连接"),
+    ("Online · {n} others", "已连接 · {n} 人在线"),
+    ("Reconnecting…", "正在重连…"),
+    ("Single-user editing", "单人编辑"),
+    (
+        "This project is a single file: one person edits it at a time.",
+        "这个项目是单个文件，同一时间只能一个人编辑。",
+    ),
+    (
+        SAVE_AS_FOLDER_TO_SHARE,
+        "另存为 .bae 或 .baez 就能多人同时编辑；做完再另存为 AE 项目交给用 AE 的人。",
+    ),
+    ("Project Folder", "项目文件夹"),
     (
         "Shared folder not responding, retrying in {n} s",
         "共享文件夹无响应，{n} 秒后重试",
@@ -1614,10 +1799,13 @@ pub const ZH: &[(&str, &str)] = &[
         crate::document::READ_ONLY_SHARED,
         "此共享项目只能查看：你对它只有只读权限。",
     ),
-    (LEFT_FOLDER, "“{file}”未共享。协作者仍在“{place}”中工作。"),
+    (
+        LEFT_FOLDER,
+        "“{file}”是另一个项目。协作者仍在“{place}”中工作。",
+    ),
     (
         LEFT_FOLDER_UNSENT,
-        "“{file}”未共享。部分更改没有同步到“{place}”，它们已保存在“{file}”中。",
+        "“{file}”是另一个项目。部分更改没有同步到“{place}”，它们已保存在“{file}”中。",
     ),
 ];
 
@@ -1914,6 +2102,170 @@ mod tests {
         assert_eq!(shown[0].color, Color32::from_rgb(1, 2, 3));
         let other = bae_sync::Line::Branch(bae_sync::BranchId::parse("b1").unwrap());
         assert!(pointers_of(&[peer], &other).is_empty());
+    }
+
+    /// A project folder and a .baez are edited together (a .baez through
+    /// a hidden folder next to it), an AE project alone; the line is
+    /// connected, reconnecting or read-only.
+    #[test]
+    fn a_project_folder_is_a_team_project_and_says_how_it_is_connected() {
+        assert!(is_team_project(Path::new("/Volumes/NAS/Film.bae")));
+        assert!(is_team_project(Path::new("/Volumes/NAS/Film.baez")));
+        assert!(!is_team_project(Path::new("/Volumes/NAS/Film.aep")));
+        assert_eq!(
+            team_folder(Path::new("/Volumes/NAS/Film.baez")).unwrap(),
+            Path::new("/Volumes/NAS/.Film.baez-team")
+        );
+        assert_eq!(
+            team_folder(Path::new("/Volumes/NAS/Film.bae")).unwrap(),
+            Path::new("/Volumes/NAS/Film.bae")
+        );
+        let line = |state, access| folder_line(&status(state, access), true).0;
+        assert_eq!(line(online(), Access::Write), "Online");
+        assert_eq!(line(online(), Access::Read), "Read-only");
+        let offline = ConnectionState::Offline {
+            retry_in: Duration::from_secs(3),
+            error: "gone".into(),
+        };
+        assert_eq!(line(offline, Access::Write), "Reconnecting…");
+        let mut s = status(online(), Access::Write);
+        s.peers = 2;
+        assert_eq!(folder_line(&s, true).0, "Online · 2 others");
+        assert_eq!(folder_line(&s, false).0, "Online");
+    }
+
+    fn has(doc: &Document, path: &str) -> bool {
+        doc.stage().prim(&path.parse().unwrap()).is_some()
+    }
+
+    fn online_doc(doc: &Document) -> bool {
+        doc.sharing()
+            .and_then(|s| s.connection())
+            .is_some_and(|c| c.is_online())
+    }
+
+    fn pump_both(a: &mut Document, b: &mut Document, done: impl Fn(&Document, &Document) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !done(a, b) {
+            assert!(Instant::now() < deadline, "the two did not get there");
+            a.pump_sync();
+            b.pump_sync();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Two people open the same project folder (one saved before anything
+    /// was shared): nothing to share or join, they edit it together. The
+    /// folder gone for a while (a NAS away) and back: what was done
+    /// meanwhile arrives.
+    #[test]
+    fn opening_the_same_project_folder_is_editing_it_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.bae");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let mut first = Document::new(None);
+        create(&mut first, "/Comp1");
+        first.save_as(&path).unwrap();
+        assert!(!was_shared(&path), "an old project folder");
+        let mut alice = Document::new(None);
+        alice.open(&path).unwrap();
+        assert!(join_team(&mut alice, ClientId::new("alice").unwrap(), wake.clone()).unwrap());
+        assert!(was_shared(&path), "upgraded on opening");
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        assert!(join_team(&mut bob, ClientId::new("bob").unwrap(), wake.clone()).unwrap());
+        // Already linked: nothing more.
+        assert!(!join_team(&mut bob, ClientId::new("bob").unwrap(), wake.clone()).unwrap());
+        pump_both(&mut alice, &mut bob, |a, b| online_doc(a) && online_doc(b));
+        create(&mut alice, "/FromAlice");
+        pump_both(&mut alice, &mut bob, |_, b| has(b, "/FromAlice"));
+
+        // The folder away (a NAS unmounted), Bob edits; back: Alice gets
+        // it. (Unix: Windows does not let a folder with an open lock file
+        // be moved away.)
+        if cfg!(unix) {
+            let away = dir.path().join("Away.bae");
+            std::fs::rename(&path, &away).unwrap();
+            pump_both(&mut alice, &mut bob, |_, b| !online_doc(b));
+            create(&mut bob, "/WhileAway");
+            std::fs::rename(&away, &path).unwrap();
+            pump_both(&mut alice, &mut bob, |a, b| {
+                online_doc(a) && online_doc(b) && has(a, "/WhileAway")
+            });
+        }
+
+        for doc in [&mut alice, &mut bob] {
+            doc.stop_sharing();
+        }
+    }
+
+    /// Two people open the same .baez: they edit it together through the
+    /// hidden folder next to it. One saves, then the other: the package has
+    /// both sides. Another project may not take its place. Its team folder
+    /// deleted while it is open: the edits since stay unsaved changes (the
+    /// close asks about them); deleted while closed: it opens as last saved
+    /// and is edited together again.
+    #[test]
+    fn opening_the_same_baez_is_editing_it_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.baez");
+        let team = dir.path().join(".Film.baez-team");
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        let id = |name: &str| ClientId::new(name).unwrap();
+        let mut first = Document::new(None);
+        create(&mut first, "/Comp1");
+        first.save_as(&path).unwrap();
+        let mut alice = Document::new(None);
+        alice.open(&path).unwrap();
+        assert!(join_team(&mut alice, id("alice"), wake.clone()).unwrap());
+        assert!(team.join("updates").is_dir() && path.is_file());
+        let mut bob = Document::new(None);
+        bob.open(&path).unwrap();
+        assert!(join_team(&mut bob, id("bob"), wake.clone()).unwrap());
+        pump_both(&mut alice, &mut bob, |a, b| online_doc(a) && online_doc(b));
+        create(&mut alice, "/FromAlice");
+        create(&mut bob, "/FromBob");
+        pump_both(&mut alice, &mut bob, |a, b| {
+            has(a, "/FromBob") && has(b, "/FromAlice")
+        });
+
+        alice.save().unwrap();
+        bob.save().unwrap();
+        let mut saved = Document::new(None);
+        saved.open(&path).unwrap();
+        assert!(has(&saved, "/FromAlice") && has(&saved, "/FromBob"));
+        assert!(others_edit(&path));
+        assert!(alice.sharing().is_some(), "a save in place stays linked");
+
+        // The team folder deleted while open (Unix: Windows does not let a
+        // folder with an open lock file go).
+        if cfg!(unix) {
+            // The links may be writing into it meanwhile.
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while let Err(error) = std::fs::remove_dir_all(&team) {
+                assert!(Instant::now() < deadline, "{error}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            pump_both(&mut alice, &mut bob, |a, _| !online_doc(a));
+            create(&mut alice, "/AfterTheFolder");
+            assert!(alice.is_dirty(), "the close asks about it");
+        }
+        alice.stop_sharing();
+        bob.stop_sharing();
+
+        let _ = std::fs::remove_dir_all(&team);
+        let mut carol = Document::new(None);
+        carol.open(&path).unwrap();
+        assert!(has(&carol, "/FromAlice") && has(&carol, "/FromBob"));
+        assert!(join_team(&mut carol, id("carol"), wake).unwrap());
+        assert!(team.join("updates").is_dir());
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !online_doc(&carol) {
+            assert!(Instant::now() < deadline, "carol never got online");
+            carol.pump_sync();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        carol.stop_sharing();
     }
 
     /// On a hub too old for branches, an online, editable link says so
