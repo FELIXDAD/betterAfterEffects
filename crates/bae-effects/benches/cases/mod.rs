@@ -29,6 +29,53 @@ pub(super) fn all() -> Vec<Case> {
     color::shadow_highlight(&mut cases);
     distort::register(&mut cases);
     time::register(&mut cases);
+    for (name, params) in [
+        (
+            "1080p block dissolve 1px soft",
+            vec![(1, bae_model::Value::Float(50.))],
+        ),
+        (
+            "1080p block dissolve 8px soft",
+            vec![
+                (1, bae_model::Value::Float(50.)),
+                (2, bae_model::Value::Float(8.)),
+                (3, bae_model::Value::Float(8.)),
+            ],
+        ),
+        (
+            "1080p block dissolve 1px feather 4",
+            vec![
+                (1, bae_model::Value::Float(50.)),
+                (4, bae_model::Value::Float(4.)),
+                (5, bae_model::Value::Bool(false)),
+            ],
+        ),
+        (
+            "1080p block dissolve 1px feather 40",
+            vec![
+                (1, bae_model::Value::Float(50.)),
+                (4, bae_model::Value::Float(40.)),
+                (5, bae_model::Value::Bool(false)),
+            ],
+        ),
+        (
+            "1080p block dissolve 8px feather 20",
+            vec![
+                (1, bae_model::Value::Float(50.)),
+                (2, bae_model::Value::Float(8.)),
+                (3, bae_model::Value::Float(8.)),
+                (4, bae_model::Value::Float(20.)),
+                (5, bae_model::Value::Bool(false)),
+            ],
+        ),
+    ] {
+        cases.push(Case {
+            name: name.to_owned(),
+            match_name: "ADBE Block Dissolve",
+            params,
+            size: HD,
+        });
+    }
     cases.push(Case {
         name: "CC Particle World 50k 1080p".to_owned(),
         match_name: "CC Particle World",
