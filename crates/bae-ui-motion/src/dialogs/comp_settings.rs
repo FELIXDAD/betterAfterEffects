@@ -306,7 +306,18 @@ pub struct CompSettings {
     naming: Option<(String, bool)>,
     /// The open Custom Resolution dialog: horizontal and vertical steps.
     custom_resolution: Option<[f64; 2]>,
+    /// OK was pressed with a frame rate above [`CONFIRM_FPS_ABOVE`]: the
+    /// question is open.
+    fps_question: bool,
+    /// The user chose to use such a rate: this dialog does not ask again.
+    fps_confirmed: bool,
 }
+
+/// Above this frame rate OK asks once before using it: previews and renders
+/// get much slower and take more memory (the composition allows up to 999,
+/// [`bae_motion::comp::FRAME_RATE_RANGE`]). Scripts, agents and `.aep` files
+/// set any rate in that range without asking.
+const CONFIRM_FPS_ABOVE: f64 = 240.0;
 
 impl CompSettings {
     /// New Composition: the next "Comp N" with the remembered settings.
@@ -333,6 +344,8 @@ impl CompSettings {
             presets_changed: false,
             naming: None,
             custom_resolution: None,
+            fps_question: false,
+            fps_confirmed: false,
         }
     }
 
@@ -364,11 +377,24 @@ impl CompSettings {
             presets_changed: false,
             naming: None,
             custom_resolution: None,
+            fps_question: false,
+            fps_confirmed: false,
         })
     }
 
     pub fn is_new(&self) -> bool {
         matches!(self.target, Target::New { .. })
+    }
+
+    /// OK asks before using a frame rate above [`CONFIRM_FPS_ABOVE`]: once in
+    /// this dialog, and not for a composition that already had this rate.
+    fn asks_for_frame_rate(&self) -> bool {
+        let fps = self.values.fps;
+        let unchanged = match &self.target {
+            Target::Edit { initial, .. } => (initial.fps - fps).abs() < 1e-6,
+            Target::New { .. } => false,
+        };
+        fps > CONFIRM_FPS_ABOVE && !unchanged && !self.fps_confirmed
     }
 
     /// Draw the dialog; returns whether it stays open.
@@ -380,11 +406,31 @@ impl CompSettings {
         dialogs: &SharedDialogs,
     ) -> bool {
         let id = Id::new("bae-ui-motion.comp-settings");
+        // The frame rate question, over the dialog: drawn first, it takes
+        // Enter and Esc before the dialog does.
+        let answer = self
+            .fps_question
+            .then(|| dialog::alert(ctx, id.with("fps-question"), &fps_question(self.values.fps)))
+            .flatten();
         let shown = dialog::window(ctx, id, tr("Composition Settings"), |ui| self.body(ui, id));
         if std::mem::take(&mut self.presets_changed) {
             let mut d = dialogs.lock();
             d.comp.presets = self.presets.clone();
             super::memory::save(&d);
+        }
+        if self.fps_question {
+            match answer {
+                Some(0) => {
+                    self.fps_question = false;
+                    self.fps_confirmed = true;
+                    self.commit(cx, session, dialogs);
+                    return false;
+                }
+                // Cancel: back to the dialog, the rate can be changed.
+                Some(_) => self.fps_question = false,
+                None => {}
+            }
+            return true;
         }
         let outcome = match shown {
             Some(o) => o,
@@ -394,6 +440,10 @@ impl CompSettings {
         match outcome {
             Outcome::None => true,
             Outcome::Cancel => false,
+            Outcome::Ok if self.asks_for_frame_rate() => {
+                self.fps_question = true;
+                true
+            }
             Outcome::Ok => {
                 self.commit(cx, session, dialogs);
                 false
@@ -740,7 +790,7 @@ impl CompSettings {
             }
             if r.lost_focus() {
                 if let Ok(f) = text.trim().parse::<f64>()
-                    && (1.0..=999.0).contains(&f)
+                    && bae_motion::comp::FRAME_RATE_RANGE.contains(&f)
                 {
                     v.set_fps(f);
                 }
@@ -1302,10 +1352,26 @@ fn anchor_grid(ui: &mut Ui, anchor: &mut ResizeAnchor) {
     }
 }
 
+/// The question OK asks before using `fps` (above [`CONFIRM_FPS_ABOVE`]):
+/// Use (Enter) or Cancel (Esc).
+fn fps_question(fps: f64) -> dialog::Alert {
+    dialog::Alert::new(
+        dialog::AlertKind::Warning,
+        tr("A frame rate above 240 fps makes previews and renders much slower and uses more memory. Use {fps} fps anyway?")
+            .replace("{fps}", &fps_text(fps)),
+        vec![
+            dialog::AlertButton::new(tr("Use")).default(),
+            dialog::AlertButton::new(tr("Cancel")).cancel(),
+        ],
+    )
+}
+
 /// English strings this dialog shows (for the i18n completeness test).
 #[cfg(test)]
 pub(crate) const STRINGS: &[&str] = &[
     "Composition Settings",
+    "A frame rate above 240 fps makes previews and renders much slower and uses more memory. Use {fps} fps anyway?",
+    "Use",
     "Composition Name:",
     "Composition Name",
     "Basic",

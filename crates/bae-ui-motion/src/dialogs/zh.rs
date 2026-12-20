@@ -467,6 +467,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Delete Custom Preset", "删除自定义预设"),
     ("Choose Name", "选择名称"),
     ("Custom Resolution", "自定义分辨率"),
+    (
+        "A frame rate above 240 fps makes previews and renders much slower and uses more memory. Use {fps} fps anyway?",
+        "帧率超过 240 fps 会让预览和渲染明显变慢，并占用更多内存。仍要使用 {fps} fps 吗？",
+    ),
+    ("Use", "使用"),
     ("Render every", "渲染每"),
     ("pixel(s) horizontally.", "个像素（水平）。"),
     ("pixel(s) vertically.", "个像素（垂直）。"),
