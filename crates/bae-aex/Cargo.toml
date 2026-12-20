@@ -28,6 +28,8 @@ serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+# Fake plug-in bundles to scan.
+bae-aex-host = { workspace = true, features = ["testing"] }
 # The effect commands, to add a plug-in effect to layers in tests.
 bae-motion.workspace = true
 
