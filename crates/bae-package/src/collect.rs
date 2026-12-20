@@ -5,7 +5,8 @@
 //! panel of the project counts, so an asset is used when any prim references it.
 //! With roots (selected comps), only those prims and whatever they reference —
 //! pre-comps recursively — count. A reference is an `asset_ref` / `prim_ref` value,
-//! static or keyframed, in the winning opinion of an attribute.
+//! static or keyframed, or a literal footage/comp call in an enabled expression
+//! in the winning opinion of an attribute.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -102,6 +103,12 @@ impl AssetEntry {
         }
     }
 
+    fn add_user(&mut self, path: &PrimPath) {
+        if !self.users.contains(path) {
+            self.users.push(path.clone());
+        }
+    }
+
     /// Whether anything in scope references the asset.
     pub fn is_used(&self) -> bool {
         !self.users.is_empty()
@@ -157,15 +164,38 @@ pub struct CollectOptions {
 
 /// Find the project's assets and fonts and who uses them.
 pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
+    collect_with_expression_uses(stage, options).0
+}
+
+/// Keep expression uses separate for trimming: a layer may also use that
+/// same footage as its source, and users are deduplicated by prim.
+pub(crate) fn collect_with_expression_uses(
+    stage: &Stage,
+    options: &CollectOptions,
+) -> (Inventory, HashSet<PrimPath>) {
     let all = stage.traverse();
+    let mut footage = BTreeMap::new();
+    let mut compositions = BTreeMap::new();
+    let mut expression_uses = HashSet::new();
     let mut assets: Vec<AssetEntry> = Vec::new();
     let mut asset_index: BTreeMap<PrimPath, usize> = BTreeMap::new();
     for path in &all {
-        if let Some(view) = stage.prim(path)
-            && view.is_a(&PrimType::ASSET)
-        {
+        let Some(view) = stage.prim(path) else {
+            continue;
+        };
+        // Match the evaluator: first display name in traversal order.
+        let name = || {
+            view.value(attrs::NAME)
+                .and_then(Value::as_str)
+                .unwrap_or(view.name())
+                .to_owned()
+        };
+        if view.is_a(&PrimType::ASSET) {
+            footage.entry(name()).or_insert(assets.len());
             asset_index.insert(path.clone(), assets.len());
             assets.push(AssetEntry::from_prim(&view));
+        } else if view.is_a(&PrimType::COMP) {
+            compositions.entry(name()).or_insert(path);
         }
     }
 
@@ -185,14 +215,23 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
             let Some(spec) = view.attr(name) else {
                 continue;
             };
+            if let Some(expr) = spec.expression.as_ref().filter(|e| e.enabled) {
+                for (function, name) in literal_calls(&expr.source) {
+                    if function == "comp" {
+                        if let Some(&target) = compositions.get(&name) {
+                            follow.push(target.clone());
+                        }
+                    } else if let Some(&i) = footage.get(&name) {
+                        expression_uses.insert(assets[i].path.clone());
+                        assets[i].add_user(view.path());
+                    }
+                }
+            }
             for value in values(spec) {
                 match value {
                     Value::AssetRef(target) | Value::PrimRef(target) => {
                         if let Some(&i) = asset_index.get(target) {
-                            let users = &mut assets[i].users;
-                            if !users.contains(view.path()) {
-                                users.push(view.path().clone());
-                            }
+                            assets[i].add_user(view.path());
                         } else {
                             follow.push(target.clone());
                         }
@@ -255,15 +294,18 @@ pub fn collect(stage: &Stage, options: &CollectOptions) -> Inventory {
     }
 
     external.sort();
-    Inventory {
-        assets,
-        fonts: fonts
-            .into_iter()
-            .map(|(name, users)| FontUse { name, users })
-            .collect(),
-        external_projects: external,
-        comps,
-    }
+    (
+        Inventory {
+            assets,
+            fonts: fonts
+                .into_iter()
+                .map(|(name, users)| FontUse { name, users })
+                .collect(),
+            external_projects: external,
+            comps,
+        },
+        expression_uses,
+    )
 }
 
 /// The static value and every keyframe value of an opinion.
@@ -271,4 +313,64 @@ fn values(spec: &AttrSpec) -> impl Iterator<Item = &Value> {
     spec.value
         .iter()
         .chain(spec.keyframes.values().map(|k| &k.value))
+}
+
+/// Only direct, single-literal calls. Never evaluate project code or guess
+/// which item a dynamically constructed name might select.
+fn literal_calls(source: &str) -> Vec<(&str, String)> {
+    use bae_anim::ExpressionToken::{Comment, Identifier, String as Literal};
+    let tokens: Vec<_> = bae_anim::expression_tokens(source)
+        .into_iter()
+        .filter(|(_, kind)| *kind != Comment)
+        .map(|(range, kind)| (&source[range], kind))
+        .collect();
+    let mut calls = Vec::new();
+    for (i, call) in tokens.windows(4).enumerate() {
+        if let [
+            (function @ ("footage" | "comp"), Identifier),
+            ("(", _),
+            (arg, Literal),
+            (")", _),
+        ] = call
+            && (i == 0 || !matches!(tokens[i - 1].0, "." | "?." | "new"))
+            && let Some(name) = literal_name(arg)
+        {
+            calls.push((*function, name));
+        }
+    }
+    calls
+}
+
+/// Normalize single quotes and JS hex escapes, letting JSON handle UTF-16
+/// surrogate pairs and reject invalid escapes. Regexes and templates are
+/// also classified as string tokens by the editor lexer.
+fn literal_name(token: &str) -> Option<String> {
+    let quote = token.chars().next()?;
+    if !matches!(quote, '\'' | '"') {
+        return None;
+    }
+    let body = token.strip_prefix(quote)?.strip_suffix(quote)?;
+    let mut json = String::from("\"");
+    let mut chars = body.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => json.push_str("\\\""),
+            '\\' => match chars.next()? {
+                '\'' => json.push('\''),
+                'x' => {
+                    json.push_str("\\u00");
+                    json.push(chars.next()?);
+                    json.push(chars.next()?);
+                }
+                'v' => json.push_str("\\u000b"),
+                other => {
+                    json.push('\\');
+                    json.push(other);
+                }
+            },
+            other => json.push(other),
+        }
+    }
+    json.push('"');
+    serde_json::from_str(&json).ok()
 }

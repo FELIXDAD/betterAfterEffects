@@ -564,3 +564,36 @@ fn a_cut_that_is_not_smaller_packs_the_whole_movie_and_says_so() {
         .unwrap();
     assert_eq!(pkg.read_entry(&packed).unwrap().len(), 100_000);
 }
+
+#[test]
+fn expression_use_on_source_layer_keeps_only_that_movie_whole() {
+    let mut fx = Fx::new();
+    fx.comp("/comps/main", t(10.0), 30);
+    for name in ["plate", "other"] {
+        let file = fx.file(&format!("{name}.mov"), 100_000);
+        let asset = format!("/assets/{name}");
+        fx.asset(&asset, "footage", &file);
+        fx.layer(
+            &format!("/comps/main/layers/{name}"),
+            &asset,
+            (t(2.0), t(4.0)),
+        );
+    }
+    fx.run(
+        "attr.set_expression",
+        json!({
+            "path":"/comps/main/layers/plate","attr":"rotation","source":"footage('plate').duration"
+        }),
+    );
+    let trimmer = FakeTrimmer::default();
+    let source = PackSource::project(&fx.project).with_trimmer(&trimmer);
+    let report = pack(
+        &source,
+        &fx.root.join("cuts.baez"),
+        &Fx::options(0),
+        WriteOptions::default(),
+    )
+    .unwrap();
+    assert!(report.asset(&p("/assets/plate")).unwrap().trim.is_none());
+    assert!(report.asset(&p("/assets/other")).unwrap().trim.is_some());
+}

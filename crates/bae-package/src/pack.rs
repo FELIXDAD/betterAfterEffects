@@ -30,7 +30,9 @@ use bae_model::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::collect::{AssetEntry, AssetKind, CollectOptions, Inventory, collect};
+use crate::collect::{
+    AssetEntry, AssetKind, CollectOptions, Inventory, collect, collect_with_expression_uses,
+};
 use crate::commands::SetAssetFiles;
 use crate::container::ASSETS_DIR;
 use crate::error::{PackageError, io_err};
@@ -349,7 +351,7 @@ impl Plan {
         mappings.extend(options.path_mappings.iter().cloned());
         let locator = AssetLocator::for_location(source.location, mappings)?
             .with_search_dirs(options.search_dirs.iter().cloned());
-        let inventory = collect(
+        let (inventory, expression_uses) = collect_with_expression_uses(
             source.stage,
             &CollectOptions {
                 roots: options.roots.clone(),
@@ -441,7 +443,7 @@ impl Plan {
         plan.plan_fonts(source, options);
         plan.warn(options);
         if let Some(trim) = &options.trim {
-            plan.plan_trims(source.stage, trim);
+            plan.plan_trims(source.stage, trim, &expression_uses);
         }
         let missing: Vec<PrimPath> = plan
             .items
@@ -634,8 +636,13 @@ impl Plan {
 
     /// Decide what to trim: image sequences lose their unused frames now, movies
     /// are cut when the package is written ([`Plan::cut_movies`]).
-    fn plan_trims(&mut self, stage: &Stage, options: &TrimOptions) {
-        let usage = asset_usage(stage, &self.inventory.assets);
+    fn plan_trims(
+        &mut self,
+        stage: &Stage,
+        options: &TrimOptions,
+        expression_uses: &std::collections::HashSet<PrimPath>,
+    ) {
+        let usage = asset_usage(stage, &self.inventory.assets, expression_uses);
         // Assets sharing files are trimmed together, to the hull of their uses.
         let mut groups: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
         for (i, item) in self.items.iter().enumerate() {

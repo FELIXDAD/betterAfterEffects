@@ -1015,3 +1015,134 @@ fn packing_keeps_the_manifest_fields() {
     .unwrap();
     assert_eq!(manifest_of(&again).extra.get("view"), Some(&view));
 }
+
+fn expression_fixture() -> Fixture {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let mut registry = CommandRegistry::with_builtins();
+    bae_package::register_commands(&mut registry);
+    let mut fx = Fixture {
+        _tmp: tmp,
+        root,
+        project: Project::new(),
+        registry,
+    };
+    let data = fx.root.join("file.json");
+    write(&data, br#"{"angle":42}"#);
+    fx.create("/assets", "Folder");
+    fx.asset("/assets/data", "footage", Some(&data));
+    fx.set(
+        "/assets/data",
+        "name",
+        json!({"type":"string","value":"file.json"}),
+    );
+    fx.create("/main", "Comp");
+    fx.create("/main/layers", "Folder");
+    fx.layer("/main/layers/title", "text", None);
+    fx
+}
+
+#[test]
+fn expression_only_data_collect() {
+    let mut fx = expression_fixture();
+    fx.run(
+        "attr.set_expression",
+        json!({
+            "path":"/main/layers/title", "attr":"rotation",
+            "source":r#"footage("file.json").sourceData.angle"#
+        }),
+    );
+    let dir = fx.root.join("copy.bae");
+    let report = fx.run(
+        "package.collect",
+        json!({"output":dir,"include_unused":false}),
+    );
+    assert_eq!(report["assets"][0]["used"], true);
+    assert_eq!(report["stats"]["packed"], 1);
+    assert_eq!(
+        fs::read(dir.join("assets/file.json")).unwrap(),
+        br#"{"angle":42}"#
+    );
+}
+
+#[test]
+fn expression_comp_cycle_scans_and_reduces_only_literal_dependencies() {
+    let mut fx = expression_fixture();
+    let private = fx.root.join("private.json");
+    write(&private, b"{}");
+    fx.asset("/assets/private", "footage", Some(&private));
+    fx.create("/other", "Comp");
+    fx.create("/nested", "Comp");
+    fx.set(
+        "/nested",
+        "name",
+        json!({"type":"string","value":"A's \"图\""}),
+    );
+    fx.create("/nested/layers", "Folder");
+    fx.layer("/nested/layers/text", "text", None);
+    fx.run(
+        "attr.set_expression",
+        json!({
+            "path":"/main/layers/title","attr":"rotation",
+            "source":r#"
+            // footage('private')
+            /* comp("other") */
+            "footage('private')"; `footage('private')`;
+            /footage('private')/; obj.footage('private');
+            myfootage('private'); footage('private' + suffix);
+            comp /* comment */ ('A\'s "\u56fe"').width
+        "#
+        }),
+    );
+    fx.run(
+        "attr.set_expression",
+        json!({
+            "path":"/nested/layers/text","attr":"rotation",
+            "source":r#"comp("main").width + footage("\x66ile.json").sourceData.angle"#
+        }),
+    );
+    let options = json!({"roots":["/main"], "include_unused":false, "reduce":true});
+    let scan = fx.run("package.scan", options.clone());
+    let out = fx.root.join("reduced.baez");
+    let mut params = options;
+    params["output"] = json!(out);
+    let packed = fx.run("package.pack", params);
+    for report in [scan, packed] {
+        assert_eq!(report["stats"]["packed"], 1);
+        assert_eq!(report["stats"]["excluded"], 1);
+    }
+    fs::remove_file(fx.root.join("file.json")).unwrap();
+    let opened = open_project(&out).unwrap();
+    let stage = &opened.project.stage;
+    assert!(stage.has_prim(&p("/nested")));
+    assert!(!stage.has_prim(&p("/other")));
+    assert!(!stage.has_prim(&p("/assets/private")));
+    assert!(matches!(
+        opened.locate(&p("/assets/data")),
+        AssetLocation::Packaged { .. }
+    ));
+}
+
+#[test]
+fn expression_uses_only_first_matching_asset_and_enabled_calls() {
+    let mut fx = expression_fixture();
+    fx.asset("/assets/second", "footage", None);
+    fx.set(
+        "/assets/second",
+        "name",
+        json!({"type":"string","value":"file.json"}),
+    );
+    for enabled in [false, true] {
+        fx.run(
+            "attr.set_expression",
+            json!({
+                "path":"/main/layers/title","attr":"rotation","enabled":enabled,
+                "source": "footage('file.json').width + footage('file.json').height"
+            }),
+        );
+        let inventory = bae_package::collect::collect(&fx.project.stage, &Default::default());
+        let users = &inventory.asset(&p("/assets/data")).unwrap().users;
+        assert_eq!(users.len(), usize::from(enabled));
+        assert!(!inventory.asset(&p("/assets/second")).unwrap().is_used());
+    }
+}

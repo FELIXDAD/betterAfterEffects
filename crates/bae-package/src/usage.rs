@@ -61,7 +61,11 @@ fn as_time(v: &Value) -> Option<Time> {
 }
 
 /// The used item-time range of every asset in `assets` that layers use.
-pub(crate) fn asset_usage(stage: &Stage, assets: &[AssetEntry]) -> HashMap<PrimPath, Usage> {
+pub(crate) fn asset_usage(
+    stage: &Stage,
+    assets: &[AssetEntry],
+    expression_uses: &std::collections::HashSet<PrimPath>,
+) -> HashMap<PrimPath, Usage> {
     let mut eval = Evaluator::new();
     let mut comps: HashMap<PrimPath, Comp> = HashMap::new();
     for path in stage.traverse() {
@@ -158,6 +162,7 @@ pub(crate) fn asset_usage(stage: &Stage, assets: &[AssetEntry]) -> HashMap<PrimP
                 .is_some_and(|n| n > 1);
             // Every user must be a layer source we can follow.
             if looping
+                || expression_uses.contains(&asset.path)
                 || asset
                     .users
                     .iter()
