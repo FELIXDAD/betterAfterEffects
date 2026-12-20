@@ -48,6 +48,44 @@ fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     assert!(session.lock().is_playing());
 }
 
+/// The Preview panel's frame rate takes any rate a composition can have,
+/// 1 to 999 fps, without asking above 240 fps (Composition Settings asks);
+/// the presets menu's first item goes back to Auto (the composition's rate).
+#[test]
+fn preview_frame_rate_is_typed_up_to_999_fps() {
+    use egui::accesskit::Role;
+    let mut h = gui();
+    new_comp(&mut h);
+    to_front(&mut h, "preview");
+    h.state_mut().dispatch(Invocation::new(ids::MAXIMIZE_FRAME));
+    settle(&mut h);
+    let fps = |h: &Ui| h.state().session().lock().preview_options().fps;
+    let type_rate = |h: &mut Ui, text: &str| {
+        let field = h
+            .get_by_role_and_label(Role::TextInput, "Frame Rate")
+            .rect();
+        click_at(h, field.center());
+        key(h, Modifiers::COMMAND, Key::A);
+        type_text(h, text);
+        key(h, Modifiers::NONE, Key::Enter);
+    };
+    assert_eq!(fps(&h), None);
+    type_rate(&mut h, "500");
+    assert_eq!(fps(&h), Some(500.0));
+    assert!(!dialog_open(&h), "500 fps asked a question");
+    type_rate(&mut h, "999");
+    assert_eq!(fps(&h), Some(999.0));
+    type_rate(&mut h, "1000");
+    assert_eq!(fps(&h), Some(999.0), "1000 fps was taken");
+    type_rate(&mut h, "0");
+    assert_eq!(fps(&h), Some(999.0), "0 fps was taken");
+    let presets = h.get_by_label("Frame Rate Presets").rect();
+    click_at(&mut h, presets.center());
+    let auto = h.get_by_label("(30.00)").rect();
+    click_at(&mut h, auto.center());
+    assert_eq!(fps(&h), None);
+}
+
 /// AE 26: a shape layer's groups in Layer Contents; picking one shows its
 /// Shape Properties (no "Quick Actions").
 #[test]

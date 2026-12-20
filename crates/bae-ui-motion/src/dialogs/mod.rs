@@ -44,6 +44,7 @@ use bae_ui::PanelContext;
 
 pub use camera_settings::{CameraSettings, CameraSettingsMemory, CameraValues, FilmUnits};
 pub use comp_settings::{CompSettings, CompSettingsMemory};
+pub(crate) use comp_settings::{fps_text, menu_button};
 pub use light_settings::{LightSettings, LightSettingsMemory, LightValues};
 pub use mask_value::{Kind as MaskKind, MaskValue};
 pub use precompose::{PrecomposeDialog, PrecomposeMemory};
