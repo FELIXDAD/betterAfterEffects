@@ -20,7 +20,7 @@ use crate::gpu::{EdgeData, MASK_ACCUM_FORMAT, MASK_FORMAT, MaskBlend, MaskPassDa
 use crate::graph::{MaskNode, MaskRaster, NodeKind, RenderGraph};
 use std::hash::{Hash, Hasher};
 
-use crate::mask::{Expansion, MASK_EVEN_ODD, kernel_norm, kernel_radius};
+use crate::mask::{Expansion, MASK_EVEN_ODD, OutlineTile, kernel_norm, kernel_radius};
 use crate::pool::TexturePool;
 use crate::source::GpuImage;
 use crate::{IRect, MaskMode};
@@ -242,8 +242,10 @@ pub(super) fn encode(
         }
     }
 
-    // Edges (atlas texels) and pass records.
+    // Edges (atlas texels) and pass records. Outline tiles draw with the
+    // edges; the segments they test follow all draws in the buffer.
     let mut edges: Vec<EdgeData> = Vec::new();
+    let mut segments: Vec<EdgeData> = Vec::new();
     let mut records: Vec<MaskPassData> = Vec::new();
     let mut edge_draws: Vec<Vec<Draw>> = (0..pages.len()).map(|_| Vec::new()).collect();
     let mut h_draws: Vec<Vec<Draw>> = (0..pages.len()).map(|_| Vec::new()).collect();
@@ -270,15 +272,36 @@ pub(super) fn encode(
             origin: [ox - lo[0], oy - lo[1]],
             size,
             xmax: r.xmax,
-            chan: u32::from(e.stroke),
+            chan: 0,
             weight: e.weight,
             _pad: 0.0,
         }));
-        if !r.edges.is_empty() {
+        let ps = r.pixel_scale.map(|v| v as f32);
+        let base = segments.len() as u32;
+        edges.extend(r.outline.tiles.iter().map(|t| EdgeData {
+            p0: [t.texels[0] as f32, t.texels[1] as f32],
+            p1: [t.texels[2] as f32, t.texels[3] as f32],
+            origin: [ox - lo[0], oy - lo[1]],
+            size,
+            xmax: r.outline.distance,
+            chan: 2,
+            // Made absolute below.
+            weight: (base + t.segments[0]) as f32,
+            _pad: t.segments[1] as f32,
+        }));
+        segments.extend(r.outline.segments.iter().map(|s| EdgeData {
+            p0: [s[0], s[1]],
+            p1: [s[2], s[3]],
+            origin: ps,
+            chan: 3,
+            ..EdgeData::default()
+        }));
+        let count = (edges.len() as u32) - first;
+        if count > 0 {
             edge_draws[place.page].push(Draw {
                 scissor: *place,
                 first,
-                count: r.edges.len() as u32,
+                count,
                 blend: MaskBlend::Replace,
                 source: 0,
             });
@@ -435,6 +458,12 @@ pub(super) fn encode(
             });
         }
     }
+
+    let drawn = edges.len() as u32;
+    for e in edges.iter_mut().filter(|e| e.chan == 2) {
+        e.weight += drawn as f32;
+    }
+    edges.append(&mut segments);
 
     // Upload.
     let queue = gpu.queue();
@@ -753,8 +782,10 @@ impl Kept {
 /// Mode, inversion and opacity apply where the raster is read; the fill rule
 /// is fixed ([`MASK_EVEN_ODD`]). Compared bit for bit.
 struct RasterInputs {
-    /// Edges as `[p0, p1, weight]` bits and the outline flag.
-    edges: Vec<([u32; 5], bool)>,
+    /// Edges as `[p0, p1, weight]` bits.
+    edges: Vec<[u32; 5]>,
+    /// The expansion outline: distance and pixel scale bits, tiles, segments.
+    outline: ([u32; 3], Vec<OutlineTile>, Vec<[u32; 4]>),
     xmax: u32,
     texels: [u32; 2],
     /// The window's first texel (the texels are the whole raster's there).
@@ -767,24 +798,40 @@ struct RasterInputs {
 
 impl RasterInputs {
     fn of(r: &MaskRaster, texels: [u32; 2]) -> Self {
-        let edges: Vec<([u32; 5], bool)> = r
+        let edges: Vec<[u32; 5]> = r
             .edges
             .iter()
-            .map(|e| {
-                (
-                    [e.p0[0], e.p0[1], e.p1[0], e.p1[1], e.weight].map(f32::to_bits),
-                    e.stroke,
-                )
-            })
+            .map(|e| [e.p0[0], e.p0[1], e.p1[0], e.p1[1], e.weight].map(f32::to_bits))
             .collect();
+        let o = &r.outline;
+        let outline = (
+            [
+                o.distance.to_bits(),
+                (r.pixel_scale[0] as f32).to_bits(),
+                (r.pixel_scale[1] as f32).to_bits(),
+            ],
+            o.tiles.clone(),
+            o.segments.iter().map(|s| s.map(f32::to_bits)).collect(),
+        );
         let xmax = r.xmax.to_bits();
         let sigma = r.sigma.map(f32::to_bits);
         let clip = r.clip.map(|c| c.map(f32::to_bits));
         let window = [r.window[0], r.window[1]];
         let mut h = rustc_hash::FxHasher::default();
-        (&edges, xmax, texels, window, sigma, clip, r.expansion).hash(&mut h);
+        (
+            &edges,
+            &outline,
+            xmax,
+            texels,
+            window,
+            sigma,
+            clip,
+            r.expansion,
+        )
+            .hash(&mut h);
         Self {
             edges,
+            outline,
             xmax,
             texels,
             window,
@@ -806,6 +853,7 @@ impl PartialEq for RasterInputs {
             && self.sigma == other.sigma
             && self.clip == other.clip
             && self.edges == other.edges
+            && self.outline == other.outline
     }
 }
 

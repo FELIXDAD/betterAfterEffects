@@ -326,6 +326,165 @@ fn expansion_grows_with_round_corners_and_shrinks_with_sharp_ones() {
     assert_alpha(&img, 50, 50, 0.0, 0, "shrunk away");
 }
 
+/// Share (%) of the image's alpha.
+fn white_percent(img: &Image) -> f64 {
+    let n = img.data.len() / 4;
+    let sum: f64 = img.data.chunks(4).map(|px| f64::from(px[3])).sum();
+    100.0 * sum / (255.0 * n as f64)
+}
+
+#[test]
+fn expansion_past_the_curvature_grows_and_shrinks_like_ae() {
+    // A 1920×1080 white solid with a centred 400×200 ellipse mask (Add, no
+    // feather): AE's white share (%) for each Mask Expansion (measured on a
+    // project built from scratch, 2026-12-20). Past the ellipse's smallest
+    // curvature radius (50 px) the inward offset folds over: growing still
+    // fills out to the whole layer, shrinking past the half height (100 px)
+    // leaves nothing.
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let req = RenderRequest::default();
+    for (expansion, ae) in [
+        (0.0, 3.02),
+        (300.0, 30.7),
+        (600.0, 74.5),
+        (1000.0, 100.0),
+        (2000.0, 100.0),
+        (-50.0, 1.07),
+        (-150.0, 0.0),
+        (-300.0, 0.0),
+    ] {
+        let mut m = mask(MaskMode::Add, ellipse_path(760.0, 440.0, 1160.0, 640.0));
+        m.expansion = expansion;
+        let img = render(&mut r, &masked_comp(1920, 1080, vec![m]), &req);
+        let got = white_percent(&img);
+        assert!(
+            (got - ae).abs() < 0.15,
+            "expansion {expansion}: {got:.2} % white, AE {ae} %"
+        );
+        if expansion > 0.0 {
+            assert_alpha(&img, 960, 540, 1.0, 0, "the middle stays covered");
+        }
+    }
+}
+
+#[test]
+fn expansion_follows_the_distance_to_a_concave_path() {
+    // A smooth star (curved arms, tips of a few px radius, round notches):
+    // growing fills its notches round, shrinking past its arms' half width
+    // leaves only the core, then nothing.
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let req = RenderRequest::default();
+    let star: Vec<[f64; 2]> = (0..10)
+        .map(|i| {
+            let a = std::f64::consts::PI * f64::from(i) / 5.0 + 0.1;
+            let radius = if i % 2 == 0 { 80.0 } else { 28.0 };
+            [100.0 + radius * a.cos(), 100.0 + radius * a.sin()]
+        })
+        .collect();
+    let n = star.len();
+    // Catmull-Rom tangents.
+    let out: Vec<[f64; 2]> = (0..n)
+        .map(|i| {
+            let (a, b) = (star[(i + n - 1) % n], star[(i + 1) % n]);
+            [(b[0] - a[0]) / 6.0, (b[1] - a[1]) / 6.0]
+        })
+        .collect();
+    let shape = BezierPath {
+        vertices: star.clone(),
+        in_tangents: out.iter().map(|t| [-t[0], -t[1]]).collect(),
+        out_tangents: out.clone(),
+        closed: true,
+        feather: Vec::new(),
+    };
+    // The reference: the path as a fine polyline.
+    let mut line: Vec<[f64; 2]> = Vec::new();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let p0 = star[i];
+        let p1 = [p0[0] + out[i][0], p0[1] + out[i][1]];
+        let p3 = star[j];
+        let p2 = [p3[0] - out[j][0], p3[1] - out[j][1]];
+        for k in 0..100 {
+            let t = f64::from(k) / 100.0;
+            let c = 1.0 - t;
+            let at = |d: usize| {
+                c * c * c * p0[d]
+                    + 3.0 * c * c * t * p1[d]
+                    + 3.0 * c * t * t * p2[d]
+                    + t * t * t * p3[d]
+            };
+            line.push([at(0), at(1)]);
+        }
+    }
+    let edges: Vec<([f64; 2], [f64; 2])> = (0..line.len())
+        .map(|i| (line[i], line[(i + 1) % line.len()]))
+        .collect();
+    let distance = |p: [f64; 2]| {
+        edges
+            .iter()
+            .map(|(a, b)| {
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let t = (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1])
+                    / (d[0] * d[0] + d[1] * d[1]))
+                    .clamp(0.0, 1.0);
+                (p[0] - a[0] - t * d[0]).hypot(p[1] - a[1] - t * d[1])
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // Nonzero winding of the star at `p`.
+    let inside = |p: [f64; 2]| {
+        let mut w = 0;
+        for (a, b) in &edges {
+            if (a[1] <= p[1]) != (b[1] <= p[1]) {
+                let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+                if x > p[0] {
+                    w += if b[1] > a[1] { 1 } else { -1 };
+                }
+            }
+        }
+        w != 0
+    };
+    let field: Vec<(f64, bool)> = (0..200 * 200)
+        .map(|i| {
+            let p = [f64::from(i % 200) + 0.5, f64::from(i / 200) + 0.5];
+            (distance(p), inside(p))
+        })
+        .collect();
+    for expansion in [24.0f32, 60.0, 150.0, -6.0, -16.0, -21.0, -30.0] {
+        let mut m = mask(MaskMode::Add, shape.clone());
+        m.expansion = expansion;
+        let img = render(&mut r, &masked_comp(200, 200, vec![m]), &req);
+        let e = f64::from(expansion.abs());
+        let mut checked = 0;
+        for y in 0..200 {
+            for x in 0..200 {
+                let (d, inside) = field[(y * 200 + x) as usize];
+                // Skip the anti-aliased texels along both boundaries.
+                if (d - e).abs() < 1.0 || d < 1.0 {
+                    continue;
+                }
+                let want = if expansion > 0.0 {
+                    inside || d < e
+                } else {
+                    inside && d > e
+                };
+                assert_alpha(
+                    &img,
+                    x,
+                    y,
+                    if want { 1.0 } else { 0.0 },
+                    1,
+                    &format!("expansion {expansion}"),
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 30_000);
+    }
+}
+
 /// Coverage of a vertical edge at `edge` blurred by a Gaussian of `sigma`, at
 /// pixel centre `x + 0.5` (inside to the left).
 fn feathered_step(x: u32, edge: f64, sigma: f64) -> f64 {
