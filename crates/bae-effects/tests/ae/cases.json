@@ -42,6 +42,8 @@
     {"name": "cc_shadow_widths", "input": "chart", "effect": "ADBE ShadowHighlight", "params": {"1": 0, "2": 25, "3": 18, "7": 75, "8": 0, "9": 80, "10": 4}, "tolerance": 50, "mean": 13.06},
     {"name": "cc_shadow_clip", "input": "ramp", "effect": "ADBE ShadowHighlight", "params": {"1": 0, "2": 0, "3": 0, "13": 5, "14": 10}, "tolerance": 2, "mean": 0.3},
     {"name": "cc_shadow_midtone", "input": "ramp", "effect": "ADBE ShadowHighlight", "params": {"1": 0, "2": 0, "3": 0, "12": 35, "13": 0, "14": 0}, "tolerance": 2, "mean": 0.2},
+    {"name": "cc_shadow_gray_edge", "input": "gray-edge", "effect": "ADBE ShadowHighlight", "params": {"1": 0}, "tolerance": 16, "mean": 1.0},
+    {"name": "cc_shadow_gray_steps", "input": "gray-steps", "effect": "ADBE ShadowHighlight", "params": {"1": 0}, "tolerance": 36, "mean": 7.0},
     {"name": "cc_shadow_soft", "input": "soft", "effect": "ADBE ShadowHighlight", "params": {}, "tolerance": 9, "mean": 0.73},
     {"name": "cc_curves_16", "input": "chart", "effect": "ADBE CurvesCustom", "params": {}, "tolerance": 2, "mean": 0.08, "bpc": 16},
     {"name": "cc_hls_16", "input": "chart", "effect": "ADBE Color Balance (HLS)", "params": {"1": 72, "2": -20, "3": -30}, "tolerance": 2, "mean": 0.08, "bpc": 16},
