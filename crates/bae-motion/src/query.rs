@@ -349,9 +349,15 @@ pub fn layer_kind(stage: &Stage, layer: &PrimPath) -> Option<String> {
 }
 
 /// A prim name derived from a display name: characters other than letters, digits,
-/// `_` and `-` become `_`; empty names become `item`.
+/// `_` and `-` become `_`; empty names become `item`. A default name in Chinese
+/// gives the English default's segment ("矩形 1" → `Rectangle_1`,
+/// [`crate::names::english_default`]), so paths do not depend on the UI
+/// language.
 pub fn sanitize_name(display: &str) -> String {
-    let mut s: String = display
+    let english = crate::names::english_default(display);
+    let mut s: String = english
+        .as_deref()
+        .unwrap_or(display)
         .trim()
         .chars()
         .map(|c| {
@@ -447,7 +453,9 @@ mod tests {
     #[test]
     fn sanitize() {
         assert_eq!(sanitize_name("Shape Layer 1"), "Shape_Layer_1");
-        assert_eq!(sanitize_name("形状图层 1"), "形状图层_1");
+        // A Chinese default name gives the English segment; other names stay.
+        assert_eq!(sanitize_name("形状图层 1"), "Shape_Layer_1");
+        assert_eq!(sanitize_name("标题 1"), "标题_1");
         assert_eq!(sanitize_name("--a.b"), "a_b");
         assert_eq!(sanitize_name("  "), "item");
     }

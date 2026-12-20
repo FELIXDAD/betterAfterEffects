@@ -44,6 +44,21 @@ fn shapes_and_masks_drawn_with_the_tools_are_named_in_chinese() {
         .map(|c| query::display_name_of(&stage, c))
         .collect();
     assert_eq!(items, ["椭圆路径 1", "描边 1", "填充 1"]);
+    // Paths do not depend on the UI language (AE's match names): the same
+    // commands in `bae mcp` (English) give the same paths.
+    assert!(group.ends_with("/contents/Ellipse_1"), "{group}");
+    let segments: Vec<String> = stage
+        .children(&PrimPath::new(&format!("{group}/contents")).unwrap())
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect();
+    assert_eq!(segments, ["Ellipse_Path_1", "Stroke_1", "Fill_1"]);
+    assert!(
+        out["layer"]
+            .as_str()
+            .unwrap()
+            .ends_with("/layers/Shape_Layer_1")
+    );
     let pen = json!({"vertices": [[0.0, 0.0]], "in_tangents": [[0.0, 0.0]],
                      "out_tangents": [[0.0, 0.0]], "closed": false});
     let layer = out["layer"].as_str().unwrap().to_owned();
@@ -67,5 +82,6 @@ fn shapes_and_masks_drawn_with_the_tools_are_named_in_chinese() {
         json!({"layer": solid["path"], "kind": "rect", "size": [10.0, 10.0]}),
     );
     assert_eq!(name(&stage, mask["mask"].as_str().unwrap()), "蒙版 1");
+    assert!(mask["mask"].as_str().unwrap().ends_with("/Mask_1"));
     bae_motion::names::set_chinese(false);
 }
