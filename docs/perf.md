@@ -485,15 +485,44 @@ BAE_BENCH_FRAMES=60 cargo test --release -p bae-ui-motion --lib \
 4. 混合模式：1080p 1.8 倍，4K 2.97 倍（22 / 37 ms；全 Normal 4 / 15 ms，全 Multiply 17 / 34 ms，开销在要读背景的模式上）。
 5. Fast Box Blur：两种分辨率都是 2.5 倍。
 6. Glow 1080p：2.7 倍。
+
 ### `apps/bae` 用 `opt-level = "s"` 前后的界面帧时间（2026-12-20）
 
-体积清理把应用本身这一层（`[profile.release.package.bae]`）改成 `opt-level = "s"`，CI 实测省约 2.5 MB（数字见对应的 PR）。界面线程每帧的时间用 `apps/bae` 自带的基准量：
+体积清理把应用本身这一层（`[profile.release.package.bae]`）改成 `opt-level = "s"`。CI 实测 macOS 省 2,196,272 字节（36.65 → 34.56 MiB），Windows 省 2,380,288 字节（42.97 → 40.70 MiB）。界面线程每帧的时间用 `apps/bae` 自带的基准量：
 
 ```
 cargo test --release -p bae --bin bae ui_frame_times_on_a_heavy_project -- --ignored --nocapture
 ```
 
-工程有 200 个图层，表里是每帧的 CPU 时间（ms）。测法：
+工程有 200 个图层，下面两张表量的是同一个测试，条件不同。
+
+**fat LTO（发布用的配置，另一台 Apple M4，负载 3.9–4.6，没有别的构建）**：
+
+测法：
+- 改前是 `5ae17b770`，改后是体积清理分支的头（还带着 WGSL 去注释等提交）。
+- `cargo test --release -p bae --bin bae`，`--test-threads 1`。
+- 交替各 20 次，取 p50、p99 各自的中位数，单位毫秒。
+
+| 场景 | p50 改前 | p50 改后 | 差 | p99 改前 | p99 改后 | 差 |
+|---|---:|---:|---:|---:|---:|---:|
+| idle | 0.81 | 0.80 | −1.2% | 0.89 | 0.91 | +2.2% |
+| scrub | 1.05 | 1.10 | +4.8% | 1.73 | 1.75 | +1.7% |
+| scroll | 0.82 | 0.83 | +1.2% | 0.96 | 0.98 | +2.1% |
+| click | 0.82 | 0.84 | +2.4% | 1.35 | 1.38 | +3.0% |
+| menu | 0.85 | 0.85 | 0.0% | 1.04 | 1.05 | +1.0% |
+| drag | 0.95 | 0.97 | +2.1% | 1.12 | 1.15 | +1.8% |
+| nudge | 1.18 | 1.19 | +1.3% | 4.17 | 4.26 | +2.0% |
+| undo/redo | 1.12 | 1.13 | +1.3% | 4.11 | 4.20 | +2.2% |
+| value drag | 1.02 | 1.04 | +2.5% | 1.14 | 1.15 | +1.3% |
+| switch | 0.77 | 0.78 | +1.3% | 2.55 | 2.58 | +1.4% |
+| panels | 0.80 | 0.81 | +1.3% | 0.92 | 0.92 | +0.5% |
+| reveal E | 3.22 | 3.25 | +1.1% | 3.27 | 3.31 | +1.1% |
+
+所有场景 p50 和 p99 的变化都在 0% 到 +5% 之间，最多多 0.09 ms。nudge 和 undo/redo 的 p99 超过 4 ms 是改前就有的。
+
+**非 LTO（Apple M6 Mac mini，负载 18–21）**：
+
+表里是每帧的 CPU 时间（ms）。测法：
 - 这是**非 LTO** 的 release 构建（`CARGO_PROFILE_RELEASE_LTO=off`、16 个 codegen units），不是发布用的 fat LTO 构建；两边只差 `bae` 这一个 crate 的优化级别。
 - 改前、改后两个程序交替各跑 14 次，每个场景取 p50 和 p99 的中位数。
 - 机器是 Apple M6（Mac mini），期间负载 18–21。
@@ -514,9 +543,8 @@ cargo test --release -p bae --bin bae ui_frame_times_on_a_heavy_project -- --ign
 | reveal E（展开效果属性） | 4.06 | 3.88 | −4.7% | 4.87 | 4.94 | +1.5% |
 
 结论：
-- 每帧多 0.05–0.5 ms。除 reveal E（约 4–5 ms，没变）外，所有场景的 p99 仍在 7 ms 以内，相对 8–16 ms 的一帧可以接受。
+- 非 LTO 构建下每帧多 0.05–0.5 ms，p99 的差别比 fat LTO 大。发布用的 fat LTO 构建以上一张表为准。
 - 播放基准（`tests::playback_4k`、普查）在 bae-ui-motion 的测试里，不链接 `apps/bae`，不受这一项影响。
-- 合入后，用 CI 的 fat LTO 构建再对比一次。
 
 ## 7. AE 插件效果：与 AE 对比（兼容层）
 
