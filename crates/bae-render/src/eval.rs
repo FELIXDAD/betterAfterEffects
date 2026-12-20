@@ -200,6 +200,12 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
 /// The stage is passed per call so one evaluator (with its compiled caches) can
 /// live across edits; forward every [`StageEvent`] to [`CompEvaluator::invalidate`].
 pub trait CompEvaluator {
+    /// An independent evaluator for a sequence worker. Implementations
+    /// with caller-owned state keep evaluation on the submitting thread.
+    fn worker(&self) -> Option<Box<dyn CompEvaluator + Send>> {
+        None
+    }
+
     /// Evaluates `comp` of `stage` at comp time `time`.
     fn evaluate(
         &mut self,

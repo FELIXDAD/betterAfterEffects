@@ -11,7 +11,8 @@
 //! parallel sequence writer behind it, `bae render` overlaps all stages:
 //!
 //! ```text
-//! main thread  eval N ─ render N ─ convert+copy N ─ collect N−2 (copy out) ─► encoder queue
+//! evaluators   eval N, eval N+1, eval N+2 (bounded, ordered handoff)
+//! main thread          render N ─ convert+copy N ─ collect N−2 (copy out) ─► encoder queue
 //! GPU                    … frame N−1 … frame N …
 //! encoders     compress + write N−3, N−4, … on every core (bounded queue)
 //! ```
@@ -43,6 +44,7 @@ const MAX_SAMPLE_ROUNDS: usize = 4;
 
 #[cfg(feature = "media")]
 mod audio_blocks;
+mod prepare;
 #[cfg(feature = "media")]
 use audio_blocks::ExportAudio;
 
@@ -2028,7 +2030,8 @@ pub struct ExportedFrame {
     pub width: u32,
     /// Size in pixels.
     pub height: u32,
-    /// Evaluation time.
+    /// Time the submitting thread spent evaluating or waiting for a
+    /// prepared frame, including synchronous image sampling.
     pub eval: Duration,
     /// Graph build and GPU command encoding (CPU).
     pub render: Duration,
@@ -2389,9 +2392,14 @@ fn export_continuous(
     > = std::collections::BTreeMap::new();
     let mut stopped = false;
     // sampleImage: export waits for the sampled pixels (the preview never does).
-    let samples = Arc::new(bae_anim::ImageSamples::new());
+    let mut samples = Arc::new(bae_anim::ImageSamples::new());
     evaluator.set_image_samples(Some(samples.clone()));
-    let result = (|| -> Result<(), RenderError> {
+    let result = std::thread::scope(|scope| -> Result<(), RenderError> {
+        if cancel.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed)) {
+            stopped = true;
+            return Ok(());
+        }
+        let prepared = prepare::workers(scope, evaluator, job, depth)?;
         let mut preview_target = None;
         let mut previewed: Option<Instant> = None;
         for (index, (frame, time)) in job.times.iter().enumerate() {
@@ -2404,7 +2412,19 @@ fn export_continuous(
                 None => error,
             };
             let t0 = Instant::now();
-            let mut rc = evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?;
+            let mut early_warnings = Vec::new();
+            let mut rc = if prepared.is_empty() {
+                evaluator.evaluate(job.stage, job.comp, *time).map_err(at)?
+            } else {
+                let next = prepared[index % prepared.len()]
+                    .recv()
+                    .map_err(|_| at(RenderError::Other("frame worker stopped".into())))?
+                    .map_err(at)?;
+                samples = next.samples;
+                evaluator.set_image_samples(Some(samples.clone()));
+                early_warnings = next.warnings;
+                next.comp
+            };
             // Layers sampled by expressions: drawn, read back, evaluated again (a
             // few rounds for samples of layers whose own pixels use samples).
             for _ in 0..MAX_SAMPLE_ROUNDS {
@@ -2474,9 +2494,9 @@ fn export_continuous(
                 preview_target = Some(target);
                 previewed = Some(Instant::now());
             }
-            for w in evaluator
-                .take_warnings()
+            for w in early_warnings
                 .into_iter()
+                .chain(evaluator.take_warnings())
                 .chain(rendered.warnings.iter().cloned())
             {
                 if !warnings.contains(&w) {
@@ -2527,7 +2547,7 @@ fn export_continuous(
         // Frames already rendered (in flight on the GPU) are written too.
         while run.wait_one()? {}
         Ok(())
-    })();
+    });
     if let Err(error) = result {
         if let Some(sink) = run.sink.take() {
             sink.close();
