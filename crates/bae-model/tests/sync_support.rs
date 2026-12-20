@@ -252,3 +252,210 @@ fn comps_made_at_once_on_two_machines_get_distinct_ae_ids() {
     // What scripts and plug-ins see is the same id.
     assert_eq!(a.persistent_id(&ca), b.persistent_id(&ca));
 }
+
+/// Two clients of one root sublayer, `/f` holding `x`, `w`, `l`, `y` where
+/// `w` (by b) and `l` (by a) went in at the same place at once, so they share
+/// a fractional index, `l` after `w`.
+fn siblings_sharing_a_position() -> (CommandRegistry, Stage, Stage) {
+    let reg = CommandRegistry::with_builtins();
+    let root = SublayerId::root();
+    let mut a = Stage::new();
+    for (path, prim_type) in [
+        ("/f", "Folder"),
+        ("/g", "Folder"),
+        ("/f/x", "Folder"),
+        ("/f/y", "Folder"),
+    ] {
+        run(
+            &reg,
+            &mut a,
+            "prim.create",
+            json!({"path": path, "prim_type": prim_type}),
+        );
+    }
+    let base = a.sublayer(&root).unwrap().export_snapshot().unwrap();
+    let mut b =
+        Stage::from_sublayers(vec![Sublayer::from_snapshot(root.clone(), &base).unwrap()]).unwrap();
+    let (va, vb) = versions(&a, &b);
+    run(
+        &reg,
+        &mut b,
+        "prim.create",
+        json!({"path": "/f/w", "prim_type": "Folder", "index": 1}),
+    );
+    // Later ops sort later among equal positions.
+    for i in 0..3 {
+        run(
+            &reg,
+            &mut a,
+            "prim.create",
+            json!({"path": format!("/g/a{i}"), "prim_type": "Folder"}),
+        );
+    }
+    run(
+        &reg,
+        &mut a,
+        "prim.create",
+        json!({"path": "/f/l", "prim_type": "Folder", "index": 1}),
+    );
+    exchange(&mut a, &mut b, &va, &vb);
+    assert_eq!(names(&a, "/f"), ["x", "w", "l", "y"]);
+    assert_eq!(names(&b, "/f"), ["x", "w", "l", "y"]);
+    (reg, a, b)
+}
+
+fn versions(
+    a: &Stage,
+    b: &Stage,
+) -> (
+    bae_model::loro::VersionVector,
+    bae_model::loro::VersionVector,
+) {
+    let root = SublayerId::root();
+    (
+        a.sublayer(&root).unwrap().version(),
+        b.sublayer(&root).unwrap().version(),
+    )
+}
+
+/// Each side imports what the other made since `va` / `vb`; the events, a's
+/// first.
+fn exchange(
+    a: &mut Stage,
+    b: &mut Stage,
+    va: &bae_model::loro::VersionVector,
+    vb: &bae_model::loro::VersionVector,
+) -> (StageEvent, StageEvent) {
+    let root = SublayerId::root();
+    let from_a = a.sublayer(&root).unwrap().export_updates(vb).unwrap();
+    let from_b = b.sublayer(&root).unwrap().export_updates(va).unwrap();
+    (
+        a.import_updates(&root, &from_b).unwrap(),
+        b.import_updates(&root, &from_a).unwrap(),
+    )
+}
+
+fn names(s: &Stage, parent: &str) -> Vec<String> {
+    s.children(&p(parent))
+        .iter()
+        .map(|c| c.name().to_owned())
+        .collect()
+}
+
+fn mentions(e: &StageEvent, path: &str) -> bool {
+    e.changes.iter().any(|c| format!("{c:?}").contains(path))
+}
+
+/// #1244: b inserts between `w` and `l` without having seen a's delete of
+/// `l`. Loro gives `l` a new position for that (a move), and a move made
+/// later wins over the delete: `l` came back on both sides, with everything
+/// below it, though b never touched it. a deletes it again on import.
+#[test]
+fn a_delete_stays_when_someone_inserts_next_to_the_prim_at_once() {
+    let (reg, mut a, mut b) = siblings_sharing_a_position();
+    let (va, vb) = versions(&a, &b);
+    run(&reg, &mut a, "prim.delete", json!({"path": "/f/l"}));
+    for i in 0..30 {
+        run(
+            &reg,
+            &mut b,
+            "prim.create",
+            json!({"path": format!("/g/b{i}"), "prim_type": "Folder"}),
+        );
+    }
+    run(
+        &reg,
+        &mut b,
+        "prim.create",
+        json!({"path": "/f/z", "prim_type": "Folder", "index": 2}),
+    );
+    let (ea, eb) = exchange(&mut a, &mut b, &va, &vb);
+    assert_eq!(names(&a, "/f"), ["x", "w", "z", "y"]);
+    assert!(!mentions(&ea, "/f/l"), "{:?}", ea.changes);
+    // b had `l` the whole time; a's second delete takes it away.
+    assert_eq!(names(&b, "/f"), ["x", "w", "z", "l", "y"]);
+    assert!(!mentions(&eb, "/f/l"), "{:?}", eb.changes);
+    let (va, vb) = versions(&a, &b);
+    let (ea, eb) = exchange(&mut a, &mut b, &va, &vb);
+    assert!(ea.changes.is_empty(), "{:?}", ea.changes);
+    assert!(
+        eb.changes
+            .contains(&Change::PrimRemoved { path: p("/f/l") })
+    );
+    assert_eq!(names(&b, "/f"), ["x", "w", "z", "y"]);
+    let root = SublayerId::root();
+    let doc = a.sublayer(&root).unwrap().doc();
+    assert_eq!(doc.oplog_vv(), b.sublayer(&root).unwrap().doc().oplog_vv());
+    // The repeated delete carries the first one's commit message (author, step).
+    let last = |n: usize| {
+        let peer = doc.peer_id();
+        let end = doc.oplog_vv().get(&peer).copied().unwrap();
+        doc.get_change(bae_model::loro::ID::new(peer, end - 1 - n as i32))
+            .unwrap()
+    };
+    let again = last(0);
+    assert!(again.message.is_some());
+    let first = (0..)
+        .map(last)
+        .find(|c| c.id.counter < again.id.counter)
+        .unwrap();
+    assert_eq!(again.message, first.message);
+}
+
+/// A reorder made without knowing of the delete does not undo it either.
+#[test]
+fn a_reorder_made_without_seeing_a_delete_does_not_undo_it() {
+    let (reg, mut a, mut b) = siblings_sharing_a_position();
+    let (va, vb) = versions(&a, &b);
+    run(&reg, &mut a, "prim.delete", json!({"path": "/f/l"}));
+    for i in 0..30 {
+        run(
+            &reg,
+            &mut b,
+            "prim.create",
+            json!({"path": format!("/g/b{i}"), "prim_type": "Folder"}),
+        );
+    }
+    run(
+        &reg,
+        &mut b,
+        "prim.move",
+        json!({"from": "/f/l", "to": "/f/l", "index": 0}),
+    );
+    exchange(&mut a, &mut b, &va, &vb);
+    let (va, vb) = versions(&a, &b);
+    exchange(&mut a, &mut b, &va, &vb);
+    assert_eq!(names(&a, "/f"), ["x", "w", "y"]);
+    assert_eq!(names(&b, "/f"), ["x", "w", "y"]);
+}
+
+/// A move into another parent still wins over a delete made at once (spec:
+/// sync.md 6.4, `RemovalUndone`), and a prim brought back by someone who saw
+/// the delete stays.
+#[test]
+fn a_move_elsewhere_still_wins_over_a_delete_made_at_once() {
+    let (reg, mut a, mut b) = siblings_sharing_a_position();
+    let (va, vb) = versions(&a, &b);
+    run(&reg, &mut a, "prim.delete", json!({"path": "/f/l"}));
+    for i in 0..30 {
+        run(
+            &reg,
+            &mut b,
+            "prim.create",
+            json!({"path": format!("/g/b{i}"), "prim_type": "Folder"}),
+        );
+    }
+    run(
+        &reg,
+        &mut b,
+        "prim.move",
+        json!({"from": "/f/l", "to": "/g/l"}),
+    );
+    exchange(&mut a, &mut b, &va, &vb);
+    let (va, vb) = versions(&a, &b);
+    exchange(&mut a, &mut b, &va, &vb);
+    for s in [&a, &b] {
+        assert_eq!(names(s, "/f"), ["x", "w", "y"]);
+        assert!(s.has_prim(&p("/g/l")));
+    }
+}

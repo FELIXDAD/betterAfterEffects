@@ -31,7 +31,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use loro::{
-    ExportMode, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
+    ExportMode, ID, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
 };
 use rustc_hash::FxHashMap;
 use serde::Serialize;
@@ -133,6 +133,42 @@ pub struct Sublayer {
     kids: FxHashMap<TreeParentId, Vec<TreeID>>,
     /// The `meta` map, mirrored for the same reason.
     meta: BTreeMap<String, String>,
+    /// Prims this client deleted, so an import cannot bring them back by a
+    /// side effect (see [`Sublayer::keep_own_deletes`]).
+    own_deletes: OwnDeletes,
+}
+
+/// A delete this client made: the op, and the parent the node was in.
+#[derive(Clone, Copy)]
+struct OwnDelete {
+    op: ID,
+    parent: TreeParentId,
+}
+
+/// The latest [`OwnDeletes::KEEP`] deletes this client made since the
+/// sublayer was loaded, by node.
+#[derive(Default)]
+struct OwnDeletes {
+    by_node: FxHashMap<TreeID, OwnDelete>,
+    /// Oldest first, to forget the oldest.
+    order: std::collections::VecDeque<TreeID>,
+}
+
+impl OwnDeletes {
+    /// A move racing a delete arrives within the sync delay, or when an
+    /// offline client reconnects; older deletes are let go to bound memory.
+    const KEEP: usize = 16_384;
+
+    fn remember(&mut self, node: TreeID, delete: OwnDelete) {
+        if self.by_node.insert(node, delete).is_none() {
+            self.order.push_back(node);
+        }
+        while self.order.len() > Self::KEEP {
+            if let Some(old) = self.order.pop_front() {
+                self.by_node.remove(&old);
+            }
+        }
+    }
 }
 
 impl std::fmt::Debug for Sublayer {
@@ -160,6 +196,7 @@ impl Sublayer {
             nodes: FxHashMap::default(),
             kids: FxHashMap::default(),
             meta: BTreeMap::new(),
+            own_deletes: OwnDeletes::default(),
         }
     }
 
@@ -178,6 +215,7 @@ impl Sublayer {
                 nodes: FxHashMap::default(),
                 kids: FxHashMap::default(),
                 meta: BTreeMap::new(),
+                own_deletes: OwnDeletes::default(),
             };
             layer.rebuild();
             Ok(layer)
@@ -211,6 +249,7 @@ impl Sublayer {
             nodes: mirror.nodes,
             kids: mirror.kids,
             meta: BTreeMap::new(),
+            own_deletes: OwnDeletes::default(),
         }
     }
 
@@ -529,9 +568,14 @@ impl Sublayer {
         >::default())));
         let meta = loro::ContainerID::new_root(META, loro::ContainerType::Map);
         let meta_changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        // Nodes the import added or brought back, when one of them may be
+        // one this client deleted.
+        let watch_revived = !self.own_deletes.by_node.is_empty();
+        let revived = Arc::new(std::sync::Mutex::new(Vec::<TreeID>::new()));
         let subscription = {
             let touched = touched.clone();
             let meta_changed = meta_changed.clone();
+            let revived = revived.clone();
             self.doc.subscribe_root(std::sync::Arc::new(
                 move |event: loro::event::DiffEvent<'_>| {
                     let mut touched = touched.lock().unwrap();
@@ -540,8 +584,17 @@ impl Sublayer {
                             meta_changed.store(true, std::sync::atomic::Ordering::Relaxed);
                             continue;
                         }
+                        if watch_revived && let loro::event::Diff::Tree(tree) = &diff.diff {
+                            revived
+                                .lock()
+                                .unwrap()
+                                .extend(tree.diff.iter().filter_map(|d| {
+                                    matches!(d.action, loro::TreeExternalDiff::Create { .. })
+                                        .then_some(d.target)
+                                }));
+                        }
                         let Some(set) = touched.as_mut() else {
-                            return;
+                            continue;
                         };
                         let node = diff.path.iter().find_map(|(_, index)| match index {
                             loro::Index::Node(id) => Some(*id),
@@ -560,6 +613,8 @@ impl Sublayer {
         let imported = import(&self.doc);
         drop(subscription);
         imported?;
+        let revived = std::mem::take(&mut *revived.lock().unwrap());
+        self.keep_own_deletes(&revived);
         if meta_changed.load(std::sync::atomic::Ordering::Relaxed) {
             self.read_meta();
         }
@@ -570,6 +625,53 @@ impl Sublayer {
         let old = std::mem::take(&mut self.nodes);
         self.rebuild();
         Ok(diff(&old, &self.nodes))
+    }
+
+    /// Deletes again the prims this client deleted that an import brought
+    /// back with a move made without knowing the delete, in the parent they
+    /// were deleted from (#1244). Loro's tree is last writer wins, a move
+    /// included, and a move need not be anyone's intent: inserting between
+    /// two siblings that share a position (two clients inserted at the same
+    /// place at once) moves the later ones to new positions. Such a move, or
+    /// a reorder, does not undo a delete. Left as Loro merged them: a
+    /// prim moved into another parent (the move wins, `RemovalUndone` in the
+    /// offline summary of bae-sync) and one brought back by someone who had
+    /// seen the delete (a version restore). The repeated delete is a new op
+    /// with the first one's commit message (author and step), sent like any
+    /// local edit; it reaches every client, so all agree.
+    fn keep_own_deletes(&mut self, revived: &[TreeID]) {
+        if revived.is_empty() {
+            return;
+        }
+        let me = self.doc.peer_id();
+        for &node in revived {
+            let Some(own) = self.own_deletes.by_node.get(&node).copied() else {
+                continue;
+            };
+            let Some(by) = self.tree.get_last_move_id(&node) else {
+                continue;
+            };
+            let saw_delete = by.peer == me
+                || self
+                    .doc
+                    .get_change(by)
+                    .and_then(|c| self.doc.frontiers_to_vv(&c.deps))
+                    .is_some_and(|vv| vv.includes_id(own.op));
+            if saw_delete || self.tree.parent(node) != Some(own.parent) {
+                continue;
+            }
+            let message = self.doc.get_change(own.op).and_then(|c| c.message);
+            if self.tree.delete(node).is_err() {
+                continue;
+            }
+            if let Some(op) = self.tree.get_last_move_id(&node) {
+                self.own_deletes.remember(node, OwnDelete { op, ..own });
+            }
+            if let Some(m) = message {
+                self.doc.set_next_commit_message(&m);
+            }
+            self.doc.commit();
+        }
     }
 
     /// Reads the specs of `ids` again; `None` (nothing changed) when one of
@@ -633,7 +735,11 @@ impl Sublayer {
                 let snapshot = self.tree_of(id);
                 let index = self.child_index(path);
                 let ids = self.subtree_ids(id);
+                let parent = self.tree.parent(id);
                 self.tree.delete(id)?;
+                if let (Some(parent), Some(op)) = (parent, self.tree.get_last_move_id(&id)) {
+                    self.own_deletes.remember(id, OwnDelete { op, parent });
+                }
                 if let Some(parent) = path.parent().and_then(|p| self.parent_id(&p)) {
                     self.forget_child(parent, id);
                 }
