@@ -283,6 +283,10 @@ struct DisplayCache {
     dynamic: bool,
     /// `bae_media::memory::epoch` the cache last followed.
     memory_epoch: u64,
+    /// Tests: `ram` has a budget of its own, outside the one every viewer
+    /// in the process shares ([`PlaybackPreview::set_ram_budget`]).
+    #[cfg(test)]
+    private_ram: bool,
 }
 
 impl Default for DisplayCache {
@@ -296,17 +300,48 @@ impl Default for DisplayCache {
             revision: 1,
             dynamic: false,
             memory_epoch: 0,
+            #[cfg(test)]
+            private_ram: false,
         }
     }
 }
 
 impl DisplayCache {
-    fn sync(&mut self, stage: &Stage, key: &SceneKey, gpu_budget: u64, ram_budget: u64) {
+    fn sync(
+        &mut self,
+        stage: &Stage,
+        key: &SceneKey,
+        gpu_budget: u64,
+        ram_budget: u64,
+        order: Option<PlayOrder>,
+    ) {
         // GPU Preview Cache is what all viewers' frames share together.
         bae_media::memory::rendered().set_budget(gpu_budget);
-        bae_media::memory::preview_ram().set_budget(ram_budget);
-        if self.ram.stats().budget != ram_budget {
+        #[cfg(test)]
+        let shared_ram = !self.private_ram;
+        #[cfg(not(test))]
+        let shared_ram = true;
+        if shared_ram {
+            bae_media::memory::preview_ram().set_budget(ram_budget);
+        }
+        let old_budget = self.ram.stats().budget;
+        if old_budget != ram_budget {
+            let frames = self.ram.stats().entries;
+            // A smaller budget (the system has less free: an AE plug-in's
+            // runners rendering ahead) drops what playback needs last.
+            if let (Some(order), Some(scene)) = (order, &self.scene) {
+                make_room_in_play_order(&mut self.ram, scene, order, 0, ram_budget);
+            }
             self.ram.set_budget(ram_budget);
+            let dropped = frames.saturating_sub(self.ram.stats().entries);
+            if dropped > 0 {
+                tracing::info!(
+                    "preview RAM budget {} → {} MiB: {dropped} cached frames dropped{}",
+                    old_budget >> 20,
+                    ram_budget >> 20,
+                    if order.is_some() { " (playing)" } else { "" }
+                );
+            }
             self.uncached.clear();
             self.revision += 1;
         }
@@ -365,6 +400,73 @@ fn new_layer_span(stage: &Stage, path: &PrimPath) -> Option<TimeRange> {
     }
     let timing = bae_motion::query::layer_timing(stage, path);
     Some(TimeRange::new(timing.in_point, timing.out_point))
+}
+
+/// Where playback stands, to tell which RAM preview frames it needs last.
+#[derive(Clone, Copy, Debug)]
+struct PlayOrder {
+    at: Time,
+    range: TimeRange,
+    looping: bool,
+}
+
+impl PlayOrder {
+    /// Playing `range` from `at` (a range of one frame: the viewer is
+    /// parked, and the least recently used frames go first as ever).
+    fn playing(at: Time, range: TimeRange, looping: bool, rate: FrameRate) -> Option<Self> {
+        (range.duration() > rate.frame_duration()).then_some(Self { at, range, looping })
+    }
+
+    /// Where `d`'s playback stands (its first frame is the playhead's).
+    fn of(d: &Demand) -> Option<Self> {
+        Self::playing(*d.times.first()?, d.range, d.looping, d.rate)
+    }
+
+    /// How late playback reaches `t` (higher: later). Frames it does not
+    /// reach (behind the playhead without looping, outside the range) come
+    /// after all others, the farthest from the playhead last.
+    fn rank(&self, t: Time) -> (bool, i64) {
+        let (t, at) = (t.flicks(), self.at.flicks());
+        let (start, end) = (self.range.start.flicks(), self.range.end.flicks());
+        if !(start..end).contains(&t) {
+            (true, (t - at).abs())
+        } else if t >= at {
+            (false, t - at)
+        } else if self.looping {
+            (false, (end - at) + (t - start))
+        } else {
+            (true, at - t)
+        }
+    }
+}
+
+/// Makes room in `cache` for `incoming` more bytes within its capacity and
+/// `budget` (a smaller budget about to be set) by dropping the frames
+/// playback needs last. Its own eviction drops the least recently used:
+/// while playing, the frames right ahead of the playhead (those behind it
+/// were just shown). The frame drawn again to fill that gap then pushed out
+/// the next one ahead, and so on to the end of the range: a cached range
+/// was drawn again behind a gap running ahead of the playhead.
+fn make_room_in_play_order<T>(
+    cache: &mut FrameCache<T>,
+    scene: &SceneKey,
+    order: PlayOrder,
+    incoming: u64,
+    budget: u64,
+) {
+    let fits =
+        |c: &FrameCache<T>| c.stats().bytes.saturating_add(incoming) <= c.capacity().min(budget);
+    if fits(cache) {
+        return;
+    }
+    let mut times = cache.cached_times(&scene.path);
+    times.sort_by_key(|&t| std::cmp::Reverse(order.rank(t)));
+    for t in times {
+        if fits(cache) {
+            break;
+        }
+        cache.remove(&scene.frame(t));
+    }
 }
 
 #[derive(Default)]
@@ -455,6 +557,11 @@ struct Shared {
     restored: std::sync::atomic::AtomicU64,
     /// Frames kept through an edit and shown again without drawing.
     kept: std::sync::atomic::AtomicU64,
+    /// Frames drawn (not taken from a cache).
+    rendered: std::sync::atomic::AtomicU64,
+    /// Tests: the RAM preview's budget instead of the system's (0: that).
+    #[cfg(test)]
+    test_ram_budget: std::sync::atomic::AtomicU64,
     /// Each rendered frame's render time, GPU included.
     cost: crate::frame_cost::FrameCost,
 }
@@ -628,6 +735,36 @@ impl PlaybackPreview {
         self.shared.kept.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Frames drawn so far (not taken from a cache).
+    #[cfg(test)]
+    pub(crate) fn frames_rendered(&self) -> u64 {
+        self.shared
+            .rendered
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Tests: the RAM preview's budget instead of the one the system's
+    /// memory gives (0: that one again).
+    /// The cache then has a budget of its own, so other tests' viewers
+    /// neither set it nor share it.
+    #[cfg(test)]
+    pub(crate) fn set_ram_budget(&self, bytes: u64) {
+        self.shared
+            .test_ram_budget
+            .store(bytes, std::sync::atomic::Ordering::Relaxed);
+        let mut state = self.shared.state.lock().unwrap();
+        if !state.cache.private_ram {
+            state.cache.ram = FrameCache::new(bytes);
+            state.cache.private_ram = true;
+        }
+    }
+
+    /// Bytes of the frames in the RAM cache.
+    #[cfg(test)]
+    pub(crate) fn ram_bytes(&self) -> u64 {
+        self.shared.state.lock().unwrap().cache.ram.stats().bytes
+    }
+
     /// Frames in the RAM cache (the green bar), checked or waiting to be.
     #[cfg(test)]
     pub(crate) fn cached_in_ram(&self) -> usize {
@@ -758,12 +895,8 @@ impl PlaybackPreview {
             stage,
             &key,
             (budget_mib.max(0) as u64) << 20,
-            preview_ram_budget(
-                reserved_gb,
-                explicit,
-                bae_platform::memory::total_bytes(),
-                memory_sample(),
-            ),
+            ram_budget_now(&self.shared, reserved_gb, explicit),
+            PlayOrder::playing(time, range, looping, rate),
         );
         let frame_key = key.frame(time);
         let replaced = state.demand.as_ref().is_none_or(|d| d.scene.key != key);
@@ -1665,6 +1798,9 @@ fn render_worker(
                 shared.changed.notify_one();
             }
             Ok(Some((slot, temporal))) => {
+                shared
+                    .rendered
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 tracing::debug!(
                     target: "bae_ui_motion::viewer",
                     "rendered {:.3} s in {:.1} ms (epoch {epoch}, now {})",
@@ -1873,9 +2009,13 @@ fn deliver(
         .demand
         .as_ref()
         .is_some_and(|d| d.times.contains(&time));
+    let order = state.demand.as_ref().and_then(PlayOrder::of);
     let cache = &mut state.cache;
     if let Some(frame) = ram {
         let bytes = frame.bytes();
+        if let Some(order) = order {
+            make_room_in_play_order(&mut cache.ram, &scene.key, order, bytes, u64::MAX);
+        }
         cache
             .ram
             .insert(key.clone(), frame, bytes, deps.clone(), slot.content_key);
@@ -2033,6 +2173,27 @@ fn preview_ram_budget(
     let quarter = total / 4 / RAM_BLOCK * RAM_BLOCK;
     let room = (sample.cached + available).saturating_sub(KEEP_FREE) / RAM_BLOCK * RAM_BLOCK;
     budget.max(quarter.min(room))
+}
+
+/// The RAM preview's budget now ([`preview_ram_budget`]), or the one a test
+/// set ([`PlaybackPreview::set_ram_budget`]).
+#[cfg_attr(not(test), allow(unused_variables))]
+fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
+    #[cfg(test)]
+    {
+        let set = shared
+            .test_ram_budget
+            .load(std::sync::atomic::Ordering::Relaxed);
+        if set > 0 {
+            return set;
+        }
+    }
+    preview_ram_budget(
+        reserved_gb,
+        explicit,
+        bae_platform::memory::total_bytes(),
+        memory_sample(),
+    )
 }
 
 /// What the system should still have free when the preview cache grows

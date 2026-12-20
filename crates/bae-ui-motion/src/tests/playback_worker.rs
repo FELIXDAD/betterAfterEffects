@@ -404,6 +404,98 @@ fn cache_before_playback_renders_the_skipped_range_from_current_time() {
     }
 }
 
+/// A full RAM preview played while its budget drops by a frame (the system
+/// has less free: an AE plug-in's runners rendering ahead): playback drops
+/// the frame it needs last and draws only that one again. The least
+/// recently used frame was the one right ahead of the playhead, and each
+/// frame drawn again to fill the gap pushed out the next one ahead: the
+/// whole cached range was drawn again behind a gap running ahead of the
+/// playhead.
+#[test]
+fn a_smaller_ram_budget_while_playing_keeps_the_frames_ahead() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (comp, _, shape) = h.comp_with_layers();
+    h.run(
+        "attr.set_expression",
+        serde_json::json!({"path":shape, "attr":"transform:rotation", "source":"time*100"}),
+    );
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    worker.set_ram_budget(1 << 30);
+    let rate = FrameRate::FPS_30;
+    const FRAMES: i64 = 12;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(FRAMES));
+    let parked = TimeRange::new(Time::ZERO, rate.frame_to_time(1));
+    let poll = |worker: &mut PlaybackPreview, h: &super::Harness, time, range| {
+        for e in registry.snapshot() {
+            if e.texture.is_some() {
+                registry.set_display_handle(e.id, Some(e.id.raw()));
+            }
+        }
+        worker
+            .poll(
+                &h.stage,
+                &h.resources,
+                &comp,
+                time,
+                rate,
+                range,
+                false,
+                0,
+                [4; 2],
+                false,
+                &h.ctx,
+            )
+            .map(|(_, shown, _)| shown)
+    };
+    // The range cached, as idle caching does with the playhead parked.
+    let mut pass = crate::session::CachePass {
+        first: 0,
+        next: 0,
+        step: 1,
+        base: 0,
+        frames: FRAMES,
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        poll(&mut worker, &h, Time::ZERO, parked);
+        if let Some(report) = worker.fill_cache(&mut pass, rate, 1) {
+            assert_eq!(report.reason, crate::session::CacheEnd::Complete);
+            break;
+        }
+        assert!(Instant::now() < deadline, "cache stalled at {}", pass.next);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(worker.cached_in_ram(), FRAMES as usize);
+    // Played from RAM (the display textures hold a few frames of a longer
+    // range).
+    worker.evict_display();
+    let frame = worker.ram_bytes() / FRAMES as u64;
+    // Room for one frame less.
+    worker.set_ram_budget(frame * (FRAMES as u64 - 1) + frame / 2);
+    let drawn = worker.frames_rendered();
+    for f in 0..FRAMES {
+        let time = rate.frame_to_time(f);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while poll(&mut worker, &h, time, range) != Some(time) {
+            assert!(
+                Instant::now() < deadline,
+                "frame {f}: {}",
+                worker.debug_state()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    assert_eq!(
+        worker.frames_rendered() - drawn,
+        1,
+        "only the frame dropped for the smaller budget, the last one, is drawn again"
+    );
+}
+
 /// Consume consecutive worker frames as fast as possible. Shell registration is
 /// emulated here. No window or monitor refresh rate enters this measurement.
 #[test]
