@@ -123,3 +123,33 @@ fn fractal_noise_statistics_match_ae() {
     }
     assert!(failures.is_empty(), "Fractal Noise statistics differ from AE: {failures:?}");
 }
+
+/// Contrast scales about a level that depends on the fractal type (AE 26.2.1:
+/// at 200 % against 100 %, the same seed, every texel is 2 v - pivot): 0 for
+/// Turbulent Smooth, 0.5 for Basic, 1 for Smeary.
+#[test]
+fn fractal_noise_contrast_pivots_match_ae() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    for (fractal_type, pivot) in [(1, 0.5), (3, 0.0), (12, 1.0)] {
+        let frame = |contrast: f64| {
+            let row = serde_json::json!({"cases": [{
+                "name": format!("pivot_{fractal_type}_{contrast}"), "effect": "ADBE Fractal Noise",
+                "params": {"1": fractal_type, "2": 1, "15": 2, "10": 25, "4": contrast},
+                "input": "chart", "tolerance": 255, "mean": 255,
+            }]});
+            fractal_grey(&harness::render(&gpu, &harness::parse_cases(&row.to_string())[0]))
+        };
+        let (base, doubled) = (frame(100.0), frame(200.0));
+        let mut checked = 0;
+        for (v, d) in base.iter().zip(&doubled) {
+            let want = 2.0 * v - pivot;
+            if (0.02..0.98).contains(&want) {
+                assert!((d - want).abs() <= 2.5 / 255.0, "type {fractal_type}: {v} -> {d}, AE {want}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 1000, "type {fractal_type}: {checked} texels in range");
+    }
+}
