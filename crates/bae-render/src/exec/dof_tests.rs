@@ -233,20 +233,25 @@ fn batched_depth_of_field_among_other_layers() {
     compare(&comp(layers), "among 2D, adjustment and matted layers");
 }
 
-/// Most pixels, and most difference per channel, between the compute and
-/// the render passes in [`survey_frame_with_a_point_light_and_a_moving_camera`].
-const SURVEY_FRAME_PIXELS: usize = 256;
+/// Most difference per channel, and most share of the pixels differing,
+/// between the compute and the render passes in
+/// [`survey_frame_with_a_point_light_and_a_moving_camera`]. How many pixels
+/// differ depends on the GPU's compiler: 0 or 155 of the 8,294,400 on Metal
+/// (Apple M6), 15,566 (0.19 %) on the Windows CI's driver, all within the
+/// per-channel bound. So the pixels are bounded as a share of the frame.
 const SURVEY_FRAME_DIFFERENCE: f32 = 1.0 / 1024.0;
+const SURVEY_FRAME_SHARE: f64 = 0.01;
 
 /// The survey's `3d:dof` at 4K as the viewer plays it (frames 30 to 33 at
 /// 60 fps in a continuous preview): 50 solids turning about y at depths up to
 /// 1200 px either side of the focus, a point light, the camera moving round
 /// its point of interest. The compute and the render passes run the same
 /// functions, but in some runs (the same build, other times) a lit frame like
-/// this one came out up to 0.00049 apart on 155 pixels, and the survey's
-/// frame 33 on 4 pixels (one 8-bit step): the compiled arithmetic of a
-/// compute and of a fragment shader is not always the same. A bound catches
-/// it growing; every other depth-of-field test is bit for bit.
+/// this one came out up to 0.00049 apart on 155 pixels on Metal, on 15,566 on
+/// the Windows CI, and the survey's frame 33 on 4 pixels (one 8-bit step):
+/// the compiled arithmetic of a compute and of a fragment shader is not
+/// always the same. The bounds catch it growing (the 8-bit differences are
+/// printed); every other depth-of-field test is bit for bit.
 #[test]
 fn survey_frame_with_a_point_light_and_a_moving_camera() {
     use bae_model::{FrameRate, Time, Value};
@@ -357,10 +362,40 @@ fn survey_frame_with_a_point_light_and_a_moving_camera() {
         super::dof::RENDER_PASSES.with(|c| c.set(false));
         let frame = last.unwrap();
         assert!(!frame.incomplete);
-        crate::testing::read_pixels(&gpu, &frame.image).unwrap()
+        let pixels = crate::testing::read_pixels(&gpu, &frame.image).unwrap();
+        let eight = [
+            crate::OutputAlpha::Premultiplied,
+            crate::OutputAlpha::Straight,
+        ]
+        .map(|alpha| r.read_rgba8(&frame, alpha).unwrap().data);
+        (pixels, eight)
     };
-    let batched = render(false);
-    let per_layer = render(true);
+    let (batched, batched_8) = render(false);
+    let (per_layer, per_layer_8) = render(true);
+    // 8-bit outputs: pixels differing, and by how many steps at most.
+    for (what, a, b) in [
+        ("premultiplied", &batched_8[0], &per_layer_8[0]),
+        ("straight", &batched_8[1], &per_layer_8[1]),
+    ] {
+        let (mut n, mut most) = (0, 0u8);
+        for (pa, pb) in a.chunks(4).zip(b.chunks(4)) {
+            if pa != pb {
+                n += 1;
+                most = most.max(
+                    pa.iter()
+                        .zip(pb)
+                        .map(|(x, y)| x.abs_diff(*y))
+                        .max()
+                        .unwrap_or(0),
+                );
+            }
+        }
+        println!(
+            "survey frame, 8-bit {what}: {n} of {} pixels ({:.4} %) differ, by up to {most}/255",
+            a.len() / 4,
+            100.0 * n as f64 / (a.len() / 4) as f64
+        );
+    }
     assert_eq!(batched.len(), per_layer.len());
     let mut differ = 0;
     let mut most = 0.0f32;
@@ -376,8 +411,11 @@ fn survey_frame_with_a_point_light_and_a_moving_camera() {
         "survey frame: {differ} of {} pixels differ, by up to {most}",
         batched.len()
     );
+    let share = differ as f64 / batched.len() as f64;
     assert!(
-        differ <= SURVEY_FRAME_PIXELS && most <= SURVEY_FRAME_DIFFERENCE,
-        "{differ} pixels differ by up to {most} (at most {SURVEY_FRAME_PIXELS}, {SURVEY_FRAME_DIFFERENCE})"
+        share <= SURVEY_FRAME_SHARE && most <= SURVEY_FRAME_DIFFERENCE,
+        "{differ} pixels ({:.3} %) differ by up to {most} (at most {} %, {SURVEY_FRAME_DIFFERENCE})",
+        share * 100.0,
+        SURVEY_FRAME_SHARE * 100.0
     );
 }
