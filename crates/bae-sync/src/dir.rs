@@ -14,8 +14,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use bae_model::loro::{EncodedBlobMode, LoroDoc, VersionVector};
@@ -145,6 +145,45 @@ pub struct DirConfig {
     /// (spec 4.4, 7.4). `false` (the default): the first join, which creates
     /// `updates/` and `presence/` in an existing project directory.
     pub rejoin: bool,
+    /// When the app was last busy ([`Activity`]: input, playback). With it, a
+    /// snapshot to compact our log of a document, or to take a departed
+    /// client's log over (both can wait), is asked of the session only once
+    /// the app was quiet for `quiet_before_export`, or `max_export_delay`
+    /// after it was first wanted, when our log of it (or the departed one)
+    /// is over `defer_exports_over` bytes: the session exports a whole
+    /// snapshot on the thread that owns the stage, the app's UI thread, and
+    /// a large one takes long enough to stall a drag (#1110). A repair's
+    /// snapshot is asked for at once. `None` (the default; the hub): every
+    /// request at once.
+    pub activity: Option<Activity>,
+    pub defer_exports_over: u64,
+    pub quiet_before_export: Duration,
+    pub max_export_delay: Duration,
+}
+
+/// When the app was last busy (input, playback), shared with its shared
+/// folder links ([`DirConfig::activity`]). Clones share it.
+#[derive(Clone, Debug, Default)]
+pub struct Activity(Arc<Mutex<Option<Instant>>>);
+
+impl Activity {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The app is busy now.
+    pub fn touch(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+
+    /// How long the app has been quiet at `now`: for ever if it never was
+    /// busy.
+    pub fn quiet_for(&self, now: Instant) -> Duration {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map_or(Duration::MAX, |t| now.saturating_duration_since(t))
+    }
 }
 
 impl DirConfig {
@@ -167,6 +206,10 @@ impl Default for DirConfig {
             cleanup_budget: Duration::from_millis(50),
             record_limit: MAX_RECORD,
             rejoin: false,
+            activity: None,
+            defer_exports_over: 16 << 20,
+            quiet_before_export: Duration::from_secs(2),
+            max_export_delay: Duration::from_secs(60),
         }
     }
 }
@@ -301,6 +344,9 @@ pub struct DirStats {
     /// Snapshots asked of our session so our own log takes over a departed
     /// client's log.
     pub absorb_requests: u64,
+    /// Compaction and takeover snapshots that waited for the app to be quiet
+    /// ([`DirConfig::activity`]).
+    pub exports_deferred: u64,
     /// Updates from our session larger than a log record
     /// (`DirConfig::record_limit`) that made the document `too_large`
     /// (spec 4.3); none of them is written. Not
@@ -511,6 +557,9 @@ pub struct DirTransport {
     /// log of yet (one only a departed client wrote to), whose first update
     /// starts our log.
     awaited: BTreeSet<DocKey>,
+    /// Snapshots to compact or take over with, wanted but not asked for
+    /// yet, and since when ([`DirConfig::activity`]).
+    deferred: BTreeMap<DocKey, Instant>,
     /// The last reading of the file server's clock (`server_now`), and when.
     server_clock: Option<(Instant, SystemTime)>,
     /// The documents our session still holds ([`Transport::set_held_docs`],
@@ -714,6 +763,7 @@ impl DirTransport {
             summaries: BTreeMap::new(),
             absorbed: BTreeMap::new(),
             awaited: BTreeSet::new(),
+            deferred: BTreeMap::new(),
             server_clock: None,
             held: None,
             forgotten: BTreeSet::new(),
@@ -1458,6 +1508,9 @@ impl DirTransport {
             // Nothing is written for it at all.
             return;
         }
+        // The repair's snapshot, asked for at once, does what a deferred
+        // compaction or takeover would.
+        self.deferred.remove(doc);
         // A snapshot that fits came after all, and writing it failed: ask
         // again, as for any failed rewrite.
         if self.too_large.remove(doc).is_some() {
@@ -1516,6 +1569,7 @@ impl DirTransport {
     fn oversized(&mut self, doc: &DocKey, size: usize) {
         self.stats.oversized_updates += 1;
         self.awaited.remove(doc);
+        self.deferred.remove(doc);
         self.unsplittable.remove(doc);
         self.too_large.insert(doc.clone(), size as u64);
         self.set_error(format!(
@@ -1601,6 +1655,8 @@ impl DirTransport {
     /// has again, so it is neither `behind` nor `too_large` any more, and it
     /// can be compacted.
     fn settled(&mut self, doc: &DocKey) {
+        // Whatever snapshot was written, it did what a deferred one would.
+        self.deferred.remove(doc);
         let behind = self.behind.remove(doc).is_some();
         let too_large = self.too_large.remove(doc).is_some();
         let unsplittable = self.unsplittable.remove(doc);
@@ -1640,9 +1696,54 @@ impl DirTransport {
                 .is_none_or(|asked_at| own.len > asked_at.saturating_mul(2))
         {
             own.snapshot_requested = Some(own.len);
+            let len = own.len;
+            self.ask_for_snapshot(doc, len);
+        }
+    }
+
+    /// Ask our session for a snapshot of `doc` to compact or take over with
+    /// (the answer is expected right behind: `awaited`), or, if `size` (of
+    /// the log it rewrites) is over [`DirConfig::defer_exports_over`] and
+    /// the app is busy, once it is quiet ([`release_deferred`](Self::release_deferred)).
+    fn ask_for_snapshot(&mut self, doc: &DocKey, size: u64) {
+        if self.config.activity.is_some() && size > self.config.defer_exports_over {
+            if !self.deferred.contains_key(doc) {
+                self.deferred.insert(doc.clone(), Instant::now());
+                self.stats.exports_deferred += 1;
+            }
+            return;
+        }
+        self.awaited.insert(doc.clone());
+        self.inbox
+            .push_back(Message::SnapshotRequest { doc: doc.clone() });
+    }
+
+    /// Ask for the deferred snapshots ([`ask_for_snapshot`](Self::ask_for_snapshot))
+    /// once the app was quiet long enough, or each one `max_export_delay`
+    /// after it was wanted. Checked on every `recv`.
+    fn release_deferred(&mut self) {
+        if self.deferred.is_empty() {
+            return;
+        }
+        let now = Instant::now();
+        let quiet = self
+            .config
+            .activity
+            .as_ref()
+            .map_or(Duration::MAX, |a| a.quiet_for(now));
+        let due: Vec<DocKey> = self
+            .deferred
+            .iter()
+            .filter(|(_, since)| {
+                quiet >= self.config.quiet_before_export
+                    || now.saturating_duration_since(**since) >= self.config.max_export_delay
+            })
+            .map(|(doc, _)| doc.clone())
+            .collect();
+        for doc in due {
+            self.deferred.remove(&doc);
             self.awaited.insert(doc.clone());
-            self.inbox
-                .push_back(Message::SnapshotRequest { doc: doc.clone() });
+            self.inbox.push_back(Message::SnapshotRequest { doc });
         }
     }
 
@@ -1758,7 +1859,7 @@ impl DirTransport {
         let path = self.log_path(doc);
         #[cfg(test)]
         seam::hit(seam::Point::FreshWrite, &path);
-        match File::open(&path).and_then(|mut f| read_header_kind(&mut f)) {
+        match transient(&path, || File::open(&path)).and_then(|mut f| read_header_kind(&mut f)) {
             Ok(Header::Newer(v)) => {
                 self.found_newer(doc, &path, v);
                 // What we were to write is not written: `close` says so.
@@ -1793,7 +1894,7 @@ impl DirTransport {
             f.write_all(&bytes)?;
             f.sync_all()?;
             drop(f);
-            fs::rename(&tmp, &path)
+            transient(&path, || fs::rename(&tmp, &path))
         };
         if let Err(e) = write() {
             let _ = fs::remove_file(&tmp);
@@ -2120,7 +2221,7 @@ impl DirTransport {
                     .zip(&deleted)
                     .find(|((owner, ..), del)| !**del && owner == self.client.as_str())
                     .map(|((.., summary), _)| summary.clone());
-                self.maybe_absorb(doc, &l.vmax, ours.as_ref(), pass);
+                self.maybe_absorb(doc, &l.vmax, l.stamp.0, ours.as_ref(), pass);
                 continue;
             }
             // The first container that still holds L on disk (rule 3): one that
@@ -2219,6 +2320,7 @@ impl DirTransport {
         &mut self,
         doc: &DocKey,
         vmax: &VersionVector,
+        departed_len: u64,
         ours: Option<&LogSummary>,
         pass: &mut CleanupPass,
     ) {
@@ -2259,9 +2361,8 @@ impl DirTransport {
         pass.absorbed += 1;
         self.absorbed.insert(doc.clone(), folder);
         self.stats.absorb_requests += 1;
-        self.awaited.insert(doc.clone());
-        self.inbox
-            .push_back(Message::SnapshotRequest { doc: doc.clone() });
+        let size = self.own.get(doc).map_or(0, |own| own.len).max(departed_len);
+        self.ask_for_snapshot(doc, size);
     }
 
     /// [`summary`](Self::summary) read to the end of the log, a chunk at a time
@@ -2445,6 +2546,7 @@ impl Transport for DirTransport {
         self.too_large.remove(doc);
         self.unsplittable.remove(doc);
         self.awaited.remove(doc);
+        self.deferred.remove(doc);
         self.refused.remove(doc);
         self.absorbed.remove(doc);
         self.folder.remove(doc);
@@ -2576,6 +2678,7 @@ impl Transport for DirTransport {
                 self.poll();
             }
             self.rerequest_behind();
+            self.release_deferred();
         }
         Ok(self.inbox.pop_front())
     }
@@ -2639,7 +2742,7 @@ impl Transport for DirTransport {
 /// write first). `false`: the log is gone or was replaced and must be rewritten.
 fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
     let path = own.path.clone();
-    let actual = match fs::metadata(&path) {
+    let actual = match transient(&path, || fs::metadata(&path)) {
         // Something other than a file in the log's place is an error, not a log
         // that was cut short: a directory's length means nothing (0 on Windows,
         // 64 plus 32 per entry on APFS, 4096 on ext4), so comparing it with
@@ -2654,7 +2757,9 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
     if actual < own.len {
         return Ok(false);
     }
-    let mut f = match OpenOptions::new().read(true).append(true).open(&path) {
+    let mut f = match transient(&path, || {
+        OpenOptions::new().read(true).append(true).open(&path)
+    }) {
         Ok(f) => f,
         // Deleted since the check above (by a cleanup pass that took us for gone).
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
@@ -2671,9 +2776,7 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
         // FILE_WRITE_DATA, which setting the end of the file needs, so
         // `f.set_len` fails there with access denied. `f` then appends at the new
         // end of the file.
-        OpenOptions::new()
-            .write(true)
-            .open(&path)
+        transient(&path, || OpenOptions::new().write(true).open(&path))
             .and_then(|w| w.set_len(own.len))
             .map_err(SyncError::io(&path))?;
     }
@@ -2721,6 +2824,70 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
     }
     own.len = expected;
     Ok(true)
+}
+
+/// How long a step on our own log waits out Windows refusing it for a
+/// moment ([`transient`]).
+#[cfg(windows)]
+const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
+
+/// `op` on our own log, tried again while Windows refuses it for a moment:
+/// a log deleted while someone has it open stays "delete pending" under its
+/// name until they close it (opening it, or renaming a file onto it, fails
+/// with access denied meanwhile), and a program holding it without sharing
+/// it (a virus scanner, a backup) makes opening it a sharing or lock
+/// violation. A link used to fail on the first such refusal: a hub's store
+/// said its project directory failed and saved nothing until it reopened
+/// the link 5 seconds later; an app's shared-folder link went offline and
+/// connected again. Still refused after `TRANSIENT_WAIT`: that error, its
+/// message saying how long it waited (a log that was deleted is not found
+/// by then, and repaired as usual). Other errors, and access denied for good
+/// ([`is_transient`]), are returned at once; elsewhere such a refusal lasts:
+/// `op` runs once there.
+///
+/// The wait blocks the caller: `DirTransport` runs on a thread of its own
+/// in the app and in the hub (`ThreadedTransport`), never on the UI's or
+/// the relay's.
+fn transient<T>(path: &Path, mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    #[cfg(windows)]
+    {
+        let start = Instant::now();
+        loop {
+            match op() {
+                Err(e) if is_transient(&e, path) => {
+                    let waited = start.elapsed();
+                    if waited >= TRANSIENT_WAIT {
+                        let message =
+                            format!("{e} (still refused after {:.1} s)", waited.as_secs_f64());
+                        return Err(io::Error::new(e.kind(), message));
+                    }
+                    std::thread::sleep(LOCK_RETRY);
+                }
+                r => return r,
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        op()
+    }
+}
+
+/// A refusal that passes: a sharing or lock violation (32, 33: another
+/// program has the file open), or access denied while `path` (the log's
+/// place) holds no directory and no read-only file. Windows also denies
+/// access to a log deleted while someone has it open ("delete pending"), and
+/// to a rename onto one held without sharing deletion; a directory or a
+/// read-only file in the log's place denies it for good, so that fails at
+/// once, as before (`a_log_refused_for_good_fails_at_once`).
+#[cfg(windows)]
+fn is_transient(e: &io::Error, path: &Path) -> bool {
+    if matches!(e.raw_os_error(), Some(32 | 33)) {
+        return true;
+    }
+    e.kind() == io::ErrorKind::PermissionDenied
+        && !fs::metadata(path).is_ok_and(|m| m.is_dir() || m.permissions().readonly())
 }
 
 /// Create the directory `dir` if it is not there; its parent must be.
@@ -3830,6 +3997,131 @@ mod tests {
         assert!(t.close().is_ok());
     }
 
+    /// Windows refuses a step on our log for a moment while another program
+    /// has it open: a virus scanner or a backup that does not share it, or
+    /// anyone at all once it was deleted (it stays "delete pending" under its
+    /// name until they close it). The step waits for them instead of failing
+    /// the link (a hub's store said its project directory failed and saved
+    /// nothing until it reopened the link).
+    #[cfg(windows)]
+    #[test]
+    fn a_log_another_program_holds_for_a_moment_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const SHARE_READ: u32 = 0x1;
+        const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
+        // Open like that program, and close again after a moment.
+        fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
+            let f = OpenOptions::new()
+                .read(true)
+                .share_mode(share)
+                .open(path)
+                .unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(f);
+            })
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+
+        // Not shared for writing: appending is a sharing violation.
+        let held = hold(&path, SHARE_READ);
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        held.join().unwrap();
+        assert_eq!(summary_of(&path).records, 2);
+        assert_eq!(t.stats().repairs, 0);
+
+        // Not shared for deleting: compacting, the rename onto it is refused.
+        let held = hold(&path, SHARE_READ);
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        held.join().unwrap();
+        let s = summary_of(&path);
+        assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
+        assert_eq!(t.stats().compactions, 1);
+
+        // Deleted while open: gone once it is closed, and repaired as any
+        // deleted log. (Where deleting removes the name at once, as on NTFS
+        // with POSIX semantics, it is gone from the start.) What the appends
+        // above asked for (compacting the log) is not what this looks at.
+        t.inbox.clear();
+        let held = hold(&path, SHARE_ALL);
+        fs::remove_file(&path).unwrap();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        held.join().unwrap();
+        assert_eq!(t.stats().repairs, 1);
+        // Asked for a snapshot (again 100 ms later if this runner reads
+        // slowly: how often is not what this looks at).
+        assert!(requests(&mut t) >= 1);
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        let s = summary_of(&path);
+        assert_eq!((s.records, s.base), (1, Some(b.v2.clone())));
+        assert!(t.close().is_ok());
+    }
+
+    /// Held for longer than that: the step fails as before, and its error
+    /// says how long it waited.
+    #[cfg(windows)]
+    #[test]
+    fn a_log_held_for_longer_fails_saying_how_long_it_waited() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+        let held = OpenOptions::new()
+            .read(true)
+            .share_mode(0x1)
+            .open(&path)
+            .unwrap();
+        let started = Instant::now();
+        let e = t.send(updates(&b.v2, &b.update)).unwrap_err();
+        assert!(started.elapsed() >= TRANSIENT_WAIT, "{e}");
+        assert!(e.to_string().contains("(still refused after 2."), "{e}");
+        drop(held);
+    }
+
+    /// A read-only file or a directory in the log's place refuses for good:
+    /// the step fails at once, as before, without waiting.
+    #[cfg(windows)]
+    #[test]
+    // On Windows `set_readonly(false)` only clears the read-only attribute.
+    #[allow(clippy::permissions_set_readonly_false)]
+    fn a_log_refused_for_good_fails_at_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut t = transport(tmp.path(), "a", quick());
+        drain(&mut t);
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let path = t.log_path(&root());
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&path, perms.clone()).unwrap();
+        let started = Instant::now();
+        assert!(t.send(updates(&b.v2, &b.update)).is_err());
+        assert!(
+            started.elapsed() < TRANSIENT_WAIT,
+            "{:?}",
+            started.elapsed()
+        );
+        perms.set_readonly(false);
+        fs::set_permissions(&path, perms).unwrap();
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        let started = Instant::now();
+        assert!(t.send(snapshot(&b.v2, &b.snap2)).is_err());
+        assert!(
+            started.elapsed() < TRANSIENT_WAIT,
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
     #[test]
     fn a_lost_compaction_request_is_asked_again_once_the_log_doubled() {
         let tmp = tempfile::tempdir().unwrap();
@@ -4154,6 +4446,167 @@ mod tests {
             );
         }
         assert_eq!(a.last_error(), None);
+    }
+
+    /// A config that compacts at once, with `activity`: a log over
+    /// `over` bytes waits for 200 ms of quiet, or `max` at the latest.
+    fn deferring(activity: &Activity, over: u64, max: Duration) -> DirConfig {
+        DirConfig {
+            compact_min_bytes: 1,
+            compact_ratio: 1,
+            activity: Some(activity.clone()),
+            defer_exports_over: over,
+            quiet_before_export: Duration::from_millis(200),
+            max_export_delay: max,
+            ..quick()
+        }
+    }
+
+    /// #1110: the snapshot to compact a large log with is exported by the
+    /// session on the app's UI thread, which can take a second or more; it
+    /// is not urgent, so while the app is busy (input, playback) it is not
+    /// asked for, and it is once the app was quiet for a while. The compaction
+    /// then happens as before.
+    #[test]
+    fn a_large_compaction_waits_until_the_app_is_quiet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let activity = Activity::new();
+        let mut t = transport(
+            tmp.path(),
+            "a",
+            deferring(&activity, 0, Duration::from_secs(60)),
+        );
+        drain(&mut t);
+        activity.touch();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        assert_eq!(requests(&mut t), 0, "busy: not asked yet");
+        assert_eq!(t.stats().exports_deferred, 1);
+        for _ in 0..6 {
+            activity.touch();
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(requests(&mut t), 0, "still busy");
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(requests(&mut t), 1, "asked once quiet");
+        assert_eq!(requests(&mut t), 0, "once");
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        assert_eq!(t.stats().compactions, 1);
+        assert!(t.close().is_ok());
+    }
+
+    /// An app that never stops being busy still gets its log compacted:
+    /// `max_export_delay` after the snapshot was first wanted.
+    #[test]
+    fn a_deferred_compaction_waits_no_longer_than_the_delay() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let activity = Activity::new();
+        let max = Duration::from_millis(300);
+        let mut t = transport(tmp.path(), "a", deferring(&activity, 0, max));
+        drain(&mut t);
+        activity.touch();
+        let wanted = Instant::now();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        let asked = loop {
+            activity.touch();
+            if requests(&mut t) == 1 {
+                break wanted.elapsed();
+            }
+            assert!(wanted.elapsed() < Duration::from_secs(10), "never asked");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert!(asked >= max, "{asked:?}");
+    }
+
+    /// Only large logs wait: one under `defer_exports_over` asks at once, as
+    /// does every log without an `activity` (the hub's).
+    #[test]
+    fn a_small_log_or_no_activity_asks_at_once() {
+        let b = blobs();
+        let activity = Activity::new();
+        activity.touch();
+        for config in [
+            deferring(&activity, 1 << 30, Duration::from_secs(60)),
+            DirConfig {
+                compact_min_bytes: 1,
+                compact_ratio: 1,
+                ..quick()
+            },
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let mut t = transport(tmp.path(), "a", config);
+            drain(&mut t);
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            t.send(updates(&b.v1, &b.snap1)).unwrap();
+            assert_eq!(requests(&mut t), 1);
+            assert_eq!(t.stats().exports_deferred, 0);
+        }
+    }
+
+    /// A repair cannot wait (our log lacks edits until it is rewritten): its
+    /// snapshot is asked for at once while the app is busy, and replaces a
+    /// compaction that was waiting.
+    #[test]
+    fn a_repair_is_asked_for_at_once_while_busy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let activity = Activity::new();
+        let mut t = transport(
+            tmp.path(),
+            "a",
+            deferring(&activity, 0, Duration::from_secs(60)),
+        );
+        drain(&mut t);
+        activity.touch();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        t.send(updates(&b.v1, &b.snap1)).unwrap();
+        assert_eq!(t.stats().exports_deferred, 1);
+        fs::remove_file(t.log_path(&root())).unwrap();
+        activity.touch();
+        t.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(t.not_written(), [(root(), NotWritten::Rewriting)]);
+        assert_eq!(queued_requests(&mut t), 1, "the repair, at once");
+        t.send(snapshot(&b.v2, &b.snap2)).unwrap();
+        assert!(t.not_written().is_empty());
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(requests(&mut t), 0, "the compaction no longer waits");
+    }
+
+    /// Taking a departed client's log over waits too: the pass decides, the
+    /// snapshot is asked for once the app is quiet.
+    #[test]
+    fn a_large_takeover_waits_until_the_app_is_quiet() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let x = tmp.path().join(UPDATES).join("root").join("x.log");
+        fs::create_dir_all(x.parent().unwrap()).unwrap();
+        fs::write(
+            &x,
+            [header("root"), record(updates(&b.v1, &b.snap1))].concat(),
+        )
+        .unwrap();
+        two_hours_old(&x);
+        let activity = Activity::new();
+        let config = DirConfig {
+            inactive_after: Some(Duration::from_secs(3600)),
+            cleanup_interval: Duration::ZERO,
+            cleanup_budget: Duration::MAX,
+            ..deferring(&activity, 0, Duration::from_secs(60))
+        };
+        let mut t = transport(tmp.path(), "a", config);
+        activity.touch();
+        t.poll();
+        t.inbox.clear();
+        activity.touch();
+        t.poll();
+        assert_eq!(t.stats().absorb_requests, 1, "the pass took it on");
+        assert_eq!(t.stats().exports_deferred, 1);
+        assert_eq!(queued_requests(&mut t), 0, "busy: not asked yet");
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(requests(&mut t), 1, "asked once quiet");
     }
 
     /// Our session answers all snapshot requests of one pump at once, each a

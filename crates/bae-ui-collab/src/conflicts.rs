@@ -9,6 +9,7 @@ use bae_model::{AuthorId, PrimPath, Stage};
 use bae_motion::query;
 use bae_sync::{ConcurrentEdit, ConflictOutcome, MergeSummary, OfflinePrimChange};
 use bae_ui::dialog::{self, Outcome};
+use bae_ui::history::AuthorNames;
 use bae_ui::theme::{self, color};
 use bae_ui::tr;
 use egui::Ui;
@@ -26,17 +27,24 @@ pub(crate) fn property(stage: &Stage, path: &PrimPath, attr: &str) -> String {
     parts.join(" ▸ ")
 }
 
-/// A person's name for the texts ("Unknown" when the history does not say).
-fn who(author: Option<&AuthorId>, me: &AuthorId) -> String {
+/// A person's name for the texts: the name they go by (`names`), else
+/// their account name ("Unknown" when the history does not say).
+fn who(author: Option<&AuthorId>, me: &AuthorId, names: &AuthorNames) -> String {
     match author {
-        Some(a) => bae_ui::history::author_label(Some(a), me).0,
+        Some(a) => bae_ui::history::author_label_named(Some(a), me, Some(names)).0,
         None => tr("Unknown").to_owned(),
     }
 }
 
-/// The notice for an edit someone else's met.
-pub fn notice_text(stage: &Stage, edit: &ConcurrentEdit, me: &AuthorId) -> String {
-    let winner = who(edit.winner.as_ref(), me);
+/// The notice for an edit someone else's met (people by the name they go
+/// by, `names`).
+pub fn notice_text(
+    stage: &Stage,
+    edit: &ConcurrentEdit,
+    me: &AuthorId,
+    names: &AuthorNames,
+) -> String {
+    let winner = who(edit.winner.as_ref(), me, names);
     let what = property(stage, &edit.path, &edit.attr);
     let (template, person, thing) = match edit.outcome {
         ConflictOutcome::Overridden if edit.concurrent => (
@@ -49,7 +57,7 @@ pub fn notice_text(stage: &Stage, edit: &ConcurrentEdit, me: &AuthorId) -> Strin
             "{who} also changed {what}; your value is used.",
             edit.others
                 .iter()
-                .map(|a| who(Some(a), me))
+                .map(|a| who(Some(a), me, names))
                 .collect::<Vec<_>>()
                 .join(", "),
             what,
@@ -72,6 +80,7 @@ pub(crate) fn summary_ui(
     summary: &MergeSummary,
     stage: &Stage,
     me: &AuthorId,
+    names: &AuthorNames,
 ) -> Option<()> {
     let shown = dialog::window(ctx, id, tr("Changes While You Were Offline"), |ui| {
         ui.set_width(520.0);
@@ -84,7 +93,7 @@ pub(crate) fn summary_ui(
         egui::ScrollArea::vertical()
             .max_height(360.0)
             .auto_shrink([false, true])
-            .show(ui, |ui| body(ui, summary, stage, me));
+            .show(ui, |ui| body(ui, summary, stage, me, names));
         ui.add_space(8.0);
         let mut out = Outcome::None;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -117,12 +126,12 @@ fn line(ui: &mut Ui, text: String) {
     );
 }
 
-fn body(ui: &mut Ui, s: &MergeSummary, stage: &Stage, me: &AuthorId) {
+fn body(ui: &mut Ui, s: &MergeSummary, stage: &Stage, me: &AuthorId, names: &AuthorNames) {
     let replaced: Vec<_> = s.overridden.iter().collect();
     if !replaced.is_empty() {
         heading(ui, tr("Replaced by others"));
         for e in replaced {
-            let by = who(e.winner.as_ref(), me);
+            let by = who(e.winner.as_ref(), me, names);
             line(
                 ui,
                 if e.prim_removed {
@@ -139,7 +148,7 @@ fn body(ui: &mut Ui, s: &MergeSummary, stage: &Stage, me: &AuthorId) {
     if !s.prims.is_empty() {
         heading(ui, tr("Items you added or deleted"));
         for p in &s.prims {
-            let by: Vec<String> = p.by.iter().map(|a| who(Some(a), me)).collect();
+            let by: Vec<String> = p.by.iter().map(|a| who(Some(a), me, names)).collect();
             let text = match p.change {
                 OfflinePrimChange::Added => tr("{what}: added"),
                 OfflinePrimChange::AddedButRemoved => {
@@ -165,7 +174,8 @@ fn body(ui: &mut Ui, s: &MergeSummary, stage: &Stage, me: &AuthorId) {
         for e in &s.kept {
             let mut text = property(stage, &e.path, &e.attr);
             if !e.others.is_empty() {
-                let others: Vec<String> = e.others.iter().map(|a| who(Some(a), me)).collect();
+                let others: Vec<String> =
+                    e.others.iter().map(|a| who(Some(a), me, names)).collect();
                 text.push_str(&tr(" (also changed by {who})").replace("{who}", &others.join(", ")));
             }
             line(ui, text);
@@ -179,7 +189,7 @@ fn body(ui: &mut Ui, s: &MergeSummary, stage: &Stage, me: &AuthorId) {
                     .color(color::TEXT_STRONG),
             );
             for d in changes {
-                change_row(ui, stage, &layer, d, me);
+                change_row(ui, stage, &layer, d, me, names);
             }
         }
     }

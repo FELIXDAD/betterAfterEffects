@@ -10,8 +10,8 @@ use std::sync::Arc;
 static SHADER: Shader = Shader {
     label: "bae.effects.three_way",
     source: &[
-        include_str!("../../effects/sampled.wgsl"),
-        include_str!("three_way.wgsl"),
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("three_way.wgsl"),
     ],
 };
 

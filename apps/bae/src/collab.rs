@@ -330,15 +330,24 @@ pub fn color_of(client: &ClientId) -> Color32 {
     bae_ui::theme::label_color(1 + (hash % 16) as usize)
 }
 
+/// How long a property counts as being edited after the last drag step,
+/// keystroke or change: others' marks go a few seconds after this user stops.
+pub const EDITING_NOW: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// What this user shows the others: who, in which color, what they selected
 /// and have open, their comp and time, the property they edit (`edited`,
-/// else the one selected in the Timeline) and the panel in front.
+/// else the one selected in the Timeline), the panel in front, and the
+/// properties they are changing right now: those the session noted within
+/// [`EDITING_NOW`] and `just_changed` (the last property changed, by any
+/// command, within it).
+#[allow(clippy::too_many_arguments)]
 pub fn local_presence(
     author: &AuthorId,
     name: &str,
     color: Color32,
     session: Option<&bae_ui_motion::SharedSession>,
     edited: Option<(PrimPath, String)>,
+    just_changed: Option<(PrimPath, String)>,
     panel: Option<String>,
     workspace: &str,
 ) -> PresenceState {
@@ -359,8 +368,20 @@ pub fn local_presence(
             time: s.time(&comp),
             comp,
         });
-        // The advisory lock: the comp being worked on.
+        // The advisory lock: the comp being worked on, and the prims of the
+        // properties being changed.
         state.editing = s.active_comp.clone().into_iter().collect();
+        let mut props = s.editing_props(EDITING_NOW);
+        props.extend(just_changed.clone());
+        for (path, attr) in props {
+            if !state.editing.contains(&path) {
+                state.editing.push(path.clone());
+            }
+            let p = PropertyRef { path, attr };
+            if !state.editing_props.contains(&p) {
+                state.editing_props.push(p);
+            }
+        }
         if state.property.is_none() {
             state.property = s.selected_props.first().map(|(path, attr)| PropertyRef {
                 path: path.clone(),
@@ -369,6 +390,56 @@ pub fn local_presence(
         }
     }
     state
+}
+
+/// The others' properties this user was told they are editing (their
+/// client ID, prim, attribute): told once, and again only after they
+/// stopped ([`editing_notice`]).
+#[derive(Debug, Default)]
+pub struct EditingTold(Vec<(String, PrimPath, String)>);
+
+/// The notice when this user starts changing a property someone else is
+/// changing now: “Xiaolin is editing Shape Layer 1 ▸ Position”. Nothing is
+/// blocked (both edits merge, the conflict notices explain the result); each
+/// person and property once, until that person stops changing it.
+pub fn editing_notice(
+    stage: &bae_model::Stage,
+    mine: &[PropertyRef],
+    others: &[Collaborator],
+    told: &mut EditingTold,
+) -> Option<String> {
+    told.0
+        .retain(|(id, p, a)| others.iter().any(|c| c.id == *id && c.changing(p, a)));
+    let mut notice = None;
+    for m in mine {
+        for c in others
+            .iter()
+            .filter(|c| c.elsewhere.is_none() && c.changing(&m.path, &m.attr))
+        {
+            let key = (c.id.clone(), m.path.clone(), m.attr.clone());
+            if told.0.contains(&key) {
+                continue;
+            }
+            told.0.push(key);
+            if notice.is_none() {
+                let owner = bae_motion::query::owning_layer(stage, &m.path)
+                    .unwrap_or_else(|| m.path.clone());
+                notice = Some(
+                    tr("{name} is editing {layer} ▸ {property}")
+                        .replace("{name}", &c.name)
+                        .replace(
+                            "{layer}",
+                            &bae_motion::query::display_name_of(stage, &owner),
+                        )
+                        .replace(
+                            "{property}",
+                            &bae_ui_motion::attr_display_name(stage, &m.path, &m.attr),
+                        ),
+                );
+            }
+        }
+    }
+    notice
 }
 
 /// Whether two of this user's states differ only in the playhead's time
@@ -411,6 +482,27 @@ pub fn presence_step(
     }
 }
 
+/// The names people go by ([`bae_ui::history::AuthorNames`]): what each
+/// wrote to the project's history (`History::names`), else, while they are
+/// online, what their presence says. Agents are named by their account.
+pub fn author_names(
+    history: &bae_sync::History,
+    online: &[Collaborator],
+) -> std::collections::BTreeMap<bae_model::AuthorId, String> {
+    let mut names = history.names();
+    for c in online {
+        if let Some(author) = &c.author
+            && !c.name.is_empty()
+        {
+            names
+                .entry(author.clone())
+                .or_insert_with(|| c.name.clone());
+        }
+    }
+    names.retain(|author, _| !author.is_agent());
+    names
+}
+
 /// Someone else on the project as the panels show them.
 pub fn collaborator(
     peer: PeerPresence,
@@ -432,12 +524,18 @@ pub fn collaborator(
     let mut c = Collaborator {
         id: peer.client.as_str().to_owned(),
         name,
+        author: s.user.clone(),
         color: Color32::from_rgb(s.color[0], s.color[1], s.color[2]),
         selection: s.selection,
         open: s.open,
         playhead: s.playhead.map(|p| (p.comp, p.time)),
         property: s.property.map(|p| (p.path, p.attr)),
         panel: s.panel,
+        editing: s
+            .editing_props
+            .into_iter()
+            .map(|p| (p.path, p.attr))
+            .collect(),
         elsewhere: None,
     };
     if theirs != *here {
@@ -587,15 +685,27 @@ const GREEN: Color32 = Color32::from_rgb(0x3c, 0xb4, 0x4b);
 const AMBER: Color32 = Color32::from_rgb(0xe8, 0xa5, 0x2a);
 const RED: Color32 = Color32::from_rgb(0xe3, 0x4b, 0x4b);
 
-/// One line for the toolbar and its dot's color.
+/// [`status_line_counting`] with the count (tests).
+#[cfg(test)]
+pub(crate) fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
+    status_line_counting(status, hub, true)
+}
+
+/// One line for the toolbar and its dot's color. `count`: say how many
+/// others are online ("Shared · 2 online"), else only "Shared" (the
+/// toolbar's faces show them).
 ///
 /// Linked to a hub too old for branches (`branches_withheld`, spec 5.7,
 /// 7.9), an online, editable link says so after its state, in amber: the
 /// branches never reach that hub. Offline, failed and read-only links keep
 /// their own line, as do edits too large to send and changes still on
 /// their way (the toolbar's own lines).
-pub fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
-    let (text, color) = connection_line(status, hub);
+pub fn status_line_counting(
+    status: &ConnectionStatus,
+    hub: bool,
+    count: bool,
+) -> (String, Color32) {
+    let (text, color) = connection_line(status, hub, count);
     if status.branches_withheld
         && matches!(status.state, ConnectionState::Online { .. })
         && status.access != Access::Read
@@ -606,7 +716,7 @@ pub fn status_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
 }
 
 /// [`status_line`] before what the hub does with branches.
-fn connection_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
+fn connection_line(status: &ConnectionStatus, hub: bool, count: bool) -> (String, Color32) {
     let (unresponsive, offline) = if hub {
         (
             tr("The hub is not responding"),
@@ -625,7 +735,7 @@ fn connection_line(status: &ConnectionStatus, hub: bool) -> (String, Color32) {
             (tr("Shared (read-only)").to_owned(), AMBER)
         }
         ConnectionState::Online { .. } if status.unsynced => (tr("Syncing…").to_owned(), AMBER),
-        ConnectionState::Online { .. } if status.peers > 0 => (
+        ConnectionState::Online { .. } if status.peers > 0 && count => (
             tr("Shared · {n} online").replace("{n}", &status.peers.to_string()),
             GREEN,
         ),
@@ -729,28 +839,62 @@ fn details(view: &SyncView) -> Option<String> {
 }
 
 /// The connection's state in the toolbar, left of the workspaces; a click
-/// shows the folder, Details, Retry and Stop Sharing.
+/// shows the folder, Details, Retry and Stop Sharing. The others' faces
+/// follow it on the left ([`bae_ui_motion::presence::faces`]).
 pub struct Badge;
 
 impl ToolbarBadge for Badge {
-    fn ui(&self, ui: &mut Ui, resources: &bae_app::Resources) -> Option<Invocation> {
+    fn ui(
+        &self,
+        ui: &mut Ui,
+        resources: &bae_app::Resources,
+        stage: &bae_model::Stage,
+    ) -> Option<Invocation> {
         let view = resources.get::<SharedSync>()?.get()?;
-        let (text, mut dot) = match &view.status {
-            Some(status) => status_line(
-                status,
-                matches!(view.place, crate::document::SharedPlace::Hub { .. }),
-            ),
-            None => (tr("Working Offline").to_owned(), AMBER),
-        };
-        let mut text = read_only_text(&view, text);
-        // The state stays shown; what needs attention follows it.
         let notes = sync_notes(&view);
-        if let Some(first) = notes.first() {
-            text = format!("{text} · {first}");
-            if dot == GREEN {
-                dot = AMBER;
+        let line = |count: bool| {
+            let (text, mut dot) = match &view.status {
+                Some(status) => status_line_counting(
+                    status,
+                    matches!(view.place, crate::document::SharedPlace::Hub { .. }),
+                    count,
+                ),
+                None => (tr("Working Offline").to_owned(), AMBER),
+            };
+            let mut text = read_only_text(&view, text);
+            // The state stays shown; what needs attention follows it.
+            if let Some(first) = notes.first() {
+                text = format!("{text} · {first}");
+                if dot == GREEN {
+                    dot = AMBER;
+                }
             }
-        }
+            (text, dot)
+        };
+        let width = |text: &str| {
+            ui.painter()
+                .layout_no_wrap(
+                    text.to_owned(),
+                    bae_ui::theme::body(),
+                    bae_ui::theme::color::TEXT,
+                )
+                .size()
+                .x
+                + 26.0
+        };
+        // The others' faces say how many they are: with room for one next
+        // to the shorter line, the line leaves the count out; without, it
+        // keeps it and no face is drawn (the tools keep their place).
+        let others = resources
+            .get::<bae_ui::presence::Collaborators>()
+            .map_or(0, |c| c.get().len());
+        let faces_fit = others > 0
+            && ui.available_width()
+                >= width(&line(false).0)
+                    + ui.spacing().item_spacing.x
+                    + bae_ui_motion::presence::ONE_FACE_W;
+        let (text, dot) = line(!faces_fit);
+        let full = line(true).0;
         let galley = ui.painter().layout_no_wrap(
             text.clone(),
             bae_ui::theme::body(),
@@ -783,7 +927,8 @@ impl ToolbarBadge for Badge {
                 }
             }
             ui.add_space(4.0);
-            ui.label(&text);
+            // With the count, also when the toolbar leaves it to the faces.
+            ui.label(&full);
             if view.read_only {
                 ui.label(tr(crate::document::READ_ONLY_SHARED));
             }
@@ -836,7 +981,11 @@ impl ToolbarBadge for Badge {
                 ui.close();
             }
         });
-        out
+        // The others' faces, left of the status.
+        let faces = faces_fit
+            .then(|| bae_ui_motion::presence::faces(ui, resources, stage))
+            .flatten();
+        out.or(faces)
     }
 }
 
@@ -1029,6 +1178,67 @@ mod tests {
         ConnectionState::Online {
             since: Instant::now(),
         }
+    }
+
+    /// The name someone goes by: the history's, else their presence's
+    /// while online, else none (their account name shows); agents keep
+    /// theirs (#1158).
+    #[test]
+    fn names_come_from_the_history_then_the_presence() {
+        let author = |a: &str| bae_model::AuthorId::new(a).unwrap();
+        let mut history = bae_sync::History::new();
+        history
+            .set_name(&author("user:alice"), Some("小林"))
+            .unwrap();
+        history
+            .set_name(&author("agent:claude"), Some("Helper"))
+            .unwrap();
+        let online = |a: &str, name: &str| Collaborator {
+            author: Some(author(a)),
+            name: name.into(),
+            ..Default::default()
+        };
+        let names = author_names(
+            &history,
+            &[
+                online("user:alice", "alice"),
+                online("user:bob", "Alex"),
+                online("user:carol", ""),
+                Collaborator {
+                    name: "anonymous".into(),
+                    ..Default::default()
+                },
+            ],
+        );
+        assert_eq!(
+            names.into_iter().collect::<Vec<_>>(),
+            [
+                (author("user:alice"), "小林".to_owned()),
+                (author("user:bob"), "Alex".to_owned()),
+            ]
+        );
+        let shown = bae_ui::history::AuthorNames::default();
+        shown.set(author_names(&history, &[online("user:bob", "Alex")]));
+        let label = |a: &str| {
+            bae_ui::history::author_label_named(Some(&author(a)), &author("user:me"), Some(&shown))
+                .0
+        };
+        assert_eq!(label("user:alice"), "小林");
+        assert_eq!(label("user:bob"), "Alex");
+        assert_eq!(label("user:carol"), "carol");
+        assert_eq!(
+            label("agent:claude"),
+            bae_ui::history::author_label(Some(&author("agent:claude")), &author("user:me")).0
+        );
+        assert_eq!(
+            bae_ui::history::author_label_named(
+                Some(&author("user:bob")),
+                &author("user:bob"),
+                Some(&shown)
+            )
+            .0,
+            "You"
+        );
     }
 
     /// On a hub too old for branches, an online, editable link says so
@@ -1224,5 +1434,74 @@ mod tests {
         assert!(before_new_branch(&doc, &new_branch("Client")).is_none());
         doc.stop_sharing();
         hub.shutdown();
+    }
+
+    /// Starting to change a property someone else is changing: told once,
+    /// with their name, the layer and the property; not again while they
+    /// keep at it; again once they stopped and started over. Nothing else
+    /// happens (the edit is not blocked).
+    #[test]
+    fn starting_to_edit_what_someone_else_edits_is_told_once() {
+        let mut stage = bae_model::Stage::new();
+        let reg = bae_model::CommandRegistry::with_builtins();
+        let me = bae_model::AuthorId::new("user:alex").unwrap();
+        for (path, ty) in [
+            ("/Comp1", "Comp"),
+            ("/Comp1/layers", "Folder"),
+            ("/Comp1/layers/Shape", "Layer"),
+        ] {
+            reg.execute(
+                &mut stage,
+                &me,
+                "prim.create",
+                serde_json::json!({"path": path, "prim_type": ty}),
+            )
+            .unwrap();
+        }
+        reg.execute(
+            &mut stage,
+            &me,
+            "attr.set",
+            serde_json::json!({"path": "/Comp1/layers/Shape", "attr": "name",
+                "value": {"type": "string", "value": "Shape Layer 1"}}),
+        )
+        .unwrap();
+        let layer: PrimPath = "/Comp1/layers/Shape".parse().unwrap();
+        let position = "transform:position";
+        let mine = [PropertyRef {
+            path: layer.clone(),
+            attr: position.into(),
+        }];
+        let xiaolin = |editing: bool| Collaborator {
+            id: "p1".into(),
+            name: "小林".into(),
+            editing: if editing {
+                vec![(layer.clone(), position.to_owned())]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        };
+        let mut told = EditingTold::default();
+        let first = editing_notice(&stage, &mine, &[xiaolin(true)], &mut told);
+        assert_eq!(
+            first.as_deref(),
+            Some("小林 is editing Shape Layer 1 ▸ Position")
+        );
+        assert_eq!(
+            editing_notice(&stage, &mine, &[xiaolin(true)], &mut told),
+            None
+        );
+        // Not changing anything this user changes: nothing.
+        assert_eq!(
+            editing_notice(&stage, &[], &[xiaolin(true)], &mut told),
+            None
+        );
+        // They stopped, then started again.
+        assert_eq!(
+            editing_notice(&stage, &mine, &[xiaolin(false)], &mut told),
+            None
+        );
+        assert!(editing_notice(&stage, &mine, &[xiaolin(true)], &mut told).is_some());
     }
 }

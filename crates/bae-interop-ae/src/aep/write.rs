@@ -5,12 +5,15 @@ use crate::{Error, Interchange, names};
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
 use std::collections::{BTreeMap, HashMap};
 
+mod ae_params;
 mod check;
+mod effects;
 mod property;
 mod streams;
 mod text;
 
 pub use check::{NotWritable, Unwritable, unwritable};
+pub use effects::{EffectDefs, missing_ae_params};
 type Result<T> = std::result::Result<T, Error>;
 
 fn put<const N: usize>(b: &mut [u8], at: usize, bytes: [u8; N]) {
@@ -250,15 +253,18 @@ struct Index<'a> {
     trees: HashMap<String, &'a PrimTree>,
     folders: HashMap<String, Vec<String>>,
     next: u32,
+    /// The app's effect definitions.
+    defs: &'a dyn EffectDefs,
 }
 impl<'a> Index<'a> {
-    fn new(doc: &'a Interchange) -> Result<Self> {
+    fn new(doc: &'a Interchange, defs: &'a dyn EffectDefs) -> Result<Self> {
         let mut index = Index {
             peers: HashMap::new(),
             ids: HashMap::new(),
             trees: HashMap::new(),
             folders: HashMap::new(),
             next: 1,
+            defs,
         };
         let mut paths = Vec::new();
         let mut used = std::collections::HashSet::new();
@@ -367,6 +373,11 @@ impl<'a> Index<'a> {
                     .is_some_and(|p| p.spec.attrs == t.spec.attrs) => {}
                 _ => asset(t, id, &mut item)?,
             }
+            // AE does not save a project whose footage items and comps
+            // have no guide list.
+            if ty != 1 {
+                item.list(b"Gide", guides());
+            }
             out.list(b"Item", item);
             if ty == 4 {
                 let mut fee = Chunks::default();
@@ -399,7 +410,13 @@ impl<'a> Index<'a> {
             return Err(format_error("invalid comp duration"));
         }
         let mut data = [0; 204];
-        word(&mut data, 0, 65537);
+        // The resolution: steps across and down (Full: 1, 1).
+        let [rx, ry] = match value(t, "ae:resolutionFactor") {
+            Some(Value::Vec2(r)) => r.map(|v| v.clamp(1., 99.) as u16),
+            _ => [1, 1],
+        };
+        put(&mut data, 0, rx.to_be_bytes());
+        put(&mut data, 2, ry.to_be_bytes());
         clock.pair(&mut data, 4, rate.den * factor);
         clock.pair(&mut data, 12, 0);
         clock.pair(&mut data, 20, 0);
@@ -431,7 +448,13 @@ impl<'a> Index<'a> {
         put(&mut data, 142, h.to_be_bytes());
         aspect(&mut data, 144, t);
         word(&mut data, 156, (rate.as_f64() * 65536.).round() as u32);
-        word(&mut data, 168, 1);
+        // The start timecode, in seconds (AE: 0/1 for none).
+        let start_timecode = time(t, "display_start_time", 0.);
+        if start_timecode == 0. {
+            word(&mut data, 168, 1);
+        } else {
+            time_pair(&mut data, 164, start_timecode, clock.base)?;
+        }
         word(&mut data, 172, number(t, "shutter_angle", 180.) as u32);
         word(&mut data, 176, 360);
         word(&mut data, 180, number(t, "shutter_phase", 0.) as i32 as u32);
@@ -446,7 +469,8 @@ impl<'a> Index<'a> {
         dats.number(b"numS", 0);
         out.list(b"dats", dats);
         out.leaf(b"cdta", &data);
-        out.leaf(b"cdrp", &[0]);
+        // Drop-frame timecode.
+        out.leaf(b"cdrp", &[u8::from(flag(t, "ae:dropFrame", false))]);
         out.leaf(b"comr", &[0]);
         out.list(b"PRin", renderer(string(t, "renderer")));
         for l in children(&t.children, "layers") {
@@ -500,11 +524,20 @@ impl<'a> Index<'a> {
             }
             l.leaf(b"ldta", &ld);
             l.text(label);
-            if i == 10 && !children(&t.children, "markers").is_empty() {
-                let mut group = Chunks::group("");
+            let mut group = Chunks::group("");
+            if i == 10 {
                 group.markers(t, clock)?;
-                l.list(b"tdgp", group.end());
             }
+            let zoom = super::default_zoom(w.into(), number(t, "pixel_aspect", 1.));
+            group.subgroup(
+                "ADBE Transform Group",
+                hidden_transform(i, [f64::from(w) / 2., f64::from(h) / 2.], zoom, clock)?,
+            );
+            if i < 10 {
+                group.subgroup("ADBE Camera Options Group", Chunks::group("-_0_/-"));
+            }
+            l.list(b"tdgp", group.end());
+            l.list(b"Gide", guides());
             out.layer(
                 match i {
                     0 => b"DLay",
@@ -733,6 +766,7 @@ impl<'a> Index<'a> {
                     f64::from(fx_size.1),
                 ],
                 &layer_id,
+                self.defs,
             )?;
         }
         if kind == "shape" && changed("contents") {
@@ -814,8 +848,79 @@ impl<'a> Index<'a> {
             }
         }
         out.list(b"tdgp", root.end());
+        out.list(b"Gide", guides());
         Ok(out)
     }
+}
+
+/// An empty guide list (`Gide`), as AE writes one in every footage item,
+/// comp and layer: without them AE opens a project but does not save it
+/// (`Project.save` answers false).
+fn guides() -> Chunks {
+    let mut g = Chunks::default();
+    g.leaf(b"gdta", &[0; 8]);
+    g.records(16, 2, &[]);
+    g
+}
+
+/// The Transform group of hidden layer `i` of a comp (`center`: the comp's;
+/// `zoom`: its default camera zoom), as AE writes it: the default camera
+/// (0), the six side views (1–6: 5000 pixels out, front, left, top, back,
+/// right, bottom), the three custom views (7–9: a default zoom out, up and
+/// to the left, centre and right), the marker layer (10). Without it AE
+/// does not save the project.
+fn hidden_transform(i: usize, center: [f64; 2], zoom: f64, timing: Timing) -> Result<Chunks> {
+    let [x, y] = center;
+    let number = |v: f64| AttrSpec::with_value(Value::Float(v));
+    let point = |v: [f64; 3]| AttrSpec::with_value(Value::Vec3(v));
+    let mut props: Vec<(&str, AttrSpec)> = Vec::new();
+    if i < 10 {
+        props.push(("ADBE Anchor Point", point([x, y, 0.])));
+        let position = match i {
+            1 => Some([x, y, -5000.]),
+            2 => Some([x - 5000., y, 0.]),
+            3 => Some([x, y - 5000., 0.]),
+            4 => Some([x, y, 5000.]),
+            5 => Some([x + 5000., y, 0.]),
+            6 => Some([x, y + 5000., 0.]),
+            7 => Some([x - zoom, y - zoom, -zoom]),
+            8 => Some([x, y - zoom, -zoom]),
+            9 => Some([x + zoom, y - zoom, -zoom]),
+            _ => None,
+        };
+        if let Some(p) = position {
+            props.push(("ADBE Position", point(p)));
+        }
+        for mn in ["ADBE Position_0", "ADBE Position_1", "ADBE Position_2"] {
+            props.push((mn, number(0.)));
+        }
+        if !(1..=6).contains(&i) {
+            props.push(("ADBE Scale", point([100.; 3])));
+        }
+        props.push(("ADBE Rotate Z", number(0.)));
+        props.push(("ADBE Opacity", number(100.)));
+    } else {
+        props.push(("ADBE Position_0", number(0.)));
+        props.push(("ADBE Position_1", number(0.)));
+        props.push(("ADBE Orientation", point([0.; 3])));
+        props.push(("ADBE Rotate X", number(0.)));
+        props.push(("ADBE Rotate Y", number(0.)));
+    }
+    props.push(("ADBE Envir Appear in Reflect", number(1.)));
+    let mut transform = Chunks::group("-_0_/-");
+    for (mn, a) in &props {
+        if *mn == "ADBE Orientation" {
+            transform.orientation(a, timing)?;
+        } else {
+            let units = if matches!(*mn, "ADBE Scale" | "ADBE Opacity") {
+                [100.; 3]
+            } else {
+                [1.; 3]
+            };
+            transform.property(mn, a, timing, units)?;
+        }
+    }
+    Ok(transform)
 }
 /// `t` without the camera options at AE's defaults for the comp (its
 /// zoom and focus distance, the aperture). AE leaves them out of its files
@@ -1335,22 +1440,29 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
 }
 
 /// Encode an AE 26 project from the same comp-time interchange used by the JSX exporter.
+/// `defs`: the app's effect definitions (AE takes each parameter's kind
+/// from the plug-in, BAE its default and range from these).
 ///
 /// What it cannot carry yet is found first, all of it, before anything is
 /// encoded ([`unwritable`]): the error lists each with where it is.
-pub fn encode(doc: &Interchange) -> Result<Vec<u8>> {
-    let problems = unwritable(doc);
+pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
+    let problems = unwritable(doc, defs);
     if !problems.is_empty() {
         return Err(Error::NotWritable(problems));
     }
-    encode_index(doc, Index::new(doc)?)
+    encode_index(doc, Index::new(doc, defs)?)
 }
 
 /// Unchanged effect streams, assets and text runs can contain opaque data.
 /// Do not require them to be re-encodable just to change another field.
-pub fn encode_edits(original: &[u8], before: &Interchange, after: &Interchange) -> Result<Vec<u8>> {
-    let mut old = Index::new(before)?;
-    let mut new = Index::new(after)?;
+pub fn encode_edits(
+    original: &[u8],
+    before: &Interchange,
+    after: &Interchange,
+    defs: &dyn EffectDefs,
+) -> Result<Vec<u8>> {
+    let mut old = Index::new(before, defs)?;
+    let mut new = Index::new(after, defs)?;
     for (path, tree) in &new.trees {
         old.peers.insert(new.ids[path], tree);
     }

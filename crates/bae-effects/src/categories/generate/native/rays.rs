@@ -6,7 +6,7 @@ pub(super) struct LightRays {
 }
 pub(super) const PASS: Pass = Pass {
     label: "bae.effects.light-rays",
-    shader: include_str!("rays.wgsl"),
+    shader: bae_gpu::wgsl!("rays.wgsl"),
     bytes: 144,
 };
 

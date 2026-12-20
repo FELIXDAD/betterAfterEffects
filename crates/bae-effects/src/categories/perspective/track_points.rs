@@ -17,7 +17,7 @@ fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<gpu::Ker
         rt,
         format,
         "bae.effects/camera_track_points",
-        include_str!("track_points.wgsl"),
+        bae_gpu::wgsl!("track_points.wgsl"),
         BYTES as u32,
         1,
     )

@@ -88,7 +88,7 @@ impl MeshPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../gpu/mesh.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/mesh.wgsl").into()),
         });
         let uniform = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
@@ -269,7 +269,7 @@ impl MeshPipelines {
         }
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh.plane-caster"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../gpu/model_shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/model_shadow.wgsl").into()),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.mesh.plane-caster"),
@@ -350,7 +350,7 @@ impl MeshPipelines {
         let layout = self.shadow_pipeline(device).0.clone();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh.caster"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../gpu/model_shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/model_shadow.wgsl").into()),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bae-render.mesh.caster"),
@@ -469,7 +469,7 @@ impl MeshPipelines {
         self.shadow.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("bae-render.mesh.shadow"),
-                source: wgpu::ShaderSource::Wgsl(include_str!("../gpu/model_shadow.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/model_shadow.wgsl").into()),
             });
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("bae-render.mesh.shadow"),

@@ -4,9 +4,16 @@
 //! viewer), their playhead as a thin line in the Timeline, dots on the comps
 //! they have open (Project panel, comp tabs), and Window ▸ Collaborators:
 //! one row per person saying where they are ("Comp 1 ▸ Text 3 ▸ Transform ▸
-//! Position"), a click to go there, Follow to keep the view on theirs.
+//! Position"), a click to go there, Follow to keep the view on theirs; and
+//! their faces in the toolbar ([`faces`]): a circle in their color with the
+//! first letter of their name, the same place on hover, the same jump on a
+//! click.
+//! A property someone else is changing right now gets a small square in
+//! their color after its name (Timeline property and layer rows, Effect
+//! Controls, Properties; [`editing_marks`]), and the shell tells this user
+//! once when they start changing it too.
 //! Nothing is locked: two people may change the same property, the document
-//! merges (CRDT).
+//! merges (CRDT); the marks and the notice only say so.
 
 use std::sync::Arc;
 
@@ -14,7 +21,7 @@ use bae_model::{PrimPath, PrimType, Stage};
 use bae_motion::query;
 use bae_ui::presence::{Collaborator, Collaborators};
 use bae_ui::theme::{self, color};
-use bae_ui::{Panel, PanelContext, tr};
+use bae_ui::{Invocation, Panel, PanelContext, tr};
 use egui::{Align2, Color32, Painter, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::session::{Reveal, SharedSession};
@@ -25,6 +32,63 @@ pub(crate) fn others(resources: &bae_app::Resources) -> Arc<[Collaborator]> {
         .get::<Collaborators>()
         .map(Collaborators::get)
         .unwrap_or_default()
+}
+
+/// Others changing `attr` of `path` right now
+/// ([`Collaborator::changing`]).
+pub(crate) fn changing(
+    resources: &bae_app::Resources,
+    path: &PrimPath,
+    attr: &str,
+) -> Vec<Collaborator> {
+    others(resources)
+        .iter()
+        .filter(|c| c.elsewhere.is_none() && c.changing(path, attr))
+        .cloned()
+        .collect()
+}
+
+/// Others changing a property of `prim` or inside it (a layer's row).
+pub(crate) fn changing_in(resources: &bae_app::Resources, prim: &PrimPath) -> Vec<Collaborator> {
+    others(resources)
+        .iter()
+        .filter(|c| c.elsewhere.is_none() && c.changing_in(prim))
+        .cloned()
+        .collect()
+}
+
+/// What an editing mark says when hovered (and to screen readers).
+pub fn editing_tip(name: &str) -> String {
+    tr("{name} is editing").replace("{name}", name)
+}
+
+/// Width one editing mark takes in a row.
+pub(crate) const EDITING_MARK_STEP: f32 = 12.0;
+
+/// Paints an editing mark per person in `who`: a small square in their
+/// color (the source marker is a dot), the first centered at `first`, each
+/// next `step` further (negative: to the left). Hovered, it names them.
+pub(crate) fn editing_marks(ui: &Ui, first: Pos2, step: f32, id: egui::Id, who: &[Collaborator]) {
+    use bae_ui::a11y::Accessible as _;
+    for (i, c) in who.iter().enumerate() {
+        let at = first + vec2(step * i as f32, 0.0);
+        let square = Rect::from_center_size(at, vec2(7.0, 7.0));
+        ui.painter().rect_filled(square, 1.0, c.color);
+        ui.painter().rect_stroke(
+            square,
+            1.0,
+            Stroke::new(1.0, Color32::from_black_alpha(140)),
+            egui::StrokeKind::Outside,
+        );
+        let tip = editing_tip(&c.name);
+        ui.interact(
+            Rect::from_center_size(at, vec2(10.0, 14.0)),
+            id.with(("editing", i)),
+            Sense::hover(),
+        )
+        .on_hover_text(tip.clone())
+        .labeled(egui::WidgetType::Image, &tip);
+    }
 }
 
 /// Text on a collaborator's color: dark on light colors, white on dark ones.
@@ -227,6 +291,130 @@ pub fn follow(session: &SharedSession, stage: &Stage, collaborators: &Collaborat
     }
     if s.time(&comp) != time {
         s.set_time(&info, time);
+    }
+}
+
+/// Go where a collaborator is (a face in the toolbar): `{id}` (their
+/// [`Collaborator::id`]).
+pub const GO_TO: &str = "presence.go_to";
+
+/// Faces in the toolbar at most; with more people the last says "+N".
+const MAX_FACES: usize = 5;
+/// A face's diameter, and the gap between two.
+const FACE: f32 = 22.0;
+const FACE_GAP: f32 = 4.0;
+/// The width [`faces`] needs for one face (its margin and the face).
+pub const ONE_FACE_W: f32 = 8.0 + FACE;
+
+/// The letter on someone's face: a Chinese name's first character, another
+/// name's first letter in capitals.
+pub(crate) fn initial(name: &str) -> String {
+    name.trim()
+        .chars()
+        .next()
+        .map_or_else(|| "?".to_owned(), |c| c.to_uppercase().collect())
+}
+
+/// The others on the shared project as faces in the toolbar, in `ui` laid
+/// out right to left (left of the sharing status): each a circle in their
+/// color with [`initial`], their name and [`location`] on hover and for
+/// screen readers, a click goes where they are ([`GO_TO`]). More than
+/// [`MAX_FACES`] people, or fewer faces than that fit: the last one says
+/// "+N" (a click opens Window ▸ Collaborators). Nothing without others, or
+/// without room for one face (a narrow window: the tools before it give way
+/// first, as for the status). Returns what a click runs.
+pub fn faces(ui: &mut Ui, resources: &bae_app::Resources, stage: &Stage) -> Option<Invocation> {
+    let people = others(resources);
+    let room = ((ui.available_width() - 8.0 + FACE_GAP) / (FACE + FACE_GAP)).floor();
+    let fit = (room.max(0.0) as usize).min(MAX_FACES);
+    if people.is_empty() || fit == 0 {
+        return None;
+    }
+    let shown = if people.len() > fit {
+        fit - 1
+    } else {
+        people.len()
+    };
+    let rest = &people[shown..];
+    ui.add_space(8.0);
+    ui.spacing_mut().item_spacing.x = FACE_GAP;
+    let mut out = None;
+    // Right to left: "+N" first, then the faces from the last to the first.
+    if !rest.is_empty() {
+        let text = format!("+{}", rest.len());
+        let names: Vec<&str> = rest.iter().map(|c| c.name.as_str()).collect();
+        let resp = face(ui, color::DIVIDER, &text, &names.join(", "));
+        if resp.on_hover_text(names.join("\n")).clicked() {
+            out = Some(Invocation::with_params(
+                bae_ui::action::ids::OPEN_PANEL,
+                serde_json::json!({ "id": "collaborators" }),
+            ));
+        }
+    }
+    for c in people[..shown].iter().rev() {
+        let place = location(stage, c);
+        let (said, tip) = if place.is_empty() {
+            (c.name.clone(), c.name.clone())
+        } else {
+            (
+                format!("{} {place}", c.name),
+                format!("{}\n{place}", c.name),
+            )
+        };
+        let resp = face(ui, c.color, &initial(&c.name), &said);
+        if resp.on_hover_text(tip).clicked() {
+            out = Some(Invocation::with_params(
+                GO_TO,
+                serde_json::json!({ "id": c.id }),
+            ));
+        }
+    }
+    out
+}
+
+/// One face: a circle in `fill` with `text` on it, announced as `said`.
+fn face(ui: &mut Ui, fill: Color32, text: &str, said: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(vec2(FACE, FACE), Sense::click());
+    let p = ui.painter();
+    p.circle_filled(rect.center(), FACE / 2.0, fill);
+    if resp.hovered() {
+        p.circle_stroke(
+            rect.center(),
+            FACE / 2.0 - 0.75,
+            Stroke::new(1.5, color::TEXT_STRONG),
+        );
+    }
+    let font = theme::bold(ui.ctx(), theme::metrics::SMALL_FONT_SIZE).unwrap_or_else(theme::small);
+    p.text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        font,
+        ink_on(fill),
+    );
+    bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, said)
+}
+
+/// Runs [`GO_TO`] (a face clicked in the toolbar) whichever panel has focus.
+#[derive(Debug, Default)]
+pub(crate) struct PresenceActions;
+
+impl bae_ui::ActionHandler for PresenceActions {
+    fn actions(&self) -> Vec<String> {
+        vec![GO_TO.to_owned()]
+    }
+
+    fn handle(&self, inv: &Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if inv.id != GO_TO {
+            return false;
+        }
+        let id = inv.id_param().unwrap_or_default();
+        let people = others(cx.resources);
+        if let Some(c) = people.iter().find(|c| c.id == id) {
+            let session = crate::common::session(cx.resources);
+            jump(cx, &session, c);
+        }
+        true
     }
 }
 

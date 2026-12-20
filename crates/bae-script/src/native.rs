@@ -12,7 +12,7 @@ use bae_extendscript::heap::{JsString, Key, Kind};
 use bae_extendscript::{Engine, ErrorKind, NativeCall, ScriptError, Value, Vm};
 use serde_json::Value as Json;
 
-use crate::engine::{Current, HOST_JS, with_state};
+use crate::engine::{Current, host_js, with_state};
 use crate::host::{self, RunState};
 use crate::interactive::{Endpoint, Request};
 use crate::panel_program::InteractiveSource;
@@ -291,7 +291,7 @@ fn new_engine(bridge: Bridge) -> Result<Engine, String> {
     if channel {
         e.define_function("__uiWait", 1, ui_wait);
     }
-    e.run_host(HOST_JS, "bae-host.js")
+    e.run_host(host_js(), "bae-host.js")
         .map_err(|err| format!("script prelude: {}", describe(&err, None)))?;
     if interactive {
         e.run_host(

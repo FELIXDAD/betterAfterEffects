@@ -336,3 +336,27 @@ fn a_read_only_project_says_so_and_greys_undo() {
     stop(&mut alice);
     stop(&mut bob);
 }
+
+/// The name one goes by is written to the project's history by those who
+/// may write it only (#1158): Bob's stays his, in nobody's history.
+#[test]
+fn a_read_only_member_writes_no_name() {
+    let data = tempfile::tempdir().unwrap();
+    let hub = hub(data.path());
+    let (mut alice, mut bob) = alice_and_bob(&hub);
+    bob.set_display_name("Alex");
+    // Bob pumps while online, read-only, until Alice's next edit is his.
+    assert!(matches!(create(&mut alice, "/Comp2"), Outcome::Changed));
+    pump_until(&mut alice, &mut bob, |_, b| online(b) && has(b, "/Comp2"));
+    for _ in 0..20 {
+        alice.pump_sync();
+        bob.pump_sync();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for doc in [&alice, &bob] {
+        assert!(doc.versions().lock().history.names().is_empty());
+    }
+    assert!(!bob.is_dirty());
+    stop(&mut alice);
+    stop(&mut bob);
+}

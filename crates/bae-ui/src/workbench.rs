@@ -97,12 +97,13 @@ pub struct WorkbenchContext<'a> {
 }
 
 /// What the host shows in the toolbar, right-aligned against the workspace
-/// bar (BAE: the shared project's connection status). An app resource,
-/// `Arc<dyn ToolbarBadge>`; the tools stop short of what it draws.
+/// bar (BAE: the shared project's connection status and the faces of the
+/// others on it). An app resource, `Arc<dyn ToolbarBadge>`; the tools stop
+/// short of what it draws.
 pub trait ToolbarBadge: Send + Sync {
     /// Draws into `ui` (the toolbar's height, laid out right to left);
-    /// returns what to run.
-    fn ui(&self, ui: &mut Ui, resources: &Resources) -> Option<Invocation>;
+    /// returns what to run. `stage`: the project, for names.
+    fn ui(&self, ui: &mut Ui, resources: &Resources, stage: &Stage) -> Option<Invocation>;
 }
 
 /// The tools shown in the toolbar of AE-keymap workspaces when no module registers
@@ -774,7 +775,7 @@ impl Workbench {
                     .max_rect(area)
                     .layout(egui::Layout::right_to_left(egui::Align::Center)),
             );
-            if let Some(inv) = badge.ui(&mut child, cx.resources) {
+            if let Some(inv) = badge.ui(&mut child, cx.resources, cx.stage) {
                 self.requests.invocations.push(inv);
             }
             if child.min_rect().width() > 0.0 {
@@ -1027,6 +1028,14 @@ impl Workbench {
             // The modifiers as of each event: fast input brings modifiers down,
             // the key and modifiers up in one frame (#279).
             let mut mods = self.held;
+            // A Windows AltGr press can arrive as Ctrl+Alt followed by the
+            // character it produced. Look ahead before dispatching the key.
+            let has_text = cfg!(windows)
+                && typing
+                && input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, Event::Text(s) if !s.is_empty()));
             input.events.retain(|event| match event {
                 Event::ModifiersChanged(m) => {
                     mods = *m;
@@ -1059,8 +1068,8 @@ impl Workbench {
                         return true;
                     };
                     let esc = *key == Key::Escape && modifiers.is_none();
-                    if (focus.reserves(&binding.chord) && !own(binding))
-                        || (esc && (popup || esc_focus.reserves(&binding.chord)))
+                    if (focus.reserves(&binding.chord, has_text) && !own(binding))
+                        || (esc && (popup || esc_focus.reserves(&binding.chord, false)))
                     {
                         return true;
                     }
@@ -1465,10 +1474,10 @@ impl KeyFocus {
     }
 
     /// The focused widget gets this chord instead of the keymap.
-    fn reserves(self, chord: &Chord) -> bool {
+    fn reserves(self, chord: &Chord, has_text: bool) -> bool {
         match self {
             KeyFocus::None => false,
-            KeyFocus::Text => reserved_while_typing(chord),
+            KeyFocus::Text => reserved_while_typing(chord, has_text),
             KeyFocus::Widget => reserved_by_focused_widget(chord),
         }
     }
@@ -1490,9 +1499,9 @@ fn reserved_by_focused_widget(chord: &Chord) -> bool {
             ))
 }
 
-fn reserved_while_typing(chord: &Chord) -> bool {
+fn reserved_while_typing(chord: &Chord, has_text: bool) -> bool {
     use Key::*;
-    if chord.is_typing_key() {
+    if chord.is_typing_key() || (has_text && chord.command && chord.alt) {
         return true;
     }
     let editing = matches!(
@@ -2613,12 +2622,12 @@ mod tests {
 
     #[test]
     fn typing_keys_are_left_to_text_fields() {
-        assert!(reserved_while_typing(&Chord::parse("U").unwrap()));
-        assert!(reserved_while_typing(&Chord::parse("Cmd+Z").unwrap()));
-        assert!(reserved_while_typing(
-            &Chord::parse("Shift+ArrowLeft").unwrap()
-        ));
-        assert!(!reserved_while_typing(&Chord::parse("Cmd+S").unwrap()));
-        assert!(!reserved_while_typing(&Chord::parse("F9").unwrap()));
+        let reserved = |keys| reserved_while_typing(&Chord::parse(keys).unwrap(), false);
+        assert!(reserved("U"));
+        assert!(reserved("Cmd+Z"));
+        assert!(reserved("Shift+ArrowLeft"));
+        assert!(!reserved("Cmd+S"));
+        assert!(!reserved("F9"));
+        assert!(!reserved("Cmd+Alt+S"));
     }
 }

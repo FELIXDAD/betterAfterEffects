@@ -430,13 +430,26 @@ fn tempdir() -> PathBuf {
 }
 
 /// Imports `tests/aep/<name>.aep.gz` as a `.aep` file.
-fn import_aep(r: &mut Run, name: &str) -> ImportReport {
+/// Fixture `name` (tests/aep), unzipped.
+fn fixture_bytes(name: &str) -> Vec<u8> {
     use std::io::Read as _;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/aep/{name}.aep.gz"));
     let mut bytes = Vec::new();
     flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap())
         .read_to_end(&mut bytes)
         .unwrap();
+    bytes
+}
+
+/// AE's own definitions of the effects in an AE project (its `EfdG`), as
+/// the app's registry gives BAE's.
+fn ae_defs(bytes: &[u8]) -> impl Fn(&str) -> Option<EffectDef> + use<> {
+    let defs = bae_interop_ae::aep::effect_definitions(bytes).unwrap();
+    move |m: &str| defs.get(m).cloned()
+}
+
+fn import_aep(r: &mut Run, name: &str) -> ImportReport {
+    let bytes = fixture_bytes(name);
     // Its own folder: tests importing the same fixture run in parallel.
     let dir = tempdir();
     let file = dir.join(format!("{name}.aep"));
@@ -1239,7 +1252,8 @@ fn aep_animator_defaults_and_index_selector_round_trip() {
         index("ADBE Text Index End"),
         bae_model::AttrSpec::with_value(Value::Float(4.0)),
     );
-    let saved = bae_interop_ae::aep::encode_edits(&bytes, &before, &after).unwrap();
+    let saved =
+        bae_interop_ae::aep::encode_edits(&bytes, &before, &after, &ae_defs(&bytes)).unwrap();
     if let Ok(out) = std::env::var("BAE_T20_AEP") {
         std::fs::write(out, &saved).unwrap();
     }
@@ -1268,26 +1282,37 @@ fn aep_animator_defaults_and_index_selector_round_trip() {
 /// Every prim under `path` (itself included) with its attributes, by its
 /// path below `path`; AE's ids are left out (a new file numbers its items
 /// again).
-fn prims_below(
+/// Each prim below `path` (by its path below it) with its attributes;
+/// `by_place`: effects by their place in the stack and without their
+/// names (AE saves an effect not renamed under its name in AE's language).
+fn prims_below_as(
     r: &Run,
     path: &PrimPath,
+    by_place: bool,
 ) -> std::collections::BTreeMap<String, Vec<(String, bae_model::AttrSpec)>> {
     let mut out = std::collections::BTreeMap::new();
-    let mut todo = vec![path.clone()];
-    while let Some(p) = todo.pop() {
+    let mut todo = vec![(path.clone(), String::new(), false)];
+    while let Some((p, below, effect)) = todo.pop() {
         let Some(view) = r.stage.prim(&p) else {
             continue;
         };
         let mut attrs: Vec<_> = view
             .attr_names()
             .into_iter()
-            .filter(|n| *n != bae_model::AE_ID)
+            .filter(|n| *n != bae_model::AE_ID && !(effect && *n == "name"))
             .filter_map(|n| Some((n.to_owned(), view.attr(n)?.clone())))
             .collect();
         attrs.sort_by(|a, b| a.0.cmp(&b.0));
-        let below = p.as_str()[path.as_str().len()..].to_owned();
+        let effects = by_place && p.as_str().ends_with("/effects");
+        for (i, c) in view.children().into_iter().enumerate() {
+            let name = if effects {
+                format!("#{i}")
+            } else {
+                c.as_str().rsplit('/').next().unwrap_or_default().to_owned()
+            };
+            todo.push((c, format!("{below}/{name}"), effects));
+        }
         out.insert(below, attrs);
-        todo.extend(view.children());
     }
     out
 }
@@ -1338,13 +1363,22 @@ fn assert_fresh_aep_round_trip(name: &str) {
     let mut r = Run::new();
     let report = import_aep(&mut r, name);
     let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
-    let bytes = bae_interop_ae::aep::encode(&doc).unwrap();
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes(name))).unwrap();
     let dir = tempdir();
     let file = dir.join(format!("{name}_bae.aep"));
     std::fs::write(&file, bytes).unwrap();
-    let mut back = Run::new();
-    let again = back.import(&file);
+    assert_reads_back_as(name, &r, &report, &file, false);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// `file` (BAE's `.aep` of fixture `name`, or what AE saved of it) imports
+/// as the fixture did into `r` (`report`): each footage item, comp, layer
+/// and their contents the same.
+/// `by_ae`: `file` is what AE saved (effects by their place, see
+/// `prims_below_as`).
+fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path, by_ae: bool) {
+    let mut back = Run::new();
+    let again = back.import(file);
     assert_eq!(report.comps.len(), again.comps.len(), "{again:#?}");
     // BAE's file keeps the first import's folder.
     let inner = format!("{}{}", again.folder, report.folder);
@@ -1357,12 +1391,15 @@ fn assert_fresh_aep_round_trip(name: &str) {
         let Some(other) = again
             .assets
             .iter()
-            .find(|c| comp_name(&back, c) == comp_name(&r, asset))
+            .find(|c| comp_name(&back, c) == comp_name(r, asset))
         else {
             errors.push(format!("{asset}: not written"));
             continue;
         };
-        let (ours, theirs) = (prims_below(&r, asset), prims_below(&back, other));
+        let (ours, theirs) = (
+            prims_below_as(r, asset, by_ae),
+            prims_below_as(&back, other, by_ae),
+        );
         for (k, a) in &ours[""] {
             match theirs[""].iter().find(|(n, _)| n == k) {
                 Some((_, b)) if same_attr(a, b, roots) => {}
@@ -1374,17 +1411,39 @@ fn assert_fresh_aep_round_trip(name: &str) {
         let other = again
             .comps
             .iter()
-            .find(|c| comp_name(&back, c) == comp_name(&r, comp))
+            .find(|c| comp_name(&back, c) == comp_name(r, comp))
             .unwrap_or_else(|| panic!("{comp} not written"));
-        let (ours, theirs) = (prims_below(&r, comp), prims_below(&back, other));
+        let (ours, theirs) = (
+            prims_below_as(r, comp, by_ae),
+            prims_below_as(&back, other, by_ae),
+        );
         for (path, attrs) in &ours {
             let Some(t) = theirs.get(path) else {
                 errors.push(format!("{comp}{path}: missing"));
                 continue;
             };
+            // What AE saves leaves out what it does not use at its default
+            // (a star's inner radius on a polygon): read back, the default.
+            let ty = PrimPath::new(&format!("{comp}{path}"))
+                .ok()
+                .and_then(|p| r.stage.prim(&p))
+                .and_then(|v| v.prim_type().cloned());
+            let at_default = |k: &str, a: &bae_model::AttrSpec| {
+                let default = ty
+                    .as_ref()
+                    .and_then(|ty| bae_model::schema::attr_def(ty, k))
+                    .and_then(|d| d.default.to_value());
+                a.keyframes.is_empty()
+                    && a.expression.is_none()
+                    && a.value
+                        .as_ref()
+                        .zip(default.as_ref())
+                        .is_some_and(|(v, d)| same_value(v, d, roots))
+            };
             for (k, a) in attrs {
                 match t.iter().find(|(n, _)| n == k) {
                     Some((_, b)) if same_attr(a, b, roots) => {}
+                    None if by_ae && at_default(k, a) => {}
                     b => errors.push(format!("{comp}{path} {k}: {a:?} != {b:?}")),
                 }
             }
@@ -1396,6 +1455,75 @@ fn assert_fresh_aep_round_trip(name: &str) {
         }
     }
     assert!(errors.is_empty(), "{name}:\n{}", errors.join("\n"));
+}
+
+/// Each fixture BAE can write, written as a new `.aep` (as
+/// `assert_fresh_aep_round_trip` writes it) into the folder in
+/// `BAE_NEW_AEP_OUT` as `<fixture>_bae.aep`, for After Effects to open and
+/// save (`tools/ae/aep_check --save-copy`). Without the variable it writes
+/// nothing.
+#[test]
+fn new_aep_files_for_after_effects_to_save() {
+    let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") else {
+        return;
+    };
+    std::fs::create_dir_all(&out).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
+    let mut names: Vec<String> = std::fs::read_dir(fixtures)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.ok()?.file_name().into_string().ok()?;
+            Some(name.strip_suffix(".aep.gz")?.to_owned())
+        })
+        .collect();
+    names.sort();
+    for name in names {
+        let mut r = Run::new();
+        import_aep(&mut r, &name);
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        match bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes(&name))) {
+            Ok(bytes) => {
+                std::fs::write(Path::new(&out).join(format!("{name}_bae.aep")), bytes).unwrap();
+            }
+            Err(e) => eprintln!("{name}: {e}"),
+        }
+    }
+}
+
+/// What After Effects saved after opening BAE's own `.aep` of each fixture
+/// (`new_aep_files_for_after_effects_to_save`, then `tools/ae/aep_check
+/// --save-copy <folder>`; the folder in `BAE_AE_SAVED_COPIES`) reads back
+/// as the fixture: AE saved the project and kept what BAE wrote. Effects go
+/// by their place (AE names one not renamed in its own language). Without
+/// the variable it checks nothing (the copies are AE's files, kept out of
+/// the repository).
+#[test]
+fn what_ae_saves_of_new_aep_files_reads_back_the_same() {
+    let Some(dir) = std::env::var_os("BAE_AE_SAVED_COPIES") else {
+        return;
+    };
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| {
+            let name = e.ok()?.file_name().into_string().ok()?;
+            Some(name.strip_suffix("_bae.aep")?.to_owned())
+        })
+        .collect();
+    names.sort();
+    assert!(!names.is_empty(), "no <fixture>_bae.aep in {dir:?}");
+    let mut failed = vec![];
+    for name in names {
+        let mut r = Run::new();
+        let report = import_aep(&mut r, &name);
+        let copy = Path::new(&dir).join(format!("{name}_bae.aep"));
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            assert_reads_back_as(&name, &r, &report, &copy, true)
+        }));
+        if outcome.is_err() {
+            failed.push(name);
+        }
+    }
+    assert!(failed.is_empty(), "differ: {failed:?}");
 }
 
 /// build_t23.jsx: sequences (PNG, TIFF, EXR; a missing frame, conformed
@@ -1464,10 +1592,12 @@ fn gradients_and_vector_footage_round_trip_through_a_new_aep() {
 }
 
 /// Hue/Saturation's channel ranges (custom data), Audio Spectrum's audio
-/// layer and its path (a mask) come back from BAE's own `.aep`.
+/// layer and its path (a mask), and t24's 33 effects of AE's (each kind of
+/// parameter, groups, keys, expressions, a renamed and a second instance)
+/// come back from BAE's own `.aep`.
 #[test]
 fn effect_parameters_round_trip_through_a_new_aep() {
-    for name in ["hue_saturation", "audio_spectrum"] {
+    for name in ["hue_saturation", "audio_spectrum", "t24"] {
         assert_fresh_aep_round_trip(name);
     }
 }
@@ -1490,8 +1620,9 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
         let mut r = Run::new();
         import_aep(&mut r, name);
         let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
-        let listed = bae_interop_ae::aep::unwritable(&doc);
-        match bae_interop_ae::aep::encode(&doc) {
+        let defs = ae_defs(&fixture_bytes(name));
+        let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+        match bae_interop_ae::aep::encode(&doc, &defs) {
             Err(bae_interop_ae::Error::NotWritable(items)) => assert_eq!(items, listed),
             other => panic!("{name}: {other:?}"),
         }
@@ -1535,7 +1666,8 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
     let mut r = Run::new();
     import_aep(&mut r, "t2");
     let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
-    assert_eq!(bae_interop_ae::aep::unwritable(&doc), []);
+    let defs = ae_defs(&fixture_bytes("t2"));
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc, &defs), []);
     fn style(t: &mut bae_model::PrimTree) -> Option<String> {
         if t.spec.prim_type.as_ref().map(|p| p.as_str()) == Some("Layer") {
             let key =
@@ -1548,7 +1680,7 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         t.children.iter_mut().find_map(style)
     }
     let layer = doc.prims.iter_mut().find_map(style).unwrap();
-    let listed = bae_interop_ae::aep::unwritable(&doc);
+    let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0].what, Unwritable::LayerStyles);
     assert!(
@@ -1556,7 +1688,7 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         "{listed:?}"
     );
     assert!(matches!(
-        bae_interop_ae::aep::encode(&doc),
+        bae_interop_ae::aep::encode(&doc, &defs),
         Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
     ));
 
@@ -1573,7 +1705,176 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
         t.children.iter_mut().any(unknown)
     }
     assert!(doc.prims.iter_mut().any(unknown));
-    let listed = bae_interop_ae::aep::unwritable(&doc);
+    let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert_eq!(listed[1].what, Unwritable::LayerContent("tracks".into()));
+}
+
+/// Composition Settings from an AE project (t25): drop-frame timecode, the
+/// resolution and the start timecode are read, and come back from BAE's own
+/// `.aep`.
+#[test]
+fn comp_settings_are_read_and_round_trip_through_a_new_aep() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t25");
+    let comp = |name: &str| {
+        let comps = PrimPath::new("/t25_aep").unwrap();
+        r.stage
+            .children(&comps)
+            .into_iter()
+            .find(|c| {
+                r.stage.prim(c).and_then(|v| v.value("name").cloned())
+                    == Some(Value::String(name.into()))
+            })
+            .unwrap_or_else(|| panic!("no comp {name}"))
+    };
+    let value = |name: &str, attr: &str| r.value(comp(name).as_str(), attr);
+    for (name, drop_frame, resolution) in [
+        ("df 29.97", true, [1., 1.]),
+        ("ndf 29.97", false, [1., 1.]),
+        ("df 59.94", true, [2., 2.]),
+        ("half", false, [2., 2.]),
+        ("quarter", false, [4., 4.]),
+        ("custom", false, [3., 5.]),
+    ] {
+        assert_eq!(
+            value(name, "drop_frame"),
+            Some(Value::Bool(drop_frame)),
+            "{name}"
+        );
+        assert_eq!(
+            value(name, "resolution"),
+            Some(Value::Vec2(resolution)),
+            "{name}"
+        );
+    }
+    let start = |name: &str| match value(name, "display_start_time") {
+        Some(Value::Time(t)) => t.as_seconds(),
+        other => panic!("{name}: {other:?}"),
+    };
+    // AE's 29.97 is 2997/100; BAE's 30000/1001 keeps the frame count.
+    assert!((start("one hour df") - 107_892. * 1001. / 30_000.).abs() < 1e-6);
+    assert_eq!(start("ten seconds"), 10.);
+    // AE keeps it as 2167057 / 2^21 seconds.
+    assert!((start("a frame past a second") - 31. / 30.).abs() < 1e-6);
+    assert_fresh_aep_round_trip("t25");
+}
+
+/// What Composition Settings, the viewers and the timeline set on a comp, a
+/// layer or a footage item exports without a report (a report item stops
+/// "Save as AE project"): every comp attribute, every static layer
+/// attribute of each kind, a footage item's guides. Reported still, by
+/// name: content AE has that the writer does not write yet (an environment
+/// layer, a 3D model layer's settings, per-character 3D text).
+#[test]
+fn every_comp_and_layer_setting_exports_without_a_report() {
+    use bae_model::schema::{DefaultValue, LAYER_KINDS, attr_defs};
+    use bae_model::{PrimType, ValueType};
+    let mut stage = Stage::new();
+    let reg = CommandRegistry::with_builtins();
+    let me = AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, p: serde_json::Value| {
+        reg.execute(&mut stage, &me, id, p.clone())
+            .unwrap_or_else(|e| panic!("{id} {p}: {e}"));
+    };
+    let set = |run: &mut dyn FnMut(&str, serde_json::Value), path: &str, attr: &str, v: Value| {
+        run(
+            "attr.set",
+            serde_json::json!({"path": path, "attr": attr, "value": v}),
+        );
+    };
+    for (path, ty) in [
+        ("/comps", "Folder"),
+        ("/comps/C", "Comp"),
+        ("/assets", "Folder"),
+        ("/assets/S", "Asset"),
+        ("/comps/C/layers", "Folder"),
+    ] {
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": ty}),
+        );
+    }
+    let changed = |d: &bae_model::schema::AttrDef| -> Option<Value> {
+        Some(match d.value_type {
+            ValueType::Bool => Value::Bool(!matches!(d.default, DefaultValue::Bool(true))),
+            ValueType::Int => Value::Int(3),
+            ValueType::Float => Value::Float(1.5),
+            ValueType::Time => Value::Time(Time::from_seconds(1.)),
+            ValueType::Color => Value::Color([0.1, 0.2, 0.3, 1.]),
+            ValueType::FloatList => Value::FloatList(vec![0., 100.]),
+            ValueType::Vec2 => Value::Vec2([2., 2.]),
+            ValueType::Enum => Value::Enum((*d.options.last()?).into()),
+            ValueType::String => Value::String("x".into()),
+            ValueType::FrameRate => Value::FrameRate(FrameRate::new(24, 1)),
+            _ => return None,
+        })
+    };
+    for d in attr_defs(&PrimType::COMP) {
+        if let Some(v) = changed(d) {
+            set(&mut run, "/comps/C", d.name, v);
+        }
+    }
+    for (attr, v) in [
+        ("kind", Value::Enum("solid".into())),
+        ("width", Value::Int(100)),
+        ("height", Value::Int(100)),
+        ("solid_color", Value::Color([1., 0., 0., 1.])),
+        ("guides", Value::FloatList(vec![0., 10.])),
+    ] {
+        set(&mut run, "/assets/S", attr, v);
+    }
+    for kind in LAYER_KINDS {
+        let path = format!("/comps/C/layers/{kind}");
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": "Layer"}),
+        );
+        set(&mut run, &path, "kind", Value::Enum((*kind).into()));
+        for d in attr_defs(&PrimType::LAYER) {
+            // Locked last: a locked layer takes no more edits.
+            let skip = [
+                "kind",
+                "source",
+                "parent",
+                "track_matte_layer",
+                "name",
+                "locked",
+            ];
+            if (!d.kinds.is_empty() && !d.kinds.contains(kind))
+                || d.animatable
+                || skip.contains(&d.name)
+            {
+                continue;
+            }
+            if let Some(v) = changed(d).filter(|v| !matches!(v, Value::Time(_) | Value::Color(_))) {
+                set(&mut run, &path, d.name, v);
+            }
+        }
+        set(&mut run, &path, "locked", Value::Bool(true));
+    }
+    let doc = bae_interop_ae::export::export(&stage, &Default::default());
+    let mut reported: Vec<&str> = doc
+        .report
+        .unsupported
+        .iter()
+        .filter_map(|u| u.attr.as_deref())
+        .collect();
+    reported.sort_unstable();
+    reported.dedup();
+    assert_eq!(
+        reported,
+        [
+            "environment_layer",
+            "mesh:bottom_cap",
+            "mesh:caps",
+            "mesh:invert_slice",
+            "mesh:shape",
+            "mesh:slice_caps",
+            "mesh:top_cap",
+            "text:per_char_3d"
+        ],
+        "{:#?}",
+        doc.report.unsupported
+    );
 }

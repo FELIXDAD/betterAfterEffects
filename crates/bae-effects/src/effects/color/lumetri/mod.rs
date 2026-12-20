@@ -465,22 +465,18 @@ fn kernel(
     format: wgpu::TextureFormat,
     basic: bool,
 ) -> Result<Arc<gpu::Kernel>, RenderError> {
+    const SHARED: &str = bae_gpu::wgsl!("shared.wgsl");
     let (label, shader) = if basic {
-        (
-            "Lumetri Basic",
-            concat!(include_str!("shared.wgsl"), include_str!("basic.wgsl")),
-        )
+        ("Lumetri Basic", [SHARED, bae_gpu::wgsl!("basic.wgsl")])
     } else {
-        (
-            "Lumetri Grading",
-            concat!(include_str!("shared.wgsl"), include_str!("grading.wgsl")),
-        )
+        ("Lumetri Grading", [SHARED, bae_gpu::wgsl!("grading.wgsl")])
     };
-    image_grid::kernel_with_inputs(
+    image_grid::kernel_at(
         rt,
         format,
         label,
-        shader,
+        &shader,
+        "main",
         if basic { BASIC_BYTES } else { GRADING_BYTES } as u32,
         if basic { 1 } else { 2 },
     )

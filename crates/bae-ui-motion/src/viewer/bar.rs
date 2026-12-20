@@ -160,7 +160,8 @@ pub(super) fn bottom_bar(
         let tresp = ui
             .interact(text, ui.id().with("zoom_text"), Sense::click())
             .labeled_value(egui::WidgetType::TextEdit, tr("Magnification"), &spoken);
-        if tresp.clicked() {
+        // A click or an accessibility focus opens it for typing.
+        if tresp.clicked() || bae_ui::a11y::focus_requested(&tresp) {
             v.zoom_edit = Some(
                 percent(v.zoom.unwrap_or(mag))
                     .trim_end_matches('%')

@@ -126,7 +126,7 @@ impl DofPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.dof"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../gpu/dof.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/dof.wgsl").into()),
         });
         let tex = |binding| wgpu::BindGroupLayoutEntry {
             binding,

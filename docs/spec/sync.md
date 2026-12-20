@@ -99,7 +99,28 @@ Presence         0x05  client:str  seq:varint  ttl_ms:varint  (0x00 | 0x01 state
 - 一般的工程层加在最弱的一端。
 - Agent 的提案层（`agent/…`，`SublayerId::is_agent_proposal`）加在最强的一端，和提议的那台机器上一样，提案的值才盖得住 root。最强一端已经有提案层时按 ID 排序，几台机器各自收到别人的提案层后，顺序相同。规则在 `bae_sync::arriving_sublayer_index`，应用加入共享时和 `read_logs`（4.9）都用它（`a_collaborators_proposal_layer_arrives_on_top`，`proposal_layers_arrive_on_top_by_id_others_below`）。
 - 以前提案层也加在最弱的一端，在协作者那里被 root 盖住，命令行渲染也没有提案，只有提议的那台机器看得到（#1125）。
-- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
+- 层叠顺序整体同步（`project.json` 进 CRDT）不在这里做。
+
+**从 Hub 加入时的层叠顺序和路径映射**（`History::layout`，`Layout`）。
+
+共享文件夹的加入者打开文件夹里的 `project.json`，有共享的人保存时的层叠顺序和路径映射；Hub 上没有 `project.json`，从 Hub 加入的人以前只能按工程层到达的顺序叠，也没有路径映射，多个工程层时合成结果可能和共享的人不同。现在：
+
+- **发布**：历史文档的根 map `layout` 存一份层叠顺序（`stack`，ID 的 JSON 数组，最强在前）和路径映射（`path_mappings`，JSON），写者胜。经 Hub 共享、在主线上的人，自己的层叠或路径映射变了就发布一次（共享文件夹不发布：加入的人打开文件夹里的 `project.json` 就有；文件夹只在回答我们的 `Hello` 时说它有什么，发布的这条要到下次重连才算对方确认，期间项目会显示为有未保存的修改，Hub 每几秒就确认）（`History::set_layout`，和命名版本一样不进撤销栈）：开始共享时一次，之后每次自己调整顺序、新建或删掉工程层、改路径映射时。别人新建的工程层到了本地、被加进层叠，不算自己的变化，不发布。只读成员不发布。
+- **加入**：用 文件 ▸ 协作 ▸ 加入 Hub 项目… 加入的（新建的空项目，`Document::join_hub`），等历史文档里有了 `layout`，就照它排已有的工程层（`bae_sync::follow_layout`），路径映射为空时用它的；之后到的工程层放到它排的位置（`arriving_sublayer_index_in`），它没列的按上面的规则。照它排一次之后，本机的层叠就是本机的：共享的人之后再调整，加入的人不跟着变，下一次加入时才一致。还没有 `layout`（只有旧版 BAE 共享过的项目）时，不照它排，自己也不发布，以免盖掉之后别人发布的。
+- **为什么只在加入时取一次**：层叠是每个客户端自己的（本节开头），自动快照"有没有变化"也按本机自己的层叠判断（5.5）；一直跟着别人的顺序走要改这条原则，没有做。
+- **新旧共存**：协议版本不变。旧版 BAE 和旧版 Hub 不认识 `layout`，照常同步和保存历史文档（Loro 原样保留不认识的根容器），自己不发布也不照它排（`a_client_that_does_not_know_the_layout_joins_as_before`）。
+- **验证**：
+  - `apps/bae` 的 `joining_through_a_hub_takes_the_sharers_stack_and_path_mappings`：真实的 Hub，共享的人有三个工程层（含一个提案层）且调过顺序，还设了路径映射。加入的人的层叠顺序、合成出来的值、路径映射都和共享的人一样；共享的人再调整顺序，之后加入的人拿到新的顺序，先加入的人不变。
+  - `tests/history.rs` 的 `a_published_layout_is_read_back_everywhere`：存盘、加载、同步之后都一样；发布同样的内容不写新操作。
+  - `docs.rs` 的 `a_published_layout_places_and_orders_sublayers`。应用把它加进 Stage 后（`Stage::insert_sublayer`），会话下一次 `pump` 会因为"出现新文档"发 `Hello`，远端随即把内容补过来。
+
+**协作者的显示名字**（`History::names`、`set_name`，#1158）。
+
+提示和汇总以前写的是作者的账户名（`user:` 后面那段），不是对方在首选项里填的名字。现在：
+
+- **记录**：历史文档的根 map `names`，作者 ID → 显示名字，写者胜。每个人在共享、在线、可以写的时候，首选项里的名字和 map 里记的不一样就写一次自己的那一条（`Document::publish_name`，pump 之前，和 `layout` 一样随这次 pump 发出）；名字留空就删掉自己的那一条。每条连接、每次改名只核对一次：同一个人在两台电脑上填了两个名字，不会来回改写，后写的留下。不分主线和分支（历史文档是整个项目的）。共享文件夹和 Hub 都写：它只是一次普通修改，交给连接以后就不算未保存（`the_names_people_go_by_reach_the_others` 里两边都回到没有未保存修改）。只读成员不写（`a_read_only_member_writes_no_name`）。
+- **显示**：`bae_ui::history::author_label_named` 统一决定怎么叫一个人：自己是“你”，Agent（`agent:` 开头）照旧；别人按 历史文档里记的名字 → 在线状态里的名字（`Collaborator::author` 对上 `PresenceState::user`）→ 账户名 的顺序（`crate::collab::author_names`，外壳把结果放在 `AuthorNames` 资源里，每次 pump 和在线名单变化时更新）。状态栏的冲突提示、“离线期间的修改”、版本历史的作者列和详情、历史面板都用它。Agent 接手和提案的提示只写 Agent 的名字（来自提案层的 ID），没有人名。
+- **新旧共存**：协议版本不变。旧版 BAE 和旧版 Hub 不认识 `names`，照常同步和保存（Loro 原样保留不认识的根容器），自己不写也不读，照旧显示账户名；没有 `names` 的旧历史文档照常读（`names_are_written_by_their_authors_and_reach_the_others`）。
 
 ### 2.6 线程
 
@@ -207,7 +228,7 @@ sum     := BLAKE3(payload) 的前 8 字节
 
 ### 4.3 写（只有日志的主人写）
 
-- 追加：整条记录一次 `write` 写入，然后关闭文件（不逐条 `fsync`：关闭时数据交给 SMB 服务器；崩溃留下的半条记录下次启动时截掉；修改本身还在会话的文档里）。压缩重写的新文件先 `fsync` 再改名。写之前检查文件长度是否等于自己记的长度（日志的位置上不是普通文件、比如是个目录时，算写失败：目录的长度没有意义，Windows 上是 0，APFS 上是 64 加每项 32，ext4 上是 4096，不能拿来比）：更长且文件头没变，说明上次写了一半，先截掉；文件不见了或文件头变了，就像下面的"写失败之后"一样处理（修复）：向会话要一份完整快照，在快照把日志重写之前什么都不写，请求丢了按退避再要（`a_repair_is_asked_for_until_a_snapshot_arrives`）。这条记录本身也不单独写：它的版本是写入者的整个版本，只有它的日志会声称有自己没有的操作，谁都不会再补发，新加入的客户端也导入不了；快照没来会话就断开了，重新挂上的会话会把目录缺的都写进去（`a_repair_whose_snapshot_never_comes_claims_nothing`）。写完用新打开的句柄再看一眼文件长度：文件不见了或变短了（被 4.7 的清理误删），同样按修复处理。Windows 上被删的文件还有别人开着时，名字留在目录里（"等待删除"），直到最后一个句柄关掉：`fs::metadata` 这时退回去读目录项、照样成功，打开它却被拒绝访问，所以用打开来看，拒绝访问也算不见了。
+- 追加：整条记录一次 `write` 写入，然后关闭文件（不逐条 `fsync`：关闭时数据交给 SMB 服务器；崩溃留下的半条记录下次启动时截掉；修改本身还在会话的文档里）。压缩重写的新文件先 `fsync` 再改名。写之前检查文件长度是否等于自己记的长度（日志的位置上不是普通文件、比如是个目录时，算写失败：目录的长度没有意义，Windows 上是 0，APFS 上是 64 加每项 32，ext4 上是 4096，不能拿来比）：更长且文件头没变，说明上次写了一半，先截掉；文件不见了或文件头变了，就像下面的"写失败之后"一样处理（修复）：向会话要一份完整快照，在快照把日志重写之前什么都不写，请求丢了按退避再要（`a_repair_is_asked_for_until_a_snapshot_arrives`）。这条记录本身也不单独写：它的版本是写入者的整个版本，只有它的日志会声称有自己没有的操作，谁都不会再补发，新加入的客户端也导入不了；快照没来会话就断开了，重新挂上的会话会把目录缺的都写进去（`a_repair_whose_snapshot_never_comes_claims_nothing`）。写完用新打开的句柄再看一眼文件长度：文件不见了或变短了（被 4.7 的清理误删），同样按修复处理。Windows 上被删的文件还有别人开着时，名字留在目录里（"等待删除"），直到最后一个句柄关掉：`fs::metadata` 这时退回去读目录项、照样成功，打开它却被拒绝访问，所以用打开来看，拒绝访问也算不见了。Windows 上自己日志的这几步（看长度、打开来追加、截断、重写前读文件头、改名换上新文件）遇到共享冲突（32）、锁冲突（33），或者被拒绝访问而日志的位置上是个能写的文件时，最多重试 2 秒再报错（`transient`）。日志的位置上是目录或只读文件时，拒绝访问不会自己消失，照旧马上报错（`a_log_refused_for_good_fails_at_once`）。会自己消失的情况：被删的日志等别人关掉句柄、名字消失；杀毒软件、备份或索引程序不共享地开着日志或刚写好的临时文件时，等它关掉。2 秒后还被拒就照旧报错，错误里写明等了多久；别的错误不重试。以前第一次被拒就算写失败：Hub 报项目目录失败、停止存盘，5 秒后重开链路，把整个项目目录重读一遍（CI 上偶尔发生过）；应用的共享文件夹链路断开，按退避重连。等待阻塞的是链路自己的线程：应用和 Hub 里的 `DirTransport` 都套在 `ThreadedTransport` 里，不在界面线程或 Hub 的转发线程上。其他系统上这种拒绝不会自己消失，不重试（`a_log_another_program_holds_for_a_moment_is_waited_for`、`a_log_held_for_longer_fails_saying_how_long_it_waited`、`a_log_refused_for_good_fails_at_once`，只在 Windows 上跑）。
 - **没读回来的自己的日志不能覆盖**：启动后的第一次扫描可能漏掉自己的日志（列目录时网络出错等，只记在 `last_error` 里）。在下一次轮询读回它之前，会话要写这个文档（追加，或者压缩、接管的快照）时，先把它读回来再写（和启动时一样交给会话、截掉半条记录）；读不了就不写，按写失败处理。所以不会在没读过的自己的日志上新建文件，丢掉里面没保存的修改，或者 4.7 里它代替被删日志保存的别人的操作（`an_own_log_the_first_scan_missed_is_not_replaced`、`an_own_log_the_first_scan_missed_is_read_back_before_writing`）。
 - **写失败之后**：会话分不出一次写是否真的成功（`ThreadedTransport` 的 `send` 只是排队），已经把这些操作算作目录有了，下一条增量从它们之后开始。接着追加就会留下空洞：每条记录的版本覆盖它之前的一切，目录的 `Hello` 报的是并集，谁都不会再补发缺的部分。所以某个文档的日志写失败（追加或压缩）后，传输层不再给它追加任何东西，而是发 `SnapshotRequest`，等会话发来的快照把整个日志重写（和压缩一样）。第一次立即要；重写也失败、或者请求随着会话一起丢了，就再要：没有回答时在第一次请求之后 1、2、4、8……个轮询间隔（至少 100 ms）的时刻再要；回答来了、重写又失败时，从失败起等一个轮询间隔，之后每次失败等的翻倍；两次之间最长 60 秒（每次 `recv` 都检查，不等下一次轮询目录）：会话每次都要在持有 `Stage` 的线程上导出整个快照，目录断开时不能每次 `pump` 都导出一遍（`a_stalled_log_is_not_snapshotted_on_every_pump`）。会话没来得及回答就断开了（Hub 出错后丢掉存盘连接）也不要紧：日志声称的版本就是它真有的，下一个打开目录的会话会把缺的写进去。在这之前，这期间的修改只在会话的文档里：`not_written` 列出这个文档（原因 `Rewriting`，见下面的"报告"），还有日志落后时 `DirTransport::close()` 返回错误。
 - **写入不建工程目录和 `updates/`**：新建日志（文档第一次写、压缩、修复）时缺的目录只在已有的 `updates/` 下面一级一级建（`anim/shot010`：先 `updates/anim`，再 `updates/anim/shot010`，用 `create_dir`，已经有了不算错，有的文件系统（NFS）对已有的目录报"没有权限"也一样）；在线状态文件先做 4.4 的检查（`updates/` 还在），再写进 `DirTransport::open` 建好的 `presence/`，不建它，所以文件夹原处留下的空目录（卸载后的挂载点）里也不写心跳文件：写进去的文件下次挂载时被盖住，还让真的文件夹搬不回原处。以前检查之后还建一次 `presence/`：检查刚通过、共享恰好在这一刻卸载的话，就在留下的空目录里建出 `presence/`、写进心跳文件。现在 `presence/` 被删掉时这次写失败（链路失败），重连时 `open` 再建（`a_heartbeat_does_not_make_the_presence_folder`）。`updates/` 或工程目录不在了（NAS 共享断开、文件夹被改名或移走）就是 `NotFound`，按写失败处理（上一条），链路失败（4.4）。以前用 `create_dir_all`，文件夹消失后、下一次轮询之前的写入（最长一个 `poll_interval`）会在本地重新建出工程目录和 `updates/`，把日志写在没人读的地方：之后的检查通过，链路一直在线、已同步，`close()` 也返回成功，这次修改再也不会送出去；建出来的目录还让真的文件夹搬不回原处。只有第一次加入时的 `DirTransport::open` 在已有的工程目录里建 `updates/` 和 `presence/`（7.4）（`an_edit_after_the_folder_went_away_fails_and_creates_nothing`、`a_first_log_after_the_folder_went_away_creates_nothing`、`a_snapshot_after_the_folder_went_away_creates_nothing`、`presence_after_the_folder_went_away_creates_nothing`）。
@@ -215,6 +236,13 @@ sum     := BLAKE3(payload) 的前 8 字节
 - **更新的格式版本的日志不碰**：文件头完整、校验和对、`format` 是本格式，但 `version` 大于本版本的 `LOG_VERSION`（同一个客户端 ID 先用新版本运行过，现在降级了），不是"读不出来"：有了 4.7 以后，自己的日志可能是别人已删日志里那些操作唯一的容器，改名的话这些操作就从目录里"消失"了。所以这样的日志不读、不改名、不重写、不追加，这个文档什么都不写（会话发来的修改照收不误，只是不写进去；`last_error` 说明原因，`close()` 返回错误：这些修改没写进目录，新版本的客户端会写）。不会为它要修复用的快照，也不接管别人的日志到它上面。这些文档由 `DirTransport::not_written()` 列出（原因 `NewerFormat`；第一次扫描读到自己的日志之后，或者第一次写这个文档时发现），也在 `Transport::notes()`（2.6）里：应用用 `Connection::link_notes()` 显示（7.3），它们的修改算作没同步（状态的 `unsynced`、`Closing::unsynced`）；Hub 加载工程后打一条 warn（工程 ID 和这些文档），`/v1/projects` 的 `not_saved` 也列出它们（10）。Hub 选择警告而不是拒绝打开工程：拒绝的话其他文档也都不能同步了；这些文档的修改照常在客户端之间转发，客户端各自留着，换回新版本的 Hub 后重连时补写进去。以前会话发送前就把这些修改算作送达，`unsynced()` 要等目录的下一个 `Hello` 才重新列出它们，Hub 也只在卸载工程时才打一条 error。运行中自己的日志被换成了新版本的（锁不起作用时同 ID 的新版本客户端写的）：照常当作"被换掉"去修复，但重写前看一眼文件头，是新版本的就不重写，之后同样什么都不写；这次 `send` 也不返回错误（没有读写失败，和一开始就发现时一样；返回错误的话 `ThreadedTransport` 的链路就断了，它的 `close()` 也先返回这个错误，而不是没写的错误），`close()` 返回没写的错误（`an_own_log_of_a_newer_format_is_left_alone`、`a_newer_log_that_appears_underneath_us_is_not_replaced`、`a_newer_log_a_write_finds_is_not_a_failed_write`；第一次写这个文档的增量时才发现的也一样，`a_newer_log_the_first_update_finds_is_not_a_failed_write`）。修复用的快照超过上限、本来就不写时也先看一眼文件头：是新版本的就列为 `NewerFormat`，不是 `TooLarge`（`a_repair_snapshot_over_the_limit_still_finds_a_newer_log`）。
 - 启动时拿到锁之后，删除自己以前留下的临时文件 `updates/**/<client-id>.tmp-*` 和 `presence/<client-id>.tmp-*`：进程在写完临时文件、改名之前被杀（压缩、在线状态心跳、4.7 测服务器时钟的探测文件）就会留下一个；7.5 的写权限探测文件删不掉时也留在这里（`DirTransport::probe_writable` 的文件名和这里删的一致）。正在探测的同 ID 进程（想以这个 ID 加入，拿不到锁）的探测文件被删了也不要紧：它只建、删这个文件。别人的清理（4.7，默认关闭）要等它超过 `inactive_after`（推荐 3 天）才删，而且要有客户端打开了清理，在那之前每次在这个时候崩溃就多一个。文件系统不支持锁时不删（可能有同一个 ID 的会话正在写）。删掉的也算进 `DirStats::stale_files_removed`。
 - **压缩**：日志超过阈值（默认 `max(1 MiB, 上次压缩结果 × 4)`）时，传输层向会话发 `SnapshotRequest`，拿到快照后写一个新文件（新 `generation`，文件头 + 一条 `Snapshot`），再改名覆盖旧日志。快照超过一条记录的上限时不压缩（见下面的"太大的消息"）。每个客户端只压缩自己的日志，所以多个客户端同时压缩不会互相破坏；目录总大小约为"客户端数 × 快照大小"，不随编辑次数增长。请求发出后一直没有快照来（会话出错或断开时请求丢了），日志比请求时长了一倍就再请求一次：丢一次请求不会让这个日志在整个会话里都不再压缩（`a_lost_compaction_request_is_asked_again_once_the_log_doubled`）。"长了一倍"从请求之后第一条写进去的增量算起（没写进去的不算：只有日志已有操作、被丢掉的重发，日志正在重写时照收不写的，写失败的）：会话回答之前先把这个文档还没发的修改作为增量发出（2.4），这条增量可能让日志超过阈值、甚至长一倍，而紧跟着的快照就会压缩它，这时再要一次只会让会话多导出一整份快照（快照超过上限时白白再导出一遍）。为接管要快照（4.7）之后第一条写进去的增量也一样：之后为压缩要快照同样从它算起，接管的回答丢了的话，下一次为压缩要快照要等日志从这条增量长一倍（`the_update_sent_before_a_snapshot_answer_asks_for_no_other`）。
+- **大的压缩和接管等用户空闲**（#1110）：
+  - 为什么：会话在持有 `Stage` 的线程上（应用里是界面线程）导出整份快照。实测 200 MB 的工程层一次约 1 秒，400 MB 约 0.85 秒，导出期间界面不动；另一个线程导出时，编辑也要等导出结束，所以不挪线程（量到的数字和做法见 #1110）。
+  - 规则：给了 `DirConfig::activity`（应用给的 `Activity`，键盘、鼠标、滚轮输入和播放时更新）时，自己的日志（接管时取自己的和离开的那个里大的）超过 `defer_exports_over`（默认 16 MiB）的，压缩和接管的 `SnapshotRequest` 先不发。等应用安静 `quiet_before_export`（默认 2 秒）再发；最晚在第一次想要之后 `max_export_delay`（默认 60 秒）照发。
+  - 不受这条限制的：小的日志照旧立即要。修复用的快照（日志缺修改）不等，立即要，等着的压缩随之作废（修复的快照也压缩了日志）。关闭链路时等着的请求不发：压缩和接管都不是必须的，下一条链路再要；关闭要写完的东西（会话的 `flush`、修复）不受影响。
+  - 没给 `activity`（Hub）时照旧立即要。
+  - 会话里导出、应答、流控、关闭的先后都没有动：推迟的是传输层的请求，不是会话的导出。
+  - 测试：`a_large_compaction_waits_until_the_app_is_quiet`、`a_deferred_compaction_waits_no_longer_than_the_delay`、`a_small_log_or_no_activity_asks_at_once`、`a_repair_is_asked_for_at_once_while_busy`、`a_large_takeover_waits_until_the_app_is_quiet`。`DirStats::exports_deferred` 记推迟过的次数。
 - **压缩不能丢东西**：自己的日志可能是某些操作唯一的存放处（没保存的修改；或者 4.7 里因为它包含别人的日志、那个日志已经被删了）。传输层记着当前日志里所有记录版本的并集 `vmax`（包括启动时读回的上一次会话的记录），只有快照的版本包含 `vmax`、并且日志里没有读不懂的记录（新版本的消息类型，`vmax` 不一定包含它们的操作）时才用它覆盖日志（`own_records_this_build_cannot_read_are_not_compacted_away`）；否则（会话还没导入这些记录，比如刚启动、文档还是已保存的工程）把快照当普通记录追加在后面，什么都不丢，下一次压缩等日志再长到阈值（`DirStats::snapshots_appended`）。会话那边也只在导入本轮数据之后才回答快照请求（2.4），所以正常情况下快照总是包含整个日志。压缩写失败时清掉"已请求快照"标记，日志再长时会重新请求。**含读不懂的记录的自己的日志永远不压缩**：每次压缩都只能追加，追加之后的长度就是新的"上次压缩结果"，所以日志每长到上次的 `compact_ratio` 倍（默认 4 倍）就再追加一整份快照，日志和其中的快照份数一直增长（快照总量不超过日志的一个固定比例，不会失控）。只在降级之后出现：同一个 ClientId 先用新版本写过新的消息类型，现在用旧版本打开；换回新版本、或者换一个 ClientId 就好了。日志本身读不懂（文件头是更新的格式版本）的情况见上面"更新的格式版本的日志不碰"一条：那种日志什么都不写。
 - **太大的消息**：写的一方守一条记录 1 GiB 的上限（4.2）。
   - 增量超过上限：不写。只有自己的日志已经有的操作时，什么都不缺，丢掉就是，不重写（`an_update_over_the_limit_the_log_already_holds_is_not_rewritten`）：会话会把目录回答它的 `Hello` 之前发出的修改合在一起重发，因为目录处理 `Hello` 时就回答了，排在 `Hello` 后面的写还没做，会话却把这个回答当作目录的全部（目录的 `Hello` 不带 `ack`，会话不管 `hello_interval` 是多少都整个替换它眼里的目录，2.4；`hello_interval` 有值的话每次定期 `Hello` 之后都会这样。Hub 存盘和应用的共享目录会话都受影响）。别的情况下会话已经把它算作写进去了，日志从此缺这段增量。重写日志用的快照是这个文档的全部历史，包含这段增量，至少和它一样大，同样放不下，所以不要快照：这个文档立即列为 `TooLarge`（`size` 是这段增量的大小，快照至少这么大），之后的增量照收不写（缺口之后的增量会声称日志没有的操作），`close()` 返回错误，和下面修复用的快照放不下一样；万一来了放得下的快照，照样写，这个状态随之清除（`an_update_over_the_record_limit_makes_the_document_too_large_at_once`）。以前和"写失败之后"一样立即向会话要修复用的快照：会话在持有 `Stage` 的线程上（应用里是界面线程，Hub 是这个工程的 Relay 线程）把这个文档整个导出一遍，1 GiB 时要好几秒，放不下，才列为 `TooLarge`；每条链路上超过 1 GiB 的导出有两次（这段增量一次、快照一次），现在只有增量那一次。为压缩或接管要过快照、回答还没来时也一样：这段增量多半是会话回答之前先发的那条（见上面"压缩"），回答照常处理，放得下就重写日志、清除 `TooLarge`，放不下就仍是 `TooLarge`，大小换成快照的；回答没来（导出失败、会话断开）就一直是 `TooLarge`，也不再要（`an_update_over_the_limit_before_a_snapshot_answer_asks_for_no_other`）。为接管要快照的文档自己还没有日志（只有离开的客户端写过它）时也一样，回答放得下就开始日志（`an_update_over_the_limit_before_a_takeover_answer_asks_for_no_other`）。以前这两种情况下先列为 `Rewriting`，回答没来时 60 秒后再要修复用的快照。`DirStats::oversized_updates` 加一，`last_error` 说明原因。日志声称的仍然只是它真有的。已知问题：那种重发里除了已经写下的还有新的修改、合起来超过上限时，这个文档也立即成了 `TooLarge`，其实缺的只是新的修改，单独发来可能放得下。要目录的回答说明它是对会话哪个 `Hello` 的回答（2.4 的 `ack`），而且会话在 `hello_interval` 为 `None` 时也用它（现在这时连 `ack` 都不看），会话才能把之后发的算作在路上，留给之后的 PR。
@@ -618,7 +646,8 @@ sum     := BLAKE3(payload) 的前 8 字节
 | `selection` | 选中的 Prim 路径 |
 | `playhead` | `{comp, time}`：哪个合成、播放头时间（flicks） |
 | `workspace` | 正在用的工作区，例如 `motion`、`storyboard`、`edit`、`review` |
-| `editing` | **建议性锁**：声明"我在改这些 Prim"（通常是合成）。只提示，不阻止任何人修改。 |
+| `editing` | **建议性锁**：声明"我在改这些 Prim"：当前合成，加上 `editing_props` 里属性所在的 Prim（图层、形状组、效果）。只提示，不阻止任何人修改。 |
+| `editing_props` | `[{path, attr}]`：**现在**正在改的属性，见下面的规则。空时不写。 |
 | `open` | 查看器和时间轴里打开的合成 |
 | `property` | `{path, attr}`：正在改（或最后改过）的属性 |
 | `panel` | 前面的面板（应用的面板种类，例如 `effect_controls`） |
@@ -629,12 +658,22 @@ sum     := BLAKE3(payload) 的前 8 字节
 - 每条 `Presence` 带递增的 `seq`，接收方只保留每个客户端最新的一条，旧的、重放的、JSON 解析不了的都忽略。`seq` 从会话开始时的毫秒时间算起，所以重启后的客户端不会被旧记录压住。
 - **在线判断只用接收方自己的时钟**：超过发送方声明的 `ttl_ms`（默认 20 秒）没有收到新的 `seq` 就视为离线。不同机器的时钟不用对齐。
 - **重连**：`SyncSession::reset()` 也重置在线状态：清空别人的（由新链路重新报告），下一次 `pump` 立即重新发布自己的（新链路没见过）；序号至少跳过一个：Hub 在旧连接断开时替我们发的"离开"用的是"最后一个 + 1"，不跳过的话重连后的第一条会被当作旧消息丢掉，别人要等下一次心跳（默认 5 秒）才重新看到我们。
+- **`editing_props`（正在改的属性）**：应用在这些时候把属性写进去：
+  - 在时间轴、效果控件、属性面板里拖一个值，或在数值框里输入；拖动时连同一起改的其他选中图层的同一属性；
+  - 在查看器里拖图层（移动、缩放、旋转、锚点），改到的每个图层的每个属性；
+  - 任何命令刚改过的最后一个属性（键盘微移、对话框）。
+
+  每个属性记下最后一次动手的时间，超过 4 秒（`EDITING_NOW`）就不再写，所以对方停手几秒后标记消失。在线状态每次变化都发出，最慢每秒检查一次（`Shell::about_to_wait`）。一次修改很多属性的命令（新建图层、导入）不会把所有属性都列出来，只算最后一个。
+- **界面**：别人 `editing_props` 里的属性，在时间轴（属性行和它的图层行）、效果控件、属性面板的名字后面画一个对方颜色的小方块；悬停和读屏都是“小林正在编辑”。和来源层的小圆点并排。本机开始改别人正在改的属性时，状态栏提示一次“小林正在编辑 形状图层 1 ▸ 位置”。修改不会被拦，照常生效，两边同时改的结果由 6.4 的冲突提示说明；同一个人同一个属性，在对方停手之前不重复提示。
+- **兼容**：`editing_props` 是新字段。旧客户端（v0.1.0 起都有 `extra`）把它留在 `extra` 里，原样转发，不出错（`editing_properties_read_back_and_older_clients_pass_them_on`）。`editing` 仍然只是 Prim 路径的列表，旧客户端照常解析，只是里面多了图层。
+- **放不下**：属性列得太多，在线状态超过一条消息的上限时，和选中太大一样按上面的规则处理：不发，工具栏提示“其他人看不到你的选择”。停手之后列表变短，在线状态又能发出去。
 - `SyncSession::presence()` 列出其他在线的人（不含自己）；`editing_by_others(path)` 列出声明正在改 `path`、它的祖先或后代的人（界面据此提示"Alice 正在改这个合成"）；`PumpOutcome::presence_changed` 表示有人上线、离线或状态变了。
 - **Hub**：`Relay` 把每条被接受的在线状态（包括只刷新存活的心跳）转发给其他所有连接；新连接一上来就收到当前所有人的状态；连接断开（`disconnect` 或传输出错）时替那个客户端向其他人发"离开"。
 - **共享目录**：每个客户端用临时文件 + 改名重写自己的 `presence/<client-id>.presence`（一条第 4.2 节格式的记录，内容是编码后的 `Presence` 消息），离开时写一条"离开"记录。读者随轮询读取变了的文件。文件修改时间早于两倍 TTL 的不予理会（崩溃的客户端留下的）；超过一天没动的文件任何人都可以删除，这个"一天"按文件服务器的时钟算（和 4.7 一样写一个探测文件，读数复用一分钟）：本机时钟快了一天以上的客户端不会删掉正在运行的客户端的心跳文件，4.7 把它当作对方还在的证据。判断"早于两倍 TTL"要用文件修改时间对比本地时钟，所以 SMB 服务器和客户端的时钟差不要超过两倍 TTL（默认 40 秒）。
 
 ### 6.3 验证（`crates/bae-sync/tests/presence.rs`）
 
+- `editing_props` 能读回；旧版本的 `PresenceState`（v0.1.0 的字段）解析带 `editing_props` 的在线状态不出错，并原样转发（`editing_properties_read_back_and_older_clients_pass_them_on`）。两个共享同一目录的文档：一方正在拖的图层和属性出现在另一方的协作者里，停手后消失（`apps/bae` 的 `others_see_what_someone_is_changing_until_they_stop`）。
 - 经 Hub：选中、播放头、工作区、建议性锁都能传到其他人；自己看不到自己；状态不变时不重复报告变化；新加入的人立即看到所有人；心跳维持在线远超 TTL，停止心跳后按 TTL 离线；主动离开立即生效；连接断开时其他人立即收到离开。
 - 重放的旧心跳不能改写或复活别人；坏 JSON 被忽略。
 - 连接断开（Hub 替它发了"离开"）后重连并 `reset()`：下一轮 `pump` 别人就重新看到它，它也看到别人（`a_reconnected_client_is_seen_again_at_once`）。

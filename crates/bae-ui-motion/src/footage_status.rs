@@ -74,7 +74,7 @@ impl FootageStatus {
                 let project = resources
                     .get::<bae_ui::files::ProjectFile>()
                     .and_then(|p| p.get());
-                let library = resources.get::<Arc<bae_media::MediaLibrary>>().cloned();
+                let library = library(resources);
                 let shared = self.state.clone();
                 let ctx = ctx.clone();
                 let spawned = std::thread::Builder::new()
@@ -95,6 +95,21 @@ impl FootageStatus {
         }
         state.items.clone()
     }
+}
+
+/// Where decoder failures are remembered: the app's library when it has
+/// one, else the one the renderers on the app's GPU share. The window has no
+/// library of its own; without this, footage the viewer showed as colour bars
+/// kept its ordinary icon here (#1175).
+fn library(resources: &Resources) -> Option<Arc<bae_media::MediaLibrary>> {
+    resources
+        .get::<Arc<bae_media::MediaLibrary>>()
+        .cloned()
+        .or_else(|| {
+            resources
+                .get::<Arc<bae_gpu::GpuContext>>()
+                .and_then(bae_render::footage::shared_media_library)
+        })
 }
 
 /// The footage items of `stage` with their files (`None`: a placeholder,
@@ -261,5 +276,66 @@ mod tests {
         // Relinked or reloaded: tried again.
         library.invalidate(&bad);
         assert_eq!(library.open_error(&bad), None);
+    }
+
+    /// The window gives the panels no media library of its own: footage the
+    /// viewer's renderer could not read (a movie cut short) is found in the
+    /// library the renderers share, and the Project panel and the Timeline
+    /// mark it as they mark a missing file (#1175).
+    #[test]
+    fn footage_the_renderers_could_not_read_is_marked() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cut.png");
+        bae_render::fixture::write_label_png(&path, 8, 8, 0.0).unwrap();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let mut stage = Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let out = reg
+            .execute(
+                &mut stage,
+                &author,
+                "item.import",
+                serde_json::json!({"files": [{"path": path}]}),
+            )
+            .unwrap()
+            .output;
+        let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+        // Cut short after import, as a copy that stopped half way.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(8)
+            .unwrap();
+        // The viewer's renderer tries it, as when it draws the comp.
+        let renderer = bae_render::Renderer::new(gpu.clone());
+        let file = AssetFile::from_prim(&stage.prim(&item).unwrap()).unwrap();
+        let opened = bae_render::AssetFiles::new(None).locator().locate(&file);
+        let opened = opened.path().unwrap().to_owned();
+        let error = renderer
+            .media_library()
+            .info(&opened, &bae_media::OpenOptions::default())
+            .unwrap_err();
+        let mut resources = Resources::new();
+        resources.insert(gpu);
+        let status = FootageStatus::default();
+        let ctx = egui::Context::default();
+        let started = Instant::now();
+        let found = loop {
+            let items = status.items(&stage, &resources, &ctx);
+            if !items.is_empty() || started.elapsed() > Duration::from_secs(10) {
+                break items;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        assert_eq!(
+            found.get(&item),
+            Some(&Unavailable::Unreadable(error.to_string()))
+        );
+        drop(renderer);
     }
 }

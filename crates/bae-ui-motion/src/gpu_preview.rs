@@ -415,6 +415,12 @@ pub(crate) struct GpuPreview {
     /// When the effects of the comp shown were last asked to get ready
     /// ([`GpuPreview::prepare_effects`]).
     effects_prepared: PrepareKey,
+    /// Whether the comp shown has effects that may wait on another process
+    /// ([`comp_may_wait`]), for which comp, project version and effect
+    /// table.
+    may_wait: Option<(CompKey, bool)>,
+    /// Whether the user came back after being away.
+    presence: Presence,
     /// What the last live request was made from.
     live_sent: Option<LiveRequest>,
     /// The viewer is editing (a drag, a nudge, text being typed): frames
@@ -514,6 +520,8 @@ impl GpuPreview {
             live_warmed: None,
             live_warm_frame: None,
             effects_prepared: PrepareKey::default(),
+            may_wait: None,
+            presence: Presence::default(),
             live_sent: None,
             live_edit: None,
             live_texture: None,
@@ -688,7 +696,13 @@ impl GpuPreview {
             .map(|s| s.lock().live_overrides(stage))
             .unwrap_or_default();
         let live_edit = self.live_edit.take();
-        let live = (!overrides.is_empty() || live_edit.is_some()).then(|| overrides.clone());
+        // An AE plug-in's frame waits on its runner for as long as the
+        // plug-in works on it: never on this (the UI's) thread. The
+        // histogram Effect Controls asks for is taken here, though.
+        let wait = !self.engine.renderer.histogram_pending()
+            && self.comp_may_wait(resources, stage, &comp.path);
+        let live =
+            (!overrides.is_empty() || live_edit.is_some() || wait).then(|| overrides.clone());
         self.engine.anim.set_nested_switches(
             crate::prefs::current(resources).bool("composition.switches_affect_nested_comps"),
         );
@@ -1169,16 +1183,32 @@ impl GpuPreview {
     /// ready in the background ([`bae_render::Effect::prepare`]: an AE
     /// plug-in starts and warms up its runner, one plug-in after another)
     /// when the comp, the project or the effect table changed (plug-ins
-    /// found after the comp was shown), so a frame that shows them does
-    /// not wait for that. Not while `busy` (an edit, a drag, playback):
-    /// the comp is looked at once that ends.
+    /// found after the comp was shown), and when the user comes back
+    /// (`input`, `focused`: [`Presence`]) after runners were stopped for
+    /// going unused, so a frame that shows them does not wait for that.
+    /// Not while `busy` (an edit, a drag, playback): the comp is looked at
+    /// once that ends.
     pub(crate) fn prepare_effects(
         &mut self,
         resources: &Resources,
         stage: &Stage,
         comp: &bae_model::PrimPath,
         busy: bool,
+        input: bool,
+        focused: bool,
     ) {
+        // Back after being away, with runners stopped meanwhile: again.
+        if self
+            .presence
+            .returned(std::time::Instant::now(), input, focused)
+        {
+            let readiness = bae_render::effect::readiness_generation();
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "the user came back (effects let go of what they had ready {readiness} times)"
+            );
+            self.effects_prepared.user_returned(readiness);
+        }
         let effects = resources.get::<PreviewEffects>();
         let key = (
             comp.clone(),
@@ -1191,11 +1221,39 @@ impl GpuPreview {
         let Some(effects) = effects else {
             return;
         };
-        for effect in comp_effects(stage, comp) {
+        let names = comp_effects(stage, comp);
+        tracing::debug!(
+            target: "bae_ui_motion::viewer",
+            "the effects of {comp} get ready ({} kinds)",
+            names.len()
+        );
+        for effect in names {
             if let Some(e) = effects.0.get(&bae_render::effect::registry_id(&effect)) {
                 e.prepare();
             }
         }
+    }
+
+    /// [`comp_may_wait`] for `comp`, again only when it, the project or
+    /// the effect table changed.
+    fn comp_may_wait(
+        &mut self,
+        resources: &Resources,
+        stage: &Stage,
+        comp: &bae_model::PrimPath,
+    ) -> bool {
+        let Some(effects) = resources.get::<PreviewEffects>() else {
+            return false;
+        };
+        let key = (comp.clone(), stage.revision(), Some(effects.0.generation()));
+        if let Some((k, wait)) = &self.may_wait
+            && *k == key
+        {
+            return *wait;
+        }
+        let wait = comp_may_wait(stage, comp, &effects.0);
+        self.may_wait = Some((key, wait));
+        wait
     }
 
     /// Live frames shown so far.
@@ -1559,21 +1617,94 @@ fn display_rgba8(image: &bae_gpu::transfer::ImageData, linear: bool) -> [u8; 4] 
     ]
 }
 
+/// A comp, the project version and the effect table's generation: what
+/// a look at the comp's effects holds for.
+pub(crate) type CompKey = (bae_model::PrimPath, u64, Option<u64>);
+
 /// The comp, project version and effect table whose effects were last
-/// asked to get ready ([`GpuPreview::prepare_effects`]).
+/// asked to get ready ([`GpuPreview::prepare_effects`]), and how many times
+/// effects had let go of that then ([`bae_render::effect::readiness_lost`]).
 #[derive(Debug, Default)]
-pub(crate) struct PrepareKey(Option<(bae_model::PrimPath, u64, Option<u64>)>);
+pub(crate) struct PrepareKey {
+    key: Option<CompKey>,
+    readiness: u64,
+}
 
 impl PrepareKey {
     /// Whether to look at the comp of `key` now: never while `busy`, then
     /// once for each comp, project version and effect table.
-    pub(crate) fn due(&mut self, key: (bae_model::PrimPath, u64, Option<u64>), busy: bool) -> bool {
-        if busy || self.0.as_ref() == Some(&key) {
+    pub(crate) fn due(&mut self, key: CompKey, busy: bool) -> bool {
+        if busy || self.key.as_ref() == Some(&key) {
             return false;
         }
-        self.0 = Some(key);
+        self.key = Some(key);
+        self.readiness = bae_render::effect::readiness_generation();
         true
     }
+
+    /// The user came back ([`Presence`]): the comp is looked at again if
+    /// effects let go of what they had ready since (`readiness`).
+    pub(crate) fn user_returned(&mut self, readiness: u64) {
+        if readiness != self.readiness {
+            self.key = None;
+            self.readiness = readiness;
+        }
+    }
+}
+
+/// The user is away after this long without pointer or keyboard input.
+pub(crate) const AWAY: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+/// Whether the user came back to the window: the first pointer or keyboard
+/// input after [`AWAY`] without, the window focused again, or the first
+/// frame after [`AWAY`] without any (an app idle behind others draws
+/// none, not even when it loses the focus).
+#[derive(Debug, Default)]
+pub(crate) struct Presence {
+    last_input: Option<std::time::Instant>,
+    last_frame: Option<std::time::Instant>,
+    focused: bool,
+}
+
+impl Presence {
+    /// This frame's input (`input`: pointer or keys) and focus at `now`:
+    /// whether the user just came back.
+    pub(crate) fn returned(&mut self, now: std::time::Instant, input: bool, focused: bool) -> bool {
+        let away = |t: Option<std::time::Instant>| {
+            t.is_some_and(|t| now.saturating_duration_since(t) >= AWAY)
+        };
+        let back =
+            (input && away(self.last_input)) || (focused && !self.focused) || away(self.last_frame);
+        if focused != self.focused || back {
+            tracing::debug!(
+                target: "bae_ui_motion::viewer",
+                "presence: focused {} -> {focused}, input {input}, since input {:?}, since frame {:?}, back {back}",
+                self.focused,
+                self.last_input.map(|t| now.saturating_duration_since(t)),
+                self.last_frame.map(|t| now.saturating_duration_since(t)),
+            );
+        }
+        if input {
+            self.last_input = Some(now);
+        }
+        self.last_frame = Some(now);
+        self.focused = focused;
+        back
+    }
+}
+
+/// Whether an effect that renders in `comp` ([`comp_effects`]) may wait on
+/// another process ([`bae_render::Effect::may_wait`]).
+pub(crate) fn comp_may_wait(
+    stage: &Stage,
+    comp: &bae_model::PrimPath,
+    effects: &Registry<dyn bae_render::Effect>,
+) -> bool {
+    comp_effects(stage, comp).iter().any(|name| {
+        effects
+            .get(&bae_render::effect::registry_id(name))
+            .is_some_and(|e| e.may_wait())
+    })
 }
 
 /// The match names of the effects that render in `comp` and the comps

@@ -1714,3 +1714,179 @@ fn opening_another_project_asks_then_opens_it() {
         "the .aep's comp is not open"
     );
 }
+
+/// The release smoke list's "AE project" step (#1141): a comp made the way
+/// New Composition makes it (`comp.create` with every setting the dialog
+/// gives, drop-frame and resolution among them), a PNG and a WAV in it, a
+/// keyed layer with Invert, a 3D text layer; saved as `.aep` and opened
+/// again, all of it is there.
+#[test]
+fn a_new_comp_with_footage_effects_and_3d_text_saves_as_aep_and_reopens() {
+    use bae_model::{Time, Value};
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 218, 99, 100, 96, 248, 95, 15,
+        0, 2, 135, 1, 128, 235, 71, 186, 146, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+    ];
+    // Two seconds of silence, 48 kHz mono.
+    let wav_bytes = {
+        let data = 48_000u32 * 2 * 2;
+        let mut out = Vec::new();
+        for chunk in [
+            &b"RIFF"[..],
+            &(36 + data).to_le_bytes(),
+            b"WAVEfmt ",
+            &16u32.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &1u16.to_le_bytes(),
+            &48_000u32.to_le_bytes(),
+            &96_000u32.to_le_bytes(),
+            &2u16.to_le_bytes(),
+            &16u16.to_le_bytes(),
+            b"data",
+            &data.to_le_bytes(),
+        ] {
+            out.extend_from_slice(chunk);
+        }
+        out.resize(out.len() + data as usize, 0);
+        out
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (png, wav) = (dir.path().join("logo.png"), dir.path().join("tone.wav"));
+    fs::write(&png, PNG).unwrap();
+    fs::write(&wav, wav_bytes).unwrap();
+    let mut h = gui();
+    let run = |h: &mut Ui, id: &str, params: Json| {
+        h.state_mut().dispatch(Invocation::with_params(id, params));
+        settle(h);
+        let failed: Vec<_> = h
+            .state()
+            .outcomes
+            .iter()
+            .filter(|(_, o)| o.starts_with("failed"))
+            .collect();
+        assert!(failed.is_empty(), "{id}: {failed:?}");
+    };
+    // What New Composition's OK runs (`comp_settings::Values::params`).
+    run(
+        &mut h,
+        "comp.create",
+        json!({"name": "冒烟", "width": 640, "height": 360, "pixel_aspect": 1.0, "fps": 24.0,
+               "drop_frame": false, "resolution": [1, 1], "start_timecode": Time::ZERO,
+               "duration": Time::from_seconds(2.0), "bg_color": [0.0, 0.0, 0.0, 1.0],
+               "shutter_angle": 180.0, "shutter_phase": 0.0, "samples_per_frame": 16,
+               "adaptive_sample_limit": 128, "preserve_frame_rate": false,
+               "preserve_resolution": false, "renderer": "classic_3d"}),
+    );
+    let comp = bae_motion::query::comps(h.state().stage())[0].clone();
+    run(
+        &mut h,
+        "item.import",
+        json!({"files": [
+            {"path": png, "name": "logo.png", "attrs": {
+                "width": Value::Int(1), "height": Value::Int(1)}},
+            {"path": wav, "name": "tone.wav", "attrs": {
+                "has_audio": Value::Bool(true), "has_video": Value::Bool(false),
+                "duration": Value::Time(Time::from_seconds(2.0))}}]}),
+    );
+    let assets = PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap();
+    let asset = |h: &Ui, name: &str| {
+        let s = h.state().stage();
+        s.children(&assets)
+            .into_iter()
+            .find(|a| bae_motion::query::display_name_of(s, a) == name)
+            .unwrap()
+    };
+    let (logo, tone) = (asset(&h, "logo.png"), asset(&h, "tone.wav"));
+    run(
+        &mut h,
+        "layer.create",
+        json!({"kind": "footage", "comp": comp, "source": logo}),
+    );
+    run(
+        &mut h,
+        "layer.create",
+        json!({"kind": "audio", "comp": comp, "source": tone}),
+    );
+    run(
+        &mut h,
+        "layer.create",
+        json!({"kind": "text", "comp": comp, "name": "标题"}),
+    );
+    let layers = bae_motion::query::comp_layers(h.state().stage(), &comp);
+    let named = |h: &Ui, name: &str| {
+        let s = h.state().stage();
+        bae_motion::query::comp_layers(s, &comp)
+            .into_iter()
+            .find(|l| bae_motion::query::display_name_of(s, l) == name)
+            .unwrap_or_else(|| panic!("no layer {name} in {layers:?}"))
+    };
+    let (picture, title) = (named(&h, "logo.png"), named(&h, "标题"));
+    for (frame, x) in [(0, 100.0), (12, 500.0)] {
+        run(
+            &mut h,
+            "key.set",
+            json!({"path": picture, "attr": "transform:position",
+                   "time": Time::from_seconds(f64::from(frame) / 24.0),
+                   "keyframe": bae_model::Keyframe::linear(Value::Vec3([x, 180.0, 0.0]))}),
+        );
+    }
+    run(
+        &mut h,
+        "effect.apply",
+        json!({"layers": [picture], "match_name": "ADBE Invert"}),
+    );
+    run(
+        &mut h,
+        "attr.set",
+        json!({"path": title, "attr": "three_d", "value": Value::Bool(true)}),
+    );
+
+    let aep = dir.path().join("冒烟.aep");
+    save_as(&mut h, aep.clone());
+    no_surprises(&h);
+    // For After Effects to open and save (tools/ae/aep_check --save-copy).
+    if let Some(out) = std::env::var_os("BAE_SMOKE_AEP_OUT") {
+        fs::copy(&aep, out).unwrap();
+    }
+    assert!(
+        aep.exists() && title_of(&h).contains("冒烟.aep"),
+        "{}",
+        title_of(&h)
+    );
+    reopen(&mut h, &aep);
+    let s = h.state().stage();
+    let comps = bae_motion::query::comps(s);
+    assert_eq!(comps.len(), 1);
+    let comp = &comps[0];
+    assert_eq!(bae_motion::query::display_name_of(s, comp), "冒烟");
+    let names: Vec<String> = bae_motion::query::comp_layers(s, comp)
+        .iter()
+        .map(|l| bae_motion::query::display_name_of(s, l))
+        .collect();
+    for name in ["logo.png", "tone.wav", "标题"] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    let layer = |name: &str| {
+        bae_motion::query::comp_layers(s, comp)
+            .into_iter()
+            .find(|l| bae_motion::query::display_name_of(s, l) == name)
+            .unwrap()
+    };
+    let keys = bae_motion::query::attr_spec(s, &layer("logo.png"), "transform:position")
+        .expect("position keyed")
+        .keyframes
+        .len();
+    assert_eq!(keys, 2);
+    let effects = bae_motion::effect::effects_of(s, &layer("logo.png"));
+    assert_eq!(effects.len(), 1, "{effects:?}");
+    let three_d = s
+        .prim(&layer("标题"))
+        .and_then(|v| bae_motion::query::static_value(&v, "three_d"))
+        .and_then(|v| v.as_bool());
+    assert_eq!(three_d, Some(true));
+}
+
+fn title_of(h: &Ui) -> String {
+    title(h)
+}

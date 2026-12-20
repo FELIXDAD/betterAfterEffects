@@ -8,7 +8,7 @@ pub(super) struct RadioWaves {
 const MAX_WAVES: usize = 128;
 pub(super) const PASS: Pass = Pass {
     label: "bae.effects.radio-waves",
-    shader: include_str!("waves.wgsl"),
+    shader: bae_gpu::wgsl!("waves.wgsl"),
     bytes: 160 + 64 * MAX_WAVES as u32,
 };
 

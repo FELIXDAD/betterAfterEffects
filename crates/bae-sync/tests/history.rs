@@ -512,3 +512,82 @@ fn agents_revert_through_the_command_registry() {
     );
     assert!(matches!(bad_peer, Err(CommandError::InvalidParams { .. })));
 }
+
+/// The project's layout (spec 2.5): none until someone publishes one; then
+/// the stack and path mappings as published, the same after saving and
+/// loading the history and after a sync; publishing the same again changes
+/// nothing (no new op for every pump).
+#[test]
+fn a_published_layout_is_read_back_everywhere() {
+    use bae_sync::Layout;
+    let mut history = History::new();
+    assert!(history.layout().is_none());
+    let layout = Layout {
+        layer_stack: vec![sl("notes"), sl("agent/claude"), SublayerId::root()],
+        path_mappings: vec![bae_model::PathMapping {
+            from: "Z:/".into(),
+            to: "/Volumes/NAS/".into(),
+        }],
+    };
+    let alice = author("user:alice");
+    assert!(history.set_layout(&alice, &layout).unwrap());
+    let version = history.version();
+    assert!(!history.set_layout(&alice, &layout).unwrap());
+    assert_eq!(history.version(), version, "nothing written again");
+    assert_eq!(history.layout(), Some(layout.clone()));
+    let reloaded = History::from_snapshot(&history.export_snapshot().unwrap()).unwrap();
+    assert_eq!(reloaded.layout(), Some(layout.clone()));
+    let mut other = History::new();
+    other
+        .import(&history.export_updates(&Default::default()).unwrap())
+        .unwrap();
+    assert_eq!(other.layout(), Some(layout));
+}
+
+/// The names people go by: each writes their own, only when it changes; a
+/// copy synced from another gets them; last writer wins per author; an
+/// empty name removes the entry; a history from before the map reads none.
+#[test]
+fn names_are_written_by_their_authors_and_reach_the_others() {
+    let alice = bae_model::AuthorId::new("user:alice").unwrap();
+    let bob = bae_model::AuthorId::new("user:bob").unwrap();
+    let mut a = bae_sync::History::new();
+    // A history from before the map (older builds never write it).
+    let old = a.export_snapshot().unwrap();
+    assert!(
+        bae_sync::History::from_snapshot(&old)
+            .unwrap()
+            .names()
+            .is_empty()
+    );
+
+    assert!(a.set_name(&alice, Some(" 小林 ")).unwrap());
+    assert!(
+        !a.set_name(&alice, Some("小林")).unwrap(),
+        "the same name again"
+    );
+    assert_eq!(a.name_of(&alice).as_deref(), Some("小林"));
+
+    let mut b = bae_sync::History::from_snapshot(&a.export_snapshot().unwrap()).unwrap();
+    assert_eq!(b.name_of(&alice).as_deref(), Some("小林"));
+    assert!(b.set_name(&bob, Some("Alex")).unwrap());
+    a.import(&b.export_updates(&a.version()).unwrap()).unwrap();
+    let names = a.names();
+    assert_eq!(names.get(&alice).map(String::as_str), Some("小林"));
+    assert_eq!(names.get(&bob).map(String::as_str), Some("Alex"));
+
+    // Renamed: the newer one wins on both copies.
+    assert!(a.set_name(&alice, Some("林小")).unwrap());
+    b.import(&a.export_updates(&b.version()).unwrap()).unwrap();
+    assert_eq!(b.name_of(&alice).as_deref(), Some("林小"));
+
+    // Cleared: back to the account name.
+    assert!(b.set_name(&bob, Some("  ")).unwrap());
+    assert_eq!(b.name_of(&bob), None);
+    assert!(!b.names().contains_key(&bob));
+    assert!(!b.set_name(&bob, None).unwrap());
+
+    // The old snapshot still imports into a history with names.
+    a.import(&old).unwrap();
+    assert_eq!(a.name_of(&alice).as_deref(), Some("林小"));
+}
