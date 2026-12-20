@@ -71,6 +71,8 @@
 
 - [x] 命令行合成选择与 Windows 版本资源（#214、#217）：`bae render --comp` 支持界面显示名、内部名称和路径。重名时列出候选路径，找不到时列出工程里的合成。Windows 构建时按 Cargo 版本生成 `VERSIONINFO`，与图标一起链接；打包时检查资源类型，Windows CI 从发布 zip 解出 exe 并读取版本字段。
 
+- [x] 同一条告警每次运行只记一次（#1239，2026-12-20，09 sync 的 worker 改的）：`logging.rs` 加了 `WarnOnce` 层，目标和各字段都相同的 WARN 不再写第二次（stderr 和日志文件都是），ERROR 和别的级别照写；最多记 4096 条不同的告警，满了重新开始。起因是 Loro 读旧版本工程层时一次写两千多条 `Missing in parent's children`。
+
 后续（不阻塞合并）：
 
 - 浮动面板的原生多窗口（每个 egui 视口一个 winit 窗口和 surface，共用同一设备）；目前用 `set_embed_viewports(true)` 画在主窗口内。

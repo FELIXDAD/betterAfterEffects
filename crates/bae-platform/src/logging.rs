@@ -192,6 +192,7 @@ pub fn init(options: &LogOptions) -> Result<LogGuard, LogError> {
 
     tracing_subscriber::registry()
         .with(filter)
+        .with(WarnOnce::default())
         .with(stderr_layer)
         .with(file_layer)
         .try_init()
@@ -200,6 +201,68 @@ pub fn init(options: &LogOptions) -> Result<LogGuard, LogError> {
 
     tracing::debug!(filter = %filter_str, file = ?file_path, "logging initialized");
     Ok(LogGuard)
+}
+
+/// Each warning once per session (#1239): a library can log the same
+/// warning thousands of times in a moment (Loro's `Missing in parent's
+/// children` while a version of a sublayer is read: 2,046 lines and 200 KB
+/// for one read), burying the rest of the log. A warning with the same
+/// target and fields as one written before is not written again, to stderr
+/// nor to the file; errors and other levels always are.
+struct WarnOnce(Mutex<std::collections::HashSet<u64>>);
+
+impl Default for WarnOnce {
+    fn default() -> Self {
+        WarnOnce(Mutex::new(std::collections::HashSet::new()))
+    }
+}
+
+/// Distinct warnings remembered; then the memory starts over (each of them
+/// may be written once more).
+const WARNINGS_REMEMBERED: usize = 4096;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for WarnOnce {
+    fn event_enabled(
+        &self,
+        event: &tracing::Event<'_>,
+        _: tracing_subscriber::layer::Context<'_, S>,
+    ) -> bool {
+        if *event.metadata().level() != tracing::Level::WARN {
+            return true;
+        }
+        use std::hash::{Hash as _, Hasher as _};
+        let mut key = WarningKey(std::hash::DefaultHasher::new());
+        event.metadata().target().hash(&mut key.0);
+        event.record(&mut key);
+        let key = key.0.finish();
+        let mut seen = self.0.lock();
+        if seen.len() >= WARNINGS_REMEMBERED {
+            seen.clear();
+        }
+        seen.insert(key)
+    }
+}
+
+/// Hashes an event's fields, names and values ([`WarnOnce`]).
+struct WarningKey(std::hash::DefaultHasher);
+
+impl tracing::field::Visit for WarningKey {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        use std::fmt::Write as _;
+        use std::hash::Hash as _;
+        field.name().hash(&mut self.0);
+        let _ = write!(HashWriter(&mut self.0), "{value:?}");
+    }
+}
+
+struct HashWriter<'a>(&'a mut std::hash::DefaultHasher);
+
+impl std::fmt::Write for HashWriter<'_> {
+    fn write_str(&mut self, s: &str) -> std::fmt::Result {
+        use std::hash::Hasher as _;
+        self.0.write(s.as_bytes());
+        Ok(())
+    }
 }
 
 /// Path of the current session log file (if file logging is active).
@@ -498,6 +561,78 @@ impl<'a> MakeWriter<'a> for SinkWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same warning (target and fields) is written once; another
+    /// warning, or the same text with another value, is written too, and
+    /// errors every time (#1239).
+    #[test]
+    fn a_warning_is_written_once() {
+        use std::sync::Arc;
+        use tracing_subscriber::layer::SubscriberExt as _;
+
+        #[derive(Default)]
+        struct Count(std::sync::Mutex<Vec<(tracing::Level, String)>>);
+        struct Capture(Arc<Count>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Capture {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                struct Message(String);
+                impl tracing::field::Visit for Message {
+                    fn record_debug(
+                        &mut self,
+                        field: &tracing::field::Field,
+                        value: &dyn std::fmt::Debug,
+                    ) {
+                        if field.name() == "message" {
+                            self.0 = format!("{value:?}");
+                        }
+                    }
+                }
+                let mut m = Message(String::new());
+                event.record(&mut m);
+                self.0
+                    .0
+                    .lock()
+                    .unwrap()
+                    .push((*event.metadata().level(), m.0));
+            }
+        }
+        let count = Arc::new(Count::default());
+        let subscriber = tracing_subscriber::registry()
+            .with(WarnOnce::default())
+            .with(Capture(count.clone()));
+        tracing::subscriber::with_default(subscriber, || {
+            for _ in 0..2046 {
+                tracing::warn!("Missing in parent's children");
+            }
+            tracing::warn!(layer = "a", "cannot read");
+            tracing::warn!(layer = "b", "cannot read");
+            tracing::warn!(layer = "a", "cannot read");
+            tracing::error!("failed");
+            tracing::error!("failed");
+            tracing::info!("note");
+            tracing::info!("note");
+        });
+        let got = count.0.lock().unwrap().clone();
+        let levels: Vec<tracing::Level> = got.iter().map(|(l, _)| *l).collect();
+        use tracing::Level;
+        assert_eq!(
+            levels,
+            [
+                Level::WARN,
+                Level::WARN,
+                Level::WARN,
+                Level::ERROR,
+                Level::ERROR,
+                Level::INFO,
+                Level::INFO
+            ]
+        );
+        assert_eq!(got[0].1, "Missing in parent's children");
+    }
 
     #[test]
     fn filter_precedence_and_parsing() {
