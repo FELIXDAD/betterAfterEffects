@@ -2297,3 +2297,64 @@ fn effect_controls_show_pointers_on_parameter_rows() {
         Some(PointerAt::Property { path: effect, attr })
     );
 }
+
+/// A checkbox parameter's row has pointers too (its name is beside the box,
+/// its row is the empty name column), and this user's pointer over it is
+/// that parameter.
+#[test]
+fn effect_controls_show_pointers_on_a_checkbox_row() {
+    use bae_ui::pointers::{Pointer, PointerAt, PointerKind, Pointers};
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    fx.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    );
+    let effect = bae_motion::effect::effects_of(&fx.stage, &layer)
+        .into_iter()
+        .next()
+        .unwrap();
+    let reg = registries(&fx.resources).unwrap();
+    let def = reg.def("ADBE Gaussian Blur 2").unwrap();
+    let checkbox = def
+        .params
+        .iter()
+        .find(|p| matches!(p.kind, bae_model::ParamKind::Checkbox))
+        .expect("Gaussian Blur has a checkbox")
+        .id;
+    let attr = bae_model::effect::param_attr(checkbox);
+    let pointers = Pointers::default();
+    fx.resources.insert(pointers.clone());
+    pointers.set(
+        "agents",
+        vec![Pointer {
+            id: "agent:claude#row".into(),
+            name: "claude".into(),
+            color: egui::Color32::from_rgb(0xd9, 0x4f, 0xc4),
+            kind: PointerKind::Agent,
+            at: PointerAt::Property {
+                path: effect.clone(),
+                attr: attr.clone(),
+            },
+            doing: None,
+        }],
+    );
+    let mut panel = crate::EffectControlsPanel::default();
+    fx.frame("effect_controls", &mut panel);
+    fx.frame("effect_controls", &mut panel);
+    let drawn: Vec<(String, Pos2)> = fx
+        .ctx
+        .data(|d| d.get_temp(egui::Id::new(("pointer_drawn", "effect_controls"))))
+        .unwrap_or_default();
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    fx.frame_with_input(
+        "effect_controls",
+        &mut panel,
+        vec![egui::Event::PointerMoved(drawn[0].1)],
+    );
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+    assert_eq!(
+        session.lock().my_pointer(),
+        Some(PointerAt::Property { path: effect, attr })
+    );
+}
