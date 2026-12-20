@@ -3839,9 +3839,18 @@ impl ApplicationHandler<UserEvent> for Shell {
                     .as_ref()
                     .and_then(|m| m.contributed_invocation(id))
                     .unwrap_or_else(|| menu::invocation(id));
-                if !self
-                    .workspace
-                    .accepts_native_menu(self.app.resources(), &inv)
+                // Cut, Copy, Paste, Select All, Undo and Redo edit a focused
+                // text field also in a modal dialog (a hub's token pasted into
+                // the hub dialog); every other command waits for the dialog.
+                let text_edit = menu::TEXT_EDIT_ACTIONS.contains(&inv.id.as_str())
+                    && self
+                        .view
+                        .as_ref()
+                        .is_some_and(|v| v.egui_ctx.text_edit_focused());
+                if !text_edit
+                    && !self
+                        .workspace
+                        .accepts_native_menu(self.app.resources(), &inv)
                 {
                     return;
                 }
