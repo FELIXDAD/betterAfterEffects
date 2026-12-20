@@ -301,7 +301,7 @@ impl History {
             use std::io::Write;
             let mut f = fs::File::create(&tmp)?;
             f.write_all(&bytes)?;
-            f.sync_all()?;
+            bae_model::durable::sync_file(&f)?;
             drop(f);
             fs::rename(&tmp, &path)
         };

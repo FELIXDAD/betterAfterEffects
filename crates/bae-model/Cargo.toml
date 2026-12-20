@@ -23,6 +23,12 @@ indexmap.workspace = true
 zip.workspace = true
 # `pure`: no C/assembly build (fingerprints only need to be correct; keeps cross-target checks working).
 blake3 = { workspace = true, features = ["pure"] }
+# Logs the fallback of `durable::sync_file` once (#1188).
+tracing.workspace = true
+
+# `fsync` where `F_FULLFSYNC` is not supported (SMB shares on macOS, #1188).
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
