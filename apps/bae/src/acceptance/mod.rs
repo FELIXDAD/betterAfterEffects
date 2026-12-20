@@ -57,6 +57,7 @@ mod media_panels;
 mod memory_preferences;
 #[cfg(any(target_os = "macos", windows))]
 mod menus;
+mod modal_text_edit;
 mod panel_parity;
 mod preference_controls;
 mod preview_preferences;
@@ -716,6 +717,37 @@ pub(crate) fn to_front(h: &mut Ui, panel: &str) {
 
 /// One input event in its own frame, then the dispatch: what the shell does
 /// for an event that arrives on its own (`about_to_wait` after each redraw).
+/// A native menu click on the contributed item `registry_id` as
+/// `shell::Shell` takes it (`UserEvent::Menu`): Cut, Copy, Paste, Select
+/// All, Undo and Redo go to a focused text field, also in a modal dialog
+/// (`shell::menu::native_menu_runs`); anything else is queued unless a modal
+/// dialog holds it, as [`Gui::menu`]. `clipboard`: the text Paste pastes.
+/// `false`: the command did not run.
+pub(crate) fn native_menu(h: &mut Ui, registry_id: &str, clipboard: &str) -> bool {
+    use crate::shell::menu;
+    let focused = h.ctx.text_edit_focused();
+    let item = h.state().menu_item(registry_id);
+    let id = item.invocation.id.clone();
+    let text = focused && menu::TEXT_EDIT_ACTIONS.contains(&id.as_str());
+    // `AppMenu::sync` keeps these enabled while a text field has the keyboard.
+    if !item.enabled && !text {
+        return false;
+    }
+    let g = h.state_mut();
+    if !menu::native_menu_runs(&id, focused, || {
+        g.workspace
+            .accepts_native_menu(g.app.resources(), &item.invocation)
+    }) {
+        return false;
+    }
+    if text {
+        send(h, menu::text_edit_event(&id, || clipboard.to_owned()));
+    } else {
+        h.state_mut().pending.push(item.invocation);
+    }
+    true
+}
+
 pub(crate) fn send(h: &mut Ui, event: Event) {
     h.input_mut().events.push(event);
     frame(h);
