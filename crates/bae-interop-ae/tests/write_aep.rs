@@ -477,3 +477,118 @@ fn movie_uses_a_rational_duration_and_fixed_point_rate() {
         Some(Value::FrameRate(FrameRate::FPS_25))
     );
 }
+
+/// `bytes` (an .aep) as AE wrote it before 2023: each layer's header
+/// (`ldta`) ends before the matte layer (its last 4 bytes).
+fn before_2023(bytes: &[u8]) -> Vec<u8> {
+    fn chunks(mut data: &[u8], out: &mut Vec<u8>) {
+        while data.len() >= 8 {
+            let id: [u8; 4] = data[..4].try_into().unwrap();
+            let size = u32::from_be_bytes(data[4..8].try_into().unwrap()) as usize;
+            let body = &data[8..8 + size];
+            let start = out.len();
+            out.extend(id);
+            out.extend([0; 4]);
+            match &id {
+                b"LIST" if &body[..4] != b"btdk" => {
+                    out.extend(&body[..4]);
+                    chunks(&body[4..], out);
+                }
+                b"ldta" => {
+                    assert_eq!(body.len(), 164);
+                    out.extend(&body[..160]);
+                }
+                _ => out.extend(body),
+            }
+            let len = out.len() - start - 8;
+            out[start + 4..start + 8].copy_from_slice(&(len as u32).to_be_bytes());
+            if len % 2 == 1 {
+                out.push(0);
+            }
+            data = &data[(8 + size + size % 2).min(data.len())..];
+        }
+    }
+    let mut out = bytes[..12].to_vec();
+    chunks(&bytes[12..], &mut out);
+    let len = out.len() - 8;
+    out[4..8].copy_from_slice(&(len as u32).to_be_bytes());
+    out
+}
+
+/// Before AE 2023 a layer's track matte was the layer above it and the
+/// file names no matte layer: read so (as AE 26 opens such a project).
+/// A file from AE 2023 on keeps what it names: a matte type without a
+/// matte layer is no matte.
+#[test]
+fn track_mattes_of_projects_before_2023_are_the_layer_above() {
+    let mut doc = example();
+    let comp = &mut doc.prims[1].children[0];
+    let solid = |name: &str, matte: Option<(&str, Option<&str>)>| {
+        let mut attrs = vec![
+            ("name", Value::String(name.into())),
+            ("kind", Value::Enum("solid".into())),
+            (
+                "source",
+                Value::PrimRef(PrimPath::new("/assets/Tile").unwrap()),
+            ),
+        ];
+        if let Some((mode, layer)) = matte {
+            attrs.push(("track_matte", Value::Enum(mode.into())));
+            if let Some(l) = layer {
+                attrs.push((
+                    "track_matte_layer",
+                    Value::PrimRef(PrimPath::new(&format!("/comps/Main/layers/{l}")).unwrap()),
+                ));
+            }
+        }
+        node(name, PrimType::LAYER, attrs)
+    };
+    comp.children[0].children = vec![
+        solid("Matte", None),
+        solid("Footage", Some(("alpha", None))),
+        solid("Plate", Some(("luma_inverted", Some("Matte")))),
+    ];
+    let mattes = |bytes: &[u8]| {
+        let back = aep::read_aep(bytes, "mattes.aep").unwrap();
+        let comp = &back
+            .prims
+            .iter()
+            .find(|g| g.name == "comps")
+            .unwrap()
+            .children[0];
+        comp.children[0]
+            .children
+            .iter()
+            .map(|l| {
+                let attr = |k: &str| l.spec.attrs.get(k).and_then(|a| a.value.clone());
+                let mode = match attr("track_matte") {
+                    Some(Value::Enum(m)) => m,
+                    _ => "none".into(),
+                };
+                let layer = match attr("track_matte_layer") {
+                    Some(Value::PrimRef(p)) => p.as_str().rsplit('/').next().unwrap().to_owned(),
+                    _ => String::new(),
+                };
+                (l.name.clone(), mode, layer)
+            })
+            .collect::<Vec<_>>()
+    };
+    let s = |a: &str, b: &str, c: &str| (a.to_owned(), b.to_owned(), c.to_owned());
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
+    assert_eq!(
+        mattes(&bytes),
+        [
+            s("Matte", "none", ""),
+            s("Footage", "alpha", ""),
+            s("Plate", "luma_inverted", "Matte"),
+        ]
+    );
+    assert_eq!(
+        mattes(&before_2023(&bytes)),
+        [
+            s("Matte", "none", ""),
+            s("Footage", "alpha", "Matte"),
+            s("Plate", "luma_inverted", "Footage"),
+        ]
+    );
+}

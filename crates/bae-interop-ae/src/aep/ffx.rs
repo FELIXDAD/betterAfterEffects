@@ -168,6 +168,7 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         source: None,
         parent: None,
         matte_layer: None,
+        matte_above: false,
         start: 0.0,
         in_point: 0.0,
         out_point: 0.0,

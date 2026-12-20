@@ -963,7 +963,7 @@ impl<'a> Reader<'a> {
             .collect();
         let mut names: Vec<String> = Vec::new();
         let mut ids: HashMap<u32, String> = HashMap::new();
-        let infos: Vec<LayerInfo> = lists
+        let mut infos: Vec<LayerInfo> = lists
             .iter()
             .map(|l| {
                 let info = LayerInfo::read(l, self);
@@ -975,6 +975,13 @@ impl<'a> Reader<'a> {
                 info
             })
             .collect();
+        // Before AE 2023 a layer's track matte was the layer above it, and
+        // the file names none; AE 26 names that layer when it opens one.
+        for i in 1..infos.len() {
+            if infos[i].matte != 0 && infos[i].matte_layer.is_none() && infos[i].matte_above {
+                infos[i].matte_layer = Some(infos[i - 1].id);
+            }
+        }
         let mut layers = Vec::new();
         let mut report = std::mem::take(&mut self.report);
         for (info, (list, name)) in infos.iter().zip(lists.iter().zip(&names)) {
@@ -3339,6 +3346,9 @@ struct LayerInfo {
     source: Option<u32>,
     parent: Option<u32>,
     matte_layer: Option<u32>,
+    /// The header has no matte layer at all (AE before 2023, where a
+    /// layer's track matte is the layer above it).
+    matte_above: bool,
     /// Comp time of layer time 0, seconds.
     start: f64,
     /// In and out points in layer time, seconds.
@@ -3416,6 +3426,7 @@ impl LayerInfo {
             source,
             parent: f.u32(132).filter(|p| *p != 0),
             matte_layer: f.u32(160).filter(|p| *p != 0),
+            matte_above: f.u32(160).is_none(),
             start: f.ratio(12, 16).unwrap_or(0.0),
             in_point: f.ratio(20, 24).unwrap_or(0.0),
             out_point: f.ratio(28, 32).unwrap_or(0.0),
