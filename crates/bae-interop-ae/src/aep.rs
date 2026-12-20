@@ -40,6 +40,7 @@ pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
 };
 mod ffx;
+mod legacy;
 mod pard;
 mod update;
 use crate::import::{sanitize, unique_name};
@@ -626,6 +627,11 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
             set(&mut spec, attr, Value::Bool(true));
         }
     }
+    set(
+        &mut spec,
+        "expression_engine",
+        Value::Enum(legacy::expression_engine(root).into()),
+    );
     spec
 }
 
@@ -975,13 +981,7 @@ impl<'a> Reader<'a> {
                 info
             })
             .collect();
-        // Before AE 2023 a layer's track matte was the layer above it, and
-        // the file names none; AE 26 names that layer when it opens one.
-        for i in 1..infos.len() {
-            if infos[i].matte != 0 && infos[i].matte_layer.is_none() && infos[i].matte_above {
-                infos[i].matte_layer = Some(infos[i - 1].id);
-            }
-        }
+        legacy::track_mattes(&mut infos);
         let mut layers = Vec::new();
         let mut report = std::mem::take(&mut self.report);
         for (info, (list, name)) in infos.iter().zip(lists.iter().zip(&names)) {

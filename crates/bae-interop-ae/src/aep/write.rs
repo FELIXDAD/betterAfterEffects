@@ -1665,8 +1665,17 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
     } else if gamma != 2.2 {
         return Err(format_error("unsupported working gamma"));
     }
+    // AE's names for the project's expression engine.
     let mut engine = Chunks::default();
-    engine.text("javascript-1.0");
+    engine.text(
+        match doc
+            .root("project")
+            .and_then(|p| string(p, "expression_engine"))
+        {
+            Some("extendscript") => "extendscript",
+            _ => "javascript-1.0",
+        },
+    );
     out.list(b"ExEn", engine);
     out.list(b"Fold", fold);
     // The workspace the project was saved in: its name's length, the name in

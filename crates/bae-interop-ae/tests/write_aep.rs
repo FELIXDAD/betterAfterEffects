@@ -478,41 +478,61 @@ fn movie_uses_a_rational_duration_and_fixed_point_rate() {
     );
 }
 
-/// `bytes` (an .aep) as AE wrote it before 2023: each layer's header
-/// (`ldta`) ends before the matte layer (its last 4 bytes).
-fn before_2023(bytes: &[u8]) -> Vec<u8> {
-    fn chunks(mut data: &[u8], out: &mut Vec<u8>) {
+/// `bytes` (an .aep) with its chunks rewritten by `edit` (a chunk's id,
+/// for a list its type too, and body; `None` leaves the chunk out).
+fn rewrite(bytes: &[u8], edit: &dyn Fn(&[u8; 4], &[u8]) -> Option<Vec<u8>>) -> Vec<u8> {
+    fn chunks(
+        mut data: &[u8],
+        out: &mut Vec<u8>,
+        edit: &dyn Fn(&[u8; 4], &[u8]) -> Option<Vec<u8>>,
+    ) {
         while data.len() >= 8 {
             let id: [u8; 4] = data[..4].try_into().unwrap();
             let size = u32::from_be_bytes(data[4..8].try_into().unwrap()) as usize;
             let body = &data[8..8 + size];
+            data = &data[(8 + size + size % 2).min(data.len())..];
+            let ty: [u8; 4] = if &id == b"LIST" {
+                body[..4].try_into().unwrap()
+            } else {
+                id
+            };
+            let Some(body) = edit(&ty, body) else {
+                continue;
+            };
             let start = out.len();
             out.extend(id);
             out.extend([0; 4]);
-            match &id {
-                b"LIST" if &body[..4] != b"btdk" => {
-                    out.extend(&body[..4]);
-                    chunks(&body[4..], out);
-                }
-                b"ldta" => {
-                    assert_eq!(body.len(), 164);
-                    out.extend(&body[..160]);
-                }
-                _ => out.extend(body),
+            if &id == b"LIST" && &ty != b"btdk" {
+                out.extend(&body[..4]);
+                chunks(&body[4..], out, edit);
+            } else {
+                out.extend(&body);
             }
             let len = out.len() - start - 8;
             out[start + 4..start + 8].copy_from_slice(&(len as u32).to_be_bytes());
             if len % 2 == 1 {
                 out.push(0);
             }
-            data = &data[(8 + size + size % 2).min(data.len())..];
         }
     }
     let mut out = bytes[..12].to_vec();
-    chunks(&bytes[12..], &mut out);
+    chunks(&bytes[12..], &mut out, edit);
     let len = out.len() - 8;
     out[4..8].copy_from_slice(&(len as u32).to_be_bytes());
     out
+}
+
+/// `bytes` (an .aep) as AE wrote it before 2023: each layer's header
+/// (`ldta`) ends before the matte layer (its last 4 bytes).
+fn before_2023(bytes: &[u8]) -> Vec<u8> {
+    rewrite(bytes, &|ty, body| {
+        Some(if ty == b"ldta" {
+            assert_eq!(body.len(), 164);
+            body[..160].to_vec()
+        } else {
+            body.to_vec()
+        })
+    })
 }
 
 /// Before AE 2023 a layer's track matte was the layer above it and the
@@ -591,4 +611,32 @@ fn track_mattes_of_projects_before_2023_are_the_layer_above() {
             s("Plate", "luma_inverted", "Footage"),
         ]
     );
+}
+
+/// The expression engine is saved and read as AE names it; a project
+/// before AE 16.0 (no engine saved) runs on Legacy ExtendScript.
+#[test]
+fn the_expression_engine_is_kept_and_old_projects_are_extendscript() {
+    let engine = |bytes: &[u8]| {
+        let back = aep::read_aep(bytes, "engine.aep").unwrap();
+        let project = back.prims.iter().find(|p| p.name == "project").unwrap();
+        project.spec.attrs["expression_engine"].value.clone()
+    };
+    let doc = example();
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
+    assert_eq!(engine(&bytes), Some(Value::Enum("javascript".into())));
+    let before_16 = rewrite(&bytes, &|ty, body| (ty != b"ExEn").then(|| body.to_vec()));
+    assert!(before_16.len() < bytes.len());
+    assert_eq!(engine(&before_16), Some(Value::Enum("extendscript".into())));
+
+    let mut doc = example();
+    doc.prims.push(node(
+        "project",
+        PrimType::PROJECT,
+        vec![("expression_engine", Value::Enum("extendscript".into()))],
+    ));
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
+    // As AE 26.2.1 saves a Legacy ExtendScript project.
+    assert!(bytes.windows(12).any(|w| w == b"extendscript"));
+    assert_eq!(engine(&bytes), Some(Value::Enum("extendscript".into())));
 }
