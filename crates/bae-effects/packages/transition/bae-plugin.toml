@@ -139,6 +139,14 @@ implementation = "wgsl"
 ae_match_names = ["CC Light Wipe"]
 shader = "shaders/cc_light_wipe.wgsl"
 
+[effect.roi]
+read = "32768"
+
+[[effect.pass]]
+entry = "cc_light_wipe"
+reads = ["input"]
+writes = "output"
+
 [[effect.param]]
 id = 1
 key = "completion"
