@@ -15,7 +15,8 @@
 
 use std::collections::BTreeMap;
 
-use bae_model::{Command, CommandError, LayerKind, Op, PrimPath, Stage, Time, Transaction, Value};
+use bae_model::commands::move_everywhere;
+use bae_model::{Command, CommandError, LayerKind, PrimPath, Stage, Time, Transaction, Value};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -420,16 +421,7 @@ impl Command for Precompose {
                 .layers
                 .child(layer.name())
                 .map_err(|e| fail(e.to_string()))?;
-            tx.apply(Op::MovePrim {
-                from: layer.clone(),
-                to: to.clone(),
-                index: Some(i),
-            })?;
-            if tx.stage().has_prim(layer) {
-                return Err(fail(format!(
-                    "{layer} has opinions in another sublayer and cannot move"
-                )));
-            }
+            move_everywhere(tx, layer, &to, Some(i))?;
             moved.insert(layer.clone(), to);
         }
         crate::essential::follow_moved(tx, &comp, &created.path, &moved)?;

@@ -102,18 +102,22 @@ pub(crate) fn set(
     Ok(())
 }
 
-/// Replace the edit target's whole opinion about an attribute.
+/// Replace the edit target's whole opinion about an attribute; an empty one
+/// clears it ([`Transaction::clear_attr`]).
 pub(crate) fn write_attr(
     tx: &mut Transaction<'_>,
     path: &PrimPath,
     attr: &str,
     spec: AttrSpec,
 ) -> Result<(), CommandError> {
+    if spec.is_empty() {
+        return Ok(tx.clear_attr(path, attr)?);
+    }
     tx.ensure_spec(path)?;
     tx.apply(Op::SetAttr {
         path: path.clone(),
         attr: attr.to_owned(),
-        spec: (!spec.is_empty()).then_some(spec),
+        spec: Some(spec),
     })?;
     Ok(())
 }

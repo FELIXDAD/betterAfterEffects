@@ -647,9 +647,19 @@ impl bae_model::Command for RemoveEffects {
     }
 }
 
-/// Deletes `paths` in every sublayer that has a spec for them.
+/// Deletes `paths` in every sublayer that has a spec for them, with what a
+/// comp's Essential Graphics list publishes of them.
 pub(crate) fn delete_all(tx: &mut Transaction<'_>, paths: &[PrimPath]) -> Result<(), CommandError> {
     let comps = crate::essential::comps_around(tx.stage(), paths);
+    delete_everywhere(tx, paths)?;
+    crate::essential::forget_deleted(tx, &comps)
+}
+
+/// Deletes `paths` in every sublayer that has a spec for them.
+pub(crate) fn delete_everywhere(
+    tx: &mut Transaction<'_>,
+    paths: &[PrimPath],
+) -> Result<(), CommandError> {
     for path in paths {
         let stack: Vec<_> = tx.stage().layer_stack().to_vec();
         for id in stack {
@@ -658,7 +668,7 @@ pub(crate) fn delete_all(tx: &mut Transaction<'_>, paths: &[PrimPath]) -> Result
             }
         }
     }
-    crate::essential::forget_deleted(tx, &comps)
+    Ok(())
 }
 
 pub struct RemoveAllEffects;
@@ -1011,7 +1021,7 @@ fn paste_one(
     let index = match replaced {
         Some(e) => {
             let at = tx.stage().children(&folder).iter().position(|x| x == e);
-            tx.apply(Op::DeletePrim { path: e.clone() })?;
+            delete_all(tx, std::slice::from_ref(e))?;
             at
         }
         None => None,

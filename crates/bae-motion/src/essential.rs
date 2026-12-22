@@ -10,14 +10,16 @@
 
 use std::collections::BTreeMap;
 
+use bae_model::commands::move_everywhere;
 use bae_model::essential::{self, FOLDER};
 use bae_model::{
-    Command, CommandError, ModelError, Op, PrimPath, PrimType, Stage, Transaction, Value,
-    ValueType, schema,
+    Command, CommandError, ModelError, PrimPath, PrimType, Stage, Transaction, Value, ValueType,
+    schema,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::effect::delete_everywhere;
 use crate::util::{child, create, ensure_folder, fail, set};
 
 /// The comp holding `path` (the nearest comp among its ancestors).
@@ -393,11 +395,7 @@ impl Command for Move {
             return Err(fail("groups cannot go into groups"));
         }
         let to = child(&parent, p.path.name())?;
-        tx.apply(Op::MovePrim {
-            from: p.path,
-            to: to.clone(),
-            index: Some(p.index),
-        })?;
+        move_everywhere(tx, &p.path, &to, Some(p.index))?;
         Ok(EntryOutput { path: to })
     }
 }
@@ -441,21 +439,10 @@ impl Command for Remove {
             }
             for layer in layers_showing(tx.stage(), &comp) {
                 for attr in &attrs {
-                    if tx
-                        .stage()
-                        .prim(&layer)
-                        .is_some_and(|v| v.attr(attr).is_some())
-                    {
-                        tx.ensure_spec(&layer)?;
-                        tx.apply(Op::SetAttr {
-                            path: layer.clone(),
-                            attr: attr.clone(),
-                            spec: None,
-                        })?;
-                    }
+                    tx.clear_attr(&layer, attr)?;
                 }
             }
-            tx.apply(Op::DeletePrim { path: path.clone() })?;
+            delete_everywhere(tx, std::slice::from_ref(path))?;
         }
         Ok(())
     }

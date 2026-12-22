@@ -1402,6 +1402,49 @@ impl Transaction<'_> {
         Ok(())
     }
 
+    /// Clears `attr` of `path` in the edit target. For a person also what agents
+    /// propose there, when nothing else decides it: turned off, it is off.
+    pub fn clear_attr(&mut self, path: &PrimPath, attr: &str) -> Result<()> {
+        let has = |tx: &Self, id: &SublayerId| {
+            let layer = tx.stage.sublayers.get(id);
+            layer.is_some_and(|l| l.attr(path, attr).is_some())
+        };
+        let mut holders = Vec::new();
+        if self.takes_over {
+            let above = self.stage.layer_stack().iter();
+            holders = above
+                .take_while(|id| **id != self.target)
+                .filter(|id| has(self, id))
+                .cloned()
+                .collect();
+            let may = |id: &SublayerId| id.is_agent_proposal() && self.may_write(id);
+            if !holders.iter().all(may) {
+                holders.clear();
+            }
+        }
+        for proposal in &holders {
+            self.forget_cover(proposal, path, attr)?;
+            self.notes.push(EditNote::TakenOver {
+                path: path.clone(),
+                attr: attr.to_owned(),
+                proposal: proposal.clone(),
+            });
+        }
+        let target = self.target.clone();
+        holders.extend(has(self, &target).then_some(target));
+        for id in &holders {
+            let (path, attr) = (path.clone(), attr.to_owned());
+            let spec = None;
+            self.apply_to(id, Op::SetAttr { path, attr, spec })?;
+        }
+        for id in &holders {
+            if *id != self.target {
+                self.prune_empty_specs(id, path)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Delete `path` and then its ancestors from `sublayer` while they are
     /// empty `over` specs without children.
     pub fn prune_empty_specs(&mut self, sublayer: &SublayerId, path: &PrimPath) -> Result<()> {
