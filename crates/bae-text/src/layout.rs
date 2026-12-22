@@ -106,6 +106,35 @@ pub struct TextPaint {
     pub stroke: Option<TextStroke>,
     /// Per character: stroke drawn over the fill (AE-TXT-017).
     pub stroke_over_fill: bool,
+    /// What an animator starts from.
+    pub base: BasePaint,
+}
+
+/// A character's fill and stroke as AE has them for animators, also when one
+/// is off: then it is transparent in the color it had, a stroke 0 px wide
+/// (AE-TXT-062, 063).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BasePaint {
+    pub fill: Rgba,
+    pub stroke: TextStroke,
+}
+
+impl TextPaint {
+    /// Neither fill nor stroke.
+    pub const NONE: TextPaint = TextPaint {
+        fill: None,
+        stroke: None,
+        stroke_over_fill: false,
+        base: BasePaint {
+            fill: [0.0; 4],
+            stroke: TextStroke {
+                color: [0.0; 4],
+                width: 0.0,
+                join: LineJoin::Miter,
+                miter_limit: 4.0,
+            },
+        },
+    };
 }
 
 /// A glyph placed in layer space.
@@ -679,24 +708,29 @@ fn hash_paint(p: &TextPaint, h: &mut FxHasher) {
 
 /// The paint of a document (AE-TXT-015..017).
 pub fn document_paint(doc: &TextStyle) -> TextPaint {
-    let stroke = doc
-        .stroke_color
-        .filter(|_| doc.stroke_width > 0.0)
-        .map(|c| TextStroke {
-            color: paint_color(c),
-            width: doc.stroke_width,
+    let off = |[r, g, b, _]: [f64; 4]| [r, g, b, 0.0];
+    let base = BasePaint {
+        fill: paint_color(doc.fill_color),
+        stroke: TextStroke {
+            color: paint_color(
+                doc.stroke_color
+                    .unwrap_or_else(|| off(doc.stroke_off_color.unwrap_or_default())),
+            ),
+            width: doc.stroke_color.map_or(0.0, |_| doc.stroke_width),
             join: match doc.line_join {
                 TextJoin::Miter => LineJoin::Miter,
                 TextJoin::Round => LineJoin::Round,
                 TextJoin::Bevel => LineJoin::Bevel,
             },
             miter_limit: 4.0,
-        });
+        },
+    };
     TextPaint {
-        // Transparent: no fill (AE's applyFill off); animators leave it so.
-        fill: (doc.fill_color[3] > 0.0).then(|| paint_color(doc.fill_color)),
-        stroke,
+        // Transparent: no fill (AE's applyFill off).
+        fill: (doc.fill_color[3] > 0.0).then_some(base.fill),
+        stroke: (doc.stroke_color.is_some() && doc.stroke_width > 0.0).then_some(base.stroke),
         stroke_over_fill: doc.stroke_over_fill,
+        base,
     }
 }
 

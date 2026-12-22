@@ -293,6 +293,50 @@ fn transform_colour_stroke_and_line_spacing_properties() {
     assert_eq!(dy, [0.0, 30.0]);
 }
 
+/// Text whose fill or stroke is off has one all the same for animators, fully
+/// transparent (AE 26.2.1): Fill Opacity brings it out in the document's
+/// color, Stroke Opacity with Stroke Width the stroke in the color it had;
+/// their colors or width alone show nothing.
+#[test]
+fn animators_bring_out_a_fill_or_stroke_that_is_off() {
+    let mut fonts = FontSystem::new();
+    let mut doc = TextDocument::new("A", "ArialMT", 40.0);
+    doc.style.fill_color = [0.0, 1.0, 0.0, 0.0];
+    doc.style.stroke_off_color = Some([0.0, 0.0, 1.0, 1.0]);
+    doc.style.stroke_width = 4.0;
+    let mut layout = layout_text(&mut fonts, &doc);
+    let mut run = |attrs: &[(&str, Value)]| {
+        let group = prim(PrimType::TEXT_ANIMATOR, attrs);
+        apply_animators(&mut layout, &[group], TextAnchor::default());
+        layout.styles[0].paint
+    };
+    let red = Value::Color([1.0, 0.0, 0.0, 1.0]);
+    for alone in [
+        ("animator:fill_color", red.clone()),
+        ("animator:stroke_color", red),
+        ("animator:stroke_width", 3.0.into()),
+        ("animator:stroke_opacity", 100.0.into()),
+    ] {
+        let paint = run(std::slice::from_ref(&alone));
+        assert!(
+            paint.fill.is_none() && paint.stroke.is_none(),
+            "{alone:?}: {paint:?}"
+        );
+    }
+    let fill = run(&[("animator:fill_opacity", 50.0.into())]).fill.unwrap();
+    assert!(fill[1] > 0.99 && (fill[3] - 0.5).abs() < 1e-6, "{fill:?}");
+    let stroke = run(&[
+        ("animator:stroke_opacity", 100.0.into()),
+        ("animator:stroke_width", 3.0.into()),
+    ])
+    .stroke
+    .unwrap();
+    assert_eq!(
+        (stroke.width, stroke.color[2], stroke.color[3]),
+        (3.0, 1.0, 1.0)
+    );
+}
+
 /// Line Anchor 100% (AE-TXT-064): the line grows from its end, so the last
 /// character stays where it was and the first moves back.
 #[test]

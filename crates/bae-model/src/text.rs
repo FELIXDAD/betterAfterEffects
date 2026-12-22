@@ -136,6 +136,10 @@ pub struct TextStyle {
     pub fill_color: [f64; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_color: Option<[f64; 4]>,
+    /// The color of a stroke that is off (`stroke_color` is `None`), as AE
+    /// keeps it: an animator's Stroke Opacity can bring the stroke out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_off_color: Option<[f64; 4]>,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub stroke_width: f64,
     #[serde(default)]
@@ -320,6 +324,7 @@ impl TextDocument {
                 font_size,
                 fill_color: white(),
                 stroke_color: None,
+                stroke_off_color: None,
                 stroke_width: 0.,
                 stroke_over_fill: false,
                 tracking: 0.,
