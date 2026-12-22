@@ -669,6 +669,61 @@ fn comp_by_name_and_source() {
     );
 }
 
+/// A pre-comp layer is as large as its comp, not as the comp it is in (AE), to
+/// `width`, `height` and `sourceRectAtTime`, compiled or in JavaScript, and
+/// after the inner comp's size changes.
+#[test]
+fn a_pre_comp_layer_has_the_size_of_its_comp() {
+    let mut s = stage(|b| {
+        b.comp("/comps/small", "Small")
+            .set("/comps/small", "width", Value::Int(320))
+            .set("/comps/small", "height", Value::Int(180));
+        let pre = b.layer(MAIN, "pre", "pre_comp");
+        b.set(&pre, "source", Value::PrimRef(p("/comps/small")));
+        for (name, source) in [
+            (
+                "fast",
+                "[thisComp.layer('pre').width / 2, thisComp.layer('pre').height / 2]",
+            ),
+            (
+                "js",
+                "var l = eval(\"thisComp.layer('pre')\"); [l.width / 2, l.height / 2]",
+            ),
+            (
+                "rect",
+                "var r = thisComp.layer('pre').sourceRectAtTime(); [r.width / 2, r.height / 2]",
+            ),
+        ] {
+            let l = b.layer(MAIN, name, "null");
+            b.expr(&l, "transform:anchor_point", [0.0, 0.0, 0.0], source);
+        }
+    });
+    let mut e = Evaluator::new();
+    let check = |s: &Stage, e: &mut Evaluator, want: [f64; 2]| {
+        let ec = e.evaluate_comp(s, &p(MAIN), Time::ZERO).unwrap();
+        assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+        for l in &ec.layers[1..] {
+            let a = l.transform.anchor_point;
+            assert_eq!([a.x, a.y], want, "{}", l.name);
+        }
+        let rect = bae_anim::layer_source_rect(&ec, &ec.layers[0], false);
+        assert_eq!(rect, [0.0, 0.0, want[0] * 2.0, want[1] * 2.0]);
+    };
+    check(&s, &mut e, [160.0, 90.0]);
+    let event = s
+        .transact(&AuthorId::system(), "resize", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/small"),
+                attr: "width".into(),
+                value: Some(Value::Int(500)),
+            })
+        })
+        .unwrap()
+        .1;
+    e.invalidate(&event);
+    check(&s, &mut e, [250.0, 90.0]);
+}
+
 #[test]
 fn time_conversions_follow_the_display_settings_and_rounding_mode() {
     let s = stage(|b| {
@@ -1247,14 +1302,9 @@ fn source_text_ranges_read_utf16_offsets_and_preserve_ordered_changes() {
 fn source_rect_at_time() {
     struct Fixed;
     impl bae_anim::SourceBounds for Fixed {
-        fn text(&self, doc: &TextDocument, extents: bool) -> Option<bae_anim::SourceRect> {
-            let pad = if extents { 1.0 } else { 0.0 };
-            Some([
-                -10.0 - pad,
-                -20.0 - pad,
-                doc.text.len() as f64 * 10.0 + 2.0 * pad,
-                30.0,
-            ])
+        fn text(&self, text: &bae_anim::SourceText<'_>) -> Option<bae_anim::SourceRect> {
+            let width = text.doc.text.len() as f64 * 10.0;
+            Some([-10.0, -20.0, width, 30.0])
         }
         fn shapes(&self, _: &[bae_anim::EvaluatedPrim], _: bool) -> Option<bae_anim::SourceRect> {
             None
@@ -1276,7 +1326,7 @@ fn source_rect_at_time() {
     let ec = eval(&s, 0.0);
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
     let p = ec.layers[1].transform.position;
-    assert_eq!([p.x, p.y], [-11.0 + 52.0, -21.0 + 30.0]);
+    assert_eq!([p.x, p.y], [-10.0 + 50.0, -20.0 + 30.0]);
     assert_eq!(
         ec.layers[1].transform.rotation.z, 100.0,
         "a null is 100 × 100"
@@ -1772,7 +1822,8 @@ fn sample_image_through_the_sample_cache() {
     let key = &taken.keys[0];
     assert_eq!(key.layer, p(&format!("{MAIN}/layers/Plate")));
     assert_eq!((key.time, key.post_effect), (secs(1.0), false));
-    assert_eq!(key.area(), [8.0, 19.0, 12.0, 21.0]);
+    // [10, 20] is the middle of a pixel (AE 26.2.1), not its corner.
+    assert_eq!(key.area(), [8.5, 19.5, 12.5, 21.5]);
     samples.fulfil(taken.generation, key.clone(), [1.0, 0.5, 0.25, 0.75]);
     let ec = ev.evaluate_comp(&s, &p(MAIN), secs(0.0)).unwrap();
     assert_eq!(ec.layers[1].text.as_ref().unwrap().text, "1,0.5,0.25,0.75");

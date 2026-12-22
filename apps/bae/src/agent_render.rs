@@ -20,10 +20,6 @@ use bae_render::{
     RendererConfig, Resolution, SourceProvider,
 };
 
-/// Rounds of drawing for layers that expressions sample (`sampleImage`), as in
-/// exports.
-const SAMPLE_ROUNDS: usize = 4;
-
 /// Where the GPU comes from.
 enum Gpu {
     /// The app's: set by the warm-up once the window has a device.
@@ -105,7 +101,8 @@ impl GpuFrames {
         }
     }
 
-    fn gpu(&self) -> Result<Arc<GpuContext>, RenderError> {
+    /// The GPU frames are drawn on, made now when there is none yet.
+    pub fn gpu(&self) -> Result<Arc<GpuContext>, RenderError> {
         let mut gpu = lock(&self.gpu);
         match &mut *gpu {
             Gpu::App(Some(gpu)) => Ok(gpu.clone()),
@@ -213,7 +210,7 @@ impl GpuFrames {
         evaluator.set_image_samples(Some(samples.clone()));
         let rendered = (|| {
             let mut rc = evaluator.evaluate(stage, &req.comp, req.time)?;
-            for _ in 0..SAMPLE_ROUNDS {
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
                     break;
                 }

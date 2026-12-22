@@ -1050,11 +1050,59 @@ pub fn build_with(
     Ok(builder.finish(request, output))
 }
 
+/// The largest image of a layer drawn in comp space for `sampleImage`.
+const MAX_SAMPLED_SIDE: i32 = 8192;
+
+/// Whether `sampleImage` sees `layer` in the comp's space, transformed, and
+/// not in its own (AE 26.2): the layers AE rasterizes after their transform,
+/// i.e. text, shapes and, with Collapse Transformations or Continuously
+/// Rasterize on, pre-comps and vector footage.
+fn sampled_in_comp(layer: &RenderLayer) -> bool {
+    match &layer.content {
+        LayerContent::Custom(c) => match c.provider.as_str() {
+            crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER => true,
+            crate::input::VECTOR_FOOTAGE_PROVIDER => layer.continuous,
+            _ => false,
+        },
+        LayerContent::Comp(_) => layer.continuous,
+        _ => false,
+    }
+}
+
+/// `comp` drawing only `path`, as `sampleImage` sees it: hidden or not, without
+/// its opacity, blending, matte, styles and motion blur; its `source` alone, or
+/// with masks and effects.
+fn alone(comp: &RenderComp, path: &PrimPath, source: bool) -> RenderComp {
+    let mut out = comp.clone();
+    out.motion_blur = None;
+    for layer in &mut out.layers {
+        layer.visible = layer.path == *path;
+        if !layer.visible {
+            continue;
+        }
+        layer.active = true;
+        layer.inert = false;
+        layer.adjustment = false;
+        layer.opacity = 1.0;
+        layer.blend_mode = BlendMode::Normal;
+        layer.preserve_transparency = false;
+        layer.track_matte = None;
+        layer.layer_styles = None;
+        layer.motion_samples = Arc::new([]);
+        if source {
+            layer.masks.clear();
+            layer.effects.clear();
+            layer.effect_masks.clear();
+        }
+    }
+    out
+}
+
 /// A graph whose output is `region` (layer texels at `request`'s resolution) of
 /// one layer of `comp` in its layer space, as an effect layer input reads it
 /// (`dep`: which layer, at which comp time, how far through masks and effects),
 /// drawn into a working texture of its own (readable back). `None` when the
-/// layer has no pixels. `sampleImage` expressions read layers through this.
+/// layer has no pixels.
 pub fn build_layer_image(
     comp: &RenderComp,
     request: &RenderRequest,
@@ -1069,13 +1117,119 @@ pub fn build_layer_image(
     let Some((layer, _)) = builder.layer_input(comp, dep, None, None, scale, 0)? else {
         return Ok(None);
     };
+    Ok(layer_image(builder, request, dep, layer, Some(region)))
+}
+
+/// [`build_layer_image`] as `sampleImage` expressions read a layer: `region`
+/// (`None`: all of the layer) is in the layer's space, in the comp's for the
+/// layers [`sampled_in_comp`].
+pub fn build_sampled_image(
+    comp: &RenderComp,
+    request: &RenderRequest,
+    sources: &mut dyn SourceResolver,
+    effects: &EffectLibrary,
+    mut frames: Option<&mut dyn CompFrames>,
+    dep: &LayerDependency,
+    region: Option<IRect>,
+) -> Result<Option<RenderGraph>, RenderError> {
+    let scale = f64::from(request.resolution.factor());
+    let placed = comp
+        .layers
+        .iter()
+        .find(|l| l.path == dep.layer && sampled_in_comp(l));
+    let frames_of_own = frames.as_mut().map(|f| &mut **f as &mut dyn CompFrames);
+    let mut builder = Builder::new(comp, request, &mut *sources, effects, frames_of_own);
+    let Some((layer, _)) = builder.layer_input(comp, dep, None, None, scale, 0)? else {
+        return Ok(None);
+    };
+    if let Some(placed) = placed {
+        let mut own = builder.nodes[layer.index()].rect.to_rect();
+        // With effects, text and shapes are placed in the comp already, on a
+        // canvas of its size: where they are without them, and where their
+        // effects draw.
+        let mut drawn = None;
+        if comp_space_effects(placed)
+            && dep.stage != LayerStage::Source
+            && !placed.effects.is_empty()
+        {
+            drawn = Some(own);
+            let source = LayerDependency {
+                stage: LayerStage::Source,
+                ..dep.clone()
+            };
+            let Some((source, _)) = builder.layer_input(comp, &source, None, None, scale, 0)?
+            else {
+                return Ok(None);
+            };
+            own = builder.nodes[source.index()].rect.to_rect();
+        }
+        drop(builder);
+        let mut bounds = if placed.matrix_3d.is_some() {
+            // Through the camera: as far around the comp as it is large.
+            let (w, h) = (f64::from(comp.width), f64::from(comp.height));
+            Rect::new(-w, -h, 2.0 * w, 2.0 * h)
+        } else {
+            own.transformed_bounds(&placed.transform)
+        };
+        if let Some(drawn) = drawn {
+            // As far beyond the layer as beyond the canvas (a shadow, a blur).
+            let canvas = comp.rect();
+            bounds = Rect::new(
+                (bounds.x0 + (drawn.x0 - canvas.x0).min(0.0)).min(drawn.x0),
+                (bounds.y0 + (drawn.y0 - canvas.y0).min(0.0)).min(drawn.y0),
+                (bounds.x1 + (drawn.x1 - canvas.x1).max(0.0)).max(drawn.x1),
+                (bounds.y1 + (drawn.y1 - canvas.y1).max(0.0)).max(drawn.y1),
+            );
+        }
+        if placed.continuous {
+            // A collapsed pre-comp's layers also show outside its frame.
+            let frame = comp.rect();
+            bounds = Rect::new(
+                bounds.x0.min(frame.x0),
+                bounds.y0.min(frame.y0),
+                bounds.x1.max(frame.x1),
+                bounds.y1.max(frame.y1),
+            );
+        }
+        let limit = {
+            let (x, y) = (comp.width as i32 / 2, comp.height as i32 / 2);
+            let half = MAX_SAMPLED_SIDE / 2;
+            IRect {
+                x0: x - half,
+                y0: y - half,
+                x1: x + half,
+                y1: y + half,
+            }
+        };
+        let bounds = units(&bounds, 1.0).intersect(&limit);
+        let rect = region.map_or(bounds, |r| r.intersect(&bounds));
+        if rect.is_empty() {
+            return Ok(None);
+        }
+        let alone = alone(comp, &dep.layer, dep.stage == LayerStage::Source);
+        let mut builder = Builder::new(&alone, request, sources, effects, frames);
+        let output = builder.composite(&alone, rect, 1.0, 0, false)?;
+        return Ok(Some(builder.finish(request, output)));
+    }
+    Ok(layer_image(builder, request, dep, layer, region))
+}
+
+/// The graph drawing `region` (`None`: all) of the layer image `layer`.
+fn layer_image(
+    mut builder: Builder<'_, '_>,
+    request: &RenderRequest,
+    dep: &LayerDependency,
+    layer: NodeId,
+    region: Option<IRect>,
+) -> Option<RenderGraph> {
+    let scale = f64::from(request.resolution.factor());
     let node = &builder.nodes[layer.index()];
     let content = node.rect.to_rect();
     // Outside the layer's pixels samples are transparent (AE): only the part
     // of the region over them is drawn, however large the sampled area.
-    let region = region.intersect(&node.rect);
+    let region = region.map_or(node.rect, |r| r.intersect(&node.rect));
     if region.is_empty() {
-        return Ok(None);
+        return None;
     }
     let mut h = FxHasher::default();
     (
@@ -1122,7 +1276,7 @@ pub fn build_layer_image(
         key: h.finish(),
         cacheable: false,
     });
-    Ok(Some(builder.finish(request, output)))
+    Some(builder.finish(request, output))
 }
 
 /// A 3D model layer's model space (centred, a largest side of 1) → comp

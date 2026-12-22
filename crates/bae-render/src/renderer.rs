@@ -1351,12 +1351,12 @@ impl Renderer {
         mut frames: Option<&mut dyn crate::graph::CompFrames>,
     ) -> Result<(), RenderError> {
         use crate::effect::{LayerDependency, LayerStage};
-        let taken = samples.take_requests();
+        let mut taken = samples.take_requests();
         if taken.keys.is_empty() {
             return Ok(());
         }
         let mut groups: Vec<(LayerDependency, PrimPath, Vec<bae_anim::SampleKey>)> = Vec::new();
-        for key in taken.keys {
+        for key in std::mem::take(&mut taken.keys) {
             let stage = if key.post_effect {
                 LayerStage::EffectsAndMasks
             } else {
@@ -1392,6 +1392,9 @@ impl Renderer {
         let mut started = Vec::new();
         let mut failed = None;
         for (dep, comp_path, keys) in groups {
+            // Asked for before: more samples of it will follow.
+            let source = keys[0].source();
+            let whole = taken.whole(&source);
             match self.sample_group(
                 comp,
                 &request,
@@ -1399,14 +1402,22 @@ impl Renderer {
                 &mut frames,
                 &dep,
                 &comp_path,
-                &keys,
+                (!whole).then(|| crate::sample::region(&keys)),
                 &mut encoder,
             ) {
-                Ok(Some((readback, image))) => started.push((readback, image, keys)),
+                Ok(Some((readback, image))) => started.push((readback, image, keys, whole)),
                 // Nothing to draw (or it failed): transparent black.
                 result => {
-                    if let Err(e) = result {
-                        failed.get_or_insert(e);
+                    match result {
+                        Err(e) => {
+                            failed.get_or_insert(e);
+                        }
+                        Ok(_) if whole => samples.store_image(
+                            taken.generation,
+                            source,
+                            Arc::new(crate::sample::NoPixels),
+                        ),
+                        Ok(_) => {}
                     }
                     for key in keys {
                         samples.fulfil(taken.generation, key, [0.0; 4]);
@@ -1418,14 +1429,21 @@ impl Renderer {
         self.gpu.queue().submit([encoder.finish()]);
         // The images stayed leased until their copies were submitted (the pool
         // could otherwise hand a texture to the next group's draws first).
-        for (readback, image, keys) in started {
-            self.sample_jobs
-                .push(taken.generation, readback.map(), image.rect, keys);
+        for (readback, image, keys, whole) in started {
+            self.sample_jobs.push(
+                taken.generation,
+                readback.map(),
+                image.rect,
+                keys,
+                whole,
+                request.depth,
+            );
         }
         failed.map_or(Ok(()), Err)
     }
 
-    /// Draws one sampled layer and records the read-back of its sample region.
+    /// Draws one sampled layer and records the read-back of `region` of it
+    /// (`None`: all of it).
     #[allow(clippy::too_many_arguments)]
     fn sample_group(
         &mut self,
@@ -1435,7 +1453,7 @@ impl Renderer {
         frames: &mut Option<&mut dyn crate::graph::CompFrames>,
         dep: &crate::effect::LayerDependency,
         comp_path: &PrimPath,
-        keys: &[bae_anim::SampleKey],
+        region: Option<crate::geom::IRect>,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Result<Option<(bae_gpu::transfer::TextureReadback, GpuImage)>, RenderError> {
         {
@@ -1450,7 +1468,6 @@ impl Renderer {
                     None => None,
                 },
             };
-            let region = crate::sample::region(keys);
             let graph = match at {
                 Some(at) => {
                     let mut resolver = Resolver {
@@ -1459,7 +1476,7 @@ impl Renderer {
                         providers: &self.providers,
                         warnings: Vec::new(),
                     };
-                    graph::build_layer_image(
+                    graph::build_sampled_image(
                         at,
                         request,
                         &mut resolver,

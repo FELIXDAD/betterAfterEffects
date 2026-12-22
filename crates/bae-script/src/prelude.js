@@ -438,7 +438,15 @@
             if (t instanceof TextDocument) layer.text.sourceText.setValue(t);
             return layer;
           },
-          addBoxText: function (size, t) { return this.addText(t); },
+          // The box is centred on the layer's origin (AE).
+          addBoxText: function (size, t) {
+            var layer = this.addText(t), source = layer.text.sourceText, d = source.value;
+            d.boxText = true;
+            d.boxTextSize = [Number(size[0]), Number(size[1])];
+            d.boxTextPos = [-d.boxTextSize[0] / 2, -d.boxTextSize[1] / 2];
+            source.setValue(d);
+            return layer;
+          },
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
           addCamera: function (name) { return add({ kind: "camera", name: name }); },
@@ -718,6 +726,31 @@
       H("invoke", { id: "transform.separate_dimensions", params: { layers: [this._p], separated: !!v } });
     },
   });
+  // Separate Dimensions (AE 26.2.1): Position is the leader of X, Y and Z
+  // Position, its followers, whether or not they are separated now.
+  var FOLLOWERS = ["transform:position_x", "transform:position_y", "transform:position_z"];
+  Object.defineProperties(Property.prototype, {
+    isSeparationLeader: { get: function () { return this._a === "transform:position"; } },
+    isSeparationFollower: { get: function () { return FOLLOWERS.indexOf(this._a) >= 0; } },
+    separationDimension: {
+      get: function () {
+        var d = FOLLOWERS.indexOf(this._a);
+        if (d < 0) throw new Error("After Effects error: Unable to get \u201cseparationDimension\u201d: the property is not a separation follower.");
+        return d;
+      },
+    },
+    separationLeader: {
+      get: function () {
+        if (!this.isSeparationFollower) throw new Error("After Effects error: Unable to get \u201cseparationLeader\u201d: the property is not a separation follower.");
+        return this._parent.property("ADBE Position");
+      },
+    },
+  });
+  Property.prototype.getSeparationFollower = function (dimension) {
+    if (!this.isSeparationLeader) throw new Error("After Effects error: Unable to call \u201cgetSeparationFollower\u201d: the property is not a separation leader.");
+    if (!FOLLOWERS[dimension]) throw new Error("After Effects error: Unable to call \u201cgetSeparationFollower\u201d because of parameter 1. Value " + dimension + " out of range 0 to 2.");
+    return this._parent.property("ADBE Position_" + dimension);
+  };
   Property.prototype.setTemporalEaseAtKey = function (i, incoming, outgoing) {
     var dims = keyData(this, i).dimensions;
     outgoing = outgoing === undefined ? incoming : outgoing;
@@ -1414,6 +1447,10 @@
     threeDLayer: { get: function () { return this._i().threeD; }, set: function (v) { layerSetter("threeD").call(this, !!v); } },
     adjustmentLayer: { get: function () { return this._i().adjustment; }, set: function (v) { layerSetter("adjustment").call(this, !!v); } },
     motionBlur: { get: function () { return this._i().motionBlur; }, set: function (v) { layerSetter("motionBlur").call(this, !!v); } },
+    collapseTransformation: { get: function () { return this._i().collapseTransformation; }, set: function (v) { layerSetter("collapseTransformation").call(this, !!v); } },
+    effectsActive: { get: function () { return this._i().effectsActive; }, set: function (v) { layerSetter("effectsActive").call(this, !!v); } },
+    preserveTransparency: { get: function () { return this._i().preserveTransparency; }, set: function (v) { layerSetter("preserveTransparency").call(this, !!v); } },
+    guideLayer: { get: function () { return this._i().guideLayer; }, set: function (v) { layerSetter("guideLayer").call(this, !!v); } },
     blendingMode: { get: function () { return this._i().blendingMode; }, set: function (v) { layerSetter("blendingMode").call(this, String(v)); } },
     width: { get: function () { var s = this.source; return s ? s.width : this.containingComp.width; } },
     sourcePointToComp: {

@@ -38,10 +38,6 @@ use crate::request::BitDepth;
 use crate::request::RenderRequest;
 use crate::source::GpuImage;
 
-/// Rounds of `sampleImage` read-backs per exported frame (samples of layers
-/// whose own pixels come from samples need one more each).
-const MAX_SAMPLE_ROUNDS: usize = 4;
-
 #[cfg(feature = "media")]
 mod audio_blocks;
 mod prepare;
@@ -2427,7 +2423,7 @@ fn export_continuous(
             };
             // Layers sampled by expressions: drawn, read back, evaluated again (a
             // few rounds for samples of layers whose own pixels use samples).
-            for _ in 0..MAX_SAMPLE_ROUNDS {
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
                     break;
                 }

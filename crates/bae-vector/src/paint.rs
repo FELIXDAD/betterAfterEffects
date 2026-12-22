@@ -161,6 +161,21 @@ impl StrokeStyle {
         half * join.max(cap)
     }
 
+    /// How far AE's `sourceRectAtTime(t, true)` reaches beyond the path (AE
+    /// 26.2.1): half the width, for miter joins once more for every unit of
+    /// the miter limit; projecting caps √2 times that.
+    pub fn ae_extent(&self) -> f64 {
+        let half = self.width.max(0.0) / 2.0;
+        let join = match self.join {
+            LineJoin::Miter => half * (self.miter_limit.max(1.0) + 1.0),
+            _ => half,
+        };
+        match self.cap {
+            LineCap::Projecting => join * std::f64::consts::SQRT_2,
+            _ => join,
+        }
+    }
+
     /// kurbo stroke settings (used for outline generation, hit testing and by the
     /// Vello encoder).
     pub fn to_kurbo(&self) -> kurbo::Stroke {

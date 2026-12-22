@@ -162,6 +162,14 @@ impl AppModule for McpCliModule {
                 .collect();
             // Real frames for render_frame (a headless GPU made on first use).
             let frames = Arc::new(crate::agent_render::GpuFrames::headless(ctx.app, &project));
+            // Scripts draw with it too (`sampleImage`, `saveFrameToPng`).
+            if let Some(desktop) = ctx
+                .app
+                .resource::<bae_ui_motion::script_services::Desktop>()
+            {
+                let frames = frames.clone();
+                desktop.use_gpu_source(move || frames.gpu().map_err(|e| e.to_string()));
+            }
             let mut workspace = Workspace::with_commands(project, module_commands);
             if let Some(history) = history {
                 workspace.history = history;

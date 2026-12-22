@@ -37,7 +37,7 @@ pub mod time;
 mod transform;
 
 pub use bae_model::{Stage, Time, Value};
-pub use bounds::{SourceBounds, SourceRect, layer_source_rect, set_source_bounds};
+pub use bounds::{SourceBounds, SourceRect, SourceText, layer_source_rect, set_source_bounds};
 pub use curve::{Curve, CurveKind};
 pub use effect_params::{EffectParams, set_effect_params};
 pub use error::EvalError;
@@ -57,7 +57,9 @@ pub use expr::{
 };
 pub use reads::{ExprRead, FrameReads, ReadKind, reads_touched};
 pub use rename::{fix_expressions, follow_renames};
-pub use samples::{ImageSamples, SampleKey, SampleRequests};
+pub use samples::{
+    ImageSamples, LayerPixels, SAMPLE_ROUNDS, SampleKey, SampleRequests, SampleSource,
+};
 pub use time::{LayerTiming, MotionBlur};
 pub use transform::{AutoOrientRotation, Transform, default_camera};
 
