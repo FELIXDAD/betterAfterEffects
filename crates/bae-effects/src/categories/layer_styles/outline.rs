@@ -1,0 +1,301 @@
+//! The shadows, glows and bevels along a layer's outline as AE 26.2.1 draws
+//! them, measured from single styles at many settings (each within 1.5 % of
+//! full scale, most within 0.1 %):
+//!
+//! - Softer glows, shadows, satin and smooth bevels: two box filters over each
+//!   other as wide as Size (whole pixels; at least 2).
+//! - Spread / Choke first grows the layer by its share of Size, and the blur
+//!   takes the rest. Growing, precise glows and chisels measure with AE's
+//!   chamfer distance (`outline.wgsl`).
+//! - A glow is divided by Range, in 255ths.
+//! - A bevel is a relief Size × Depth high, lit from the light's direction;
+//!   above what flat ground gets it is a highlight, below a shadow. Soften
+//!   blurs the light, not the relief.
+use crate::{
+    EffectTarget,
+    blur::{self, Edge},
+    effects::image_grid,
+    params::Params,
+};
+use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
+
+use super::edge::Kind;
+use super::native::SHADER;
+
+/// A style's settings, lengths in render pixels.
+#[derive(Clone, Debug)]
+pub(super) struct Outline {
+    pub kind: Kind,
+    pub color: [f32; 4],
+    pub shadow_color: [f32; 4],
+    pub mode: u32,
+    pub shadow_mode: u32,
+    pub offset: [f64; 2],
+    /// How far it reaches.
+    pub size: f64,
+    /// The share of it the layer grows by before the blur.
+    pub grow: f64,
+    /// Width of the box filters; 0: none.
+    pub blur: f64,
+    pub gain: f32,
+    pub center: bool,
+    /// 1 softer or smooth, 2 precise or chisel hard, 3 chisel soft.
+    pub technique: u32,
+    pub noise: f32,
+    pub jitter: f32,
+    pub knockout: bool,
+    pub bevel: Bevel,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Bevel {
+    pub style: u32,
+    /// Where the light comes from, seen from above, by how flat it falls.
+    pub light: [f32; 2],
+    /// What flat ground gets of it.
+    pub level: f32,
+    pub relief: f32,
+    /// Width of the box filters over the light.
+    pub soften: f64,
+    /// Stroke Emboss: the stroke's size and position.
+    pub stroke: [f32; 2],
+}
+
+impl Outline {
+    fn outside(&self) -> bool {
+        matches!(self.kind, Kind::DropShadow | Kind::OuterGlow)
+    }
+    /// It measures distances from the outline (to more than half covered
+    /// texels: `true`).
+    pub fn measures(&self) -> Option<bool> {
+        match self.technique {
+            3 => Some(true),
+            2 => Some(false),
+            _ => (self.grow > 0.).then_some(false),
+        }
+    }
+    /// How far around a pixel it reads what `measures`.
+    pub fn margin(&self) -> i32 {
+        let [x, y] = self.offset.map(f64::abs);
+        (x.max(y) + self.blur + self.bevel.soften).ceil() as i32 + 1
+    }
+    /// How far from the outline a distance still matters.
+    pub fn reach(&self) -> i32 {
+        self.size.max(self.grow).ceil() as i32 + 2
+    }
+
+    pub fn bounds(&self, r: IRect) -> IRect {
+        if r.is_empty() {
+            return r;
+        }
+        if self.kind == Kind::Bevel {
+            return match self.bevel.style {
+                2 | 5 => r,
+                _ => r.inflate((self.size + self.bevel.soften).ceil() as i32 + 1),
+            };
+        }
+        if !self.outside() {
+            return r;
+        }
+        let [x, y] = self.offset;
+        let moved = IRect::new(
+            r.x0 + x.floor() as i32,
+            r.y0 + y.floor() as i32,
+            r.x1 + x.ceil() as i32,
+            r.y1 + y.ceil() as i32,
+        );
+        r.union(&moved.inflate(self.size.ceil() as i32 + 1))
+    }
+
+    pub fn read(&self, r: IRect) -> IRect {
+        if r.is_empty() {
+            return r;
+        }
+        let distance = self.measures().map_or(0, |_| self.reach());
+        r.inflate(self.margin() + distance + 1)
+    }
+
+    /// The image whose alpha the stack's step reads: the layer grown and
+    /// blurred, or with Soften the light on the bevel. Any image without one.
+    /// `offsets`: what the distances are measured to, when it `measures`.
+    pub fn soft(
+        &self,
+        target: &mut dyn EffectTarget,
+        params: Params<'_>,
+        source: &GpuImage,
+        offsets: Option<&GpuImage>,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let soften = self.bevel.soften;
+        let near = roi.inflate(if soften > 0. {
+            blur::tent_taps(soften) + 1
+        } else {
+            1
+        });
+        let [x, y] = self.offset;
+        let sample = IRect::new(
+            near.x0 - x.ceil() as i32,
+            near.y0 - y.ceil() as i32,
+            near.x1 - x.floor() as i32,
+            near.y1 - y.floor() as i32,
+        );
+        let grid = image_grid::grid_scale(params.p, source);
+        let mut image = source.clone();
+        if self.technique == 1 {
+            let read = sample.inflate(blur::tent_taps(self.blur));
+            if self.grow > 0. {
+                let invert = u32::from(!self.outside());
+                image = SHADER.dispatch_at(
+                    "raw_values",
+                    target,
+                    params,
+                    read,
+                    source,
+                    [None, offsets],
+                    [9, invert],
+                    |w, h| {
+                        w.f32(h, self.grow as f32);
+                    },
+                )?;
+            } else if self.blur > 0. {
+                image = coverage(target, params, source, grid, read)?;
+            }
+            image = tent(target, image, grid, self.blur, sample)?;
+        }
+        if soften <= 0. {
+            return Ok(image);
+        }
+        let read = roi.inflate(blur::tent_taps(soften));
+        let [_, _, geometry, light, options, _] = self.values();
+        let lit = SHADER.dispatch_at(
+            "raw_values",
+            target,
+            params,
+            read,
+            source,
+            [Some(&image), offsets],
+            [11, 0],
+            |w, h| {
+                for (i, v) in [geometry, light, options].iter().enumerate() {
+                    w.f32s(h + i * 16, v);
+                }
+            },
+        )?;
+        tent(target, lit, grid, soften, roi)
+    }
+
+    /// `color` to `paint` of the stack's `Op`.
+    pub fn values(&self) -> [[f32; 4]; 6] {
+        let b = &self.bevel;
+        let bevel = self.kind == Kind::Bevel;
+        [
+            self.color,
+            self.shadow_color,
+            if bevel {
+                let softened = f32::from(b.soften > 0.);
+                [b.stroke[0], b.stroke[1], b.level, softened]
+            } else {
+                let [x, y] = self.offset.map(|v| v as f32);
+                [x, y, self.gain, f32::from(self.center)]
+            },
+            [b.light[0], b.light[1], b.relief, 0.],
+            [
+                self.shadow_mode as f32,
+                b.style as f32,
+                self.technique as f32,
+                self.size as f32,
+            ],
+            [
+                self.noise,
+                self.jitter,
+                (self.size - self.grow) as f32,
+                f32::from(self.knockout),
+            ],
+        ]
+    }
+}
+
+/// `source`'s coverage alone, on the render grid, wherever `read` asks.
+fn coverage(
+    target: &mut dyn EffectTarget,
+    params: Params<'_>,
+    source: &GpuImage,
+    grid: f64,
+    read: IRect,
+) -> Result<GpuImage, RenderError> {
+    if source.pixel_scale == grid && source.alpha != ImageAlpha::Opaque {
+        return Ok(source.clone());
+    }
+    let there = image_grid::pixel_rect(source.rect, 1. / grid);
+    let read = read.intersect(&there);
+    if read.is_empty() {
+        return Ok(source.clone());
+    }
+    SHADER.dispatch_at(
+        "raw_values",
+        target,
+        params,
+        read,
+        source,
+        [],
+        [12, 0],
+        |_, _| {},
+    )
+}
+
+/// `image` (of the render grid) under two box filters `width` wide.
+pub(super) fn tent(
+    target: &mut dyn EffectTarget,
+    mut image: GpuImage,
+    grid: f64,
+    width: f64,
+    roi: IRect,
+) -> Result<GpuImage, RenderError> {
+    if blur::tent_taps(width) == 0 {
+        return Ok(image);
+    }
+    // The shared blur works in texels. Restore composition coordinates on its
+    // result before sampling it alongside the original image.
+    image.rect = image_grid::pixel_rect(image.rect, 1. / grid);
+    image.pixel_scale = 1.;
+    let mut soft =
+        blur::plan_tent(image.rect, width, Edge::Transparent, roi).encode(target, &image)?;
+    soft.rect = image_grid::pixel_rect(soft.rect, grid);
+    soft.pixel_scale *= grid;
+    Ok(soft)
+}
+
+/// For every texel of `roi`, the offsets to the nearest one the layer covers
+/// some of and to the nearest it leaves some of free (`half`: more or less
+/// than half of), up to `reach` away.
+pub(super) fn offsets(
+    target: &mut dyn EffectTarget,
+    params: Params<'_>,
+    source: &GpuImage,
+    roi: IRect,
+    reach: i32,
+    half: bool,
+) -> Result<GpuImage, RenderError> {
+    let region = roi.inflate(reach);
+    let mut pass = |field: Option<&GpuImage>, stage: [u32; 2]| {
+        SHADER.dispatch_at(
+            "raw_values",
+            target,
+            params,
+            region,
+            source,
+            [None, field],
+            stage,
+            |w, h| {
+                w.f32(h + 20 * 16, f32::from(half));
+            },
+        )
+    };
+    let mut field = pass(None, [7, 0])?;
+    let mut step = (reach as u32).next_power_of_two();
+    while step > 0 {
+        field = pass(Some(&field), [8, step])?;
+        step /= 2;
+    }
+    Ok(field)
+}

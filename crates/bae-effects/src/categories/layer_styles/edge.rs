@@ -13,12 +13,13 @@ pub(super) static SHADER: Shader = Shader {
         bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
         bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
         bae_gpu::wgsl!("blend.wgsl"),
+        bae_gpu::wgsl!("ink.wgsl"),
         bae_gpu::wgsl!("edge_ink.wgsl"),
         bae_gpu::wgsl!("edge.wgsl"),
     ],
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(super) enum Kind {
     DropShadow,

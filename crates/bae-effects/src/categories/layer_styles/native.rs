@@ -1,7 +1,7 @@
-use super::edge::{Kind, Shading};
+use super::edge::Kind;
+use super::outline::{Bevel, Outline, offsets, tent};
 use crate::{
     Builtin, EffectTarget, TargetEffect,
-    blur::{self, Edge},
     catalog::DefBuilder,
     effects::{image_grid, sampled::Shader},
     gpu::{self, Kernel, Resource, UniformWriter},
@@ -27,19 +27,22 @@ pub(super) static SHADER: Shader = Shader {
     source: &[
         bae_gpu::wgsl!("../../effects/sampled.wgsl"),
         bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("ink.wgsl"),
+        bae_gpu::wgsl!("outline.wgsl"),
         bae_gpu::wgsl!("native.wgsl"),
     ],
 };
 
 /// `stack.wgsl`: the images it reads, its uniform block, and how far from a
 /// pixel it finds the outline itself (texels).
-const STACK_IMAGES: usize = 13;
+const STACK_IMAGES: usize = 15;
 const STACK_SOFT: usize = 6;
 const STACK_RAMPS: usize = 3;
 const STACK_OPS: usize = 12;
 const OPS_AT: usize = 544;
 const OP_BYTES: usize = 112;
-const STACK_BYTES: usize = OPS_AT + STACK_OPS * OP_BYTES;
+const OFFSETS_AT: usize = OPS_AT + STACK_OPS * OP_BYTES;
+const STACK_BYTES: usize = OFFSETS_AT + 2 * 32;
 const REACH: i32 = 8;
 
 pub(super) fn stack_kernel(
@@ -53,7 +56,8 @@ pub(super) fn stack_kernel(
         &[
             bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
             bae_gpu::wgsl!("blend.wgsl"),
-            bae_gpu::wgsl!("edge_ink.wgsl"),
+            bae_gpu::wgsl!("ink.wgsl"),
+            bae_gpu::wgsl!("outline.wgsl"),
             bae_gpu::wgsl!("stack.wgsl"),
         ],
         "main",
@@ -174,57 +178,98 @@ impl<'a> Style<'a> {
         }
         .to_radians()
     }
+    /// In whole pixels of the comp, as in AE (30° at a distance of 5 is 3).
     fn offset(self) -> [f64; 2] {
         let a = self.angle();
-        let d = self.length("distance");
-        [-a.cos() * d, a.sin() * d]
+        let d = self.n("distance");
+        let whole = |v: f64| (v + v.signum() * 1e-6).round();
+        [-a.cos() * d, a.sin() * d].map(|v| whole(v) * self.p.p.scale)
     }
-    fn shading(self, kind: Kind) -> Shading {
+    /// The style as AE 26.2.1 draws it (`outline.rs`). AE takes lengths in
+    /// whole pixels of the comp.
+    fn outline(self, kind: Kind) -> Outline {
+        let scale = self.p.p.scale;
         let bevel = kind == Kind::Bevel;
-        let a = self.angle();
-        let altitude = if self.n("useGlobalAngle") != 0. {
-            Style::new(self.p, 0).n("ADBE Global Altitude2")
-        } else {
-            self.n("localLightingAltitude")
-        };
-        let dir = if self.n("bevelDirection") == 2. {
-            -1.
-        } else {
-            1.
-        };
         let mut color = self.color(if bevel { "highlightColor" } else { "color" });
         color[3] *= (self.n(if bevel { "highlightOpacity" } else { "opacity" }) * 0.01) as f32;
         let mut shadow = self.color("shadowColor");
         shadow[3] *= (self.n("shadowOpacity") * 0.01) as f32;
-        let spread = self.n("chokeMatte") * 0.01;
-        let range = self.n("inputRange");
-        let blur = self.length("blur");
-        Shading {
+        let glow = matches!(kind, Kind::OuterGlow | Kind::InnerGlow);
+        let mut technique = match kind {
+            Kind::Bevel => self.n("bevelTechnique") as u32,
+            Kind::OuterGlow | Kind::InnerGlow => self.n("glowTechnique") as u32,
+            _ => 1,
+        };
+        let mut size = self.n("blur");
+        let (mut grow, mut blur) = (0., 0.);
+        let mut shape = Bevel::default();
+        if bevel {
+            shape.style = self.n("bevelStyle") as u32;
+            size = size.round();
+            let stroke = Style::new(self.p, 9);
+            let position = stroke.n("style");
+            // On both sides of the outline: half of it on each.
+            if matches!(shape.style, 3 | 4) || shape.style == 5 && position == 3. {
+                size = (size / 2.).ceil();
+            }
+            if technique == 1 {
+                blur = if size > 0. { size.max(2.) } else { 0. };
+                size = blur.max(1.);
+            }
+            let angle = self.angle();
+            let altitude = if self.n("useGlobalAngle") != 0. {
+                Style::new(self.p, 0).n("ADBE Global Altitude2")
+            } else {
+                self.n("localLightingAltitude")
+            }
+            .to_radians();
+            let down = self.n("bevelDirection") == 2.;
+            shape.level = altitude.sin() as f32;
+            shape.light = [
+                (-angle.cos() * altitude.cos()) as f32,
+                (angle.sin() * altitude.cos()) as f32,
+            ];
+            shape.relief = (size * scale * self.n("strengthRatio") * 0.01) as f32
+                * if down { -1. } else { 1. };
+            let soften = self.n("softness").round();
+            shape.soften = if soften > 0. {
+                soften.max(2.) * scale
+            } else {
+                0.
+            };
+            shape.stroke = [stroke.length("size") as f32, position as f32];
+        } else {
+            size = size.floor();
+            grow = (size * self.n("chokeMatte").floor() * 0.01 + 0.5).floor();
+            // What is left for the blur; all of it grown, the edge is sharp.
+            if size == grow {
+                technique = 1;
+            } else if technique == 1 {
+                blur = (size - grow).max(2.);
+            }
+        }
+        let range = (self.n("inputRange") * 2.55).round().max(1.);
+        Outline {
             kind,
             color,
             shadow_color: shadow,
-            offset: self.offset(),
-            sigma: (blur * 0.45 + self.length("softness") * 0.5).max(0.),
-            gain: if bevel {
-                (self.n("strengthRatio") * 0.01 * (1. + blur) * altitude.to_radians().cos()) as f32
-            } else {
-                ((1. + spread * 4.) * if range > 0. { 50. / range } else { 1. }) as f32
-            },
-            center: kind == Kind::InnerGlow && self.n("innerGlowSource") == 2.,
-            light: [(-a.cos() * dir) as f32, (a.sin() * dir) as f32],
-            pillow: self.n("bevelStyle") == 4.,
             mode: blend(self.n(if bevel { "highlightMode" } else { "mode2" })),
             shadow_mode: blend(self.n("shadowMode")),
-            bevel_style: self.n("bevelStyle") as u32,
-            technique: self.n(if bevel {
-                "bevelTechnique"
+            offset: if bevel || glow {
+                [0.; 2]
             } else {
-                "glowTechnique"
-            }) as u32,
-            width: blur as f32,
+                self.offset()
+            },
+            size: size * scale,
+            grow: grow * scale,
+            blur: blur * scale,
+            gain: if glow { (255. / range) as f32 } else { 1. },
+            center: kind == Kind::InnerGlow && self.n("innerGlowSource") == 2.,
+            technique,
             noise: (self.n("noise") * 0.01) as f32,
             jitter: (self.n("shadingNoise") * 0.01) as f32,
             knockout: self.n("layerConceals") != 0.,
+            bevel: shape,
         }
     }
 }
@@ -263,15 +308,15 @@ impl Stack {
         for (index, kind) in EDGES {
             let s = Style::new(params, index);
             if s.on() {
-                let edge = s.shading(kind);
+                let edge = s.outline(kind);
                 result = result.union(&if read { edge.read(r) } else { edge.bounds(r) });
             }
         }
         let satin = Style::new(params, 6);
         if satin.on() && read {
-            result = result.union(&r.inflate(
-                (satin.length("distance") + 3. * satin.length("blur") * 0.45 + 2.).ceil() as i32,
-            ));
+            result = result.union(
+                &r.inflate((satin.length("distance") + satin.length("blur") + 2.).ceil() as i32),
+            );
         }
         let stroke = Style::new(params, 9);
         if stroke.on() {
@@ -341,7 +386,8 @@ fn gradient_lut(
             [previous.as_ref()],
             [10, page.len() as u32],
             |w, h| {
-                w.f32(h + 200 * 16, (style.n("gradientSmoothness") * 0.01) as f32);
+                // At 100 % AE is half way from straight to smooth.
+                w.f32(h + 200 * 16, (style.n("gradientSmoothness") * 0.005) as f32);
                 for (i, stop) in page.iter().enumerate() {
                     w.f32s(
                         h + (2 * i) * 16,
@@ -397,17 +443,8 @@ impl TargetEffect for Stack {
         } else {
             0.
         };
-        // The distance to the outline: how far away any style asks for it.
-        let mut radius = stroke_width;
-        for (index, kind) in EDGES {
-            let s = Style::new(params, index);
-            if s.on() {
-                let shading = s.shading(kind);
-                if shading.technique > 1 && (kind != Kind::Bevel || shading.bevel_style != 5) {
-                    radius = radius.max(shading.width.into());
-                }
-            }
-        }
+        // The distance to the outline the stroke is drawn by.
+        let radius = stroke_width;
         let reach = if radius > 0. {
             radius.ceil() as i32 + 1
         } else {
@@ -417,11 +454,27 @@ impl TargetEffect for Stack {
             .then(|| distance_field(target, params, source, work, reach))
             .transpose()?;
 
+        // What AE's distances are measured to, for the styles that measure.
+        let outlines = EDGES
+            .map(|(index, kind)| (Style::new(params, index), kind))
+            .map(|(s, kind)| s.on().then(|| (s, s.outline(kind))));
+        let mut measured = [None, None];
+        for half in [false, true] {
+            let near = |f: fn(&Outline) -> i32| {
+                let all = outlines.iter().flatten().map(|(_, o)| o);
+                all.filter(|o| o.measures() == Some(half)).map(f).max()
+            };
+            if let (Some(margin), Some(reach)) = (near(Outline::margin), near(Outline::reach)) {
+                let around = work.inflate(margin);
+                let image = offsets(target, params, source, around, reach, half)?;
+                measured[usize::from(half)] = Some(image);
+            }
+        }
+
         let mode = layer_mode(params.f(graph::MODE) as usize);
         let mut steps = Steps::default();
-        for (index, kind) in &EDGES[..2] {
-            let s = Style::new(params, *index);
-            edge(target, &mut steps, s, *kind, source, work, reach > 0)?;
+        for (s, o) in outlines[..2].iter().flatten() {
+            edge(target, &mut steps, *s, o, source, &measured, work)?;
         }
         // The layer: alone, or with its interior styles as one.
         let group = settings.n("ADBE Blend Interior") != 0.;
@@ -446,15 +499,23 @@ impl TargetEffect for Stack {
                 coating(target, &mut steps, s, kind, source, work)?;
             }
         }
-        for (index, kind) in &EDGES[2..] {
-            let s = Style::new(params, *index);
-            edge(target, &mut steps, s, *kind, source, work, reach > 0)?;
+        let on_stroke = |o: &Outline| o.kind == Kind::Bevel && o.bevel.style == 5;
+        for (s, o) in outlines[2..].iter().flatten() {
+            if !on_stroke(o) {
+                edge(target, &mut steps, *s, o, source, &measured, work)?;
+            }
         }
         if group {
             steps.ops.push(layer(GROUP_END));
         }
         if stroke.on() {
             coating(target, &mut steps, stroke, STROKE, source, work)?;
+            // Stroke Emboss is on the stroke.
+            for (s, o) in outlines[2..].iter().flatten() {
+                if on_stroke(o) {
+                    edge(target, &mut steps, *s, o, source, &measured, work)?;
+                }
+            }
         }
 
         let channels = [
@@ -515,6 +576,12 @@ impl TargetEffect for Stack {
         }
         for (i, image) in steps.ramps.iter().enumerate() {
             views[4 + STACK_SOFT + i] = &image.view;
+        }
+        for (i, image) in measured.iter().enumerate() {
+            if let Some(image) = image {
+                image_grid::image_coords(&mut u, OFFSETS_AT + i * 32, image, grid);
+                views[4 + STACK_SOFT + STACK_RAMPS + i] = &image.view;
+            }
         }
         flags |= u32::from(mix) * 8 + u32::from(preserve) * 16 + u32::from(area != work) * 32;
         let count = (ranges.len() / 8).min(4);
@@ -604,44 +671,33 @@ fn overwrite(
     backdrop.clone()
 }
 
-/// Adds a shadow, glow or bevel that is on to `steps`.
+/// Adds a shadow, glow or bevel to `steps`.
 fn edge(
     target: &mut dyn EffectTarget,
     steps: &mut Steps,
     s: Style<'_>,
-    kind: Kind,
+    outline: &Outline,
     source: &GpuImage,
+    measured: &[Option<GpuImage>; 2],
     roi: IRect,
-    outline: bool,
 ) -> Result<(), RenderError> {
-    if !s.on() {
-        return Ok(());
-    }
-    let mut shading = s.shading(kind);
-    if kind == Kind::Bevel && shading.bevel_style == 5 {
-        let stroke = Style::new(s.p, 9);
-        if !stroke.on() {
-            return Ok(());
-        }
-        shading.width = stroke.length("size") as f32;
-        shading.technique = shading.technique.max(2);
-    }
-    if !outline {
-        shading.technique = 1;
-    }
     let ramp = if s.n("AEColorChoice") == 2. {
         steps.ramp(gradient_lut(target, s, source)?)
     } else {
         NO_RAMP
     };
-    let soft = shading.soft_alpha(target, s.p, source, roi)?;
+    let offsets = outline.measures().and_then(|half| {
+        let image = &measured[usize::from(half)];
+        image.as_ref()
+    });
+    let soft = outline.soft(target, s.p, source, offsets, roi)?;
     let soft = steps.soft(soft);
     steps.ops.push(Op {
-        kind: kind as u32,
-        mode: shading.mode,
+        kind: outline.kind as u32,
+        mode: outline.mode,
         soft,
         ramp,
-        values: shading.values(),
+        values: outline.values(),
     });
     Ok(())
 }
@@ -712,38 +768,31 @@ fn coating(
                 _ => image_grid::layer_rect(s.p.p),
             };
             let [width, height] = rect.size().map(|v| v as f32);
+            // AE 26.2.1 (measured): Offset is a percentage of the layer's size,
+            // and the colours end where a line at Angle through the middle
+            // leaves the layer; from there they run back.
             let offset = match s.val("offset") {
-                Some(Value::Vec2(v)) => v.map(|x| (x * s.p.p.scale) as f32),
+                Some(Value::Vec2(v)) => v.map(|x| (x * 0.01) as f32),
                 _ => [0.; 2],
             };
-            let zoom = (s.n("scale") * 0.01) as f32;
             let angle = s.n("angle").to_radians();
+            let [cos, sin] = [angle.cos() as f32, angle.sin() as f32];
+            let across = |size: f32, along: f32| size / along.abs().max(1e-6);
+            let length = across(width, cos).min(across(height, sin));
             op.values[2] = [
-                rect.x0 as f32 + width * 0.5 + offset[0],
-                rect.y0 as f32 + height * 0.5 + offset[1],
-                width * zoom,
-                height * zoom,
+                rect.x0 as f32 + width * (0.5 + offset[0]),
+                rect.y0 as f32 + height * (0.5 + offset[1]),
+                length * (s.n("scale") * 0.01) as f32,
+                0.,
             ];
-            op.values[3] = [
-                angle.cos() as f32,
-                -angle.sin() as f32,
-                s.n("reverse") as f32,
-                s.n("type") as f32,
-            ];
+            op.values[3] = [cos, -sin, s.n("reverse") as f32, s.n("type") as f32];
         }
         SATIN => {
-            let sigma = s.length("blur") * 0.45;
+            let size = s.n("blur").floor();
+            let blur = if size > 0. { size.max(2.) } else { 0. } * s.p.p.scale;
             let sample = roi.inflate(s.length("distance").ceil() as i32 + 1);
             let grid = image_grid::grid_scale(s.p.p, source);
-            let mut alpha = source.clone();
-            alpha.rect = image_grid::pixel_rect(source.rect, 1. / grid);
-            alpha.pixel_scale = 1.;
-            if blur::radius(sigma) > 0 {
-                alpha = blur::plan_gaussian(alpha.rect, [sigma; 2], Edge::Transparent, sample)
-                    .encode(target, &alpha)?;
-            }
-            alpha.rect = image_grid::pixel_rect(alpha.rect, grid);
-            alpha.pixel_scale *= grid;
+            let alpha = tent(target, source.clone(), grid, blur, sample)?;
             op.soft = steps.soft(alpha);
             let [x, y] = s.offset().map(|v| v as f32);
             op.values[2] = [x, y, s.n("invert") as f32, 0.];

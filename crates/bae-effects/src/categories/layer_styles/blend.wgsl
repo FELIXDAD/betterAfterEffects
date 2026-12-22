@@ -39,3 +39,15 @@ fn style_gradient(t:f32, ramp:texture_2d<f32>)->vec4f {
     let i=i32(x);
     return mix(textureLoad(ramp,vec2i(i,0),0),textureLoad(ramp,vec2i(min(i+1,1023),0),0),fract(x));
 }
+
+// `ink` laid on `base`. Within the layer (`inside`) it colours what is there and
+// does not mix with what shows through it.
+fn lay(base: vec4f, ink: Ink, inside: bool, p: vec2f) -> vec4f {
+    var under=base;
+    var amount=ink.alpha;
+    if inside {under=vec4f(fx_unpremult(base).rgb,1.);amount=1.;}
+    let laid=style_blend(under,ink.color,amount,ink.mode,p);
+    if !inside {return laid;}
+    let alpha=max(base.a,ink.alpha);
+    return vec4f(mix(base.rgb,laid.rgb*alpha,ink.alpha/max(alpha,.00001)),alpha);
+}
