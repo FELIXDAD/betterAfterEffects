@@ -7,6 +7,8 @@ struct Uniforms {
     bulge_aspect_error: f32, scale: f32, time: f32, hdr: u32,
     params: array<vec4<f32>, 15>, inverse: mat3x3<f32>,
     blur_count: u32, blur: array<Blur, 16>,
+    // Wave Warp's noise over a cycle.
+    noise: array<vec4<f32>, 64>,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -227,10 +229,14 @@ fn turbulent(p: vec2<f32>) -> vec2<f32> {
     return p + d * (val(2) * size * 0.01) * weight;
 }
 
-fn waveform(x: f32, mode: i32) -> f32 {
-    // The seven periodic shapes share a 2048-step phase table in AE 26.
-    // A division can round just below an exact table boundary on Metal or D3D.
-    let t = fract(floor(x * 2048. + 0.001) / 2048.);
+fn wave_noise(step: i32) -> f32 {
+    let i = step & 255;
+    return u.noise[i / 4][i % 4];
+}
+
+// `step`: where it is in the 2048 steps of a cycle AE 26 has.
+fn waveform(step: i32, mode: i32) -> f32 {
+    let t = f32(step & 2047) / 2048.;
     let tri = 4. * abs(t - 0.5) - 1.;
     let half_arc = 2. * fract(2. * t) - 1.;
     let circle = sqrt(max(0., 1. - half_arc * half_arc));
@@ -254,22 +260,33 @@ fn waveform(x: f32, mode: i32) -> f32 {
         return select(1. - circle, circle - 1., t < 0.5);
     }
     if mode == 8 {
-        return lattice(vec3(i32(floor(t * val(3) * 2.)), 0, 0));
+        return wave_noise(step >> 3u);
     }
     if mode == 9 {
-        return 0.35 * noise(vec3(t * val(3) * 0.75, 0.5, 0.25), true);
+        // Between two of its numbers: a cubic through four.
+        let i = step >> 3u;
+        let x = f32(step & 7) / 8.;
+        let a = wave_noise(i - 1);
+        let b = wave_noise(i);
+        let c = wave_noise(i + 1);
+        let d = wave_noise(i + 2);
+        return b + 0.5 * x * (c - a + x * (2. * a - 5. * b + 4. * c - d + x * (3. * (b - c) + d - a)));
     }
     return -sin(TAU * t);
 }
 
-fn wave_displacement(p: vec2<f32>) -> vec2<f32> {
+// `gap`: how far apart the samples are.
+fn wave_displacement(p: vec2<f32>, gap: f32) -> vec2<f32> {
     let a = radians(val(4));
     let axis = vec2(sin(a), -cos(a));
     let cardinal = round(axis);
     let dir = select(axis, cardinal, abs(axis - cardinal) < vec2(1e-6));
     let perp = vec2(-dir.y, dir.x);
     let xy = p - u.layer.xy;
-    let phase = dot(xy, dir) / (2. * val(3) * u.scale) - val(5) * u.time + val(7) / 1440.;
+    // A pixel's part of the cycle is rounded to 1/65536 step (`params[3].y`),
+    // and a degree of Phase is one step. The wave takes the sample's top edge
+    // (AE, eight directions), pinning its bottom.
+    let step = i32(floor(dot(xy - vec2(0., gap), dir) * u.params[3].y - fract(val(5) * u.time) * 2048. + val(7)));
     let n = clamp((xy - 0.75) / (u.layer.zw - vec2(0.5)), vec2(0.), vec2(1.));
     let e = min(4. * min(n, 1. - n), vec2(1.));
     var weight = 1.;
@@ -291,7 +308,7 @@ fn wave_displacement(p: vec2<f32>) -> vec2<f32> {
     } else if pin == 11 {
         weight = e.x;
     }
-    return perp * val(2) * u.scale * waveform(phase, i32(val(1))) * weight;
+    return perp * val(2) * u.scale * waveform(step, i32(val(1))) * weight;
 }
 
 // Measured on the pin, taper and wave amplitude ramps.
@@ -373,7 +390,7 @@ fn wave_color(p: vec2<f32>) -> vec4<f32> {
         for (var x = 0; x < count; x++) {
             let sub = p - 0.5 + (vec2<f32>(f32(x), f32(y)) + 0.5) / f32(count);
             let probe = sub + 0.5 / f32(count);
-            let displacement = floor(wave_displacement(probe) * f32(count) + 0.0001) / f32(count);
+            let displacement = floor(wave_displacement(probe, 1. / f32(count)) * f32(count) + 0.0001) / f32(count);
             c += texel(vec2<i32>(floor(sub + displacement)), false);
         }
     }

@@ -240,7 +240,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Twirl | `ADBE Twirl` | Rust | 有对照 8 组，最大差 3 / 平均差 0.50（有偏差） |
 | Warp | `ADBE WRPMESH` | Rust | 有实现，没对照 |
 | Warp Stabilizer | `ADBE SubspaceStabilizer` | Rust | 有实现，没对照 |
-| Wave Warp | `ADBE Wave Warp` | Rust | 有对照 26 组，最大差 255 / 平均差 84.28（有偏差） |
+| Wave Warp | `ADBE Wave Warp` | Rust | 有对照 26 组：九种波形（含两种杂色）平均差 ≤ 0.24，其中八种逐像素一致；固定边缘的细网格最大差 120 / 平均差 0.67（有偏差） |
 
 ### Expression Controls
 
