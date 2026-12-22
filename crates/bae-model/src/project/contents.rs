@@ -384,14 +384,6 @@ impl ProjectContents {
             manifest.version = super::PROJECT_VERSION_WITH_SIDE_DOCS;
         }
         let mut versions = BTreeMap::new();
-        // What is written builds on what is there, for large documents
-        // ([`LARGE`]): only of this project.
-        let mut there = match &source {
-            Some((path, _)) if self.own_place(path).is_some() => {
-                Some(container::ProjectDocs::open(path)?)
-            }
-            _ => None,
-        };
         container::write(
             tmp,
             Entries {
@@ -405,15 +397,8 @@ impl ProjectContents {
             |put| {
                 for (name, doc) in self.docs() {
                     job.check()?;
-                    let large = there
-                        .as_mut()
-                        .filter(|there| there.size(&name).is_some_and(|size| size >= LARGE))
-                        .and_then(|there| there.read(&name).ok()?);
                     let theirs = theirs.docs.get(&*name).map(Vec::as_slice);
-                    let (bytes, version) = match large.and_then(|old| export_onto(doc, &old)) {
-                        Some(done) => done,
-                        None => export(doc, theirs)?,
-                    };
+                    let (bytes, version) = export(doc, theirs)?;
                     put(&name, &bytes)?;
                     versions.insert(name.into_owned(), version);
                 }
@@ -936,8 +921,7 @@ fn related(ours: &ProjectContents, theirs: &BTreeMap<String, Vec<u8>>) -> bool {
 /// `doc`'s snapshot and its version, with what `theirs` (a snapshot of the
 /// same document) has and it lacks (not in the version: [`Theirs::not_in`]).
 fn export(doc: &LoroDoc, theirs: Option<&[u8]>) -> Result<(Vec<u8>, VersionVector), ProjectError> {
-    let bytes = crate::sublayer::export_in_steps(doc)?;
-    let version = version_of(&bytes).unwrap_or_else(|| doc.oplog_vv());
+    let (bytes, version) = crate::sublayer::export_in_steps(doc)?;
     let Some(theirs) = theirs else {
         return Ok((bytes, version));
     };
@@ -955,34 +939,6 @@ fn export(doc: &LoroDoc, theirs: Option<&[u8]>) -> Result<(Vec<u8>, VersionVecto
         .map_err(|e| ModelError::Storage(e.to_string()))?;
     // What is written of ours: the rest still has to come into the project.
     Ok((bytes, version))
-}
-
-/// Snapshots from this size on are not exported from the document being
-/// edited ([`export_onto`]): the export holds it for about 1.5 ms per MiB,
-/// and an edit waits for that long.
-const LARGE: u64 = 16 << 20;
-
-/// `doc`'s snapshot, made of `old`, an earlier one (in the file about to be
-/// replaced), and the edits since: only those are taken from `doc`, the rest
-/// happens on a copy nobody waits for. It has all of `old`, whoever wrote it.
-/// `None` when that does not work out.
-fn export_onto(doc: &LoroDoc, old: &[u8]) -> Option<(Vec<u8>, VersionVector)> {
-    let copy = LoroDoc::new();
-    copy.import(old).ok()?;
-    crate::sublayer::wait_for_edit(doc);
-    let mut version = doc.oplog_vv();
-    let since = doc.export(ExportMode::updates(&copy.oplog_vv())).ok()?;
-    copy.import(&since).ok()?;
-    // An edit made in between is in it too.
-    if let Some(more) = version_of(&since) {
-        version.merge(&more);
-    }
-    // An update that lacks what it builds on would wait instead of applying.
-    if !copy.oplog_vv().includes_vv(&version) {
-        return None;
-    }
-    let bytes = copy.export(ExportMode::Snapshot).ok()?;
-    Some((bytes, version))
 }
 
 /// The version a snapshot holds (from its header).

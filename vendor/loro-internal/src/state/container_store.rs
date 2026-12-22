@@ -3,7 +3,7 @@ use crate::arena::LoadAllFlag;
 use crate::sync::{AtomicU64, Mutex};
 use crate::{
     arena::SharedArena, configure::Configure, container::idx::ContainerIdx,
-    utils::kv_wrapper::KvWrapper, version::Frontiers,
+    utils::kv_wrapper::{KvExport, KvWrapper}, version::Frontiers,
 };
 use bytes::Bytes;
 use inner_store::InnerStore;
@@ -240,6 +240,12 @@ impl ContainerStore {
 
     pub(crate) fn flush(&mut self) {
         self.store.flush()
+    }
+
+    /// BAE patch: [`Self::encode`] with the tables left to [`KvExport::write`].
+    pub(crate) fn share(&mut self) -> Option<KvExport> {
+        self.store.flush();
+        self.store.share()
     }
 
     /// BAE patch: see [`InnerStore::flush_some`].

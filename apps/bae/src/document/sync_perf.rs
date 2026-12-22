@@ -443,3 +443,207 @@ fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64)
     b.stop_sharing();
     a.stop_sharing();
 }
+
+/// A comp of `n` layers: keyframes on every second one, an expression on every
+/// seventh.
+fn film(d: &mut Document, n: usize) -> Vec<PrimPath> {
+    let comp = run(
+        d,
+        "comp.create",
+        json!({"name":"Film","width":320,"height":180,"fps":60}),
+    )["path"]
+        .clone();
+    let layers: Vec<_> = (0..n)
+        .map(|i| json!({"name":format!("L{i}"),"comp":comp,"kind":"solid","size":[16,16]}))
+        .collect();
+    let paths: Vec<PrimPath> = serde_json::from_value(
+        run(d, "layer.create_many", json!({"layers":layers}))["paths"].clone(),
+    )
+    .unwrap();
+    for (i, path) in paths.iter().enumerate() {
+        if i % 2 == 0 {
+            for (at, value) in [(0., 0.), (1., 90.), (2., 45.)] {
+                run(
+                    d,
+                    "key.set",
+                    json!({"path":path,"attr":"transform:rotation",
+                        "time":Time::from_seconds(at),
+                        "keyframe":{"value":{"type":"float","value":value}}}),
+                );
+            }
+        }
+        if i % 7 == 0 {
+            run(
+                d,
+                "attr.set_expression",
+                json!({"path":path,"attr":"transform:opacity","source":"50 + 20 * Math.sin(time)"}),
+            );
+        }
+    }
+    paths
+}
+
+fn env(name: &str, or: &str) -> Vec<usize> {
+    std::env::var(name)
+        .unwrap_or_else(|_| or.into())
+        .split(',')
+        .map(|n| n.parse().unwrap())
+        .collect()
+}
+
+/// How long the UI thread is held while the project is saved, saved again,
+/// written as an auto-save copy, left alone, and (shared) while the folder
+/// asks for a whole snapshot of it: the longest of the frames meanwhile, one
+/// every millisecond, so that a short wait for the document is met too.
+/// `BAE_TEST_PROJECT` (a `.bae` or `.aep`) instead of made-up layers.
+#[test]
+#[ignore = "timing"]
+fn save_stalls() {
+    let project = std::env::var_os("BAE_TEST_PROJECT").map(PathBuf::from);
+    let sizes = match &project {
+        Some(_) => vec![0],
+        None => env("BAE_TEST_LAYERS", "100,500,2000"),
+    };
+    for n in sizes {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Test.bae");
+        let mut a = doc();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        a.save_on_worker(wake.clone());
+        let layer = match &project {
+            Some(path) => {
+                a.open(path).unwrap();
+                let comps = bae_motion::query::comps(a.stage());
+                comps
+                    .iter()
+                    .flat_map(|c| bae_motion::query::comp_layers(a.stage(), c))
+                    .next()
+                    .unwrap()
+            }
+            None => film(&mut a, n)[1].clone(),
+        };
+        let mut tick = 0;
+        // One turn of the event loop: a drag's edit, then what
+        // `about_to_wait` asks of the document. The parts, longest first.
+        let mut frame = |a: &mut Document| {
+            let start = Instant::now();
+            let mut parts = Vec::new();
+            let mut part = |name: &'static str, from: Instant| parts.push((ms(from), name));
+            tick += 1;
+            let t = Instant::now();
+            drag(a, &layer, tick, 7);
+            part("edit", t);
+            let t = Instant::now();
+            a.pump_sync();
+            part("pump", t);
+            let t = Instant::now();
+            let done = a.poll_save();
+            part("poll_save", t);
+            let t = Instant::now();
+            a.tick_versions(t);
+            a.prepare_versions();
+            part("versions", t);
+            let t = Instant::now();
+            drop(a.crash_snapshot());
+            part("crash", t);
+            let t = Instant::now();
+            a.is_dirty();
+            part("dirty", t);
+            let all = ms(start);
+            parts.sort_by(|a, b| b.0.total_cmp(&a.0));
+            (all, parts, done)
+        };
+        for shared in [false, true] {
+            if shared {
+                a.share(ClientId::new("one").unwrap(), wake.clone())
+                    .unwrap();
+                while !online(&a) {
+                    a.pump_sync();
+                    std::thread::sleep(TICK);
+                }
+            }
+            for what in [
+                "first", "again", "again", "again", "auto", "idle", "snapshot",
+            ] {
+                if what == "snapshot" && !shared {
+                    continue;
+                }
+                let mut worst = (0., Vec::new());
+                let mut over = 0;
+                let mut keep = |all: f64, parts: Vec<(f64, &'static str)>| {
+                    over += (all > 1.) as usize;
+                    if all > worst.0 {
+                        worst = (all, parts);
+                    }
+                };
+                let start = Instant::now();
+                let mut copy = None;
+                let mut log = None;
+                match what {
+                    "first" | "again" => a.save_as(&file).unwrap(),
+                    "auto" => {
+                        let job = a.copy_job();
+                        let to = dir.path().join("Copy.bae");
+                        copy = Some(std::thread::spawn(move || job.write(&to).unwrap()));
+                    }
+                    // Without its log the folder needs all of it again.
+                    "snapshot" => {
+                        let own = largest_log(dir.path());
+                        std::fs::remove_file(&own).unwrap();
+                        log = Some(own);
+                    }
+                    _ => {}
+                }
+                keep(ms(start), vec![(ms(start), "begin")]);
+                loop {
+                    let turn = Instant::now();
+                    let (all, parts, done) = frame(&mut a);
+                    keep(all, parts);
+                    if let Some(done) = done {
+                        done.result.unwrap();
+                        break;
+                    }
+                    if copy.as_ref().is_some_and(|c| c.is_finished())
+                        || log.as_ref().is_some_and(|l| l.exists())
+                        || what == "idle" && start.elapsed() > Duration::from_secs(1)
+                    {
+                        break;
+                    }
+                    assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+                    std::thread::sleep(Duration::from_millis(1).saturating_sub(turn.elapsed()));
+                }
+                eprintln!(
+                    "SAVE layers={n} shared={shared} {what} took={:.0} worst={:.1} over1ms={over} {}",
+                    ms(start),
+                    worst.0,
+                    (worst.1.iter().take(3))
+                        .map(|(ms, name)| format!("{name}={ms:.1} "))
+                        .collect::<String>()
+                );
+            }
+        }
+        let t = Instant::now();
+        a.stop_sharing();
+        let close = ms(t);
+        let t = Instant::now();
+        a.new_project();
+        eprintln!("CLOSE layers={n} stop={close:.1} new_project={:.1}", ms(t));
+    }
+}
+
+/// The largest `.log` anywhere in `dir`: the shared document's.
+fn largest_log(dir: &Path) -> PathBuf {
+    let mut stack = vec![dir.to_path_buf()];
+    let mut best = (0, PathBuf::new());
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e == "log") {
+                best = best.max((entry.metadata().unwrap().len(), path));
+            }
+        }
+    }
+    best.1
+}

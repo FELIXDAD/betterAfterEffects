@@ -1,4 +1,5 @@
 use crate::sync::Mutex;
+use crate::utils::shared_kv::SharedKv;
 use bytes::Bytes;
 pub use loro_kv_store::compress::CompressionType;
 pub use loro_kv_store::MemKvStore;
@@ -29,6 +30,23 @@ pub trait KvStore: std::fmt::Debug + Send + Sync {
         self.import_all(bytes)
     }
     fn clone_store(&self) -> Arc<Mutex<dyn KvStore>>;
+    /// BAE patch: the whole store, to write its tables without holding it
+    /// (`export_shared`). `None` for a store that cannot.
+    #[doc(hidden)]
+    fn share(&mut self) -> Option<SharedKv> {
+        None
+    }
+    /// BAE patch: takes the tables an export wrote of `shared` in its place, and
+    /// returns what they replaced.
+    #[doc(hidden)]
+    fn put_exported(
+        &mut self,
+        shared: &Arc<MemKvStore>,
+        exported: MemKvStore,
+    ) -> Option<Arc<MemKvStore>> {
+        let _ = (shared, exported);
+        None
+    }
 }
 
 fn get_common_prefix_len_and_strip<'a, T: AsRef<[u8]> + ?Sized>(
