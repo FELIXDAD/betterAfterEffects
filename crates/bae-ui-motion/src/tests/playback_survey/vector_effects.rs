@@ -155,7 +155,8 @@ fn compare(text: bool, scene: Scene, name: &str, params: &[(u32, Value)]) {
     for (res, expected) in resolutions.into_iter().zip(reference) {
         let actual = picture(&s, &mut r, &inner, res);
         assert_eq!(actual.len(), expected.len());
-        let ink = expected.chunks_exact(4).filter(|p| p[3] > 20).count();
+        let (pixels, _) = expected.as_chunks::<4>();
+        let ink = pixels.iter().filter(|p| p[3] > 20).count();
         let delta = actual.iter().zip(&expected).map(|(a, b)| a.abs_diff(*b));
         let max = delta.clone().max().unwrap();
         let count = delta.filter(|&d| d > 2).count();
@@ -314,7 +315,8 @@ fn plugin_sees_composition_bounds_and_transformed_mask() {
         r.effects_mut()
             .register(Arc::new(Probe { show_mask: false }));
         let pixels = picture(&s, &mut r, &s.comp, Resolution::Half);
-        assert!(pixels.chunks_exact(4).any(|p| p[3] > 128));
+        let (pixels, _) = pixels.as_chunks::<4>();
+        assert!(pixels.iter().any(|p| p[3] > 128));
     }
     // A mask entirely inside a rectangle has the same alpha on the drawing
     // as it does when the effect checks the mask out separately.
@@ -335,9 +337,11 @@ fn plugin_sees_composition_bounds_and_transformed_mask() {
     r.effects_mut()
         .register(Arc::new(Probe { show_mask: true }));
     let actual = picture(&s, &mut r, &s.comp, Resolution::Half);
+    let (actual, _) = actual.as_chunks::<4>();
+    let (reference, _) = reference.as_chunks::<4>();
     let delta = actual
-        .chunks_exact(4)
-        .zip(reference.chunks_exact(4))
+        .iter()
+        .zip(reference)
         .map(|(a, b)| a[3].abs_diff(b[3]))
         .max()
         .unwrap();
