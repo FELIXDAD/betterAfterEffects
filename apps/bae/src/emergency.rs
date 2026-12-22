@@ -218,7 +218,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(recovery_copy(&report), Some(PathBuf::from(&path)));
-        std::fs::remove_dir_all(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
         assert_eq!(recovery_copy(&report), None);
     }
 

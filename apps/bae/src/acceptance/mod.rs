@@ -384,7 +384,7 @@ impl Gui {
                 } else {
                     crate::view_state::confirm_quit(app, doc, workspace, dialogs)
                 };
-                self.quit |= quit;
+                self.quit |= quit == files::Discard::Go;
             }
             ids::ABOUT => self.workspace.show_about(),
             bae_ui::settings::ACTION => self

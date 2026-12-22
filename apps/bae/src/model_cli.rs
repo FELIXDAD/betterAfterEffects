@@ -23,7 +23,7 @@ impl AppModule for ModelCliModule {
                         .value_name("PROJECT")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("A .bae directory or .baez file"),
+                        .help("The project (.bae or .baez)"),
                 )
                 .arg(
                     Arg::new("sublayer")

@@ -140,21 +140,21 @@ impl AssetLocator {
     }
 
     /// The locator for an open project: its base directory and path mappings,
-    /// and its embedded assets when it was opened from a `.baez`.
+    /// and the files embedded in it when it is a single file.
     pub fn for_project(project: &Project) -> Result<Self, PackageError> {
         Self::for_location(project.location(), project.manifest.path_mappings.clone())
     }
 
-    /// The locator for a project at `location` (`.bae` directory or `.baez`
-    /// file; `None` for an unsaved project).
+    /// The locator for a project at `location` (its file, or a `.bae`
+    /// directory; `None` for an unsaved project).
     pub fn for_location(
         location: Option<&Path>,
         mappings: Vec<PathMapping>,
     ) -> Result<Self, PackageError> {
-        let is_baez = location.is_some_and(is_baez);
-        let base_dir = location.and_then(|l| if is_baez { l.parent() } else { Some(l) });
+        let base_dir = location.and_then(bae_model::project::base_dir);
         let package = match location {
-            Some(l) if is_baez => Some(PackageReader::open(l)?),
+            // A `.baez` that is not there is an error: its footage is in it.
+            Some(l) if is_baez(l) || l.is_file() => Some(PackageReader::open(l)?),
             _ => None,
         };
         Ok(AssetLocator {
@@ -167,6 +167,14 @@ impl AssetLocator {
     pub fn with_search_dirs(mut self, dirs: impl IntoIterator<Item = PathBuf>) -> Self {
         self.resolver.search_dirs.extend(dirs);
         self
+    }
+
+    /// The project's file has another name now.
+    pub fn moved_to(&mut self, location: &Path) {
+        self.resolver.base_dir = bae_model::project::base_dir(location).map(Path::to_owned);
+        if let Some(package) = &mut self.package {
+            package.moved_to(location);
+        }
     }
 
     /// The package the project was opened from, if any.

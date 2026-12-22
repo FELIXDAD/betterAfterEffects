@@ -289,6 +289,60 @@ impl Lines {
         Ok(Imported::Done(None::<StageEvent>))
     }
 
+    /// `history` and every branch's documents (the line being edited from
+    /// `stage`) as a project saves them
+    /// ([`bae_model::ProjectContents::with_side_docs`]); branches `history`
+    /// does not list go.
+    pub fn side_docs(
+        &self,
+        history: &History,
+        active: &Line,
+        stage: &Stage,
+    ) -> bae_model::SideDocs {
+        let mut docs = Vec::new();
+        let mut add = |b: &BranchId, id: &SublayerId, doc: &LoroDoc| {
+            let name = format!("{BRANCHES_DIR}/{b}/{id}.{SNAPSHOT_EXT}");
+            docs.push((name, doc.clone()));
+        };
+        let of_stage = |s: &Stage| -> Vec<(SublayerId, LoroDoc)> {
+            s.sublayers()
+                .map(|l| (l.id().clone(), l.doc().clone()))
+                .collect()
+        };
+        if let Line::Branch(b) = active {
+            for (id, doc) in of_stage(stage) {
+                add(b, &id, &doc);
+            }
+        }
+        for (line, idle) in &self.idle {
+            let Line::Branch(b) = line else { continue };
+            match idle {
+                Idle::Stage(s) => {
+                    for (id, doc) in of_stage(s) {
+                        add(b, &id, &doc);
+                    }
+                }
+                Idle::Docs(d) => {
+                    for (id, doc) in d {
+                        add(b, id, doc);
+                    }
+                }
+            }
+        }
+        bae_model::SideDocs {
+            index: (crate::history::HISTORY_FILE.into(), history.doc().clone()),
+            docs,
+            folder: Some(bae_model::project::SideFolder {
+                path: format!("{BRANCHES_DIR}/"),
+                listed: history
+                    .branches()
+                    .into_iter()
+                    .map(|b| b.id.to_string())
+                    .collect(),
+            }),
+        }
+    }
+
     /// Save every branch's documents under [`BRANCHES_DIR`] of a `.bae`
     /// directory (the line being edited from `stage`), and remove the folders
     /// of branches `history` no longer lists.
@@ -338,8 +392,8 @@ impl Lines {
         Ok(())
     }
 
-    /// Load the branches `history` lists from [`BRANCHES_DIR`] of a `.bae`
-    /// directory, as idle lines next to `main` (the main line, being
+    /// Load the branches `history` lists from [`BRANCHES_DIR`] of the project
+    /// at `project` (its file, or a `.bae` directory), as idle lines next to `main` (the main line, being
     /// edited). A branch without files (made by someone else and not saved
     /// here yet) is forked from `main` or made empty, as [`Lines::refresh`]
     /// does.
@@ -348,21 +402,18 @@ impl Lines {
         history: &History,
         main: &mut Stage,
     ) -> Result<Lines, SyncError> {
-        let root = project.as_ref().join(BRANCHES_DIR);
+        let project = project.as_ref();
+        let error = |e| crate::dir::file_error(project, e);
+        let mut files = bae_model::project::ProjectDocs::open(project).map_err(error)?;
         let mut lines = Lines::new();
         for b in history.branches() {
-            let dir = root.join(b.id.as_str());
             let mut docs = BTreeMap::new();
             for id in &b.layer_stack {
-                let path = dir.join(format!("{id}.{SNAPSHOT_EXT}"));
-                match fs::read(&path) {
-                    Ok(bytes) => {
-                        let doc = new_doc();
-                        doc.import(&bytes)?;
-                        docs.insert(id.clone(), doc);
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(SyncError::io(&path)(e)),
+                let name = format!("{BRANCHES_DIR}/{}/{id}.{SNAPSHOT_EXT}", b.id);
+                if let Some(bytes) = files.read(&name).map_err(error)? {
+                    let doc = new_doc();
+                    doc.import(&bytes)?;
+                    docs.insert(id.clone(), doc);
                 }
             }
             if !docs.is_empty() {

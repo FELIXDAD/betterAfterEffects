@@ -144,6 +144,7 @@ impl Fixture {
         let mut registry = CommandRegistry::with_builtins();
         bae_package::register_commands(&mut registry);
         let mut project = Project::new();
+        fs::create_dir_all(root.join("work")).unwrap();
         project.save_as(root.join("work/Film.bae")).unwrap();
         let mut fx = Fixture {
             _tmp: tmp,
@@ -628,7 +629,10 @@ fn nearby_project_and_share_paths_require_one_unambiguous_source() {
         let (mut fx, _) = Fixture::new();
         let found_dir = fx.root.join("定位");
         let project_dir = fx.root.join("work");
+        // A `.bae` folder of an earlier version: footage in it is found too.
         let location = fx.project.location().unwrap().to_owned();
+        fs::remove_file(&location).unwrap();
+        fx.project.save_as_folder(&location).unwrap();
         fx.create("/moved", "Folder");
         for (id, name) in [
             ("anchor", "key.png"),

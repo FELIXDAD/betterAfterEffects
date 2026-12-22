@@ -141,7 +141,7 @@ fn a_project_listing_one_file_under_two_spellings_opens_with_it_once() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     let mut project = Project::from_stage(stage_with(&reg, &[("fx/ä", "/glow")]));
-    project.save_as(&dir).unwrap();
+    project.save_as_folder(&dir).unwrap();
     let manifest_path = dir.join("project.json");
     let mut manifest: Json = serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
     manifest["layer_stack"] = json!(["fx/ä", "fx/Ä", "root"]);

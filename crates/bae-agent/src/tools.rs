@@ -499,7 +499,7 @@ pub fn note_project_default(schema: &mut serde_json::Map<String, Json>) {
     {
         p.insert(
             "description".into(),
-            "Project location (.bae folder or .baez file). Omit it: the server fills in the open project.".into(),
+            "Project location (its .bae or .baez file). Omit it: the server fills in the open project.".into(),
         );
     }
 }

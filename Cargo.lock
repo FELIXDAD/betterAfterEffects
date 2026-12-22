@@ -591,6 +591,7 @@ dependencies = [
  "windows-core 0.62.2",
  "winit",
  "wry",
+ "zip",
 ]
 
 [[package]]

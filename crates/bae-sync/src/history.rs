@@ -283,18 +283,31 @@ impl History {
         Ok(h)
     }
 
-    /// Load `history.loro` from a `.bae` directory (empty history if missing).
+    /// Load `history.loro` from the project at `project`, its file or a
+    /// `.bae` directory (empty history if missing).
     pub fn load(project: impl AsRef<Path>) -> Result<Self, SyncError> {
-        let path = project.as_ref().join(HISTORY_FILE);
-        match fs::read(&path) {
-            Ok(bytes) => Self::from_snapshot(&bytes),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(History::new()),
-            Err(e) => Err(SyncError::io(&path)(e)),
+        let project = project.as_ref();
+        let read = bae_model::project::ProjectDocs::open(project)
+            .and_then(|mut docs| docs.read(HISTORY_FILE))
+            .map_err(|e| crate::dir::file_error(project, e))?;
+        match read {
+            Some(bytes) => Self::from_snapshot(&bytes),
+            None => Ok(History::new()),
         }
     }
 
-    /// Save as `history.loro` in a `.bae` directory (temporary file + rename).
+    /// Save as `history.loro` in the project at `project`: its file, or a
+    /// `.bae` directory (temporary file + rename).
     pub fn save(&self, project: impl AsRef<Path>) -> Result<(), SyncError> {
+        if project.as_ref().is_file() {
+            let side = bae_model::SideDocs {
+                index: (HISTORY_FILE.into(), self.doc.clone()),
+                docs: Vec::new(),
+                folder: None,
+            };
+            return bae_model::project::write_side_docs(project.as_ref(), &side)
+                .map_err(|e| crate::dir::file_error(project.as_ref(), e));
+        }
         let path = project.as_ref().join(HISTORY_FILE);
         let tmp = project.as_ref().join(format!(
             "{HISTORY_FILE}.tmp-{}",

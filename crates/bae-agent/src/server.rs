@@ -678,7 +678,7 @@ impl BaeMcpServer {
                 )?;
                 let saved = match ws.save_history() {
                     Ok(true) => json!(true),
-                    Ok(false) => json!("in memory only (the project is not a saved .bae folder)"),
+                    Ok(false) => json!("in memory only (the project is not saved yet)"),
                     // In the app, the app saves its named versions itself
                     // (after this call too): no promise about the file there.
                     Err(e @ HistoryError::Unreadable { .. }) if ws.user.is_some() => {

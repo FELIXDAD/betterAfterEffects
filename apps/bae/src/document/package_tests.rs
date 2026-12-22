@@ -108,18 +108,14 @@ fn saving_a_package_writes_what_copying_its_files_wrote() {
         assert_eq!(&entries(&copy)[name], bytes, "{name}");
     }
 
-    // Save As a folder: the embedded files are extracted once, as they were.
-    let folder = dir.path().join("Work.bae");
-    doc.save_as(&folder).unwrap();
+    // Save As a `.bae`: the embedded files go along, as they were.
+    let work = dir.path().join("Work.bae");
+    doc.save_as(&work).unwrap();
     for (name, bytes) in &embedded {
-        assert_eq!(
-            &fs::read(folder.join(native(name))).unwrap(),
-            bytes,
-            "{name}"
-        );
+        assert_eq!(&entries(&work)[name], bytes, "{name}");
     }
     let mut reopened = Document::new(None);
-    reopened.open(&folder).unwrap();
+    reopened.open(&work).unwrap();
     assert!(reopened.stage().prim(&"/Comp1".parse().unwrap()).is_some());
 }
 
@@ -140,12 +136,12 @@ fn a_template_s_embedded_files_still_go_with_the_project() {
         "{names:?}"
     );
     assert!(names.contains(&"fonts/Font.ttf".to_owned()), "{names:?}");
-    let folder = dir.path().join("From Template.bae");
+    let saved = dir.path().join("From Template.bae");
     let mut doc = Document::new(None);
     doc.replace(Document::load_template(&package).unwrap());
-    doc.save_as(&folder).unwrap();
+    doc.save_as(&saved).unwrap();
     assert_eq!(
-        fs::read(folder.join("assets").join("footage").join("clip.mov")).unwrap(),
+        entries(&saved)["assets/footage/clip.mov"],
         b"not really a movie"
     );
 }

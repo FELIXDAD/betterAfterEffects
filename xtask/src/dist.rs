@@ -75,7 +75,11 @@ const MIN_MACOS: &str = "12.0";
 /// `Contents/Resources/<ICON_NAME>.icns` (`CFBundleIconFile`).
 const ICON_NAME: &str = "bae";
 /// Uniform type identifiers the bundle exports for its documents.
+/// A `.bae` folder, what earlier versions saved.
 const PROJECT_UTI: &str = "io.github.felixdad.bae.project";
+/// A `.bae` file. macOS tells the two apart by what they are, as with
+/// Keynote's documents (a package or one file, both `.key`).
+const PROJECT_FILE_UTI: &str = "io.github.felixdad.bae.project-file";
 const PACKAGE_UTI: &str = "io.github.felixdad.bae.package";
 
 pub fn run(args: Vec<String>) -> Result<()> {
@@ -460,8 +464,9 @@ pub fn info_plist(version: &str) -> String {
             Str("public.app-category.video"),
         ),
         ("NSHumanReadableCopyright", Str("Apache-2.0")),
-        // A `.bae` project is a folder: as a package Finder shows it as one document
-        // that opens in BAE on double-click. `.baez` is a single (zip) file.
+        // A `.bae` or `.baez` project is one file. A `.bae` folder of an earlier
+        // version is a package: Finder shows it as one document that opens in BAE on
+        // double-click too.
         (
             "CFBundleDocumentTypes",
             Array(vec![
@@ -500,6 +505,7 @@ pub fn info_plist(version: &str) -> String {
                         ]),
                     ),
                 ]),
+                document_type("BAE Project", PROJECT_FILE_UTI, false),
             ]),
         ),
         (
@@ -516,6 +522,12 @@ pub fn info_plist(version: &str) -> String {
                     "BAE Project Package",
                     &["public.data", "public.composite-content"],
                     "baez",
+                ),
+                exported_type(
+                    PROJECT_FILE_UTI,
+                    "BAE Project",
+                    &["public.data", "public.composite-content"],
+                    "bae",
                 ),
             ]),
         ),
@@ -718,7 +730,7 @@ mod tests {
         for (open, close) in [("<dict>", "</dict>"), ("<array>", "</array>")] {
             assert_eq!(xml.matches(open).count(), xml.matches(close).count());
         }
-        for uti in [PROJECT_UTI, PACKAGE_UTI] {
+        for uti in [PROJECT_UTI, PACKAGE_UTI, PROJECT_FILE_UTI] {
             // Declared as a document type and exported as a type.
             assert_eq!(xml.matches(&format!("<string>{uti}</string>")).count(), 2);
         }

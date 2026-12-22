@@ -1,14 +1,14 @@
-//! Times `Project::save()` of a generated project (1000 layers) as a `.bae`
-//! folder and as a `.baez` with one embedded file, plus the desktop's own
-//! in-place `.baez` save (extract the embedded file, `write_baez` with it).
+//! Times saving a generated project (1000 layers): as a `.bae`, as a `.baez`
+//! with one embedded file, and what an edit waits for while a save runs on
+//! another thread, as in the app.
 //!
-//! `cargo run -p bae-model --example save_bench -- <work dir> [embedded MiB] [runs]`
+//! `cargo run -p bae-model --example save_bench -- <work dir> [embedded MiB] [runs] [keyframes per layer] [MiB of text]`
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bae_model::{AuthorId, BaezAsset, CommandRegistry, Project, Stage};
+use bae_model::{AuthorId, BaezAsset, CommandRegistry, Project, Stage, WriteJob};
 use serde_json::json;
 
 const LAYERS: usize = 1000;
@@ -17,23 +17,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let work = PathBuf::from(
         args.next()
-            .ok_or("usage: save_bench <work dir> [MiB] [runs]")?,
+            .ok_or("usage: save_bench <work dir> [MiB] [runs] [keyframes per layer]")?,
     );
     let mib: usize = args.next().map(|s| s.parse()).transpose()?.unwrap_or(50);
     let runs: usize = args.next().map(|s| s.parse()).transpose()?.unwrap_or(7);
+    let keys: usize = args.next().map(|s| s.parse()).transpose()?.unwrap_or(20);
+    let text: usize = args.next().map(|s| s.parse()).transpose()?.unwrap_or(0);
     fs::create_dir_all(&work)?;
     let reg = CommandRegistry::with_builtins();
     let who = AuthorId::new("user:bench")?;
 
     let t = Instant::now();
-    let stage = build(&reg, &who)?;
-    println!("built {LAYERS} layers in {:?}", t.elapsed());
+    let stage = build(&reg, &who, keys, text)?;
+    println!(
+        "built {LAYERS} layers with {keys} keyframes each in {:?}",
+        t.elapsed()
+    );
 
-    // `.bae` folder.
-    let dir = work.join("Bench.bae");
-    let _ = fs::remove_dir_all(&dir);
+    // `.bae`.
+    let path = work.join("Bench.bae");
+    let _ = fs::remove_file(&path);
     let mut project = Project::from_stage(stage);
-    project.save_as(&dir)?;
+    project.save_as(&path)?;
     let mut bae = Vec::new();
     for i in 0..runs {
         edit(&reg, &who, &mut project.stage, i)?;
@@ -41,7 +46,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         project.save()?;
         bae.push(t.elapsed());
     }
-    report(".bae save()", &bae, dir_size(&dir));
+    let size = fs::metadata(&path)?.len();
+    report(".bae save()", &bae, size);
+
+    // On another thread, an edit every 2 ms meanwhile.
+    let (mut begin, mut longest, mut whole) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..runs {
+        edit(&reg, &who, &mut project.stage, i)?;
+        let t = Instant::now();
+        let contents = project.contents();
+        begin.push(t.elapsed());
+        let to = path.clone();
+        let save = std::thread::spawn(move || contents.write(&to, WriteJob::default()));
+        let mut worst = Duration::ZERO;
+        while !save.is_finished() {
+            let e = Instant::now();
+            edit(&reg, &who, &mut project.stage, i)?;
+            worst = worst.max(e.elapsed());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        project.saved(&save.join().expect("the save did not panic")?);
+        whole.push(t.elapsed());
+        longest.push(worst);
+    }
+    report("on another thread: begin", &begin, size);
+    report("on another thread: longest edit meanwhile", &longest, size);
+    report("on another thread: the save", &whole, size);
 
     // `.baez` with one embedded file.
     let media = work.join("media.bin");
@@ -52,7 +82,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         source: media.clone(),
     };
     let mut saves = Vec::new();
-    let mut desktop = Vec::new();
     let mut kept = true;
     let mut save_size = 0;
     for i in 0..runs {
@@ -66,38 +95,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let size = fs::metadata(&baez)?.len();
         kept &= size > (mib as u64) << 20;
         save_size = size;
-
-        // The desktop's in-place save: extract, then write with the file
-        // (from a package that holds it again).
-        project.write_baez(&baez, std::slice::from_ref(&asset))?;
-        let staging = work.join("staging.bin");
-        let t = Instant::now();
-        extract(&baez, "assets/footage/media.bin", &staging)?;
-        opened.write_baez(
-            &baez,
-            &[BaezAsset {
-                name: "assets/footage/media.bin".into(),
-                source: staging.clone(),
-            }],
-        )?;
-        desktop.push(t.elapsed());
-        fs::remove_file(&staging)?;
     }
     report(
         &format!(".baez save() ({mib} MiB embedded; kept after save(): {kept})"),
         &saves,
         save_size,
     );
-    let size = fs::metadata(&baez)?.len();
-    report(
-        ".baez desktop in-place (extract + write_baez)",
-        &desktop,
-        size,
-    );
     Ok(())
 }
 
-fn build(reg: &CommandRegistry, who: &AuthorId) -> Result<Stage, Box<dyn std::error::Error>> {
+fn build(
+    reg: &CommandRegistry,
+    who: &AuthorId,
+    keys: usize,
+    text: usize,
+) -> Result<Stage, Box<dyn std::error::Error>> {
     let mut stage = Stage::new();
     let run = |stage: &mut Stage, id: &str, params: serde_json::Value| {
         reg.execute(stage, who, id, params).map(|_| ())
@@ -128,6 +140,33 @@ fn build(reg: &CommandRegistry, who: &AuthorId) -> Result<Stage, Box<dyn std::er
             &mut stage,
             "attr.set",
             json!({"path": path, "attr": "position", "value": {"type": "vec2", "value": [i as f64, 540.0]}}),
+        )?;
+        for k in 0..keys {
+            let value = (i * 31 + k * 17) as f64 / 7.0;
+            run(
+                &mut stage,
+                "key.set",
+                json!({"path": path, "attr": "rotation", "time": k * 23_520_000, "keyframe": {"value": {"type": "float", "value": value}}}),
+            )?;
+        }
+    }
+    // A project of hundreds of megabytes (baked data): 1 MiB per layer, hard
+    // to compress.
+    for i in 0..text {
+        let mut x = i as u32 | 0x9e37_0001;
+        let noise: String = (0..1 << 20)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                char::from(b'0' + (x % 75) as u8)
+            })
+            .collect();
+        let path = format!("/comps/main/L{:04}", i % LAYERS);
+        run(
+            &mut stage,
+            "attr.set",
+            json!({"path": path, "attr": "baked", "value": {"type": "string", "value": noise}}),
         )?;
     }
     for id in ["alice", "bob"] {
@@ -163,25 +202,6 @@ fn write_media(path: &Path, len: usize) -> std::io::Result<()> {
         })
         .collect();
     fs::write(path, bytes)
-}
-
-fn extract(baez: &Path, name: &str, to: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(baez)?)?;
-    let mut entry = zip.by_name(name)?;
-    std::io::copy(&mut entry, &mut fs::File::create(to)?)?;
-    Ok(())
-}
-
-fn dir_size(dir: &Path) -> u64 {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| match e.file_type() {
-            Ok(t) if t.is_dir() => dir_size(&e.path()),
-            _ => e.metadata().map(|m| m.len()).unwrap_or(0),
-        })
-        .sum()
 }
 
 fn report(what: &str, times: &[Duration], bytes: u64) {

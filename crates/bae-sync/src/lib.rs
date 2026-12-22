@@ -64,7 +64,8 @@ pub use connection::{
 #[cfg(feature = "test-nas")]
 pub use dir::test_file_operations;
 pub use dir::{
-    Activity, DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION, LogsRead, read_logs,
+    Activity, DirConfig, DirStats, DirTransport, Folded, Kept, LOG_FORMAT, LOG_VERSION, LogsRead,
+    discard, document_of, fold, fold_with, is_open, read_logs,
 };
 pub use docs::{
     Arrivals, DocSet, Imported, MemDocs, add_arriving_sublayers, arriving_sublayer_index,
@@ -88,4 +89,4 @@ pub use protocol::{BRANCHES_SINCE, BranchDoc, DocKey, Message, PROTOCOL_VERSION}
 pub use relay::{PeerHandle, Relay, RelayOutcome};
 pub use session::{PumpOutcome, SessionConfig, SyncSession, SyncStats};
 pub use threaded::ThreadedTransport;
-pub use transport::{Access, LinkNotes, MemoryTransport, NotWritten, Transport};
+pub use transport::{Access, FileNotes, LinkNotes, MemoryTransport, NotWritten, Transport};

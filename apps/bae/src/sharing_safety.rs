@@ -71,10 +71,23 @@ fn share(doc: &mut Document, client: &str) {
 fn shared_and_synced(path: &Path, client: &str) -> Document {
     let mut doc = Document::new(None);
     create(&mut doc, "/Comp1");
-    doc.save_as(path).unwrap();
+    save_new(&mut doc, path);
     share(&mut doc, client);
     pump_until(&mut [&mut doc], |d| online(d[0]) && !d[0].is_dirty());
     doc
+}
+
+/// Saves a new project: a `.bae` as the folder earlier versions made, which
+/// these tests are about (a project that is one file is also saved by Save
+/// while its link is down: `document::single_file_tests`).
+fn save_new(doc: &mut Document, path: &Path) {
+    if path.extension().is_some_and(|e| e == "bae") {
+        doc.save_as_folder(path).unwrap();
+        // Not the project's: it stays a folder when it is saved.
+        std::fs::write(path.join("notes.txt"), b"mine").unwrap();
+    } else {
+        doc.save_as(path).unwrap();
+    }
 }
 
 /// Stop sharing and let the link finish (the test's own clean-up).
@@ -165,7 +178,7 @@ fn offline_edits_stay_unsaved_after_stop_sharing() {
     let path = dir.path().join("Connecting.bae");
     let mut doc = Document::new(None);
     create(&mut doc, "/Comp1");
-    doc.save_as(&path).unwrap();
+    save_new(&mut doc, &path);
     share(&mut doc, "alice");
     create(&mut doc, "/Connecting");
     stop(&mut doc);
@@ -301,15 +314,14 @@ fn save_as_onto_a_shared_folder_is_refused() {
     stop(&mut theirs);
 }
 
-/// A .baez others edit keeps their edits since its last save in the
-/// hidden folder next to it: Save As and Save a Copy of another project
-/// onto it are refused, and the package stays as it was.
+/// Somebody has a project open: Save As and Save a Copy of another project
+/// onto it are refused, and it stays as it was. Once they closed it, its file
+/// is like any other.
 #[test]
 fn save_as_onto_a_baez_others_edit_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let theirs = dir.path().join("Film.baez");
     let mut owner = shared_and_synced(&theirs, "bob");
-    stop(&mut owner);
     assert!(crate::collab::others_edit(&theirs));
     let before = std::fs::read(&theirs).unwrap();
 
@@ -324,6 +336,15 @@ fn save_as_onto_a_baez_others_edit_is_refused() {
     assert!(dialogs.asked.is_empty(), "{:?}", dialogs.asked);
     assert!(doc.location().is_none() && doc.is_dirty());
     assert_eq!(std::fs::read(&theirs).unwrap(), before);
+
+    stop(&mut owner);
+    owner.wait_put_away();
+    assert!(!crate::collab::others_edit(&theirs));
+    assert_eq!(
+        files::save_picked(&mut doc, &mut dialogs, theirs.clone(), true),
+        FileOutcome::Saved
+    );
+    assert!(has(&reopened(&theirs), "/Mine"));
 }
 
 /// A version made while the link had not taken it (still connecting) is
@@ -335,7 +356,7 @@ fn versions_not_synced_at_stop_sharing_stay_unsaved() {
     let path = dir.path().join("Shared.bae");
     let mut doc = Document::new(None);
     create(&mut doc, "/Comp1");
-    doc.save_as(&path).unwrap();
+    save_new(&mut doc, &path);
     share(&mut doc, "alice");
     doc.create_version("Offline cut", "").unwrap();
     stop(&mut doc);
@@ -366,7 +387,7 @@ fn quit(doc: &mut Document) -> (bool, Vec<String>) {
         .into_iter()
         .map(|a| a.alert.message)
         .collect();
-    (go, alerts)
+    (go == files::Discard::Go, alerts)
 }
 
 /// Quit after Stop Sharing with edits the folder never got: Quit asks
@@ -439,7 +460,7 @@ fn a_project_nobody_edited_is_not_unsaved_while_the_hub_is_silent() {
     let path = dir.path().join("Film.bae");
     let mut doc = Document::new(None);
     create(&mut doc, "/Comp1");
-    doc.save_as(&path).unwrap();
+    save_new(&mut doc, &path);
     let data = tempfile::tempdir().unwrap();
     let hub = open_hub(data.path());
     let (proxy, answered) = silent_proxy(hub.local_addr());
@@ -495,7 +516,7 @@ fn an_edit_is_unsaved_until_the_hub_has_it() {
     let path = dir.path().join("Film.bae");
     let mut doc = Document::new(None);
     create(&mut doc, "/Comp1");
-    doc.save_as(&path).unwrap();
+    save_new(&mut doc, &path);
     let mut doc = reopened(&path);
     doc.share_hub(
         &address,
@@ -577,7 +598,7 @@ fn switching_to_a_branch_is_no_edit() {
     let branch = doc.create_branch("Alt", "", None).unwrap();
     create(&mut doc, "/OnBranch");
     doc.switch_line(&Line::Main).unwrap();
-    doc.save_as(&path).unwrap();
+    save_new(&mut doc, &path);
 
     let mut doc = reopened(&path);
     doc.share_hub(
@@ -834,7 +855,7 @@ fn opening_another_project_asks_about_unsent_edits() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Shared.bae");
     let other = dir.path().join("Other.bae");
-    Document::new(None).save_as(&other).unwrap();
+    save_new(&mut Document::new(None), &other);
     let mut doc = shared_and_synced(&path, "alice");
     doc.work_offline();
     doc.work_online();
@@ -970,7 +991,7 @@ fn replacing_another_project_leaves_the_shared_folder() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Shared.bae");
     let other = dir.path().join("Other.bae");
-    Document::new(None).save_as(&other).unwrap();
+    save_new(&mut Document::new(None), &other);
     let mut doc = shared_and_synced(&path, "alice");
     let mut second = shared_and_synced(&dir.path().join("Second.bae"), "bob");
     assert!(second.save_as_replacing(&path).is_err());
@@ -1035,7 +1056,7 @@ fn the_versions_are_judged_apart_from_the_project() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Shared.bae");
     let mut doc = Document::new(None);
-    doc.save_as(&path).unwrap();
+    save_new(&mut doc, &path);
     share(&mut doc, "alice");
     doc.create_version("Cut", "").unwrap();
     stop(&mut doc);

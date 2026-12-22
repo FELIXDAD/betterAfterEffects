@@ -95,9 +95,11 @@ pub fn classify(path: &Path, error: &anyhow::Error) -> Problem {
 fn from_project_error(path: &Path, error: &ProjectError) -> Problem {
     match error {
         ProjectError::NotAProject(_) if path.is_dir() => Problem::FolderWithoutManifest,
-        ProjectError::NotAProject(_) if crate::document::is_baez(path) => Problem::DamagedPackage,
-        ProjectError::NotAProject(_) => Problem::NotAProject,
-        ProjectError::Zip(_) => Problem::DamagedPackage,
+        // A file that is not even named like a project.
+        ProjectError::NotAProject(_) | ProjectError::Zip(_) if !named_like_a_project(path) => {
+            Problem::NotAProject
+        }
+        ProjectError::NotAProject(_) | ProjectError::Zip(_) => Problem::DamagedPackage,
         ProjectError::Manifest(_) | ProjectError::Migration { .. } => Problem::DamagedManifest,
         ProjectError::NewerFormat { found, supported } => Problem::NewerFormat {
             found: *found,
@@ -108,8 +110,18 @@ fn from_project_error(path: &Path, error: &ProjectError) -> Problem {
         ProjectError::Model(ModelError::Storage(_)) | ProjectError::Model(_) => {
             Problem::DamagedLayers
         }
-        ProjectError::NoLocation => Problem::Other,
+        ProjectError::NoLocation
+        | ProjectError::OtherProject(_)
+        | ProjectError::FilesGone(_)
+        | ProjectError::Cancelled => Problem::Other,
     }
+}
+
+fn named_like_a_project(path: &Path) -> bool {
+    path.extension().is_some_and(|e| {
+        e.eq_ignore_ascii_case(bae_model::project::BAE_EXTENSION)
+            || e.eq_ignore_ascii_case(bae_model::project::BAEZ_EXTENSION)
+    })
 }
 
 fn from_io(error: &std::io::Error) -> Problem {
@@ -129,11 +141,11 @@ pub fn sentence(path: &Path, problem: &Problem) -> String {
             tr("“{file}” is a folder but not a BAE project: it has no project.json.").to_owned()
         }
         Problem::NotAProject => {
-            tr("“{file}” is not a BAE project. Open a .bae project folder or a .baez file.")
+            tr("“{file}” is not a BAE project. Open a .bae or .baez file.")
                 .to_owned()
         }
         Problem::DamagedPackage => {
-            tr("“{file}” is damaged or is not a .baez project package.").to_owned()
+            tr("“{file}” is damaged or was not saved by BAE.").to_owned()
         }
         Problem::DamagedManifest => {
             tr("The project description (project.json) in “{file}” is damaged.").to_owned()
@@ -183,7 +195,14 @@ pub fn classify_save(error: &anyhow::Error) -> SaveProblem {
 fn classify_save_chain<'a>(
     causes: impl Iterator<Item = &'a (dyn std::error::Error + 'static)>,
 ) -> SaveProblem {
-    let io = causes.into_iter().find_map(|cause| {
+    io_error(causes).map_or(SaveProblem::Other, SaveProblem::from_error)
+}
+
+/// What the system said.
+fn io_error<'a>(
+    mut causes: impl Iterator<Item = &'a (dyn std::error::Error + 'static)>,
+) -> Option<&'a std::io::Error> {
+    causes.find_map(|cause| {
         cause
             .downcast_ref::<std::io::Error>()
             .or_else(|| match cause.downcast_ref::<ProjectError>() {
@@ -195,24 +214,50 @@ fn classify_save_chain<'a>(
                 Some(PackageError::Project(ProjectError::Io { source, .. })) => Some(source),
                 _ => None,
             })
-    });
-    io.map_or(SaveProblem::Other, SaveProblem::from_error)
+    })
 }
 
 /// The message for a failed save to `path` (the cause goes to the log).
 pub fn describe_save(path: &Path, error: &anyhow::Error) -> String {
     tracing::debug!("cannot save {}: {error:#}", path.display());
-    save_sentence(path, classify_save(error))
+    save_sentence(
+        path,
+        refused_name(path, error.chain()),
+        classify_save(error),
+    )
+}
+
+/// The system refused the file's own name, which is long: more than it, or the
+/// share, takes (255 bytes at most, 143 on an encrypted share of some NAS).
+fn refused_name<'a>(
+    path: &Path,
+    causes: impl Iterator<Item = &'a (dyn std::error::Error + 'static)>,
+) -> bool {
+    let long = path.file_name().is_some_and(|n| n.len() > 100);
+    long && io_error(causes).is_some_and(|e| {
+        // ERROR_INVALID_NAME: what Windows says for a name that is too long.
+        SaveProblem::from_error(e) == SaveProblem::PathTooLong
+            || cfg!(windows) && e.raw_os_error() == Some(123)
+    })
 }
 
 /// [`describe_save`] for any error type (the MCP server's autosave).
 pub fn describe_save_error(path: &Path, error: &(dyn std::error::Error + 'static)) -> String {
     tracing::debug!("cannot save {}: {error}", path.display());
     let chain = std::iter::successors(Some(error), |e| e.source());
-    save_sentence(path, classify_save_chain(chain))
+    save_sentence(
+        path,
+        refused_name(path, chain.clone()),
+        classify_save_chain(chain),
+    )
 }
 
-fn save_sentence(path: &Path, problem: SaveProblem) -> String {
+fn save_sentence(path: &Path, long_name: bool, problem: SaveProblem) -> String {
+    if long_name {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        return tr("The name “{name}” is too long. Save the project under a shorter name.")
+            .replace("{name}", &name);
+    }
     let file = path.display().to_string();
     let folder = path
         .parent()
@@ -272,6 +317,7 @@ mod tests {
             ("empty.baez", &b""[..]),
             ("garbage.baez", &b"PK\x03\x04 not really a zip"[..]),
             ("random.baez", &[7u8; 300][..]),
+            ("random.bae", &[7u8; 300][..]),
         ] {
             fs::write(d.join(name), bytes).unwrap();
             assert_eq!(problem_of(&d.join(name)), Problem::DamagedPackage, "{name}");
@@ -414,6 +460,18 @@ mod tests {
         assert_eq!(first, "You don't have permission to save in “/x”.");
     }
 
+    /// A name the system, or a share, does not take: the message says that it
+    /// is the name.
+    #[test]
+    fn a_name_that_is_too_long_is_named() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(format!("{}.bae", "长".repeat(300)));
+        let error = bae_model::Project::new().save_as(&path);
+        let message = describe_save(&path, &error.unwrap_err().into());
+        assert!(message.starts_with("The name “长"), "{message}");
+        assert!(message.ends_with("under a shorter name."), "{message}");
+    }
+
     /// A shared folder whose logs cannot be read now (sync spec 4.9):
     /// edits saved by a newer BAE, or a folder that kept changing while it
     /// was read. The sentence says which, not "could not be opened".
@@ -442,8 +500,8 @@ mod tests {
         let keys = [
             "“{file}” does not exist.",
             "“{file}” is a folder but not a BAE project: it has no project.json.",
-            "“{file}” is not a BAE project. Open a .bae project folder or a .baez file.",
-            "“{file}” is damaged or is not a .baez project package.",
+            "“{file}” is not a BAE project. Open a .bae or .baez file.",
+            "“{file}” is damaged or was not saved by BAE.",
             "The project description (project.json) in “{file}” is damaged.",
             "“{file}” was saved by a newer version of BAE (format {found}; this version reads up to {supported}). Update BAE to open it.",
             "“{file}” is incomplete: the data of sublayer “{id}” is missing.",
@@ -456,6 +514,7 @@ mod tests {
             "There is not enough space to save “{file}”.",
             "“{file}” could not be saved.",
             "“{file}” is in use by another program. Close it there, then save again.",
+            "The name “{name}” is too long. Save the project under a shorter name.",
             "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
             "“{file}” could not be opened.",
             "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",

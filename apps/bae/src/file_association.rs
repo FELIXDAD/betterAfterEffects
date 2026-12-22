@@ -163,15 +163,37 @@ mod mac {
 #[cfg(windows)]
 pub const AE_PROG_ID: &str = "BAE.AEProject";
 
-/// Windows: the class of `.bae` project folders (their `desktop.ini`,
-/// [`mark_project_folder`]); its default verb opens the folder in BAE.
+/// Windows: the ProgID of `.bae` and `.baez` files.
+#[cfg(windows)]
+pub const PROJECT_FILE_PROG_ID: &str = "BAE.ProjectFile";
+
+/// Windows: the class of the `.bae` project folders of earlier versions (their
+/// `desktop.ini`, [`mark_project_folder`]); its default verb opens the folder
+/// in BAE.
 #[cfg(any(windows, test))]
 pub const PROJECT_PROG_ID: &str = "BAE.Project";
 
-/// Registers BAE as an "Open With" choice for `.aep` files, and the class
-/// `.bae` folders open in BAE with ([`PROJECT_PROG_ID`]), for the current
-/// user, when they are not registered for this executable yet. Runs on a
-/// worker (a few registry reads at every start).
+/// Whether the program of a registered `command` (`"C:\BAE\bae.exe" "%1"`)
+/// is there no more, or none is registered.
+#[cfg(any(windows, test))]
+fn opens_with_nothing(command: Option<&str>) -> bool {
+    let Some(command) = command.map(str::trim).filter(|c| !c.is_empty()) else {
+        return true;
+    };
+    let program = match command.strip_prefix('"') {
+        Some(quoted) => quoted.split('"').next(),
+        None => command.split(" \"").next(),
+    };
+    // Not to be seen for another reason: it may be there.
+    program.is_some_and(|p| Path::new(p).try_exists().is_ok_and(|there| !there))
+}
+
+/// Registers BAE for the current user: as the app of its project files
+/// (`.bae`, `.baez`: a double-click opens them, on a network drive too),
+/// unless they open in another app or in another BAE that is still there; as
+/// an "Open With" choice for `.aep` files, and the class `.bae` folders open
+/// in BAE with ([`PROJECT_PROG_ID`]), when these are not registered for this
+/// executable yet. Runs on a worker (a few registry reads at every start).
 pub fn register_open_with() {
     #[cfg(windows)]
     {
@@ -238,7 +260,7 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-    use super::{AE_PROG_ID, AepDefault, PROJECT_PROG_ID};
+    use super::{AE_PROG_ID, AepDefault, PROJECT_FILE_PROG_ID, PROJECT_PROG_ID};
 
     /// After Effects' executable.
     const AE_EXE: &str = "afterfx.exe";
@@ -306,6 +328,7 @@ mod win {
         // Not `open`: Open keeps going into the folder.
         let project_verb = format!(r"{project}\shell\baeopen");
         let verb_label = crate::i18n::tr("Open in BAE");
+        register_project_files(exe, &command)?;
         if get(&open, "").as_deref() == Some(command.as_str())
             && get(r"Software\RegisteredApplications", "BAE").is_some()
             && get(&format!(r"{project_verb}\command"), "").as_deref() == Some(command.as_str())
@@ -344,9 +367,63 @@ mod win {
             AE_PROG_ID,
         )?;
         set(r"Software\RegisteredApplications", "BAE", CAPABILITIES)?;
+        changed();
+        tracing::info!("registered BAE for its file types ({})", exe.display());
+        Ok(())
+    }
+
+    /// The shell reads the file types again.
+    fn changed() {
         // SAFETY: no item pointers with SHCNE_ASSOCCHANGED.
         unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
-        tracing::info!("registered BAE for .aep files ({})", exe.display());
+    }
+
+    /// `.bae` and `.baez` files open in this BAE (`command`), if the one they
+    /// are registered for is gone (a test build, a folder that was deleted) or
+    /// none is.
+    fn register_project_files(exe: &Path, command: &str) -> std::io::Result<()> {
+        let class = format!(r"Software\Classes\{PROJECT_FILE_PROG_ID}");
+        let open = format!(r"{class}\shell\open\command");
+        let mut wrote = false;
+        if super::opens_with_nothing(get(&open, "").as_deref()) {
+            set(&class, "", crate::i18n::tr("BAE Project"))?;
+            set(
+                &format!(r"{class}\DefaultIcon"),
+                "",
+                &format!("\"{}\",0", exe.display()),
+            )?;
+            set(&open, "", command)?;
+            wrote = true;
+        }
+        for ext in [".bae", ".baez"] {
+            let class = format!(r"Software\Classes\{ext}");
+            // Another app's stays.
+            if get(&class, "").is_none_or(|id| id.is_empty()) {
+                set(&class, "", PROJECT_FILE_PROG_ID)?;
+                wrote = true;
+            }
+            let choices = format!(r"{class}\OpenWithProgids");
+            if get(&choices, PROJECT_FILE_PROG_ID).is_none() {
+                set(&choices, PROJECT_FILE_PROG_ID, "")?;
+                let types = format!(r"{CAPABILITIES}\FileAssociations");
+                set(&types, ext, PROJECT_FILE_PROG_ID)?;
+                wrote = true;
+            }
+        }
+        // What the "Open with" chooser writes when somebody picks the program
+        // itself there: by its file name, with the path it had.
+        let name = exe.file_name().unwrap_or_default().to_string_lossy();
+        let chosen = format!(r"Software\Classes\Applications\{name}\shell\open\command");
+        if let Some(old) = get(&chosen, "")
+            && super::opens_with_nothing(Some(&old))
+        {
+            set(&chosen, "", command)?;
+            wrote = true;
+        }
+        if wrote {
+            changed();
+            tracing::info!("BAE's project files open in {}", exe.display());
+        }
         Ok(())
     }
 
@@ -535,6 +612,25 @@ mod tests {
             String::from_utf16(&units).unwrap(),
             "[.ShellClassInfo]\r\nDirectoryClass=BAE.Project\r\nIconResource=C:\\程序\\BAE\\bae.exe,0\r\n"
         );
+    }
+
+    /// Project files registered for a program that was deleted (a test build)
+    /// are taken over at the next start of a BAE; those of one that is there
+    /// stay.
+    #[test]
+    fn only_a_program_that_is_gone_is_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let exe = tmp.path().join("BAE 测试").join("bae.exe");
+        let command = format!("\"{}\" \"%1\"", exe.display());
+        let unquoted = format!("{} \"%1\"", exe.display());
+        assert!(opens_with_nothing(None));
+        assert!(opens_with_nothing(Some("")));
+        assert!(opens_with_nothing(Some(&command)));
+        assert!(opens_with_nothing(Some(&unquoted)));
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::write(&exe, "").unwrap();
+        assert!(!opens_with_nothing(Some(&command)));
+        assert!(!opens_with_nothing(Some(&unquoted)));
     }
 
     /// Set to BAE / Restore to After Effects are greyed when that app is the
