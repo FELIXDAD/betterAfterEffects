@@ -37,10 +37,6 @@ fn counts(stage: &Stage) -> Counts {
     }
 }
 
-fn flat(stage: &Stage) -> String {
-    bae_model::export_flattened_json(stage).to_string()
-}
-
 fn open(file: &Path, notes: &mut Vec<String>) -> Ui {
     let mut gui = Gui::new();
     gui.with_gpu();
@@ -97,15 +93,15 @@ fn one(file: &Path, dir: &Path, notes: &mut Vec<String>) {
     }
 
     // As BAE's own project, and back.
-    let before = flat(h.state().stage());
+    let before = monkey::lines(h.state().stage());
     let bae = dir.join("saved.bae");
     if let Err(e) = h.state_mut().doc.save_as(&bae) {
         notes.push(format!("!! not saved as .bae: {e:#}"));
         return;
     }
     let again = open(&bae, notes);
-    if flat(again.state().stage()) != before {
-        notes.push("!! .bae: not what was saved".into());
+    if let Some(how) = monkey::difference(&before, &monkey::lines(again.state().stage())) {
+        notes.push(format!("!! .bae: not what was saved {how}"));
     }
     drop(again);
 

@@ -484,27 +484,30 @@ impl Monkey {
     }
 }
 
-fn lines(stage: &Stage) -> String {
+pub(super) fn lines(stage: &Stage) -> String {
     format!("{:#}", bae_model::export_flattened_json(stage))
 }
 
 /// Fails with the first line that differs.
 fn same(a: &str, b: &str, what: &str) {
+    if let Some(how) = difference(a, b) {
+        panic!("{what} changed the project {how}");
+    }
+}
+
+/// Where two projects differ first.
+pub(super) fn difference(a: &str, b: &str) -> Option<String> {
     if a == b {
-        return;
+        return None;
     }
     let (a, b): (Vec<_>, Vec<_>) = (a.lines().collect(), b.lines().collect());
     let at = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
-    let mut out = format!(
-        "{what} changed the project ({} to {} lines):",
-        a.len(),
-        b.len()
-    );
+    let mut out = format!("({} to {} lines):", a.len(), b.len());
     for i in at.saturating_sub(6)..at + 6 {
         let line = |l: &[&str]| l.get(i).copied().unwrap_or("").to_owned();
         let _ = write!(out, "\n{:<70} | {}", line(&a), line(&b));
     }
-    panic!("{out}");
+    Some(out)
 }
 
 fn run(seed: u64, steps: usize) {
