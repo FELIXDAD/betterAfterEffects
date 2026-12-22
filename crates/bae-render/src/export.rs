@@ -709,9 +709,7 @@ impl Segments {
         &mut self,
         current: &dyn bae_media::Encoder,
     ) -> Option<Result<Box<dyn bae_media::Encoder>, RenderError>> {
-        let full = current.frames_written() > 0
-            && std::fs::metadata(&current.settings().path).is_ok_and(|m| m.len() >= self.limit);
-        if !full {
+        if current.frames_written() == 0 || current.bytes_written() < self.limit {
             return None;
         }
         let first = &self.settings.path;

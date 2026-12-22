@@ -29,7 +29,12 @@ impl WavWriter {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;
-        let mut out = BufWriter::new(NamedTempFile::new_in(dir)?);
+        let mut temp = tempfile::Builder::new();
+        // Temporary files are the user's alone; this one becomes the export,
+        // which others may read (a shared folder).
+        #[cfg(unix)]
+        temp.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        let mut out = BufWriter::new(temp.tempfile_in(dir)?);
         let align = channels
             .checked_mul(pcm.bytes())
             .filter(|a| *a > 0)

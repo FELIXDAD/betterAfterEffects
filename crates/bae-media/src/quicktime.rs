@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
+use crate::movie_file::renamed;
 use crate::pcm::Pcm;
 use crate::{
     AlphaMode, AudioBuffer, CpuFrame, EncodeOutput, EncodeSettings, Encoder, EncoderFormat,
@@ -363,15 +364,23 @@ impl Encoder for Movie {
     fn frames_written(&self) -> u64 {
         self.inner.frames_written()
     }
+    fn bytes_written(&self) -> u64 {
+        self.inner.bytes_written()
+    }
     fn input_format(&self) -> Option<(PixelFormat, AlphaMode)> {
         self.inner.input_format()
     }
     fn push_frame(&mut self, frame: &CpuFrame) -> Result<(), MediaError> {
-        self.inner.push_frame(frame)
+        self.inner
+            .push_frame(frame)
+            .map_err(|e| renamed(e, &self.stage, &self.settings.path))
     }
     fn push_audio(&mut self, audio: &AudioBuffer) -> Result<(), MediaError> {
         let Some((track, file)) = &mut self.pcm else {
-            return self.inner.push_audio(audio);
+            return self
+                .inner
+                .push_audio(audio)
+                .map_err(|e| renamed(e, &self.stage, &self.settings.path));
         };
         let (bytes, count) = track.encode(audio)?;
         if count > 0 {
@@ -390,7 +399,10 @@ impl Encoder for Movie {
     }
     fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
         let path = self.settings.path;
-        let mut out = self.inner.finish()?;
+        let mut out = self
+            .inner
+            .finish()
+            .map_err(|e| renamed(e, &self.stage, &path))?;
         out.stats.bytes = mux(&self.stage, self.settings.codec, out.frames, self.pcm)
             .map_err(|e| MediaError::write(&path, e))?;
         self.stage
