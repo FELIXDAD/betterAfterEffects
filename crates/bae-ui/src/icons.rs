@@ -86,6 +86,10 @@ pub enum Icon {
     CloneStamp,
     Eraser,
     RotoBrush,
+    /// The Roto tools' Quick Selection: a brush in a dashed circle.
+    QuickSelection,
+    /// The Roto tools' Selection Brush: a brush over a dashed line.
+    SelectionBrush,
     Puppet,
     // Members of tool groups (toolbar flyouts)
     RoundedRectangle,
@@ -143,6 +147,10 @@ pub enum Icon {
     Play,
     /// The Tracker's Analyze Backward: Play mirrored.
     PlayBackward,
+    /// Play again and again (the Preview panel).
+    Loop,
+    /// Back to the default value or settings.
+    ResetValue,
     Pause,
     NextFrame,
     LastFrame,
@@ -278,6 +286,8 @@ impl Icon {
         Icon::CloneStamp,
         Icon::Eraser,
         Icon::RotoBrush,
+        Icon::QuickSelection,
+        Icon::SelectionBrush,
         Icon::Puppet,
         Icon::RoundedRectangle,
         Icon::Ellipse,
@@ -329,6 +339,8 @@ impl Icon {
         Icon::PrevFrame,
         Icon::Play,
         Icon::PlayBackward,
+        Icon::Loop,
+        Icon::ResetValue,
         Icon::Pause,
         Icon::NextFrame,
         Icon::LastFrame,
