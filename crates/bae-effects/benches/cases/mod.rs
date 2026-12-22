@@ -16,6 +16,7 @@ pub(super) fn all() -> Vec<Case> {
     let mut cases = Vec::new();
     for (size, tag) in [([3840, 2160], "4K"), (HD, "1080p")] {
         blur_sharpen::at_size(&mut cases, size, tag);
+        blur_sharpen::defaults(&mut cases, size, tag);
         color::at_size(&mut cases, size, tag);
     }
     generate::register(&mut cases);
