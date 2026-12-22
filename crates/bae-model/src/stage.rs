@@ -13,7 +13,7 @@ use crate::event::{Change, EditNote, EventOrigin, StageEvent};
 use crate::ids::{AuthorId, SublayerId};
 use crate::op::{Edit, Op};
 use crate::path::PrimPath;
-use crate::prim::{PrimType, Specifier};
+use crate::prim::{PrimSpec, PrimType, Specifier};
 use crate::proposal_meta;
 use crate::sublayer::{Revert, Sublayer};
 use crate::value::Value;
@@ -249,6 +249,13 @@ impl Stage {
     /// time: new prims then get names nobody else gives ([`Stage::name_tag`]).
     pub fn set_names_apart(&mut self, apart: bool) {
         self.names_apart = apart;
+    }
+
+    /// Whether others may be writing in this project now
+    /// ([`Self::set_names_apart`]). What they are writing under a prim that is
+    /// deleted at that moment is gone with it.
+    pub fn others_may_write(&self) -> bool {
+        self.names_apart
     }
 
     /// What the names of new prims end in while others edit the project too
@@ -1484,28 +1491,33 @@ impl Transaction<'_> {
     }
 
     /// Delete `path` and then its ancestors from `sublayer` while they are
-    /// empty `over` specs without children.
+    /// empty `over` specs without children. Not while others may be writing
+    /// under them ([`Stage::others_may_write`]): empty ones do no harm.
     pub fn prune_empty_specs(&mut self, sublayer: &SublayerId, path: &PrimPath) -> Result<()> {
+        if self.stage.others_may_write() {
+            return Ok(());
+        }
         let mut cur = Some(path.clone());
         while let Some(p) = cur {
-            if p.is_root() {
+            if !self.prune_empty_spec(sublayer, &p)? {
                 break;
             }
-            let empty = self.stage.sublayer(sublayer).is_some_and(|s| {
-                s.spec(&p).is_some_and(|spec| {
-                    spec.specifier == Specifier::Over
-                        && spec.attrs.is_empty()
-                        && spec.references.is_empty()
-                        && spec.prim_type.is_none()
-                }) && s.children(&p).is_empty()
-            });
-            if !empty {
-                break;
-            }
-            self.apply_to(sublayer, Op::DeletePrim { path: p.clone() })?;
             cur = p.parent();
         }
         Ok(())
+    }
+
+    /// Delete `path` from `sublayer` if it is an empty `over` spec without
+    /// children, and say whether it was.
+    pub fn prune_empty_spec(&mut self, sublayer: &SublayerId, path: &PrimPath) -> Result<bool> {
+        let empty = !path.is_root()
+            && self.stage.sublayer(sublayer).is_some_and(|s| {
+                s.spec(path).is_some_and(PrimSpec::says_nothing) && s.children(path).is_empty()
+            });
+        if empty {
+            self.apply_to(sublayer, Op::DeletePrim { path: path.clone() })?;
+        }
+        Ok(empty)
     }
 
     /// Whether the transaction's write guard (if any) allows writing `sublayer`.
