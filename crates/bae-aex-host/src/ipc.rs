@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::caps::EffectCaps;
 use crate::params::{ParamDescriptor, ParamValue};
+use crate::turns::{Turn, Turns};
 use crate::ui::{Rgba, UiAnswer, UiEvent, UiEventKind};
 
 /// How long loading (global and parameter setup) may take.
@@ -1252,6 +1253,9 @@ static LEFT_OUT: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
 /// crash message can say how it ended.
 const CRASH_WAIT: Duration = Duration::from_secs(1);
 
+/// How long a runner waits for others to start ([`Runner::starts_alone`]).
+const LONGEST_TURN: Duration = Duration::from_secs(10);
+
 /// A running `bae-aex-runner`.
 pub struct Runner {
     child: Child,
@@ -1277,6 +1281,8 @@ pub struct Runner {
     asked: Vec<f64>,
     /// How long a plug-in may take to load.
     load_timeout: Duration,
+    /// [`Runner::starts_alone`], until it has started.
+    alone: Option<&'static Turns>,
     /// The [`Kept::id`] it has of each instance: the data is sent once, not
     /// with every frame.
     kept: std::collections::HashMap<u64, u64>,
@@ -1355,6 +1361,7 @@ impl Runner {
             wanted: None,
             asked: Vec::new(),
             load_timeout: LOAD_TIMEOUT,
+            alone: None,
             kept: Default::default(),
             serves: String::new(),
             restores: None,
@@ -1398,6 +1405,17 @@ impl Runner {
         self.wanted = wanted;
     }
 
+    /// The first thing the plug-in does in this runner, a frame or an answer to a
+    /// question no window belongs to, waits for its turn: some plug-ins get in
+    /// each other's way then, and stand still for seconds.
+    pub fn starts_alone(&mut self, turns: &'static Turns) {
+        self.alone = Some(turns);
+    }
+
+    fn turn(&mut self) -> Option<Turn<'static>> {
+        self.alone.take()?.take(LONGEST_TURN)
+    }
+
     /// Frames are waited for as long as `cpu` shows the runner working
     /// ([`Patience`]); without it, for [`Patience::unwatched`].
     pub fn watch_cpu(&mut self, cpu: CpuTime) {
@@ -1421,6 +1439,7 @@ impl Runner {
         pick: PickColor<'_>,
     ) -> Result<DialogResult, RunnerError> {
         let within = (!dialog.action.may_take_long()).then_some(self.answer_within);
+        let _turn = within.map(|_| self.turn());
         let instance = dialog.instance;
         self.serves = serves(&plugin, effect);
         let left_out = self.leaves_out(&dialog.context.kept);
@@ -1616,6 +1635,8 @@ impl Runner {
     /// Sends a frame's request ([`Self::exchange`]) and waits for its reply
     /// with [`Patience`].
     fn exchange_frame(&mut self, request: &Request) -> Result<Reply, RunnerError> {
+        let renders = matches!(request, Request::Render { .. });
+        let _turn = renders.then(|| self.turn());
         self.send(request)?;
         self.receive_frame()
     }
