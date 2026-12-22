@@ -7,14 +7,17 @@ pub const STROKES: u32 = 0;
 pub const EDGE_STROKES: u32 = 50_005;
 pub const SPAN: u32 = 50_001;
 pub const FROZEN: u32 = 50_002;
-/// Bake stores confidence, refine coverage and temporal confidence in RGB.
+/// Bake stores the signed distance to the outline (32 layer pixels from 0 to
+/// 1, more inside), the refine coverage and the distance expected from the
+/// frame before in RGB.
 pub const BAKE: u32 = 50_003;
 /// Comp start, layer start (flicks) and stretch (%) at bake time.
 pub const FROZEN_TIMING: u32 = 50_004;
-/// [`FROZEN_RGB`] when the frozen matte stores the [`BAKE`] channels; absent
-/// for mattes frozen before, which store the confidence in alpha.
+/// [`FROZEN_DISTANCE`] when the frozen matte stores the [`BAKE`] channels as
+/// they are now, 2 when it stores those of the engine before, and absent for
+/// mattes frozen before that, which store the confidence in alpha.
 pub const FROZEN_FORMAT: u32 = 50_006;
-pub const FROZEN_RGB: i64 = 2;
+pub const FROZEN_DISTANCE: i64 = 3;
 /// Layer panel view of the matte, set on the previewed effect only (never
 /// stored): [`VIEW_BOUNDARY`] or [`VIEW_OVERLAY`]; absent or 0 renders the
 /// matte.

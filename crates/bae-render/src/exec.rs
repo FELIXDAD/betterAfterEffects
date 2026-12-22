@@ -211,6 +211,9 @@ pub(crate) struct Executed {
     pub passes: usize,
     /// Something was still warming up and is missing from the image.
     pub incomplete: bool,
+    /// An effect goes on when the frame is rendered again
+    /// ([`RenderError::Unfinished`]).
+    pub unfinished: bool,
     /// CPU time encoding each node (by node index), when timed.
     pub node_times: Vec<std::time::Duration>,
     /// The frame converted into the requested RGBA8 target (when asked for),
@@ -418,6 +421,7 @@ pub(crate) fn execute(
     ctx.mask_outs = masks::encode(&mut ctx, &mut encoder, pool, mask_buffers, graph, &needed)?;
 
     let mut incomplete = false;
+    let mut unfinished = false;
     let mut histogram = None;
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
     let order = schedule(graph);
@@ -666,6 +670,7 @@ pub(crate) fn execute(
                     // this frame (drawn again when it is ready).
                     Err(e) if e.is_warming_up() => {
                         incomplete = true;
+                        unfinished |= matches!(e, RenderError::Unfinished(_));
                         input
                     }
                     Err(e) => return Err(e),
@@ -993,7 +998,9 @@ pub(crate) fn execute(
             l.cache.make_room(fresh_bytes);
         }
         // A tainted image has no identity: its key does not cover the history.
-        if graph.time_dependent && intermediates.stats().budget > 0 && !tainted[index] {
+        if (graph.traced || graph.time_dependent && intermediates.stats().budget > 0)
+            && !tainted[index]
+        {
             use std::hash::{Hash, Hasher};
             let mut identity = rustc_hash::FxHasher::default();
             node.key.hash(&mut identity);
@@ -1095,6 +1102,7 @@ pub(crate) fn execute(
         draw_calls,
         passes,
         incomplete,
+        unfinished,
         node_times,
         output,
         histogram,

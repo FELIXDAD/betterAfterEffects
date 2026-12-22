@@ -79,15 +79,21 @@ pub enum RenderError {
     /// again when it is ready.
     #[error("{0} is still warming up")]
     WarmingUp(String),
+    /// An effect did a part of its work and goes on from there when the frame
+    /// is rendered again. A preview draws the frame incomplete until then; on
+    /// other threads the renderer goes on at once.
+    #[error("{0}")]
+    Unfinished(String),
     /// An export was cancelled.
     #[error("export canceled")]
     Canceled,
 }
 
 impl RenderError {
-    /// Whether this is [`RenderError::WarmingUp`].
+    /// Whether the frame is to be drawn again for this:
+    /// [`RenderError::WarmingUp`] or [`RenderError::Unfinished`].
     pub fn is_warming_up(&self) -> bool {
-        matches!(self, RenderError::WarmingUp(_))
+        matches!(self, RenderError::WarmingUp(_) | RenderError::Unfinished(_))
     }
 }
 

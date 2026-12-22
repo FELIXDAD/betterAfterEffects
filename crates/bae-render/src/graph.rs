@@ -111,6 +111,9 @@ pub struct RenderGraph {
     /// An effect reads another time of the comp: the frame depends on more than
     /// its own evaluated comp (not frame-cached).
     pub time_dependent: bool,
+    /// An effect recognises what it reads by its content key
+    /// ([`Effect::traces_inputs`]).
+    pub traced: bool,
     /// A layer source was still warming up and is missing (not frame-cached).
     pub incomplete: bool,
     /// The top-level layer each node was planned for, by node index (`None`:
@@ -1527,6 +1530,7 @@ struct Builder<'a, 'f> {
     /// Layers whose effects are being planned (cycle detection of layer inputs).
     resolving: Vec<PrimPath>,
     time_dependent: bool,
+    traced: bool,
     incomplete: bool,
     /// The top-level layer being planned (owner of the nodes pushed now).
     owner: Option<PrimPath>,
@@ -1623,6 +1627,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             comps: FxHashMap::default(),
             tables: FxHashMap::default(),
             time_dependent: false,
+            traced: false,
             incomplete: false,
             owner: None,
             owners: Vec::new(),
@@ -1638,6 +1643,7 @@ impl<'a, 'f> Builder<'a, 'f> {
             output,
             warnings: self.warnings,
             time_dependent: self.time_dependent,
+            traced: self.traced,
             incomplete: self.incomplete,
             owners: self.owners,
         }
@@ -4225,6 +4231,7 @@ impl Builder<'_, '_> {
         };
         let feedback = effect.feedback_source(&params, &layer.effects);
         self.time_dependent |= feedback.is_some();
+        self.traced |= effect.traces_inputs();
         let comp_layers = effect
             .uses_comp_layers()
             .then(|| self.scene_table(comp, effect.uses_layer_trees()));

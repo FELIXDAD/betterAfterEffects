@@ -183,9 +183,12 @@ impl Bounds {
     /// Layer-time rounding at nonintegral stretch must not drop an end
     /// frame when the bake converts its inclusive endpoints to frame numbers.
     pub fn comp_frame(&self, t: Time) -> Time {
+        Time(self.frame(t) * self.step.0.abs())
+    }
+    /// The number of that comp frame.
+    pub fn frame(&self, t: Time) -> i64 {
         let d = self.step.0.abs();
-        let raw = self.timing.comp_time(t).0;
-        Time((raw + d / 2).div_euclid(d) * d)
+        (self.timing.comp_time(t).0 + d / 2).div_euclid(d)
     }
     pub fn before(&self, t: Time) -> Time {
         self.timing.layer_time(self.comp_frame(t) - self.step)
@@ -402,7 +405,7 @@ impl Command for Freeze {
                 tx,
                 &p.effect,
                 &param_attr(bae_vision::FROZEN_FORMAT),
-                Value::Int(bae_vision::FROZEN_RGB),
+                Value::Int(bae_vision::FROZEN_DISTANCE),
             )?;
             set(tx, &p.effect, &attr, Value::PrimRef(footage.clone()))?;
         } else if let Some(old) = old {

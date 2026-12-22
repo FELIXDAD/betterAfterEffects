@@ -1,11 +1,11 @@
-use std::sync::Arc;
+use std::{hash::BuildHasher, sync::Arc};
 
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, Time};
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
-use bae_vision::{SPAN, STROKES, Span, segments, spans};
+use bae_vision::{SPAN, STROKES, Span, spans};
 
 use crate::{
     Builtin, EffectTarget, TargetEffect,
@@ -18,53 +18,62 @@ use crate::{
     rust_builtin,
 };
 
+mod chain;
+mod cut;
+
+use chain::{Kept, Mattes, Route};
+use cut::{Cutter, Follow, Grid, Mark};
+
 const LABEL: &str = "bae.vision.roto";
-const SEGMENTS: usize = 240;
-const BYTES: u32 = SEGMENTS as u32 + 32 * 32;
+const BYTES: u32 = 192;
 
 pub(super) fn builtin() -> Builtin {
     let (def, names) = super::definition::definition().build();
     rust_builtin(
-        (Arc::new(Roto(def)), names),
+        (
+            Arc::new(Roto {
+                def,
+                mattes: Mattes::default(),
+            }),
+            names,
+        ),
         "roto-brush",
         "对象遮罩",
         &["rotoscope", "前景", "分割"],
     )
 }
 
-fn kernel(
-    rt: &gpu::Runtime,
-    format: wgpu::TextureFormat,
-    entry: &'static str,
-) -> Result<Arc<gpu::Kernel>, RenderError> {
+fn kernel(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<Arc<gpu::Kernel>, RenderError> {
     image_grid::kernel_at(
         rt,
         format,
         LABEL,
         &[bae_gpu::wgsl_str!(bae_vision::SEGMENT_SHADER)],
-        entry,
+        "resolve",
         BYTES,
-        4,
+        2,
     )
 }
 pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    kernel(rt, format, "accumulate")?;
-    kernel(rt, format, "region")?;
-    kernel(rt, format, "regularize")?;
-    kernel(rt, format, "connect")?;
-    kernel(rt, format, "resolve")?;
-    Ok(())
+    kernel(rt, format)?;
+    cut::prewarm(rt, format)?;
+    // Its first run compiles its last stages.
+    flow::prewarm(rt, format)
 }
 
-struct Roto(EffectDef);
+struct Roto {
+    def: EffectDef,
+    mattes: Mattes,
+}
 
 fn active(p: &EffectParams<'_>) -> Option<Span> {
     spans(p.value(SPAN), p.value(STROKES))
         .into_iter()
         .find(|s| s.contains(p.time))
 }
-fn source(p: &EffectParams<'_>, stamp: f64) -> Option<LayerDependency> {
-    let delta = Time(stamp as i64) - p.time;
+/// The layer without the effect at layer time `at`; none for this frame.
+fn source(p: &EffectParams<'_>, at: Time) -> Option<LayerDependency> {
+    let delta = at - p.time;
     let t = p.comp_time + Time::from_seconds(delta.as_seconds() * p.layer_time_scale);
     (t != p.comp_time)
         .then(|| temporal::before_effect(p, t))
@@ -89,7 +98,14 @@ impl Effect for Roto {
     }
 
     fn def(&self) -> &EffectDef {
-        &self.0
+        &self.def
+    }
+    /// For [`EffectParams::document`].
+    fn parameter_keys(&self) -> bool {
+        true
+    }
+    fn traces_inputs(&self) -> bool {
+        true
     }
     fn full_surface(&self) -> bool {
         true
@@ -104,18 +120,16 @@ impl Effect for Roto {
         if let Some(dep) = frozen_input(p) {
             return vec![dep];
         }
-        let mut times: Vec<_> = segments(p.value(STROKES))
-            .iter()
-            .chain(segments(p.value(bae_vision::EDGE_STROKES)))
-            .filter(|s| span.reaches(Time(s[0] as i64), p.time))
-            .map(|s| s[0] as i64)
-            .collect();
-        times.sort_unstable();
-        times.dedup();
-        times
-            .into_iter()
-            .filter_map(|t| source(p, t as f64))
-            .collect()
+        if spanless(p) {
+            return Vec::new();
+        }
+        let route = Route::new(p, span);
+        let grid = Grid::new(image_grid::layer_rect(p), 1. / p.scale);
+        let plan = self
+            .mattes
+            .plan(p, &route, key(p, &grid, span, follow(&self.def, p)));
+        let times = self.mattes.ask(p, &route, plan);
+        times.into_iter().filter_map(|t| source(p, t)).collect()
     }
     fn render(
         &self,
@@ -130,42 +144,67 @@ impl Effect for Roto {
 
 fn dispatch(
     target: &mut dyn EffectTarget,
-    entry: &'static str,
     u: &UniformWriter,
-    images: [&GpuImage; 4],
+    [input, scores]: [&GpuImage; 2],
     roi: IRect,
     grid: f64,
 ) -> Result<GpuImage, RenderError> {
     let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
-    dispatch_into(target, entry, u, images, roi, &out)?;
-    Ok(out)
-}
-
-fn dispatch_into(
-    target: &mut dyn EffectTarget,
-    entry: &'static str,
-    u: &UniformWriter,
-    images: [&GpuImage; 4],
-    roi: IRect,
-    out: &GpuImage,
-) -> Result<(), RenderError> {
     let rt = gpu::runtime(target.gpu());
-    let k = kernel(&rt, target.format(), entry)?;
-    let [a, b, c, d] = images;
+    let k = kernel(&rt, target.format())?;
     let group = rt.bind_group(
         &k,
         &[
             Resource::Uniform,
-            Resource::View(&a.view),
-            Resource::View(&b.view),
-            Resource::View(&c.view),
-            Resource::View(&d.view),
+            Resource::View(&input.view),
+            Resource::View(&scores.view),
             Resource::View(&out.view),
         ],
     );
     let offset = gpu::push_uniform(&rt, u);
     gpu::dispatch(target.compute_pass(), &k, &group, &[offset], roi.size());
-    Ok(())
+    Ok(out)
+}
+
+/// Whether there is nothing to select with.
+fn spanless(p: &EffectParams<'_>) -> bool {
+    bae_vision::segments(p.value(STROKES)).is_empty()
+}
+
+/// Search Radius and Edge Detection; AE greys the latter without the classic
+/// controls.
+fn follow(def: &EffectDef, p: &EffectParams<'_>) -> Follow {
+    let v = Params::new(def, p);
+    let classic = v.popup(1) == 1 || v.b(6);
+    Follow {
+        search: v.f(4),
+        pull: match v.popup(9) {
+            1 if classic => 1.6,
+            3 if classic => 0.6,
+            _ => 1.,
+        },
+    }
+}
+
+/// Stands for all a frame's matte depends on besides the strokes and the
+/// picture.
+fn key(p: &EffectParams<'_>, grid: &Grid, span: Span, follow: Follow) -> u64 {
+    rustc_hash::FxBuildHasher.hash_one((
+        grid.size,
+        grid.step,
+        grid.origin,
+        grid.scale.to_bits(),
+        span.base.0,
+        p.linear,
+        follow.search.to_bits(),
+        follow.pull.to_bits(),
+    ))
+}
+
+/// The matte is on its way: the frame is rendered again to go on.
+fn unfinished() -> RenderError {
+    bae_gpu::warm_up::request_redraw();
+    RenderError::Unfinished("Object Matte is following the subject".into())
 }
 
 /// A baked matte where nothing is masked out: full confidence, no refine
@@ -198,6 +237,125 @@ fn unmatted(target: &mut dyn EffectTarget, roi: IRect, grid: f64) -> Result<GpuI
     Ok(out)
 }
 
+impl Roto {
+    /// The matte of this frame ([`Cutter::enlarge`]); none when no frame up
+    /// to here had both a picture and strokes.
+    fn matte(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+        span: Span,
+    ) -> Result<Option<GpuImage>, RenderError> {
+        let grid = image_grid::grid_scale(p, input);
+        let layer = if p.layer_bounds.is_empty() {
+            roi
+        } else {
+            image_grid::layer_rect(p)
+        };
+        let cells = Grid::new(layer, grid);
+        let route = Route::new(p, span);
+        let follow = follow(&self.def, p);
+        let key = key(p, &cells, span, follow);
+        let plan = self.mattes.plan(p, &route, key);
+        let picture = |target: &dyn EffectTarget, t: Time| {
+            if t == p.time {
+                return Ok(Some(input.clone()));
+            }
+            let image = source(p, t).and_then(|d| target.effect_layer(&d).cloned());
+            // Not there because the mattes known have changed since the
+            // frame was planned; otherwise the layer does not render there.
+            if image.is_none() && !self.mattes.asked(p, t) {
+                return Err(unfinished());
+            }
+            Ok(image)
+        };
+        // Whose picture and matte the next step starts from.
+        let mut last: Option<(wgpu::Buffer, GpuImage, Time)> = None;
+        let mut shown = span.base;
+        if let Some(from) = &plan.from {
+            shown = from.0.shown;
+            if let Some(image) = picture(target, shown)? {
+                if !self.mattes.agrees(p, key, from, &image) {
+                    return Err(unfinished());
+                }
+                last = from.0.matte.clone().map(|m| (m, image, shown));
+            }
+        }
+        let gpu = target.gpu().clone();
+        let spare = self.mattes.spare(&gpu, &cells);
+        let mut cutter = Cutter::new(target, cells, p.linear, follow, spare);
+        if let Some((_, image, _)) = &last {
+            cutter.look(image, 1)?;
+        }
+        let mut frames = Vec::with_capacity(plan.frames.len());
+        for &t in &plan.frames {
+            let image = picture(cutter.target, t)?;
+            let seeds = route.seeds(t, grid);
+            let selects = seeds
+                .iter()
+                .any(|s| matches!(s.mark, Mark::Foreground | Mark::Background));
+            if let Some(image) = image.filter(|_| last.is_some() || !seeds.is_empty()) {
+                let strokes = cutter.seeds(&seeds);
+                let count = seeds.len() as u32;
+                if let Some((matte, before, time)) = &last {
+                    let fields = flow::Pair {
+                        images: [before, &image],
+                        times: [*time, t],
+                        layer: &p.effect.path,
+                        roi: layer,
+                        grid,
+                        detail: 100. / f64::from(cells.step),
+                        analysis: Default::default(),
+                    }
+                    .fresh(cutter.target)?;
+                    cutter.look(&image, 1)?;
+                    cutter.advance(matte, &fields, &strokes, count)?;
+                    if selects {
+                        cutter.correct(&image)?;
+                    }
+                } else {
+                    cutter.look(&image, 2)?;
+                    cutter.select(&seeds, &strokes)?;
+                }
+                let matte = cutter.finish()?;
+                // A step is a submission of its own ([`EffectTarget::flush`]).
+                cutter.target.flush();
+                shown = t;
+                last = Some((matte, image, t));
+            }
+            let matte = last.as_ref().map(|(m, ..)| m.clone());
+            let picture = last.as_ref().and_then(|(_, image, _)| image.content_key());
+            frames.push((t, Kept::new(matte, shown, picture, shown == p.time)));
+        }
+        let mut out = None;
+        if plan.whole
+            && let Some((matte, ..)) = &last
+        {
+            // The strokes with exact outlines.
+            let mut seeds = route.seeds(p.time, grid);
+            if seeds
+                .iter()
+                .all(|s| matches!(s.mark, Mark::Foreground | Mark::Background))
+            {
+                seeds.clear();
+            }
+            let strokes = cutter.seeds(&seeds);
+            out = Some(cutter.enlarge(input, matte, &strokes, seeds.len() as u32, roi)?);
+            cutter.target.flush();
+        }
+        let chain = plan.from.map(|(_, chain)| chain);
+        self.mattes
+            .keep(&gpu, p, (&route, key), chain, frames, cutter.space);
+        if plan.whole {
+            Ok(out)
+        } else {
+            Err(unfinished())
+        }
+    }
+}
+
 impl TargetEffect for Roto {
     fn encode(
         &self,
@@ -206,25 +364,22 @@ impl TargetEffect for Roto {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        let strokes = segments(p.value(STROKES));
         let bake = p
             .value(bae_vision::BAKE)
             .and_then(bae_model::Value::as_bool)
             == Some(true);
-        let Some(span) = active(p).filter(|_| !strokes.is_empty()) else {
+        let Some(span) = active(p).filter(|_| !spanless(p)) else {
             return if bake {
                 unmatted(target, roi, image_grid::grid_scale(p, input))
             } else {
                 Ok(input.clone())
             };
         };
-        let v = Params::new(&self.0, p);
+        let v = Params::new(&self.def, p);
         let grid = image_grid::grid_scale(p, input);
         let mut u = UniformWriter::with_size(BYTES as usize);
         image_grid::image_coords(&mut u, 0, input, grid);
-        u.i32s(96, &image_grid::rect4(roi))
-            .f32(128, (v.f(4) / grid) as f32)
-            .f32(132, v.f(9) as f32);
+        u.i32s(64, &image_grid::rect4(roi));
         // A frozen matte that does not render (its layer was deleted, the
         // footage is missing) is computed from the strokes instead.
         let frozen = frozen_input(p).and_then(|dep| target.effect_layer(&dep).cloned());
@@ -237,7 +392,7 @@ impl TargetEffect for Roto {
         };
         let matte_chatter = if v.b(13) { v.f(18) / 100. } else { 0. };
         u.f32s(
-            144,
+            112,
             &[
                 (v.f(21) / grid) as f32,
                 f32::from(u8::from(v.b(20))),
@@ -246,7 +401,7 @@ impl TargetEffect for Roto {
             ],
         )
         .f32s(
-            160,
+            128,
             &if edge_tuning {
                 [
                     (v.f(24) / grid) as f32,
@@ -259,7 +414,7 @@ impl TargetEffect for Roto {
             },
         )
         .f32s(
-            176,
+            144,
             &[
                 if v.b(37) { v.f(39) as f32 * 0.01 } else { 0. },
                 (v.f(41) / grid) as f32,
@@ -267,167 +422,45 @@ impl TargetEffect for Roto {
                 f32::from(u8::from(v.b(42))),
             ],
         );
-        let flags = match p.value(bae_vision::STROKE_MODES) {
-            Some(bae_model::Value::FloatList(v)) => v.as_slice(),
-            _ => &[],
+        let scores = match &frozen {
+            Some(image) => Some(image.clone()),
+            None => self.matte(target, p, input, roi, span)?,
         };
-        let mut grow = false;
-        let version = v.popup(1);
-        u.f32(192, version as f32);
-        let mut scores = frozen.clone();
-
-        let edge_strokes = segments(p.value(bae_vision::EDGE_STROKES));
-        let (live_strokes, edge_strokes) = if frozen.is_some() {
-            (&[][..], &[][..])
-        } else {
-            (strokes, edge_strokes)
-        };
-        // Apply corrections in propagation order, stable within a frame.
-        // The drawing order across different frames must not change the result.
-        let mut groups = Vec::new();
-        for (samples, edge) in [(live_strokes, false), (edge_strokes, true)] {
-            let mut first = 0;
-            for group in samples.chunk_by(|a, b| a[0] == b[0]) {
-                let seed = Time(group[0][0] as i64);
-                if span.reaches(seed, p.time) {
-                    groups.push((seed.0.abs_diff(span.base.0), first, group, edge));
-                }
-                first += group.len();
-            }
-        }
-        groups.sort_by_key(|entry| entry.0);
-        for (_, mut ordinal, group, edge) in groups {
-            let dep = source(p, group[0][0]);
-            let base = match &dep {
-                Some(d) => match target.effect_layer(d) {
-                    Some(image) => image.clone(),
-                    // The seed frame does not render (the layer is inactive
-                    // there, its footage is missing): its strokes are left out.
-                    None => {
-                        continue;
-                    }
-                },
-                None => input.clone(),
-            };
-            let field = if let Some(dep) = dep {
-                let pair = flow::Pair {
-                    images: [input, &base],
-                    times: [p.comp_time, dep.time],
-                    layer: &dep.layer,
-                    roi,
-                    grid,
-                    detail: if version >= 3 || (version == 2 && v.popup(2) == 2) {
-                        50.
-                    } else {
-                        25.
-                    },
-                    analysis: Default::default(),
-                };
-                Some(pair.forward(target)?.grid_image(grid))
-            } else {
-                None
-            };
-            let motion = field.as_ref().unwrap_or(input);
-            image_grid::image_coords(&mut u, 32, &base, grid);
-            image_grid::image_coords(&mut u, 64, motion, grid);
-            for chunk in group.chunks(32) {
-                u.u32(112, chunk.len() as u32)
-                    .u32(116, u32::from(field.is_some()))
-                    .u32(120, u32::from(scores.is_some()));
-                for (i, s) in chunk.iter().enumerate() {
-                    let mode = flags.get(ordinal).copied().unwrap_or(0.);
-                    grow |= !edge && s[1] > 0. && mode != 1.;
-                    let at = SEGMENTS + 32 * i;
-                    u.f32s(at, &[s[2], s[3], s[4], s[5]].map(|v| (v / grid) as f32))
-                        .f32(at + 16, (s[1] / grid) as f32)
-                        .f32(at + 24, f32::from(u8::from(edge)))
-                        .f32(at + 28, mode as f32);
-                    ordinal += 1;
-                }
-                scores = Some(dispatch(
-                    target,
-                    "accumulate",
-                    &u,
-                    [input, &base, motion, scores.as_ref().unwrap_or(input)],
-                    roi,
-                    grid,
-                )?);
-                // Each pass over the layer its own submission (see
-                // `EffectTarget::flush`).
-                target.flush();
-            }
-        }
-        // Nothing could be propagated: the layer as it is.
-        let Some(mut scores) = scores else {
+        // Nothing could be selected: the layer as it is.
+        let Some(scores) = scores else {
             return if bake {
                 unmatted(target, roi, grid)
             } else {
                 Ok(input.clone())
             };
         };
-        // Flood from the labelled pixels through the connected region at
-        // successively finer scales, before baking or applying matte controls.
-        let shortest = roi.width().min(roi.height());
-        if grow && version > 1 && shortest >= 16 {
-            // Reuse the two score textures even on a long 4K span.
-            let mut scratch = dispatch(
-                target,
-                "region",
-                &u,
-                [input, input, input, &scores],
-                roi,
-                grid,
-            )?;
-            dispatch_into(
-                target,
-                "regularize",
-                &u,
-                [input, input, input, &scratch],
-                roi,
-                &scores,
-            )?;
-            let max_stride = (shortest / 24).max(1).next_power_of_two().min(128);
-            let fine = (0..max_stride.ilog2()).rev().map(|i| 1 << i);
-            for stride in std::iter::repeat_n(max_stride, 13)
-                .chain(fine)
-                .chain([4, 2, 1])
-            {
-                u.u32(112, stride);
-                dispatch_into(
-                    target,
-                    "connect",
-                    &u,
-                    [input, input, input, &scores],
-                    roi,
-                    &scratch,
-                )?;
-                std::mem::swap(&mut scratch, &mut scores);
-            }
-        }
         let width = if v.b(13) {
             (0.02 + v.f(15) * 0.003) * (1.5 - v.f(16) * 0.01)
         } else {
             0.02
         };
-        if let Some(img) = &frozen {
-            let mut aligned = img.clone();
+        if frozen.is_some() {
+            let mut aligned = scores.clone();
             aligned.rect = IRect::new(
                 p.layer_bounds.x0,
                 p.layer_bounds.y0,
-                p.layer_bounds.x0 + img.rect.width() as i32,
-                p.layer_bounds.y0 + img.rect.height() as i32,
+                p.layer_bounds.x0 + scores.rect.width() as i32,
+                p.layer_bounds.y0 + scores.rect.height() as i32,
             );
             image_grid::image_coords(&mut u, 32, &aligned, grid);
+        } else {
+            image_grid::image_coords(&mut u, 32, &scores, grid);
         }
         let format = match p.value(bae_vision::FROZEN_FORMAT) {
-            Some(bae_model::Value::Int(bae_vision::FROZEN_RGB)) => 1,
-            _ => 2,
+            Some(bae_model::Value::Int(format)) if frozen.is_some() => *format as u32,
+            _ if frozen.is_some() => 0,
+            _ => bae_vision::FROZEN_DISTANCE as u32,
         };
-        u.u32(116, if frozen.is_some() { format } else { 0 })
-            .u32(120, u32::from(bake));
-        u.f32(136, width as f32)
-            .f32(140, if v.b(13) { v.f(17) as f32 * 0.003 } else { 0. })
-            .u32(124, u32::from(v.b(12)));
+        u.u32(80, format)
+            .u32(84, u32::from(bake))
+            .u32(88, u32::from(v.b(12)))
+            .f32(96, width as f32)
+            .f32(100, if v.b(13) { v.f(17) as f32 * 0.003 } else { 0. });
         // The Layer panel's Alpha Boundary / Overlay and X-ray (preview only).
         let mode = match p.value(bae_vision::VIEW) {
             Some(bae_model::Value::Int(m)) => *m as f32,
@@ -441,15 +474,8 @@ impl TargetEffect for Roto {
             Some(bae_model::Value::Color(c)) => c.map(|v| v as f32),
             _ => [1., 0., 1., 0.5],
         };
-        u.f32s(208, &[mode, f32::from(u8::from(xray)), 0., 0.])
-            .f32s(224, &color);
-        dispatch(
-            target,
-            "resolve",
-            &u,
-            [input, input, input, &scores],
-            roi,
-            grid,
-        )
+        u.f32s(160, &[mode, f32::from(u8::from(xray)), 0., 0.])
+            .f32s(176, &color);
+        dispatch(target, &u, [input, &scores], roi, grid)
     }
 }

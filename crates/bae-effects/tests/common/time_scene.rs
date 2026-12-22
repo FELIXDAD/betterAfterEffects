@@ -30,7 +30,7 @@ pub fn solid(prim: &str, width: u32, color: [f32; 4]) -> RenderLayer {
     )
 }
 
-struct Frames<F>(F);
+pub struct Frames<F>(pub F);
 impl<F: Fn(Time) -> RenderComp> CompFrames for Frames<F> {
     fn comp_at(&mut self, _comp: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError> {
         Ok(Some((self.0)(time)))

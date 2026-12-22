@@ -451,6 +451,10 @@ pub(super) fn start(
             _ => None,
         },
     };
+    let order = match &mode {
+        Mode::Freeze(effect) => freeze_order(cx.stage, &layer, effect, first..end),
+        Mode::Fill(..) | Mode::Reference(..) => (0..frames).collect(),
+    };
     let stop = job.stop.clone();
     let ui = ui.clone();
     // AE names fills "Fill 1", "Fill 2", ... and imports them into a "Fills"
@@ -625,7 +629,7 @@ pub(super) fn start(
                     } else {
                         n
                     };
-                    cached.retain(|&t, _| t >= left);
+                    cached.retain(|t, _| (left..=right).contains(t));
                     for t in left..=right {
                         if let std::collections::btree_map::Entry::Vacant(slot) = cached.entry(t) {
                             slot.insert(read_source(renderer, t, None)?);
@@ -682,7 +686,7 @@ pub(super) fn start(
                     ui.request_repaint();
                     Ok(())
                 };
-                frames::write(&mut renderer, dir.path(), 0..frames, sixteen, render, done)?;
+                frames::write(&mut renderer, dir.path(), order, sixteen, render, done)?;
                 let first = frames::frame_path(dir.path(), 0);
                 // A reference frame is a still, as AE's.
                 let options = match &mode {
@@ -721,6 +725,35 @@ pub(super) fn start(
         .ok_or("Missing generation jobs")?
         .add(job);
     Ok(())
+}
+
+/// The frames of `range`, counted from its first, in the order the matte
+/// propagates: in every span from the base frame to the end, then back to the
+/// start. Each one goes on from the frame before.
+fn freeze_order(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    effect: &PrimPath,
+    range: std::ops::Range<i64>,
+) -> Vec<u64> {
+    let mut frames = std::collections::BTreeSet::from_iter(range.clone());
+    let mut order = Vec::with_capacity(frames.len());
+    if let (Some(bounds), Some(fx)) = (bae_motion::roto::bounds(stage, layer), stage.prim(effect)) {
+        let value = |id: u32| fx.value(&bae_model::effect::param_attr(id)).cloned();
+        let (spans, strokes) = (value(bae_vision::SPAN), value(bae_vision::STROKES));
+        for span in bae_vision::spans(spans.as_ref(), strokes.as_ref()) {
+            let [a, base, b] = [span.start, span.base, span.end].map(|t| bounds.frame(t));
+            let base = base.clamp(range.start, range.end - 1);
+            let (a, b) = (a.min(b).max(range.start), a.max(b).min(range.end - 1));
+            order.extend(
+                (base..=b)
+                    .chain((a..base).rev())
+                    .filter(|n| frames.remove(n)),
+            );
+        }
+    }
+    order.extend(frames);
+    order.iter().map(|n| (n - range.start) as u64).collect()
 }
 
 /// `reference` drawn in `layer`'s space, framed as `layer` is drawn alone
