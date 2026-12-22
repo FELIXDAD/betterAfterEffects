@@ -832,7 +832,7 @@ impl<'a> Index<'a> {
                 a
             };
             let units = match mn {
-                "ADBE Anchor Point" if kind != "null" => [f64::from(w), f64::from(h), f64::from(h)],
+                "ADBE Anchor Point" => [f64::from(w), f64::from(h), f64::from(h)],
                 "ADBE Scale" | "ADBE Opacity" => [100.; 3],
                 _ => [1.; 3],
             };

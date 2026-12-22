@@ -1253,8 +1253,10 @@ impl<'a> Reader<'a> {
                     .or_insert_with(|| AttrSpec::with_value(Value::Float(v)));
             }
         }
-        // A sourced layer's anchor point is stored as a fraction of the
-        // source's size (x of the width, y and z of the height).
+        // The anchor point of a layer with a source (a null's is a solid) is
+        // stored as a fraction of the source's size (x of the width, y and z
+        // of the height); text, shapes, cameras and lights have none and keep
+        // it in pixels.
         let source_size = source.and_then(|src| {
             src.footage
                 .as_ref()
@@ -1268,7 +1270,7 @@ impl<'a> Reader<'a> {
                 ("ADBE Anchor Point", Some((w, h)))
                     if matches!(
                         info.kind,
-                        "solid" | "adjustment" | "footage" | "pre_comp" | "audio"
+                        "solid" | "adjustment" | "footage" | "pre_comp" | "audio" | "null"
                     ) =>
                 {
                     [f64::from(w), f64::from(h), f64::from(h)]
@@ -1950,9 +1952,10 @@ impl Controller {
 }
 
 impl Reader<'_> {
-    /// The size the points of a layer of comp `comp` are fractions of: its
-    /// source's, or the comp's.
-    fn layer_size(&self, comp: u32, layer: u32) -> Option<(u32, u32)> {
+    /// The sizes a layer of comp `comp` keeps points as fractions of: its
+    /// source's (its anchor point; `None`: in pixels), and that or the comp's
+    /// (its effects' points).
+    fn layer_sizes(&self, comp: u32, layer: u32) -> Option<[Option<(u32, u32)>; 2]> {
         let it = self.item(comp)?;
         let list = it
             .chunk
@@ -1961,15 +1964,13 @@ impl Reader<'_> {
             .filter(|c| c.is_list(b"Layr"))
             .find(|l| l.child(b"ldta").and_then(|d| Fields(d.data).u32(0)) == Some(layer))?;
         let info = LayerInfo::read(list, self);
-        info.source
-            .and_then(|id| self.item(id))
-            .and_then(|src| {
-                src.footage
-                    .as_ref()
-                    .map(|f| (f.width, f.height))
-                    .or(src.size)
-            })
-            .or(it.size)
+        let source = info.source.and_then(|id| self.item(id)).and_then(|src| {
+            src.footage
+                .as_ref()
+                .map(|f| (f.width, f.height))
+                .or(src.size)
+        });
+        Some([source, source.or(it.size)])
     }
 
     /// A pre-comp layer's values for its comp's published properties
@@ -2020,10 +2021,15 @@ impl Reader<'_> {
                 continue;
             }
             let attr = format!("{}{}", bae_model::essential::OVERRIDE_PREFIX, ctrl.entry);
-            let size = ctrl.layer.and_then(|l| self.layer_size(comp, l));
-            let size = size.map_or([1.0; 3], |(w, h)| {
-                [f64::from(w), f64::from(h), f64::from(h)]
-            });
+            let [source_size, size] = ctrl
+                .layer
+                .and_then(|l| self.layer_sizes(comp, l))
+                .unwrap_or_default()
+                .map(|size| {
+                    size.map_or([1.0; 3], |(w, h)| {
+                        [f64::from(w), f64::from(h), f64::from(h)]
+                    })
+                });
             let value = if c.is_list(b"btds") {
                 source_text(c, cx.clock, cx.layer, cx.path, report)
             } else if let Some(t) = self.param_types.get(&mn) {
@@ -2037,7 +2043,7 @@ impl Reader<'_> {
                     .into_attr(&mn, units, cx.clock, cx.layer, report, cx.path)
                     .map(|a| reshape(a, *t))
             } else if mn == "ADBE Anchor Point" {
-                raw_prop(c).into_attr(&mn, size, cx.clock, cx.layer, report, cx.path)
+                raw_prop(c).into_attr(&mn, source_size, cx.clock, cx.layer, report, cx.path)
             } else if PERCENT_AS_FRACTION.contains(&mn.as_str()) {
                 raw_prop(c).into_attr(&mn, [100.0; 3], cx.clock, cx.layer, report, cx.path)
             } else if TRANSFORM.contains(&mn.as_str()) {
@@ -3326,6 +3332,7 @@ fn default_transform(
                     .unwrap_or((0, 0));
                 center(size)
             }
+            // A null's default is its corner, unlike its solid's.
             _ => Value::Vec3([0.0; 3]),
         },
         "ADBE Position" => center(comp),
