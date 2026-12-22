@@ -26,6 +26,8 @@ struct Stack {
     ranges: array<vec4f,8>,
     range_count: u32,
     ops: array<Op,12>,
+    // What AE's distances are measured to: any coverage, more than half.
+    offsets: array<FxImage,2>,
 }
 const HAS_BACK=1u;
 const HAS_MATTE=2u;
@@ -48,7 +50,9 @@ const CROP=32u;
 @group(0) @binding(11) var ramp_0: texture_2d<f32>;
 @group(0) @binding(12) var ramp_1: texture_2d<f32>;
 @group(0) @binding(13) var ramp_2: texture_2d<f32>;
-@group(0) @binding(14) var out_tex: texture_storage_2d<WORKING_FORMAT, write>;
+@group(0) @binding(14) var offsets_0: texture_2d<f32>;
+@group(0) @binding(15) var offsets_1: texture_2d<f32>;
+@group(0) @binding(16) var out_tex: texture_storage_2d<WORKING_FORMAT, write>;
 
 const SIDE=16u;
 const REACH=8u;
@@ -66,16 +70,22 @@ fn settle(c: vec4f) -> vec4f {
     return vec4f(clamp(c.rgb,vec3f(0),vec3f(alpha)),alpha);
 }
 
-fn soft_alpha(slot: u32, p: vec2f) -> f32 {
+fn alpha_at(p: vec2f) -> f32 {return fx_sample(input_tex,u.input,p,false).a;}
+fn offsets_at(p: vec2f, half: bool) -> vec4f {
+    if half {return fx_sample(offsets_1,u.offsets[1],p,false);}
+    return fx_sample(offsets_0,u.offsets[0],p,false);
+}
+fn soft_at(slot: u32, p: vec2f) -> vec4f {
     switch slot {
-        case 0u: {return fx_bilinear(soft_0,u.soft[0],p,false).a;}
-        case 1u: {return fx_bilinear(soft_1,u.soft[1],p,false).a;}
-        case 2u: {return fx_bilinear(soft_2,u.soft[2],p,false).a;}
-        case 3u: {return fx_bilinear(soft_3,u.soft[3],p,false).a;}
-        case 4u: {return fx_bilinear(soft_4,u.soft[4],p,false).a;}
-        default: {return fx_bilinear(soft_5,u.soft[5],p,false).a;}
+        case 0u: {return fx_bilinear(soft_0,u.soft[0],p,false);}
+        case 1u: {return fx_bilinear(soft_1,u.soft[1],p,false);}
+        case 2u: {return fx_bilinear(soft_2,u.soft[2],p,false);}
+        case 3u: {return fx_bilinear(soft_3,u.soft[3],p,false);}
+        case 4u: {return fx_bilinear(soft_4,u.soft[4],p,false);}
+        default: {return fx_bilinear(soft_5,u.soft[5],p,false);}
     }
 }
+fn soft_alpha(slot: u32, p: vec2f) -> f32 {return soft_at(slot,p).a;}
 fn ramp_at(slot: u32, t: f32) -> vec4f {
     switch slot {
         case 0u: {return style_gradient(t,ramp_0);}
@@ -90,7 +100,8 @@ fn coat_ink(op: Op, p: vec2f, shape: f32) -> Ink {
     var coverage=shape;
     if op.kind==6u {
         let axis=op.light;
-        let v=(p-op.geometry.xy)/max(op.geometry.zw,vec2f(0.001));
+        // AE takes a pixel's corner.
+        let v=(p-0.5-op.geometry.xy)/max(op.geometry.z,0.001);
         let t=dot(v,axis.xy);
         var f=0.5+t;
         switch u32(axis.w) {
@@ -100,7 +111,7 @@ fn coat_ink(op: Op, p: vec2f, shape: f32) -> Ink {
             case 5u: {f=2.*(abs(t)+abs(dot(v,vec2f(-axis.y,axis.x))));}
             default: {}
         }
-        if axis.z!=0. {f=1.-f;}
+        if axis.z==0. {f=1.-f;}
         color=ramp_at(op.ramp,f);
     }
     if op.kind==7u {
@@ -111,14 +122,87 @@ fn coat_ink(op: Op, p: vec2f, shape: f32) -> Ink {
     return Ink(color.rgb,saturate(coverage*op.options.x*color.a),op.mode);
 }
 
+// How much of a stroke `size` wide is on a pixel, outside (`position` 1),
+// inside or on both sides of the outline.
+fn stroke_coverage(size: f32, position: f32, shape: f32, near: vec3f) -> f32 {
+    let distance=select(1e6,steps(near.xy),near.z>0.5)*select(1.,-1.,shape>=0.5);
+    var range=vec2f(0,size);
+    if position==2. {range=vec2f(-size,0);}
+    if position==3. {range=vec2f(-size,size)*0.5;}
+    return saturate(distance-range.x+0.5)*saturate(range.y-distance+0.5);
+}
 fn stroke_ink(op: Op, shape: f32, near: vec3f) -> Ink {
-    let distance=select(1e6,length(near.xy),near.z>0.5)*select(1.,-1.,shape>=0.5);
-    let width=op.geometry.x;
-    var range=vec2f(0,width);
-    if op.geometry.y==2. {range=vec2f(-width,0);}
-    if op.geometry.y==3. {range=vec2f(-width,width)*0.5;}
-    let coverage=saturate(distance-range.x+0.5)*saturate(range.y-distance+0.5);
+    let coverage=stroke_coverage(op.geometry.x,op.geometry.y,shape,near);
     return Ink(op.color.rgb,coverage*op.options.x*op.color.a,op.mode);
+}
+
+// Noise and a glow's gradient show in full from this much of it on.
+const FULL=0.12;
+
+// A shadow, glow or bevel (kinds 0 to 4) on a pixel.
+fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
+    let options=op.options;
+    let paint=op.paint;
+    // Where the style shows: nothing is read elsewhere.
+    var support=shape;
+    switch op.kind {
+        case 0u: {support=select(1.,1.-shape,paint.w!=0.);}
+        case 2u: {support=1.-shape;}
+        case 4u: {
+            switch u32(options.y) {
+                case 1u: {support=1.-shape;}
+                case 2u: {}
+                case 5u: {support=stroke_coverage(op.geometry.x,op.geometry.y,shape,near);}
+                default: {support=1.;}
+            }
+        }
+        default: {}
+    }
+    if support<=0. {return Ink(vec3f(0),0.,op.mode);}
+    if op.kind==4u {
+        let level=op.geometry.z;
+        // Pillow Emboss falls on both sides of the outline.
+        let away=options.y==4. && shape<0.5;
+        var light: f32;
+        if op.geometry.w!=0. {
+            let lit=soft_at(op.soft,p);
+            light=select(lit.a,lit.r,away);
+        } else {
+            light=facing(op,p,select(1.,-1.,away));
+        }
+        if light>=level {
+            let alpha=select(0.,(light-level)/(1.-level),level<1.);
+            return Ink(op.color.rgb,saturate(alpha)*op.color.a*support,op.mode);
+        }
+        return Ink(op.shadow.rgb,saturate((level-light)/level)*op.shadow.a*support,u32(options.x));
+    }
+    var coverage: f32;
+    let outside=op.kind==0u || op.kind==2u;
+    if options.z==2. {
+        let d=distances(p,false);
+        coverage=saturate((options.w+1.-select(d.y,d.x,outside))/(2.*(paint.z+1.)));
+    } else {
+        coverage=soft_alpha(op.soft,p-op.geometry.xy);
+        if !outside {coverage=1.-coverage;}
+    }
+    var density=saturate(coverage*op.geometry.z);
+    if op.kind==3u && op.geometry.w!=0. {density=1.-density;}
+    var color=op.color;
+    var alpha=density;
+    if paint.x!=0. || op.ramp!=NO_RAMP {
+        let random=2.*style_random(p,19273u)-1.;
+        let full=saturate(coverage/FULL);
+        density=saturate(density+random*paint.x);
+        alpha=min(density,full);
+        if op.ramp!=NO_RAMP {
+            let stop=ramp_at(op.ramp,density+random*paint.y);
+            color=vec4f(stop.rgb,color.a*stop.a);
+            // The colours show the glow's strength; an inner glow is all over
+            // the layer.
+            alpha=select(1.,full,op.kind==2u);
+        }
+    }
+    return Ink(color.rgb,alpha*color.a*support,op.mode);
 }
 
 fn blend_range(v: f32, limits: vec4f) -> f32 {
@@ -147,9 +231,10 @@ fn finish(styled: vec4f, back: vec4f, source: vec4f, p: vec2f) -> vec4f {
         }
     }
     var merged=mix(back,styled,weight);
-    let rgb=mix(fx_unpremult(back).rgb,fx_unpremult(merged).rgb,u.channels.rgb);
-    if has(KEEP_ALPHA) {merged.a=back.a;}
-    return settle(vec4f(rgb*merged.a,merged.a));
+    if has(KEEP_ALPHA) {merged=vec4f(fx_unpremult(merged).rgb*back.a,back.a);}
+    // A channel that is off stays as it is below; all off: the transparency too.
+    let some=any(u.channels.rgb>vec3f(0));
+    return settle(vec4f(mix(back.rgb,merged.rgb,u.channels.rgb),select(back.a,merged.a,some)));
 }
 
 // Modes that also change a pixel they lay nothing on.
@@ -183,7 +268,7 @@ fn stack(p: vec2f, near: vec3f) -> vec4f {
             case 10u: {below=c;c=settle(source*op.options.x);continue;}
             case 11u: {ink=Ink(fx_unpremult(c).rgb,c.a,op.mode);c=below;}
             default: {
-                ink=edge_ink(op,p,shape,near);
+                ink=outline_ink(op,p,shape,near);
                 inside=op.kind==1u || op.kind==3u || (op.kind==4u && op.options.y==2.);
             }
         }
@@ -253,7 +338,8 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) local
         var best=1e8;
         for(var y=0u;y<=2u*reach;y++) { for(var x=0u;x<=2u*reach;x++) {
             let delta=vec2f(vec2u(x,y))-f32(reach)+seeds[(local.y+y)*grid+local.x+x];
-            let d=dot(delta,delta);
+            if delta.x>=NOWHERE*0.5 {continue;}
+            let d=steps(delta);
             if d<best {best=d;near=vec3f(delta,1.);}
         }}
     }

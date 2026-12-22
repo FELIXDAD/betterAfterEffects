@@ -1,6 +1,7 @@
 //! Photoshop shading of a layer's alpha silhouette.
 mod edge;
 mod native;
+mod outline;
 mod photoshop;
 
 use crate::{Registry, gpu};

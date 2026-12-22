@@ -679,6 +679,62 @@ fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output:
     }
 }
 
+/// Texels per side a tent `width` wide each way reads.
+pub(crate) fn tent_taps(width: f64) -> i32 {
+    (width.ceil() as i32 - 1).max(0)
+}
+
+/// Plans two box filters `width` texels wide over each other on both axes: a
+/// tent that wide each way (the layer styles' blur).
+pub(crate) fn plan_tent(input: IRect, width: f64, edge: Edge, output: IRect) -> Plan {
+    let r = tent_taps(width);
+    // `conv_line`'s table; wider, two boxes with halved outer taps are the
+    // same within a ten thousandth.
+    if r >= WPAD as i32 - 4 {
+        return plan_box(input, [(width - 1.0) / 2.0; 2], 2, edge, output);
+    }
+    let read = inflate_xy(output, r, r);
+    if r == 0 {
+        return Plan {
+            images: Vec::new(),
+            steps: Vec::new(),
+            output,
+            read,
+        };
+    }
+    let mut middle = inflate_xy(output, 0, r);
+    if edge != Edge::Transparent {
+        middle = IRect::new(
+            middle.x0,
+            middle.y0.max(input.y0),
+            middle.x1,
+            middle.y1.min(input.y1),
+        );
+    }
+    let mut weights: Vec<f32> = (0..=r)
+        .map(|k| (1.0 - f64::from(k) / width) as f32)
+        .collect();
+    let sum = weights[0] + 2.0 * weights[1..].iter().sum::<f32>();
+    weights.iter_mut().for_each(|w| *w /= sum);
+    let step = |src, dst, from, to, axis| {
+        let mut s = Step::new("conv_line", src, dst, from, to);
+        s.axis = axis;
+        s.clamp = edge == Edge::Repeat;
+        s.radius = r;
+        s.weights = weights.clone();
+        s
+    };
+    Plan {
+        steps: vec![
+            step(0, Some(0), input, middle, 0),
+            step(1, None, middle, output, 1),
+        ],
+        images: vec![middle],
+        output,
+        read,
+    }
+}
+
 /// Plans `iterations` rounds of horizontal then vertical box filters of
 /// radius `r` (render px; per-axis, 0 = off).
 pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
