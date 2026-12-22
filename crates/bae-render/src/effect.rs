@@ -890,6 +890,13 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Whether the effect repeats the pixels at its input's edges and draws
+    /// nothing beyond: its input is then the layer's whole box, whatever its
+    /// masks leave of it.
+    fn repeats_edges(&self, _instance: &RenderEffect) -> bool {
+        false
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false

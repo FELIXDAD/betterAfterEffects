@@ -650,6 +650,16 @@ impl LayerSource for TextSource {
         self.bounds
     }
 
+    /// Turned text: around the characters' own turned boxes, as in AE.
+    fn effect_box(&self, matrix: [f64; 6]) -> bae_render::Rect {
+        let matrix = Affine::new(matrix);
+        let r = self.layout.placed_rect(matrix).unwrap_or_else(|| {
+            let b = self.bounds.to_rect();
+            matrix.transform_rect_bbox(kurbo::Rect::new(b.x0, b.y0, b.x1, b.y1))
+        });
+        bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1)
+    }
+
     fn content_hash(&self, _time: Time) -> u64 {
         self.hash
     }

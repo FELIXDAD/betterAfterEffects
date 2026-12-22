@@ -2909,10 +2909,19 @@ impl Builder<'_, '_> {
         };
         let source_rect = match &content {
             Content::VectorSurface => comp.rect(),
-            Content::Source(src, _) if compact && !effects.is_empty() => src.ink_bounds().to_rect(),
+            Content::Source(src, _) if compact && !effects.is_empty() => {
+                src.effect_box(DAffine2::IDENTITY.to_cols_array())
+            }
             Content::Solid { rect, .. } | Content::Fill { rect, .. } => *rect,
             Content::Source(src, _) | Content::Mix(src, _) => src.bounds().to_rect(),
             Content::Comp(c) => collapsed_frame(layer, c, canvas, scale),
+        };
+        // That box where the layer is placed (not simply the box, turned).
+        let placed_box = match &content {
+            Content::Source(src, _) if compact && !effects.is_empty() => {
+                Some(src.effect_box(layer.transform.to_cols_array()))
+            }
+            _ => None,
         };
         // A pre-comp's effects see its own size as the layer's, collapsed or not.
         let own_frame = match &content {
@@ -2927,7 +2936,9 @@ impl Builder<'_, '_> {
             && layer.quality == bae_anim::LayerQuality::Best
             && let Content::Source(source, _) = &content
         {
-            let bounds = units(&source_rect.transformed_bounds(&layer.transform), scale)
+            let placed =
+                placed_box.unwrap_or_else(|| source_rect.transformed_bounds(&layer.transform));
+            let bounds = units(&placed, scale)
                 .to_rect()
                 .transformed_bounds(&scale_affine(scale))
                 .round_out();
@@ -2941,7 +2952,9 @@ impl Builder<'_, '_> {
         let content_rect = if let Some(source) = &placed_source {
             source.bounds().to_rect()
         } else {
-            vector_transform.map_or(source_rect, |t| source_rect.transformed_bounds(&t))
+            vector_transform.map_or(source_rect, |t| {
+                placed_box.unwrap_or_else(|| source_rect.transformed_bounds(&t))
+            })
         };
         let placement = if surface || vector_transform.is_some() {
             Placement::Affine(DAffine2::IDENTITY)
@@ -2988,7 +3001,11 @@ impl Builder<'_, '_> {
             shutter: comp.shutter,
             motion_blur: !layer.motion_samples.is_empty(),
         };
-        // Masks only remove pixels: where they can leave any bounds the layer.
+        // Masks only remove pixels: where they can leave any bounds the layer,
+        // unless an effect looks at where its input ends.
+        let whole = effects
+            .iter()
+            .any(|(fx, instance)| fx.repeats_edges(instance));
         let masks = if surface {
             None
         } else {
@@ -3001,7 +3018,15 @@ impl Builder<'_, '_> {
         if visible.is_empty() {
             return Ok(None);
         }
-        let visible = vector_transform.map_or(visible, |t| visible.transformed_bounds(&t));
+        let visible = match (vector_transform, placed_box) {
+            (Some(_), Some(placed)) if whole => placed,
+            (Some(t), placed) => {
+                let visible = visible.transformed_bounds(&t);
+                placed.map_or(visible, |p| crate::mask::intersect(&visible, &p))
+            }
+            (None, _) if whole => source_rect,
+            (None, _) => visible,
+        };
         let mut bounds_chain = vec![units(&visible, scale)];
         for (effect, instance) in &effects {
             let table = effect

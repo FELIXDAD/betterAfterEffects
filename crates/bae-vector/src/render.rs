@@ -1007,9 +1007,14 @@ impl ShapeSource {
 }
 
 impl LayerSource for ShapeSource {
-    fn ink_bounds(&self) -> IRect {
-        // Undo the one-pixel guard band added by pixel_bounds.
-        self.bounds.inflate(-1)
+    fn effect_box(&self, matrix: [f64; 6]) -> bae_render::Rect {
+        let own = self.scene.source_rect(true).map_or_else(
+            || self.bounds.to_rect(),
+            |r| bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1),
+        );
+        let r = kurbo::Affine::new(matrix)
+            .transform_rect_bbox(kurbo::Rect::new(own.x0, own.y0, own.x1, own.y1));
+        bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1)
     }
 
     fn size(&self) -> [u32; 2] {
