@@ -146,10 +146,12 @@ impl TimelinePanel {
         if on {
             widgets::paint_check(ui.painter(), t.shrink(1.0), color::TEXT_STRONG);
         }
-        if resp.clicked() && !locked {
+        if resp.clicked() {
+            // A locked layer's is refused, and the status bar says why.
+            let layers = if locked { vec![layer.clone()] } else { targets };
             cx.invoke_with(
                 "layer.set_attr",
-                json!({"layers": targets, "attr": "preserve_transparency", "value": {"type": "bool", "value": !on}}),
+                json!({"layers": layers, "attr": "preserve_transparency", "value": {"type": "bool", "value": !on}}),
             );
         }
 
@@ -267,7 +269,7 @@ impl TimelinePanel {
                     c,
                 );
             }
-            if resp.clicked() && has && !locked {
+            if resp.clicked() && has {
                 cx.invoke_with(
                     "layer.set_track_matte",
                     json!({"layers": [layer], "matte": flip_matte(&matte, luma, !luma)}),

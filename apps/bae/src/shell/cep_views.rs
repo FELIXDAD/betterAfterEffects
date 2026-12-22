@@ -215,6 +215,19 @@ impl CepViews {
         closed
     }
 
+    /// The user pressed the mouse in the window `viewport`, outside its
+    /// pages: the keyboard is BAE's again. Windows leaves it with the page
+    /// clicked last (a child window of its own), and what was typed went on
+    /// going there.
+    #[cfg(windows)]
+    pub fn give_back_keyboard(&self, viewport: egui::ViewportId) {
+        if let Some(view) = self.views.values().find(|v| v.parent == viewport)
+            && let Err(error) = view.webview.focus_parent()
+        {
+            tracing::debug!("the keyboard stays with a CEP page: {error}");
+        }
+    }
+
     /// The window `panel`'s page is in.
     pub fn viewport_of(&self, panel: &PanelId) -> Option<egui::ViewportId> {
         self.views.get(panel).map(|v| v.parent)
@@ -260,6 +273,8 @@ impl CepViews {
                 size: wry::dpi::LogicalSize::new(w, h).into(),
             })
             .with_visible(bounds.is_some())
+            // Windows: a page would take the keyboard as it opens.
+            .with_focused(false)
             .with_background_color((r, g, b, 255))
             .with_initialization_script_for_main_only(
                 bridge::bootstrap(&pages.constants(loaded)),

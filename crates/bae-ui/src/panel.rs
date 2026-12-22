@@ -319,6 +319,15 @@ impl<'a> PanelContext<'a> {
             .push(Invocation::with_params(id, params));
     }
 
+    /// Say `text` (translated) in the status bar after this frame: why what
+    /// the user just did changed nothing. A click never goes unanswered.
+    pub fn notice(&mut self, text: impl Into<String>) {
+        self.invoke_with(
+            crate::action::ids::NOTICE,
+            serde_json::json!({ "text": text.into() }),
+        );
+    }
+
     /// Open (or focus) a panel after this frame.
     pub fn open_panel(&mut self, id: impl Into<PanelId>) {
         self.requests.open.push(id.into());

@@ -736,12 +736,14 @@ impl TimelinePanel {
                             color::ICON,
                         );
                     }
-                    if resp.clicked() && !query::is_locked(stage, layer) {
+                    if resp.clicked() {
+                        // A locked layer's is refused, and the status bar
+                        // says why.
                         cx.invoke_with(
                             "attr.set",
                             json!({"path": m, "attr": "locked", "value": {"type": "bool", "value": !mask_locked}}),
                         );
-                        if !mask_locked {
+                        if !mask_locked && !query::is_locked(stage, layer) {
                             session.lock().selected_groups.retain(|g| g != id);
                         }
                     }

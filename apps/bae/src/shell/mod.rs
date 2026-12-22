@@ -928,6 +928,8 @@ impl Shell {
         // Clicks are counted as the system counts them, across the whole app
         // (egui called select-then-double-click a triple-click).
         bae_ui::clicks::configure(&egui_ctx, double_click_distance());
+        // A click shorter than a pass still is a press, then a release.
+        bae_ui::clicks::split_passes(&egui_ctx);
         // Floating panels: OS windows of their own (`floating`), or drawn in
         // the main window.
         let native_floating = floating::enabled() && self.smoke.is_none();
@@ -1124,6 +1126,11 @@ impl Shell {
                 }
             }
             ids::HELP => tracing::info!("`{}` is not implemented yet", inv.id),
+            ids::NOTICE => {
+                if let Some(text) = inv.params["text"].as_str() {
+                    self.set_notice(text.to_owned());
+                }
+            }
             // Edit ▸ Purge: the motion module empties the memory caches; the
             // undo steps and the disk cache belong to the shell.
             "motion.edit.purge" => self.purge(inv.params.get("what").and_then(|w| w.as_str())),
@@ -4016,6 +4023,21 @@ impl ApplicationHandler<UserEvent> for Shell {
             && let WindowEvent::MouseInput { state, .. } = &event
         {
             self.pressed_in = state.is_pressed().then_some(id);
+        }
+        #[cfg(windows)]
+        if let WindowEvent::MouseInput {
+            state: winit::event::ElementState::Pressed,
+            ..
+        } = &event
+        {
+            let viewport = if view.window.id() == id {
+                Some(egui::ViewportId::ROOT)
+            } else {
+                self.floats.borrow().viewport_of(id)
+            };
+            if let Some(viewport) = viewport {
+                self.cep.give_back_keyboard(viewport);
+            }
         }
         if view.native && view.window.id() != id {
             self.float_event(event_loop, id, event);

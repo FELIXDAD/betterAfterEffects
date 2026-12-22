@@ -819,9 +819,7 @@ pub(super) fn frame(
         {
             match comp.layer(layer).map(|l| l.kind) {
                 Some(bae_model::LayerKind::Text) => {
-                    let mut t = tools.lock();
-                    t.edit_text_request = Some(layer.clone());
-                    t.edit_text_select_all = true;
+                    crate::layer_panel::edit_text(cx, layer);
                 }
                 Some(bae_model::LayerKind::Shape) => {
                     // AE: the group under the pointer is selected (its box,

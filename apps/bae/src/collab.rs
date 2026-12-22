@@ -1796,10 +1796,6 @@ pub const ZH: &[(&str, &str)] = &[
         "你选择的内容太多，无法发送：其他人看不到你选择了什么。请少选一些。",
     ),
     (
-        crate::document::READ_ONLY_SHARED,
-        "此共享项目只能查看：你对它只有只读权限。",
-    ),
-    (
         LEFT_FOLDER,
         "“{file}”是另一个项目。协作者仍在“{place}”中工作。",
     ),

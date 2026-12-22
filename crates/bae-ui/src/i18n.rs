@@ -132,6 +132,14 @@ macro_rules! tr {
 const ZH: &[(&str, &str)] = &[
     ("Theme name", "主题名称"),
     (
+        crate::read_only::READ_ONLY,
+        "此共享项目只能查看：你对它只有只读权限。",
+    ),
+    (
+        crate::read_only::LAYER_LOCKED,
+        "图层“{name}”已锁定，请先解锁。",
+    ),
+    (
         "Drop files here to import footage.",
         "将文件拖到这里即可导入素材。",
     ),

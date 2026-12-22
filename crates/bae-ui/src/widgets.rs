@@ -570,6 +570,8 @@ pub fn keyframe_nav_for(
             );
             if enabled && resp.clicked() {
                 out = Some(nav);
+            } else if nav == KeyNav::Toggle && resp.clicked() {
+                crate::read_only::refused(ui);
             }
             let c = match nav {
                 KeyNav::Toggle if on_key && !enabled => color::ACCENT.gamma_multiply(0.45),
@@ -1005,6 +1007,9 @@ pub fn ae_slider(
         Sense::click_and_drag()
     };
     let mut resp = ui.interact(rect, id, sense);
+    if locked && resp.contains_pointer() && ui.input(|i| i.pointer.primary_clicked()) {
+        crate::read_only::refused(ui);
+    }
     // The primary button only: a middle-button drag pans the panel (AE).
     if let Some(p) = resp.interact_pointer_pos()
         && resp.is_pointer_button_down_on()
