@@ -159,6 +159,33 @@ const fn choice(
 }
 
 const SECOND: i64 = Time::FLICKS_PER_SECOND;
+/// Text > More Options > Inter-Character Blending, in AE's order.
+const CHARACTER_BLEND: &[&str] = &[
+    "normal",
+    "dissolve",
+    "darken",
+    "multiply",
+    "linear_burn",
+    "color_burn",
+    "add",
+    "lighten",
+    "screen",
+    "linear_dodge",
+    "color_dodge",
+    "overlay",
+    "soft_light",
+    "hard_light",
+    "linear_light",
+    "vivid_light",
+    "pin_light",
+    "hard_mix",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+];
 const WHITE: [f64; 4] = [1.0, 1.0, 1.0, 1.0];
 const BLACK: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 
@@ -403,6 +430,9 @@ const LAYER: &[AttrDef] = &[
     )
     .kinds(&["text"])
     .doc("Text > More Options > Fill & Stroke: each character's own order, or every fill over every stroke (or under)."),
+    choice("text:character_blend", "normal", CHARACTER_BLEND)
+        .kinds(&["text"])
+        .doc("Text > More Options > Inter-Character Blending: how each character blends with those drawn before it (Fill & Stroke per character, not in per-character 3D)."),
     choice("camera:type", "two_node", &["one_node", "two_node"]).kinds(&["camera"]),
     float("camera:zoom", 1777.8)
         .kinds(&["camera"])

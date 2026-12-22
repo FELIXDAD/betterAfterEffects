@@ -592,6 +592,11 @@ fn anchor_point_grouping_matches_ae() {
         pivots("HIH", 60.0, tracked, at(Word, 100.0, 0.0)),
         &[[127.33, 0.0]; 3],
     );
+    // Nor is kerning: each letter's own middle, however close the next is.
+    check(
+        pivots("AVA", 100.0, plain, at(Character, 0.0, 0.0)),
+        &[[33.35, 0.0], [92.63, 0.0], [151.9, 0.0]],
+    );
     let words = pivots("HI  HHH ", 60.0, plain, at(Word, 0.0, 50.0));
     let (a, b) = ([30.0, 25.8], [158.35, 25.8]);
     check(words, &[a, a, b, b, b]);

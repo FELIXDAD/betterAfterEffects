@@ -1975,7 +1975,9 @@ fn option_label(attr: &str, token: &str) -> &'static str {
                 .find(|(t, ..)| *t == token)
                 .map(|(_, en, z)| (en, z))
         })
-        .map_or("", |(en, z)| if zh { z } else { en })
+        .map(|(en, z)| if zh { *z } else { *en })
+        .or_else(|| super::modes::blend_mode_name(token))
+        .unwrap_or_default()
 }
 
 /// The Frame Blending switch of a layer that has one (AE): pre-comps and

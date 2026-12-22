@@ -1058,6 +1058,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Last Margin", "末字边距"),
     ("More Options", "更多选项"),
     ("Fill & Stroke", "填充和描边"),
+    ("Inter-Character Blending", "字符间混合"),
     ("Anchor Point Grouping", "锚点分组"),
     ("Grouping Alignment", "分组对齐"),
     ("Roundness", "圆度"),

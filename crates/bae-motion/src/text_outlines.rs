@@ -229,7 +229,8 @@ fn char_group(c: &CharOutline, text: &str, prim_name: String) -> PrimTree {
                 ("color", rgba(s.color)),
                 ("width", Value::Float(s.width)),
                 ("line_join", Value::Enum(join.into())),
-                ("miter_limit", Value::Float(s.miter_limit)),
+                // AE gives the shape 4, though it draws the text with 2.5.
+                ("miter_limit", Value::Float(4.0)),
             ],
             Vec::new(),
         )

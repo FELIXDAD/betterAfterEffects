@@ -150,6 +150,12 @@ pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayou
         },
     );
     layout.fill_and_stroke = layer.text_fill_and_stroke;
+    layout.blend = layer
+        .text_character_blend
+        .as_deref()
+        .filter(|_| !layer.switches.per_char_3d)
+        .and_then(bae_vector::BlendMode::from_token)
+        .unwrap_or_default();
     layout
 }
 

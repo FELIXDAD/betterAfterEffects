@@ -687,6 +687,7 @@ pub(crate) struct CompiledLayer {
     pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
     pub(crate) text_fill_and_stroke: bae_model::FillAndStroke,
+    pub(crate) text_character_blend: Option<Arc<str>>,
     pub(crate) text_anchor_grouping: bae_model::AnchorGrouping,
     /// Grouping Alignment of a text layer.
     pub(crate) text_alignment: Option<Prop>,
@@ -1430,6 +1431,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 .as_deref()
                 .unwrap_or_default(),
         ),
+        text_character_blend: setting_str(v, lt, l::TEXT_CHARACTER_BLEND)
+            .filter(|mode| kind == LayerKind::Text && mode != "normal")
+            .map(Into::into),
         camera,
         options,
         essential: v
@@ -1894,6 +1898,7 @@ impl CompiledComp {
                     ),
                     text_path: layer.text_path_at(&cx),
                     text_fill_and_stroke: layer.text_fill_and_stroke,
+                    text_character_blend: layer.text_character_blend.clone(),
                     text_anchor: layer.text_anchor_at(&cx),
                     camera: None,
                     light: None,

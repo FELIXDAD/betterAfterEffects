@@ -980,6 +980,7 @@ impl AnimEvaluator {
                     }
                     hash_prims(&l.text_animators, h);
                     l.text_fill_and_stroke.hash(h);
+                    l.text_character_blend.hash(h);
                     l.text_anchor.grouping.hash(h);
                     l.text_anchor.alignment.map(f64::to_bits).hash(h);
                     font_revision().hash(h);
@@ -1295,6 +1296,7 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
             LayerKind::Text => {
                 a.text == b.text
                     && a.text_fill_and_stroke == b.text_fill_and_stroke
+                    && a.text_character_blend == b.text_character_blend
                     && a.text_anchor == b.text_anchor
                     && a.switches.per_char_3d == b.switches.per_char_3d
                     && a.text_animators == b.text_animators

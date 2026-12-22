@@ -395,6 +395,7 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                     "text:anchor_grouping",
                     "text:grouping_alignment",
                     "text:fill_and_stroke",
+                    "text:character_blend",
                 ]
                 .map(|attr| prop(stage, layer, attr, three_d))
                 .into(),

@@ -456,7 +456,7 @@ fn read_part(
 /// (AE's text presets store these too): nothing is missing then.
 fn at_default(mn: &str, a: &AttrSpec) -> bool {
     let default = match mn {
-        "ADBE Text Character Blend Mode" | "ADBE Envir Appear in Reflect" => 1.0,
+        "ADBE Text Variable Font Spacing" | "ADBE Envir Appear in Reflect" => 1.0,
         _ => return false,
     };
     !crate::import::is_authored(a) && a.value.as_ref().and_then(Value::as_f64) == Some(default)
@@ -768,16 +768,16 @@ mod tests {
         );
         put(
             &mut out,
-            "ADBE Text Character Blend Mode",
+            "ADBE Text Variable Font Spacing",
             Value::Float(1.0),
         );
         assert!(out.unused.is_empty(), "{:?}", out.unused);
         put(
             &mut out,
-            "ADBE Text Character Blend Mode",
-            Value::Float(4.0),
+            "ADBE Text Variable Font Spacing",
+            Value::Float(3.0),
         );
-        assert_eq!(out.unused, ["ADBE Text Character Blend Mode"]);
+        assert_eq!(out.unused, ["ADBE Text Variable Font Spacing"]);
         let attrs: Vec<&str> = out.properties.iter().map(|p| p.attr.as_str()).collect();
         assert_eq!(
             attrs[..2],

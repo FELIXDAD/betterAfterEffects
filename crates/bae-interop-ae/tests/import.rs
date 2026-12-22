@@ -3814,3 +3814,28 @@ fn character_alignment_round_trips() {
     }
     assert_fresh_aep_round_trip("t43");
 }
+
+/// Every item of text's Inter-Character Blending menu, there and back.
+#[test]
+fn inter_character_blending_round_trips() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t44");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let modes: Vec<String> = [
+        1, 2, 4, 5, 6, 7, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 23, 24, 26, 27, 28, 29,
+    ]
+    .iter()
+    .map(|n| {
+        let layer = format!("{}/layers/{n}", report.comps[0]);
+        let mode = r.value(&layer, "text:character_blend");
+        mode.map_or("normal".into(), |v| v.as_str().unwrap().to_owned())
+    })
+    .collect();
+    assert_eq!(
+        modes.join(" "),
+        "normal dissolve darken multiply linear_burn color_burn add lighten screen linear_dodge \
+         color_dodge overlay soft_light hard_light linear_light vivid_light pin_light hard_mix \
+         difference exclusion hue saturation color luminosity"
+    );
+    assert_fresh_aep_round_trip("t44");
+}

@@ -193,8 +193,9 @@ fn precomps_parents_mattes(eval: &mut dyn CompEvaluator) {
     );
 }
 
-/// A text layer's More Options > Fill & Stroke changes how its glyphs are
-/// drawn: its content hash follows it, so a cached drawing is not reused.
+/// A text layer's More Options > Fill & Stroke and Inter-Character Blending
+/// change how its glyphs are drawn: its content hash follows them, so a
+/// cached drawing is not reused.
 #[test]
 fn text_fill_and_stroke_order_changes_the_content_hash() {
     let mut b = SceneBuilder::new();
@@ -227,7 +228,15 @@ fn text_fill_and_stroke_order_changes_the_content_hash() {
         Value::Enum("all_strokes_over_all_fills".into()),
     )
     .unwrap();
-    assert_ne!(hash(&b), per_character);
+    let strokes_over = hash(&b);
+    assert_ne!(strokes_over, per_character);
+    b.set(
+        &text,
+        "text:character_blend",
+        Value::Enum("multiply".into()),
+    )
+    .unwrap();
+    assert_ne!(hash(&b), strokes_over);
 }
 
 /// Plug-ins are told a control's whole keyframes (its eases too, for its

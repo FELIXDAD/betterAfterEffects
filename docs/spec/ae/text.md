@@ -253,7 +253,7 @@ Conventions used in this file:
   | `strokeWidth` (描边宽度) | float | UNVERIFIED: 1 px | 0 – 1000 (0 is stored as 0.01) | px | |
   | `lineJoinType` (线段连接) | enum | Miter (UNVERIFIED) | Miter `LINE_JOIN_MITER` / Round `LINE_JOIN_ROUND` / Bevel `LINE_JOIN_BEVEL` | — | AE 24.0+ scripting; set via Character panel menu > Line Join |
 
-  - The stroke is centred on the outline: half the width outside, half inside. Caps: glyph outlines are closed so caps do not apply. Miter limit: UNVERIFIED (BAE decision: 4, the common Adobe default).
+  - The stroke is centred on the outline: half the width outside, half inside. Caps: glyph outlines are closed so caps do not apply. Miter limit: 2.5 stroke widths (AE 26.2.1; stroked text in five fonts compared with limits from 1 to 20: only 2.45 to 2.5 leave no corner different). Shapes made from the text get AE's usual Miter Limit of 4.
   - Stroke width scales with layer scale and per-character Scale (it is part of the outline geometry, not a screen-space width).
   - Overlapping contours inside one glyph (e.g. variable-font outlines with overlaps) are stroked as separate contours (UNVERIFIED; BAE decision: remove overlaps before stroking for variable fonts, matching what users expect).
 - **Priority:** P0
@@ -812,7 +812,7 @@ Conventions used in this file:
   ```
   group(c) = c itself | the word containing c (separated by spaces) | its line | all characters
   Character, Word, Line:
-    W = the group's advances, without the tracking after its last character and without spaces at its ends
+    W = the group's advances, without the tracking and kerning after its last character and without spaces at its ends
     x = left of the group + W/2 + GroupingAlignment.x/100 * W/2
     y = baseline + GroupingAlignment.y/100 * (font size + height of its capital H)/2 * vertical scale
         (the largest of the group's characters; Arial: 0.858 of the size)          // y down
@@ -841,13 +841,15 @@ Conventions used in this file:
 ### AE-TXT-050 · Inter-Character Blending (字符间混合)
 
 - **What it does:** Blends each character with the characters drawn before it (within the layer) using a blend mode.
-- **Exact semantics:**
-  - Menu of blend modes, default Normal. Values: the layer blend modes of the Modes column (see compositing-3d-color.md, Blend modes) — UNVERIFIED whether AE lists the full set or a subset.
-  - Characters are composited in text order into a transparent layer buffer: `buffer = blend(char_i over buffer, mode)`; the resulting layer then composites into the comp with the layer's own mode.
-  - Unavailable with per-character 3D.
+- **Exact semantics:** measured in AE 26.2.1 on overlapping characters, all modes.
+  - Menu (its values in brackets; separators are 3, 8, 14, 22 and 25): Normal (1) 正常, Dissolve (2) 溶解, Darken (4) 变暗, Multiply (5) 相乘, Linear Burn (6) 线性加深, Color Burn (7) 颜色加深, Add (9) 相加, Lighten (10) 变亮, Screen (11) 滤色, Linear Dodge (12) 线性减淡, Color Dodge (13) 颜色减淡, Overlay (15) 叠加, Soft Light (16) 柔光, Hard Light (17) 强光, Linear Light (18) 线性光, Vivid Light (19) 亮光, Pin Light (20) 点光, Hard Mix (21) 实色混合, Difference (23) 差值, Exclusion (24) 排除, Hue (26) 色相, Saturation (27) 饱和度, Color (28) 颜色, Luminosity (29) 发光度. The order and values are not those of the Blend Mode of shapes (AE-SHP-005). Not animatable.
+  - Each character, its fill and stroke as one and with its opacity, is blended with what the characters before it left in the layer's own transparent buffer; the layers below do not take part. The result composites with the layer's own mode.
+  - Fill & Stroke = All Fills Over All Strokes (or the other way round): the lower pass is drawn Normal; the characters of the upper pass blend with each other, not with the lower one.
+  - Per-character 3D ignores it.
+  - BAE: Dissolve is drawn Normal, and characters with an animator's Blur do not blend (AE blends them).
 - **Priority:** P2
 - **Owner:** bae-render (+ bae-text)
-- **Notes:** matchName UNVERIFIED (`ADBE Text Character Blend Mode`). Implementation hint: rendering per character into one buffer with a blend per draw breaks Vello batching; only switch to per-character passes when the mode is not Normal.
+- **Notes:** matchName `ADBE Text Character Blend Mode`. Drawn as a shape layer's display list (one layer per character), only when the mode is not Normal.
 
 ### AE-TXT-051 · Variable Font Spacing (变量字体间距)
 
@@ -1644,7 +1646,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Anchor Point Grouping | `ADBE Text Anchor Point Option` | UNVERIFIED |
   | Grouping Alignment | `ADBE Text Anchor Point Align` | yes |
   | Fill & Stroke | `ADBE Text Render Order` | yes (scripting guide, TextDocument.strokeOverFill) |
-  | Inter-Character Blending | `ADBE Text Character Blend Mode` | UNVERIFIED |
+  | Inter-Character Blending | `ADBE Text Character Blend Mode` | yes |
   | Variable Font Spacing | `ADBE Text Variable Font Spacing` | yes |
   | Animators / Animator | `ADBE Text Animators` / `ADBE Text Animator` | yes |
   | Selectors | `ADBE Text Selectors` | yes |

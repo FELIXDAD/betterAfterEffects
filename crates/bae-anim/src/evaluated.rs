@@ -124,6 +124,9 @@ pub struct EvaluatedLayer {
     pub text_path: Option<TextPathOptions>,
     /// Text layers: More Options > Fill & Stroke.
     pub text_fill_and_stroke: bae_model::FillAndStroke,
+    /// Text layers: More Options > Inter-Character Blending
+    /// (`text:character_blend`); `None`: Normal.
+    pub text_character_blend: Option<Arc<str>>,
     /// Text layers: what the animators turn characters around.
     pub text_anchor: TextAnchor,
     pub camera: Option<CameraState>,

@@ -271,26 +271,40 @@ pub fn layout_anchored(
     // The document as it is (not with characters an animator replaces, which
     // change from frame to frame): shaped once ([`crate::FontSystem::shaped`]).
     let mut layout = fonts.shaped(doc, individual_chars);
+    let without_kerning = |doc: &bae_model::TextDocument| {
+        let mut doc = doc.clone();
+        doc.edit_styles(0..usize::MAX, |s| s.auto_kern = bae_model::AutoKern::None);
+        doc
+    };
+    let unkerned = (!groups.is_empty()).then(|| {
+        let plain = without_kerning(doc);
+        fonts.shaped(&plain, individual_chars)
+    });
+    // How far kerning moves what follows each character.
+    let kerns: Vec<f64> = match &unkerned {
+        Some(u) if u.chars.len() == layout.chars.len() => layout
+            .chars
+            .iter()
+            .zip(&u.chars)
+            .map(|(c, u)| c.advance - u.advance)
+            .collect(),
+        _ => vec![0.0; layout.chars.len()],
+    };
     let replaced = replace_characters(doc, groups);
-    if let Some(r) = &replaced {
+    if let (Some(r), Some(unkerned)) = (&replaced, &unkerned) {
         // What is replaced is not kerned (AE).
-        let unkerned = |doc: &bae_model::TextDocument| {
-            let mut doc = doc.clone();
-            doc.edit_styles(0..usize::MAX, |s| s.auto_kern = bae_model::AutoKern::None);
-            doc
-        };
         let original = layout;
-        layout = crate::layout::shape_text(fonts, &unkerned(&r.doc), individual_chars);
+        layout = crate::layout::shape_text(fonts, &without_kerning(&r.doc), individual_chars);
         let first = r
             .first
             .as_ref()
-            .map(|doc| crate::layout::shape_text(fonts, &unkerned(doc), individual_chars));
+            .map(|doc| crate::layout::shape_text(fonts, &without_kerning(doc), individual_chars));
         crate::layout::keep_room(
             &mut layout,
             &crate::layout::Rooms {
                 doc,
                 original: &original,
-                unkerned: &fonts.shaped(&unkerned(doc), individual_chars),
+                unkerned,
                 first: first.as_ref(),
                 how: &r.how,
                 blank: &r.blank,
@@ -308,15 +322,16 @@ pub fn layout_anchored(
             layout = crate::layout::shape_text_varied(fonts, doc, individual_chars, &targets);
         }
     }
-    apply_animators(&mut layout, groups, anchor);
+    apply_kerned(&mut layout, groups, anchor, &kerns);
     layout
 }
 
 /// What each character turns around (AE 26.2.1): the middle of its group on
 /// the baseline, moved by the Grouping Alignment. A group is as wide as its
-/// characters' advances, without the tracking after the last one and spaces
-/// at its ends. All is the drawn text's own box, up and down too.
-fn pivots(layout: &TextLayout, anchor: TextAnchor) -> Vec<Vec2> {
+/// characters' advances, without the tracking and kerning (`kerns`) after the
+/// last one and spaces at its ends. All is the drawn text's own box, up and
+/// down too.
+fn pivots(layout: &TextLayout, anchor: TextAnchor, kerns: &[f64]) -> Vec<Vec2> {
     use bae_model::AnchorGrouping;
     let vertical = layout.vertical();
     let [x, y] = anchor.alignment.map(|v| v / 100.0);
@@ -328,14 +343,16 @@ fn pivots(layout: &TextLayout, anchor: TextAnchor) -> Vec<Vec2> {
         return vec![at; layout.chars.len()];
     }
     // The middle and half width of what is between two characters' ends.
-    let span = |first: &crate::TextChar, last: &crate::TextChar| {
+    let span = |first: usize, last: usize| {
+        let kern = kerns.get(last).copied().unwrap_or(0.0);
+        let (first, last) = (&layout.chars[first], &layout.chars[last]);
         let along = if vertical && first.combined_em.is_none() {
             Vec2::new(0.0, 1.0)
         } else {
             Vec2::new(1.0, 0.0)
         };
         let start = first.origin.to_vec2();
-        let end = last.origin.to_vec2() + along * (last.advance - last.tracking);
+        let end = last.origin.to_vec2() + along * (last.advance - kern - last.tracking);
         let half = (end - start).dot(along) / 2.0;
         (start + along * half, along * half)
     };
@@ -350,7 +367,8 @@ fn pivots(layout: &TextLayout, anchor: TextAnchor) -> Vec<Vec2> {
     let mut out: Vec<Vec2> = layout
         .chars
         .iter()
-        .map(|c| place(span(c, c), c.rise))
+        .enumerate()
+        .map(|(i, c)| place(span(i, i), c.rise))
         .collect();
     let group = |c: &crate::TextChar| match anchor.grouping {
         AnchorGrouping::Word => Some((c.line, c.word)),
@@ -363,16 +381,17 @@ fn pivots(layout: &TextLayout, anchor: TextAnchor) -> Vec<Vec2> {
         .chunk_by(|a, b| group(a).is_some() && group(a) == group(b))
     {
         let glyph = |c: &&crate::TextChar| c.kind == CharKind::Glyph;
-        let (first, last) = (chars.iter().find(glyph), chars.iter().rev().find(glyph));
+        let first = chars.iter().position(|c| glyph(&c));
+        let last = chars.iter().rposition(|c| glyph(&c));
         if let (Some(first), Some(last)) = (first, last)
-            && group(first).is_some()
+            && group(&chars[first]).is_some()
         {
             let rise = chars
                 .iter()
                 .filter(glyph)
                 .map(|c| c.rise)
                 .fold(0.0, f64::max);
-            let at = place(span(first, last), rise);
+            let at = place(span(from + first, from + last), rise);
             out[from..from + chars.len()].fill(at);
         }
         from += chars.len();
@@ -616,6 +635,16 @@ fn shifted(cp: u32, shift: i64, full_unicode: bool) -> Option<char> {
 /// Replaces a layout's per-character styles using the evaluated groups at one time.
 /// Original cluster positions remain available for editing and for sampling another frame.
 pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor: TextAnchor) {
+    apply_kerned(layout, groups, anchor, &[]);
+}
+
+/// [`apply_animators`], with the kerning after each character.
+fn apply_kerned(
+    layout: &mut TextLayout,
+    groups: &[EvaluatedPrim],
+    anchor: TextAnchor,
+    kerns: &[f64],
+) {
     layout.styles.clear();
     if groups.is_empty() || layout.chars.is_empty() {
         return;
@@ -772,7 +801,7 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             }
         }
     }
-    let pivots = pivots(layout, anchor);
+    let pivots = pivots(layout, anchor, kerns);
     let mut tracking = 0.0;
     let mut previous = 0.0;
     let mut line = None;
