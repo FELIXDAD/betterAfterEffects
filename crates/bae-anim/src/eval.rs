@@ -1507,6 +1507,19 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
     }
 }
 
+/// The settings of what wiggles that AE takes from their first keyframe for
+/// the whole time (measured in 26.2.1 on the Wiggly Selector and on Wiggle
+/// Transform; the phases and amounts do follow their keyframes).
+fn set_once(attr: &str) -> bool {
+    matches!(
+        attr,
+        "wiggles_per_second"
+            | "correlation"
+            | "wiggle_paths:frequency"
+            | "wiggle_paths:correlation"
+    )
+}
+
 /// Shape contents (and any other prim tree under a layer): every attribute compiled,
 /// children recursively (prim folders such as a group's `contents` are flattened in).
 fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<CompiledPrim> {
@@ -1535,6 +1548,10 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
             let prop = match spec_of(&v, name) {
                 Some(spec) => Prop::from_spec(&spec, prim_type.as_ref(), path, name)?,
                 None => Prop::Static(default_of(prim_type.as_ref(), name)?),
+            };
+            let prop = match prop {
+                Prop::Curve(c) if set_once(name) => Prop::Static(c.keys().next()?.1.clone()),
+                prop => prop,
             };
             Some((name.to_owned(), prop))
         })
@@ -1652,13 +1669,10 @@ fn finish_selectors(
                             })
                             .collect();
                         for i in 0..count {
-                            let mut v = match selectors.first() {
-                                Some(first) => [ts::initial(ts::mode(first)); 3],
-                                None => [1.0; 3],
-                            };
-                            for (mode, sv) in &above {
-                                v = ts::combine(mode, v, sv[i]);
-                            }
+                            let v = above
+                                .iter()
+                                .fold(None, |v, (mode, sv)| Some(ts::combine(mode, v, sv[i])))
+                                .unwrap_or([1.0; 3]);
                             let value = match (&c.selector_expr, cx.js) {
                                 (Some(e), Some(ctx)) => crate::expr::evaluate_selector(
                                     ctx,

@@ -6,7 +6,6 @@
 use bae_model::Value;
 
 use crate::EvaluatedPrim;
-use crate::expr::fast::hash;
 
 fn token<'a>(s: &'a EvaluatedPrim, attr: &str, default: &'a str) -> &'a str {
     s.get(attr).and_then(Value::as_str).unwrap_or(default)
@@ -34,7 +33,7 @@ pub fn mode(s: &EvaluatedPrim) -> &str {
     token(s, "mode", default)
 }
 
-/// The value the stack starts from when `mode` is the first selector's.
+/// The selection of a unit the first selector (of `mode`) does not count.
 pub fn initial(mode: &str) -> f64 {
     match mode {
         "subtract" | "intersect" | "min" => 1.0,
@@ -42,12 +41,20 @@ pub fn initial(mode: &str) -> f64 {
     }
 }
 
-/// `v` combined with the next selector's value `s` (AE-TXT-069).
-pub fn combine(mode: &str, v: [f64; 3], s: [f64; 3]) -> [f64; 3] {
+/// `above`, the selection by the selectors before (`None`: this is the
+/// first), combined with the next one's value `s` (AE-TXT-069). The first
+/// selector's value counts as it is, except in Subtract; each one after it
+/// keeps the selection within ±1.
+pub fn combine(mode: &str, above: Option<[f64; 3]>, s: [f64; 3]) -> [f64; 3] {
+    // What a selector leaves: 1 − s, on the other side −1 − s.
+    let rest = |s: f64| (if s < 0.0 { -1.0 } else { 1.0 }) - s;
+    let Some(v) = above else {
+        return if mode == "subtract" { s.map(rest) } else { s };
+    };
     let mut out = [0.0; 3];
     for i in 0..3 {
         out[i] = match mode {
-            "subtract" => v[i] - s[i],
+            "subtract" => v[i] * rest(s[i]),
             "intersect" => v[i] * s[i],
             "min" => v[i].min(s[i]),
             "max" => v[i].max(s[i]),
@@ -68,11 +75,12 @@ pub struct Place {
 }
 
 /// The value the selector at `place` has for each of `count` units, Amount
-/// applied, in [-1, 1] per component; `None` for what BAE does not evaluate
-/// (an unknown Range shape).
+/// applied, per component: 1 is fully selected (a Wiggly Selector goes a
+/// little past it at times). `None` for what BAE does not evaluate (an
+/// unknown Range shape).
 pub fn unit_values(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<[f64; 3]>> {
     match selector_type(s) {
-        "wiggly" => Some((0..count).map(|i| wiggly(s, i)).collect()),
+        "wiggly" => Some(wiggly(s, place, count)),
         "expression" => {
             let Some(Value::FloatList(v)) = s.get("values") else {
                 return Some(vec![[1.0; 3]; count]);
@@ -249,31 +257,30 @@ impl Ease {
     }
 }
 
-/// Wiggly Selector (AE-TXT-075): smooth noise over time (the `wiggle()`
-/// generator), shared by all units as far as Correlation says, between Min
-/// and Max Amount. `time` (seconds) is set by the evaluator.
-fn wiggly(s: &EvaluatedPrim, i: usize) -> [f64; 3] {
+/// Wiggly Selector (AE-TXT-075): AE's noise between Min and Max Amount.
+/// `time` (the comp time, seconds) is set by the evaluator.
+fn wiggly(s: &EvaluatedPrim, place: Place, count: usize) -> Vec<[f64; 3]> {
     let f = |a: &str, d: f64| s.f64(a).unwrap_or(d);
-    let time = f("time", 0.0);
-    let rate = f("wiggles_per_second", 2.0);
-    let correlation = (f("correlation", 50.0) / 100.0).clamp(0.0, 1.0);
     let (lo, hi) = (
-        f("min_amount", -50.0) / 100.0,
-        f("max_amount", 50.0) / 100.0,
+        f("min_amount", -100.0) / 100.0,
+        f("max_amount", 100.0) / 100.0,
     );
-    let phase = time * rate + f("temporal_phase", 0.0) / 360.0;
-    let spatial = f("spatial_phase", 0.0) / 360.0;
-    let seed = s.get("random_seed").and_then(Value::as_f64).unwrap_or(0.0) as i64 as u32;
+    let (middle, half) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
     let lock = s.get("lock_dimensions").and_then(Value::as_bool) == Some(true);
-    let mut out = [0.0; 3];
-    for (d, o) in out.iter_mut().enumerate() {
-        let d = if lock { 0 } else { d as u32 };
-        let shared = noise1(hash(seed, 1000 + d), phase);
-        let own = noise1(hash(hash(seed, d), i as u32), phase + i as f64 * spatial);
-        let w = (correlation * shared + (1.0 - correlation) * own).clamp(-1.0, 1.0);
-        *o = (lo + (w + 1.0) / 2.0 * (hi - lo)).clamp(-1.0, 1.0);
-    }
-    out
+    let selector = crate::wiggle::Selector {
+        seconds: f("time", 0.0),
+        per_second: f("wiggles_per_second", 2.0),
+        correlation: f("correlation", 50.0),
+        temporal_phase: f("temporal_phase", 0.0),
+        spatial_phase: f("spatial_phase", 0.0),
+        random_seed: s.get("random_seed").and_then(Value::as_f64).unwrap_or(0.0),
+        place,
+    };
+    selector
+        .units(count)
+        .map(|n| if lock { [n[0]; 3] } else { n })
+        .map(|n| n.map(|n| middle + half * n))
+        .collect()
 }
 
 fn is_line_break(c: char) -> bool {
@@ -324,17 +331,6 @@ pub fn unit_count(text: &str, based_on: &str) -> usize {
     char_units(text, based_on).1
 }
 
-/// 1-D gradient noise in [-1, 1] for the Wiggly Selector.
-fn noise1(seed: u32, x: f64) -> f64 {
-    let i = x.floor();
-    let f = x - i;
-    let u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    let grad = |i: f64| (f64::from(hash(seed, i as i64 as u32)) / 4_294_967_296.0) * 2.0 - 1.0;
-    let a = grad(i) * f;
-    let b = grad(i + 1.0) * (f - 1.0);
-    (a + (b - a) * u) * 2.0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,39 +351,127 @@ mod tests {
         }
     }
 
+    /// Two Range Selectors with these Amounts, the first in Add, the second
+    /// in each mode, and one alone (AE 26.2.1).
     #[test]
     fn modes_combine_like_ae() {
-        assert_eq!(combine("add", [0.5; 3], [0.75; 3]), [1.0; 3]);
-        assert_eq!(combine("intersect", [0.5; 3], [0.5; 3]), [0.25; 3]);
-        assert_eq!(combine("subtract", [1.0; 3], [0.25; 3]), [0.75; 3]);
-        assert_eq!(combine("min", [0.5; 3], [0.25; 3]), [0.25; 3]);
-        assert_eq!(combine("difference", [0.25; 3], [1.0; 3]), [0.75; 3]);
-        assert_eq!(initial("intersect"), 1.0);
-        assert_eq!(initial("add"), 0.0);
+        let close = |v: [f64; 3], ae: f64| v.iter().all(|v| (v - ae).abs() < 1e-12);
+        for (mode, above, s, ae) in [
+            ("add", 0.8, 0.5, 1.0),
+            ("add", -0.6, -0.6, -1.0),
+            ("add", 0.5, -0.6, -0.1),
+            ("subtract", 0.8, 0.8, 0.16),
+            ("subtract", 0.8, -0.6, -0.32),
+            ("subtract", -0.6, -0.6, 0.24),
+            ("subtract", 0.5, 0.0, 0.5),
+            ("intersect", 0.8, -0.6, -0.48),
+            ("min", 0.8, 0.5, 0.5),
+            ("min", -0.6, -1.0, -1.0),
+            ("max", -0.6, -1.0, -0.6),
+            ("max", 0.0, 0.8, 0.8),
+            ("difference", 0.8, 0.5, 0.3),
+            ("difference", 0.8, -0.6, 1.0),
+        ] {
+            let v = combine(mode, Some([above; 3]), [s; 3]);
+            assert!(close(v, ae), "{above} {mode} {s}: {v:?}, AE {ae}");
+        }
+        for mode in ["add", "intersect", "min", "max", "difference"] {
+            assert_eq!(combine(mode, None, [-0.6; 3]), [-0.6; 3], "{mode}");
+        }
+        for (s, ae) in [(0.8, 0.2), (-0.6, -0.4), (0.0, 1.0), (-1.0, 0.0)] {
+            assert!(close(combine("subtract", None, [s; 3]), ae), "{s}");
+        }
+        // Only a second selector limits what a Wiggly Selector overshoots.
+        assert_eq!(combine("add", None, [1.28; 3]), [1.28; 3]);
+        assert_eq!(combine("add", Some([1.28; 3]), [0.0; 3]), [1.0; 3]);
+        assert!(close(combine("intersect", Some([1.28; 3]), [0.5; 3]), 0.64));
     }
 
+    /// A Wiggly Selector's x and y for one unit, as AE 26.2.1 moves a
+    /// character by it (`sourceRectAtTime`), Max and Min Amount ±100 %.
     #[test]
-    fn wiggly_stays_between_min_and_max_and_moves_in_time() {
-        let at = |t: f64, lock: bool| {
-            selector(&[
+    fn wiggly_values_are_aes() {
+        let at = |attrs: &[(&str, f64)], place: (usize, usize), unit: usize| {
+            let mut all = vec![
                 ("selector_type", Value::Enum("wiggly".into())),
-                ("time", Value::Float(t)),
-                ("min_amount", Value::Float(-20.0)),
-                ("max_amount", Value::Float(80.0)),
-                ("lock_dimensions", Value::Bool(lock)),
-            ])
+                ("min_amount", Value::Float(-100.0)),
+                ("max_amount", Value::Float(100.0)),
+            ];
+            all.extend(attrs.iter().map(|(n, v)| (*n, Value::Float(*v))));
+            let place = Place {
+                animator: place.0,
+                selector: place.1,
+            };
+            unit_values(&selector(&all), place, unit + 1).unwrap()[unit]
         };
-        let mut moved = false;
-        for k in 0..40 {
-            for i in 0..5 {
-                let v = unit_values(&at(k as f64 * 0.1, false), Place::default(), 5).unwrap()[i];
-                assert!(v.iter().all(|c| (-0.2..=0.8).contains(c)), "{v:?}");
-                moved |= v != unit_values(&at(0.0, false), Place::default(), 5).unwrap()[i];
+        let still = ("wiggles_per_second", 0.0);
+        for (attrs, place, unit, ae) in [
+            // Two a second, on the comp's clock.
+            (
+                &[("random_seed", 1.0), ("time", 0.0)][..],
+                (0, 0),
+                0,
+                [0.385461298, 0.225482188],
+            ),
+            (
+                &[("random_seed", 1.0), ("time", 3.7)],
+                (0, 0),
+                0,
+                [0.355023919, -0.592216144],
+            ),
+            (
+                &[("random_seed", 1.0), ("time", 12.5)],
+                (0, 0),
+                0,
+                [-0.103406227, -0.198994439],
+            ),
+            // The sixth character, Correlation 10 %, both phases.
+            (
+                &[
+                    still,
+                    ("random_seed", 1.0),
+                    ("correlation", 10.0),
+                    ("spatial_phase", 468.0),
+                ],
+                (0, 0),
+                5,
+                [0.118431263, -0.476217945],
+            ),
+            (
+                &[still, ("random_seed", 10_000.0), ("temporal_phase", 1188.0)],
+                (0, 0),
+                0,
+                [0.756420851, 0.074852623],
+            ),
+            // Seed 0 is each selector's own.
+            (&[still], (0, 0), 0, [0.836054304, 0.527263529]),
+            (&[still], (1, 2), 0, [1.041954576, 0.198747113]),
+            (
+                &[still, ("temporal_phase", 756.0)],
+                (1, 2),
+                0,
+                [0.436538635, 0.218071625],
+            ),
+        ] {
+            let v = at(attrs, place, unit);
+            for (v, ae) in v.iter().zip(ae) {
+                assert!((v - ae).abs() < 1e-7, "{attrs:?} {place:?}: {v} vs {ae}");
             }
         }
-        assert!(moved);
-        let locked = unit_values(&at(0.37, true), Place::default(), 5).unwrap()[2];
-        assert!(locked[0] == locked[1] && locked[1] == locked[2]);
+        // Min and Max Amount: the noise's ±1; Lock Dimensions: x for all.
+        let v = |attrs: &[(&str, Value)]| {
+            let mut all = vec![
+                ("selector_type", Value::Enum("wiggly".into())),
+                ("random_seed", Value::Float(1.0)),
+                ("min_amount", Value::Float(-20.0)),
+                ("max_amount", Value::Float(80.0)),
+            ];
+            all.extend(attrs.iter().cloned());
+            unit_values(&selector(&all), Place::default(), 1).unwrap()[0]
+        };
+        assert!((v(&[])[0] - (0.3 + 0.5 * 0.385461298)).abs() < 1e-8);
+        let locked = v(&[("lock_dimensions", Value::Bool(true))]);
+        assert_eq!(locked, [v(&[])[0]; 3]);
     }
 
     #[test]
