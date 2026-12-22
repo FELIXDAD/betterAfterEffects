@@ -10,6 +10,7 @@ use bae_model::{FillAndStroke, PrimPath, Stage, TextDocument, Value};
 use bae_motion::query;
 use bae_motion::text::{DEFAULT_FONT, DEFAULT_SIZE, SOURCE};
 use bae_ui::color_picker::{self, ColorEdit};
+use bae_ui::dialog::at_x;
 use bae_ui::icons::{self, Icon};
 use bae_ui::widgets::HotNumber;
 use bae_ui::{Panel, PanelContext, tr};
@@ -306,7 +307,7 @@ impl Panel for CharacterPanel {
             }
         });
         // Fill (front, top left) and stroke (back, bottom right) swatches.
-        let swatches = Rect::from_min_size(top + vec2(170.0, 0.0), vec2(44.0, 44.0));
+        let swatches = Rect::from_min_size(top + vec2(RIGHT - 44.0, 0.0), vec2(44.0, 44.0));
         if let Some(edit) = self.swatches_ui(ui, id, swatches, &selected) {
             merge(&mut change, edit);
         }
@@ -314,9 +315,10 @@ impl Panel for CharacterPanel {
         ui.add_space(6.0);
         divider(ui);
         // Size | leading; kerning | tracking.
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(ui, Icon::TextSize, tr("Set the font size"));
+            at_x(ui, VALUE_A);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -329,11 +331,13 @@ impl Panel for CharacterPanel {
             ) {
                 change["font_size"] = json!(v);
             }
+            at_x(ui, ARROW_A);
             if let Some(v) = presets(ui, id.with("size_presets"), &SIZES, tr("px"), None) {
                 change["font_size"] = json!(v);
             }
-            ui.add_space(8.0);
+            at_x(ui, ICON_B);
             glyph_icon(ui, "A\u{2195}", tr("Set the leading"));
+            at_x(ui, VALUE_B);
             match selected.character(|s| s.leading) {
                 Some(Some(l)) => {
                     if let Some(v) = number(
@@ -367,6 +371,7 @@ impl Panel for CharacterPanel {
                     ui.label(egui::RichText::new(tr("Auto")).color(bae_ui::theme::color::ACCENT));
                 }
             }
+            at_x(ui, ARROW_B);
             if let Some(v) = presets(
                 ui,
                 id.with("leading_presets"),
@@ -381,24 +386,22 @@ impl Panel for CharacterPanel {
                 }
             }
         });
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(
                 ui,
                 Icon::TextKerning,
                 tr("Set the kerning between two characters"),
             );
-            ui.add_enabled_ui(false, |ui| {
-                ui.label(
-                    egui::RichText::new(tr("Metrics")).color(bae_ui::theme::color::TEXT_DISABLED),
-                );
-            });
-            ui.add_space(30.0);
+            at_x(ui, VALUE_A);
+            disabled_value(ui, tr("Metrics"));
+            at_x(ui, ICON_B);
             field_icon(
                 ui,
                 Icon::TextTracking,
                 tr("Set the tracking for the selected characters"),
             );
+            at_x(ui, VALUE_B);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -411,14 +414,16 @@ impl Panel for CharacterPanel {
             ) {
                 change["tracking"] = json!(v);
             }
+            at_x(ui, ARROW_B);
             if let Some(v) = presets(ui, id.with("tracking_presets"), &TRACKING, "", None) {
                 change["tracking"] = json!(v);
             }
         });
         // Stroke width and order.
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(ui, Icon::TextStroke, tr("Set the stroke width"));
+            at_x(ui, VALUE_A);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -431,7 +436,7 @@ impl Panel for CharacterPanel {
             ) {
                 change["stroke_width"] = json!(v);
             }
-            ui.add_space(8.0);
+            at_x(ui, 94.0);
             // The layer's Fill & Stroke when it is not Per Character Palette,
             // else the characters' own order.
             let layer_order = layers.first().map_or(FillAndStroke::PerCharacter, |l| {
@@ -447,7 +452,7 @@ impl Panel for CharacterPanel {
                 (_, Some(false)) => tr("Fill Over Stroke"),
                 (_, None) => "",
             };
-            let resp = combo(ui, shown, 118.0, tr("Stroke"));
+            let resp = combo_sized(ui, shown, vec2(RIGHT - 94.0, 19.0), tr("Stroke"));
             egui::Popup::menu(&resp)
                 .id(id.with("stroke_order"))
                 .show(|ui| {
@@ -482,8 +487,8 @@ impl Panel for CharacterPanel {
         divider(ui);
         // Scales, baseline shift, tsume (tsume: not drawn by the text engine
         // yet, greyed).
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             for (key, glyph, label, value) in [
                 (
                     "vertical_scale",
@@ -498,7 +503,10 @@ impl Panel for CharacterPanel {
                     selected.character(|s| s.horizontal_scale),
                 ),
             ] {
+                let second = key == "horizontal_scale";
+                at_x(ui, if second { ICON_B } else { 5.0 });
                 glyph_icon(ui, glyph, label);
+                at_x(ui, if second { VALUE_B } else { VALUE_A });
                 if let Some(v) = number(
                     ui,
                     &mut gesture,
@@ -511,14 +519,12 @@ impl Panel for CharacterPanel {
                 ) {
                     change[key] = json!(v);
                 }
-                if key == "vertical_scale" {
-                    ui.add_space(30.0);
-                }
             }
         });
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
+        fields(ui, |ui| {
+            at_x(ui, 5.0);
             field_icon(ui, Icon::TextBaselineShift, tr("Set the baseline shift"));
+            at_x(ui, VALUE_A);
             if let Some(v) = number(
                 ui,
                 &mut gesture,
@@ -531,12 +537,13 @@ impl Panel for CharacterPanel {
             ) {
                 change["baseline_shift"] = json!(v);
             }
-            ui.add_space(30.0);
+            at_x(ui, ICON_B);
             glyph_icon(
                 ui,
                 "\u{2192}\u{2190}",
                 tr("Set the tsume for the selected characters"),
             );
+            at_x(ui, VALUE_B);
             disabled_value(ui, "0 %");
         });
         ui.add_space(4.0);
@@ -618,7 +625,7 @@ impl Panel for CharacterPanel {
             if bae_ui::widgets::checkbox(ui, &mut ligatures, tr("Ligatures")).changed() {
                 change["ligatures"] = json!(ligatures);
             }
-            ui.add_space(24.0);
+            at_x(ui, ICON_B);
             let mut hindi = selected.character(|s| s.hindi_digits).unwrap_or(false);
             if bae_ui::widgets::checkbox(ui, &mut hindi, tr("Hindi Digits")).changed() {
                 change["hindi_digits"] = json!(hindi);
@@ -1014,13 +1021,28 @@ pub(crate) fn glyph_icon(ui: &mut Ui, text: &str, tip: &str) {
 }
 
 pub(crate) fn disabled_value(ui: &mut Ui, text: &str) {
-    ui.label(egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DISABLED));
+    ui.label(egui::RichText::new(text).color(bae_ui::widgets::DISABLED_INK));
+}
+
+/// Where the fields' two columns are, from the panel's left edge (AE 26):
+/// each has its icon, its value and the arrow of its presets.
+const VALUE_A: f32 = 28.0;
+const ARROW_A: f32 = 81.0;
+const ICON_B: f32 = 110.0;
+const VALUE_B: f32 = 132.0;
+const ARROW_B: f32 = 188.0;
+/// The fields' right edge.
+const RIGHT: f32 = 201.0;
+
+/// A row of fields, each placed with [`at_x`].
+fn fields<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    bae_ui::dialog::line(ui, 20.0, add)
 }
 
 fn divider(ui: &mut Ui) {
     let r = ui.available_rect_before_wrap();
     ui.painter().hline(
-        r.left() + 4.0..=r.left() + 220.0,
+        r.left() + 5.0..=r.left() + RIGHT,
         r.top(),
         Stroke::new(1.0, bae_ui::theme::color::DIVIDER),
     );
@@ -1081,7 +1103,12 @@ pub(crate) fn style_button(
 
 /// A dark dropdown field.
 pub(crate) fn combo(ui: &mut Ui, current: &str, width: f32, label: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    combo_sized(ui, current, vec2(width, 22.0), label)
+}
+
+fn combo_sized(ui: &mut Ui, current: &str, size: egui::Vec2, label: &str) -> egui::Response {
+    let width = size.x;
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     use bae_ui::a11y::Accessible as _;
     let resp = resp
         .labeled_value(egui::WidgetType::ComboBox, label, current)
