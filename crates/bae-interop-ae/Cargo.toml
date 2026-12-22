@@ -20,6 +20,8 @@ schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+# Motion Graphics templates (mogrt.rs); bae-model has it for .baez.
+zip.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true

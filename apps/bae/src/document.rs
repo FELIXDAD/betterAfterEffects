@@ -1929,7 +1929,7 @@ impl Document {
     /// Open a project in place of the current one ([`Document::load`] +
     /// [`Document::replace`]).
     pub fn open(&mut self, path: &Path) -> anyhow::Result<()> {
-        if crate::files::is_ae_project(path) {
+        if crate::files::opens_as_ae(path) {
             // Headless: effects BAE has are matched by the registries the
             // effect crates published.
             let (opened, (source, _)) =
@@ -1945,7 +1945,7 @@ impl Document {
     /// [`Document::open`], with a shared folder's edits since its last save
     /// ([`Document::load_with_logs`]): `bae --headless <project>`.
     pub fn open_with_logs(&mut self, path: &Path) -> anyhow::Result<()> {
-        if crate::files::is_ae_project(path) {
+        if crate::files::opens_as_ae(path) {
             return self.open(path);
         }
         let opened = Self::load_with_logs(path)?;

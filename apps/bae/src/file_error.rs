@@ -43,6 +43,14 @@ pub enum Problem {
     /// A shared folder that kept changing while it was read
     /// (`SyncError::FolderBusy`): reading it again usually works.
     SharedBusy,
+    /// A Motion Graphics template without an After Effects project
+    /// (`true`: made in Premiere Pro).
+    TemplateWithoutProject(bool),
+    /// A Motion Graphics template that is no readable package.
+    DamagedTemplate,
+    /// The folder next to a template its project is unpacked into cannot be
+    /// written (`true`: the disk is full).
+    TemplateNotUnpacked(bool),
     /// Another file system error (the cause is in the details).
     CannotRead,
     /// Anything else.
@@ -84,6 +92,17 @@ pub fn classify(path: &Path, error: &anyhow::Error) -> Problem {
             Some(bae_sync::SyncError::NewerLog { .. }) => return Problem::SharedByNewer,
             Some(bae_sync::SyncError::FolderBusy(_)) => return Problem::SharedBusy,
             _ => {}
+        }
+        if let Some(bae_interop_ae::Error::Template(e)) = cause.downcast_ref() {
+            use bae_interop_ae::mogrt::UnpackError as E;
+            return match e {
+                E::NoProject => Problem::TemplateWithoutProject(false),
+                E::Premiere => Problem::TemplateWithoutProject(true),
+                E::Damaged(_) => Problem::DamagedTemplate,
+                E::Write { source, .. } => {
+                    Problem::TemplateNotUnpacked(source.kind() == ErrorKind::StorageFull)
+                }
+            };
         }
         if let Some(io) = cause.downcast_ref::<std::io::Error>() {
             return from_io(io);
@@ -166,6 +185,24 @@ pub fn sentence(path: &Path, problem: &Problem) -> String {
         .to_owned(),
         Problem::SharedBusy => tr(
             "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
+        )
+        .to_owned(),
+        Problem::TemplateWithoutProject(true) => tr(
+            "“{file}” was made in Premiere Pro. There is no After Effects project in it.",
+        )
+        .to_owned(),
+        Problem::TemplateWithoutProject(false) => {
+            tr("There is no After Effects project in “{file}”.").to_owned()
+        }
+        Problem::DamagedTemplate => {
+            tr("“{file}” is damaged or is not a Motion Graphics template.").to_owned()
+        }
+        Problem::TemplateNotUnpacked(true) => tr(
+            "The project in “{file}” is unpacked into a folder next to it, but the disk is full.",
+        )
+        .to_owned(),
+        Problem::TemplateNotUnpacked(false) => tr(
+            "The project in “{file}” is unpacked into a folder next to it, but nothing can be written there. Copy the template somewhere else and open the copy.",
         )
         .to_owned(),
         Problem::CannotRead => tr("“{file}” cannot be read.").to_owned(),
@@ -387,6 +424,58 @@ mod tests {
         assert_eq!(problem_of(&layers), Problem::DamagedLayers);
     }
 
+    /// Templates say what is wrong with them; one where nothing can be
+    /// written says so.
+    #[test]
+    fn templates_that_do_not_open_are_explained() {
+        use std::io::Write as _;
+        let zip = |name: &str| {
+            let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let options = zip::write::SimpleFileOptions::default();
+            out.start_file(name, options).unwrap();
+            out.write_all(b"x").unwrap();
+            out.finish().unwrap().into_inner()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let problem = |bytes: Vec<u8>| {
+            let path = dir.path().join("Title.mogrt");
+            fs::write(&path, bytes).unwrap();
+            let error = Document::load_ae(&path, &|_| None)
+                .err()
+                .expect("no project");
+            classify(&path, &error)
+        };
+        assert_eq!(
+            problem(zip("project.prgraphic")),
+            Problem::TemplateWithoutProject(true)
+        );
+        assert_eq!(
+            problem(zip("definition.json")),
+            Problem::TemplateWithoutProject(false)
+        );
+        assert_eq!(problem(b"no zip".to_vec()), Problem::DamagedTemplate);
+        assert_eq!(problem(zip("project.aegraphic")), Problem::DamagedTemplate);
+        let path = dir.path().join("Title.mogrt");
+        let write = |kind: ErrorKind| {
+            let source = std::io::Error::from(kind);
+            let path = dir.path().join("Title");
+            bae_interop_ae::Error::Template(bae_interop_ae::mogrt::UnpackError::Write {
+                path,
+                source,
+            })
+        };
+        for (kind, full) in [
+            (ErrorKind::PermissionDenied, false),
+            (ErrorKind::ReadOnlyFilesystem, false),
+            (ErrorKind::StorageFull, true),
+        ] {
+            let error = anyhow::Error::from(write(kind)).context("Title.mogrt");
+            let problem = classify(&path, &error);
+            assert_eq!(problem, Problem::TemplateNotUnpacked(full));
+            assert!(sentence(&path, &problem).contains("Title.mogrt"));
+        }
+    }
+
     #[test]
     fn messages_name_the_file_without_the_raw_cause() {
         let dir = tempfile::tempdir().unwrap();
@@ -565,6 +654,11 @@ mod tests {
             "“{file}” could not be opened.",
             "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
             "“{file}” is shared, and it kept changing while it was read. Try again in a moment.",
+            "“{file}” was made in Premiere Pro. There is no After Effects project in it.",
+            "There is no After Effects project in “{file}”.",
+            "“{file}” is damaged or is not a Motion Graphics template.",
+            "The project in “{file}” is unpacked into a folder next to it, but the disk is full.",
+            "The project in “{file}” is unpacked into a folder next to it, but nothing can be written there. Copy the template somewhere else and open the copy.",
         ];
         let missing: Vec<_> = keys
             .iter()

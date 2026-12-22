@@ -468,7 +468,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let startup_ae = global
         .open
         .first()
-        .filter(|p| files::is_ae_project(p))
+        .filter(|p| files::opens_as_ae(p))
         .map(|p| open_files_invocation(std::slice::from_ref(p)));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
@@ -3086,6 +3086,12 @@ impl Shell {
                 {
                     self.set_notice(tr(crate::collab::SAVE_AS_FOLDER_TO_SHARE).to_owned());
                 }
+                if bae_interop_ae::mogrt::is_template(&job.path)
+                    && let Some(folder) = self.document.origin().and_then(|p| p.parent())
+                {
+                    let text = tr("The template’s project was unpacked to “{folder}”.");
+                    self.set_notice(text.replace("{folder}", &folder.display().to_string()));
+                }
                 // Not shared: the old project's badge, collaborators and
                 // the one followed go (#737 F).
                 self.report_sharing();
@@ -4138,7 +4144,7 @@ pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_
         p.extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
             || p.file_name().is_some_and(|n| n == "project.json")
-            || crate::files::is_ae_project(p)
+            || crate::files::opens_as_ae(p)
     }) {
         open_files_invocation(std::slice::from_ref(project))
     } else if paths.is_empty() {

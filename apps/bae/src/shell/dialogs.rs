@@ -49,16 +49,20 @@ impl FileDialogs for Native {
         let dialog = self.files().set_title(tr("Open Project"));
         #[cfg(target_os = "macos")]
         return dialog
-            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep"])
+            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep", "mogrt"])
             .pick_file_or_folder();
         #[cfg(windows)]
         return dialog
-            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "json", "aep"])
+            .add_filter(
+                tr("All Acceptable Files"),
+                &["bae", "baez", "json", "aep", "mogrt"],
+            )
             .add_filter(
                 tr("BAE Project (.bae, .baez, project.json)"),
                 &["bae", "baez", "json"],
             )
             .add_filter(tr("After Effects Project (.aep)"), &["aep"])
+            .add_filter(tr("Motion Graphics Template (.mogrt)"), &["mogrt"])
             .pick_file();
     }
 
