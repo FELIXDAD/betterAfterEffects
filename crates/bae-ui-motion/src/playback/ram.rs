@@ -5,10 +5,66 @@ use super::{Slot, Spares};
 use bae_gpu::transfer::{self, ImageData, TextureRegion};
 use bae_gpu::{GpuContext, GpuError, viewport::ViewportTextureRegistry, wgpu};
 use bae_render::{GpuImage, IRect, ImageAlpha, OutputTarget};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// A frame's pixels, given back to the system on a thread of their own: that
+/// takes Windows milliseconds for each 4K frame, and a smaller budget drops
+/// a hundred at once, which stopped the window for 0.4 s.
+pub(super) struct Pixels(Option<Arc<ImageData>>);
+
+/// Bytes dropped and not given back yet.
+static FREEING: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn freeing() -> u64 {
+    FREEING.load(Ordering::Relaxed)
+}
+
+impl Pixels {
+    fn new(image: ImageData) -> Self {
+        Pixels(Some(Arc::new(image)))
+    }
+
+    pub(super) fn share(&self) -> Arc<ImageData> {
+        self.0.clone().expect("there until dropped")
+    }
+}
+
+impl std::ops::Deref for Pixels {
+    type Target = ImageData;
+    fn deref(&self) -> &ImageData {
+        self.0.as_ref().expect("there until dropped")
+    }
+}
+
+impl Drop for Pixels {
+    fn drop(&mut self) {
+        static FREE: OnceLock<Option<Sender<Arc<ImageData>>>> = OnceLock::new();
+        let free = FREE.get_or_init(|| {
+            let (send, receive) = channel::<Arc<ImageData>>();
+            let run = move || {
+                for image in receive {
+                    let bytes = image.data.len() as u64;
+                    drop(image);
+                    FREEING.fetch_sub(bytes, Ordering::Relaxed);
+                }
+            };
+            let thread = std::thread::Builder::new().name("bae-preview-free".into());
+            thread.spawn(run).is_ok().then_some(send)
+        });
+        if let (Some(image), Some(free)) = (self.0.take(), free) {
+            let bytes = image.data.len() as u64;
+            FREEING.fetch_add(bytes, Ordering::Relaxed);
+            if free.send(image).is_err() {
+                FREEING.fetch_sub(bytes, Ordering::Relaxed);
+            }
+        }
+    }
+}
 
 pub(super) struct RamFrame {
-    pub(super) pixels: Arc<ImageData>,
+    pub(super) pixels: Pixels,
     rect: IRect,
     errors: Vec<bae_anim::AttrError>,
     channels: Option<Arc<crate::gpu_preview::ChannelFrame>>,
@@ -116,7 +172,7 @@ impl Pending {
         }
         Ok((
             frame.map(|(pixels, working)| RamFrame {
-                pixels: Arc::new(pixels),
+                pixels: Pixels::new(pixels),
                 rect: slot.rect,
                 errors: slot.errors.clone(),
                 channels: slot.channels.clone(),
@@ -132,7 +188,7 @@ impl RamFrame {
     pub(super) fn from_disk(slot: &Slot, data: Vec<u8>) -> Self {
         let width = slot.texture.width();
         Self {
-            pixels: Arc::new(ImageData {
+            pixels: Pixels::new(ImageData {
                 width,
                 height: slot.texture.height(),
                 format: slot.texture.format(),

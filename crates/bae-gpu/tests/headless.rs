@@ -225,6 +225,40 @@ fn upload_readback_round_trip() {
     assert_eq!(ctx.uncaptured_error_count(), 0);
 }
 
+/// Pictures of a size worth copying outside the queue, with rows that need
+/// padding and rows that do not, whole and in part.
+#[test]
+fn large_uploads_arrive_whole() {
+    let Some(ctx) = context() else { return };
+    for (width, height) in [(1000u32, 700u32), (1024, 600)] {
+        let usage = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let tex = texture(&ctx, width, height, format, usage);
+        let pixels = |seed: u32, w: u32, h: u32| -> Vec<u8> {
+            (0..w * h * 4)
+                .map(|i| (i.wrapping_mul(31) ^ (i >> 9) ^ seed) as u8)
+                .collect()
+        };
+        let whole = pixels(1, width, height);
+        transfer::upload_texture(&ctx, &tex, TextureRegion::full(&tex), &whole).unwrap();
+        let read = |tex: &wgpu::Texture| {
+            let pending = TextureReadback::start(&ctx, tex).unwrap();
+            pending.wait(&ctx).unwrap().data
+        };
+        assert!(read(&tex) == whole, "{width}x{height}");
+        // All rows but the first ten, over what is there.
+        let part = pixels(7, width, height - 10);
+        let mut region = TextureRegion::full(&tex);
+        region.origin.y = 10;
+        region.size.height -= 10;
+        transfer::upload_texture(&ctx, &tex, region, &part).unwrap();
+        let kept = (width * 40) as usize;
+        let now = read(&tex);
+        assert!(now[..kept] == whole[..kept] && now[kept..] == part);
+    }
+    assert_eq!(ctx.uncaptured_error_count(), 0);
+}
+
 #[test]
 fn async_readback_completes_by_polling() {
     let Some(ctx) = context() else { return };

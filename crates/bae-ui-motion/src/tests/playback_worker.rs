@@ -1365,6 +1365,18 @@ impl Playing {
     /// One frame of the interface with the playhead at `frame`: whether the
     /// viewer shows it.
     fn shows(&mut self, frame: i64) -> bool {
+        let range = TimeRange::new(Time::ZERO, self.rate.frame_to_time(self.frames));
+        self.looks(frame, range)
+    }
+
+    /// The same while the playhead is dragged or rests.
+    fn shows_parked(&mut self, frame: i64) -> bool {
+        let (from, to) = (frame, frame + 1);
+        let range = TimeRange::new(self.rate.frame_to_time(from), self.rate.frame_to_time(to));
+        self.looks(frame, range)
+    }
+
+    fn looks(&mut self, frame: i64, range: TimeRange) -> bool {
         self.colors.insert(crate::display_color::current().0);
         for e in self.registry.snapshot() {
             if e.texture.is_some() {
@@ -1372,7 +1384,6 @@ impl Playing {
             }
         }
         let time = self.rate.frame_to_time(frame);
-        let range = TimeRange::new(Time::ZERO, self.rate.frame_to_time(self.frames));
         let shown = self.worker.poll(
             &self.h.stage,
             &self.h.resources,
@@ -1651,4 +1662,64 @@ fn frames_passed_over_do_not_hold_up_the_lanes() {
         assert!(start.elapsed() < Duration::from_secs(60), "{waiting:?}");
         std::thread::sleep(Duration::from_millis(4));
     }
+}
+
+/// The playhead is dragged on before any picture is done (footage on a slow
+/// disk): each one that was begun shows all the same, and at last the one
+/// the playhead rests on.
+#[test]
+fn pictures_show_while_the_playhead_is_dragged_faster_than_they_are_drawn() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, 600);
+    while !p.shows_parked(0) {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    p.worker.slow_down(Duration::from_millis(60));
+    let start = Instant::now();
+    let (mut shown, mut frame) = (Vec::new(), 0);
+    while start.elapsed() < Duration::from_secs(3) {
+        frame = 3 * (start.elapsed().as_secs_f64() * 30.0) as i64;
+        p.shows_parked(frame);
+        let time = p.worker.shown_time();
+        if time.is_some() && shown.last() != Some(&time) {
+            shown.push(time);
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    // 60 ms each: 50 at best.
+    assert!(shown.len() >= 12, "{} shown", shown.len());
+    assert!(shown.is_sorted(), "{shown:?}");
+    while !p.shows_parked(frame) {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// Frames in RAM show in time while those after them are being drawn.
+#[test]
+fn frames_in_ram_do_not_wait_behind_the_ones_being_drawn() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const CACHED: i64 = 20;
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, 600);
+    p.worker.slow_down(Duration::from_millis(5));
+    let start = Instant::now();
+    while p.worker.cached_runs().0 < CACHED as usize {
+        p.shows(0);
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    p.worker.slow_down(Duration::from_millis(300));
+    let start = Instant::now();
+    for frame in 1..CACHED - 4 {
+        while !p.shows(frame) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+    // One at a time behind the others: 0.3 s each.
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(2), "{took:?}");
 }

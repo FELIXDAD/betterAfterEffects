@@ -158,9 +158,13 @@ mod imp {
     use crate::input::FootageColor;
     use crate::source::{EncodeContext, GpuImage, ImageAlpha, LayerSource, SourceRequest};
 
-    /// Frame cache of the library renderers share ([`shared_library`]):
-    /// 768 MiB, read-ahead for four 4K playheads at Half.
-    const OWN_CACHE_BYTES: u64 = 768 << 20;
+    /// Frame cache of the library renderers share ([`shared_library`]): a
+    /// twelfth of the memory the GPU has for BAE. 768 MiB is read-ahead for
+    /// four 4K playheads at Half; 16 decode workers on 4K images take 2 GiB.
+    fn own_cache_bytes() -> u64 {
+        let budget = bae_media::memory::gpu_memory().map_or(0, |m| m.budget);
+        (budget / 12).clamp(768 << 20, 3 << 30)
+    }
 
     /// A footage file as a layer source: a thin wrapper over 08's
     /// [`MediaLibrary`] (shared open files and frame cache, stable content hashes).
@@ -493,11 +497,12 @@ mod imp {
         if let Some(found) = found {
             return found;
         }
+        // First: the memory is known once there is one.
+        let media = Arc::new(MediaGpu::new(gpu.clone()));
         let library = Arc::new(MediaLibrary::new(
             MediaFormats::builtin(),
-            Arc::new(FrameCache::new(OWN_CACHE_BYTES)),
+            Arc::new(FrameCache::new(own_cache_bytes())),
         ));
-        let media = Arc::new(MediaGpu::new(gpu.clone()));
         shared.push((
             Arc::downgrade(gpu),
             Arc::downgrade(&library),

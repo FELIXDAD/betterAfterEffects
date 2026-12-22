@@ -350,23 +350,65 @@ pub fn upload_texture(
             "upload needs a texture with COPY_DST usage".into(),
         ));
     }
-    ctx.queue().write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: region.mip_level,
-            origin: region.origin,
-            aspect: wgpu::TextureAspect::All,
-        },
-        data,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(bytes_per_row),
-            rows_per_image: Some(region.size.height),
-        },
-        region.size,
-    );
+    let target = wgpu::TexelCopyTextureInfo {
+        texture,
+        mip_level: region.mip_level,
+        origin: region.origin,
+        aspect: wgpu::TextureAspect::All,
+    };
+    let layout = |bytes_per_row| wgpu::TexelCopyBufferLayout {
+        offset: 0,
+        bytes_per_row: Some(bytes_per_row),
+        rows_per_image: Some(region.size.height),
+    };
+    if data.len() < COPIED_BEFORE_THE_QUEUE {
+        let layout = layout(bytes_per_row);
+        ctx.queue().write_texture(target, data, layout, region.size);
+        return Ok(());
+    }
+    let padded = padded_bytes_per_row(bytes_per_row);
+    let rows = region.size.height as usize * region.size.depth_or_array_layers as usize;
+    let staging = ctx.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("bae.upload"),
+        size: u64::from(padded) * rows as u64,
+        usage: wgpu::BufferUsages::MAP_WRITE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: true,
+    });
+    let Ok(mut mapped) = staging.slice(..).get_mapped_range_mut() else {
+        let layout = layout(bytes_per_row);
+        ctx.queue().write_texture(target, data, layout, region.size);
+        return Ok(());
+    };
+    if padded == bytes_per_row {
+        mapped.copy_from_slice(data);
+    } else {
+        let (padded, row) = (padded as usize, bytes_per_row as usize);
+        for (y, from) in data.chunks_exact(row).enumerate() {
+            let to = y * padded..y * padded + row;
+            mapped.slice(to).copy_from_slice(from);
+        }
+    }
+    drop(mapped);
+    staging.unmap();
+    let mut encoder = ctx
+        .device()
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bae.upload"),
+        });
+    let source = wgpu::TexelCopyBufferInfo {
+        buffer: &staging,
+        layout: layout(padded),
+    };
+    encoder.copy_buffer_to_texture(source, target, region.size);
+    ctx.queue().submit([encoder.finish()]);
     Ok(())
 }
+
+/// From this size on the pixels are copied before the queue is asked for
+/// anything. wgpu's own `write_texture` copies them while it holds the queue:
+/// a 4K picture kept every other thread, the window's too, from submitting
+/// for as long.
+const COPIED_BEFORE_THE_QUEUE: usize = 1 << 20;
 
 /// Creates a 2D texture and fills mip 0 with tightly packed `data`. `COPY_DST`
 /// is added to the usage.

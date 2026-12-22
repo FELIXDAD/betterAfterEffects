@@ -116,6 +116,8 @@ impl Plan {
 }
 
 pub(super) const MAX_READERS: usize = 32;
+/// As many members as there are decode workers at most.
+pub(super) const MAX_DECODES: usize = 16;
 
 #[derive(Default)]
 pub(super) struct Pace {
@@ -276,7 +278,7 @@ impl Pace {
 
     /// Parallel reads, distance to read, distance to decode. A renderer can
     /// consume compressed input much farther ahead than full GPU frames.
-    /// `late`: the renderer has been waiting for reads. As many as it takes
+    /// `late`: the renderer has been waiting for them. As many as it takes
     /// to keep up would never get ahead of it again; twice as many do.
     pub(super) fn window(
         &self,
@@ -295,10 +297,13 @@ impl Pace {
         let slots = (self.latency(now) * fps).ceil() as usize;
         let slots = if late { 2 * slots } else { slots }.clamp(1, limit);
         let buffers = (free / self.bytes.max(1)).min((MAX_READERS + 4) as u64) as usize;
-        let distance = (slots + slots.clamp(2, 4)).min(buffers.saturating_sub(1));
-        let decoding = (1 + (self.decode.as_secs_f64() * fps).ceil() as usize)
-            .max(2)
-            .min(distance);
+        let decoding = (self.decode.as_secs_f64() * fps).ceil() as usize;
+        let decoding = 1 + if late { 2 * decoding } else { decoding };
+        // A disk quicker than the decoder: those to decode set how far.
+        let distance = (slots + slots.clamp(2, 4))
+            .max(decoding.min(MAX_DECODES))
+            .min(buffers.saturating_sub(1));
+        let decoding = decoding.max(2).min(distance);
         (slots.min(buffers.max(1)), distance, decoding)
     }
 
@@ -464,10 +469,16 @@ mod tests {
         pace.decoded(Duration::from_millis(12));
         assert_eq!(pace.window(now, 240., false, 768 << 20), (18, 22, 4));
         assert_eq!(pace.window(now, 60., false, 768 << 20), (5, 9, 2));
-        assert_eq!(pace.window(now, 60., true, 768 << 20), (10, 14, 2));
+        assert_eq!(pace.window(now, 60., true, 768 << 20), (10, 14, 3));
         assert_eq!(pace.window(now, 240., false, 432526 * 3), (3, 2, 2));
         assert_eq!(pace.window(now, 0., false, 768 << 20), (2, 2, 2));
         assert_eq!(pace.window(now, 240., false, 0), (1, 0, 0));
+        // Quick reads, slow decoding: many decode at once all the same.
+        let mut quick = Pace::default();
+        quick.read(now, Duration::from_millis(3), 432526, 1);
+        quick.decoded(Duration::from_millis(40));
+        assert_eq!(quick.window(now, 240., false, 768 << 20), (1, 11, 11));
+        assert_eq!(quick.window(now, 240., true, 768 << 20), (2, 16, 16));
         pace.read = Duration::from_millis(410);
         assert_eq!(pace.window(now, 240., false, 768 << 20).0, 32);
         pace.read = Duration::from_micros(500);
