@@ -1501,7 +1501,7 @@ impl TimelinePanel {
                     common::Edit::None
                 }
             } else if let (bae_model::Value::Enum(cur), false) = (&value, options.is_empty()) {
-                let names: Vec<&str> = options.iter().map(|o| option_label(o)).collect();
+                let names: Vec<&str> = options.iter().map(|o| option_label(attr, o)).collect();
                 let mut sel = options.iter().position(|o| o == cur).unwrap_or(0);
                 let before = sel;
                 widgets::dropdown(&mut child, id.with("choice"), &mut sel, &names, 160.0)
@@ -1871,7 +1871,34 @@ fn insert_expression(
 /// The name of a choice token in the UI language. A table of its own: some of
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
-fn option_label(token: &str) -> &'static str {
+fn option_label(attr: &str, token: &str) -> &'static str {
+    /// Shape paints' menus, by property: some of their tokens have another
+    /// name elsewhere.
+    const SHAPES: [(&str, &str, &str, &str); 13] = [
+        (
+            "composite",
+            "below",
+            "Below Previous in Same Group",
+            "在同组中前一个之下",
+        ),
+        (
+            "composite",
+            "above",
+            "Above Previous in Same Group",
+            "在同组中前一个之上",
+        ),
+        ("fill_rule", "non_zero", "Non-Zero Winding", "非零环绕"),
+        ("fill_rule", "even_odd", "Even-Odd", "奇偶"),
+        ("line_cap", "butt", "Butt Cap", "平头端点"),
+        ("line_cap", "round", "Round Cap", "圆头端点"),
+        ("line_cap", "projecting", "Projecting Cap", "矩形端点"),
+        ("line_join", "miter", "Miter Join", "斜接连接"),
+        ("line_join", "round", "Round Join", "圆角连接"),
+        ("line_join", "bevel", "Bevel Join", "斜面连接"),
+        ("taper:units", "percent", "Percent", "百分比"),
+        ("", "pixels", "Pixels", "像素"),
+        ("wave:units", "cycles", "Cycles", "周期"),
+    ];
     const NAMES: [(&str, &str, &str); 31] = [
         ("linear", "Linear", "线性"),
         ("radial", "Radial", "径向"),
@@ -1929,10 +1956,17 @@ fn option_label(token: &str) -> &'static str {
         ),
     ];
     let zh = bae_ui::i18n::lang() == bae_ui::i18n::Lang::Zh;
-    NAMES
+    SHAPES
         .iter()
-        .find(|(t, _, _)| *t == token)
-        .map_or("", |(_, en, z)| if zh { z } else { en })
+        .find(|(a, t, ..)| *t == token && (a.is_empty() || *a == attr))
+        .map(|(_, _, en, z)| (en, z))
+        .or_else(|| {
+            NAMES
+                .iter()
+                .find(|(t, ..)| *t == token)
+                .map(|(_, en, z)| (en, z))
+        })
+        .map_or("", |(en, z)| if zh { z } else { en })
 }
 
 /// The Frame Blending switch of a layer that has one (AE): pre-comps and

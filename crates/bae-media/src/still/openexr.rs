@@ -1,4 +1,6 @@
 //! Read the root RGBA and auxiliary channels from the flat parts that contain them.
+mod zip;
+
 use super::*;
 use bae_gpu::{
     channels::{Channel, ChannelInfo, ChannelKind, ChannelPlanes, FootageChannels},
@@ -141,21 +143,6 @@ fn unpack(
     if chunks.len() < 4 || size[0] * size[1] < 512 * 512 {
         return chunks.decompress_sequential(false, insert);
     }
-    let limit = std::thread::available_parallelism().map_or(0, |n| n.get() / 2);
-    let mut helpers = BlockWorkers(0);
-    while helpers.0 < 3
-        && HELPERS
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
-                (count < limit).then_some(count + 1)
-            })
-            .is_ok()
-    {
-        helpers.0 += 1;
-    }
-    if helpers.0 == 0 {
-        return chunks.decompress_sequential(false, insert);
-    }
-
     // Read one chunk at a time. Inflate outside both locks. Never accumulate
     // another full image of compressed chunks or uncompressed channel planes.
     let meta = chunks.meta_data().clone();
@@ -170,12 +157,32 @@ fn unpack(
             output.lock()(&meta, block)?;
         }
     };
+    run_workers(work)
+}
+
+/// Each worker keeps a single block in flight. The limit applies across
+/// all parts and frames, including direct reads outside the play queue.
+fn run_workers(work: impl Fn() -> UnitResult + Sync) -> UnitResult {
+    let limit = std::thread::available_parallelism().map_or(0, |n| n.get() / 2);
+    let mut helpers = BlockWorkers(0);
+    while helpers.0 < 3
+        && HELPERS
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < limit).then_some(count + 1)
+            })
+            .is_ok()
+    {
+        helpers.0 += 1;
+    }
+    if helpers.0 == 0 {
+        return work();
+    }
     std::thread::scope(|scope| {
         let threads: Vec<_> = (0..helpers.0)
             .filter_map(|_| {
                 std::thread::Builder::new()
                     .name("bae-exr-block".into())
-                    .spawn_scoped(scope, work)
+                    .spawn_scoped(scope, &work)
                     .ok()
             })
             .collect();
@@ -191,6 +198,7 @@ pub(super) fn decode(
     path: &Path,
     input: impl std::io::Read + std::io::Seek + Send,
     gpu: Option<&crate::MediaGpu>,
+    mut data: Vec<u8>,
 ) -> Result<DecodedExr, MediaError> {
     let reader = exr::block::read(input, false).map_err(|e| MediaError::decode(path, e))?;
     let headers = reader.headers();
@@ -199,46 +207,62 @@ pub(super) fn decode(
     let size = [video.width as usize, video.height as usize];
     let (part, ids) =
         root_rgba(headers).ok_or_else(|| MediaError::decode(path, "no flat image layer"))?;
-    let mut empty = [0u8; 8];
-    if ids[3].is_none() {
-        empty[6..].copy_from_slice(&f16::ONE.to_ne_bytes());
+    let zip = zip::supported(&headers[part], ids);
+    let bytes = size[0] * size[1] * 8;
+    if data.len() != bytes {
+        // A sequence can change dimensions. Drop the old allocation first.
+        drop(data);
+        data = vec![0; bytes];
     }
-    let mut rgba = vec![empty; size[0] * size[1]];
+    let rgba: &mut [[u8; 8]] = bytemuck::cast_slice_mut(&mut data);
+    // Only the ZIP path proves that every pixel was overwritten. A
+    // cropped part or a missing channel must never show an earlier frame.
+    if !zip {
+        let mut empty = [0u8; 8];
+        if ids[3].is_none() {
+            empty[6..].copy_from_slice(&f16::ONE.to_ne_bytes());
+        }
+        rgba.fill(empty);
+    }
     if ids.iter().any(Option::is_some) {
         let chunks = reader
             .filter_chunks(false, |_, tile, block| {
                 tile.is_largest_resolution_level() && block.layer == part
             })
             .map_err(|e| MediaError::decode(path, e))?;
-        unpack(chunks, size, |meta, block| {
-            if block.index.layer != part {
-                return Err(exr::error::Error::Invalid("unexpected EXR part".into()));
-            }
-            visit_lines(meta, block, size, |(_, channel), kind, dst, bytes| {
-                let Some(c) = ids.iter().position(|&i| i == Some(channel)) else {
-                    return;
-                };
-                let dest = &mut rgba[dst];
-                let slot = c * 2..c * 2 + 2;
-                match kind {
-                    ExrType::F16 => {
-                        for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<2>().0) {
-                            px[slot.clone()].copy_from_slice(b);
-                        }
-                    }
-                    kind => {
-                        for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<4>().0) {
-                            let v = if kind == ExrType::F32 {
-                                f32::from_ne_bytes(*b)
-                            } else {
-                                u32::from_ne_bytes(*b) as f32
-                            };
-                            px[slot.clone()].copy_from_slice(&f16::from_f32(v).to_ne_bytes());
-                        }
-                    }
+        if zip {
+            zip::read(chunks, rgba, size[0], part, ids[3].is_some())
+        } else {
+            unpack(chunks, size, |meta, block| {
+                if block.index.layer != part {
+                    return Err(exr::error::Error::Invalid("unexpected EXR part".into()));
                 }
+                visit_lines(meta, block, size, |(_, channel), kind, dst, bytes| {
+                    let Some(c) = ids.iter().position(|&i| i == Some(channel)) else {
+                        return;
+                    };
+                    let dest = &mut rgba[dst];
+                    let slot = c * 2..c * 2 + 2;
+                    match kind {
+                        ExrType::F16 => {
+                            for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<2>().0) {
+                                px[slot.clone()].copy_from_slice(b);
+                            }
+                        }
+                        kind => {
+                            for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                                let v = if kind == ExrType::F32 {
+                                    f32::from_ne_bytes(*b)
+                                } else {
+                                    u32::from_ne_bytes(*b) as f32
+                                };
+                                px[slot.clone()].copy_from_slice(&f16::from_f32(v).to_ne_bytes());
+                            }
+                        }
+                    }
+                })
             })
-        })
+        }
         .map_err(|e| MediaError::decode(path, e))?;
     }
     Ok((
@@ -246,13 +270,64 @@ pub(super) fn decode(
             width: video.width,
             height: video.height,
             format: PixelFormat::Rgba16Float,
-            data: rgba.into_flattened(),
+            data,
             alpha: video.alpha,
             color: video.color.clone(),
             pixel_aspect: video.pixel_aspect,
         },
         channels,
     ))
+}
+
+#[test]
+fn zip_half_rows_overwrite_reused_pixels_including_partial_blocks() {
+    use exr::prelude::{
+        Compression, Encoding, Image, Layer, LayerAttributes, SpecificChannels, Vec2,
+        WritableImage as _,
+    };
+    use std::io::Cursor;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("half.exr");
+    let size = (513, 517);
+    let sample = |p: Vec2<usize>| {
+        (
+            f16::from_f32(p.0 as f32),
+            f16::from_f32(-(p.1 as f32)),
+            f16::from_f32((p.0 ^ p.1) as f32),
+            f16::from_f32((p.1 % 8) as f32 / 8.),
+        )
+    };
+    for (alpha, compression) in [(false, Compression::ZIP16), (true, Compression::ZIP1)] {
+        let encoding = Encoding {
+            compression,
+            ..Encoding::SMALL_LOSSLESS
+        };
+        if alpha {
+            let channels = SpecificChannels::rgba(sample);
+            let layer = Layer::new(size, LayerAttributes::default(), encoding, channels);
+            Image::from_layer(layer).write().to_file(&path).unwrap();
+        } else {
+            let channels = SpecificChannels::rgb(|p| {
+                let (r, g, b, _) = sample(p);
+                (r, g, b)
+            });
+            let layer = Layer::new(size, LayerAttributes::default(), encoding, channels);
+            Image::from_layer(layer).write().to_file(&path).unwrap();
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let old = vec![0xff; size.0 * size.1 * 8];
+        let ptr = old.as_ptr();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, old).unwrap();
+        assert_eq!(ptr, frame.data.as_ptr());
+        for (i, pixel) in frame.data.chunks_exact(8).enumerate() {
+            let (r, g, b, a) = sample(Vec2(i % size.0, i / size.0));
+            let values = [r, g, b, if alpha { a } else { f16::ONE }];
+            assert_eq!(pixel, bytemuck::bytes_of(&values));
+        }
+        let mut bad = bytes;
+        bad.truncate(bad.len() - 1);
+        assert!(decode(&path, Cursor::new(bad), None, frame.data).is_err());
+    }
 }
 
 #[test]
@@ -275,13 +350,21 @@ fn parallel_blocks_preserve_half_and_float_rows_and_reject_bad_data() {
         let layer = Layer::new((513, 517), LayerAttributes::default(), encoding, channels);
         Image::from_layer(layer).write().to_file(&path).unwrap();
         let bytes = std::fs::read(&path).unwrap();
-        let (frame, _) = decode(&path, Cursor::new(&bytes), None).unwrap();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, Vec::new()).unwrap();
         for y in 0..517 {
             for x in [0, 16, 127, 512] {
                 assert_eq!(frame.pixel_f32(x, y), [x as f32, y as f32, -1.5, 0.5]);
             }
         }
-        assert!(decode(&path, Cursor::new(&bytes[..bytes.len() / 2]), None).is_err());
+        assert!(
+            decode(
+                &path,
+                Cursor::new(&bytes[..bytes.len() / 2]),
+                None,
+                Vec::new()
+            )
+            .is_err()
+        );
     }
 }
 

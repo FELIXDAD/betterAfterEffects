@@ -1,14 +1,27 @@
 use crate::sync::Mutex;
 use bytes::Bytes;
-use loro_kv_store::{mem_store::MemKvConfig, MemKvStore};
+use loro_kv_store::mem_store::MemKvConfig;
 use std::{collections::BTreeSet, ops::Bound, sync::Arc};
 
 use crate::kv_store::KvStore;
+use crate::utils::shared_kv::{export_shared, SharedKv, SharedKvStore};
 
 /// This thin wrapper aims to limit the ability to modify the kv store and make
 /// it easy to find all the modifications.
 pub(crate) struct KvWrapper {
     kv: Arc<Mutex<dyn KvStore>>,
+}
+
+/// BAE patch: a kv store's contents at one moment, to be written later.
+pub(crate) struct KvExport {
+    pub(crate) kv: Arc<Mutex<dyn KvStore>>,
+    pub(crate) shared: SharedKv,
+}
+
+impl KvExport {
+    pub(crate) fn write(self) -> Bytes {
+        export_shared(&self.kv, self.shared)
+    }
 }
 
 impl Clone for KvWrapper {
@@ -24,7 +37,7 @@ impl KvWrapper {
     pub fn new_mem() -> Self {
         Self {
             // kv: Arc::new(Mutex::new(BTreeMap::new())),
-            kv: Arc::new(Mutex::new(MemKvStore::new(
+            kv: Arc::new(Mutex::new(SharedKvStore::new(
                 // set false because it's depended by GC snapshot's import & export
                 MemKvConfig::default().should_encode_none(false),
             ))),
@@ -48,6 +61,15 @@ impl KvWrapper {
     pub fn export(&self) -> Bytes {
         let mut kv = self.kv.lock();
         kv.export_all()
+    }
+
+    /// BAE patch: what [`KvExport::write`] writes without holding this store.
+    pub(crate) fn share(&self) -> Option<KvExport> {
+        let shared = self.kv.lock().share()?;
+        Some(KvExport {
+            kv: self.kv.clone(),
+            shared,
+        })
     }
 
     pub fn get(&self, key: &[u8]) -> Option<Bytes> {

@@ -22,6 +22,7 @@ bae-gpu.workspace = true
 bae-model.workspace = true
 bytemuck.workspace = true
 exr.workspace = true
+flate2.workspace = true
 half.workspace = true
 # Radiance HDR and WebP (image-webp); PNG / JPEG / EXR use png / zune-jpeg / exr directly.
 image = { workspace = true, features = ["webp", "hdr"] }

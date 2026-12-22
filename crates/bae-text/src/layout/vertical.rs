@@ -226,9 +226,9 @@ fn cluster_metrics(
             .map(|&v| NormalizedCoord::from_bits(v))
             .collect();
         let location = LocationRef::new(&coords);
-        let size = Size::new(run.font_size);
+        let size = Size::new(run.em);
         let fm = font.metrics(size, location);
-        let units = f64::from(run.font_size) / f64::from(fm.units_per_em.max(1));
+        let units = f64::from(run.em) / f64::from(fm.units_per_em.max(1));
         let gm = font.glyph_metrics(size, location);
         let cmap = font.charmap();
         let vorg = font.vorg().ok();

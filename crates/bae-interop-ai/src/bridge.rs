@@ -22,7 +22,7 @@ use bae_vector::{
     BlendMode, Brush, Composite, FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin,
     Paint, PaintKind, StrokeStyle, paint::paint_color,
 };
-use kurbo::Point;
+use kurbo::{Affine, Point};
 use serde::Deserialize;
 
 use crate::Error;
@@ -655,6 +655,7 @@ impl<'o> Reader<'o> {
                     miter_limit: s.miter_limit,
                     dashes: s.dashes.clone(),
                     dash_offset: s.dash_offset,
+                    ..StrokeStyle::default()
                 }),
                 brush,
             ));
@@ -719,6 +720,7 @@ impl<'o> Reader<'o> {
             start,
             end,
             stops: self.stops(&g.stops),
+            transform: Affine::IDENTITY,
         }
     }
 

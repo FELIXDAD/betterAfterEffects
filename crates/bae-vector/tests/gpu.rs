@@ -273,6 +273,7 @@ fn linear_gradient_in_group_space() {
                 kind: GradientKind::Linear,
                 start: Point::new(0.0, 0.0),
                 end: Point::new(100.0, 0.0),
+                transform: kurbo::Affine::IDENTITY,
                 stops: vec![
                     GradientStop {
                         offset: 0.0,

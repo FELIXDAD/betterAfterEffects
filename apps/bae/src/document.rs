@@ -5293,7 +5293,8 @@ mod tests {
         }
         assert!(!files.iter().any(|f| f.contains("corrupt")), "{files:?}");
         // Each one's log of their sublayer, and of the history: where they
-        // put it (spec 2.5). Nothing else was edited.
+        // put it (spec 2.5); and of the root, started when they opened the
+        // project and empty: nothing else was edited.
         files.sort();
         assert_eq!(
             files,
@@ -5302,7 +5303,9 @@ mod tests {
                 "@history/bob.log",
                 "alice.lock",
                 "alice.log",
+                "alice.log",
                 "bob.lock",
+                "bob.log",
                 "bob.log"
             ]
         );

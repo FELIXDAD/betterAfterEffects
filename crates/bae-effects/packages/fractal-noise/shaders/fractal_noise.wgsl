@@ -1,6 +1,7 @@
 fn evolution() -> Evolution {
-    // AE: a new lattice value about every 130 degrees of evolution.
-    let planes = 360.0 / 130.0;
+    // AE: a new lattice value every 90 degrees of evolution, so whole turns
+    // of Cycle Evolution close on whole values.
+    let planes = 4.0;
     let seed = u32(params.random_seed) * 747796405u;
     let turns = params.evolution / 360.0;
     if params.cycle_evolution != 0u {

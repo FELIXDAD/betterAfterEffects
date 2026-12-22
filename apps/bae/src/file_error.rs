@@ -179,7 +179,29 @@ pub fn sentence(path: &Path, problem: &Problem) -> String {
 pub fn describe_open(path: &Path, error: &anyhow::Error) -> String {
     let problem = classify(path, error);
     tracing::debug!("cannot open {}: {error:#}", path.display());
-    sentence(path, &problem)
+    let mut text = sentence(path, &problem);
+    if let Some(copy) = saved_copy(path, &problem) {
+        text.push_str("\n\n");
+        text.push_str(&tr(LAST_COPY).replace("{copy}", &copy.display().to_string()));
+    }
+    text
+}
+
+const LAST_COPY: &str = "The latest auto-saved copy of it is “{copy}”.";
+
+/// The newest auto-saved copy of a project that is damaged, if there is one
+/// where they are unless the preferences say otherwise.
+fn saved_copy(path: &Path, problem: &Problem) -> Option<std::path::PathBuf> {
+    let damaged = matches!(
+        problem,
+        Problem::NotAProject
+            | Problem::DamagedPackage
+            | Problem::DamagedManifest
+            | Problem::Incomplete(_)
+            | Problem::DamagedLayers
+    );
+    let slots = crate::autosave::Slots::of(Some(path), "", &Default::default(), None)?;
+    damaged.then(|| slots.copies().pop())?
 }
 
 /// Why a save failed: the classification the Render Queue uses for the files
@@ -378,6 +400,16 @@ mod tests {
         for raw in ["EOCD", "zip:", "Details", "is not a BAE project"] {
             assert!(!message.contains(raw), "raw cause {raw:?} shown: {message}");
         }
+        // With an auto-saved copy the user is told where it is.
+        let copies = dir.path().join(crate::autosave::FOLDER);
+        fs::create_dir_all(&copies).unwrap();
+        let copy = copies.join("坏的 文件.baez auto-save 2.bae");
+        bae_model::Project::new().save_as(&copy).unwrap();
+        let message = describe_open(&path, &error);
+        assert!(
+            message.ends_with(&format!("“{}”.", copy.display())),
+            "{message}"
+        );
         // Any error type (the MCP autosave): our wording, no "os error".
         let io = std::io::Error::from(ErrorKind::PermissionDenied);
         let m = describe_save_error(Path::new("/x/a.bae"), &io);
@@ -460,6 +492,19 @@ mod tests {
         assert_eq!(first, "You don't have permission to save in “/x”.");
     }
 
+    /// The disk filled up while the project was written into its file: said as
+    /// it is, though the file's format has the first word.
+    #[cfg(unix)]
+    #[test]
+    fn a_full_disk_is_said_when_the_package_is_written() {
+        let full = std::io::Error::from_raw_os_error(libc::ENOSPC);
+        let error = ProjectError::from(zip::result::ZipError::Io(full));
+        assert_eq!(classify_save(&error.into()), SaveProblem::DiskFull);
+        let torn = std::io::Error::from(ErrorKind::UnexpectedEof);
+        let error = ProjectError::from(zip::result::ZipError::Io(torn));
+        assert!(matches!(error, ProjectError::Zip(_)));
+    }
+
     /// A name the system, or a share, does not take: the message says that it
     /// is the name.
     #[test]
@@ -513,6 +558,7 @@ mod tests {
             "The folder “{folder}” does not exist.",
             "There is not enough space to save “{file}”.",
             "“{file}” could not be saved.",
+            super::LAST_COPY,
             "“{file}” is in use by another program. Close it there, then save again.",
             "The name “{name}” is too long. Save the project under a shorter name.",
             "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",

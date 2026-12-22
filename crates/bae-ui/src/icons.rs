@@ -90,6 +90,16 @@ pub enum Icon {
     QuickSelection,
     /// The Roto tools' Selection Brush: a brush over a dashed line.
     SelectionBrush,
+    /// The Object Matte's views in the Layer panel: the alpha, its boundary,
+    /// a red overlay.
+    MatteAlpha,
+    MatteBoundary,
+    MatteOverlay,
+    /// Its propagation: to both sides, stopped, a new base frame, frozen.
+    PlayBoth,
+    Stop,
+    KeyframeAdd,
+    Freeze,
     Puppet,
     // Members of tool groups (toolbar flyouts)
     RoundedRectangle,
@@ -288,6 +298,13 @@ impl Icon {
         Icon::RotoBrush,
         Icon::QuickSelection,
         Icon::SelectionBrush,
+        Icon::MatteAlpha,
+        Icon::MatteBoundary,
+        Icon::MatteOverlay,
+        Icon::PlayBoth,
+        Icon::Stop,
+        Icon::KeyframeAdd,
+        Icon::Freeze,
         Icon::Puppet,
         Icon::RoundedRectangle,
         Icon::Ellipse,

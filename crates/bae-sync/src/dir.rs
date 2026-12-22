@@ -53,6 +53,11 @@ const PRESENCE_EXT: &str = "presence";
 /// Presence files untouched this long (on the file server's clock) are deleted
 /// by anyone (crashed clients).
 const PRESENCE_GC: Duration = Duration::from_secs(24 * 3600);
+/// Between scans of the folder while we drag something. (Those who have the
+/// project open are followed without them.)
+const WHILE_DRAGGING: Duration = Duration::from_secs(10);
+/// Logs started before anything is written to them, at most.
+const STARTED_LOGS: usize = 4;
 /// How long a reading of the file server's clock is reused (plus the time
 /// since) before the probe file is written again.
 const SERVER_CLOCK_REUSE: Duration = Duration::from_secs(60);
@@ -526,6 +531,9 @@ enum OwnerLock {
 /// The shared-folder [`Transport`]. Its I/O is synchronous and may be slow on a
 /// NAS: run it on a background thread with [`crate::ThreadedTransport`].
 pub struct DirTransport {
+    /// Documents to start a log of once nothing else is to do
+    /// ([`start_log`](Self::start_log)).
+    to_start: Vec<DocKey>,
     live: Option<live::Live>,
     /// The folder with `updates/` and `presence/`: the project's own folder,
     /// or the team folder of one that is a single file.
@@ -865,6 +873,7 @@ impl DirTransport {
         leftovers: bool,
     ) -> Self {
         let mut t = DirTransport {
+            to_start: Vec::new(),
             live: None,
             root,
             file: None,
@@ -2298,6 +2307,20 @@ impl DirTransport {
         Ok(())
     }
 
+    /// Start our log of `doc` before there is anything to write: that takes
+    /// a second on a slow share, which the first edit would wait for. No
+    /// error: that edit starts it then.
+    fn start_log(&mut self, doc: &DocKey) {
+        if self.folder.contains_key(doc)
+            && !self.same_files.contains_key(doc)
+            && !self.behind.contains_key(doc)
+            && self.read_back_own(doc).is_ok()
+            && !self.has_own_log(doc)
+        {
+            let _ = self.write_fresh(doc, &VersionVector::new(), &[]);
+        }
+    }
+
     /// We started a log: write our presence again at once, now naming it
     /// ([`write_presence`](Self::write_presence)), so the others read it
     /// without waiting for a directory listing to show it (#1222). Not
@@ -3045,7 +3068,14 @@ impl Transport for DirTransport {
             };
         }
         match &msg {
-            Message::Hello { versions, .. } => self.on_hello(versions.clone()),
+            Message::Hello { versions, .. } => {
+                if self.live.is_some() {
+                    let docs = versions.iter().map(|(doc, _)| doc);
+                    let layers = docs.filter(|d| matches!(d, DocKey::Sublayer(_)));
+                    self.to_start = layers.take(STARTED_LOGS).cloned().collect();
+                }
+                self.on_hello(versions.clone())
+            }
             Message::Updates { doc, version, .. } => {
                 let doc = doc.clone();
                 if self.behind.contains_key(&doc) || self.too_large.contains_key(&doc) {
@@ -3078,8 +3108,11 @@ impl Transport for DirTransport {
                     }
                 };
                 let r = self.append(&doc, &version.clone(), &record);
-                if let Some(live) = &mut self.live {
-                    live.wrote = Some(Instant::now());
+                if r.is_ok()
+                    && !self.behind.contains_key(&doc)
+                    && let Some(live) = &mut self.live
+                {
+                    live.wrote(record);
                 }
                 if r.is_err() {
                     if self.newer.contains_key(&doc) {
@@ -3141,11 +3174,16 @@ impl Transport for DirTransport {
             } else {
                 self.config.poll_interval
             };
-            let due = std::mem::take(&mut self.poll_now)
-                | self.wake.swap(false, Ordering::Relaxed)
-                | self
-                    .last_poll
-                    .is_none_or(|t| now.saturating_duration_since(t) >= interval);
+            // A scan takes a second and more on a slow share, and what is sent
+            // meanwhile waits for it. While we drag, scan rarely, so that the
+            // value we let go of goes out at once; what woke us is read then.
+            let since = |t| now.saturating_duration_since(t);
+            let hold = self.live.as_ref().is_some_and(|l| l.drags(now))
+                && self.last_poll.is_some_and(|t| since(t) < WHILE_DRAGGING);
+            let due = !hold
+                && (std::mem::take(&mut self.poll_now)
+                    | self.wake.swap(false, Ordering::Relaxed)
+                    | self.last_poll.is_none_or(|t| since(t) >= interval));
             if due {
                 self.last_poll = Some(now);
                 self.check_folder()?;
@@ -3153,6 +3191,12 @@ impl Transport for DirTransport {
             }
             self.rerequest_behind();
             self.release_deferred();
+            if !due
+                && self.scanned
+                && let Some(doc) = self.to_start.pop()
+            {
+                self.start_log(&doc);
+            }
         }
         Ok(self.inbox.pop_front())
     }
@@ -4195,6 +4239,127 @@ mod tests {
     /// Everything the transport has for its session now, polling as needed.
     fn drain(t: &mut DirTransport) -> Vec<Message> {
         std::iter::from_fn(|| t.recv().unwrap()).collect()
+    }
+
+    /// The first edit of someone who just opened the project: the others have
+    /// it without scanning the folder for the new log.
+    #[test]
+    fn an_edit_reaches_the_others_without_a_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut a);
+        let presence = Message::Presence {
+            client: ClientId::new("a").unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        sent.send(presence).unwrap();
+        let until = |what: &str, ready: &mut dyn FnMut() -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !ready() {
+                assert!(Instant::now() < limit, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let heartbeat = tmp.path().join(PRESENCE).join("a.presence");
+        until("no heartbeat", &mut || heartbeat.exists());
+        // Scans once, when it opens.
+        let once = DirConfig {
+            poll_interval: Duration::from_secs(3600),
+            ..quick()
+        };
+        let mut r = transport(tmp.path(), "r", once);
+        let got = r.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut r);
+        until("not followed", &mut || got.recv().is_some());
+        drain(&mut r);
+        let polls = r.stats().polls;
+        a.send(updates(&b.v1, &b.snap1)).unwrap();
+        a.send(updates(&b.v2, &b.update)).unwrap();
+        let mut data = Vec::new();
+        until("the edits wait for a scan", &mut || {
+            if let Some(Ok(Message::Updates { data: d, .. })) = got.recv() {
+                data.push(d);
+            }
+            data.len() == 2
+        });
+        assert_eq!(data, [b.snap1.clone(), b.update.clone()]);
+        assert_eq!(r.stats().polls, polls);
+    }
+
+    /// Our log is there before the first edit, holds nothing and claims
+    /// nothing, and goes on with that edit.
+    #[test]
+    fn a_log_is_started_when_the_project_opens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut other = transport(tmp.path(), "other", quick());
+        drain(&mut other);
+        other.send(updates(&b.v1, &b.snap1)).unwrap();
+        let mut a = transport(tmp.path(), "a", quick());
+        let _front = a.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut a);
+        let me = ClientId::new("a").unwrap();
+        a.send(Message::hello(me.clone(), vec![(root(), b.v1.clone())]))
+            .unwrap();
+        a.config.poll_interval = Duration::from_secs(3600);
+        a.poll_now = false;
+        let path = a.log_path(&root());
+        for _ in 0..4 {
+            drain(&mut a);
+        }
+        let (records, _) = {
+            let mut f = File::open(&path).unwrap();
+            read_header(&mut f).unwrap().unwrap();
+            let mut rest = Vec::new();
+            f.read_to_end(&mut rest).unwrap();
+            (parse_records(&rest).0.len(), ())
+        };
+        assert_eq!(records, 0);
+        assert!(
+            read::claims(tmp.path(), Some(&ClientId::new("other").unwrap()))
+                .unwrap()
+                .claimed
+                .is_empty()
+        );
+        a.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(summary_of(&path).records, 1);
+        assert_eq!(drain(&mut other).len(), 1);
+    }
+
+    /// A scan would hold up the value a drag ends with.
+    #[test]
+    fn the_folder_is_not_scanned_while_we_drag() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut t = transport(tmp.path(), "a", quick());
+        let sent = t.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut t);
+        let mut state = crate::PresenceState::default();
+        state.extra.insert("preview".into(), 1.into());
+        let drag = |seq| Message::Presence {
+            client: ClientId::new("a").unwrap(),
+            seq,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&state).ok(),
+        };
+        sent.send(drag(2)).unwrap();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !t.live.as_ref().unwrap().drags(Instant::now()) {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let polls = t.stats().polls;
+        for _ in 0..5 {
+            drain(&mut t);
+        }
+        assert_eq!(t.stats().polls, polls);
+        // Let go: as before.
+        std::thread::sleep(Duration::from_millis(550));
+        drain(&mut t);
+        assert!(t.stats().polls > polls);
     }
 
     /// What a drag ends with is one record in a log that was silent all the
