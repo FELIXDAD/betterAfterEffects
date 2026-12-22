@@ -453,7 +453,7 @@ impl Runtime {
 }
 
 /// Little-endian packing of uniform structs.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct UniformWriter {
     pub bytes: Vec<u8>,
 }
