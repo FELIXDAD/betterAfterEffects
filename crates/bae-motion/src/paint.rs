@@ -50,6 +50,10 @@ pub struct AddStrokeParams {
     pub tool: String,
     /// The path in drawing order, in full-resolution composition pixels on shapes and text or layer pixels otherwise.
     pub points: Vec<[f64; 2]>,
+    /// The seconds each point was drawn at, from the first (none: at an even speed).
+    /// Start and End, and so Write On, go by them.
+    #[serde(default)]
+    pub times: Vec<f64>,
     /// Layer time the stroke starts at.
     pub time: Time,
     #[serde(default)]
@@ -184,6 +188,9 @@ impl Command for AddStroke {
         for (attr, v) in values {
             set(tx, &stroke, attr, v)?;
         }
+        if let Some(timing) = timing(&p.times, n_points) {
+            set(tx, &stroke, "timing", Value::FloatList(timing))?;
+        }
         for (attr, v) in [
             ("channels", &p.channels),
             ("mode", &p.mode),
@@ -223,6 +230,18 @@ impl Command for AddStroke {
         }
         Ok(AddStrokeOutput { effect, stroke })
     }
+}
+
+/// The `timing` of a stroke of `n` points drawn at `times`: pairs of the part
+/// of the time and the point. `None` where an even speed says the same, or the
+/// times do not go with the points.
+fn timing(times: &[f64], n: usize) -> Option<Vec<f64>> {
+    let total = *times.last()?;
+    let ordered = times.is_sorted() && times.first() == Some(&0.0);
+    (n > 2 && times.len() == n && ordered && total > 0.0 && total.is_finite()).then(|| {
+        let at = times.iter().enumerate();
+        at.flat_map(|(i, t)| [t / total, i as f64]).collect()
+    })
 }
 
 /// The layer's Paint effect, added at the bottom of its stack if missing.
@@ -310,5 +329,50 @@ impl Command for ExtendStroke {
             path.out_tangents.push([0.0, 0.0]);
         }
         set(tx, &p.stroke, "path", Value::Bezier(path))
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+pub struct SetSpanParams {
+    pub stroke: PrimPath,
+    /// Layer time the stroke appears at (default: as it is).
+    #[serde(default)]
+    pub in_point: Option<Time>,
+    /// Layer time it is gone at (default: as it is).
+    #[serde(default)]
+    pub out_point: Option<Time>,
+}
+
+/// A stroke's duration bar in the Timeline (AE), dragged.
+pub struct SetSpan;
+
+impl Command for SetSpan {
+    type Params = SetSpanParams;
+    type Output = ();
+    const ID: &'static str = "paint.set_span";
+    const TITLE: &'static str = "Stroke Duration";
+    const DESCRIPTION: &'static str = "Set when a paint stroke shows, in layer time (AE: drag its \
+        duration bar in the Timeline). At least a moment stays.";
+
+    fn run(&self, tx: &mut Transaction<'_>, p: SetSpanParams) -> Result<(), CommandError> {
+        let view = tx
+            .stage()
+            .prim(&p.stroke)
+            .filter(|v| v.is_a(&PrimType::PAINT_STROKE))
+            .ok_or_else(|| fail(format!("{} is not a paint stroke", p.stroke)))?;
+        let time = |attr: &str| match query::static_value(&view, attr) {
+            Some(Value::Time(t)) => t,
+            _ => Time::ZERO,
+        };
+        let from = p.in_point.unwrap_or_else(|| time("in_point"));
+        let to = p.out_point.unwrap_or_else(|| time("out_point"));
+        if to <= from {
+            return Err(fail("a stroke must end after it starts"));
+        }
+        if let Some(layer) = query::owning_layer(tx.stage(), &p.stroke) {
+            ensure_unlocked(tx.stage(), std::slice::from_ref(&layer))?;
+        }
+        set(tx, &p.stroke, "in_point", Value::Time(from))?;
+        set(tx, &p.stroke, "out_point", Value::Time(to))
     }
 }

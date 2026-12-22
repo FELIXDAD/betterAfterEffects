@@ -43,6 +43,31 @@ pub(crate) enum Show {
     Effect(usize),
 }
 
+/// A stroke on its way: its points in layer pixels, the seconds each came
+/// at, and when it started.
+struct Drawn {
+    points: Vec<DVec2>,
+    times: Vec<f64>,
+    started: std::time::Instant,
+}
+
+impl Drawn {
+    fn new(at: DVec2) -> Self {
+        Self {
+            points: vec![at],
+            times: vec![0.0],
+            started: std::time::Instant::now(),
+        }
+    }
+
+    fn to(&mut self, at: DVec2) {
+        if self.points.last().is_none_or(|l| l.distance(at) >= 1.0) {
+            self.points.push(at);
+            self.times.push(self.started.elapsed().as_secs_f64());
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct LayerPanel {
     /// AE's viewer lock: the layer a locked panel keeps showing.
@@ -57,8 +82,8 @@ pub struct LayerPanel {
     pub(crate) show: Show,
     /// Render: the picture includes the effects up to the shown one.
     pub(crate) render: bool,
-    /// The stroke being painted: layer pixels, when it started.
-    stroke: Option<(Vec<DVec2>, std::time::Instant)>,
+    /// The stroke being painted.
+    stroke: Option<Drawn>,
     /// Puppet tools: pins added, selected and dragged here too (AE).
     puppet: crate::viewer::puppet_tool::PuppetState,
     /// Clone Stamp: the source point (Alt/Option-click), effect input pixels.
@@ -985,12 +1010,12 @@ impl LayerPanel {
                 self.source_drag = Some((to_layer(pos), offset));
             } else if command && shift {
                 // AE: Ctrl/Cmd+Shift-drag erases with Last Stroke Only.
-                self.stroke = Some((vec![to_layer(pos)], std::time::Instant::now()));
+                self.stroke = Some(Drawn::new(to_layer(pos)));
                 self.erasing_last = true;
             } else if command {
                 self.sizing = Some((pos, true));
             } else {
-                self.stroke = Some((vec![to_layer(pos)], std::time::Instant::now()));
+                self.stroke = Some(Drawn::new(to_layer(pos)));
                 self.continuing = shift;
             }
         }
@@ -1041,13 +1066,11 @@ impl LayerPanel {
             }
             return true;
         }
-        if let Some((points, _)) = &mut self.stroke
+        if let Some(drawn) = &mut self.stroke
             && let Some(pos) = resp.interact_pointer_pos()
         {
             let q = to_layer(pos);
-            if points.last().is_none_or(|l| l.distance(q) >= 1.0) {
-                points.push(q);
-            }
+            drawn.to(q);
         }
         // The brush outline at the pointer, the stroke so far.
         let painter = ui.painter_at(area);
@@ -1090,7 +1113,7 @@ impl LayerPanel {
                 Stroke::new(1.0, color::ACCENT),
             );
         }
-        if let Some((points, _)) = &self.stroke {
+        if let Some(Drawn { points, .. }) = &self.stroke {
             let to = |v: f64| (v.clamp(0.0, 1.0) * 255.0) as u8;
             let c = match tool {
                 Tool::Brush if !self.erasing_last => Color32::from_rgb(
@@ -1107,8 +1130,13 @@ impl LayerPanel {
             ));
         }
         if !ui.input(|i| i.pointer.primary_down())
-            && let Some((points, started)) = self.stroke.take()
+            && let Some(drawn) = self.stroke.take()
         {
+            let Drawn {
+                points,
+                times,
+                started,
+            } = drawn;
             let temporary = std::mem::take(&mut self.erasing_last);
             let (tool, erase) = if temporary {
                 (Tool::Eraser, "last_stroke")
@@ -1133,6 +1161,7 @@ impl LayerPanel {
                 "layer": layer.path,
                 "tool": match tool { Tool::CloneStamp => "clone", Tool::Eraser => "eraser", _ => "brush" },
                 "points": points.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>(),
+                "times": times,
                 "time": layer.layer_time.0,
                 "duration": p.duration,
                 "frames": p.frames,

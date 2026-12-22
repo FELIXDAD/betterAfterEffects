@@ -67,6 +67,29 @@ fn strokes_go_on_one_paint_effect_and_evaluate() {
     assert_eq!(bae_motion::paint::strokes_of(&stage, &effect).len(), 1);
 }
 
+/// How fast a stroke was drawn stays with it: Write On goes by it.
+#[test]
+fn a_stroke_keeps_how_it_was_drawn() {
+    let mut reg = CommandRegistry::with_builtins();
+    bae_motion::register_commands(&mut reg);
+    let mut stage = Stage::new();
+    let comp = p(&run(&reg, &mut stage, "comp.create", json!({}))["path"]);
+    let solid = json!({"comp": comp, "kind": "solid"});
+    let layer = p(&run(&reg, &mut stage, "layer.create", solid)["path"]);
+    let mut timing = |times: Json| {
+        let points = [[0.0, 0.0], [10.0, 0.0], [20.0, 0.0]];
+        let params = json!({"layer": layer, "points": points, "times": times, "time": 0});
+        let out = run(&reg, &mut stage, "paint.add_stroke", params);
+        let view = stage.prim(&p(&out["stroke"])).unwrap();
+        view.value("timing").cloned()
+    };
+    let want = vec![0.0, 0.0, 0.75, 1.0, 1.0, 2.0];
+    assert_eq!(timing(json!([0.0, 0.3, 0.4])), Some(Value::FloatList(want)));
+    // Times of other points are left out.
+    assert_eq!(timing(json!([0.0, 0.3])), None);
+    assert_eq!(timing(json!([])), None);
+}
+
 fn paint_def(m: &str) -> Option<EffectDef> {
     (m == bae_motion::paint::PAINT).then(|| EffectDef {
         match_name: m.into(),

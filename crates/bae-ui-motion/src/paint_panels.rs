@@ -15,27 +15,33 @@ use egui::{Color32, Rect, Sense, Stroke, Ui, pos2, vec2};
 use crate::common;
 use crate::tools::{self, PaintOptions, Tool};
 
-/// Blend modes of a stroke, in AE's Paint panel order (AE lists them all).
-const MODES: &[(&str, &str)] = &[
+/// Blend modes of a stroke, in AE's menu order (26.2.1).
+pub(crate) const MODES: &[(&str, &str)] = &[
     ("normal", "Normal"),
+    ("dissolve", "Dissolve"),
     ("darken", "Darken"),
     ("multiply", "Multiply"),
-    ("color_burn", "Color Burn"),
     ("linear_burn", "Linear Burn"),
+    ("color_burn", "Color Burn"),
     ("add", "Add"),
     ("lighten", "Lighten"),
     ("screen", "Screen"),
-    ("color_dodge", "Color Dodge"),
     ("linear_dodge", "Linear Dodge"),
+    ("color_dodge", "Color Dodge"),
     ("overlay", "Overlay"),
     ("soft_light", "Soft Light"),
     ("hard_light", "Hard Light"),
+    ("linear_light", "Linear Light"),
+    ("vivid_light", "Vivid Light"),
+    ("pin_light", "Pin Light"),
+    ("hard_mix", "Hard Mix"),
     ("difference", "Difference"),
     ("exclusion", "Exclusion"),
     ("hue", "Hue"),
     ("saturation", "Saturation"),
     ("color", "Color"),
     ("luminosity", "Luminosity"),
+    ("silhouette_luma", "Silhouette Luma"),
 ];
 const CHANNELS: &[(&str, &str)] = &[("rgba", "RGBA"), ("rgb", "RGB"), ("alpha", "Alpha")];
 const DURATIONS: &[(&str, &str)] = &[
