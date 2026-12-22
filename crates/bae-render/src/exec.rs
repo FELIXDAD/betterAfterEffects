@@ -1186,6 +1186,7 @@ fn effect_params<'a>(
     params.scene = fx.scene.as_deref();
     params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
     params.comp = fx.comp_facts.as_deref();
+    params.pictures = fx.pictures;
     params.sixteen_bpc = graph.depth == crate::BitDepth::Bpc16;
     if let Some(samples) = &fx.samples {
         params.parameter_samples = &samples.parameter_samples;
