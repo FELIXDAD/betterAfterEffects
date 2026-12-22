@@ -105,9 +105,7 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
         bae_render::CompositorWarmUp::Full
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
-        bae_vector::render::VectorWarmUp
-            .run(&gpu)
-            .map_err(anyhow::Error::msg)?;
+        bae_vector::render::VelloRenderer::prepare_distribution(&gpu)?;
         let effects = bae_effects::prepare_distribution(&gpu);
         bae_aex::gpu_frame::FramePasses::get(&gpu);
         bae_ui_motion::prepare_distribution(&gpu);

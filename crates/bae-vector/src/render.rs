@@ -324,6 +324,13 @@ impl VelloRenderer {
         Self::build(gpu, backend, None)
     }
 
+    /// Compiles Vello's shaders, which `cargo xtask dist` ships for Windows: also
+    /// where nothing is drawn with them, on a software adapter.
+    #[cfg(windows)]
+    pub fn prepare_distribution(gpu: &GpuContext) -> Result<(), RenderError> {
+        Self::with_backend(gpu, VectorBackend::Gpu).map(drop)
+    }
+
     /// A renderer compiling Vello's shaders on `threads` threads (all cores when
     /// `None`).
     fn build(
