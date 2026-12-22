@@ -28,7 +28,6 @@ pub(crate) enum Operation {
     Display,
     File,
     Look,
-    Cineon,
     Profile,
 }
 impl Operation {
@@ -45,12 +44,7 @@ impl Operation {
             if self == Self::Profile && i == 8 {
                 return i64::from(p.linear);
             }
-            let v = params.f(i as u32 + 1);
-            if self == Self::Cineon {
-                v.to_bits() as i64
-            } else {
-                v as i64
-            }
+            params.f(i as u32 + 1) as i64
         })
     }
 
@@ -60,11 +54,6 @@ impl Operation {
         s: [i64; 9],
     ) -> Result<ColorTransform, RenderError> {
         let grade = (|| -> Result<ColorTransform, ColorError> {
-            if self == Self::Cineon {
-                return Ok(crate::categories::utility::aliases::cineon_processor(
-                    s.map(|v| f64::from_bits(v as u64)),
-                ));
-            }
             if self == Self::Profile {
                 return crate::categories::utility::aliases::profile_processor(s);
             }
@@ -116,6 +105,11 @@ impl Operation {
                         space(if self == Self::Look { s[2] } else { s[1] })?,
                     )?,
                 }
+            } else if !(1..=builtin::ALL.len() as i64).contains(&s[0]) {
+                // No input space chosen (AE's own default, or its projects'
+                // 0): without an OCIO config AE leaves the picture alone
+                // (26.2.1).
+                return Ok(ColorTransform::identity());
             } else {
                 let space = |n: i64| &SPACES[fallback(n, builtin::ALL.len())];
                 let dst = match self {
@@ -273,7 +267,7 @@ pub(crate) fn entries() -> Vec<Builtin> {
                     .checkbox(inv + 1, " ", " ", false);
                 inv + 2
             }
-            Operation::Cineon | Operation::Profile => unreachable!("registered as utility aliases"),
+            Operation::Profile => unreachable!("registered as a utility alias"),
             Operation::Space | Operation::Look | Operation::Display => {
                 b = b.popup(1, "Input Color Space", "输入色彩空间", 1, &spaces);
                 match op {
