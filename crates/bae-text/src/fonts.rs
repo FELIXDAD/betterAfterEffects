@@ -135,6 +135,9 @@ pub struct FontSystem {
     locale: String,
     /// Stored name (lowercase) → resolution.
     resolved: FxHashMap<String, FontMatch>,
+    /// Stored name → whether the font has small capitals of its own
+    /// ([`Self::has_small_caps`]).
+    small_caps: FxHashMap<String, bool>,
     /// Lowercase PostScript name → face, built on the first miss of the
     /// family-name heuristic.
     postscript_index: Option<FxHashMap<String, FontFace>>,
@@ -264,6 +267,7 @@ impl FontSystem {
             lcx: LayoutContext::new(),
             locale: DEFAULT_LOCALE.to_owned(),
             resolved: FxHashMap::default(),
+            small_caps: FxHashMap::default(),
             postscript_index: None,
             project_fonts: 0,
             substitutes: FxHashMap::default(),
@@ -284,6 +288,7 @@ impl FontSystem {
             self.system_scan = Some(scans);
             self.project_fonts = 0;
             self.resolved.clear();
+            self.small_caps.clear();
             self.postscript_index = None;
             self.substitutes.clear();
             self.forget_shaped();
@@ -297,6 +302,7 @@ impl FontSystem {
             self.fcx.collection.register_fonts(data, None);
         }
         self.resolved.clear();
+        self.small_caps.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -405,6 +411,7 @@ impl FontSystem {
         let blob = Blob::new(Arc::new(data));
         let registered = self.fcx.collection.register_fonts(blob, None);
         self.resolved.clear();
+        self.small_caps.clear();
         self.postscript_index = None;
         self.substitutes.clear();
         self.forget_shaped();
@@ -561,7 +568,18 @@ impl FontSystem {
     }
 
     /// Whether the face `name` resolves to has small capitals of its own.
+    /// Asked for every small letter: the answer is kept.
     pub(crate) fn has_small_caps(&mut self, name: &str) -> bool {
+        self.sync_fonts();
+        if let Some(known) = self.small_caps.get(name) {
+            return *known;
+        }
+        let known = self.reads_small_caps(name);
+        self.small_caps.insert(name.to_owned(), known);
+        known
+    }
+
+    fn reads_small_caps(&mut self, name: &str) -> bool {
         use skrifa::raw::TableProvider;
         let FontMatch::Found(face) = self.resolve(name) else {
             return false;
