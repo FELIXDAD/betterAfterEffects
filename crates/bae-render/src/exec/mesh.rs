@@ -157,6 +157,7 @@ pub(crate) struct MeshPipelines {
     pipeline_layout: wgpu::PipelineLayout,
     pipelines: FxHashMap<(wgpu::TextureFormat, Option<wgpu::Face>, u32), wgpu::RenderPipeline>,
     sampler: wgpu::Sampler,
+    mips: Option<super::mips::Mips>,
     /// Untextured materials sample it.
     white: Option<wgpu::TextureView>,
     models: FxHashMap<usize, GpuModel>,
@@ -323,6 +324,8 @@ impl MeshPipelines {
             address_mode_v: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            anisotropy_clamp: 8,
             ..Default::default()
         });
         Self {
@@ -333,6 +336,7 @@ impl MeshPipelines {
             pipeline_layout,
             pipelines: FxHashMap::default(),
             sampler,
+            mips: None,
             white: None,
             models: FxHashMap::default(),
             attachments: None,
@@ -684,7 +688,10 @@ impl MeshPipelines {
                     fragment: Some(wgpu::FragmentState {
                         module,
                         entry_point: Some("fs_mesh"),
-                        compilation_options: Default::default(),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            constants: &[("SAMPLES", f64::from(count))],
+                            ..Default::default()
+                        },
                         targets: &[
                             Some(wgpu::ColorTargetState {
                                 format,
@@ -721,16 +728,28 @@ impl MeshPipelines {
             .clone();
         // Two views of the same image: hardware decodes sRGB before
         // interpolation on colour slots. Packed scalar data stays linear.
+        let mips = self
+            .mips
+            .get_or_insert_with(|| super::mips::Mips::new(device));
+        let colors: Vec<_> = model
+            .materials
+            .iter()
+            .flat_map(|m| [m.base_texture, m.emissive_texture])
+            .flatten()
+            .map(|t| t.index)
+            .collect();
         let textures: Vec<_> = model
             .textures
             .iter()
-            .map(|t| {
-                let linear = texture(device, queue, t.width, t.height, &t.rgba);
-                let color = linear.texture().create_view(&wgpu::TextureViewDescriptor {
+            .enumerate()
+            .map(|(i, t)| {
+                let size = [t.width, t.height];
+                let texture = mips.texture(device, queue, size, &t.rgba, colors.contains(&i));
+                let color = texture.create_view(&wgpu::TextureViewDescriptor {
                     format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
                     ..Default::default()
                 });
-                (linear, color)
+                (texture.create_view(&Default::default()), color)
             })
             .collect();
         let materials = model
