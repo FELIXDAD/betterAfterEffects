@@ -11,8 +11,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install signature verifier
-        run: command -v gpg >/dev/null || brew install gnupg
+      - name: Install decoder build tools
+        run: |
+          for tool in "gpg gnupg" "meson meson" "ninja ninja" "pkg-config pkgconf"; do
+            command -v "${tool% *}" >/dev/null || brew install "${tool#* }"
+          done
       - name: Build the arm64 shared libraries
         run: bash tools/media/build-ffmpeg-macos.sh
       - uses: actions/upload-artifact@v4

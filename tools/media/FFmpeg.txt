@@ -19,3 +19,7 @@ https://github.com/FFmpeg/FFmpeg/tree/release/8.1
 
 macOS arm64 source
 https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz
+
+The macOS decoder includes dav1d (BSD-2-Clause) in libavcodec.
+See LICENSE.dav1d.txt in the optional component.
+https://download.videolan.org/pub/videolan/dav1d/1.5.5/
