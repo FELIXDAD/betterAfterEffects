@@ -5,6 +5,10 @@
 
 use std::sync::{Arc, RwLock};
 
+use bae_model::{AttrSpec, PrimView};
+
+use crate::curve::Curve;
+
 /// What expressions ask about an effect's parameters.
 pub trait EffectParams: Send + Sync {
     /// The id of the parameter of effect `match_name` that `name` names: its
@@ -31,6 +35,12 @@ pub trait EffectParams: Send + Sync {
         let _ = match_name;
         Vec::new()
     }
+    /// Whether the parameter is a slider of whole numbers: it passes through
+    /// them from key to key, where a menu's choice waits for the next key.
+    fn counts(&self, match_name: &str, id: u32) -> bool {
+        let _ = (match_name, id);
+        false
+    }
     /// Whether a plug-in renders the effect: it gets what it keeps besides the
     /// parameters ([`bae_model::effect::STATE_ATTR`]) with them.
     fn is_plugin(&self, match_name: &str) -> bool {
@@ -48,4 +58,26 @@ pub fn set_effect_params(params: Arc<dyn EffectParams>) {
 
 pub(crate) fn effect_params() -> Option<Arc<dyn EffectParams>> {
     PARAMS.read().unwrap().clone()
+}
+
+/// The keyframes of `attr` of `view` as a curve (`None`: there are none), with
+/// what only the effect's definition tells ([`EffectParams::counts`]).
+pub fn curve_of(view: &PrimView<'_>, attr: &str, spec: &AttrSpec) -> Option<Curve> {
+    let curve = Curve::new(&spec.keyframes, crate::schema::curve_kind(attr, spec))?;
+    Some(if counts(view, attr) {
+        curve.counting()
+    } else {
+        curve
+    })
+}
+
+/// Whether `attr` is a slider of whole numbers of the effect `view`.
+pub(crate) fn counts(view: &PrimView<'_>, attr: &str) -> bool {
+    let id = attr.strip_prefix(crate::schema::effect::PARAM_PREFIX);
+    let Some(id) = id.and_then(|id| id.parse().ok()) else {
+        return false;
+    };
+    let name = view.value(crate::schema::effect::MATCH_NAME);
+    name.and_then(|name| name.as_str())
+        .is_some_and(|name| effect_params().is_some_and(|params| params.counts(name, id)))
 }
