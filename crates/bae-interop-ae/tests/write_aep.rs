@@ -357,6 +357,7 @@ fn box_text_keeps_utf16_style_ranges_and_source_keys() {
     let mut emph = text.style.clone();
     emph.font = "Arial-BoldMT".into();
     emph.font_size = 42.;
+    emph.tsume = 50.;
     text.runs.push(StyleRun {
         start: 2,
         style: emph.clone(),
@@ -387,6 +388,7 @@ fn box_text_keeps_utf16_style_ranges_and_source_keys() {
     assert_eq!(d.runs[0].start, 2);
     assert_eq!(d.runs[0].style.font, emph.font);
     assert_eq!(d.runs[0].style.font_size, 42.);
+    assert_eq!((d.style.tsume, d.runs[0].style.tsume), (0., 50.));
     assert_eq!(d.box_size, Some([200., 100.]));
     assert_eq!(d.box_position, Some([-100., -50.]));
 }

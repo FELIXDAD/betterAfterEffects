@@ -1,5 +1,5 @@
 //! `sourceRectAtTime` of styled text in AE 26.2.1 (`ae/text_styles.json`: 100 px
-//! Arial unless a row says otherwise): scripts, small capitals, faux styles,
+//! Arial unless a row says otherwise): scripts, small capitals, faux styles, tsume,
 //! alignment and indents, with and without a box.
 
 use bae_model::{BaselineOption, TextDocument};
@@ -35,6 +35,7 @@ fn styled_text_is_as_large_and_where_ae_has_it() {
                 "baselineShift" => s.baseline_shift = n,
                 "horizontalScale" => s.horizontal_scale = n * 100.0,
                 "verticalScale" => s.vertical_scale = n * 100.0,
+                "tsume" => s.tsume = n * 100.0,
                 "fauxBold" => s.faux_bold = on,
                 "fauxItalic" => s.faux_italic = on,
                 "caps" => (s.small_caps, s.all_caps) = (n == 1.0, n >= 2.0),
