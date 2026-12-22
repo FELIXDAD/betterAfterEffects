@@ -436,6 +436,21 @@ fn show_missing(doc: &mut Interchange) {
     assets.next().expect("there").children.push(missing);
 }
 
+/// The view records after an item of type `ty` (1 a folder, 4 a comp, 7
+/// footage): without them AE takes the file for incomplete.
+pub(super) fn item_views(ty: u16) -> Vec<u8> {
+    let mut out = Chunks::default();
+    if ty == 4 {
+        let mut fee = Chunks::default();
+        fee.leaf(b"ppSn", &150f64.to_be_bytes());
+        out.list(b"FEE ", fee);
+    }
+    if ty != 1 {
+        out.view();
+    }
+    out.0
+}
+
 impl<'a> Index<'a> {
     /// `missing`: an item to show for sources that are not there; `known` and
     /// `free`: see [`assign`].
@@ -617,14 +632,7 @@ impl<'a> Index<'a> {
                 item.list(b"Gide", guides());
             }
             out.list(b"Item", item);
-            if ty == 4 {
-                let mut fee = Chunks::default();
-                fee.leaf(b"ppSn", &150f64.to_be_bytes());
-                out.list(b"FEE ", fee);
-            }
-            if ty != 1 {
-                out.view();
-            }
+            out.0.extend(item_views(ty.into()));
         }
         Ok(())
     }
