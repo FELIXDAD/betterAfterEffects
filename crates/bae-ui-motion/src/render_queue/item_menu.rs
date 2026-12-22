@@ -136,7 +136,7 @@ impl RenderLog {
                         job.comp,
                         job.start,
                         job.end,
-                        job.rate.as_f64()
+                        job.frame_rate.unwrap_or(job.rate).as_f64()
                     );
                     for m in &job.outputs {
                         let _ = writeln!(
@@ -161,7 +161,8 @@ impl RenderLog {
             && let Some((_, out)) = &mut self.file
         {
             let count = (total / job.outputs.len()).max(1);
-            let frame = job.start.max(0) + ((done - 1) % count) as i64;
+            let first = Frames::of(job.rate, job.frame_rate, (job.start.max(0), job.end)).first;
+            let frame = first + ((done - 1) % count) as i64;
             let _ = writeln!(
                 out,
                 "{} · {} · {:.3}s",
