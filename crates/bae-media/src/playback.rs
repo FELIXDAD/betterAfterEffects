@@ -41,6 +41,8 @@ struct Monitor {
     muted: AtomicBool,
     /// Silent, the sound kept at its place ([`AudioOutput::cue`]).
     held: AtomicBool,
+    /// Silent while a picture is late ([`AudioOutput::hold_for_video`]).
+    video_wait: AtomicBool,
     /// The epoch the producer has sound for.
     ready_epoch: AtomicU64,
     /// Stereo peaks (f32 bits; non-negative, so they order like integers) since
@@ -73,6 +75,10 @@ impl Sink {
             while self.ring.peek().is_ok_and(|block| block.epoch < epoch) {
                 self.ring.pop().expect("peeked block");
             }
+            self.monitor.audible.store(false, Ordering::Relaxed);
+            return;
+        }
+        if self.monitor.video_wait.load(Ordering::Acquire) {
             self.monitor.audible.store(false, Ordering::Relaxed);
             return;
         }
@@ -333,6 +339,7 @@ impl AudioOutput {
     }
 
     fn start(&self, from: Time, range: TimeRange, repeat: bool) {
+        self.hold_for_video(false);
         self.set_loop(repeat);
         let epoch = self.monitor.epoch.fetch_add(1, Ordering::AcqRel) + 1;
         let _ = self.commands.send(producer::Command::Seek {
@@ -391,6 +398,12 @@ impl AudioOutput {
         self.monitor.muted.store(muted, Ordering::Relaxed);
     }
 
+    /// Pause the sound while the picture due is late: the callback outputs
+    /// silence and keeps its exact position in the ring.
+    pub fn hold_for_video(&self, hold: bool) {
+        self.monitor.video_wait.store(hold, Ordering::Release);
+    }
+
     /// The callback outputs silence and keeps its exact position in the ring.
     fn hold(&self, hold: bool) {
         self.monitor.held.store(hold, Ordering::Release);
@@ -419,6 +432,7 @@ impl AudioOutput {
     /// Silence queued audio while retaining the device and the prepared sources.
     pub fn stop(&self) {
         self.hold(false);
+        self.hold_for_video(false);
         self.monitor.epoch.fetch_add(1, Ordering::AcqRel);
         let _ = self.commands.send(producer::Command::Stop);
     }
