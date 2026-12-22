@@ -271,6 +271,12 @@ pub fn run(
     let mut runner = Runner::start(&fx.plugin.runner_exe).map_err(|e| e.to_string())?;
     foreground(runner.pid());
     let mut renderer = std::cell::LazyCell::new(make_renderer);
+    let mut preview_error = None;
+    let mut unavailable = |reason: String| {
+        tracing::warn!("plug-in dialog input: {reason}");
+        preview_error.get_or_insert(reason);
+        None
+    };
     let result = runner
         .dialog(
             fx.plugin.path.clone(),
@@ -278,7 +284,7 @@ pub fn run(
             dialog,
             |at, scale| {
                 if at.scale == 0 {
-                    return None;
+                    return unavailable("invalid preview time scale".into());
                 }
                 let renderer = std::cell::LazyCell::force_mut(&mut renderer);
                 let dep = bae_render::effect::LayerDependency::before_effect(
@@ -295,18 +301,20 @@ pub fn run(
                     ..Default::default()
                 };
                 let mut pixels = vec![0; width as usize * height as usize * 4];
-                let Some(frame) = renderer
-                    .render_layer(&scene, &request, &mut frames, &dep, region)
-                    .inspect_err(|err| tracing::warn!("plug-in dialog input: {err}"))
-                    .ok()?
-                else {
+                let frame = match renderer.render_layer(&scene, &request, &mut frames, &dep, region)
+                {
+                    Ok(frame) => frame,
+                    Err(err) => return unavailable(err.to_string()),
+                };
+                let Some(frame) = frame else {
                     // Outside the layer's active span there are no input pixels.
                     return Some(([width, height], pixels));
                 };
-                let image = renderer
-                    .read_rgba8(&frame, bae_render::OutputAlpha::Premultiplied)
-                    .inspect_err(|err| tracing::warn!("plug-in dialog readback: {err}"))
-                    .ok()?;
+                let image =
+                    match renderer.read_rgba8(&frame, bae_render::OutputAlpha::Premultiplied) {
+                        Ok(image) => image,
+                        Err(err) => return unavailable(err.to_string()),
+                    };
                 // The graph clips to available pixels. Return the full input canvas.
                 for (y, row) in image
                     .data
@@ -316,9 +324,10 @@ pub fn run(
                     let offset = ((frame.image.rect.y0 as usize + y) * width as usize
                         + frame.image.rect.x0 as usize)
                         * 4;
-                    pixels
-                        .get_mut(offset..offset + row.len())?
-                        .copy_from_slice(row);
+                    let Some(dest) = pixels.get_mut(offset..offset + row.len()) else {
+                        return unavailable("preview pixels outside the layer".into());
+                    };
+                    dest.copy_from_slice(row);
                 }
                 for p in pixels.as_chunks_mut::<4>().0 {
                     p.rotate_right(1);
@@ -327,13 +336,51 @@ pub fn run(
             },
         )
         .map_err(|e| e.to_string())?;
+    let result = check_preview(result, preview_error)?;
     fx.changes(stage, effect, l.path.clone(), l.time, &previous, result)
+}
+
+// Editors can keep working after a failed checkout. Preserve their answers,
+// but explain a silent return when we know the input could not be supplied.
+fn check_preview(result: DialogResult, error: Option<String>) -> Result<DialogResult, String> {
+    if let Some(error) = error
+        && result.values.is_empty()
+        && result.controls.is_empty()
+        && result.message.is_empty()
+    {
+        return Err(error);
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bae_model::{AuthorId, CommandRegistry};
+
+    #[test]
+    fn empty_reply_reports_failed_input_but_cancel_is_not_an_error() {
+        let error = check_preview(DialogResult::default(), Some("readback failed".into()));
+        assert_eq!(error.unwrap_err(), "readback failed");
+        assert!(check_preview(DialogResult::default(), None).is_ok());
+    }
+
+    #[test]
+    fn failed_checkout_does_not_discard_edits_or_a_plugin_message() {
+        for reply in [
+            DialogResult {
+                values: vec![(1, Value::Float(5.))],
+                ..Default::default()
+            },
+            DialogResult {
+                message: "Editor unavailable".into(),
+                ..Default::default()
+            },
+        ] {
+            let kept = check_preview(reply, Some("readback failed".into())).unwrap();
+            assert!(!kept.values.is_empty() || !kept.message.is_empty());
+        }
+    }
 
     fn opened() -> (Stage, CommandRegistry, AuthorId, Changes) {
         let mut stage = Stage::new();

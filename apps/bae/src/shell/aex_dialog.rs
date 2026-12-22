@@ -6,25 +6,27 @@ use bae_aex::effect::dialog;
 impl Shell {
     pub(super) fn open_aex_dialog(&mut self, params: serde_json::Value) {
         if self.aex_dialog {
+            self.set_notice(tr("A plug-in dialog is already open.").to_owned());
             return;
         }
-        let Ok(request) = serde_json::from_value(params) else {
+        let request = match serde_json::from_value(params) {
+            Ok(request) => request,
+            Err(e) => {
+                self.set_notice(format!("{} {e}", tr("Plug-in dialog failed.")));
+                return;
+            }
+        };
+        let Some(view) = self.view.as_ref() else {
             return;
         };
         #[cfg(windows)]
-        let Some(owner) = self
-            .view
-            .as_ref()
-            .and_then(|v| dialogs::hwnd(&v.window))
-            .map(|h| h.0 as usize)
-        else {
+        let Some(owner) = dialogs::hwnd(&view.window).map(|h| h.0 as usize) else {
+            self.set_notice(tr("Could not get the parent window for the plug-in.").to_owned());
             return;
         };
         #[cfg(not(windows))]
         let owner = 0;
-        let Some(gpu) = self.view.as_ref().map(|v| v.gpu.clone()) else {
-            return;
-        };
+        let gpu = view.gpu.clone();
         let sources = self.app.get_registry::<dyn bae_render::SourceProvider>();
         let effects = self.app.get_registry::<dyn bae_render::Effect>();
         let media = self.app.resource::<Arc<bae_media::MediaLibrary>>().cloned();
@@ -67,7 +69,10 @@ impl Shell {
                 let _ = proxy.send_event(UserEvent::AexDialog(result));
             });
         match started {
-            Ok(_) => self.aex_dialog = true,
+            Ok(_) => {
+                self.aex_dialog = true;
+                self.set_notice(tr("Opening plug-in dialog…").to_owned());
+            }
             Err(e) => self.set_notice(format!("{} {e}", tr("Plug-in dialog failed."))),
         }
     }
@@ -80,6 +85,9 @@ impl Shell {
         self.aex_dialog = false;
         if let Some(view) = &self.view {
             view.window.focus_window();
+            if view.status.notice == tr("Opening plug-in dialog…") {
+                self.set_notice(String::new());
+            }
         }
         match result {
             Ok(changes) => {
@@ -88,7 +96,13 @@ impl Shell {
                     self.request_redraw();
                     return;
                 };
-                if !changes.edits.is_empty() {
+                if changes.edits.is_empty() {
+                    // A plug-in can return success both on Cancel and when its
+                    // external editor never appeared. Do not claim either.
+                    if changes.message.is_empty() {
+                        self.set_notice(tr("The plug-in returned no changes.").to_owned());
+                    }
+                } else {
                     let before = self.document.stage().revision();
                     self.dispatch(
                         event_loop,
