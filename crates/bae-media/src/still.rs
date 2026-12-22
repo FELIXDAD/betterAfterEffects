@@ -413,7 +413,13 @@ fn jpeg_video(info: zune_jpeg::ImageInfo, icc: Option<Vec<u8>>) -> VideoInfo {
 
 /// Read the frame and its own colour tags through a single handle.
 pub(crate) fn decode_jpeg(path: &Path) -> Result<CpuFrame, MediaError> {
-    use std::io::{Read, Seek};
+    decode_jpeg_from(path, open_file(path)?)
+}
+
+pub(crate) fn decode_jpeg_from(
+    path: &Path,
+    mut input: impl std::io::BufRead + std::io::Seek,
+) -> Result<CpuFrame, MediaError> {
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
 
@@ -422,7 +428,6 @@ pub(crate) fn decode_jpeg(path: &Path) -> Result<CpuFrame, MediaError> {
         .set_strict_mode(true)
         .set_max_width(1 << 16)
         .set_max_height(1 << 16);
-    let mut input = open_file(path)?;
     let mut decoder = zune_jpeg::JpegDecoder::new_with_options(&mut input, options);
     decoder
         .decode_headers()
@@ -906,7 +911,7 @@ fn exr_video<'a>(
 }
 
 pub(crate) fn decode_exr(path: &Path) -> Result<CpuFrame, MediaError> {
-    openexr::decode(path, None).map(|(frame, _)| frame)
+    openexr::decode(path, open_file(path)?, None).map(|(frame, _)| frame)
 }
 
 pub(crate) fn decode_exr_gpu(
@@ -914,7 +919,16 @@ pub(crate) fn decode_exr_gpu(
     request: &FrameRequest,
     gpu: &crate::MediaGpu,
 ) -> Result<crate::GpuFrame, MediaError> {
-    let (pixels, channels) = openexr::decode(path, Some(gpu))?;
+    decode_exr_gpu_from(path, open_file(path)?, request, gpu)
+}
+
+pub(crate) fn decode_exr_gpu_from(
+    path: &Path,
+    reader: impl std::io::Read + std::io::Seek + Send,
+    request: &FrameRequest,
+    gpu: &crate::MediaGpu,
+) -> Result<crate::GpuFrame, MediaError> {
+    let (pixels, channels) = openexr::decode(path, reader, Some(gpu))?;
     let mut frame = gpu.upload(&pixels, request)?;
     frame.channels = channels;
     Ok(frame)
