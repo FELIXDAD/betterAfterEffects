@@ -1194,10 +1194,7 @@ unsafe extern "C" fn layer_to_world(
                 // SAFETY: the plug-in is in a command, on its thread.
                 let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
                 if frame.is_none_or(|f| may_move(f, when.layer.id)) {
-                    crate::gaps::once(
-                        crate::gaps::Key::Text("transform at another time".into()),
-                        || "a moving layer's transform at another time: it got the one now".into(),
-                    );
+                    crate::gaps::as_now("a moving layer's transform");
                 }
             }
             let Some(m) = when.layer.to_world else {

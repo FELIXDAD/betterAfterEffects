@@ -45,6 +45,13 @@ fn at_frame(when: &When, t: &ae::A_Time) -> bool {
     super::is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t)
 }
 
+/// The camera at another time than the frame's is the frame's.
+fn note_other_time(frame: &FrameCall) {
+    if active_camera(frame).is_some_and(|id| super::may_move(frame, id)) {
+        crate::gaps::as_now("a moving camera");
+    }
+}
+
 /// AEGP_GetEffectCamera: the comp's active camera layer, null for AE's
 /// default camera.
 pub(super) unsafe extern "C" fn effect_camera(
@@ -62,7 +69,7 @@ pub(super) unsafe extern "C" fn effect_camera(
         return unsupported(call, "the camera outside a frame");
     };
     if !at_frame(&frame.when, t) {
-        return unsupported(call, "the camera at another time");
+        note_other_time(frame);
     }
     *out = match active_camera(frame) {
         Some(id) => frame.layer_handle(id).unwrap_or(std::ptr::null_mut()),
@@ -101,7 +108,7 @@ pub(super) unsafe extern "C" fn effect_camera_matrix(
         return unsupported(call, "the camera outside a frame");
     };
     if !at_frame(&frame.when, t) {
-        return unsupported(call, "the camera at another time");
+        note_other_time(frame);
     }
     let comp = frame_comp(frame);
     let layer =
@@ -273,7 +280,8 @@ mod tests {
     /// (50 mm on 36 mm film) when it is off.
     #[test]
     fn the_effect_sees_the_active_camera() {
-        for camera_on in [true, false] {
+        // The frame's comp time, and another: the same camera.
+        for (camera_on, value) in [(true, 15), (false, 15), (true, 40), (false, 40)] {
             let mut pixels = [0u8; 64];
             let mut input = World {
                 width: 4,
@@ -286,10 +294,7 @@ mod tests {
             Call::running_frame(when(), &mut input, &mut [], &layers, true, |call| {
                 let camera_handle = call.frame.as_mut().unwrap().layer_handle(5).unwrap();
                 let effect_ref: ae::PF_ProgPtr = std::ptr::from_mut(call).cast();
-                let t = ae::A_Time {
-                    value: 15,
-                    scale: 30,
-                };
+                let t = ae::A_Time { value, scale: 30 };
                 // SAFETY: the running frame's call; out values are locals.
                 unsafe {
                     let mut camera = std::ptr::null_mut();

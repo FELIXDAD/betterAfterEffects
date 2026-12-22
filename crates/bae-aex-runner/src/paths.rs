@@ -85,8 +85,8 @@ unsafe extern "C" fn path_info(
     }
 }
 
-/// PF_CheckoutPath: the path now (BAE sends the frame's masks only); a
-/// deleted path gives null.
+/// PF_CheckoutPath: the path now (BAE sends the frame's masks only), at other
+/// times too; a deleted path gives null.
 unsafe extern "C" fn checkout_path(
     effect_ref: ae::PF_ProgPtr,
     id: ae::PF_PathID,
@@ -106,7 +106,7 @@ unsafe extern "C" fn checkout_path(
         return bad();
     };
     if !frame.is_now(time, scale) {
-        return unsupported(call, "a mask path at another time");
+        crate::gaps::as_now("a mask path");
     }
     *out = frame
         .masks
