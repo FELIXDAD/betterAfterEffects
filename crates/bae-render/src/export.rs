@@ -2327,6 +2327,30 @@ impl Run<'_> {
     }
 }
 
+/// How long an export waits for what a frame lacks.
+const UNFINISHED: Duration = Duration::from_secs(60);
+
+/// A frame with everything in it. The preview shows a frame before a shader
+/// is compiled or a file is open and draws it again; an export writes it
+/// once, so it draws until nothing is missing, or fails.
+fn complete_frame(
+    mut render: impl FnMut() -> Result<RenderedFrame, RenderError>,
+) -> Result<RenderedFrame, RenderError> {
+    let started = Instant::now();
+    loop {
+        let frame = render()?;
+        if !frame.incomplete {
+            return Ok(frame);
+        }
+        if started.elapsed() > UNFINISHED {
+            return Err(RenderError::Other(
+                "a part of the picture did not get ready".into(),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Frames effects may render ahead of the one being rendered.
 const MAX_AHEAD: usize = 8;
 
@@ -2530,9 +2554,9 @@ fn export_continuous(
                     .map(|(_, t)| *t)
                     .collect(),
             };
-            let rendered = renderer
-                .render_frame_with(&rc, job.request, Some(&mut frames))
-                .map_err(at)?;
+            let rendered =
+                complete_frame(|| renderer.render_frame_with(&rc, job.request, Some(&mut frames)))
+                    .map_err(at)?;
             for f in &rendered.effect_failures {
                 failures
                     .entry(f.clone())
