@@ -333,10 +333,11 @@ fn item_sort_key(item: &ScannedItem) -> PathBuf {
 /// A [`MediaSource`] over an [`ImageSequence`]: frame index `i` is file number
 /// `first + i`. Each frame is opened with the still-image format of the first
 /// file.
+#[derive(Clone)]
 pub struct ImageSequenceSource {
     format: Arc<dyn MediaFormat>,
-    sequence: ImageSequence,
-    info: MediaInfo,
+    sequence: Arc<ImageSequence>,
+    info: Arc<MediaInfo>,
 }
 
 impl ImageSequenceSource {
@@ -361,8 +362,8 @@ impl ImageSequenceSource {
         }
         Ok(ImageSequenceSource {
             format,
-            sequence,
-            info,
+            sequence: Arc::new(sequence),
+            info: Arc::new(info),
         })
     }
 
@@ -371,14 +372,33 @@ impl ImageSequenceSource {
         &self.sequence
     }
 
-    fn frame_source(&self, index: i64) -> Result<Box<dyn MediaSource>, MediaError> {
+    fn frame_path(&self, index: i64) -> Result<PathBuf, MediaError> {
         check_index(&self.info, index)?;
         let number = self.sequence.first() + index;
         let path = self.sequence.path_for(number);
         if !self.sequence.contains(number) {
             return Err(MediaError::MissingFrame { number, path });
         }
-        self.format.open(&path)
+        Ok(path)
+    }
+
+    /// Independent members do not share a read cursor. Preserve per-frame
+    /// colour and auxiliary channels without a separate header open.
+    pub(crate) fn frame_gpu(
+        &self,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<GpuFrame, MediaError> {
+        let path = self.frame_path(request.index)?;
+        let request = FrameRequest {
+            index: 0,
+            ..*request
+        };
+        match self.format.id() {
+            "jpeg" => gpu.upload(&crate::still::decode_jpeg(&path)?, &request),
+            "exr" => crate::still::decode_exr_gpu(&path, &request, gpu),
+            _ => self.format.open(&path)?.decode_gpu(&request, gpu),
+        }
     }
 }
 
@@ -388,11 +408,15 @@ impl MediaSource for ImageSequenceSource {
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
-        let mut source = self.frame_source(request.index)?;
-        source.decode_cpu(&FrameRequest {
-            index: 0,
-            ..*request
-        })
+        let path = self.frame_path(request.index)?;
+        match self.format.id() {
+            "jpeg" => crate::still::decode_jpeg(&path),
+            "exr" => crate::still::decode_exr(&path),
+            _ => self.format.open(&path)?.decode_cpu(&FrameRequest {
+                index: 0,
+                ..*request
+            }),
+        }
     }
 
     fn decode_gpu(
@@ -400,14 +424,7 @@ impl MediaSource for ImageSequenceSource {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        let mut source = self.frame_source(request.index)?;
-        source.decode_gpu(
-            &FrameRequest {
-                index: 0,
-                ..*request
-            },
-            gpu,
-        )
+        self.frame_gpu(request, gpu)
     }
 
     fn sync_frames(&mut self) -> Option<Vec<i64>> {

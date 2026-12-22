@@ -82,13 +82,13 @@ impl MediaSource for StillSource {
         let video = self.video();
         let (width, height, format, data) = match self.codec {
             StillCodec::Png => decode_png(path)?,
-            StillCodec::Jpeg => decode_jpeg(path)?,
+            StillCodec::Jpeg => return decode_jpeg(path),
             StillCodec::WebP => decode_webp(path)?,
             StillCodec::Tiff => decode_tiff(path)?,
             StillCodec::Dpx(image) => image.decode(path, video)?,
             StillCodec::Hdr => hdr::decode(path)?,
             StillCodec::Exr => {
-                return openexr::decode(path, video, None).map(|(frame, _)| frame);
+                return decode_exr(path);
             }
         };
         Ok(CpuFrame {
@@ -108,10 +108,7 @@ impl MediaSource for StillSource {
         gpu: &crate::MediaGpu,
     ) -> Result<crate::GpuFrame, MediaError> {
         if matches!(self.codec, StillCodec::Exr) {
-            let (pixels, channels) = openexr::decode(&self.info.path, self.video(), Some(gpu))?;
-            let mut frame = gpu.upload(&pixels, request)?;
-            frame.channels = channels;
-            Ok(frame)
+            decode_exr_gpu(&self.info.path, request, gpu)
         } else {
             gpu.upload(&self.decode_cpu(request)?, request)
         }
@@ -128,6 +125,18 @@ fn open_file(path: &Path) -> Result<BufReader<File>, MediaError> {
     File::open(path)
         .map(BufReader::new)
         .map_err(|e| MediaError::io(path, e))
+}
+
+/// Reject implausible headers before a decoder allocates a full plane.
+/// Allow panoramas as well as square images up to 16K on each side.
+fn check_dimensions(path: &Path, width: u64, height: u64) -> Result<(), MediaError> {
+    if width == 0 || height == 0 || width.max(height) > 65536 || width * height > 16384 * 16384 {
+        return Err(MediaError::decode(
+            path,
+            format!("invalid or oversized image: {width} x {height}"),
+        ));
+    }
+    Ok(())
 }
 
 fn still_video(
@@ -189,6 +198,7 @@ impl MediaFormat for PngFormat {
             .read_info()
             .map_err(|e| MediaError::decode(path, e))?;
         let info = reader.info();
+        check_dimensions(path, info.width.into(), info.height.into())?;
         let has_alpha = matches!(
             info.color_type,
             png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
@@ -282,6 +292,11 @@ pub(crate) fn decode_png_from(
     let mut reader = decoder
         .read_info()
         .map_err(|e| MediaError::decode(path, e))?;
+    check_dimensions(
+        path,
+        reader.info().width.into(),
+        reader.info().height.into(),
+    )?;
     let size = reader
         .output_buffer_size()
         .ok_or_else(|| MediaError::decode(path, "image too large"))?;
@@ -368,20 +383,8 @@ impl MediaFormat for JpegFormat {
         let info = decoder
             .info()
             .ok_or_else(|| MediaError::decode(path, "no JPEG header"))?;
-        let mut video = still_video(
-            u32::from(info.width),
-            u32::from(info.height),
-            8,
-            SampleType::UInt,
-            "jpeg",
-        );
-        video.color.matrix = MatrixCoefficients::Identity;
-        video.color.icc_profile = decoder.icc_profile().map(Arc::from);
-        // JFIF density unit 0 means the densities are only an aspect ratio.
-        if info.pixel_density == 0 && info.x_density > 0 && info.y_density > 0 {
-            video.pixel_aspect =
-                PixelAspect::new(u32::from(info.y_density), u32::from(info.x_density));
-        }
+        check_dimensions(path, info.width.into(), info.height.into())?;
+        let video = jpeg_video(info, decoder.icc_profile());
         Ok(Box::new(StillSource::new(
             path,
             "jpeg",
@@ -391,26 +394,77 @@ impl MediaFormat for JpegFormat {
     }
 }
 
-fn decode_jpeg(path: &Path) -> Result<Decoded, MediaError> {
+fn jpeg_video(info: zune_jpeg::ImageInfo, icc: Option<Vec<u8>>) -> VideoInfo {
+    let mut video = still_video(
+        u32::from(info.width),
+        u32::from(info.height),
+        8,
+        SampleType::UInt,
+        "jpeg",
+    );
+    video.color.matrix = MatrixCoefficients::Identity;
+    video.color.icc_profile = icc.map(Arc::from);
+    // JFIF density unit 0 means the densities are only an aspect ratio.
+    if info.pixel_density == 0 && info.x_density > 0 && info.y_density > 0 {
+        video.pixel_aspect = PixelAspect::new(u32::from(info.y_density), u32::from(info.x_density));
+    }
+    video
+}
+
+/// Read the frame and its own colour tags through a single handle.
+pub(crate) fn decode_jpeg(path: &Path) -> Result<CpuFrame, MediaError> {
+    use std::io::{Read, Seek};
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
 
     let options = DecoderOptions::default()
         .jpeg_set_out_colorspace(ColorSpace::RGBA)
+        .set_strict_mode(true)
         .set_max_width(1 << 16)
         .set_max_height(1 << 16);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(open_file(path)?, options);
-    let data = decoder
-        .decode()
+    let mut input = open_file(path)?;
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(&mut input, options);
+    decoder
+        .decode_headers()
         .map_err(|e| MediaError::decode(path, format!("{e:?}")))?;
     let info = decoder
         .info()
         .ok_or_else(|| MediaError::decode(path, "no JPEG header"))?;
     let (width, height) = (u32::from(info.width), u32::from(info.height));
+    check_dimensions(path, width.into(), height.into())?;
+    // zune can synthesize pixels from an empty scan even in strict mode.
+    // Within the entropy stream a literal FF must be stuffed as FF 00.
+    let video = jpeg_video(info, decoder.icc_profile());
+    drop(decoder);
+    let mut first = [0; 2];
+    input
+        .read_exact(&mut first)
+        .map_err(|e| MediaError::io(path, e))?;
+    if first[0] == 0xff && first[1] != 0 {
+        return Err(MediaError::decode(path, "missing JPEG scan data"));
+    }
+    let pos = input
+        .stream_position()
+        .map_err(|e| MediaError::io(path, e))?;
+    input
+        .seek_relative(-(pos as i64))
+        .map_err(|e| MediaError::io(path, e))?;
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(input, options);
+    let data = decoder
+        .decode()
+        .map_err(|e| MediaError::decode(path, format!("{e:?}")))?;
     if data.len() != width as usize * height as usize * 4 {
         return Err(MediaError::decode(path, "unexpected JPEG output size"));
     }
-    Ok((width, height, PixelFormat::Rgba8, data))
+    Ok(CpuFrame {
+        width,
+        height,
+        format: PixelFormat::Rgba8,
+        data,
+        alpha: video.alpha,
+        color: video.color,
+        pixel_aspect: video.pixel_aspect,
+    })
 }
 
 // ---- WebP ------------------------------------------------------------------
@@ -521,6 +575,7 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
 
     let err = |e: tiff::TiffError| MediaError::decode(path, e);
     let (width, height) = decoder.dimensions().map_err(err)?;
+    check_dimensions(path, width.into(), height.into())?;
     let photometric: u16 = decoder
         .find_tag_unsigned(Tag::PhotometricInterpretation)
         .map_err(err)?
@@ -785,47 +840,7 @@ impl MediaFormat for ExrFormat {
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
         let meta = exr::meta::MetaData::read_from_file(path, false)
             .map_err(|e| MediaError::decode(path, e))?;
-        let (part, ids) = openexr::root_rgba(&meta.headers)
-            .ok_or_else(|| MediaError::decode(path, "no flat image layer"))?;
-        let header = &meta.headers[part];
-        let alpha = ids[3].is_some();
-        let attrs = &header.shared_attributes;
-        let display = attrs.display_window;
-        let float = header
-            .channels
-            .list
-            .iter()
-            .any(|c| c.sample_type != exr::meta::attribute::SampleType::F16);
-        let mut video = still_video(
-            display.size.0 as u32,
-            display.size.1 as u32,
-            if float { 32 } else { 16 },
-            if float {
-                SampleType::Float
-            } else {
-                SampleType::Half
-            },
-            &format!("exr/{}", format!("{:?}", header.compression).to_lowercase()),
-        );
-        video.alpha = if alpha
-            || header.own_attributes.layer_position != display.position
-            || header.layer_size != display.size
-        {
-            AlphaMode::Premultiplied
-        } else {
-            AlphaMode::Opaque
-        };
-        video.color = ColorInfo::linear_bt709();
-        if let Some(c) = attrs.chromaticities {
-            let xy = |v: exr::math::Vec2<f32>| [v.0, v.1];
-            video.color.primaries = ColorPrimaries::from_chromaticities(Chromaticities {
-                red: xy(c.red),
-                green: xy(c.green),
-                blue: xy(c.blue),
-                white: xy(c.white),
-            });
-        }
-        video.pixel_aspect = PixelAspect::from_f32(attrs.pixel_aspect);
+        let (video, attrs) = exr_video(path, &meta.headers)?;
         let mut source = StillSource::new(path, "exr", StillCodec::Exr, video);
         source.info.timecode = attrs.time_code.map(|tc| Timecode {
             hours: tc.hours,
@@ -836,6 +851,73 @@ impl MediaFormat for ExrFormat {
         });
         Ok(Box::new(source))
     }
+}
+
+fn exr_video<'a>(
+    path: &Path,
+    headers: &'a [exr::meta::header::Header],
+) -> Result<(VideoInfo, &'a exr::meta::header::ImageAttributes), MediaError> {
+    let (part, ids) = openexr::root_rgba(headers)
+        .ok_or_else(|| MediaError::decode(path, "no flat image layer"))?;
+    let header = &headers[part];
+    let alpha = ids[3].is_some();
+    let attrs = &header.shared_attributes;
+    let display = attrs.display_window;
+    check_dimensions(path, display.size.0 as u64, display.size.1 as u64)?;
+    for part in headers {
+        check_dimensions(path, part.layer_size.0 as u64, part.layer_size.1 as u64)?;
+    }
+    let float = header
+        .channels
+        .list
+        .iter()
+        .any(|c| c.sample_type != exr::meta::attribute::SampleType::F16);
+    let mut video = still_video(
+        display.size.0 as u32,
+        display.size.1 as u32,
+        if float { 32 } else { 16 },
+        if float {
+            SampleType::Float
+        } else {
+            SampleType::Half
+        },
+        &format!("exr/{}", format!("{:?}", header.compression).to_lowercase()),
+    );
+    video.alpha = if alpha
+        || header.own_attributes.layer_position != display.position
+        || header.layer_size != display.size
+    {
+        AlphaMode::Premultiplied
+    } else {
+        AlphaMode::Opaque
+    };
+    video.color = ColorInfo::linear_bt709();
+    if let Some(c) = attrs.chromaticities {
+        let xy = |v: exr::math::Vec2<f32>| [v.0, v.1];
+        video.color.primaries = ColorPrimaries::from_chromaticities(Chromaticities {
+            red: xy(c.red),
+            green: xy(c.green),
+            blue: xy(c.blue),
+            white: xy(c.white),
+        });
+    }
+    video.pixel_aspect = PixelAspect::from_f32(attrs.pixel_aspect);
+    Ok((video, attrs))
+}
+
+pub(crate) fn decode_exr(path: &Path) -> Result<CpuFrame, MediaError> {
+    openexr::decode(path, None).map(|(frame, _)| frame)
+}
+
+pub(crate) fn decode_exr_gpu(
+    path: &Path,
+    request: &FrameRequest,
+    gpu: &crate::MediaGpu,
+) -> Result<crate::GpuFrame, MediaError> {
+    let (pixels, channels) = openexr::decode(path, Some(gpu))?;
+    let mut frame = gpu.upload(&pixels, request)?;
+    frame.channels = channels;
+    Ok(frame)
 }
 
 /// The still-image formats of this module.
