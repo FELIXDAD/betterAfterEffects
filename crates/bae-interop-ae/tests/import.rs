@@ -2641,6 +2641,49 @@ fn essential_groups_and_comments_round_trip() {
     }
 }
 
+/// Projects of earlier AE versions have the list under other tags only.
+#[test]
+fn earlier_essential_graphics_lists_are_read() {
+    let names = |bytes: &[u8]| {
+        let doc = bae_interop_ae::aep::read_aep(bytes, "x.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("x.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        let kinds = PrimPath::new("/Kinds").unwrap();
+        let published = bae_model::essential::properties(&r.stage, &kinds);
+        published.into_iter().map(|p| p.name).collect::<Vec<_>>()
+    };
+    let mut bytes = fixture_bytes("t46");
+    let all = names(&bytes);
+    assert_eq!(all.len(), 16);
+    // Each has the kinds of properties its version knew.
+    let second: Vec<_> = all.iter().filter(|n| *n != "Ramp Shape").cloned().collect();
+    let first = [
+        "Fill Color",
+        "Text",
+        "Color",
+        "Checkbox",
+        "Slider",
+        "Opacity",
+    ];
+    for (newer, listed) in [
+        (b"CIF3", &second[..]),
+        (b"CIF2", &first.map(str::to_owned)[..]),
+    ] {
+        let at: Vec<usize> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| w == newer)
+            .map(|(i, _)| i)
+            .collect();
+        assert!(!at.is_empty());
+        for i in at {
+            bytes[i..i + 4].copy_from_slice(b"none");
+        }
+        assert_eq!(names(&bytes), listed);
+    }
+}
+
 /// Another text for a comment of AE's goes into its text; its title in AE
 /// stays.
 #[test]
