@@ -279,6 +279,7 @@ impl Standalone {
                     label: Some("bae.effects.standalone"),
                 }),
         );
+        self.gpu.flush_writes();
         let index = self.gpu.queue().submit([encoder.finish()]);
         for slot in &mut self.pool {
             slot.1 = false;
@@ -364,6 +365,7 @@ impl EffectTarget for Standalone {
                 label: Some("bae.effects.standalone"),
             });
         let done = std::mem::replace(&mut self.encoder, fresh);
+        self.gpu.flush_writes();
         self.gpu.queue().submit([done.finish()]);
     }
 

@@ -452,6 +452,22 @@ pub struct PreparedFrame {
     plan: Built,
 }
 
+/// How much of the GPU's memory textures of the last few frames may take while
+/// frames are rendered one after another ([`TexturePool::set_working_budget`]):
+/// an eighth of BAE's limit, nothing while it is over it.
+fn working_budget() -> u64 {
+    const UNKNOWN: u64 = 1 << 30;
+    #[cfg(feature = "media")]
+    {
+        if bae_media::memory::under_pressure() {
+            return 0;
+        }
+        bae_media::memory::gpu_memory().map_or(UNKNOWN, |memory| memory.limit() / 8)
+    }
+    #[cfg(not(feature = "media"))]
+    UNKNOWN
+}
+
 struct Built {
     graph: RenderGraph,
     warnings: Vec<String>,
@@ -620,6 +636,7 @@ impl Renderer {
     /// hold at once. Only textures of the bucketed size are reused: a frame
     /// renders the same bytes whatever the pool holds.
     pub fn set_continuous(&mut self, on: bool) {
+        self.pool.set_working_budget(working_budget());
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(false);
         if !on {
@@ -640,6 +657,7 @@ impl Renderer {
     /// frame to frame (a moving layer and its effects) would never be found
     /// again, and would hold textures and the GPU budget the pool then lacks.
     pub fn set_continuous_preview(&mut self, on: bool) {
+        self.pool.set_working_budget(working_budget());
         self.pool.set_continuous(on);
         self.pool.set_reuse_larger(on);
         if !on {
@@ -940,6 +958,7 @@ impl Renderer {
             }
             self.pool
                 .set_idle_budget(bae_media::memory::scaled(self.pool_idle_bytes));
+            self.pool.set_working_budget(working_budget());
             if bae_media::memory::under_pressure() {
                 self.mask_buffers.release();
                 self.pool.trim();
