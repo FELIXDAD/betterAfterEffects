@@ -223,6 +223,8 @@ fn scene() -> Stage {
 
             let txt = b.layer(MAIN, "Txt", "text");
             let mut doc = TextDocument::new("Hello World", "ArialMT", 50.0);
+            // As the Character panel had it: "default", upright in a column.
+            doc.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;
             doc.style.fill_color = [1.0, 0.0, 0.0, 1.0];
             doc.style.stroke_width = 1.0;
             b.set(&txt, "text:source", Value::TextDocument(Box::new(doc)));

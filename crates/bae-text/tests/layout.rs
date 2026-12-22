@@ -821,6 +821,15 @@ fn vertical_text_stands_where_ae_puts_it() {
             false,
             [-281.01, 142.32, 561.52, 1715.82],
         ),
+        // A space takes its own width.
+        (
+            ARIAL,
+            "H H",
+            UprightRoman,
+            PLAIN,
+            false,
+            [-281.01, 142.32, 561.52, 1993.65],
+        ),
         (
             ARIAL,
             "HH",

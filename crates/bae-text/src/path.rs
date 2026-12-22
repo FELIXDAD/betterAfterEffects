@@ -199,6 +199,8 @@ pub fn place_on_path(
             })
             .collect();
         let start = match justification {
+            // Without a box a justified line is aligned left.
+            _ if justification.starts_with("justify") && layout.box_rect.is_none() => first,
             // Both margins move it (AE).
             "center" | "justify_last_center" => (len - line.width) / 2.0 + first + last - len,
             "right" | "justify_last_right" => last - line.width,

@@ -436,7 +436,9 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     s.baseline_shift = num("9").unwrap_or(0.0);
     match num("12") {
         Some(1.0) => s.small_caps = true,
-        Some(2.0) => s.all_caps = true,
+        // All Small Caps (3) look like All Caps: AE makes only lower case
+        // letters smaller.
+        Some(2.0 | 3.0) => s.all_caps = true,
         _ => {}
     }
     s.baseline_option = match num("13") {

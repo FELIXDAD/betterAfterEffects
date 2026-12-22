@@ -35,10 +35,17 @@ use crate::fonts::{FontMatch, FontSystem};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
-/// Faux bold: outline offset per side, in em (AE-TXT-023, BAE decision until measured).
-pub const FAUX_BOLD_OFFSET_EM: f64 = 0.02;
-/// Faux italic shear angle in degrees (AE-TXT-023, BAE decision until measured).
-pub const FAUX_ITALIC_DEGREES: f64 = 12.0;
+/// Faux bold: outline offset per side and what it adds to a character's advance,
+/// in em (AE 26.2.1, AE-TXT-023).
+pub const FAUX_BOLD_OFFSET_EM: f64 = 0.027;
+/// Faux italic shear angle in degrees (AE 26.2.1).
+pub const FAUX_ITALIC_DEGREES: f64 = 10.0;
+/// Superscript and subscript: their size and how far they stand above or below
+/// the baseline, in em (AE 26.2.1).
+const SCRIPT_SIZE: f64 = 0.583;
+const SCRIPT_SHIFT: f64 = 0.333;
+/// Small capitals made from capitals (AE 26.2.1).
+const SMALL_CAPS_SIZE: f64 = 0.7;
 
 /// Paragraph justification (AE-TXT-028).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -932,14 +939,23 @@ struct DisplayText {
     text: String,
     /// For every char of `text`: (byte offset in `text`, char index in the document).
     map: Vec<(usize, usize)>,
+    /// Byte ranges of `text` drawn as smaller capitals.
+    small: Vec<Range<usize>>,
 }
 
 impl DisplayText {
     /// Normalises breaks (CR, LF, CRLF → paragraph break `\n`; ETX → line
-    /// separator) and applies All Caps.
-    fn new(doc: &TextDocument, source: &str, start: usize) -> Self {
+    /// separator) and applies All Caps, and Small Caps where the font (`own_small_caps`)
+    /// has none of its own.
+    fn new(
+        doc: &TextDocument,
+        source: &str,
+        start: usize,
+        mut own_small_caps: impl FnMut(&str) -> bool,
+    ) -> Self {
         let mut text = String::with_capacity(source.len());
         let mut map = Vec::with_capacity(source.len());
+        let mut small: Vec<Range<usize>> = Vec::new();
         let chars: Vec<char> = source.chars().collect();
         let mut i = 0;
         while i < chars.len() {
@@ -966,11 +982,33 @@ impl DisplayText {
                         push(u, &mut text);
                     }
                 }
+                _ if c.is_lowercase()
+                    && doc.style_at(start + i).small_caps
+                    && !own_small_caps(&doc.style_at(start + i).font) =>
+                {
+                    let from = text.len();
+                    for u in c.to_uppercase() {
+                        push(u, &mut text);
+                    }
+                    match small.last_mut().filter(|r| r.end == from) {
+                        Some(last) => last.end = text.len(),
+                        None => small.push(from..text.len()),
+                    }
+                }
                 _ => push(c, &mut text),
             }
             i += 1;
         }
-        Self { text, map }
+        Self { text, map, small }
+    }
+
+    /// The size of the character at `byte` as a part of its style's.
+    fn size_at(&self, byte: usize) -> f64 {
+        let i = self.small.partition_point(|r| r.end <= byte);
+        match self.small.get(i).is_some_and(|r| r.start <= byte) {
+            true => SMALL_CAPS_SIZE,
+            false => 1.0,
+        }
     }
 
     /// Document char index of the display byte offset `byte`.
@@ -1051,7 +1089,7 @@ pub(crate) fn shape_text_varied(
         .chain(std::iter::once(doc.text.len()))
     {
         let source = &doc.text[from..end];
-        let display = DisplayText::new(doc, source, start);
+        let display = DisplayText::new(doc, source, start, |font| fonts.has_small_caps(font));
         let count = source.chars().count();
         shape_paragraph(
             fonts,
@@ -1079,7 +1117,7 @@ fn size(style: &TextStyle) -> f64 {
         * if style.baseline_option == BaselineOption::Normal {
             1.
         } else {
-            0.6
+            SCRIPT_SIZE
         }
 }
 
@@ -1095,14 +1133,15 @@ fn scale_basis(style: &TextStyle) -> Affine {
     Affine::scale_non_uniform(1., v / h_scale(style))
 }
 
+/// What tracking adds after a character.
+fn tracking(style: &TextStyle) -> f64 {
+    size(style) * style.tracking / 1000. * h_scale(style)
+}
+
+/// [`tracking`] and what faux bold adds to the character itself.
 fn spacing(style: &TextStyle) -> f64 {
-    size(style)
-        * (style.tracking / 1000. * h_scale(style)
-            + if style.faux_bold {
-                2. * FAUX_BOLD_OFFSET_EM
-            } else {
-                0.
-            })
+    let bold = f64::from(style.faux_bold) * FAUX_BOLD_OFFSET_EM;
+    tracking(style) + size(style) * h_scale(style) * bold
 }
 
 /// AE's default box baseline (Ascent) measures the lowercase ascender at the
@@ -1152,8 +1191,12 @@ fn shape_paragraph(
 ) {
     let doc_len = source.end;
     let p = doc.paragraph_at(source.start);
-    let justification = Justification::from_token(&p.justification);
     let paragraph = out.box_rect.filter(|_| !out.vertical());
+    let justification = match Justification::from_token(&p.justification) {
+        // Without a box there is nothing to fill (AE).
+        j if j.is_justify() && out.box_rect.is_none() => Justification::Left,
+        j => j,
+    };
     let base = doc.style_at(source.start);
     let relevant = doc.runs.partition_point(|r| r.start <= source.start)
         ..doc.runs.partition_point(|r| r.start < source.end);
@@ -1247,6 +1290,20 @@ fn shape_paragraph(
             StyleProperty::LetterSpacing(spacing(style) as f32),
             range.clone(),
         );
+        let small = display.small.iter();
+        for r in small.map(|r| r.start.max(range.start)..r.end.min(range.end)) {
+            if !r.is_empty() {
+                let em = size(style) * SMALL_CAPS_SIZE;
+                builder.push(
+                    StyleProperty::FontSize((em * h_scale(style)) as f32),
+                    r.clone(),
+                );
+                builder.push(
+                    StyleProperty::LetterSpacing((spacing(style) * SMALL_CAPS_SIZE) as f32),
+                    r,
+                );
+            }
+        }
         builder.push(
             StyleProperty::LineHeight(parley::LineHeight::FontSizeRelative(AUTO_LEADING as f32)),
             range.clone(),
@@ -1255,6 +1312,7 @@ fn shape_paragraph(
         if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
             tags.extend([r#""liga" 0"#, r#""clig" 0"#, r#""dlig" 0"#]);
         }
+        // A font without them has capitals there already ([`DisplayText`]).
         if style.small_caps {
             tags.push(r#""smcp" 1"#);
         }
@@ -1371,7 +1429,10 @@ fn shape_paragraph(
             .trim_end()
             .char_indices()
             .next_back()
-            .map_or(0., |(i, _)| spacing(line_style(bytes.start + i)));
+            .map_or(0., |(i, _)| {
+                let at = bytes.start + i;
+                tracking(line_style(at)) * display.size_at(at)
+            });
         let m = line.metrics();
         // Metrics of fonts shaped at the horizontal scale, back to the
         // vertical one.
@@ -1383,11 +1444,15 @@ fn shape_paragraph(
                 let height = line
                     .runs()
                     .filter_map(|run| {
-                        let nominal_size = run
-                            .clusters()
-                            .map(|cluster| size(line_style(cluster.text_range().start)))
-                            .reduce(f64::max)?;
-                        box_ascender(&run, nominal_size)
+                        let styles = || {
+                            let clusters = run.clusters();
+                            clusters.map(|cluster| line_style(cluster.text_range().start))
+                        };
+                        let nominal_size = styles().map(|s| s.font_size).reduce(f64::max)?;
+                        // Faux bold letters stand half of what they grow lower (AE).
+                        let bold = styles().filter(|s| s.faux_bold).map(|s| s.font_size);
+                        let grown = bold.fold(0., f64::max) * FAUX_BOLD_OFFSET_EM / 2.;
+                        Some(box_ascender(&run, nominal_size)? + grown)
                     })
                     .reduce(f64::max)
                     .unwrap_or(ascent);
@@ -1401,12 +1466,11 @@ fn shape_paragraph(
             }
             _ => out.lines[line_index - 1].baseline + leading,
         } + if local_line == 0 {
-            p.space_before
-                + if source.start > 0 {
-                    doc.paragraph_at(source.start - 1).space_after
-                } else {
-                    0.
-                }
+            // The first paragraph starts at the top all the same (AE).
+            match source.start {
+                0 => 0.,
+                start => p.space_before + doc.paragraph_at(start - 1).space_after,
+            }
         } else {
             0.
         };
@@ -1457,7 +1521,12 @@ fn shape_paragraph(
                     b.x0 + p.left_indent + indent,
                     b.width() - p.left_indent - p.right_indent - indent,
                 ),
-                None => (p.left_indent + indent, 0.0),
+                // Point text: the side it is aligned to counts (AE).
+                None => match justification {
+                    Justification::Center => (indent, 0.0),
+                    Justification::Right => (indent - p.right_indent, 0.0),
+                    _ => (p.left_indent + indent, 0.0),
+                },
             };
             match (justification.simple(), paragraph.is_some()) {
                 (Justification::Center, true) => start + (avail - width) / 2.0,
@@ -1476,12 +1545,14 @@ fn shape_paragraph(
             let mut clusters = run.visual_clusters().peekable();
             while let Some(first) = clusters.peek() {
                 let style = line_style(first.text_range().start);
+                let part = display.size_at(first.text_range().start);
                 let paint = document_paint(style);
+                let script = SCRIPT_SHIFT * style.font_size * style.vertical_scale / 100.;
                 let shift = style.baseline_shift
                     + match style.baseline_option {
                         BaselineOption::Normal => 0.,
-                        BaselineOption::Superscript => style.font_size * 0.35,
-                        BaselineOption::Subscript => -style.font_size * 0.2,
+                        BaselineOption::Superscript => script,
+                        BaselineOption::Subscript => -script,
                     };
                 let mut out_run = GlyphRun {
                     basis: scale_basis(style),
@@ -1496,6 +1567,8 @@ fn shape_paragraph(
                         .collect(),
                     embolden: ((f64::from(style.faux_bold) + f64::from(synthesis.embolden()))
                         * FAUX_BOLD_OFFSET_EM
+                        * h_scale(style)
+                        * part
                         * size(style)) as f32,
                     skew_degrees: (if style.faux_italic {
                         FAUX_ITALIC_DEGREES
@@ -1505,14 +1578,15 @@ fn shape_paragraph(
                         + synthesis.skew().unwrap_or(0.),
                     glyphs: Vec::new(),
                 };
-                let nominal = size(style);
+                let nominal = size(style) * part;
                 let capitals = letter_height(&run, 'H', nominal).unwrap_or(nominal);
                 let rise =
                     (nominal + capitals) / 2.0 * (style.vertical_scale / 100.).clamp(0.01, 100.);
                 let tracking = nominal * style.tracking / 1000. * h_scale(style);
-                while let Some(cluster) =
-                    clusters.next_if(|c| std::ptr::eq(style, line_style(c.text_range().start)))
-                {
+                while let Some(cluster) = clusters.next_if(|c| {
+                    let at = c.text_range().start;
+                    std::ptr::eq(style, line_style(at)) && display.size_at(at) == part
+                }) {
                     let src = display.source_range(cluster.text_range(), doc_len);
                     let kind = if cluster.is_hard_line_break() || is_break(display, &cluster) {
                         CharKind::LineBreak
@@ -1751,7 +1825,7 @@ mod tests {
     fn display_text_normalises_breaks_and_caps() {
         let mut d = doc("ab\r\ncd\u{3}eß");
         d.style.all_caps = true;
-        let t = DisplayText::new(&d, &d.text, 0);
+        let t = DisplayText::new(&d, &d.text, 0, |_| false);
         assert_eq!(t.text, "AB\nCD\u{2028}ESS");
         // "SS" both map back to "ß" (char 8).
         assert_eq!(t.source_at(t.text.len() - 1), 8);
@@ -1768,7 +1842,7 @@ mod tests {
         d.style.line_join = TextJoin::Round;
         d.style.stroke_color = Some([1.; 4]);
         d.style.stroke_width = 2.;
-        let t = DisplayText::new(&d, &d.text, 0);
+        let t = DisplayText::new(&d, &d.text, 0, |_| false);
         assert_eq!(t.text, "A\u{661}\u{669}");
         assert_eq!(t.source_at(3), 2);
         assert_eq!(

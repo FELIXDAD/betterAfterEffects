@@ -527,6 +527,12 @@ fn text_documents_read_like_ae_exports_them() {
                     if k == "fill_color" && r["apply_fill"] == false {
                         continue;
                     }
+                    // All Small Caps are drawn as All Caps and read as them;
+                    // `allCaps` in AE is only for the latter.
+                    if k == "all_caps" && at.ends_with("\"allsmallcaps\"") {
+                        assert_eq!(v, true, "{at}");
+                        continue;
+                    }
                     if !json_close(v, &r[k]) {
                         errors.push(format!("{name} {at} {k}: read {v}, AE {}", r[k]));
                     }

@@ -50,8 +50,8 @@ pub fn to_js(v: &Value) -> Json {
 }
 
 /// AE's `BaselineDirection` numbers (AE 26.2): `BASELINE_WITH_STREAM` stands
-/// Latin letters upright; `BASELINE_VERTICAL_ROTATED`, on their side, is what a
-/// new text has.
+/// Latin letters upright; `BASELINE_VERTICAL_ROTATED`, on their side, is what
+/// `resetCharStyle` sets. New text: [`bae_motion::text::new_document`].
 const BASELINE_DIRECTIONS: [(BaselineDirection, u32); 3] = [
     (BaselineDirection::UprightRoman, 11612),
     (BaselineDirection::Default, 11613),
