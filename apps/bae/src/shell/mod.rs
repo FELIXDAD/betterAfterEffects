@@ -34,6 +34,7 @@ mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
+mod play_report;
 mod project_read;
 #[cfg(any(windows, test))]
 mod save_guard;
@@ -574,6 +575,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         app,
         proxy: Proxy::new(proxy),
         smoke: global.smoke_test.map(SmokeTest::new),
+        play_report: play_report::PlayReport::from_env(),
         window_file,
         window_state,
         menu: None,
@@ -784,6 +786,7 @@ struct Shell {
     app: App,
     proxy: Proxy,
     smoke: Option<SmokeTest>,
+    play_report: Option<play_report::PlayReport>,
     window_file: Option<SettingsFile<WindowState>>,
     window_state: WindowState,
     menu: Option<menu::AppMenu>,
@@ -3714,6 +3717,25 @@ impl Shell {
             // Asked (unsaved changes) after the frame, outside the redraw.
             self.pending.push(Invocation::new(ids::QUIT));
             return;
+        }
+        if presented
+            && let Some(report) = &mut self.play_report
+            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            let media = self.app.resource::<Arc<bae_media::MediaLibrary>>();
+            match report.next(&mut self.document, session, media.map(Arc::as_ref)) {
+                play_report::Next::Wait => {}
+                play_report::Next::Press(inv) => self.pending.push(inv),
+                play_report::Next::Done(text) => {
+                    println!("{text}");
+                    tracing::info!("{text}");
+                    self.play_report = None;
+                    event_loop.exit();
+                }
+            }
+            // Playback paces its own frames; this only keeps looking.
+            let look = Instant::now() + Duration::from_millis(200);
+            self.repaint_at = Some(self.repaint_at.map_or(look, |at| at.min(look)));
         }
         if presented && let Some(smoke) = &mut self.smoke {
             smoke.rendered += 1;
