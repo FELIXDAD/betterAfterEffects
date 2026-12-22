@@ -46,6 +46,9 @@ impl Trimmer for MfTrimmer {
         // Packaging also runs without a usable GPU (remote sessions, CI).
         let mut source = Source::open(&request.source)
             .or_else(|_| Source::open_with_hardware(&request.source, false))?;
+        // A private trim reader feeds the encoder in coded coordinates on
+        // both native YUV and RGB paths. The output keeps the track matrix.
+        let display = std::mem::take(&mut source.display);
         let info = source.info().clone();
         let rate = source.rate;
         let sync = source.sync_frames();
@@ -71,6 +74,9 @@ impl Trimmer for MfTrimmer {
         }
         if !plan.passthrough {
             reencode(&mut source, request, &plan)?;
+        }
+        if display.orientation != crate::Orientation::default() {
+            crate::mp4::preserve_matrix(&request.source, &request.output)?;
         }
         Ok(TrimResult {
             files: vec![request.output.clone()],

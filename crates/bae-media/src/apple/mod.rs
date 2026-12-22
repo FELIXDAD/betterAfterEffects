@@ -240,6 +240,7 @@ struct Reader {
 /// An opened movie.
 pub struct AvSource {
     info: MediaInfo,
+    display: crate::orientation::Display,
     asset: Retained<AVURLAsset>,
     track: Retained<AVAssetTrack>,
     rate: FrameRate,
@@ -483,10 +484,13 @@ impl AvSource {
             codec: codec_name(code),
         };
         describe(desc, &mut video);
+        let moov = crate::mp4::read_moov(path);
+        let orientation = moov
+            .as_deref()
+            .and_then(crate::mp4::orientation)
+            .unwrap_or_default();
         if video.alpha.has_alpha()
-            && let Some((alpha, matte)) = crate::mp4::read_moov(path)
-                .as_deref()
-                .and_then(crate::mp4::adobe_alpha)
+            && let Some((alpha, matte)) = moov.as_deref().and_then(crate::mp4::adobe_alpha)
         {
             video.alpha = alpha;
             video.matte = matte;
@@ -534,6 +538,7 @@ impl AvSource {
             sequence: None,
         };
         Ok(AvSource {
+            display: crate::orientation::Display::new(&info, orientation),
             info,
             asset,
             track,
@@ -1358,7 +1363,7 @@ fn reader_error(reader: &AVAssetReader) -> MediaError {
 
 impl MediaSource for AvSource {
     fn info(&self) -> &MediaInfo {
-        &self.info
+        self.display.info(&self.info)
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
@@ -1382,7 +1387,7 @@ impl MediaSource for AvSource {
                 // half floats), converted the same way as on the GPU.
                 crate::yuv::to_rgb(&packed, layout, width, height, &transform).ok_or_else(short)?
             };
-            return Ok(CpuFrame {
+            return Ok(self.display.orientation.frame(CpuFrame {
                 width,
                 height,
                 format,
@@ -1390,7 +1395,7 @@ impl MediaSource for AvSource {
                 alpha: video.alpha,
                 color: rgb_color(&video.color),
                 pixel_aspect: video.pixel_aspect,
-            });
+            }));
         }
         let format = match CVPixelBufferGetPixelFormatType(&buffer) {
             f if f == kCVPixelFormatType_32BGRA => PixelFormat::Bgra8,
@@ -1422,7 +1427,7 @@ impl MediaSource for AvSource {
             }
             CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags::ReadOnly);
         }
-        Ok(CpuFrame {
+        Ok(self.display.orientation.frame(CpuFrame {
             width,
             height,
             format,
@@ -1430,7 +1435,7 @@ impl MediaSource for AvSource {
             alpha: video.alpha,
             color: rgb_color(&video.color),
             pixel_aspect: video.pixel_aspect,
-        })
+        }))
     }
 
     /// Keyframes from the sample table (no media data is read): every full
@@ -1496,6 +1501,7 @@ impl MediaSource for AvSource {
             );
             return gpu.convert_yuv(
                 &YuvTextures {
+                    orientation: self.display.orientation,
                     luma: &luma_view,
                     chroma: &chroma_view,
                     format: if bits > 8 {
@@ -1517,6 +1523,7 @@ impl MediaSource for AvSource {
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         gpu.convert_texture(
             &SourceTexture {
+                orientation: self.display.orientation,
                 view: &view,
                 format,
                 width: video.width.min(texture.width()),

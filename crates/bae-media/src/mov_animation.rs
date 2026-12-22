@@ -669,6 +669,7 @@ impl MediaFormat for AnimationFormat {
 /// bit, alpha as for PNG.
 pub struct AnimationSource {
     info: MediaInfo,
+    display: crate::orientation::Display,
     file: File,
     /// (offset, size) of every frame's sample.
     samples: Vec<(u64, u32)>,
@@ -883,6 +884,10 @@ impl AnimationSource {
             sequence: None,
         };
         Ok(AnimationSource {
+            display: crate::orientation::Display::new(
+                &info,
+                mp4::orientation(&moov).unwrap_or_default(),
+            ),
             info,
             file,
             samples,
@@ -930,7 +935,7 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
 
 impl MediaSource for AnimationSource {
     fn info(&self) -> &MediaInfo {
-        &self.info
+        self.display.info(&self.info)
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
@@ -952,7 +957,7 @@ impl MediaSource for AnimationSource {
             let decoded = crate::prores::decode(&sample, &mut data, threads);
             self.sample = sample;
             decoded.map_err(|e| MediaError::decode(&self.info.path, e))?;
-            return Ok(CpuFrame {
+            return Ok(self.display.orientation.frame(CpuFrame {
                 width: width as u32,
                 height: height as u32,
                 format: PixelFormat::Rgba16,
@@ -960,7 +965,7 @@ impl MediaSource for AnimationSource {
                 pixel_aspect: video.pixel_aspect,
                 alpha: video.alpha,
                 color: video.color.clone(),
-            });
+            }));
         }
         if self.codec == Codec::Png {
             let (at, size) = self.samples[index];
@@ -970,7 +975,7 @@ impl MediaSource for AnimationSource {
                 crate::still::decode_png_from(std::io::Cursor::new(&sample), &self.info.path);
             self.sample = sample;
             let (width, height, format, data) = decoded?;
-            return Ok(CpuFrame {
+            return Ok(self.display.orientation.frame(CpuFrame {
                 width,
                 height,
                 format,
@@ -978,7 +983,7 @@ impl MediaSource for AnimationSource {
                 pixel_aspect: video.pixel_aspect,
                 alpha: video.alpha,
                 color: video.color.clone(),
-            });
+            }));
         }
         if self.decoded != Some(index) {
             let key = key_frame(self.sync.as_deref(), index);
@@ -1003,7 +1008,7 @@ impl MediaSource for AnimationSource {
             }
             self.decoded = Some(index);
         }
-        Ok(CpuFrame {
+        Ok(self.display.orientation.frame(CpuFrame {
             width: width as u32,
             height: height as u32,
             format: PixelFormat::Rgba8,
@@ -1011,7 +1016,7 @@ impl MediaSource for AnimationSource {
             pixel_aspect: video.pixel_aspect,
             alpha: video.alpha,
             color: video.color.clone(),
-        })
+        }))
     }
 
     fn sync_frames(&mut self) -> Option<Vec<i64>> {
@@ -1326,6 +1331,7 @@ mod tests {
         std::fs::write(&path, samples.concat()).unwrap();
         let mut at = 0;
         let mut source = AnimationSource {
+            display: Default::default(),
             info: MediaInfo {
                 path: path.clone(),
                 kind: MediaKind::Movie,

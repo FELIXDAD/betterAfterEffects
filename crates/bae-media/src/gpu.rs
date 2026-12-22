@@ -22,12 +22,21 @@ use std::sync::Arc;
 use bae_gpu::wgpu::util::DeviceExt as _;
 use bae_gpu::{GpuContext, GpuError, transfer, wgpu};
 
+use crate::Orientation;
 use crate::frame::{AlphaOutput, CpuFrame, FrameRequest, GpuFrame, PixelFormat, WORKING_FORMAT};
 use crate::meta::{AlphaMode, ColorInfo, PixelAspect};
 use crate::source::MediaError;
 use crate::timing::{self, Stage};
 use crate::yuv::{YuvLayout, YuvTransform};
 
+// Work in coded coordinates so chroma siting and the last partial downsample
+// block remain tied to the decoder planes. Only the destination is transformed.
+const DISPLAY: &str = r"
+fn display_xy(xy: vec2<u32>, size: vec2<u32>, flags: u32) -> vec2<u32> {
+    let q = select(xy, xy.yx, (flags & 1u) != 0u);
+    return select(q, size - 1u - q, (vec2<u32>(flags) & vec2<u32>(2u, 4u)) != vec2<u32>(0u));
+}
+";
 const SHADER: &str = r"
 struct Params {
     // 0 = keep, 1 = premultiply, 2 = unpremultiply, 3 = force opaque
@@ -41,7 +50,7 @@ struct Params {
     // Size of the picture in the source texture (which may be larger).
     width: u32,
     height: u32,
-    _pad1: u32,
+    orientation: u32,
     _pad2: u32,
     // A premultiplied source's matte colour (taken out when a > 0).
     matte: vec4<f32>,
@@ -77,7 +86,8 @@ fn finish(texel: vec4<f32>) -> vec4<f32> {
 @compute @workgroup_size(8, 8)
 fn convert_float(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(dst);
-    if (id.x >= size.x || id.y >= size.y) { return; }
+    let out_xy = display_xy(id.xy, size, params.orientation);
+    if (any(out_xy >= size)) { return; }
     let d = params.downscale;
     var sum = vec4<f32>(0.0);
     var n = 0.0;
@@ -90,13 +100,14 @@ fn convert_float(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
-    textureStore(dst, id.xy, sum / max(n, 1.0));
+    textureStore(dst, out_xy, sum / max(n, 1.0));
 }
 
 @compute @workgroup_size(8, 8)
 fn convert_uint(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(dst);
-    if (id.x >= size.x || id.y >= size.y) { return; }
+    let out_xy = display_xy(id.xy, size, params.orientation);
+    if (any(out_xy >= size)) { return; }
     let d = params.downscale;
     var sum = vec4<f32>(0.0);
     var n = 0.0;
@@ -109,7 +120,7 @@ fn convert_uint(@builtin(global_invocation_id) id: vec3<u32>) {
             }
         }
     }
-    textureStore(dst, id.xy, sum / max(n, 1.0));
+    textureStore(dst, out_xy, sum / max(n, 1.0));
 }
 ";
 
@@ -131,6 +142,7 @@ struct Yuv {
     downscale: u32,
     width: u32,
     height: u32,
+    orientation: u32,
 };
 
 @group(0) @binding(0) var luma_tex: texture_2d<TEXEL>;
@@ -149,7 +161,8 @@ fn chroma(q: vec2<i32>) -> vec2<f32> {
 @compute @workgroup_size(8, 8)
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let size = textureDimensions(dst);
-    if (id.x >= size.x || id.y >= size.y) { return; }
+    let out_xy = display_xy(id.xy, size, p.orientation);
+    if (any(out_xy >= size)) { return; }
     let d = p.downscale;
     var y = 0.0;
     var n = 0.0;
@@ -177,7 +190,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = (mix(top, bottom, f.y) - vec2<f32>(p.c_offset)) * p.c_scale;
     let v = vec3<f32>((y - p.y_offset) * p.y_scale, c);
     let rgb = vec3<f32>(dot(p.row_r.xyz, v), dot(p.row_g.xyz, v), dot(p.row_b.xyz, v));
-    textureStore(dst, id.xy, vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0));
+    textureStore(dst, out_xy, vec4<f32>(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), 1.0));
 }
 ";
 
@@ -254,7 +267,8 @@ struct Params {
     invert: u32,
     width: u32,
     height: u32,
-    _pad1: [u32; 2],
+    orientation: u32,
+    _pad: u32,
     matte: [f32; 4],
 }
 
@@ -270,6 +284,8 @@ struct YuvParams {
     downscale: u32,
     width: u32,
     height: u32,
+    orientation: u32,
+    _pad: [u32; 3],
 }
 
 /// The downscale factor of `request` (1 = full size).
@@ -287,6 +303,8 @@ struct YuvPipeline {
 /// plane views, for [`MediaGpu::convert_yuv`].
 #[derive(Clone, Debug)]
 pub struct YuvTextures<'a> {
+    /// Transform after unpacking the coded picture.
+    pub orientation: Orientation,
     /// The luma plane: `R8Unorm` / `R16Unorm`, or `R8Uint` / `R16Uint`.
     pub luma: &'a wgpu::TextureView,
     /// The Cb Cr plane (half the size): `Rg8Unorm` / `Rg16Unorm`, or `Rg8Uint`
@@ -323,6 +341,8 @@ pub struct MediaGpu {
 /// Description of a texture to convert with [`MediaGpu::convert_texture`].
 #[derive(Clone, Debug)]
 pub struct SourceTexture<'a> {
+    /// Transform after unpacking the coded picture.
+    pub orientation: Orientation,
     /// A view of the decoder's texture. Float-sampled formats (`*Unorm`,
     /// `*Float`) and `Rgba16Uint` are accepted.
     pub view: &'a wgpu::TextureView,
@@ -351,7 +371,7 @@ impl MediaGpu {
         let device = ctx.device();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae.media.convert"),
-            source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+            source: wgpu::ShaderSource::Wgsl(format!("{DISPLAY}{SHADER}").into()),
         });
         let layout = |label: &str, src_binding: u32, sample_type: wgpu::TextureSampleType| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -435,7 +455,7 @@ impl MediaGpu {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some(label),
                 source: wgpu::ShaderSource::Wgsl(
-                    YUV_SHADER
+                    format!("{DISPLAY}{YUV_SHADER}")
                         .replace("TEXEL", if uint { "u32" } else { "f32" })
                         .into(),
                 ),
@@ -593,7 +613,7 @@ impl MediaGpu {
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                         label: Some("bae.media.upload"),
                     });
-            let picture = (frame.width, frame.height, d);
+            let picture = (frame.width, frame.height, d, Orientation::default());
             self.record_convert(
                 &mut encoder,
                 &view,
@@ -618,15 +638,15 @@ impl MediaGpu {
         let source_alpha = request.alpha_override.unwrap_or(source.alpha);
         let (pass, alpha) = AlphaPass::new(request, source_alpha);
         let d = downscale_of(request);
-        let texture =
-            self.create_frame_texture(source.width.div_ceil(d), source.height.div_ceil(d))?;
+        let (w, h) = source.orientation.size(source.width, source.height);
+        let texture = self.create_frame_texture(w.div_ceil(d), h.div_ceil(d))?;
         let mut encoder =
             self.ctx
                 .device()
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("bae.media.convert"),
                 });
-        let picture = (source.width, source.height, d);
+        let picture = (source.width, source.height, d, source.orientation);
         self.record_convert(
             &mut encoder,
             source.view,
@@ -641,7 +661,7 @@ impl MediaGpu {
             texture,
             alpha,
             color: source.color.clone(),
-            pixel_aspect: source.pixel_aspect,
+            pixel_aspect: source.orientation.aspect(source.pixel_aspect),
         })
     }
 
@@ -657,6 +677,7 @@ impl MediaGpu {
         height: u32,
         color: &ColorInfo,
         pixel_aspect: PixelAspect,
+        orientation: Orientation,
         request: &FrameRequest,
     ) -> Result<GpuFrame, MediaError> {
         if data.len() < layout.len() || width > layout.width || height > layout.height {
@@ -713,6 +734,7 @@ impl MediaGpu {
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
         self.convert_yuv(
             &YuvTextures {
+                orientation,
                 luma: &view(&luma),
                 chroma: &view(&chroma),
                 format: luma_format,
@@ -764,8 +786,8 @@ impl MediaGpu {
             request.alpha_output,
         );
         let d = downscale_of(request);
-        let texture =
-            self.create_frame_texture(source.width.div_ceil(d), source.height.div_ceil(d))?;
+        let (w, h) = source.orientation.size(source.width, source.height);
+        let texture = self.create_frame_texture(w.div_ceil(d), h.div_ceil(d))?;
         let transform = YuvTransform::new(&source.color, source.bits, source.width, source.height);
         let row = |r: [f32; 3]| [r[0], r[1], r[2], 0.0];
         let params = YuvParams {
@@ -778,6 +800,8 @@ impl MediaGpu {
             downscale: d,
             width: source.width,
             height: source.height,
+            orientation: source.orientation.0,
+            _pad: [0; 3],
         };
         let YuvPipeline { layout, pipeline } = self.yuv_pipeline(uint);
         let device = self.ctx.device();
@@ -819,7 +843,11 @@ impl MediaGpu {
             });
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &bind_group, &[]);
-            pass.dispatch_workgroups(texture.width().div_ceil(8), texture.height().div_ceil(8), 1);
+            pass.dispatch_workgroups(
+                source.width.div_ceil(d * 8),
+                source.height.div_ceil(d * 8),
+                1,
+            );
         }
         let submitted = self.ctx.queue().submit([encoder.finish()]);
         let frame = GpuFrame {
@@ -831,7 +859,7 @@ impl MediaGpu {
                 range: crate::meta::ColorRange::Full,
                 ..source.color.clone()
             },
-            pixel_aspect: source.pixel_aspect,
+            pixel_aspect: source.orientation.aspect(source.pixel_aspect),
         };
         Ok((frame, submitted))
     }
@@ -843,7 +871,7 @@ impl MediaGpu {
         encoder: &mut wgpu::CommandEncoder,
         src: &wgpu::TextureView,
         src_format: wgpu::TextureFormat,
-        picture: (u32, u32, u32),
+        picture: (u32, u32, u32, Orientation),
         dst: &wgpu::Texture,
         pass: AlphaPass,
     ) -> Result<(), MediaError> {
@@ -862,7 +890,7 @@ impl MediaGpu {
                 )));
             }
         };
-        let (width, height, downscale) = picture;
+        let (width, height, downscale, orientation) = picture;
         let params = Params {
             alpha_op: pass.op as u32,
             scale,
@@ -870,7 +898,8 @@ impl MediaGpu {
             invert: pass.invert,
             width,
             height,
-            _pad1: [0; 2],
+            orientation: orientation.0,
+            _pad: 0,
             matte: pass.matte,
         };
         let device = self.ctx.device();
@@ -904,7 +933,11 @@ impl MediaGpu {
         });
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind_group, &[]);
-        pass.dispatch_workgroups(dst.width().div_ceil(8), dst.height().div_ceil(8), 1);
+        pass.dispatch_workgroups(
+            width.div_ceil(downscale * 8),
+            height.div_ceil(downscale * 8),
+            1,
+        );
         Ok(())
     }
 
@@ -988,7 +1021,16 @@ mod tests {
             });
             let request = FrameRequest::new(0);
             let frame = gpu
-                .upload_yuv(&data, layout, 7, 5, &color, PixelAspect::SQUARE, &request)
+                .upload_yuv(
+                    &data,
+                    layout,
+                    7,
+                    5,
+                    &color,
+                    PixelAspect::SQUARE,
+                    Orientation::default(),
+                    &request,
+                )
                 .unwrap();
             assert_eq!(frame.color.matrix, MatrixCoefficients::Identity);
             let back = gpu.read_back(&frame).unwrap();
@@ -1020,7 +1062,16 @@ mod tests {
                 ..request
             };
             let small = gpu
-                .upload_yuv(&data, layout, 7, 5, &color, PixelAspect::SQUARE, &half)
+                .upload_yuv(
+                    &data,
+                    layout,
+                    7,
+                    5,
+                    &color,
+                    PixelAspect::SQUARE,
+                    Orientation::default(),
+                    &half,
+                )
                 .unwrap();
             assert_eq!((small.width(), small.height()), (4, 3));
         }
