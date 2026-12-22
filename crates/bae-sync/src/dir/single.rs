@@ -363,8 +363,7 @@ fn hide(folder: &Path) {
 fn restore_interrupted(file: &Path, root: &Path) {
     for done in being_removed(file, root) {
         if holds_no_file(&done) {
-            clear_read_only(&done);
-            let _ = fs::remove_dir_all(&done);
+            remove(&done);
         } else if !root.exists() {
             let _ = fs::rename(&done, root);
         }
@@ -553,11 +552,46 @@ fn lacks_footage(root: &Path, file: &Path) -> Result<bool, SyncError> {
 fn remove(done: &Path) {
     let deadline = Instant::now() + LET_GO;
     clear_read_only(done);
+    #[cfg(windows)]
+    let mut checked_children = false;
     while let Err(e) = fs::remove_dir_all(done)
         && e.kind() != io::ErrorKind::NotFound
-        && Instant::now() < deadline
     {
+        // SMB can refuse to unlink a read-only member of an upgraded
+        // project even when the top-level folder itself is writable.
+        #[cfg(windows)]
+        if !checked_children {
+            checked_children = true;
+            clear_read_only_children(done);
+            continue;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
         std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Only visit the retired folder after removal failed. Never follow a
+/// junction or a symbolic link out to the project's original footage.
+#[cfg(windows)]
+fn clear_read_only_children(dir: &Path) {
+    use std::os::windows::fs::MetadataExt as _;
+    const REPARSE_POINT: u32 = 0x400;
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.file_attributes() & REPARSE_POINT != 0 {
+            continue;
+        }
+        if meta.permissions().readonly() {
+            clear_read_only(&entry.path());
+        }
+        if meta.is_dir() {
+            clear_read_only_children(&entry.path());
+        }
     }
 }
 
