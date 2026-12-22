@@ -517,6 +517,9 @@ fn extreme_controls_draw_finite_pixels() {
         "CC Cylinder",
         "CC Glass",
         "CC Plastic",
+        "CC Flo Motion",
+        "CC Light Wipe",
+        "CC Mr. Smoothie",
     ] {
         let fx = builtin(name);
         let mut rng = Rng::of(name);

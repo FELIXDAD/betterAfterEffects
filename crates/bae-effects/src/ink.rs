@@ -108,7 +108,6 @@ const FROM_INK: &[&str] = &[
     "ADBE Venetian Blinds",
     "CC Grid Wipe",
     "CC Jaws",
-    "CC Light Wipe",
     "CS LineSweep",
     // Utility
     "ADBE Apply Color LUT2",
