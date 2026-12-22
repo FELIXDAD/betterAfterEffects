@@ -3755,7 +3755,9 @@ impl RawProp<'_> {
         report: &mut Vec<ReportItem>,
         layer_path: &str,
     ) -> Option<AttrSpec> {
-        let scale = units[0];
+        // AE keeps a point's speed as a fraction of the height, whatever its
+        // direction (AE 26.2.1).
+        let scale = units[usize::from(self.spatial(mn))];
         let dims = if mn == "ADBE Orientation" {
             3
         } else {

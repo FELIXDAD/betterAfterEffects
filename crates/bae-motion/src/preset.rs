@@ -85,7 +85,6 @@ fn from_ffx(
             definition: e.definition,
             ..Default::default()
         };
-        let [w, h] = ffx.size;
         for (attr, spec) in e.params {
             // Compositing Options (Effect Opacity) stay as AE has them.
             if bae_interop_ae::aep::is_compositing_attr(&attr) {
@@ -107,20 +106,14 @@ fn from_ffx(
             else {
                 continue;
             };
-            let typed = |v: &Value| {
-                let v = bae_interop_ae::param_value(&kind, v)?;
-                Some(match (&kind, v) {
-                    (ParamKind::Point | ParamKind::Point3d, Value::Vec2([x, y])) => {
-                        Value::Vec2([x * w, y * h])
-                    }
-                    (ParamKind::Point | ParamKind::Point3d, Value::Vec3([x, y, z])) => {
-                        Value::Vec3([x * w, y * h, z])
-                    }
-                    (_, v) => v,
-                })
-            };
+            let typed = |v: &Value| bae_interop_ae::param_value(&kind, v);
+            // Points are fractions of the size (z and speeds of the height).
+            let point = matches!(kind, ParamKind::Point | ParamKind::Point3d);
             if spec.keyframes.is_empty() {
-                if let Some(v) = spec.value.as_ref().and_then(typed) {
+                if let Some(mut v) = spec.value.as_ref().and_then(typed) {
+                    if point {
+                        v.scale_points(ffx.size);
+                    }
                     out.values.insert(attr.clone(), v);
                 }
             } else {
@@ -130,6 +123,9 @@ fn from_ffx(
                     .filter_map(|(t, k)| {
                         let mut k = k.clone();
                         k.value = typed(&k.value)?;
+                        if point {
+                            k.scale_points(ffx.size);
+                        }
                         Some((*t, k))
                     })
                     .collect();
