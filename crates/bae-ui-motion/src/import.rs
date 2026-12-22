@@ -1083,8 +1083,11 @@ pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession
 }
 
 pub(crate) fn choose_replacement(cx: &mut PanelContext<'_>, item: PrimPath) {
+    // Which file is asked for, of several that are missing.
+    let name = cx.stage.prim(&item).map(|v| query::display_name(&v));
+    let title = tr("Replace Footage File");
     let request = OpenRequest {
-        title: tr("Replace Footage File").to_owned(),
+        title: name.map_or_else(|| title.to_owned(), |name| format!("{title} ({name})")),
         filters: Vec::new(),
         multiple: false,
         folders: false,

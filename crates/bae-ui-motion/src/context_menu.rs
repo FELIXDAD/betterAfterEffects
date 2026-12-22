@@ -636,32 +636,45 @@ pub(crate) const PROJECT_BLANK: &[Entry] = &[
     RevealProject,
 ];
 
+/// The entries of [`PROJECT_ITEM`], after `$first`.
+macro_rules! project_item {
+    ($($first:tt)*) => {
+        &[
+            $($first)*
+            Only(COMP, &Menu("Composition/Composition Settings...")),
+            Only(COMP, &Menu("Composition/Open in Essential Graphics")),
+            As("New Comp from Selection", "File/New Comp from Selection..."),
+            Off("Replace with Precomp"),
+            Only(COMP, &Menu("File/Create Proxy")),
+            Only(COMP, &Menu("File/Set Proxy")),
+            // AE greys Import with a comp selected.
+            Only(FOOTAGE | FOLDER | SOLID, &Menu("File/Import")),
+            Only(
+                FOOTAGE | FOLDER | SOLID,
+                &Menu("File/Import Recent Footage"),
+            ),
+            Only(FOOTAGE, &Menu("File/Interpret Footage")),
+            Only(FOOTAGE, &Menu("File/Replace Footage")),
+            Only(FOOTAGE, &Menu("File/Reload Footage")),
+            Menu("File/License..."),
+            Only(FOOTAGE, &Menu("File/Reveal in Explorer")),
+            Menu("File/Reveal in Bridge"),
+            Sub("Reveal in Composition", &[]),
+            Off("Solids Folder"),
+            Own("Rename"),
+        ]
+    };
+}
+
 /// Project panel, right-click on an item (comp, footage, folder: the same menu,
 /// AE greys what does not apply to the item: `project.item.comp` / `.footage` /
 /// `.folder`, #600).
-pub(crate) const PROJECT_ITEM: &[Entry] = &[
-    Only(COMP, &Menu("Composition/Composition Settings...")),
-    Only(COMP, &Menu("Composition/Open in Essential Graphics")),
-    As("New Comp from Selection", "File/New Comp from Selection..."),
-    Off("Replace with Precomp"),
-    Only(COMP, &Menu("File/Create Proxy")),
-    Only(COMP, &Menu("File/Set Proxy")),
-    // AE greys Import with a comp selected.
-    Only(FOOTAGE | FOLDER | SOLID, &Menu("File/Import")),
-    Only(
-        FOOTAGE | FOLDER | SOLID,
-        &Menu("File/Import Recent Footage"),
-    ),
-    Only(FOOTAGE, &Menu("File/Interpret Footage")),
-    Only(FOOTAGE, &Menu("File/Replace Footage")),
-    Only(FOOTAGE, &Menu("File/Reload Footage")),
-    Menu("File/License..."),
-    Only(FOOTAGE, &Menu("File/Reveal in Explorer")),
-    Menu("File/Reveal in Bridge"),
-    Sub("Reveal in Composition", &[]),
-    Off("Solids Folder"),
-    Own("Rename"),
-];
+pub(crate) const PROJECT_ITEM: &[Entry] = project_item!();
+
+/// On footage whose file is missing: finding it comes first.
+pub(crate) const PROJECT_MISSING: &[Entry] = project_item!(Own(LINK_MISSING), Sep,);
+
+pub(crate) const LINK_MISSING: &str = "Link Missing Footage...";
 
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
@@ -669,6 +682,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Context menus (AE 26).
     ("Layer Styles", "图层样式"),
     ("Open Effect Controls", "打开效果控件"),
+    (LINK_MISSING, "链接缺失的素材..."),
     // Layer context menu items that are not in the menu bar.
     ("Invert Selection", "反向选择"),
 ];
