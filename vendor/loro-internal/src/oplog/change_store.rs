@@ -10,6 +10,7 @@ use crate::{
     kv_store::KvStore,
     op::Op,
     parent::register_container_and_parent_link,
+    utils::{kv_wrapper::KvExport, shared_kv::SharedKvStore},
     version::{Frontiers, ImVersionVector},
     InternalString, VersionVector,
 };
@@ -19,7 +20,7 @@ use loro_common::{
     ContainerID, Counter, HasCounterSpan, HasId, HasIdSpan, HasLamportSpan, IdLp, IdSpan, Lamport,
     LoroError, LoroResult, PeerID, ID,
 };
-use loro_kv_store::{mem_store::MemKvConfig, MemKvStore};
+use loro_kv_store::mem_store::MemKvConfig;
 use once_cell::sync::OnceCell;
 use rle::{HasLength, Mergable, RlePush, RleVec, Sliceable};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -354,7 +355,7 @@ impl ChangeStore {
             })),
             arena: a.clone(),
             external_vv: Arc::new(Mutex::new(VersionVector::new())),
-            external_kv: Arc::new(Mutex::new(MemKvStore::new(MemKvConfig::default()))),
+            external_kv: Arc::new(Mutex::new(SharedKvStore::new(MemKvConfig::default()))),
             // external_kv: Arc::new(Mutex::new(BTreeMap::default())),
             merge_interval,
             root_history_names: Arc::new(Mutex::new(RootHistoryNamesState::Uninitialized)),
@@ -373,6 +374,16 @@ impl ChangeStore {
         self.flush_and_compact(vv, frontiers);
         let mut kv = self.external_kv.lock();
         kv.export_all()
+    }
+
+    /// BAE patch: [`Self::encode_all`] with the tables left to [`KvExport::write`].
+    pub(super) fn share_all(&self, vv: &VersionVector, frontiers: &Frontiers) -> Option<KvExport> {
+        self.flush_and_compact(vv, frontiers);
+        let shared = self.external_kv.lock().share()?;
+        Some(KvExport {
+            kv: self.external_kv.clone(),
+            shared,
+        })
     }
 
     #[tracing::instrument(skip(self), level = "debug")]

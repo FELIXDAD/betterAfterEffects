@@ -420,13 +420,28 @@ pub(crate) fn parse_header_and_body(
 }
 
 pub(crate) fn export_fast_snapshot(doc: &LoroDoc) -> Result<Vec<u8>, LoroEncodeError> {
-    let snapshot = fast_snapshot::encode_snapshot_inner(doc)?;
+    encode_fast_snapshot(&fast_snapshot::encode_snapshot_inner(doc)?)
+}
+
+/// BAE patch: see `LoroDoc::export_snapshot_aside`.
+pub(crate) fn export_fast_snapshot_parts(
+    oplog_bytes: Bytes,
+    state_bytes: Bytes,
+) -> Result<Vec<u8>, LoroEncodeError> {
+    encode_fast_snapshot(&fast_snapshot::Snapshot {
+        oplog_bytes,
+        state_bytes: Some(state_bytes),
+        shallow_root_state_bytes: Bytes::new(),
+    })
+}
+
+fn encode_fast_snapshot(snapshot: &fast_snapshot::Snapshot) -> Result<Vec<u8>, LoroEncodeError> {
     let expected_len = snapshot
         .encoded_len()
         .and_then(|len| MIN_HEADER_SIZE.checked_add(len))
         .ok_or_else(|| LoroEncodeError::internal("snapshot length overflow"))?;
     let encoded = encode_with_capacity(EncodeMode::FastSnapshot, expected_len, &mut |ans| {
-        fast_snapshot::_encode_snapshot(&snapshot, ans);
+        fast_snapshot::_encode_snapshot(snapshot, ans);
         Ok(())
     })?;
     debug_assert_eq!(encoded.len(), expected_len);

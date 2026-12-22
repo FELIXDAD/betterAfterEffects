@@ -3956,6 +3956,38 @@ impl LoroDoc {
         }
     }
 
+    /// BAE patch: [`Self::export`] of a snapshot for a thread other than the one that
+    /// edits the document: its locks are held only while what changed since the last
+    /// export is encoded (little after [`Self::flush_for_export_step`]); the tables, most
+    /// of the work, are written with the document free. An edit made meanwhile is in the
+    /// next export. Returns the bytes `export` would have, and the version they hold.
+    ///
+    /// `Ok(None)`: not now, a transaction has operations (they are not committed, unlike
+    /// by an export), or the document is detached or shallow: use `export`.
+    pub fn export_snapshot_aside(
+        &self,
+    ) -> Result<Option<(Vec<u8>, VersionVector)>, LoroEncodeError> {
+        let (oplog_kv, state_kv, version) = {
+            let txn = self.txn.lock();
+            if txn.as_ref().is_some_and(|txn| !txn.is_empty()) || self.is_detached() {
+                return Ok(None);
+            }
+            let oplog = self.oplog.lock();
+            let mut state = self.state.lock();
+            if oplog.is_shallow() || state.store.shallow_root_store().is_some() {
+                return Ok(None);
+            }
+            oplog.check_history_parsable()?;
+            let (Some(oplog_kv), Some(state_kv)) = (oplog.share_change_store(), state.store.share())
+            else {
+                return Ok(None);
+            };
+            (oplog_kv, state_kv, oplog.vv().clone())
+        };
+        let bytes = encoding::export_fast_snapshot_parts(oplog_kv.write(), state_kv.write())?;
+        Ok(Some((bytes, version)))
+    }
+
     /// Analyze the container info of the doc
     ///
     /// This is used for development and debugging

@@ -480,11 +480,10 @@ fn copying_footage_in_reports_and_can_be_stopped() {
     assert_eq!(entry(&path, "assets/clip.mov").unwrap().len(), 3 << 20);
 }
 
-/// A document of many megabytes is written from the one in the file and the
-/// edits since, not exported from the one being edited: the same project,
-/// with what someone else saved meanwhile.
+/// A document of many megabytes is written with what someone else saved
+/// meanwhile.
 #[test]
-fn a_large_document_is_written_from_the_one_in_the_file() {
+fn a_large_document_keeps_what_someone_else_saved() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut alice = Project::new();

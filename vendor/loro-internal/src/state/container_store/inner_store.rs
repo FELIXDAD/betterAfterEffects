@@ -3,7 +3,7 @@ use crate::{
     configure::Configure,
     container::idx::ContainerIdx,
     state::{container_store::FRONTIERS_KEY, ContainerCreationContext, ContainerState},
-    utils::kv_wrapper::KvWrapper,
+    utils::kv_wrapper::{KvExport, KvWrapper},
     version::Frontiers,
 };
 use bytes::Bytes;
@@ -502,6 +502,10 @@ impl InnerStore {
             let Some(c) = entry.as_mut() else {
                 continue;
             };
+            // BAE patch: no need to look up the ID of what stays as it is.
+            if deleted.is_empty() && c.is_flushed() {
+                continue;
+            }
             let idx = ContainerIdx::from_index_and_type(slot as u32, c.kind());
             let cid = self.arena.get_container_id(idx).unwrap();
             if cid.is_root() && deleted.contains(&cid) && c.is_deleted_root_value_cleared() {
@@ -562,6 +566,11 @@ impl InnerStore {
         drop(deleted);
         self.kv.set_all(updates);
         next
+    }
+
+    /// BAE patch: see [`KvWrapper::share`].
+    pub(crate) fn share(&self) -> Option<KvExport> {
+        self.kv.share()
     }
 
     pub(crate) fn get_kv_clone(&self) -> KvWrapper {

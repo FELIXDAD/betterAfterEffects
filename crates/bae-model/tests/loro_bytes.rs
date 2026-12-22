@@ -3,7 +3,8 @@
 //! 1.18.0 writes: a fixed sequence of edits with nested mergeable maps (as
 //! bae-model's specs use them) exports a snapshot and updates whose hashes were
 //! taken with the unpatched crate, and reads back. Encoding ahead in steps
-//! (`flush_for_export_step`) between and after edits changes none of it.
+//! (`flush_for_export_step`) between and after edits changes none of it, nor does
+//! writing the tables with the document free (`export_snapshot_aside`).
 
 use loro::{ExportMode, LoroDoc, LoroValue};
 use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
@@ -146,4 +147,83 @@ fn encoding_ahead_waits_for_open_edits() {
     doc.commit();
     assert_eq!(doc.len_changes(), changes + 1);
     assert!(flush(&doc, &mut cursor, usize::MAX) > 0);
+}
+
+/// The snapshot written aside is byte for byte the one `export` writes, each time
+/// again, with edits in between.
+#[test]
+fn a_snapshot_written_aside_has_the_same_bytes() {
+    let (plain, aside) = (edits(), edits());
+    for _ in 0..3 {
+        assert_eq!(
+            hash(&aside.inner().export_snapshot_aside().unwrap().unwrap().0),
+            hash(&plain.export(ExportMode::Snapshot).unwrap())
+        );
+        more_edits(&plain);
+        more_edits(&aside);
+    }
+    // And after it an ordinary export too.
+    assert_eq!(
+        hash(&aside.export(ExportMode::Snapshot).unwrap()),
+        hash(&plain.export(ExportMode::Snapshot).unwrap())
+    );
+}
+
+/// It never commits an open edit, and leaves detached documents to `export`.
+#[test]
+fn a_snapshot_is_not_written_aside_of_an_open_edit() {
+    let doc = edits();
+    let changes = doc.len_changes();
+    doc.get_map("open").insert("a", 1).unwrap();
+    assert!(doc.inner().export_snapshot_aside().unwrap().is_none());
+    doc.get_map("open").insert("b", 2).unwrap();
+    doc.set_next_commit_message("both");
+    doc.commit();
+    assert_eq!(doc.len_changes(), changes + 1);
+    assert!(doc.inner().export_snapshot_aside().unwrap().is_some());
+    doc.detach();
+    assert!(doc.inner().export_snapshot_aside().unwrap().is_none());
+}
+
+/// Edits made while snapshots are written on another thread: every snapshot is the
+/// document at one moment, and nothing is lost.
+#[test]
+fn snapshots_written_aside_of_edits_on_another_thread() {
+    let doc = edits();
+    let (stop, seen) = (std::sync::atomic::AtomicBool::new(false), |d: &LoroDoc| {
+        let map = d.get_map("counts");
+        let at = |k| map.get(k).map(|v| v.get_deep_value());
+        (at("a"), at("b"))
+    });
+    let snapshots = std::thread::scope(|s| {
+        let writer = s.spawn(|| {
+            let mut out = Vec::new();
+            while !stop.load(std::sync::atomic::Ordering::Acquire) {
+                out.extend(doc.inner().export_snapshot_aside().unwrap());
+            }
+            out
+        });
+        for i in 0..2000 {
+            let map = doc.get_map("counts");
+            map.insert("a", i).unwrap();
+            map.insert("b", i).unwrap();
+            doc.commit();
+        }
+        stop.store(true, std::sync::atomic::Ordering::Release);
+        writer.join().unwrap()
+    });
+    let step = (snapshots.len() / 50).max(1);
+    for (bytes, version) in snapshots.iter().step_by(step) {
+        let other = LoroDoc::new();
+        other.import(bytes).unwrap();
+        assert_eq!(other.oplog_vv(), *version);
+        let (a, b) = seen(&other);
+        assert_eq!(a, b);
+    }
+    let last = LoroDoc::new();
+    let (bytes, version) = doc.inner().export_snapshot_aside().unwrap().unwrap();
+    last.import(&bytes).unwrap();
+    assert_eq!(last.get_deep_value(), doc.get_deep_value());
+    assert_eq!(last.oplog_vv(), doc.oplog_vv());
+    assert_eq!(version, doc.oplog_vv());
 }

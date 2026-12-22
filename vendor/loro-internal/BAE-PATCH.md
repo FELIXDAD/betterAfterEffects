@@ -16,7 +16,14 @@
 
 4. `InnerStore::kv_written`（`src/state/container_store/inner_store.rs`）：kv 存储只有 `flush`、`flush_some`、`decode`、`decode_twice` 会往里写（它是私有字段，别处拿到的都是深拷贝，`decode` 给父容器解析器的共享引用只读）。在第一次写之前它是空的，内存里找不到的容器就是新容器，不必把容器 ID 编码成字节再去 kv 里找；读入工程时每个新容器要找两次（`insert_with_txn` 比较旧值、`get_or_create_mut` 建状态），每次都要分配、编码一个很长的 mergeable 名字。第一次写之后照旧去找。
 
+5. `LoroDoc::export_snapshot_aside()`（`src/loro.rs`）：给别的线程用的快照导出，返回和 `export` 相同的字节，以及它们的版本。持有文档的锁时只编码上次导出以后变了的块和容器（先分步编码过就几乎没有剩下的），记下两个 kv 存储当时的内容；建表、压缩、算校验和（占大部分时间）都在放开锁以后做。事务里有未提交的操作、分离或浅文档返回 `None`，调用者改用 `export`。
+   - `src/utils/shared_kv.rs`：`SharedKvStore` 包着原来的 `MemKvStore`。导出借走里面的表（`Arc`）时，新写入的键放在旁边（`recent`），读取先看那里；导出把建好的表放回来（只换一个指针），下一次写入时把旁边的键并进去。没有导出时读写和原来一样，直接落到 `MemKvStore`。
+   - 两个 kv 存储（`ChangeStore::external_kv`、`KvWrapper`）改用它；`KvStore` 多了 `share`、`put_exported` 两个有默认实现的方法；`share_all`、`share_change_store`、`ContainerStore::share`、`InnerStore::share` 是一路转过去的。
+   - `InnerStore::flush` 对已经编码过的容器不再查它的 ID（没有已删除的根容器时）。
+
 ## 为什么
+
+第 5 条：第 1 条之后导出仍要拿着锁建表，约 1.5 ms 每 MiB。保存、自动保存都在后台线程导出，拖动中的编辑要等它：审计工程（1040 层）每次 8–9 ms，4K 240 帧的预算是 4.17 ms。改后 0.1–0.2 ms（`apps/bae` 的 `save_stalls`，每毫秒编辑一次，新旧程序交替各 3 轮，每轮 7 次保存）。
 
 第 4 条：同一读入的 CPU 时间再少约 4%（交替 5 对，整轮 30 次读入的 user+sys）。
 
@@ -36,11 +43,12 @@
 
 - `encoding_ahead_in_steps_changes_no_bytes`：每次提交后编一部分（cursor 跨过后面的编辑继续用）、编完以后再改已经编过的 map、删一个子 map、加一个新的，导出的快照和更新与从不分步的同一串编辑逐字节相同；导出过一次再分步编、再导出，仍然相同。
 - `encoding_ahead_waits_for_open_edits`：有未提交的操作时返回 `Busy`，之后提交，两次插入仍在同一个变更里。
+- `a_snapshot_written_aside_has_the_same_bytes`、`a_snapshot_is_not_written_aside_of_an_open_edit`、`snapshots_written_aside_of_edits_on_another_thread`：放开锁写的快照和 `export` 逐字节相同，之后的编辑和导出也一样；有未提交的操作时不写；另一个线程不停编辑时，每份快照都是某一刻的完整文档。`SharedKvStore` 自己的测试在它的文件里（下面的整套测试会跑到）。
 - `vendored_loro_writes_the_bytes_of_upstream`：与 crates.io 原版算出的哈希比较（见 `vendor/loro-common/BAE-PATCH.md`）。
 
-第 3、4 条不改变任何结果：第 3 条在 debug 构建里每次查边都和原来的解析结果比较（不同就 panic）。两条都用 crates.io 上 loro-internal 1.18.0 自带的全部测试跑过一遍（542 个单元测试和 `tests/` 下的集成测试，含 mergeable 容器的删除、换类型、重新激活、checkout、导入），全部通过。跑法：把本目录和 `vendor/loro-common` 拷到仓库外的一个新工作区（根 `Cargo.toml` 里 `[patch.crates-io] loro-common = { path = … }`，带上仓库的 `rust-toolchain.toml` 和 `Cargo.lock`），换回注册表里原版的 `Cargo.toml` 并拷回 `tests/`，给测试用的 `dev_utils`（loro 仓库内部的 crate）写个桩（`ByteSize`、`setup_test_log`、`get_mem_usage`），然后 `cargo test -p loro-internal --features counter --lib --tests`。
+第 3–5 条不改变任何结果：第 3 条在 debug 构建里每次查边都和原来的解析结果比较（不同就 panic）。三条都用 crates.io 上 loro-internal 1.18.0 自带的全部测试跑过一遍（542 个单元测试和 `tests/` 下的集成测试，含 mergeable 容器的删除、换类型、重新激活、checkout、导入），全部通过。跑法：把本目录和 `vendor/loro-common` 拷到仓库外的一个新工作区（根 `Cargo.toml` 里 `[patch.crates-io] loro-common = { path = … }`，带上仓库的 `rust-toolchain.toml` 和 `Cargo.lock`），换回注册表里原版的 `Cargo.toml` 并拷回 `tests/`，给测试用的 `dev_utils`（loro 仓库内部的 crate）写个桩（`ByteSize`、`setup_test_log`、`get_mem_usage`），然后 `cargo test -p loro-internal --features counter --lib --tests`。
 
 ## 以后升级 Loro 怎么办
 
-1. 先看上游是否已经有分步或不阻塞编辑的导出（或者 `export` 不再长时间持锁）；有的话删掉这份拷贝、根 `Cargo.toml` 里的 `loro-internal` 补丁行和工作区依赖、`crates/bae-model/Cargo.toml` 里对 `loro-internal` 的依赖，`Sublayer::encode_ahead` 改用上游的办法。
+1. 先看上游是否已经有分步或不阻塞编辑的导出（或者 `export` 不再长时间持锁）；有的话删掉这份拷贝、根 `Cargo.toml` 里的 `loro-internal` 补丁行和工作区依赖、`crates/bae-model/Cargo.toml` 里对 `loro-internal` 的依赖，`Sublayer::encode_ahead` 和 `export_in_steps` 改用上游的办法。
 2. 否则把新版本的 loro-internal 从 `~/.cargo/registry/src/*/loro-internal-<版本>` 拷过来替换本目录（同样只要上面列的文件，`Cargo.toml` 删掉测试、示例、基准目标），照 `BAE patch` 注释重新加上这几个函数，保留本文件，跑上面的测试。
