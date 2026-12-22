@@ -38,8 +38,9 @@ pub const DIRECT_MAX_SIGMA: f64 = 6.0;
 const TILE_ALONG: u32 = 128;
 /// Box blurs with more taps per side run as `box_line` (running sums).
 const BOX_TAPS: i32 = 24;
-/// Index of offset 0 in the symmetric weight table (`WPAD` in blur.wgsl):
-/// `conv_line` takes up to 44 taps per side (`MAX_TAPS` there).
+/// Taps per side `conv_line` takes at most (`MAX_TAPS` in blur.wgsl).
+const MAX_TAPS: i32 = 44;
+/// Index of offset 0 in the symmetric weight table (`WPAD` in blur.wgsl).
 const WPAD: usize = 52;
 
 /// Kernel radius (taps per side) for σ, as AE: taps with |x| ≤ 3σ (AE 26
@@ -690,7 +691,7 @@ pub(crate) fn plan_tent(input: IRect, width: f64, edge: Edge, output: IRect) -> 
     let r = tent_taps(width);
     // `conv_line`'s table; wider, two boxes with halved outer taps are the
     // same within a ten thousandth.
-    if r >= WPAD as i32 - 4 {
+    if r > MAX_TAPS {
         return plan_box(input, [(width - 1.0) / 2.0; 2], 2, edge, output);
     }
     let read = inflate_xy(output, r, r);
@@ -1065,6 +1066,23 @@ pub(crate) fn prewarm_between(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn convolutions_fit_their_cache() {
+        let input = IRect::new(0, 0, 400, 300);
+        for i in 1..400 {
+            let w = f64::from(i) * 0.25;
+            for plan in [
+                plan_tent(input, w, Edge::Transparent, input),
+                plan_box(input, [w; 2], 3, Edge::Transparent, input),
+                plan_gaussian(input, [w; 2], Edge::Transparent, input),
+            ] {
+                for s in plan.steps.iter().filter(|s| s.entry == "conv_line") {
+                    assert!(s.radius <= MAX_TAPS, "width {w}: {} taps", s.radius);
+                }
+            }
+        }
+    }
 
     #[test]
     fn levels() {
