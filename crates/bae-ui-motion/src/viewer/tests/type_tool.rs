@@ -325,7 +325,8 @@ fn vertical_box_and_selected_range_survive_editing() {
     );
     assert_eq!(
         d.style_at(3).baseline_direction,
-        bae_model::BaselineDirection::Default
+        bae_model::BaselineDirection::UprightRoman,
+        "as new text"
     );
 }
 

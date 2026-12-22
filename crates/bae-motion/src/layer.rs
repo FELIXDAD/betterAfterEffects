@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use bae_anim::glam::DVec3;
 use bae_model::{
     AttrSpec, Command, CommandError, Keyframe, LayerKind, ModelError, Op, Place, PrimPath,
-    PrimType, Stage, TextDocument, Time, Transaction, Value,
+    PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -457,7 +457,7 @@ impl Command for CreateLayer {
             }
             LayerKind::Text => {
                 let text = p.text.clone().filter(|t| !t.is_empty()).unwrap_or(name);
-                let mut doc = TextDocument::new(text, "Arial", p.font_size.unwrap_or(72.0));
+                let mut doc = crate::text::new_document(text, p.font_size.unwrap_or(72.0));
                 if let Some(c) = p.color {
                     doc.style.fill_color = c;
                 }

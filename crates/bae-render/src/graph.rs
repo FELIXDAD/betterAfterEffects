@@ -1437,7 +1437,9 @@ fn lens(camera: &crate::camera::Camera) -> (f64, bae_anim::Iris) {
     let coc = if past > 0.0 {
         camera.aperture * focal / past
     } else {
-        f64::MAX.sqrt()
+        // Far past the largest blur, and finite in the shader: times 0 in
+        // focus it is 0.
+        1e9
     };
     let mut iris = camera.iris;
     if iris.shape >= 3 {

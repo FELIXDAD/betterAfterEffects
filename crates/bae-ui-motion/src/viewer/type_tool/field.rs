@@ -16,9 +16,8 @@ impl Editing {
     /// The text as typed in `template`'s formatting (the layer's stored
     /// Source Text, or the Character panel's settings for new text).
     fn document(&self, template: Option<&TextDocument>) -> TextDocument {
-        let mut doc = template.cloned().unwrap_or_else(|| {
-            TextDocument::new("", bae_motion::text::DEFAULT_FONT, self.font_size)
-        });
+        let new = || bae_motion::text::new_document("", self.font_size);
+        let mut doc = template.cloned().unwrap_or_else(new);
         if doc.text == self.original {
             for edit in &self.edits {
                 doc.replace_range(edit.range.clone(), &edit.text);

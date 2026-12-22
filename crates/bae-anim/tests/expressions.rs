@@ -1328,6 +1328,7 @@ fn vertical_styles_follow_the_utf16_selection() {
         let a = b.layer(MAIN, "A", "text");
         let mut document = TextDocument::new("中🙂12A", "Arial", 36.);
         document.line_orientation = bae_model::LineOrientation::Vertical;
+        document.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;
         document.edit_styles(2..4, |style| {
             style.baseline_direction = bae_model::BaselineDirection::TateChuYoko
         });
@@ -1336,7 +1337,8 @@ fn vertical_styles_follow_the_utf16_selection() {
         b.expr(&r,"text:source",doc("中🙂12A"),r#"
             var s = thisComp.layer("A").text.sourceText;
             // AE 26's styles have no lineOrientation to read, only to set.
-            if (s.style.lineOrientation !== undefined || s.getStyleAt(5).baselineDirection !== "default")
+            if (s.style.lineOrientation !== undefined || s.getStyleAt(5).baselineDirection !== "default"
+                || text.sourceText.style.baselineDirection !== "rotated")
                 throw Error("wrong source style");
             text.sourceText.style.setLineOrientation("vertical")
                 .setBaselineDirection(s.getStyleAt(3).baselineDirection,3,2)
