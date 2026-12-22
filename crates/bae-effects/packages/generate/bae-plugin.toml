@@ -17,6 +17,11 @@ implementation = "wgsl"
 ae_match_names = ["ADBE Lens Flare"]
 shader = "shaders/lens_flare.wgsl"
 
+[[effect.pass]]
+entry = "lens_flare"
+reads = ["input"]
+writes = "output"
+
 [[effect.param]]
 id = 1
 key = "flare_center"
