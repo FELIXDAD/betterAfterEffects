@@ -1195,7 +1195,7 @@
 - **Exact semantics:**
   - Toggled by the 3D Layer switch in the Timeline or Layer > 3D Layer. Camera and light layers are always 3D and have no switch; audio-only layers cannot be 3D.
   - On enable: Position, Anchor Point and Scale gain a z component (Position z = 0, Anchor z = 0, Scale z = 100 %), and the layer gains Orientation [0,0,0], X Rotation 0°, Y Rotation 0°, Geometry Options and Material Options (AE-CMP-440, AE-CMP-441). The 2D Rotation property is renamed Z Rotation and keeps its value/keys.
-  - On disable: Orientation, X/Y Rotation, Geometry Options and Material Options are deleted together with values, keyframes and expressions (not restored if 3D is re-enabled). Position/Anchor/Scale keep their keys and expressions; their z values are kept in data but hidden and ignored while 2D.
+  - On disable: Orientation, X/Y Rotation, Geometry Options and Material Options are deleted together with values, keyframes and expressions (not restored if 3D is re-enabled). Position/Anchor/Scale keep their keys and expressions; their z values become 0, 0 and 100 % for good (AE 26.2.1).
   - Only 3D layers interact with cameras, lights and shadows. Effects and masks on a 3D layer are computed in the layer's own 2D space before projection (a Bulge seen edge-on shows no relief).
   - Coordinate system: comp origin top-left, +x right, +y down, +z away from the viewer (into the screen). Matrix order and Orientation/Rotation composition: see transform-keyframes-expressions.md, Transform properties & matrix order.
   - Edge cases: a 3D layer in a comp with no camera layer is seen through the default comp camera (AE-CMP-403); with that camera a 3D layer at z = 0 with zero rotations renders pixel-identically to the same layer in 2D.

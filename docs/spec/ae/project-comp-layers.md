@@ -2475,7 +2475,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 - **Exact semantics:**
   - `threeDLayer: bool`, default false. Available on footage, solid, null, precomp, text, shape, adjustment layers; cameras, lights and 3D model layers are always 3D; audio-only layers cannot be 3D.
   - Turning ON: Position, Anchor Point and Scale gain a z component (Position z = 0, Anchor z = 0, Scale z = 100 %); adds Orientation [0,0,0], X Rotation 0, Y Rotation 0, Geometry Options, Material Options; Rotation is renamed Z Rotation (same value/keys).
-  - Turning OFF: Orientation, X Rotation, Y Rotation, Geometry Options and Material Options are REMOVED with their values, keyframes and expressions (not restored by turning 3D on again); Position/Anchor/Scale keep their keyframes and expressions, but their z values are hidden and ignored.
+  - Turning OFF: Orientation, X Rotation, Y Rotation, Geometry Options and Material Options are REMOVED with their values, keyframes and expressions (not restored by turning 3D on again); Position/Anchor/Scale keep their keyframes and expressions, but their z values become 0, 0 and 100 % for good (AE 26.2.1).
   - Text with "Enable Per-character 3D" shows a distinct switch icon (`threeDPerChar`, text.md).
   - Layer > 3D Layer toggles for the selection.
 - **Priority:** P0
