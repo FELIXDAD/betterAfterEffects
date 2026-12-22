@@ -52,13 +52,22 @@ enum Generator {
 struct PaintEffect {
     def: EffectDef,
     kind: Generator,
+    /// The Paint effect's strokes as last laid out.
+    laid: paint_strokes::Laid,
 }
 
 impl Generator {
     fn builtin(self, b: DefBuilder, id: &str, zh: &str) -> Builtin {
         let (def, names) = b.build();
         let mut effect = crate::rust_builtin(
-            (std::sync::Arc::new(PaintEffect { def, kind: self }), names),
+            (
+                std::sync::Arc::new(PaintEffect {
+                    def,
+                    kind: self,
+                    laid: Default::default(),
+                }),
+                names,
+            ),
             id,
             zh,
             &[id, zh],
@@ -183,7 +192,7 @@ impl TargetEffect for PaintEffect {
         let paint = match self.kind {
             Generator::Paint => {
                 let clear = paint_strokes::on_transparent(v);
-                return paint_strokes::render(ctx, p, clear, input, roi);
+                return paint_strokes::render(ctx, p, &self.laid, clear, input, roi);
             }
             Generator::Stroke => stroke::paint(v),
             Generator::WriteOn => write_on::paint(v, input),
@@ -359,6 +368,7 @@ pub(crate) fn prewarm(
     format: bae_gpu::wgpu::TextureFormat,
 ) -> Result<(), RenderError> {
     paint::kernel(rt, format)?;
+    paint_strokes::kernel(rt, format)?;
     vegas::contour_kernel(rt)?;
     contour::prewarm(rt, format)?;
     Ok(())
