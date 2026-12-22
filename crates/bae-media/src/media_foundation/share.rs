@@ -58,7 +58,7 @@ pub(super) struct SharedFrames {
     next: usize,
 }
 
-/// A decoded frame in a shared texture, ready for [`MediaGpu::convert_yuv`].
+/// A decoded frame in a shared texture, ready for `MediaGpu::convert_yuv_submitted`.
 pub(super) struct SharedFrame {
     pub luma: wgpu::TextureView,
     pub chroma: wgpu::TextureView,

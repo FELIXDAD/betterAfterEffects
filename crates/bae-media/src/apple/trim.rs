@@ -137,7 +137,9 @@ fn write_frame(
     index: i64,
 ) -> Result<(), MediaError> {
     let buffer = source.pixel_buffer(index)?;
-    if super::native_yuv_bits(&buffer) == Some(8) && encoder.push_pixel_buffer(&buffer)? {
+    if super::native_yuv(&buffer) == Some((8, crate::yuv::HALF))
+        && encoder.push_pixel_buffer(&buffer)?
+    {
         return Ok(());
     }
     let frame = source.decode_cpu(&FrameRequest::new(index))?;

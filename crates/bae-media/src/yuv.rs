@@ -1,5 +1,6 @@
-//! 4:2:0 video frames with an interleaved chroma plane (NV12, P010), as
-//! hardware decoders hand them out, and their conversion to R'G'B'.
+//! Video frames with an interleaved chroma plane (4:2:0 as NV12 and P010,
+//! 4:2:2 and 4:4:4), as hardware decoders hand them out, and their conversion
+//! to R'G'B'.
 //!
 //! The GPU pass ([`MediaGpu::upload_yuv`](crate::MediaGpu::upload_yuv)) and
 //! the CPU fallback here use the same coefficients and the same chroma
@@ -7,16 +8,19 @@
 //! columns, and a quarter of a row below the even luma rows. That is where
 //! After Effects reads 4:2:0 (measured in #1138; the MPEG-2 placement, half
 //! way between two rows, differed from AE by up to 0.1 at horizontal colour
-//! edges).
+//! edges). 4:2:2 has a chroma row for every luma row, 4:4:4 a chroma sample for
+//! every luma sample.
 //! Like a decoder's own RGB output the result stays in the source's transfer
 //! curve and primaries, full range and clipped to `0..1`.
 
 use crate::frame::PixelFormat;
 use crate::meta::{ColorInfo, ColorRange};
 
-/// The layout of a 4:2:0 frame in memory, rows tightly packed: `width ×
-/// height` luma samples, then `ceil(width / 2) × ceil(height / 2)` Cb Cr
-/// pairs.
+/// Luma columns and rows per chroma sample of a 4:2:0 frame.
+pub const HALF: [u8; 2] = [2, 2];
+
+/// The layout of a frame in memory, rows tightly packed: `width × height` luma
+/// samples, then the Cb Cr pairs ([`YuvLayout::chroma_size`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YuvLayout {
     /// Luma samples per row (the decoder's coded width, at least the picture's).
@@ -26,6 +30,9 @@ pub struct YuvLayout {
     /// Significant bits per sample: 8 is NV12 (one byte a sample); more is
     /// P010 / P016 (two bytes, little endian, the value in the high bits).
     pub bits: u8,
+    /// Luma columns and rows per chroma sample: 2, 2 for 4:2:0 ([`HALF`]),
+    /// 2, 1 for 4:2:2, 1, 1 for 4:4:4.
+    pub sub: [u8; 2],
 }
 
 impl YuvLayout {
@@ -36,7 +43,13 @@ impl YuvLayout {
 
     /// Cb Cr pairs per row and chroma rows.
     pub fn chroma_size(&self) -> (u32, u32) {
-        (self.width.div_ceil(2), self.height.div_ceil(2))
+        self.chroma_of(self.width, self.height)
+    }
+
+    /// [`Self::chroma_size`] of the frame's top-left `width × height`.
+    fn chroma_of(&self, width: u32, height: u32) -> (u32, u32) {
+        let [x, y] = self.sub.map(u32::from);
+        (width.div_ceil(x), height.div_ceil(y))
     }
 
     /// Bytes of the luma plane.
@@ -131,7 +144,7 @@ pub(crate) fn chroma_rows(y: u32, rows: u32) -> (u32, u32, f32) {
     }
 }
 
-/// Converts the top-left `width × height` of a 4:2:0 frame on the CPU:
+/// Converts the top-left `width × height` of a frame on the CPU:
 /// 8-bit BGRA from 8-bit sources, 16-bit RGBA from deeper ones. Bands of
 /// rows convert on all cores. `None` when `data` is shorter than `layout`
 /// says or the picture does not fit in it.
@@ -212,7 +225,11 @@ fn convert_rgb(
         let mut blended = vec![[0f32; 2]; cw as usize];
         for (n, out_row) in band.chunks_exact_mut(row_bytes).enumerate() {
             let y = (first + n) as u32;
-            let (a, b, wa) = chroma_rows(y, ch);
+            let (a, b, wa) = if layout.sub[1] == 2 {
+                chroma_rows(y, ch)
+            } else {
+                (y, y, 1.0)
+            };
             let luma = y as usize * luma_row;
             for (i, pair) in blended.iter_mut().enumerate() {
                 if packed_422 {
@@ -225,8 +242,9 @@ fn convert_rgb(
                 *pair = [0, 1].map(|c| at(a, c) * wa + at(b, c) * (1.0 - wa));
             }
             for x in 0..width {
-                let i = (x / 2) as usize;
-                let [cb, cr] = if x.is_multiple_of(2) {
+                let wide = u32::from(layout.sub[0]);
+                let i = (x / wide) as usize;
+                let [cb, cr] = if x.is_multiple_of(wide) {
                     blended[i]
                 } else {
                     let next = blended[(i + 1).min(cw as usize - 1)];
@@ -273,9 +291,9 @@ fn half_toward_zero(value: f32) -> half::f16 {
     }
 }
 
-/// Converts the top-left `width × height` of a 4:2:0 frame to half-float
+/// Converts the top-left `width × height` of a frame to half-float
 /// R'G'B'A (opaque, rows tightly packed), computed the way the GPU pass
-/// ([`crate::MediaGpu::convert_yuv`] at full size, from `R16Uint` /
+/// ([`crate::MediaGpu::upload_yuv`] at full size, from `R16Uint` /
 /// `R8Uint` planes) computes it: code values scaled by powers of two, the
 /// same bilinear chroma positions and weights (every blend exact in `f32`,
 /// so their order does not matter), the same transform, clipped, and rounded
@@ -320,10 +338,9 @@ pub(crate) fn to_rgba_half(
     let luma_row = layout.width as usize;
     let chroma_row = 2 * layout.chroma_size().0 as usize;
     // The picture's last chroma column and row (the shader clamps there).
-    let last = (
-        width.div_ceil(2) as usize - 1,
-        height.div_ceil(2) as usize - 1,
-    );
+    let last = layout.chroma_of(width, height);
+    let last = (last.0 as usize - 1, last.1 as usize - 1);
+    let [wide, tall] = layout.sub.map(usize::from);
     let convert = |first: usize, band: &mut [u8]| {
         // Cb Cr of each chroma column, blended between two chroma rows.
         let mut blended = vec![[0f32; 2]; last.0 + 1];
@@ -332,7 +349,9 @@ pub(crate) fn to_rgba_half(
             // Chroma row j sits at luma row 2j + 1/4 (where After Effects
             // reads 4:2:0, #1138), so luma row y reads at chroma row y/2 − 1/8.
             let k = y / 2;
-            let (y0, y1, f_y) = if y.is_multiple_of(2) {
+            let (y0, y1, f_y) = if tall == 1 {
+                (y, y, 0.0)
+            } else if y.is_multiple_of(2) {
                 (k.saturating_sub(1), k, 0.875)
             } else {
                 (k, k + 1, 0.375)
@@ -349,8 +368,8 @@ pub(crate) fn to_rgba_half(
             }
             for (x, pixel) in out_row.as_chunks_mut::<8>().0.iter_mut().enumerate() {
                 // Chroma column j sits at luma column 2j.
-                let k = x / 2;
-                let c = if x.is_multiple_of(2) {
+                let k = x / wide;
+                let c = if x.is_multiple_of(wide) {
                     blended[k]
                 } else {
                     let (a, b) = (blended[k], blended[(k + 1).min(last.0)]);
@@ -413,6 +432,7 @@ pub(crate) fn p010_from_rgba_half(frame: &crate::CpuFrame, color: &ColorInfo) ->
         width: frame.width,
         height: frame.height,
         bits: 10,
+        sub: HALF,
     };
     let (cw, ch) = layout.chroma_size();
     let (cw, ch) = (cw as usize, ch as usize);
@@ -486,6 +506,7 @@ mod tests {
             width: 2,
             height: 2,
             bits: 10,
+            sub: HALF,
         };
         let t = YuvTransform::new(&limited(MatrixCoefficients::Bt709), 10, 2, 2);
         let data = [64u16, 512, 940, 512, 252, 408, 252, 960]
@@ -541,6 +562,7 @@ mod tests {
             width: 4,
             height: 4,
             bits,
+            sub: HALF,
         };
         let luma = [16u16, 80, 160, 235];
         let chroma = [[128u16, 128], [90, 200], [128, 128], [90, 200]];
@@ -626,6 +648,7 @@ mod tests {
             width: 3,
             height: 3,
             bits: 10,
+            sub: HALF,
         };
         assert_eq!(p010.len(), layout.len());
         assert_eq!(sample(&p010, 0), 940 << 6);
@@ -640,6 +663,7 @@ mod tests {
                 width: 5,
                 height: 3,
                 bits: 10,
+                sub: HALF,
             };
             let back = to_rgba_half(&p010, layout, 5, 3, &t).unwrap();
             for (i, px) in back.chunks(8).enumerate() {

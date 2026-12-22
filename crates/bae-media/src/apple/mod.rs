@@ -70,7 +70,15 @@ use objc2_core_video::{
     kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
     kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
-    kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, kCVReturnSuccess,
+    kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+    kCVPixelFormatType_422YpCbCr8BiPlanarFullRange,
+    kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange,
+    kCVPixelFormatType_422YpCbCr10BiPlanarFullRange,
+    kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange,
+    kCVPixelFormatType_444YpCbCr8BiPlanarFullRange,
+    kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange,
+    kCVPixelFormatType_444YpCbCr10BiPlanarFullRange,
+    kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange, kCVReturnSuccess,
 };
 use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString, NSURL, NSValue};
 use objc2_metal::{MTLDevice, MTLPixelFormat, MTLTexture, MTLTextureType};
@@ -422,12 +430,19 @@ impl AvSource {
         if !unsafe { source.track.isDecodable() } {
             return Err(MediaError::DecoderComponentRequired);
         }
-        let first = source.pixel_buffer(0).map_err(|error| {
+        let mut first = source.pixel_buffer(0);
+        if first.is_err() && source.halve_chroma() {
+            first = source.pixel_buffer(0);
+        }
+        let first = first.map_err(|error| {
             tracing::debug!("AVFoundation could not decode the first frame: {error}");
             MediaError::DecoderComponentRequired
         })?;
         let video = source.info.video.as_ref().expect("movies have a picture");
-        if video.codec == "h264" && video.bit_depth > 8 && native_yuv_bits(&first) != Some(10) {
+        if video.codec == "h264"
+            && video.bit_depth > 8
+            && native_yuv(&first).is_none_or(|(bits, _)| bits != 10)
+        {
             return Err(MediaError::DecoderComponentRequired);
         }
         Ok(source)
@@ -520,10 +535,21 @@ impl AvSource {
             .and_then(crate::mp4::orientation)
             .unwrap_or_default();
         // BitsPerComponent can be absent or report 8 for High 10 AVC.
-        // AVFoundation can deliver 10-bit bi-planar 4:2:0 for all AVC
-        // chroma layouts. Verify the actual first buffer in open_checked.
+        // Verify the actual first buffer in open_checked.
+        let coded = match video.codec.as_str() {
+            "h264" => moov.as_deref().and_then(crate::mp4::avc_layout),
+            "hevc" => moov.as_deref().and_then(crate::mp4::hevc_layout),
+            _ => None,
+        };
+        // The chroma of 4:2:2 and 4:4:4 as it is in the file (keying needs
+        // it); 4:0:0 comes as 4:2:0.
+        let sub = match coded {
+            Some((2, _)) => [2, 1],
+            Some((3, _)) => [1, 1],
+            _ => crate::yuv::HALF,
+        };
         if video.codec == "h264" {
-            if let Some((_, depth)) = moov.as_deref().and_then(crate::mp4::avc_layout) {
+            if let Some((_, depth)) = coded {
                 video.bit_depth = depth;
             }
             if video.bit_depth > 10 {
@@ -536,7 +562,7 @@ impl AvSource {
             video.alpha = alpha;
             video.matte = matte;
         }
-        // Request 4:2:0 output for H.264 and HEVC and convert it in
+        // Request the decoder's planes for H.264 and HEVC and convert them in
         // BAE's shader, as After Effects converts them (chroma position,
         // precision: #1138): VideoToolbox's conversion of 10-bit HEVC to half
         // floats also gave one of two results under load (#1082), its 8-bit
@@ -552,18 +578,8 @@ impl AvSource {
                     | MatrixCoefficients::Unspecified
             );
         let full = video.color.range == ColorRange::Full;
-        let pixel_format = if native_yuv && video.bit_depth > 8 {
-            if full {
-                kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-            } else {
-                kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-            }
-        } else if native_yuv {
-            if full {
-                kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-            } else {
-                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-            }
+        let pixel_format = if native_yuv {
+            plane_format(if video.bit_depth > 8 { 10 } else { 8 }, sub, full)
         } else if video.bit_depth > 8 || video.alpha.has_alpha() {
             kCVPixelFormatType_64RGBAHalf
         } else {
@@ -1142,9 +1158,9 @@ impl AvSource {
         Ok((texture, format))
     }
 
-    /// Wraps a decoded 4:2:0 pixel buffer of `bits` per sample as its luma
-    /// and Cb Cr planes (no copy): `R16Uint` / `Rg16Uint` for 10 bits
-    /// (`x420` / `xf20`), `R8Uint` / `Rg8Uint` for 8 (`420v` / `420f`).
+    /// Wraps a decoded pixel buffer of `bits` per sample as its luma and Cb Cr
+    /// planes (no copy): `R16Uint` / `Rg16Uint` for 10 bits, `R8Uint` /
+    /// `Rg8Uint` for 8.
     fn wrap_yuv(
         &mut self,
         gpu: &MediaGpu,
@@ -1287,34 +1303,114 @@ fn texture_from_plane(
     Ok(texture)
 }
 
-/// The bits per sample of a decoder's own 4:2:0 picture ([`AvSource::open`]
-/// asks for it for H.264 and HEVC): 10 for `x420` / `xf20`, 8 for `420v` /
-/// `420f`; `None` for RGB.
-fn native_yuv_bits(buffer: &CVPixelBuffer) -> Option<u8> {
-    let format = CVPixelBufferGetPixelFormatType(buffer);
-    if format == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-        || format == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
-    {
-        Some(10)
-    } else if format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        || format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-    {
-        Some(8)
-    } else {
-        None
-    }
+/// The pictures decoders give as a luma and a Cb Cr plane: format, bits per
+/// sample, luma columns and rows per chroma sample, full range.
+const PLANES: [(u32, u8, [u8; 2], bool); 12] = {
+    use crate::yuv::HALF;
+    [
+        (
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            8,
+            HALF,
+            false,
+        ),
+        (
+            kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+            8,
+            HALF,
+            true,
+        ),
+        (
+            kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange,
+            10,
+            HALF,
+            false,
+        ),
+        (
+            kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
+            10,
+            HALF,
+            true,
+        ),
+        (
+            kCVPixelFormatType_422YpCbCr8BiPlanarVideoRange,
+            8,
+            [2, 1],
+            false,
+        ),
+        (
+            kCVPixelFormatType_422YpCbCr8BiPlanarFullRange,
+            8,
+            [2, 1],
+            true,
+        ),
+        (
+            kCVPixelFormatType_422YpCbCr10BiPlanarVideoRange,
+            10,
+            [2, 1],
+            false,
+        ),
+        (
+            kCVPixelFormatType_422YpCbCr10BiPlanarFullRange,
+            10,
+            [2, 1],
+            true,
+        ),
+        (
+            kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange,
+            8,
+            [1, 1],
+            false,
+        ),
+        (
+            kCVPixelFormatType_444YpCbCr8BiPlanarFullRange,
+            8,
+            [1, 1],
+            true,
+        ),
+        (
+            kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange,
+            10,
+            [1, 1],
+            false,
+        ),
+        (
+            kCVPixelFormatType_444YpCbCr10BiPlanarFullRange,
+            10,
+            [1, 1],
+            true,
+        ),
+    ]
+};
+
+fn plane_format(bits: u8, sub: [u8; 2], full: bool) -> u32 {
+    let found = PLANES
+        .iter()
+        .find(|(_, b, s, f)| (*b, *s, *f) == (bits, sub, full));
+    found.expect("8 or 10 bits, in one of the three layouts").0
 }
 
-/// The two planes of a 4:2:0 pixel buffer of `bits` per sample packed
-/// NV12 / P010-style (luma rows, then Cb Cr rows), and their layout.
+/// Bits per sample, and luma columns and rows per chroma sample, of a
+/// decoder's own picture ([`AvSource::open`] asks for it for H.264 and HEVC);
+/// `None` for RGB.
+fn native_yuv(buffer: &CVPixelBuffer) -> Option<(u8, [u8; 2])> {
+    let format = CVPixelBufferGetPixelFormatType(buffer);
+    let found = PLANES.iter().find(|(f, ..)| *f == format);
+    found.map(|&(_, bits, sub, _)| (bits, sub))
+}
+
+/// The two planes of a pixel buffer ([`native_yuv`]) packed (luma rows, then
+/// Cb Cr rows), and their layout.
 fn packed_yuv(
     buffer: &CVPixelBuffer,
     bits: u8,
+    sub: [u8; 2],
 ) -> Result<(crate::yuv::YuvLayout, Vec<u8>), MediaError> {
     let layout = crate::yuv::YuvLayout {
         width: CVPixelBufferGetWidthOfPlane(buffer, 0) as u32,
         height: CVPixelBufferGetHeightOfPlane(buffer, 0) as u32,
         bits,
+        sub,
     };
     let bytes = layout.sample_bytes();
     let (cw, ch) = layout.chroma_size();
@@ -1323,7 +1419,7 @@ fn packed_yuv(
         CVPixelBufferGetHeightOfPlane(buffer, 1),
     ) != (cw as usize, ch as usize)
     {
-        return Err(platform_error("unexpected 4:2:0 chroma plane size"));
+        return Err(platform_error("unexpected chroma plane size"));
     }
     let mut data = Vec::with_capacity(layout.len());
     // SAFETY: lock / read / unlock of a valid two-plane pixel buffer; each
@@ -1407,14 +1503,14 @@ impl MediaSource for AvSource {
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
         let buffer = self.pixel_buffer(request.index)?;
         let video = self.info.video.as_ref().expect("movies have a picture");
-        if let Some(bits) = native_yuv_bits(&buffer) {
-            let (layout, packed) = packed_yuv(&buffer, bits)?;
+        if let Some((bits, sub)) = native_yuv(&buffer) {
+            let (layout, packed) = packed_yuv(&buffer, bits, sub)?;
             let (width, height) = (
                 video.width.min(layout.width),
                 video.height.min(layout.height),
             );
             let transform = crate::yuv::YuvTransform::new(&video.color, bits, width, height);
-            let short = || platform_error("short 4:2:0 picture");
+            let short = || platform_error("short picture");
             let (format, data) = if bits > 8 {
                 // The GPU conversion's arithmetic on the CPU (same pixels).
                 let data = crate::yuv::to_rgba_half(&packed, layout, width, height, &transform)
@@ -1530,14 +1626,14 @@ impl MediaSource for AvSource {
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
         let buffer = timing::time(Stage::Decode, || self.pixel_buffer(request.index))?;
-        if let Some(bits) = native_yuv_bits(&buffer) {
+        if let Some((bits, sub)) = native_yuv(&buffer) {
             let (luma, chroma) = timing::time(Stage::Upload, || self.wrap_yuv(gpu, &buffer, bits))?;
             let video = self.info.video.as_ref().expect("movies have a picture");
             let (luma_view, chroma_view) = (
                 luma.create_view(&wgpu::TextureViewDescriptor::default()),
                 chroma.create_view(&wgpu::TextureViewDescriptor::default()),
             );
-            return gpu.convert_yuv(
+            let converted = gpu.convert_planes(
                 &YuvTextures {
                     orientation: self.display.orientation,
                     luma: &luma_view,
@@ -1554,7 +1650,11 @@ impl MediaSource for AvSource {
                     pixel_aspect: video.pixel_aspect,
                 },
                 request,
+                None,
+                sub.map(u32::from),
+                None,
             );
+            return converted.map(|(frame, _)| frame);
         }
         let (texture, format) = timing::time(Stage::Upload, || self.wrap(gpu, buffer))?;
         let video = self.info.video.as_ref().expect("movies have a picture");
@@ -1576,6 +1676,21 @@ impl MediaSource for AvSource {
 }
 
 impl AvSource {
+    /// Asks for 4:2:0 from now on, if it was more. `false`: it was not.
+    fn halve_chroma(&mut self) -> bool {
+        let Some(&(_, bits, sub, full)) = PLANES
+            .iter()
+            .find(|(format, ..)| *format == self.pixel_format)
+        else {
+            return false;
+        };
+        self.cancel_reader();
+        self.seeked = None;
+        self.direct = Direct::Untried;
+        self.pixel_format = plane_format(bits, crate::yuv::HALF, full);
+        sub != crate::yuv::HALF
+    }
+
     fn cancel_reader(&mut self) {
         if let Some(reader) = self.reader.take() {
             // SAFETY: cancelling is always allowed.
@@ -1599,6 +1714,38 @@ pub(crate) mod tests {
         AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, FrameRequest, MediaEncoders,
         MediaSource as _, PixelAspect, PixelFormat, VideoCodec,
     };
+
+    /// Red and blue rows by turns: 4:2:0 would mix them to purple.
+    #[test]
+    fn full_chroma_is_kept_row_by_row() {
+        let gpu = bae_gpu::testing::shared_context().map(crate::MediaGpu::new);
+        for (file, sub) in [
+            ("h264-422-10-rows.mp4", [2, 1]),
+            ("hevc-444-10-rows.mp4", [1, 1]),
+        ] {
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+            let mut source = AvSource::open_checked(&fixtures.join(file)).unwrap();
+            let buffer = source.pixel_buffer(0).unwrap();
+            assert_eq!(super::native_yuv(&buffer), Some((10, sub)), "{file}");
+            let request = FrameRequest::new(0);
+            let mut frames = vec![source.decode_cpu(&request).unwrap()];
+            if let Some(gpu) = &gpu {
+                let frame = source.decode_gpu(&request, gpu).unwrap();
+                frames.push(gpu.read_back(&frame).unwrap());
+            }
+            for frame in &frames {
+                let [red, _, blue, _] = frame.pixel_f32(10, 32);
+                assert!(red > 0.95 && blue < 0.05, "{file}: {red} {blue}");
+                let [red, _, blue, _] = frame.pixel_f32(10, 31);
+                assert!(red < 0.05 && blue > 0.95, "{file}: {red} {blue}");
+            }
+            // What the system cannot give in full still opens.
+            assert!(source.halve_chroma());
+            let buffer = source.pixel_buffer(0).unwrap();
+            assert_eq!(super::native_yuv(&buffer), Some((10, crate::yuv::HALF)));
+            assert!(!source.halve_chroma());
+        }
+    }
 
     /// The gray level of frame `index` of [`gray_movie`].
     pub(crate) fn gray(index: i64) -> f32 {
