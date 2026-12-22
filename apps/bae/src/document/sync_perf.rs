@@ -491,6 +491,74 @@ fn env(name: &str, or: &str) -> Vec<usize> {
         .collect()
 }
 
+/// How long the receiving side's UI thread is held by one paste, and by its
+/// undo: the longest pump of the frames until it is there.
+#[test]
+#[ignore = "timing"]
+fn paste_stalls() {
+    for n in env("BAE_TEST_LAYERS", "300") {
+        for pasted in env("BAE_TEST_PASTED", "50,300,1000") {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("Test.bae");
+            let mut a = doc();
+            let paths = film(&mut a, n);
+            let comp = paths[0].parent().unwrap().parent().unwrap();
+            a.save_as(&file).unwrap();
+            let mut b = doc();
+            b.open(&file).unwrap();
+            let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+            a.share(ClientId::new("one").unwrap(), wake.clone())
+                .unwrap();
+            b.share(ClientId::new("two").unwrap(), wake).unwrap();
+            drag(&mut b, &paths[1], 1, 1);
+            let limit = Instant::now() + Duration::from_secs(90);
+            while !online(&a) || !online(&b) || value(&a, &paths[1]) != 1 {
+                assert!(Instant::now() < limit, "connection");
+                a.pump_sync();
+                b.pump_sync();
+                std::thread::sleep(TICK);
+            }
+            let copied: Vec<_> = paths.iter().cycle().take(pasted).cloned().collect();
+            let clip = bae_motion::layer::copy_layers(b.stage(), &copied);
+            for (id, params, expected) in [
+                (
+                    "layer.paste",
+                    json!({"comp":comp,"layers":clip}),
+                    n + pasted,
+                ),
+                (ids::UNDO, json!({}), n),
+                (ids::REDO, json!({}), n + pasted),
+            ] {
+                let sent = Instant::now();
+                run(&mut b, id, params);
+                let own = ms(sent);
+                let mut worst = 0f64;
+                let mut send = 0f64;
+                loop {
+                    assert!(sent.elapsed() < Duration::from_secs(90), "{id}");
+                    let tick = Instant::now();
+                    b.pump_sync();
+                    send = send.max(ms(tick));
+                    let tick = Instant::now();
+                    a.pump_sync();
+                    worst = worst.max(ms(tick));
+                    if bae_motion::query::comp_layers(a.stage(), &comp).len() == expected {
+                        break;
+                    }
+                    pause(tick);
+                }
+                eprintln!(
+                    "PASTE base={n} pasted={pasted} {id} own={own:.1} send={send:.1} \
+                     receive={worst:.1} arrived={:.0}",
+                    ms(sent)
+                );
+            }
+            a.stop_sharing();
+            b.stop_sharing();
+        }
+    }
+}
+
 /// How long the UI thread is held while the project is saved, saved again,
 /// written as an auto-save copy, left alone, while a named version is written
 /// into it, and (shared) while the folder asks for a whole snapshot of it: the

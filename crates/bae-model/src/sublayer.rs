@@ -34,7 +34,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use loro::{
     ExportMode, ID, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -635,10 +635,8 @@ impl Sublayer {
         &mut self,
         import: impl FnOnce(&LoroDoc) -> std::result::Result<(), loro::LoroError>,
     ) -> Result<Vec<Change>> {
-        // `None` once something other than a prim's own contents changed.
-        let touched = std::sync::Arc::new(std::sync::Mutex::new(Some(rustc_hash::FxHashSet::<
-            TreeID,
-        >::default())));
+        // `None` once something this mirror does not know changed.
+        let touched = Arc::new(std::sync::Mutex::new(Some(Touched::default())));
         let meta = loro::ContainerID::new_root(META, loro::ContainerType::Map);
         let meta_changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
         // Nodes the import added or brought back, when one of them may be
@@ -669,15 +667,19 @@ impl Sublayer {
                         let Some(set) = touched.as_mut() else {
                             continue;
                         };
+                        if let loro::event::Diff::Tree(tree) = &diff.diff {
+                            tree.diff.iter().for_each(|d| set.tree(d));
+                            continue;
+                        }
                         let node = diff.path.iter().find_map(|(_, index)| match index {
                             loro::Index::Node(id) => Some(*id),
                             _ => None,
                         });
                         match node {
-                            Some(id) if !matches!(diff.diff, loro::event::Diff::Tree(_)) => {
-                                set.insert(id);
+                            Some(id) => {
+                                set.nodes.insert(id);
                             }
-                            _ => *touched = None,
+                            None => *touched = None,
                         }
                     }
                 },
@@ -692,15 +694,18 @@ impl Sublayer {
             .load(std::sync::atomic::Ordering::Relaxed)
             .then(|| self.orders.clone());
         let touched = touched.lock().unwrap().take();
-        let mut changes = if let Some(changes) = touched.and_then(|ids| self.reread(ids)) {
-            if orders.is_some() {
-                self.read_meta();
+        let mut changes = match touched {
+            Some(touched) if !self.nodes.is_empty() => {
+                if orders.is_some() {
+                    self.read_meta();
+                }
+                self.reread(touched)
             }
-            changes
-        } else {
-            let old = std::mem::take(&mut self.nodes);
-            self.rebuild();
-            diff(&old, &self.nodes)
+            _ => {
+                let old = std::mem::take(&mut self.nodes);
+                self.rebuild();
+                diff(&old, &self.nodes)
+            }
         };
         if let Some(old) = orders {
             changes.extend(old.changes(&self.orders));
@@ -755,25 +760,142 @@ impl Sublayer {
         }
     }
 
-    /// Reads the specs of `ids` again; `None` (nothing changed) when one of
-    /// them is new or renamed, which needs a rebuild.
-    fn reread(&mut self, ids: rustc_hash::FxHashSet<TreeID>) -> Option<Vec<Change>> {
-        let mut old = FxHashMap::default();
-        let mut new = FxHashMap::default();
-        for id in ids {
-            let node = self.nodes.get(&id)?;
-            let meta = self.tree.get_meta(id).ok()?;
+    /// Reads again what an import touched, and only that: in a project of a
+    /// thousand layers one more layer costs as much as in an empty one. The
+    /// mirror is then what [`Self::rebuild`] would make it.
+    fn reread(&mut self, touched: Touched) -> Vec<Change> {
+        // The prims concerned, as they were.
+        let mut old: FxHashMap<TreeID, Arc<Node>> = FxHashMap::default();
+        // Children that left a parent, and those that came to one.
+        let mut left = Vec::new();
+        let mut came = FxHashSet::default();
+        let mut shuffled = FxHashSet::default();
+        let mut parents = touched.parents;
+        for &parent in &parents {
+            let before = self.kids.remove(&parent).unwrap_or_default();
+            // (A deleted one still has its children, for whoever undoes that.)
+            if match parent {
+                TreeParentId::Root => true,
+                TreeParentId::Node(id) => self.tree.is_node_deleted(&id).is_ok_and(|d| !d),
+                _ => false,
+            } {
+                self.read_children(parent);
+            }
+            let was: FxHashSet<TreeID> = before.iter().copied().collect();
+            let is: FxHashSet<TreeID> = self.child_ids(parent).iter().copied().collect();
+            came.extend(is.difference(&was).copied());
+            let stayed = before.iter().filter(|id| is.contains(id));
+            if stayed.ne(self.child_ids(parent).iter().filter(|id| was.contains(id))) {
+                shuffled.insert(parent);
+            }
+            left.extend(before.into_iter().filter(|id| !is.contains(id)));
+        }
+        while let Some(id) = left.pop() {
+            if came.contains(&id) {
+                continue;
+            }
+            left.extend(
+                self.kids
+                    .remove(&TreeParentId::Node(id))
+                    .unwrap_or_default(),
+            );
+            if let Some(node) = self.nodes.remove(&id) {
+                old.insert(id, node);
+            }
+        }
+        // (A new prim is read when its place is.)
+        let mut names: FxHashMap<TreeID, String> = FxHashMap::default();
+        for id in touched.nodes {
+            let (Some(node), Ok(meta)) = (self.nodes.get_mut(&id), self.tree.get_meta(id)) else {
+                continue;
+            };
             let (name, spec) = read_spec(&meta);
             if name != node.path.name() {
-                return None;
+                parents.extend(self.tree.parent(id));
+                names.insert(id, name);
             }
             let path = node.path.clone();
-            old.insert(id, node.clone());
-            new.insert(id, Arc::new(Node { path, spec }));
+            old.insert(id, std::mem::replace(node, Arc::new(Node { path, spec })));
         }
-        let changes = diff(&old, &new);
-        self.nodes.extend(new);
-        Some(changes)
+        // The paths below each of the parents, and below each prim that has
+        // another path by that. A prim both apply to is right after the last.
+        let mut new = FxHashSet::default();
+        for parent in parents {
+            let path = match parent {
+                TreeParentId::Root => PrimPath::root(),
+                TreeParentId::Node(id) => match self.nodes.get(&id) {
+                    Some(node) => node.path.clone(),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            let mut stack = vec![(path, parent)];
+            while let Some((parent_path, parent)) = stack.pop() {
+                let mut taken = FxHashSet::default();
+                for id in self.child_ids(parent).to_vec() {
+                    let mut read = None;
+                    let node = self.nodes.get(&id);
+                    let name = match node {
+                        Some(node) if !named_apart(node.path.name(), id) => {
+                            let renamed = names.get(&id).cloned();
+                            renamed.unwrap_or_else(|| node.path.name().to_owned())
+                        }
+                        _ => {
+                            let Ok(meta) = self.tree.get_meta(id) else {
+                                continue;
+                            };
+                            let (name, spec) = read_spec(&meta);
+                            read = node.is_none().then_some(spec);
+                            name
+                        }
+                    };
+                    let path = child_path(&parent_path, &name, id, |p| taken.contains(p));
+                    taken.insert(path.clone());
+                    match (self.nodes.get_mut(&id), read) {
+                        (Some(node), _) if node.path == path => continue,
+                        (Some(node), _) => {
+                            if !new.contains(&id) {
+                                old.entry(id).or_insert_with(|| node.clone());
+                            }
+                            Arc::make_mut(node).path = path.clone();
+                        }
+                        (None, spec) => {
+                            let spec = spec.expect("read above");
+                            let path = path.clone();
+                            self.nodes.insert(id, Arc::new(Node { path, spec }));
+                            new.insert(id);
+                            self.read_children(TreeParentId::Node(id));
+                        }
+                    }
+                    stack.push((path, TreeParentId::Node(id)));
+                }
+            }
+        }
+        for (id, node) in &old {
+            if self.by_path.get(&node.path) == Some(id) {
+                self.by_path.remove(&node.path);
+            }
+        }
+        let concerned = old.keys().chain(&new);
+        let now: FxHashMap<TreeID, Arc<Node>> = concerned
+            .filter_map(|id| Some((*id, self.nodes.get(id)?.clone())))
+            .collect();
+        for (id, node) in &now {
+            self.by_path.insert(node.path.clone(), *id);
+        }
+        let mut changes = diff(&old, &now);
+        for (id, parent) in touched.reordered {
+            if let Some(node) = self.nodes.get(&id)
+                && shuffled.contains(&parent)
+            {
+                let path = node.path.clone();
+                changes.push(Change::PrimMoved {
+                    from: path.clone(),
+                    to: path,
+                });
+            }
+        }
+        changes
     }
 
     pub(crate) fn commit(&self, message: &str) {
@@ -1305,17 +1427,7 @@ impl Sublayer {
                     continue;
                 };
                 let (name, spec) = read_spec(&meta);
-                let path = match parent_path.child(&name) {
-                    Ok(p) if !self.by_path.contains_key(&p) => p,
-                    // Concurrent creation of the same name (or a corrupt name): keep a
-                    // deterministic unique path so no data is hidden.
-                    _ => parent_path.child_unchecked(&format!(
-                        "{}_{}_{}",
-                        sanitize(&name),
-                        id.peer,
-                        id.counter
-                    )),
-                };
+                let path = child_path(&parent_path, &name, id, |p| self.by_path.contains_key(p));
                 self.by_path.insert(path.clone(), id);
                 self.nodes.insert(
                     id,
@@ -1328,6 +1440,60 @@ impl Sublayer {
             }
         }
     }
+}
+
+/// What an import changed.
+#[derive(Default)]
+struct Touched {
+    /// Prims whose contents did.
+    nodes: FxHashSet<TreeID>,
+    /// Those whose children did.
+    parents: FxHashSet<TreeParentId>,
+    /// Prims with another place among the same siblings, or only another
+    /// position in Loro for the same place.
+    reordered: Vec<(TreeID, TreeParentId)>,
+}
+
+impl Touched {
+    fn tree(&mut self, diff: &loro::TreeDiffItem) {
+        use loro::TreeExternalDiff::{Create, Delete, Move};
+        match diff.action {
+            Create { parent, .. } => self.parents.extend([parent]),
+            Move {
+                parent, old_parent, ..
+            } => {
+                self.parents.extend([parent, old_parent]);
+                if parent == old_parent {
+                    self.reordered.push((diff.target, parent));
+                }
+            }
+            Delete { old_parent, .. } => self.parents.extend([old_parent]),
+        }
+    }
+}
+
+/// The path of the node `id`, called `name`, under `parent`. Two clients may
+/// have created the same name at once (or it is damaged): the later sibling
+/// gets one of its own, the same everywhere, so that no data is hidden.
+fn child_path(
+    parent: &PrimPath,
+    name: &str,
+    id: TreeID,
+    taken: impl Fn(&PrimPath) -> bool,
+) -> PrimPath {
+    match parent.child(name) {
+        Ok(path) if !taken(&path) => path,
+        _ => parent.child_unchecked(&format!("{}{}", sanitize(name), apart(id))),
+    }
+}
+
+fn apart(id: TreeID) -> String {
+    format!("_{}_{}", id.peer, id.counter)
+}
+
+/// `name` may be one [`child_path`] made up for the node `id`.
+fn named_apart(name: &str, id: TreeID) -> bool {
+    name.ends_with(|c: char| c.is_ascii_digit()) && name.ends_with(&apart(id))
 }
 
 /// Waits (5 s at most) for the edit another thread is in the middle of: an
@@ -1974,8 +2140,8 @@ mod tests {
     }
 
     /// A collaborator's (or the playback copy's) import of attribute and
-    /// keyframe edits reads only the edited prims again; adding or renaming
-    /// a prim rebuilds the mirror.
+    /// keyframe edits, or one that adds or renames a prim, reads only those
+    /// prims again.
     #[test]
     fn imported_edits_reread_only_their_prims() {
         let reg = CommandRegistry::with_builtins();
@@ -2057,19 +2223,109 @@ mod tests {
             "prim.create",
             json!({"path": "/comp/c", "prim_type": "Layer"}),
         );
-        assert_eq!(sync(&a, &mut b).1, 1);
+        assert_eq!(sync(&a, &mut b).1, 0);
         assert!(b.has_prim(&p("/comp/c")));
         run(
             &mut a,
             "prim.rename",
             json!({"path": "/comp/a", "name": "x"}),
         );
-        assert_eq!(sync(&a, &mut b).1, 1);
+        assert_eq!(sync(&a, &mut b).1, 0);
         assert_eq!(
             b.prim(&p("/comp/x")).unwrap().value("opacity"),
             Some(&Value::Float(25.0))
         );
         assert!(!b.has_prim(&p("/comp/a")));
+    }
+
+    /// Three people make, delete, move, rename, reorder and edit prims, with
+    /// names that meet, and get each other's edits now and then: every import
+    /// leaves the mirror a rebuild would make, and says all that changed.
+    #[test]
+    fn imports_leave_the_mirror_a_rebuild_makes() {
+        let mut seed = 1u64;
+        let mut next = move |n: usize| {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(1);
+            (seed >> 33) as usize % n
+        };
+        let order = |layer: &Sublayer| -> BTreeMap<PrimPath, Vec<PrimPath>> {
+            let parents = layer.paths().cloned().chain([PrimPath::root()]);
+            parents.map(|p| (p.clone(), layer.children(&p))).collect()
+        };
+        for _ in 0..60 {
+            let mut all: Vec<Sublayer> =
+                (0..3).map(|_| Sublayer::new(SublayerId::root())).collect();
+            for _ in 0..80 {
+                let layer = &mut all[next(3)];
+                let mut paths: Vec<PrimPath> = layer.paths().cloned().collect();
+                paths.sort();
+                paths.push(PrimPath::root());
+                let mut any = || paths[next(paths.len())].clone();
+                let (path, under) = (any(), any());
+                let to = under.child_unchecked(["a", "b", "c"][next(3)]);
+                let index = Some(next(4));
+                // (Refused ones, too deep or onto themselves, change nothing.)
+                let _ = layer.apply(&match next(7) {
+                    0 => Op::DeletePrim { path },
+                    1 | 2 => Op::MovePrim {
+                        from: path,
+                        to,
+                        index,
+                    },
+                    3 => Op::MovePrim {
+                        from: path.clone(),
+                        to: path,
+                        index,
+                    },
+                    4 => Op::SetValue {
+                        path,
+                        attr: "opacity".into(),
+                        value: Some(Value::Float(next(9) as f64)),
+                    },
+                    _ => Op::CreatePrim {
+                        path: to,
+                        specifier: Specifier::Def,
+                        prim_type: Some(PrimType::LAYER),
+                        index,
+                    },
+                });
+                layer.commit("edit");
+                if next(4) != 0 {
+                    continue;
+                }
+                let (from, to) = (next(3), next(3));
+                let since = all[to].version();
+                let updates = all[from].export_updates(&since).unwrap();
+                let layer = &mut all[to];
+                // (A name made up because of a sibling stays after an edit
+                // here takes that one away, until its siblings are read.)
+                layer.rebuild();
+                let (before, was) = (layer.nodes.clone(), order(layer));
+                let changes = layer.import(&updates).unwrap();
+                layer.assert_order_is_loros();
+                let snapshot = layer.export_snapshot().unwrap();
+                let read = Sublayer::from_snapshot(SublayerId::root(), &snapshot).unwrap();
+                assert_eq!(layer.by_path, read.by_path);
+                assert_eq!(layer.to_trees(), read.to_trees());
+                let said = |c: &Change| changes.contains(c);
+                let missing = |c: &Change| !said(c);
+                let silent: Vec<Change> = diff(&before, &layer.nodes);
+                let silent: Vec<Change> = silent.into_iter().filter(missing).collect();
+                assert!(silent.is_empty(), "{silent:?} not in {changes:?}");
+                for (parent, was) in was {
+                    let now = layer.children(&parent);
+                    let kept: Vec<_> = was.iter().filter(|p| now.contains(p)).collect();
+                    let same: Vec<_> = now.iter().filter(|p| was.contains(p)).collect();
+                    assert!(
+                        kept == same
+                            || changes
+                                .iter()
+                                .any(|c| c.path().parent().as_ref() == Some(&parent)),
+                        "the new order of {parent} not in {changes:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// The sublayer's metadata is saved, loaded (from Loro and from a mirror
