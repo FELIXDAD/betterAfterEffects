@@ -2,8 +2,8 @@
 //! effects of the selected layers drawn as crosshairs in the layer's label
 //! color; the Selection tool drags them (one undo step per drag).
 
-use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
+use bae_anim::{EvaluatedComp, EvaluatedLayer};
 use bae_model::effect::{ParamKind, param_attr};
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::query;
@@ -12,7 +12,7 @@ use bae_ui::theme;
 use egui::{Color32, CursorIcon, Painter, Pos2, Response, Stroke, Ui, vec2};
 
 use crate::common::{self, Edit};
-use crate::render::View;
+use crate::render::{View, is_3d};
 use crate::session::SharedSession;
 use crate::tools::Tool;
 
@@ -27,8 +27,49 @@ pub(crate) struct PointDrag {
     id: u32,
     /// A 3D point's z (kept while dragging in x / y).
     z: Option<f64>,
-    /// Comp → effect input space.
-    to_effect: DMat4,
+    plane: Plane,
+}
+
+/// The input of a layer's effects, in the composition.
+#[derive(Clone, Copy)]
+struct Plane {
+    to_comp: DMat4,
+    /// It is seen through the camera.
+    three_d: bool,
+}
+
+impl Plane {
+    fn of(layer: &EvaluatedLayer) -> Self {
+        Plane {
+            to_comp: layer.effect_to_comp(),
+            three_d: is_3d(layer) && !layer.effects_in_comp_space(),
+        }
+    }
+
+    /// The point `z` deep in it that shows at `at`.
+    fn under(&self, view: &View, at: Pos2, z: f64) -> Option<DVec3> {
+        let p = view.to_comp(at);
+        let inverse = self.to_comp.inverse();
+        let Some((camera, size)) = view.camera.filter(|_| self.three_d) else {
+            return Some(inverse.transform_point3(p.extend(0.0)));
+        };
+        let (origin, dir) = super::gizmo3d::ray(&camera, size, p);
+        let origin = inverse.transform_point3(origin);
+        let dir = inverse.transform_vector3(dir);
+        let distance = (z - origin.z) / dir.z;
+        (distance.is_finite() && distance >= 0.0).then(|| origin + distance * dir)
+    }
+}
+
+/// Where the point `p` of the input of `layer`'s effects is in the composition;
+/// `None` behind the camera.
+pub(super) fn in_comp(layer: &EvaluatedLayer, view: &View, p: DVec3) -> Option<DVec2> {
+    let plane = Plane::of(layer);
+    let world = plane.to_comp.transform_point3(p);
+    match view.camera.filter(|_| plane.three_d) {
+        Some((camera, size)) => camera.project(world, size),
+        None => Some(world.truncate()),
+    }
 }
 
 #[derive(Default)]
@@ -40,7 +81,7 @@ struct Handle {
     effect: PrimPath,
     id: u32,
     z: Option<f64>,
-    to_comp: DMat4,
+    plane: Plane,
     pos: Pos2,
     color: Color32,
 }
@@ -102,15 +143,15 @@ fn handles(
                     Some(Value::Vec3([x, y, z])) => (*x, *y, Some(*z)),
                     _ => continue,
                 };
-                let w = layer
-                    .effect_to_comp()
-                    .transform_point3(DVec3::new(x, y, z.unwrap_or(0.0)));
+                let Some(at) = in_comp(layer, view, DVec3::new(x, y, z.unwrap_or(0.0))) else {
+                    continue;
+                };
                 out.push(Handle {
                     effect: e.path.clone(),
                     id: param.id,
                     z,
-                    to_comp: layer.effect_to_comp(),
-                    pos: view.to_screen(DVec2::new(w.x, w.y)),
+                    plane: Plane::of(layer),
+                    pos: view.to_screen(at),
                     color,
                 });
             }
@@ -189,7 +230,7 @@ pub(crate) fn frame(
                 effect: h.effect.clone(),
                 id: h.id,
                 z: h.z,
-                to_effect: h.to_comp.inverse(),
+                plane: h.plane,
             });
         }
     }
@@ -198,13 +239,11 @@ pub(crate) fn frame(
         out.cursor = Some(CursorIcon::Move);
         let attr = param_attr(d.id);
         let released = !ui.input(|i| i.pointer.primary_down());
-        let value = resp.interact_pointer_pos().or(resp.hover_pos()).map(|p| {
-            let c = view.to_comp(p);
-            let l = d.to_effect.transform_point3(DVec3::new(c.x, c.y, 0.0));
-            match d.z {
-                Some(z) => Value::Vec3([l.x, l.y, z]),
-                None => Value::Vec2([l.x, l.y]),
-            }
+        let at = resp.interact_pointer_pos().or(resp.hover_pos());
+        let under = at.and_then(|p| d.plane.under(view, p, d.z.unwrap_or(0.0)));
+        let value = under.map(|l| match d.z {
+            Some(z) => Value::Vec3([l.x, l.y, z]),
+            None => Value::Vec2([l.x, l.y]),
         });
         let moved = resp.dragged() || resp.drag_stopped();
         match (value, released) {
@@ -250,12 +289,12 @@ fn place_point(
     }
     if let Some(p) = resp.hover_pos()
         && ui.input(|i| i.pointer.primary_pressed())
+        && let z = match instance.param(id) {
+            Some(Value::Vec3([_, _, z])) => *z,
+            _ => 0.0,
+        }
+        && let Some(l) = Plane::of(layer).under(view, p, z)
     {
-        let c = view.to_comp(p);
-        let l = layer
-            .effect_to_comp()
-            .inverse()
-            .transform_point3(DVec3::new(c.x, c.y, 0.0));
         let value = match instance.param(id) {
             Some(Value::Vec3([_, _, z])) => Value::Vec3([l.x, l.y, *z]),
             _ => Value::Vec2([l.x, l.y]),
@@ -318,22 +357,8 @@ fn crypto_pick(
             info.crypto.iter().find(|l| l.name == sel.layer)
         }?;
         if ui.input(|i| i.pointer.primary_pressed()) {
-            let p = view.to_comp(pos);
-            let inverse = layer.effect_to_comp().inverse();
-            let q = if let Some((camera, size)) = view
-                .camera
-                .filter(|_| layer.switches.three_d && !layer.effects_in_comp_space())
-            {
-                let (origin, dir) = super::gizmo3d::ray(&camera, size, p);
-                let origin = inverse.transform_point3(origin);
-                let dir = inverse.transform_vector3(dir);
-                let distance = -origin.z / dir.z;
-                if !distance.is_finite() || distance < 0. {
-                    continue;
-                }
-                origin + distance * dir
-            } else {
-                inverse.transform_point3(p.extend(0.))
+            let Some(q) = Plane::of(layer).under(view, pos, 0.0) else {
+                continue;
             };
             if q.is_finite()
                 && let Some(id) = info.pick(group, [q.x.floor() as i32, q.y.floor() as i32])

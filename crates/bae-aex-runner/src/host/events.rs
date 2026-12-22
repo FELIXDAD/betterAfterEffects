@@ -352,13 +352,35 @@ fn extra(kind: ae::PF_EventType, editor: &mut Editor) -> ae::PF_EventExtra {
 // Between a point of the effect's input, of the composition and of the panel. In
 // Effect Controls there is nothing between them.
 
-fn inverse([a, b, c, d, e, f]: [f64; 6]) -> [f64; 6] {
-    let det = a * d - b * c;
+/// A point is a row before it, as everywhere in AE.
+type Matrix = [[f64; 3]; 3];
+
+fn affine([a, b, c, d, e, f]: [f64; 6]) -> Matrix {
+    [[a, b, 0.0], [c, d, 0.0], [e, f, 1.0]]
+}
+
+fn inverse(m: Matrix) -> Matrix {
+    // The cofactors: rows and columns go round.
+    let part = |i: usize, j: usize| {
+        let at = |i: usize, j: usize| m[i % 3][j % 3];
+        at(i + 1, j + 1) * at(i + 2, j + 2) - at(i + 1, j + 2) * at(i + 2, j + 1)
+    };
+    let det: f64 = (0..3).map(|j| m[0][j] * part(0, j)).sum();
     if det.abs() < 1e-12 {
-        return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        return affine([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
     }
-    let [a, b, c, d] = [d / det, -b / det, -c / det, a / det];
-    [a, b, c, d, -(a * e + c * f), -(b * e + d * f)]
+    std::array::from_fn(|i| std::array::from_fn(|j| part(j, i) / det))
+}
+
+/// The matrix nearest to `m` around the point `at` that needs no division:
+/// Sapphire multiplies by the ones it gets as if there were no camera.
+fn without_camera(m: Matrix, at: [f64; 2]) -> Matrix {
+    let [x, y, w] = [0, 1, 2].map(|i| at[0] * m[0][i] + at[1] * m[1][i] + m[2][i]);
+    let there = [x / w, y / w];
+    let along = |row: usize| [0, 1].map(|i| (m[row][i] - there[i] * m[row][2]) / w);
+    let ([a, b], [c, d]) = (along(0), along(1));
+    let from = |i: usize| there[i] - at[0] * [a, b][i] - at[1] * [c, d][i];
+    affine([a, b, c, d, from(0), from(1)])
 }
 
 fn over<'a>(refcon: *mut c_void) -> Option<&'a Over> {
@@ -366,16 +388,17 @@ fn over<'a>(refcon: *mut c_void) -> Option<&'a Over> {
     unsafe { refcon.cast::<Over>().as_ref() }
 }
 
-fn move_point(at: *mut ae::PF_FixedPoint, by: Option<[f64; 6]>) -> ae::PF_Err {
+fn move_point(at: *mut ae::PF_FixedPoint, by: Option<Matrix>) -> ae::PF_Err {
     // SAFETY: the plug-in's point.
     let Some(at) = (unsafe { at.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    if let Some([a, b, c, d, e, f]) = by {
+    if let Some(m) = by {
         let (x, y) = (unfixed(at.x), unfixed(at.y));
+        let [x, y, w] = [0, 1, 2].map(|i| x * m[0][i] + y * m[1][i] + m[2][i]);
         // (Clamped by the cast.)
         let fixed = |v: f64| (v * 65536.0).round() as ae::PF_Fixed;
-        (at.x, at.y) = (fixed(a * x + c * y + e), fixed(b * x + d * y + f));
+        (at.x, at.y) = (fixed(x / w), fixed(y / w));
     }
     ae::PF_Err_NONE as ae::PF_Err
 }
@@ -405,7 +428,7 @@ unsafe extern "C" fn source_to_frame(
     _: ae::PF_ContextH,
     at: *mut ae::PF_FixedPoint,
 ) -> ae::PF_Err {
-    move_point(at, over(refcon).map(|o| o.to_frame))
+    move_point(at, over(refcon).map(|o| affine(o.to_frame)))
 }
 
 unsafe extern "C" fn frame_to_source(
@@ -413,17 +436,15 @@ unsafe extern "C" fn frame_to_source(
     _: ae::PF_ContextH,
     at: *mut ae::PF_FixedPoint,
 ) -> ae::PF_Err {
-    move_point(at, over(refcon).map(|o| inverse(o.to_frame)))
+    move_point(at, over(refcon).map(|o| inverse(affine(o.to_frame))))
 }
 
-fn give_matrix(out: *mut ae::PF_FloatMatrix, by: Option<[f64; 6]>) -> ae::PF_Err {
+fn give_matrix(out: *mut ae::PF_FloatMatrix, by: Option<Matrix>) -> ae::PF_Err {
     // SAFETY: the plug-in's out matrix.
     let Some(out) = (unsafe { out.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    // A point is a row before the matrix.
-    let [a, b, c, d, e, f] = by.unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
-    out.mat = [[a, b, 0.0], [c, d, 0.0], [e, f, 1.0]];
+    out.mat = by.unwrap_or(affine([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]));
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -439,7 +460,8 @@ unsafe extern "C" fn comp_to_layer_matrix(
         // SAFETY: the plug-in's out number.
         unsafe { exists.write(1) };
     }
-    give_matrix(out, over(refcon).map(|o| inverse(o.to_comp)))
+    let by = over(refcon).map(|o| inverse(without_camera(o.to_comp, o.middle)));
+    give_matrix(out, by)
 }
 
 unsafe extern "C" fn layer_to_comp_matrix(
@@ -449,7 +471,8 @@ unsafe extern "C" fn layer_to_comp_matrix(
     _: ae::A_long,
     out: *mut ae::PF_FloatMatrix,
 ) -> ae::PF_Err {
-    give_matrix(out, over(refcon).map(|o| o.to_comp))
+    let by = over(refcon).map(|o| without_camera(o.to_comp, o.middle));
+    give_matrix(out, by)
 }
 
 unsafe extern "C" fn info_color(_: *mut c_void, _: ae::PF_Pixel) -> ae::PF_Err {
@@ -864,7 +887,8 @@ mod tests {
     fn points_go_between_the_layer_and_the_panel() {
         let mut over = Over {
             // A quarter turn, twice as large, moved.
-            to_comp: [0.0, 2.0, -2.0, 0.0, 100.0, 50.0],
+            to_comp: affine([0.0, 2.0, -2.0, 0.0, 100.0, 50.0]),
+            middle: [100.0, 50.0],
             to_frame: [0.5, 0.0, 0.0, 0.5, 10.0, 20.0],
         };
         let refcon: *mut c_void = (&raw mut over).cast();
@@ -894,6 +918,25 @@ mod tests {
             let m = matrix.mat;
             let to = |i: usize| 90.0 * m[0][i] + 70.0 * m[1][i] + m[2][i];
             assert_eq!([to(0), to(1), to(2)], [10.0, 5.0, 1.0]);
+            // Further right is further away, seen by a camera.
+            over.to_comp = [[2.0, 1.0, 0.01], [0.0, 2.0, 0.0], [0.0, 0.0, 1.0]];
+            let refcon: *mut c_void = (&raw mut over).cast();
+            (at.x, at.y) = (fixed(100.0), fixed(50.0));
+            assert_eq!(layer_to_comp(refcon, context, 0, 30, &mut at), 0);
+            assert_eq!(place(&at), [100.0, 100.0]);
+            assert_eq!(comp_to_layer(refcon, context, 0, 30, &mut at), 0);
+            assert_eq!(place(&at), [100.0, 50.0]);
+            // The matrix is right there, and nearly right next to it.
+            assert_eq!(layer_to_comp_matrix(refcon, context, 0, 30, &mut matrix), 0);
+            let m = matrix.mat;
+            assert_eq!([m[0][2], m[1][2], m[2][2]], [0.0, 0.0, 1.0]);
+            for (x, off) in [(100.0, 1e-9), (102.0, 0.03), (98.0, 0.03)] {
+                let near = |i: usize| x * m[0][i] + 50.0 * m[1][i] + m[2][i];
+                let w = 1.0 + 0.01 * x;
+                let exact = [2.0 * x / w, (x + 100.0) / w];
+                assert!((near(0) - exact[0]).abs() < off, "{x}");
+                assert!((near(1) - exact[1]).abs() < off, "{x}");
+            }
         }
     }
 
@@ -904,7 +947,8 @@ mod tests {
         let mut handles = event(UiEventKind::Draw, 0, 0);
         let same = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
         handles.over = Some(Over {
-            to_comp: same,
+            to_comp: affine(same),
+            middle: [0.0; 2],
             to_frame: same,
         });
         let question = dialog(DialogAction::Event(handles), vec![ParamValue::Float(1.0)]);

@@ -52,6 +52,75 @@ fn effect_point_crosshairs_drag_with_the_selection_tool() {
     assert!(close(vec2v(h.value(&fx, &start)), [100.0, 50.0]));
 }
 
+/// A 3D layer turned away from the camera: the crosshair is where the camera
+/// shows the point, and dragging it puts the point under the pointer. So are the
+/// handles of AE plug-ins, which get the way there as a matrix.
+#[test]
+fn points_of_a_3d_layer_are_seen_through_the_camera() {
+    use crate::viewer::{effect_points::in_comp, plugin_handles::seen};
+    use bae_anim::glam::{DVec2, DVec3};
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    let registries = crate::effects::EffectRegistries {
+        defs: app.registry::<bae_model::EffectDef>(),
+        infos: app.registry::<bae_effects::EffectInfo>(),
+    };
+    bae_motion::effect::register_effect_commands(&mut h.reg, registries.defs.clone());
+    h.resources.insert(registries);
+    let solid = h.layer("solid");
+    for (attr, value) in [
+        ("three_d", Value::Bool(true)),
+        ("transform:rotation_y", Value::Float(50.0)),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": solid, "attr": attr, "value": value}),
+        );
+    }
+    h.select(&[&solid]);
+    let out = h.run(
+        "effect.apply",
+        json!({"layers": [solid], "match_name": "ADBE Ramp"}),
+    );
+    let fx = path(&out["effects"][0]);
+    let start = bae_model::effect::param_attr(1);
+    h.run(
+        "attr.set",
+        json!({"path": fx, "attr": start, "value": {"type": "vec2", "value": [40.0, 50.0]}}),
+    );
+    h.session().lock().selected_effects = vec![fx.clone()];
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let (view, comp) = (h.viewer.last_view.unwrap(), h.viewer.last_comp.clone());
+    let comp = comp.unwrap();
+    let layer = comp.layers.iter().find(|l| l.path == solid).unwrap();
+    let at = |x, y| in_comp(layer, &view, DVec3::new(x, y, 0.0)).unwrap();
+    let flat = layer
+        .effect_to_comp()
+        .transform_point3(DVec3::new(40.0, 50.0, 0.0));
+    assert!(
+        (at(40.0, 50.0) - flat.truncate()).length() > 8.0,
+        "the camera moves it"
+    );
+
+    let m = seen(layer, &view).unwrap();
+    for (x, y) in [(0.0, 0.0), (10.0, 20.0), (150.0, 40.0), (190.0, 90.0)] {
+        let [a, b, w] = [0, 1, 2].map(|i| x * m[0][i] + y * m[1][i] + m[2][i]);
+        let off = (DVec2::new(a / w, b / w) - at(x, y)).length();
+        assert!(off < 1e-6, "{x} {y}: {off}");
+    }
+
+    let (from, to) = (at(40.0, 50.0), at(90.0, 70.0));
+    h.drag_to((from.x, from.y), (to.x, to.y), Modifiers::NONE);
+    let r = h.release((to.x, to.y), Modifiers::NONE);
+    h.apply(&r);
+    let [x, y] = vec2v(h.value(&fx, &start));
+    assert!((x - 90.0).abs() < 0.5 && (y - 70.0).abs() < 0.5, "{x} {y}");
+}
+
 /// AE: a Point parameter's crosshair button in Effect Controls, then a click
 /// in the Composition panel puts the point there (one undo step, whatever
 /// the tool); Escape turns the button off.

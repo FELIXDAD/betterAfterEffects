@@ -783,6 +783,8 @@ pub struct EffectInfo {
 pub type ScriptOutcome = (Result<String, String>, u64);
 
 /// A UI selector. Buttons use the parameter index during IPC.
+// There are only a few at a time.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub enum DialogAction {
     /// PF_Cmd_USER_CHANGED_PARAM for a button: it may open a window.
