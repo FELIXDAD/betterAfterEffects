@@ -2155,7 +2155,7 @@ fn apply_style(doc: &mut bae_model::TextStyle, c: &Object<'_>) {
     };
     if let Ok(mode) = c.get::<_, String>("baselineDirection") {
         doc.baseline_direction = match mode.as_str() {
-            // AE's "default" is not what a new text has: that is "rotated".
+            // "default" is upright; what Reset Character sets is "rotated" (AE).
             "default" => bae_model::BaselineDirection::UprightRoman,
             "tate-chuu-yoko" => bae_model::BaselineDirection::TateChuYoko,
             _ => bae_model::BaselineDirection::Default,

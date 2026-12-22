@@ -26,8 +26,11 @@ pub const DEFAULT_FONT: &str = "Arial";
 pub const DEFAULT_SIZE: f64 = 72.0;
 
 /// New text before anything was chosen in the Character panel: in a column its
-/// Latin letters stand upright (AE 26.2.1; Reset Character lays them on their
-/// side, [`bae_model::BaselineDirection::Default`]).
+/// Latin letters stand upright. In AE 26.2.1 `addText`, `addBoxText`,
+/// `addVerticalText` and Layer > New > Text all give what the panel has now;
+/// that is upright in the text of every project looked at but for an AE whose
+/// preferences were just made anew, which lays them on their side, as Reset
+/// Character does ([`bae_model::BaselineDirection::Default`]).
 pub fn new_document(text: impl Into<String>, size: f64) -> TextDocument {
     let mut doc = TextDocument::new(text, DEFAULT_FONT, size);
     doc.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;

@@ -560,6 +560,34 @@ impl FontSystem {
         None
     }
 
+    /// Whether the face `name` resolves to has small capitals of its own.
+    pub(crate) fn has_small_caps(&mut self, name: &str) -> bool {
+        use skrifa::raw::TableProvider;
+        let FontMatch::Found(face) = self.resolve(name) else {
+            return false;
+        };
+        let info = self.fcx.collection.family_by_name(&face.family);
+        let fonts = info.iter().flat_map(|info| info.fonts());
+        for font in fonts {
+            let Some(data) = font.load(Some(&mut self.fcx.source_cache)) else {
+                continue;
+            };
+            let data = data.as_ref();
+            if postscript_name(data, font.index()).as_deref() != Some(face.postscript_name.as_str())
+            {
+                continue;
+            }
+            let font = skrifa::FontRef::from_index(data, font.index()).ok();
+            let gsub = font.as_ref().and_then(|f| f.gsub().ok());
+            let features = gsub.as_ref().and_then(|g| g.feature_list().ok());
+            return features.is_some_and(|f| {
+                let mut tags = f.feature_records().iter().map(|r| r.feature_tag());
+                tags.any(|tag| tag == skrifa::Tag::new(b"smcp"))
+            });
+        }
+        false
+    }
+
     /// The variation axes of the face `name` resolves to (Animate Text >
     /// Variable Font Axes); empty for a static or missing font.
     pub fn axes(&mut self, name: &str) -> Vec<FontAxis> {

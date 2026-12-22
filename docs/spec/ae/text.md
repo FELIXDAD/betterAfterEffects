@@ -59,7 +59,7 @@ Conventions used in this file:
     - Left / any "Justify last line Left": line starts at x = 0 (start indent added, AE-TXT-029).
     - Center / "Justify last line Center": line centre at x = 0.
     - Right / "Justify last line Right": line ends at x = 0.
-    - "Justify All" (Full) on point text: behaves as Left (no box width to justify to). UNVERIFIED.
+    - "Justify All" (Full) on point text: behaves as Left (no box width to justify to).
     - With paragraph direction RTL the meaning of Left/Right in start/end indents swaps (AE-TXT-033); alignment buttons remain visual left/right. UNVERIFIED.
   - Subsequent lines step down by the leading of each line (AE-TXT-041); line 0's baseline is at y = 0.
   - Vertical point text (AE-TXT-090): the origin lies on the centre axis of the first column; columns proceed right to left.
@@ -374,8 +374,8 @@ Conventions used in this file:
 
 - **What it does:** Simulates bold or italic for fonts without such styles.
 - **Exact semantics:**
-  - `fauxBold` (bool, default false): embolden the glyph outline (fill grows outward); advance widths grow so text reflows. Amount: UNVERIFIED (Adobe text engine ≈ fontSize/30 total stroke-out). BAE decision until measured: outline offset = 0.02 em per side and advance += 0.04 em; both must be measured against AE before freezing.
-  - `fauxItalic` (bool, default false): shear glyph outline around its baseline origin: `x' = x + tan(θ)·(-y_up)` with θ UNVERIFIED ≈ 12–15°; advances unchanged.
+  - `fauxBold` (bool, default false): embolden the glyph outline (fill grows outward); advance widths grow so text reflows. The outline grows by 0.027 em on every side and the advance by 0.027 em (it counts for alignment, unlike tracking at the end of a line); Horizontal and Vertical Scale scale both. In a box the first baseline moves down by 0.0135 em.
+  - `fauxItalic` (bool, default false): shear glyph outline around its baseline origin: `x' = x + tan(θ)·(-y_up)` with θ = 10°; advances unchanged.
   - Both are character attributes; write support in scripting from AE 24.0 (read since 13.2).
 - **Priority:** P1
 - **Owner:** bae-text
@@ -387,7 +387,7 @@ Conventions used in this file:
 - **Exact semantics:**
   - `fontCapsOption` (AE 24.0+): `FONT_NORMAL_CAPS` (default) / `FONT_SMALL_CAPS` / `FONT_ALL_CAPS` / `FONT_ALL_SMALL_CAPS`. Read-only booleans `allCaps`, `smallCaps` (AE 13.2+) reflect the first character.
   - All Caps: map each character through Unicode uppercase mapping for display (language-sensitive, e.g. Turkish dotted i UNVERIFIED); the stored `text` keeps the typed case.
-  - Small Caps: lowercase letters are rendered with the font's small-cap glyphs (OpenType `smcp`) if available; otherwise faux small caps = uppercase glyph scaled to UNVERIFIED 70% (Adobe default "Small Caps size 70%"). Characters typed as uppercase are not changed. All Small Caps (`c2sc` + `smcp`) converts both.
+  - Small Caps: lowercase letters are rendered with the font's small-cap glyphs (OpenType `smcp`) if available; otherwise the capital at 70 % of the size, tracking and faux bold with it. Characters typed as uppercase, digits and punctuation are not changed. All Small Caps draws capitals at full size with fonts that have none of their own.
   - Selectors count the displayed characters (case mapping that changes length, e.g. "ß" → "SS", UNVERIFIED: AE keeps one animated element).
 - **Priority:** P1
 - **Owner:** bae-text
@@ -398,7 +398,7 @@ Conventions used in this file:
 - **What it does:** Reduces characters in size and shifts them above or below the baseline.
 - **Exact semantics:**
   - `fontBaselineOption` (AE 24.0+): `FONT_NORMAL_BASELINE` (default) / `FONT_FAUXED_SUPERSCRIPT` / `FONT_FAUXED_SUBSCRIPT`; read-only `superscript`, `subscript` (AE 13.2+).
-  - If the font has `sups`/`subs` glyphs: UNVERIFIED whether AE uses them (help text says it uses font glyphs when present, else faux). Faux values: UNVERIFIED, Adobe text-engine defaults: size 58.3%, superscript shift +33.3% of font size, subscript shift -33.3%.
+  - If the font has `sups`/`subs` glyphs: UNVERIFIED whether AE uses them (help text says it uses font glyphs when present, else faux). Faux values: size 58.3 %, superscript 33.3 % of the font size up, subscript as much down (times Vertical Scale; Small Caps do not change the shift). In a box the first baseline is that of the full size.
   - Leading is computed from the unreduced font size (UNVERIFIED).
 - **Priority:** P1
 - **Owner:** bae-text
@@ -458,7 +458,7 @@ Conventions used in this file:
     | Justify All (全部两端对齐, 译名待核) | `FULL_JUSTIFY_LASTLINE_FULL` | 6 |
 
   - Mixed paragraphs read as `MULTIPLE_JUSTIFICATIONS`; writing that value results in `CENTER_JUSTIFY`.
-  - Justify modes apply only to paragraph text; on point text they behave like the corresponding last-line alignment (UNVERIFIED).
+  - Justify modes apply only to paragraph text; on point text all four behave like Left.
   - Vertical text: Left/Center/Right become Top/Center/Bottom.
   - Layout algorithm: AE-TXT-043.
 - **Priority:** P0 (left/centre/right); P1 (justify modes)
@@ -477,7 +477,7 @@ Conventions used in this file:
   | Indent First Line (首行缩进) | `firstLineIndent` | float | 0 | same; negative = hanging indent | px |
 
   - For horizontal LTR text: available line width = `boxWidth - startIndent - endIndent`; the first line of each paragraph additionally starts at `startIndent + firstLineIndent`. For RTL paragraphs "start" is the right side (scripting names start/end follow paragraph direction; UI names Left/Right, UNVERIFIED mapping in AE's UI for RTL). For vertical text: left → top, right → bottom.
-  - Point text: indents shift lines (left-aligned text starts at `startIndent`), but there is no wrapping.
+  - Point text: left-aligned lines start at `startIndent` (+ `firstLineIndent`), right-aligned ones end at `-endIndent` (+ `firstLineIndent`), centred ones move by `firstLineIndent` only. There is no wrapping.
 - **Priority:** P1
 - **Owner:** bae-text
 - **Notes:** Scripting AE 24.0+. Not in Lottie.
@@ -494,6 +494,7 @@ Conventions used in this file:
 
   ```
   baseline(first line of paragraph p) = baseline(last line of p-1) + spaceAfter(p-1) + spaceBefore(p) + leading(first line of p)
+  // the first paragraph ignores its spaceBefore, in a box too
   ```
   - Space before is not applied to the first paragraph of a box (UNVERIFIED; Adobe convention: suppressed at the top of a frame). Soft returns do not trigger paragraph spacing.
 - **Priority:** P1
@@ -1554,7 +1555,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 - **Exact semantics:**
   - Created with the Vertical Type Tool (直排文字工具) (or converted: select the layer with a type tool, context menu > Horizontal / Vertical (水平 / 垂直); not available while editing).
   - `lineOrientation` (AE 24.2): `HORIZONTAL` / `VERTICAL_RIGHT_TO_LEFT` (standard; columns right→left) / `VERTICAL_LEFT_TO_RIGHT` (UNVERIFIED: used for Mongolian).
-  - Layout: CJK glyphs upright using vertical metrics (`vhea`/`vmtx`, `VORG`) and vertical alternates (`vert`/`vrt2` features: rotated brackets, punctuation repositioned); Latin and other horizontal-script runs upright with Standard Vertical Roman Alignment (标准垂直罗马对齐方式, 译名待核, Character panel menu) = `BASELINE_WITH_STREAM` (11612, `"default"` in expressions, 1 in the project file), what new text has; else rotated 90° clockwise = `BASELINE_VERTICAL_ROTATED` (11613, `"rotated"`, 2), what Reset Character sets (AE 26.2.1).
+  - Layout: CJK glyphs upright using vertical metrics (`vhea`/`vmtx`, `VORG`) and vertical alternates (`vert`/`vrt2` features: rotated brackets, punctuation repositioned); Latin and other horizontal-script runs upright with Standard Vertical Roman Alignment (标准垂直罗马对齐方式, 译名待核, Character panel menu) = `BASELINE_WITH_STREAM` (11612, `"default"` in expressions, 1 in the project file), what new text usually has (all ways to make text take the Character panel's current setting); else rotated 90° clockwise = `BASELINE_VERTICAL_ROTATED` (11613, `"rotated"`, 2), what Reset Character sets, and what an AE with fresh preferences starts with (AE 26.2.1).
   - Baseline of vertical text = centre axis of the characters (the type-tool pointer's line marks it). Leading advances columns to the left; paragraph alignment Left/Center/Right maps to Top/Center/Bottom; indents left/right map to top/bottom.
   - Paragraph box: columns wrap at the box height; overflow at the left edge.
   - Animators: Position x/y stay in layer axes (not rotated with the flow, UNVERIFIED); Tracking adds space along the column.

@@ -114,12 +114,10 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
                 .reduce(f64::max)
                 .unwrap_or_else(|| default.leading.unwrap_or(AUTO_LEADING * default.font_size));
             let gap = if first_column {
-                paragraph.space_before
-                    + if start > 0 {
-                        doc.paragraph_at(start - 1).space_after
-                    } else {
-                        0.
-                    }
+                match start {
+                    0 => 0.,
+                    start => paragraph.space_before + doc.paragraph_at(start - 1).space_after,
+                }
             } else {
                 0.
             };
@@ -263,7 +261,11 @@ fn cluster_metrics(
             let em = size(style);
             Metrics {
                 word_char: first(c).is_alphanumeric(),
-                rotate: sideways && style.baseline_direction == BaselineDirection::Default,
+                // A space takes its width along the column, among upright
+                // letters too (AE).
+                rotate: sideways
+                    && (style.baseline_direction == BaselineDirection::Default
+                        || c.kind == CharKind::Space),
                 combine: vo == VerticalOrientation::Rotated
                     && c.kind != CharKind::LineBreak
                     && style.baseline_direction == BaselineDirection::TateChuYoko,
