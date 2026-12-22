@@ -848,8 +848,8 @@ struct WindowView {
     /// Floating panels are OS windows (`floating::enabled`); everything
     /// below that only they need runs only then.
     native: bool,
-    /// Floating windows on: the window is covered, nothing is presented to
-    /// it (macOS would make the frame wait), the floating windows still draw.
+    /// Floating windows on: the window was covered as of the last event about
+    /// it; the floating windows still ask for frames.
     hidden: bool,
 }
 
@@ -3553,12 +3553,11 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
-        let acquired = if native_floating && view.hidden && self.smoke.is_none() {
-            Ok(None)
-        } else {
-            view.surface.acquire()
-        };
-        match acquired {
+        // While the window is covered there is no frame to draw in: the
+        // surface asks the window itself each time. The last `Occluded` event
+        // is not relied on: if the one that ends it did not come, the old
+        // picture would stay for good (#1160).
+        match view.surface.acquire() {
             Ok(Some(frame)) => {
                 view.renderer.render(
                     &view.gpu,
