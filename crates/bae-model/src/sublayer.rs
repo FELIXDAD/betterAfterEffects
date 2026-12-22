@@ -1412,6 +1412,43 @@ fn read_attr(am: &loro::LoroMapValue) -> AttrSpec {
     a
 }
 
+/// Match local SetKeyframe/RemoveKeyframe events. Consult both neighbours
+/// on each side of an import: deleted keys only exist in the old curve.
+fn diff_attr(
+    path: &PrimPath,
+    name: &str,
+    old: &AttrSpec,
+    new: Option<&AttrSpec>,
+    out: &mut Vec<Change>,
+) {
+    let Some(new) = new.filter(|n| n.value == old.value && n.expression == old.expression) else {
+        out.push(attr_changed(path, name, TimeRange::ALL));
+        return;
+    };
+    let mut spans = Vec::new();
+    for (before, after) in [(old, new), (new, old)] {
+        for (time, key) in &before.keyframes {
+            if after.keyframes.get(time) != Some(key) {
+                spans.push(before.keyframe_influence(*time));
+            }
+        }
+    }
+    spans.sort_unstable_by_key(|r| r.start);
+    let mut pending: Option<TimeRange> = None;
+    for span in spans {
+        if let Some(r) = pending.as_mut()
+            && span.start <= r.end
+        {
+            r.end = r.end.max(span.end);
+        } else if let Some(r) = pending.replace(span) {
+            out.push(attr_changed(path, name, r));
+        }
+    }
+    if let Some(r) = pending {
+        out.push(attr_changed(path, name, r));
+    }
+}
+
 /// Changes between two mirror states (remote import).
 fn diff(old: &FxHashMap<TreeID, Arc<Node>>, new: &FxHashMap<TreeID, Arc<Node>>) -> Vec<Change> {
     let mut changes = Vec::new();
@@ -1441,7 +1478,7 @@ fn diff(old: &FxHashMap<TreeID, Arc<Node>>, new: &FxHashMap<TreeID, Arc<Node>>) 
         }
         for (name, a) in &o.spec.attrs {
             if n.spec.attrs.get(name) != Some(a) {
-                changes.push(attr_changed(&n.path, name, TimeRange::ALL));
+                diff_attr(&n.path, name, a, n.spec.attrs.get(name), &mut changes);
             }
         }
         for name in n.spec.attrs.keys() {
@@ -1483,6 +1520,52 @@ thread_local! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_keys_preserve_the_gaps_between_edited_sections() {
+        let mut writer = Sublayer::new(SublayerId::root());
+        let path = PrimPath::new("/layer").unwrap();
+        writer
+            .apply(&Op::CreatePrim {
+                path: path.clone(),
+                specifier: Specifier::Def,
+                prim_type: Some(PrimType::LAYER),
+                index: None,
+            })
+            .unwrap();
+        let key = |t, v| Op::SetKeyframe {
+            path: path.clone(),
+            attr: "opacity".into(),
+            time: Time(t),
+            keyframe: Keyframe::linear(Value::Float(v)),
+        };
+        for i in 0..=8 {
+            writer.apply(&key(i * 10, 1.)).unwrap();
+        }
+        writer.commit("curve");
+        let mut reader =
+            Sublayer::from_snapshot(SublayerId::root(), &writer.export_snapshot().unwrap())
+                .unwrap();
+        writer.apply(&key(10, 2.)).unwrap();
+        writer
+            .apply(&Op::RemoveKeyframe {
+                path: path.clone(),
+                attr: "opacity".into(),
+                time: Time(70),
+            })
+            .unwrap();
+        writer.commit("edit");
+        let changes = reader
+            .import(&writer.export_updates(&reader.version()).unwrap())
+            .unwrap();
+        assert_eq!(
+            changes,
+            vec![
+                attr_changed(&path, "opacity", TimeRange::new(Time(0), Time(21))),
+                attr_changed(&path, "opacity", TimeRange::new(Time(60), Time(81))),
+            ]
+        );
+    }
     use crate::{AuthorId, CommandRegistry, Stage, StageEvent};
     use serde_json::json;
 

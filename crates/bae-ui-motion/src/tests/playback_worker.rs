@@ -1171,3 +1171,134 @@ fn edits_faster_than_frames_do_not_stop_playback() {
         }
     }
 }
+
+#[test]
+fn remote_edit_keeps_unrelated_hidden_and_trimmed_frames_on_the_gpu() {
+    use bae_model::{PrimPath, Stage, Sublayer, SublayerId, Value};
+    use serde_json::json;
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let hidden: PrimPath = serde_json::from_value(
+        h.run(
+            "layer.create",
+            json!({"comp":comp,"kind":"solid","color":[0.,0.,1.,1.]}),
+        )["path"]
+            .clone(),
+    )
+    .unwrap();
+    let (_, other, _) = h.comp_with_layers();
+    let later: PrimPath = serde_json::from_value(
+        h.run(
+            "layer.create",
+            json!({"comp":comp,"kind":"solid","color":[0.,1.,0.,1.]}),
+        )["path"]
+            .clone(),
+    )
+    .unwrap();
+    let rate = FrameRate::FPS_60;
+    h.run(
+        "attr.set_expression",
+        json!({"path":solid,"attr":"transform:opacity","source":"50 + 20 * Math.sin(time)"}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path":hidden,"attr":"enabled","value":Value::Bool(false)}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path":later,"attr":"in_point","value":Value::Time(rate.frame_to_time(10))}),
+    );
+    let id = SublayerId::root();
+    let mut peer = Stage::from_sublayers(vec![
+        Sublayer::from_snapshot(
+            id.clone(),
+            &h.stage.sublayer(&id).unwrap().export_snapshot().unwrap(),
+        )
+        .unwrap(),
+    ])
+    .unwrap();
+    let mut edit = |h: &mut super::Harness, p: &PrimPath, attr: &str, value: Value| {
+        h.reg
+            .execute(
+                &mut peer,
+                &h.author,
+                "attr.set",
+                json!({"path":p,"attr":attr,"value":value}),
+            )
+            .unwrap();
+        let bytes = peer
+            .sublayer(&id)
+            .unwrap()
+            .export_updates(&h.stage.sublayer(&id).unwrap().version())
+            .unwrap();
+        assert!(!h.stage.import_updates(&id, &bytes).unwrap().is_empty());
+    };
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(16));
+    let get = |w: &mut PlaybackPreview, h: &super::Harness, n| {
+        let time = rate.frame_to_time(n);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            if let Some((image, actual, _)) = w.poll(
+                &h.stage,
+                &h.resources,
+                &comp,
+                time,
+                rate,
+                range,
+                false,
+                0,
+                [1; 2],
+                true,
+                &h.ctx,
+            ) && actual == time
+            {
+                return image.handle;
+            }
+            assert!(Instant::now() < deadline, "{}", w.debug_state());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let future = get(&mut worker, &h, 12);
+    let first = get(&mut worker, &h, 0);
+    let generation = worker.scene_generation();
+    let rechecked = worker.kept_frames();
+    for p in [&other, &hidden] {
+        edit(&mut h, p, "transform:opacity", Value::Float(25.));
+        assert_eq!(get(&mut worker, &h, 0), first);
+        assert_eq!(worker.scene_generation(), generation, "{p}");
+        assert_eq!(worker.kept_frames(), rechecked);
+    }
+    edit(&mut h, &later, "transform:opacity", Value::Float(10.));
+    assert_eq!(get(&mut worker, &h, 0), first);
+    assert_eq!(worker.scene_generation().0, generation.0);
+    assert_eq!(worker.kept_frames(), rechecked);
+    assert_ne!(get(&mut worker, &h, 12), future);
+    edit(&mut h, &hidden, "enabled", Value::Bool(true));
+    assert_ne!(get(&mut worker, &h, 0), first);
+    h.run(
+        "attr.set",
+        json!({"path":hidden,"attr":"enabled","value":Value::Bool(false)}),
+    );
+    h.run(
+        "layer.set_parent",
+        json!({"layers":[solid],"parent":hidden,"keep_transform":false}),
+    );
+    let parented = get(&mut worker, &h, 0);
+    edit(
+        &mut h,
+        &hidden,
+        "transform:position",
+        Value::Vec3([300., 300., 0.]),
+    );
+    assert_ne!(get(&mut worker, &h, 0), parented);
+}
