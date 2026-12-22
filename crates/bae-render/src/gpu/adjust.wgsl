@@ -14,7 +14,7 @@ struct Params {
     // Output texel (0, 0)'s corner in space pixels, and space pixels per texel.
     origin: vec2<f32>,
     scale: f32,
-    pad: f32,
+    weight: f32, // negative: read the coverage image
     base: Img,
     over: Img,
     cover: Img,
@@ -52,6 +52,7 @@ fn fs_mix(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let q = u.origin + pos.xy * u.scale;
     let b = fetch(t_base, u.base, q);
     let e = fetch(t_over, u.over, q);
-    let k = clamp(fetch(t_cover, u.cover, q).a, 0.0, 1.0);
+    var k = u.weight;
+    if k < 0.0 { k = clamp(fetch(t_cover, u.cover, q).a, 0.0, 1.0); }
     return mix(b, e, k);
 }

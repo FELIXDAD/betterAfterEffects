@@ -53,6 +53,7 @@
 //! of ARCHITECTURE §5. Identical subgraphs within a frame are shared.
 
 pub mod layer_styles;
+mod model_samples;
 
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -197,6 +198,8 @@ pub enum NodeKind {
 /// camera depth for the planes drawn over the models ([`Occlusion`]).
 #[derive(Debug)]
 pub struct MeshNode {
+    /// Use hardware four-sample coverage on the camera pass.
+    pub msaa: bool,
     pub models: Vec<MeshModel>,
     /// The 3D planes of the group that cast shadows on the models (drawn
     /// into the light maps).
@@ -240,12 +243,11 @@ pub struct MeshModel {
     pub accepts_shadows: bool,
 }
 
-/// Where a 3D plane passes behind the 3D models drawn under it
-/// ([`MeshNode`], earlier in the same composite): the composite drops the
-/// plane's pixels farther than the models' (by their alpha), so the models
-/// show through it there and it covers them where it is nearer.
+/// Draw complementary pieces of a plane before and after the model.
+/// This keeps antialiased and translucent pixels premultiplied exactly once.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Occlusion {
+    pub behind: bool,
     /// The models' pass (it keeps each pixel's camera depth).
     pub mesh: NodeId,
     /// The plane's camera depth on screen ([`plane_depth`]).
@@ -335,8 +337,14 @@ pub struct MixNode {
     pub base: NodeId,
     /// The backdrop after the adjustment layer's effects.
     pub over: NodeId,
-    /// The adjustment layer's own pixels (only alpha is read).
-    pub coverage: NodeId,
+    pub coverage: MixCoverage,
+}
+
+/// An effect mask / adjustment layer, or a constant exposure weight.
+#[derive(Clone, Copy, Debug)]
+pub enum MixCoverage {
+    Alpha(NodeId),
+    Weight(f32),
 }
 
 impl NodeKind {
@@ -371,7 +379,9 @@ impl NodeKind {
             NodeKind::Mix(m) => {
                 f(m.base);
                 f(m.over);
-                f(m.coverage);
+                if let MixCoverage::Alpha(id) = m.coverage {
+                    f(id);
+                }
             }
             NodeKind::DepthBlur(d) => f(d.input),
             NodeKind::Mesh(m) => {
@@ -469,6 +479,36 @@ pub struct LayerOp {
     pub lighting: Option<Arc<Lighting>>,
     /// 3D planes over 3D models: cut where they pass behind them.
     pub occlusion: Option<Occlusion>,
+}
+
+impl LayerOp {
+    fn canvas(layer: PrimPath, input: NodeId, bounds: IRect, scale: f64) -> Self {
+        Self {
+            layer,
+            input: OpInput::Image(input),
+            transform: DAffine2::IDENTITY,
+            opacity: 1.0,
+            blend: BlendMode::Normal,
+            dissolve_seed: 0,
+            quality: bae_anim::LayerQuality::Best,
+            bicubic: false,
+            preserve_transparency: false,
+            matte: None,
+            mask: None,
+            bounds,
+            content: Rect::new(
+                f64::from(bounds.x0) * scale,
+                f64::from(bounds.y0) * scale,
+                f64::from(bounds.x1) * scale,
+                f64::from(bounds.y1) * scale,
+            ),
+            projection: None,
+            motion: None,
+            clips: Vec::new(),
+            lighting: None,
+            occlusion: None,
+        }
+    }
 }
 
 /// The pixels of a layer op.
@@ -1272,6 +1312,7 @@ struct Builder<'a, 'f> {
     purpose: crate::request::RenderPurpose,
     clamp: bool,
     sixteen_bpc: bool,
+    float_output: bool,
     nodes: Vec<Node>,
     dedup: FxHashMap<u64, NodeId>,
     warnings: Vec<String>,
@@ -1350,6 +1391,8 @@ impl<'a, 'f> Builder<'a, 'f> {
             purpose: request.purpose,
             clamp: request.depth.clamps(),
             sixteen_bpc: request.depth == crate::BitDepth::Bpc16,
+            float_output: request.depth == crate::BitDepth::Float32
+                || request.format == crate::WorkFormat::Rgba32Float,
             nodes: Vec::new(),
             dedup: FxHashMap::default(),
             warnings: Vec::new(),
@@ -1544,7 +1587,7 @@ impl Builder<'_, '_> {
                         for index in &mut indices {
                             *index += first_layer;
                         }
-                        self.group_3d(comp, &indices, rect, scale, depth, &mut ops)?;
+                        self.expose_group(comp, &indices, rect, scale, depth, &mut ops)?;
                         continue;
                     }
                     Segment::Layer(index) => first_layer + index,
@@ -1677,8 +1720,8 @@ impl Builder<'_, '_> {
         for (index, op) in &mut planned {
             self.shadow_map(comp, *index, op, depth);
         }
-        // 3D models: one depth-buffered pass under the planes; each plane
-        // over them is cut where it passes behind them.
+        // 3D models share a depth-buffered pass. Intersecting planes use
+        // its resolved depth to place their front and rear pieces.
         let mut models = self.merge_models(comp, &mut planned, &solids);
         if let Some((op, _)) = &mut models
             && let OpInput::Image(id) = op.input
@@ -1694,6 +1737,7 @@ impl Builder<'_, '_> {
             let (rect, pixel_scale, key) = (old.rect, old.pixel_scale, hash_of(&(old.key, keys)));
             if let NodeKind::Mesh(mesh) = &mut old.kind {
                 let moved = MeshNode {
+                    msaa: mesh.msaa,
                     models: std::mem::take(&mut mesh.models),
                     planes: plane_casters,
                     camera: mesh.camera,
@@ -1711,16 +1755,28 @@ impl Builder<'_, '_> {
             }
         }
         let drawn = Self::depth_order_3d(comp, planned);
-        if let Some((op, _)) = &models {
-            ops.push(op.clone());
-        }
+        // Splitting the plane avoids multiplying model coverage twice when
+        // the plane shows through glass or the silhouette covers part of a pixel.
+        let Some((models, nearest)) = models else {
+            for (index, op) in drawn {
+                ops.push(self.depth_of_field(comp, index, op, canvas, scale, depth));
+            }
+            return Ok(());
+        };
+        let mut front = Vec::with_capacity(drawn.len());
         for (index, op) in drawn {
             let mut op = self.depth_of_field(comp, index, op, canvas, scale, depth);
-            if let Some((models, nearest)) = &models {
-                self.occlude(comp, index, &mut op, models, *nearest, scale);
+            self.occlude(comp, index, &mut op, &models, nearest, scale);
+            if let Some(o) = op.occlusion {
+                let mut rear = op.clone();
+                rear.bounds = op.bounds.intersect(&models.bounds);
+                rear.occlusion = Some(Occlusion { behind: true, ..o });
+                ops.push(rear);
             }
-            ops.push(op);
+            front.push(op);
         }
+        ops.push(models);
+        ops.extend(front);
         Ok(())
     }
 
@@ -1896,6 +1952,7 @@ impl Builder<'_, '_> {
             return;
         }
         op.occlusion = Some(Occlusion {
+            behind: false,
             mesh: *mesh,
             depth: plane,
             orthographic,
@@ -2364,6 +2421,7 @@ impl Builder<'_, '_> {
         let linear = self.linear;
         let node = self.push(Node {
             kind: NodeKind::Mesh(Box::new(MeshNode {
+                msaa: self.mesh_aa(scale) && !self.float_output,
                 models: vec![MeshModel {
                     layer: layer.path.clone(),
                     model: mesh,
@@ -3713,7 +3771,7 @@ impl Builder<'_, '_> {
                         layer: layer.path.clone(),
                         base,
                         over,
-                        coverage: cover,
+                        coverage: MixCoverage::Alpha(cover),
                     }),
                     rect: canvas,
                     pixel_scale: scale,
@@ -3722,32 +3780,12 @@ impl Builder<'_, '_> {
                 })
             }
         };
-        let canvas_px = Rect::new(
-            f64::from(canvas.x0) * scale,
-            f64::from(canvas.y0) * scale,
-            f64::from(canvas.x1) * scale,
-            f64::from(canvas.y1) * scale,
-        );
-        Ok(vec![LayerOp {
-            layer: layer.path.clone(),
-            input: OpInput::Image(out),
-            transform: DAffine2::IDENTITY,
-            opacity: 1.0,
-            blend: BlendMode::Normal,
-            dissolve_seed: 0,
-            quality: bae_anim::LayerQuality::Best,
-            bicubic: false,
-            preserve_transparency: false,
-            matte: None,
-            mask: None,
-            bounds: canvas,
-            content: canvas_px,
-            projection: None,
-            motion: None,
-            clips: Vec::new(),
-            lighting: None,
-            occlusion: None,
-        }])
+        Ok(vec![LayerOp::canvas(
+            layer.path.clone(),
+            out,
+            canvas,
+            scale,
+        )])
     }
 
     /// One effect of `layer` applied to `input`, covering `rect`, with the
@@ -4055,7 +4093,7 @@ impl Builder<'_, '_> {
                 layer: layer.path.clone(),
                 base: input,
                 over: node,
-                coverage,
+                coverage: MixCoverage::Alpha(coverage),
             }),
             rect: mix_rect,
             pixel_scale: scale,

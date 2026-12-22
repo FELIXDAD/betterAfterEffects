@@ -59,21 +59,24 @@ struct VsIn {
     @location(5) color: vec4<f32>,
 }
 
+// Evaluate the surface at the covered samples. A shared centroid can miss
+// an entire subpixel emissive stripe or specular highlight inside a triangle.
 struct VsOut {
     @builtin(position) clip: vec4<f32>,
-    @location(0) world: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) uv: vec4<f32>,
-    @location(4) tangent: vec4<f32>,
-    @location(5) color: vec4<f32>,
+    @interpolate(perspective, sample) @location(0) world: vec3<f32>,
+    @interpolate(perspective, sample) @location(1) normal: vec3<f32>,
+    @interpolate(perspective, sample) @location(2) uv: vec4<f32>,
+    @interpolate(perspective, sample) @location(4) tangent: vec4<f32>,
+    @interpolate(perspective, sample) @location(5) color: vec4<f32>,
     // Camera depth.
-    @location(3) depth: f32,
+    @interpolate(perspective, sample) @location(3) depth: f32,
 }
 
 struct FsOut {
     @location(0) color: vec4<f32>,
     // Camera depth as two halves (hi + lo: a half-float texture keeps it
-    // to ~1e-3 px) and alpha; the planes drawn over the models read them.
+    // to ~1e-3 px), alpha and the fraction of covered samples. Clear
+    // samples contribute zero to all four channels.
     @location(1) depth: vec4<f32>,
 }
 
@@ -243,6 +246,6 @@ fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
     var o: FsOut;
     o.color = vec4<f32>(color * a, a);
     let hi = unpack2x16float(pack2x16float(vec2<f32>(i.depth, 0.0))).x;
-    o.depth = vec4<f32>(hi, i.depth - hi, a, 0.0);
+    o.depth = vec4<f32>(hi, i.depth - hi, a, 1.0);
     return o;
 }
