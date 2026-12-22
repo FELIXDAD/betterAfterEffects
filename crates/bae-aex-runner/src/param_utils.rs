@@ -724,11 +724,13 @@ mod tests {
             let (err, popup) = at(3, 3);
             assert_eq!(err, 0);
             // SAFETY: a popup's member.
-            assert_eq!(unsafe { popup.u.pd.value }, 2);
+            let choice = unsafe { popup.u.pd.value };
+            assert_eq!(choice, 2);
             let (err, slider) = at(1, 12);
             assert_eq!(err, 0);
             // SAFETY: a float slider's member.
-            assert_eq!(unsafe { slider.u.fs_d.value }, 1.0);
+            let value = unsafe { slider.u.fs_d.value };
+            assert_eq!(value, 1.0);
             assert_eq!(at(2, 3).0, bad);
             {
                 // SAFETY: as above.
@@ -744,7 +746,8 @@ mod tests {
             let (err, slider) = at(1, 12);
             assert_eq!(err, 0);
             // SAFETY: a float slider's member.
-            assert!((unsafe { slider.u.fs_d.value } - 1.4).abs() < 1e-9);
+            let value = unsafe { slider.u.fs_d.value };
+            assert!((value - 1.4).abs() < 1e-9);
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();

@@ -1484,7 +1484,8 @@ mod tests {
             let mut slider: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
             slider.param_type = ae::PF_Param_FLOAT_SLIDER;
             // SAFETY: as above.
-            frame.defs = vec![unsafe { std::mem::zeroed() }, slider];
+            let layer = unsafe { std::mem::zeroed() };
+            frame.defs = vec![layer, slider];
             frame.defs[0].param_type = ae::PF_Param_LAYER;
             frame.animation = Animation {
                 document: 1,
