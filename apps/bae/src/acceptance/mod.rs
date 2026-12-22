@@ -721,8 +721,27 @@ pub(crate) fn pump(h: &mut Ui) {
 
 /// One step of the harness (a frame per queued event) and the dispatch after it.
 pub(crate) fn frame(h: &mut Ui) {
+    let (began, had) = (std::time::Instant::now(), cpu_time());
     h.step();
     pump(h);
+    let took = began.elapsed();
+    if took >= SLOW {
+        SLOW_FRAMES.with_borrow_mut(|all| all.push((took, cpu_time().saturating_sub(had))));
+    }
+}
+
+/// The interface stands still for longer than this: the user notices.
+pub(crate) const SLOW: std::time::Duration = std::time::Duration::from_millis(100);
+
+thread_local! {
+    /// Frames of this thread that took longer than [`SLOW`], and how much of it
+    /// was work of its own: the rest it waited, or other programs ran.
+    pub(crate) static SLOW_FRAMES: std::cell::RefCell<Vec<(std::time::Duration, std::time::Duration)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn cpu_time() -> std::time::Duration {
+    bae_platform::process::thread_cpu_time().unwrap_or_default()
 }
 
 /// A few frames: enough for commands to run and the session to pick up what

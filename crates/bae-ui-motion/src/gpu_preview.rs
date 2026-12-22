@@ -488,6 +488,12 @@ pub(crate) struct GpuPreview {
     /// ([`comp_may_wait`]), for which comp, project version and effect
     /// table.
     may_wait: Option<(CompKey, bool)>,
+    /// The comp whose frames take longer than [`HEAVY`] of this thread's work:
+    /// they come from the live thread.
+    heavy: Option<bae_model::PrimPath>,
+    /// Tests: how much longer it takes on this thread.
+    #[cfg(test)]
+    pub(crate) slower: std::time::Duration,
     /// Whether the user came back after being away.
     presence: Presence,
     /// What the last live request was made from.
@@ -524,6 +530,10 @@ pub(crate) struct GpuPreview {
 }
 
 type PixelKey = (u32, u32, u64);
+
+/// A frame that takes longer to put together is not made on the UI's thread,
+/// where everything stands still meanwhile.
+const HEAVY: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// A live frame request; a new one goes when it changes (or on input while
 /// the viewer edits).
@@ -596,6 +606,9 @@ impl GpuPreview {
             live_warm_frame: None,
             effects_prepared: PrepareKey::default(),
             may_wait: None,
+            heavy: None,
+            #[cfg(test)]
+            slower: std::time::Duration::ZERO,
             presence: Presence::default(),
             live_sent: None,
             live_edit: None,
@@ -846,8 +859,18 @@ impl GpuPreview {
         // An AE plug-in's frame waits on its runner for as long as the
         // plug-in works on it: never on this (the UI's) thread. The
         // histogram Effect Controls asks for is taken here, though.
-        let wait = !self.engine.renderer.histogram_pending()
-            && self.comp_may_wait(resources, stage, &comp.get().path);
+        let path = &comp.get().path;
+        let heavy = self.is_heavy(path);
+        // Its histogram once the user pauses: that frame is made here.
+        let histogram = self.engine.renderer.histogram_pending()
+            && !(heavy && bae_gpu::warm_up::user_is_busy());
+        if heavy
+            && self.engine.renderer.histogram_pending()
+            && let Some(repaint) = &self.repaint
+        {
+            repaint.request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        let wait = !histogram && (heavy || self.comp_may_wait(resources, stage, path));
         let live =
             (!overrides.is_empty() || live_edit.is_some() || wait).then(|| overrides.clone());
         self.engine.anim.set_nested_switches(
@@ -884,6 +907,9 @@ impl GpuPreview {
                 overrides,
             );
         }
+        let began = std::time::Instant::now();
+        #[cfg(test)]
+        std::thread::sleep(self.slower);
         let rc = match self.engine.anim.convert(stage, comp.get(), 0) {
             Ok(rc) => rc,
             Err(e) => {
@@ -949,6 +975,9 @@ impl GpuPreview {
                     return None;
                 }
             };
+            if began.elapsed() > HEAVY {
+                self.heavy = Some(comp.get().path.clone());
+            }
             if let Some(elapsed) = self.engine.render_time.take() {
                 self.cost.record_when_done(&self.gpu, resolution, started);
                 if let Some(session) = resources.get::<crate::session::SharedSession>() {
@@ -1391,6 +1420,13 @@ impl GpuPreview {
         }
     }
 
+    /// Whether a frame of `comp` holds this thread up: from the last one it
+    /// made, or the background renderer did.
+    fn is_heavy(&self, comp: &bae_model::PrimPath) -> bool {
+        self.heavy.as_ref() == Some(comp)
+            || self.playback.frame_work(comp).is_some_and(|w| w > HEAVY)
+    }
+
     /// [`comp_may_wait`] for `comp`, again only when it, the project or
     /// the effect table changed.
     fn comp_may_wait(
@@ -1434,6 +1470,8 @@ impl GpuPreview {
         measure_layer_times: bool,
         overrides: Vec<bae_anim::AttrOverride>,
     ) -> Option<PreviewImage> {
+        #[cfg(test)]
+        use crate::live_preview::LiveFrame;
         use crate::live_preview::LiveJob;
         // The frame is rendered again here once the drag ends.
         self.last = None;
@@ -1481,6 +1519,14 @@ impl GpuPreview {
             self.live_sent = Some(request);
         }
         if let Some(frame) = self.live.take() {
+            #[cfg(test)]
+            let frame = LiveFrame {
+                work: frame.work + self.slower,
+                ..frame
+            };
+            if frame.work < HEAVY / 2 {
+                self.heavy = None;
+            }
             self.preparing = frame.source.is_none();
             if self.preparing {
                 // The pointer can stop while the decoder opens. Resubmit the same value.

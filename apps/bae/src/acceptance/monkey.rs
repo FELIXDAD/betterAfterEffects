@@ -81,6 +81,9 @@ struct Monkey {
     /// What it did, the last things last.
     did: Vec<String>,
     slowest: (Duration, String),
+    /// Where the interface stood still: a frame's time, the work in it, and
+    /// which of the things it did.
+    stops: Vec<(Duration, Duration, usize)>,
     /// How much of it was done when all was well.
     checked: usize,
 }
@@ -180,6 +183,7 @@ impl Monkey {
             saved: Vec::new(),
             did: Vec::new(),
             slowest: (Duration::ZERO, String::new()),
+            stops: Vec::new(),
             checked: 0,
         };
         match project(seed) {
@@ -279,9 +283,14 @@ impl Monkey {
 
     fn step(&mut self) {
         self.answers();
+        SLOW_FRAMES.take();
         let began = Instant::now();
         let what = self.anything();
         let took = began.elapsed();
+        let at = self.did.len() - 1;
+        let stops = SLOW_FRAMES.take().into_iter();
+        self.stops
+            .extend(stops.map(|(took, work)| (took, work, at)));
         if took > self.slowest.0 {
             self.slowest = (took, what);
         }
@@ -564,12 +573,26 @@ fn run(seed: u64, steps: usize) {
         .filter(|(_, o)| o.starts_with("failed"))
         .map(|(id, o)| format!("{id}: {}", o.lines().next().unwrap_or_default()))
         .collect();
+    let app = &monkey.h.state().app;
+    let pictures = app
+        .resource::<Arc<bae_gpu::viewport::ViewportTextureRegistry>>()
+        .map_or(0, |r| {
+            r.snapshot().iter().filter(|v| v.texture.is_some()).count()
+        });
     println!(
-        "seed {seed}: {} things in {:?}, slowest {:?}; refused: {failed:#?}",
+        "seed {seed}: {} things in {:?}, slowest {:?}, pictures from the GPU: {pictures}; refused: {failed:#?}",
         monkey.did.len(),
         began.elapsed(),
         monkey.slowest,
     );
+    for (took, work, at) in &monkey.stops {
+        println!(
+            "STOP\t{seed}\t{:.0} ms, {:.0} ms of work\t{at}\t{}",
+            took.as_secs_f64() * 1e3,
+            work.as_secs_f64() * 1e3,
+            monkey.did[*at],
+        );
+    }
     if let Err(why) = done {
         println!(
             "seed {seed}, done since all was well:\n  {}",
