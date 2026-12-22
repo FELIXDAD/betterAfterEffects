@@ -1276,11 +1276,11 @@ impl AexEffect {
     }
 
     fn at(params: &EffectParams<'_>) -> FrameTime {
-        let rate = params.frame_rate;
+        let [scale, step] = ae_time_base(params.frame_rate);
         FrameTime {
-            time: (params.time.as_seconds() * f64::from(rate.num)).round() as i32,
-            step: rate.den as i32,
-            scale: rate.num,
+            time: (params.time.as_seconds() * f64::from(scale)).round() as i32,
+            step: step as i32,
+            scale,
         }
     }
 
@@ -2251,7 +2251,7 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         width: c.size[0],
         height: c.size[1],
         pixel_aspect: c.pixel_aspect,
-        frame_rate: [c.frame_rate.num, c.frame_rate.den],
+        frame_rate: ae_time_base(c.frame_rate),
         duration: c.duration.as_seconds(),
         background: c.background.map(f64::from),
         work_area: c.work_area.map(|t| t.as_seconds()),
@@ -2265,6 +2265,27 @@ pub fn comp_info(c: &bae_render::effect::CompFacts, scale: f64) -> CompInfo {
         hide_shy_layers: c.hide_shy_layers,
         preserve_resolution: c.preserve_resolution,
         downsample: (1.0 / scale).round().max(1.0) as u32,
+    }
+}
+
+/// AE's units of time in a comp at `rate`: how many are a second, and how many
+/// a frame, as its projects have them (`cdta`). Plug-ins see them, and particles
+/// are born at random by them: CC Particle World's are AE's own with these, and
+/// others with one a frame.
+fn ae_time_base(rate: bae_model::FrameRate) -> [u32; 2] {
+    let (num, den) = (rate.num, rate.den.max(1));
+    if num % den == 0
+        && let Some(second) = (num / den).checked_mul(1024)
+        // Comps of an hour and more.
+        && second < 1 << 19
+    {
+        return [second, 1024];
+    }
+    // 23.976, 29.97 and 59.94.
+    let same = |frame: &u32| u64::from(num) * u64::from(*frame) == 23976 * u64::from(den);
+    match [1000, 800, 400].iter().find(|f| same(f)) {
+        Some(frame) => [23976, *frame],
+        None => [num, den],
     }
 }
 
@@ -2960,6 +2981,21 @@ mod tests {
         // Whoever has the plug-in's still, gets it too.
         let (now, same) = effect.resolve_alias(&instance).unwrap();
         assert!(now.def().plugin.is_none() && same == instance);
+    }
+
+    /// The time units of AE's projects (`cdta` of comps at these rates).
+    #[test]
+    fn time_is_counted_as_in_ae() {
+        let base = |num, den| ae_time_base(bae_model::FrameRate { num, den });
+        assert_eq!(base(24, 1), [24576, 1024]);
+        assert_eq!(base(25, 1), [25600, 1024]);
+        assert_eq!(base(30, 1), [30720, 1024]);
+        assert_eq!(base(2997, 125), [23976, 1000]);
+        assert_eq!(base(2997, 100), [23976, 800]);
+        assert_eq!(base(2997, 50), [23976, 400]);
+        // BAE's own rates and very high ones, for which whole frames matter more.
+        assert_eq!(base(30000, 1001), [30000, 1001]);
+        assert_eq!(base(960, 1), [960, 1]);
     }
 
     /// Frame memory for a frame with many layers does not stay for one with
