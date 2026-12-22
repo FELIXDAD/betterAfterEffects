@@ -1104,7 +1104,7 @@ impl Document {
             }
         }
         drop(versions);
-        self.save_versions()
+        self.save_versions(true)
     }
 
     pub fn delete_version(&mut self, id: &CheckpointId) -> anyhow::Result<()> {
@@ -1116,7 +1116,7 @@ impl Document {
             .lock()
             .history
             .delete_checkpoint(id, &self.author)?;
-        self.save_versions()
+        self.save_versions(true)
     }
 
     /// Show a version read-only in place of the project.
@@ -1455,13 +1455,13 @@ impl Document {
         Ok(())
     }
 
-    pub fn rename_branch(&self, id: &BranchId, name: &str, note: &str) -> anyhow::Result<()> {
+    pub fn rename_branch(&mut self, id: &BranchId, name: &str, note: &str) -> anyhow::Result<()> {
         self.ensure_writable()?;
         self.versions
             .lock()
             .history
             .rename_branch(id, &self.author, name, Some(note))?;
-        self.save_versions()
+        self.save_versions(true)
     }
 
     /// Delete a branch and its versions (the main line is edited if it was
@@ -1477,7 +1477,7 @@ impl Document {
         self.lines
             .refresh(&versions.history, &versions.line, &mut self.project.stage)?;
         drop(guard);
-        self.save_versions()
+        self.save_versions(true)
     }
 
     /// Copies of two lines pinned now, built on the caller's thread: what a
@@ -1523,7 +1523,7 @@ impl Document {
     /// Version History); returns when one may be due next.
     /// None while this user may only read the shared project: it could not
     /// be sent, and the project would stay unsaved for good (#892 4).
-    pub fn tick_versions(&self, now: Instant) -> Option<Instant> {
+    pub fn tick_versions(&mut self, now: Instant) -> Option<Instant> {
         if self.read_only() {
             return None;
         }
@@ -1540,7 +1540,7 @@ impl Document {
         };
         match made {
             Ok(Some(_)) => {
-                if let Err(error) = self.save_versions() {
+                if let Err(error) = self.save_versions(false) {
                     tracing::warn!("automatic snapshot not saved: {error:#}");
                 }
             }
@@ -1580,40 +1580,13 @@ impl Document {
     /// (no unsaved changes); otherwise they are written with the next save.
     /// Those of a project that is one file go to its team folder like any
     /// edit while it is linked, and into the file when it is saved or closed.
-    pub fn save_versions(&self) -> anyhow::Result<()> {
-        if self.project_changed() || (self.sharing.is_some() && !self.folder && !self.in_hub()) {
-            return Ok(());
+    /// On the save thread, like a save. `asked`: the user hears if they are
+    /// not written; if not, they go along with the next save.
+    pub fn save_versions(&mut self, asked: bool) -> anyhow::Result<()> {
+        match self.goes_to() {
+            Some(location) => self.begin_save(&location, Kind::Versions { asked }),
+            None => Ok(()),
         }
-        let Some(dir) = self
-            .project
-            .location()
-            .filter(|p| self.origin().is_none() && p.exists())
-            .map(Path::to_owned)
-        else {
-            return Ok(());
-        };
-        if self
-            .save_history(&dir)
-            .with_context(|| dir.display().to_string())?
-        {
-            self.mark_versions_saved();
-        }
-        Ok(())
-    }
-
-    /// Write the versions and the branches into the project at `location`
-    /// (`true`). Not while the project's own could not be read (`false`):
-    /// nothing is written or removed then ([`stored`]).
-    fn save_history(&self, location: &Path) -> anyhow::Result<bool> {
-        if self.unread.first().is_some() {
-            return Ok(false);
-        }
-        let versions = self.versions.lock();
-        let side = self
-            .lines
-            .side_docs(&versions.history, &versions.line, &self.project.stage);
-        bae_model::project::write_side_docs(location, &side)?;
-        Ok(true)
     }
 
     /// What to tell the user about them, once.
@@ -1749,7 +1722,7 @@ impl Document {
         for job in queued.into_inner() {
             job(self);
         }
-        if changed && let Err(error) = self.save_versions() {
+        if changed && let Err(error) = self.save_versions(false) {
             tracing::warn!("versions an agent changed not saved: {error:#}");
         }
         (result, written.into_inner())
