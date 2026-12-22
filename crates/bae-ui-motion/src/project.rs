@@ -197,7 +197,9 @@ fn comps_missing_effects(
                 v.is_a(&PrimType::EFFECT)
                     && v.value("match_name")
                         .and_then(|m| m.as_str())
-                        .is_some_and(|m| effects.def(m).is_none())
+                        .is_some_and(|m| {
+                            effects.def(m).is_none() && bae_model::effect::left_out(m).is_none()
+                        })
             })
         })
         .filter_map(|p| comp_of(stage, &p))

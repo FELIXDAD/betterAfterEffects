@@ -741,6 +741,53 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Cineware in the plug-in folder: no runner is started for it and nothing
+    /// is said, not even of what an earlier BAE noted about it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn cineware_is_not_read_and_not_mentioned() {
+        let root = std::env::temp_dir().join(format!("bae-aex-cineware-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let folder = root.join("Plug-ins");
+        let cineware = folder.join("Cineware by Maxon/Cineware_AE_Effect.plugin");
+        bae_aex_host::testing::effect_bundle(&cineware, "CINEMA 4D Effect", "Cineware", 1);
+        let runner = root.join("runner");
+        std::fs::write(&runner, "1").unwrap();
+        let cache = root.join("cache.json");
+        let noted = Cache {
+            changed: false,
+            format: DESCRIPTION_FORMAT,
+            runner: stamp(&runner),
+            files: BTreeMap::new(),
+            crashes: BTreeMap::from([(
+                cineware.clone(),
+                Crashes {
+                    stamp: stamp(&cineware),
+                    runner: stamp(&runner),
+                    times: CRASHES_BEFORE_GIVING_UP,
+                },
+            )]),
+            blocked: BTreeMap::new(),
+        };
+        std::fs::write(&cache, serde_json::to_vec(&noted).unwrap()).unwrap();
+        let notices = Notices::default();
+        let done = register_with(
+            &AppEffectRegistries {
+                definitions: Arc::new(bae_app::Registry::default()),
+                effects: Arc::new(bae_app::Registry::default()),
+            },
+            &notices,
+            &runner,
+            &CacheFile::new(cache),
+            scan(std::slice::from_ref(&folder)),
+            bae_app::PendingRegistrations::start().1,
+            Box::new(|path| panic!("{} was read", path.display())),
+        );
+        assert_eq!((done.effects, notices.take()), (0, Vec::new()));
+        assert!(done.problems.is_empty(), "{:?}", done.problems);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// A plug-in that did not start for want of a suite: which one is said when
     /// it is read, not again at every start; another build of BAE reads it
     /// again.

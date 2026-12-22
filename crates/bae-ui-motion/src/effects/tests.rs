@@ -2065,6 +2065,27 @@ fn missing_effects_are_named_and_revealed_by_ff() {
     );
     let blur = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
     assert!(!is_missing(&fx.stage, &blur));
+    // Cineware is not missing: BAE does not support it, and says so only here.
+    fx.run(
+        "attr.set",
+        json!({"path": missing, "attr": "match_name",
+            "value": {"type": "string", "value": "CINEMA 4D Effect"}}),
+    );
+    assert!(!is_missing(&fx.stage, &missing));
+    assert_eq!(shown_name(&fx.stage, &missing), "Unknown Glow");
+    let mut panel = crate::EffectControlsPanel::default();
+    let texts = drawn_texts(&fx, &mut panel);
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "BAE does not support Cineware" || t == "BAE 不支持 Cineware"),
+        "{texts:?}"
+    );
+    fx.run(
+        "attr.set",
+        json!({"path": missing, "attr": "match_name",
+            "value": {"type": "string", "value": "VENDOR Unknown Glow"}}),
+    );
     // F, then F again at once: the missing effects.
     let reveal =
         Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": "mask_feather"}));

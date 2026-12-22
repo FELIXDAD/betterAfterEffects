@@ -630,7 +630,7 @@ impl Importer<'_> {
         let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
         if let Some(m) = &effect {
             self.report.counts.effects += 1;
-            if def.is_none() {
+            if def.is_none() && bae_model::effect::left_out(m).is_none() {
                 self.report.add(
                     EntryKind::Effect,
                     crumbs,
