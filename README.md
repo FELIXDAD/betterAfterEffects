@@ -72,6 +72,20 @@ AE 插件文件夹里的第三方效果插件直接能用；.jsx 脚本、Script
 <tr>
 <td width="50%" valign="middle">
 
+### 三维模型
+
+glTF、GLB、OBJ 直接当图层用，和文字、灯光在同一个合成里，前后互相遮挡。
+
+[文档 →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-model.webp" type="image/webp"><img src="docs/images/feat-model.jpg" alt="大理石胸像在“BAE”大字前面慢慢转动，一行“同一个合成”从胸像前面经过，压在胸像上的部分变成黑字" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
 ### 几个人一起改
 
 项目放在共享文件夹里（比如 NAS），各自打开就是一起改：看得到别人在改哪个图层、鼠标在哪。

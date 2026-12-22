@@ -72,6 +72,20 @@ Drag a keyframe's Bezier handle and the curve and the picture follow live.
 <tr>
 <td width="50%" valign="middle">
 
+### 3D models
+
+Use glTF, GLB and OBJ files as layers. They share one composition with text and lights, in front of or behind each other.
+
+[Docs →](docs/releases/0.2.0.md#3d跟踪与视觉工具)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-model.webp" type="image/webp"><img src="docs/images/feat-model.jpg" alt="A marble bust turns in front of the big letters BAE while a line of text passes in front of it and turns black where it crosses the bust" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
 ### Edit together
 
 Put the project in a shared folder (a NAS, for example) and open it: you see which layer others are changing and where their pointers are.
