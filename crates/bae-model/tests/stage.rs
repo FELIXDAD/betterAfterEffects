@@ -1273,3 +1273,34 @@ fn layers_and_items_get_ae_ids() {
     assert!((1..1 << 31).contains(&hash));
     assert_eq!(stage.persistent_id(&p("/comps")), hash);
 }
+
+/// The ids are worked out again when a prim comes, goes or is numbered, not
+/// when something else is set, as on every step of a drag.
+#[test]
+fn ae_ids_stay_worked_out_while_other_attributes_change() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let title = "/comps/main/layers/title";
+    let set = |stage: &mut Stage, attr: &str, value: Value| {
+        let params = json!({"path": title, "attr": attr, "value": value});
+        run(&reg, stage, "user:a", "attr.set", params);
+    };
+    let before = stage.ae_ids();
+    set(&mut stage, "opacity", Value::Float(40.0));
+    stage.undo(&author("user:a")).unwrap();
+    assert!(Arc::ptr_eq(&before, &stage.ae_ids()));
+    set(&mut stage, "ae_id", Value::Int(70));
+    assert_eq!(stage.ae_id(&p(title)), Some(70));
+    // A step reads them half way and fails: they are as before it.
+    let failed = stage.transact(&author("user:a"), "fails", |tx| {
+        tx.apply(Op::DeletePrim { path: p(title) })?;
+        assert_eq!(tx.stage().ae_id(&p(title)), None);
+        Err::<(), _>(ModelError::RootNotEditable)
+    });
+    assert!(failed.is_err());
+    assert_eq!(stage.ae_id(&p(title)), Some(70));
+    let renamed = json!({"path": title, "name": "heading"});
+    run(&reg, &mut stage, "user:a", "prim.rename", renamed);
+    assert_eq!(stage.ae_id(&p("/comps/main/layers/heading")), Some(70));
+    assert_eq!(stage.ae_id(&p(title)), None);
+}

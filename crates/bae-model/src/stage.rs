@@ -96,12 +96,11 @@ pub struct Stage {
     /// Same-project references `(referencing prim, target prim)`, rebuilt lazily
     /// after structural changes; used to report changes at referencing paths.
     pub(crate) ref_index: Option<Vec<(PrimPath, PrimPath)>>,
-    /// Ops applied by transactions so far: with `revision`, which only
-    /// changes when a step ends, what the project is mid-step.
-    edits: u64,
-    /// The AE ids as resolved at a revision and edit count
-    /// ([`Stage::ae_ids`]).
-    ae_ids: std::sync::Mutex<Option<((u64, u64), AeIds)>>,
+    /// Edits so far that may have changed which prims there are, what they
+    /// are or their AE ids ([`changes_numbers`]), also mid-step.
+    structure: u64,
+    /// The AE ids as resolved at a [`Stage::structure`] ([`Stage::ae_ids`]).
+    ae_ids: std::sync::Mutex<Option<(u64, AeIds)>>,
     edit_target: SublayerId,
     undo: FxHashMap<AuthorId, Vec<UndoEntry>>,
     redo: FxHashMap<AuthorId, Vec<UndoEntry>>,
@@ -191,6 +190,15 @@ impl Stage {
         Some(entries.iter().skip(from).map(|(_, event)| event))
     }
 
+    /// Whether what was worked out at `revision` still holds: no change since
+    /// then `matters` to it. Kept by this, what looks at every layer of a comp
+    /// is not done again on every step of a drag.
+    pub fn holds_since(&self, revision: u64, mut matters: impl FnMut(&Change) -> bool) -> bool {
+        // (The journal starts here, the first time.)
+        self.changes_since(revision)
+            .is_some_and(|mut events| !events.any(|e| e.changes.iter().any(&mut matters)))
+    }
+
     /// A stage with one empty `root` sublayer as the edit target.
     pub fn new() -> Self {
         Self::from_sublayers(vec![Sublayer::new(SublayerId::root())]).expect("one sublayer")
@@ -240,7 +248,7 @@ impl Stage {
             names_apart: false,
             externals: FxHashMap::default(),
             ref_index: None,
-            edits: 0,
+            structure: 0,
             ae_ids: std::sync::Mutex::new(None),
         })
     }
@@ -431,6 +439,9 @@ impl Stage {
             .any(|c| !matches!(c, Change::AttrChanged { .. }))
         {
             self.ref_index = None;
+        }
+        if event.changes.iter().any(changes_numbers) {
+            self.structure += 1;
         }
         self.expand_through_references(&mut event);
         if let Some(entries) = self.changes.get_mut() {
@@ -677,6 +688,8 @@ impl Stage {
                         let _ = layer.revert(&edit, None);
                     }
                 }
+                self.structure += 1;
+                self.ref_index = None;
                 if !self.previewing {
                     self.commit_layers(&touched, author, &format!("rollback: {label}"), &[]);
                 }
@@ -1030,6 +1043,13 @@ pub type AeIds = std::sync::Arc<FxHashMap<PrimPath, i64>>;
 /// plug-ins, .aep files) uses it; BAE itself refers to prims by path.
 pub const AE_ID: &str = "ae_id";
 
+/// Whether `change` may change which prims get AE ids, or an id
+/// ([`Stage::ae_ids`]): not that some other attribute was set, as by every
+/// step of a drag.
+fn changes_numbers(change: &Change) -> bool {
+    !matches!(change, Change::AttrChanged { attr, .. } if attr != AE_ID)
+}
+
 impl Stage {
     /// The AE id of layer or project item `path` as scripts and plug-ins see
     /// it ([`Stage::ae_ids`]).
@@ -1094,14 +1114,13 @@ impl Stage {
     /// machine, with no edit.
     pub fn ae_ids(&self) -> AeIds {
         let mut cache = self.ae_ids.lock().unwrap_or_else(|e| e.into_inner());
-        let at = (self.revision, self.edits);
         if let Some((of, ids)) = cache.as_ref()
-            && *of == at
+            && *of == self.structure
         {
             return ids.clone();
         }
         let ids = std::sync::Arc::new(self.resolve_ae_ids());
-        *cache = Some((at, ids.clone()));
+        *cache = Some((self.structure, ids.clone()));
         ids
     }
 
@@ -1633,7 +1652,9 @@ impl Transaction<'_> {
             .get_mut(sublayer)
             .ok_or_else(|| ModelError::UnknownSublayer(sublayer.clone()))?;
         let (revert, changes) = layer.apply_edit(&op)?;
-        self.stage.edits += 1;
+        if changes.iter().any(changes_numbers) {
+            self.stage.structure += 1;
+        }
         self.inverse.push((sublayer.clone(), revert));
         self.changes.extend(changes);
         if !self.touched.contains(sublayer) {
