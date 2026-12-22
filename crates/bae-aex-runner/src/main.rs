@@ -694,6 +694,7 @@ fn serve() -> u8 {
         std::fs::File::from(handle)
     };
     let mut state = State::default();
+    let mut quiet: Option<((std::path::PathBuf, u32), Module)> = None;
     loop {
         let Ok(bytes) = read_message(&mut input) else {
             return 0;
@@ -706,6 +707,32 @@ fn serve() -> u8 {
             }
         };
         let reply = match request {
+            // Nothing to look at: the plug-in stays loaded for the next change.
+            Request::Dialog {
+                plugin,
+                effect,
+                dialog,
+            } if dialog.action.is_quiet() => {
+                let key = (plugin, effect);
+                if quiet.as_ref().is_none_or(|(k, _)| *k != key) {
+                    quiet = None;
+                    match Module::load(&key.0, effect as usize) {
+                        Ok(module) => quiet = Some((key, module)),
+                        Err(e) => {
+                            let failed = write_message(&mut output, &failure(e)).is_err();
+                            if failed {
+                                return 0;
+                            }
+                            continue;
+                        }
+                    }
+                }
+                let (_, module) = quiet.as_ref().expect("loaded above");
+                match module.answer(*dialog, Box::new(|_, _| None)) {
+                    Ok(r) => Reply::Dialog(r),
+                    Err(e) => failure(e),
+                }
+            }
             // An editor owns its runner until the window closes. Some plug-ins
             // request source frames on another thread during their modal loop.
             Request::Dialog {
