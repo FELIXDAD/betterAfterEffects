@@ -20,6 +20,16 @@ const ZH: &[(&str, &str)] = &[
         "“{parameter}”同时被别人改过，已用插件窗口里的值。",
     ),
     ("Plug-in dialog failed.", "插件对话框调用失败。"),
+    ("Opening plug-in dialog…", "正在打开插件窗口…"),
+    (
+        "A plug-in dialog is already open.",
+        "已有插件窗口打开，请先关闭它。",
+    ),
+    (
+        "Could not get the parent window for the plug-in.",
+        "无法获取插件对话框的父窗口。",
+    ),
+    ("The plug-in returned no changes.", "插件未返回修改。"),
     // A user's edit of what an agent proposed (`EditNote`, status bar).
     (
         "Took over {agent}’s proposal for “{property}”",
