@@ -14,7 +14,7 @@
 //! curve and primaries, full range and clipped to `0..1`.
 
 use crate::frame::PixelFormat;
-use crate::meta::{ColorInfo, ColorRange};
+use crate::meta::{ColorInfo, ColorRange, MatrixCoefficients};
 
 /// Luma columns and rows per chroma sample of a 4:2:0 frame.
 pub const HALF: [u8; 2] = [2, 2];
@@ -486,10 +486,148 @@ pub(crate) fn p010_from_rgba_half(frame: &crate::CpuFrame, color: &ColorInfo) ->
     out
 }
 
+/// Where [`nv12_from_bgra`] writes: two planes and their row strides.
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+pub(crate) struct Nv12<'a> {
+    pub luma: &'a mut [u8],
+    pub luma_stride: usize,
+    /// Cb and Cr interleaved.
+    pub chroma: &'a mut [u8],
+    pub chroma_stride: usize,
+}
+
+/// 8-bit limited range 4:2:0 (NV12) of opaque BGRA rows `stride` bytes apart,
+/// rounded to the nearest code: VideoToolbox's own conversion rounds down,
+/// which leaves the movie about half a level darker. Chroma is sited as
+/// decoders assume it, at the left pixel of each pair and between the two
+/// rows. `width` and `height` are even. Large frames take a few threads.
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+pub(crate) fn nv12_from_bgra(
+    bytes: &[u8],
+    stride: usize,
+    [width, height]: [u32; 2],
+    matrix: MatrixCoefficients,
+    out: Nv12<'_>,
+) {
+    let (w, h) = (width as usize, height as usize);
+    debug_assert!(w.is_multiple_of(2) && h.is_multiple_of(2));
+    let weights = NvWeights::new(matrix.luma_weights(width, height));
+    let threads = if w * h < 1280 * 720 {
+        1
+    } else {
+        std::thread::available_parallelism().map_or(1, |n| n.get().min(4))
+    };
+    // Bands of row pairs.
+    let pairs = (h / 2).div_ceil(threads).max(1);
+    let bands = out
+        .luma
+        .chunks_mut(pairs * 2 * out.luma_stride)
+        .zip(out.chroma.chunks_mut(pairs * out.chroma_stride))
+        .zip(bytes.chunks(pairs * 2 * stride))
+        .take((h / 2).div_ceil(pairs));
+    let (luma_stride, chroma_stride) = (out.luma_stride, out.chroma_stride);
+    let convert = |((luma, chroma), rgb): ((&mut [u8], &mut [u8]), &[u8]), pairs: usize| {
+        let mut sums = [(); 3].map(|()| vec![0_u16; w + 2]);
+        for ((luma, chroma), rgb) in luma
+            .chunks_mut(2 * luma_stride)
+            .zip(chroma.chunks_mut(chroma_stride))
+            .zip(rgb.chunks(2 * stride))
+            .take(pairs)
+        {
+            let (top, bottom) = (&rgb[..w * 4], &rgb[stride..stride + w * 4]);
+            let (first, second) = luma.split_at_mut(luma_stride);
+            weights.luma(top, &mut first[..w]);
+            weights.luma(bottom, &mut second[..w]);
+            weights.chroma(top, bottom, &mut sums, &mut chroma[..w]);
+        }
+    };
+    std::thread::scope(|scope| {
+        let mut own = None;
+        for (i, band) in bands.enumerate() {
+            let count = pairs.min(h / 2 - i * pairs);
+            if i == 0 {
+                own = Some((band, count));
+            } else {
+                scope.spawn(move || convert(band, count));
+            }
+        }
+        if let Some((band, count)) = own {
+            convert(band, count);
+        }
+    });
+}
+
+/// B, G, R weights of [`nv12_from_bgra`], in 1/65536 of a code.
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+struct NvWeights {
+    y: [i32; 3],
+    cb: [i32; 3],
+    cr: [i32; 3],
+}
+
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+impl NvWeights {
+    fn new((kr, kb): (f32, f32)) -> Self {
+        let (kr, kb) = (f64::from(kr), f64::from(kb));
+        let k = [kb, 1.0 - kr - kb, kr];
+        let fixed = |v: f64| (v * 65536.0 / 255.0).round() as i32;
+        let mut y = k.map(|v| fixed(219.0 * v));
+        // White is exactly 235, grey has no chroma.
+        y[1] = fixed(219.0) - y[0] - y[2];
+        let chroma = |own: usize, range: f64| {
+            let mut c = k.map(|v| fixed(-224.0 * v / range));
+            c[own] = 0;
+            c[own] = -c.iter().sum::<i32>();
+            c
+        };
+        Self {
+            y,
+            cb: chroma(0, 2.0 * (1.0 - kb)),
+            cr: chroma(2, 2.0 * (1.0 - kr)),
+        }
+    }
+
+    fn luma(&self, row: &[u8], out: &mut [u8]) {
+        let [b, g, r] = self.y;
+        for (p, y) in row.as_chunks::<4>().0.iter().zip(out) {
+            let sum = b * i32::from(p[0]) + g * i32::from(p[1]) + r * i32::from(p[2]);
+            *y = ((sum + (16 << 16) + (1 << 15)) >> 16) as u8;
+        }
+    }
+
+    /// `sums` holds the two rows added up, with the edge pixels repeated.
+    fn chroma(&self, top: &[u8], bottom: &[u8], sums: &mut [Vec<u16>; 3], out: &mut [u8]) {
+        let w = out.len();
+        for (k, sums) in sums.iter_mut().enumerate() {
+            for ((a, b), s) in top
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .zip(bottom.as_chunks::<4>().0)
+                .zip(&mut sums[1..=w])
+            {
+                *s = u16::from(a[k]) + u16::from(b[k]);
+            }
+            sums[0] = sums[1];
+        }
+        let [b, g, r] = &*sums;
+        // Two rows by 1, 2, 1 columns: eighths.
+        let at = |s: &[u16; 3]| i32::from(s[0]) + 2 * i32::from(s[1]) + i32::from(s[2]);
+        let code = |k: [i32; 3], v: [i32; 3]| {
+            let sum = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+            ((sum + (128 << 19) + (1 << 18)) >> 19) as u8
+        };
+        for (i, pair) in out.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let window = |s: &[u16]| at(s[2 * i..2 * i + 3].try_into().expect("three"));
+            let v = [window(b), window(g), window(r)];
+            *pair = [code(self.cb, v), code(self.cr, v)];
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::MatrixCoefficients;
 
     fn limited(matrix: MatrixCoefficients) -> ColorInfo {
         ColorInfo {
@@ -701,5 +839,77 @@ mod tests {
         assert_eq!(chroma_rows(1, 2), (0, 1, 0.625));
         assert_eq!(chroma_rows(2, 2), (0, 1, 0.125));
         assert_eq!(chroma_rows(3, 2), (1, 1, 0.625));
+    }
+
+    /// Every code is the nearest one, at any stride and in every band.
+    #[test]
+    fn nv12_is_rounded_to_the_nearest_code() {
+        for (w, h, matrix, kr, kb) in [
+            (64_u32, 32_u32, MatrixCoefficients::Bt601, 0.299, 0.114),
+            (1280, 726, MatrixCoefficients::Bt709, 0.2126, 0.0722),
+        ] {
+            let stride = w as usize * 4 + 64;
+            let mut seed = 1_u32;
+            let mut bgra = vec![0_u8; stride * h as usize];
+            for v in &mut bgra {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *v = (seed >> 24) as u8;
+            }
+            let (ys, cs) = (w as usize + 32, w as usize + 16);
+            let mut luma = vec![7_u8; ys * h as usize];
+            let mut chroma = vec![7_u8; cs * h as usize / 2];
+            nv12_from_bgra(
+                &bgra,
+                stride,
+                [w, h],
+                matrix,
+                Nv12 {
+                    luma: &mut luma,
+                    luma_stride: ys,
+                    chroma: &mut chroma,
+                    chroma_stride: cs,
+                },
+            );
+            let rgb = |x: usize, y: usize| {
+                let p = &bgra[y * stride + x * 4..];
+                [2, 1, 0].map(|k| f64::from(p[k]) / 255.0)
+            };
+            let luma_of = |[r, g, b]: [f64; 3]| kr * r + (1.0 - kr - kb) * g + kb * b;
+            let near = |got: u8, want: f64| (f64::from(got) - want).abs() < 0.505;
+            for y in 0..h as usize {
+                for x in 0..w as usize {
+                    let want = 16.0 + 219.0 * luma_of(rgb(x, y));
+                    assert!(near(luma[y * ys + x], want), "{x},{y}");
+                }
+                assert_eq!(luma[y * ys + w as usize], 7, "past the row");
+            }
+            for cy in 0..h as usize / 2 {
+                for cx in 0..w as usize / 2 {
+                    let mut mean = [0.0; 3];
+                    for (dx, weight) in [(-1, 0.125), (0, 0.25), (1, 0.125)] {
+                        let x = (2 * cx as isize + dx).max(0) as usize;
+                        for y in [2 * cy, 2 * cy + 1] {
+                            let p = rgb(x, y);
+                            for k in 0..3 {
+                                mean[k] += weight * p[k];
+                            }
+                        }
+                    }
+                    let l = luma_of(mean);
+                    let cb = 128.0 + 224.0 * (mean[2] - l) / (2.0 * (1.0 - kb));
+                    let cr = 128.0 + 224.0 * (mean[0] - l) / (2.0 * (1.0 - kr));
+                    let at = cy * cs + 2 * cx;
+                    assert!(near(chroma[at], cb), "cb {cx},{cy}");
+                    assert!(near(chroma[at + 1], cr), "cr {cx},{cy}");
+                }
+            }
+        }
+        // Greys have no chroma; black and white are 16 and 235.
+        let weights = NvWeights::new(MatrixCoefficients::Bt709.luma_weights(1920, 1080));
+        assert_eq!(weights.cb.iter().sum::<i32>(), 0);
+        assert_eq!(weights.cr.iter().sum::<i32>(), 0);
+        let mut out = [0; 2];
+        weights.luma(&[0, 0, 0, 255, 255, 255, 255, 255], &mut out);
+        assert_eq!(out, [16, 235]);
     }
 }
