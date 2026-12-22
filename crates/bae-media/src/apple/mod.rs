@@ -37,6 +37,7 @@ pub use trim::AvTrimmer;
 
 use std::path::Path;
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use bae_gpu::wgpu;
 use objc2::rc::Retained;
@@ -62,12 +63,12 @@ use objc2_core_video::{
     CVColorPrimariesGetIntegerCodePointForString, CVMetalTexture, CVMetalTextureCache,
     CVMetalTextureGetTexture, CVPixelBuffer, CVPixelBufferGetBaseAddress,
     CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
-    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
-    CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth, CVPixelBufferGetWidthOfPlane,
-    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferUnlockBaseAddress,
-    CVTransferFunctionGetIntegerCodePointForString, kCVPixelBufferIOSurfacePropertiesKey,
-    kCVPixelBufferMetalCompatibilityKey, kCVPixelBufferPixelFormatTypeKey,
-    kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf,
+    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetDataSize, CVPixelBufferGetHeight,
+    CVPixelBufferGetHeightOfPlane, CVPixelBufferGetPixelFormatType, CVPixelBufferGetWidth,
+    CVPixelBufferGetWidthOfPlane, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags,
+    CVPixelBufferUnlockBaseAddress, CVTransferFunctionGetIntegerCodePointForString,
+    kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferMetalCompatibilityKey,
+    kCVPixelBufferPixelFormatTypeKey, kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf,
     kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
     kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
     kCVPixelFormatType_420YpCbCr10BiPlanarFullRange,
@@ -161,18 +162,58 @@ pub(crate) fn use_gpu(ctx: &bae_gpu::GpuContext) {
     }
 }
 
-/// Metal's allocations of this process against the device's recommended
-/// working set (memory is shared with the CPU: the working set is also the
-/// total).
+/// This process's GPU memory against the device's recommended working set
+/// (memory is shared with the CPU: the working set is also the total).
+///
+/// Metal's own count (`currentAllocatedSize`) is no measure of it: a texture
+/// over a decoded frame counts as the whole frame, so a frame counts once for
+/// each of its planes, and again while a texture cache holds on to it. Playing
+/// 4K movies it said 12 GB with under 4 in use, and the caches shrank and
+/// reading ahead stopped for nothing. The kernel knows what the process has;
+/// decoded frames belong to the decoder service, so those are added.
 pub(crate) fn metal_memory() -> Option<crate::GpuMemory> {
     let metal = METAL.lock().unwrap();
     let device = &metal.as_ref()?.0;
     let budget = device.recommendedMaxWorkingSetSize();
-    (budget > 0).then(|| crate::GpuMemory {
-        used: device.currentAllocatedSize() as u64,
+    let counted = device.currentAllocatedSize() as u64;
+    let used = graphics_memory().map_or(counted, |own| {
+        counted.min(own + FRAMES.load(Ordering::Relaxed))
+    });
+    (budget > 0).then_some(crate::GpuMemory {
+        used,
         budget,
         total: budget,
     })
+}
+
+/// Bytes of graphics and media memory the kernel counts for this process.
+fn graphics_memory() -> Option<u64> {
+    /// `TASK_VM_INFO` (mach/task_info.h), revision 3: `task_vm_info` as far as
+    /// `ledger_tag_neural_nofootprint_compressed`, in 64-bit fields.
+    const TASK_VM_INFO: u32 = 22;
+    const FIELDS: usize = 42;
+    /// `ledger_tag_media_footprint`, `…_media_nofootprint`,
+    /// `…_graphics_footprint`, `…_graphics_nofootprint`; each is followed by
+    /// its compressed part.
+    const OURS: [usize; 4] = [30, 32, 34, 36];
+    unsafe extern "C" {
+        static mach_task_self_: u32;
+        fn task_info(task: u32, flavor: u32, info: *mut i32, count: *mut u32) -> i32;
+    }
+    let mut info = [0i64; FIELDS];
+    let mut count = 2 * FIELDS as u32;
+    // SAFETY: the process's own task port; `count` 32-bit words of room.
+    let result = unsafe {
+        task_info(
+            mach_task_self_,
+            TASK_VM_INFO,
+            info.as_mut_ptr().cast(),
+            &mut count,
+        )
+    };
+    // An older kernel fills fewer fields.
+    (result == 0 && count as usize >= 2 * FIELDS)
+        .then(|| OURS.iter().map(|&i| info[i].max(0) as u64).sum())
 }
 
 /// QuickTime / MPEG-4 movies through AVFoundation (H.264, HEVC, ProRes …).
@@ -227,6 +268,28 @@ struct KeepAlive {
     _texture: CFRetained<CVMetalTexture>,
     _buffer: CFRetained<CVPixelBuffer>,
     _cache: CFRetained<CVMetalTextureCache>,
+    /// The first plane's texture stands for the frame's memory.
+    _bytes: Option<FrameBytes>,
+}
+
+/// Bytes of the decoded frames that are textures now ([`metal_memory`]).
+static FRAMES: AtomicU64 = AtomicU64::new(0);
+
+/// A frame's share of [`FRAMES`].
+struct FrameBytes(u64);
+
+impl FrameBytes {
+    fn of(buffer: &CVPixelBuffer) -> Self {
+        let bytes = CVPixelBufferGetDataSize(buffer) as u64;
+        FRAMES.fetch_add(bytes, Ordering::Relaxed);
+        Self(bytes)
+    }
+}
+
+impl Drop for FrameBytes {
+    fn drop(&mut self) {
+        FRAMES.fetch_sub(self.0, Ordering::Relaxed);
+    }
 }
 
 // SAFETY: CoreFoundation objects may be retained and released from any thread;
@@ -1262,6 +1325,7 @@ fn texture_from_plane(
         _texture: cv_texture,
         _buffer: buffer.clone(),
         _cache: cache.clone(),
+        _bytes: (plane == 0).then(|| FrameBytes::of(buffer)),
     };
     let (width, height) = (width as u32, height as u32);
     // SAFETY: `mtl` is a 2D, single-mip texture of `format` and `width`×`height`
@@ -1709,12 +1773,128 @@ impl Drop for AvSource {
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::Path;
+    use std::ptr::NonNull;
+
+    use objc2_metal::MTLDevice as _;
 
     use super::AvSource;
     use crate::{
         AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, FrameRequest, MediaEncoders,
         MediaSource as _, PixelAspect, PixelFormat, VideoCodec,
     };
+
+    /// Metal counts a frame once for each texture over it.
+    #[test]
+    fn decoded_frames_count_once_as_gpu_memory() {
+        use objc2_core_video::{
+            CVPixelBufferCreate, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        };
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = crate::MediaGpu::new(ctx.clone());
+        super::use_gpu(&ctx);
+        let metal = || {
+            // SAFETY: only a figure is read.
+            unsafe {
+                ctx.with_hal_device::<bae_gpu::wgpu::hal::api::Metal, _>(|d| {
+                    d.raw_device().currentAllocatedSize() as u64
+                })
+            }
+            .unwrap()
+        };
+        let mut cache = std::ptr::null_mut();
+        let device =
+            // SAFETY: only the device handle is cloned out of the closure.
+            unsafe { ctx.with_hal_device::<bae_gpu::wgpu::hal::api::Metal, _>(|d| d.raw_device().clone()) }
+                .unwrap();
+        // SAFETY: a valid device; `cache` receives a +1 reference.
+        let cache = unsafe {
+            super::CVMetalTextureCache::create(
+                None,
+                None,
+                &device,
+                None,
+                NonNull::from(&mut cache),
+            );
+            super::CFRetained::from_raw(NonNull::new(cache).unwrap())
+        };
+        let (width, height) = (3840, 2160);
+        let frames = 40;
+        let (metal_before, before) = (metal(), super::FRAMES.load(super::Ordering::Relaxed));
+        let mut kept = Vec::new();
+        for _ in 0..frames {
+            let surface = super::CFDictionary::<super::CFType, super::CFType>::empty();
+            // SAFETY: a CFString constant.
+            let key: &super::CFType = unsafe { super::kCVPixelBufferIOSurfacePropertiesKey };
+            let surface: &super::CFType = (*surface).as_ref();
+            let attributes = super::CFDictionary::<super::CFType, super::CFType>::from_slices(
+                &[key],
+                &[surface],
+            );
+            let mut buffer = std::ptr::null_mut();
+            // SAFETY: valid attributes; `buffer` receives a +1 reference.
+            let buffer = unsafe {
+                CVPixelBufferCreate(
+                    None,
+                    width,
+                    height,
+                    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                    Some(attributes.as_ref()),
+                    NonNull::from(&mut buffer),
+                );
+                super::CFRetained::from_raw(NonNull::new(buffer).unwrap())
+            };
+            for (plane, part) in [(0, 1), (1, 2)] {
+                let (metal, format) = [
+                    (
+                        super::MTLPixelFormat::R8Uint,
+                        bae_gpu::wgpu::TextureFormat::R8Uint,
+                    ),
+                    (
+                        super::MTLPixelFormat::RG8Uint,
+                        bae_gpu::wgpu::TextureFormat::Rg8Uint,
+                    ),
+                ][plane];
+                let (w, h) = (width / part, height / part);
+                kept.push(
+                    super::texture_from_plane(&gpu, &cache, &buffer, plane, metal, format, w, h)
+                        .unwrap(),
+                );
+            }
+        }
+        let all = (frames * width * height * 3 / 2) as u64;
+        assert!(metal() - metal_before >= 2 * all);
+        let counted = super::FRAMES.load(super::Ordering::Relaxed) - before;
+        assert!(
+            (all..all * 11 / 10).contains(&counted),
+            "{counted} of {all}"
+        );
+        let own = super::graphics_memory().unwrap();
+        assert!(super::metal_memory().unwrap().used < metal());
+        // A buffer of its own is in the kernel's count.
+        let size = 256 << 20;
+        let buffer = ctx
+            .device()
+            .create_buffer(&bae_gpu::wgpu::BufferDescriptor {
+                label: None,
+                size,
+                usage: bae_gpu::wgpu::BufferUsages::MAP_WRITE
+                    | bae_gpu::wgpu::BufferUsages::COPY_SRC,
+                mapped_at_creation: true,
+            });
+        let bytes = vec![1; size as usize];
+        buffer
+            .slice(..)
+            .get_mapped_range_mut()
+            .unwrap()
+            .copy_from_slice(&bytes);
+        let grown = super::graphics_memory().unwrap() - own;
+        assert!((size / 2..size * 2).contains(&grown), "{grown} of {size}");
+        drop((buffer, kept));
+        ctx.wait_idle().unwrap();
+        assert!(super::FRAMES.load(super::Ordering::Relaxed) < before + all / 2);
+    }
 
     /// Red and blue rows by turns: 4:2:0 would mix them to purple.
     #[test]
