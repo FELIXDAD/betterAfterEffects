@@ -67,7 +67,7 @@ fn entries(comp: &PrimTree) -> Vec<&PrimTree> {
 }
 
 /// Whether some entry of `comp` (at `path`) is not a property AE has.
-pub(super) fn unknown_entry(comp: &PrimTree, path: &str, defs: &dyn EffectDefs) -> bool {
+pub(super) fn unknown_entry(comp: &PrimTree, path: &str, defs: &Definitions<'_>) -> bool {
     let known = |t: &&PrimTree| find(comp, path, t, defs).is_some();
     !entries(comp).iter().all(known)
 }
@@ -76,7 +76,7 @@ fn find<'a>(
     comp: &'a PrimTree,
     comp_path: &str,
     entry: &'a PrimTree,
-    defs: &dyn EffectDefs,
+    defs: &Definitions<'_>,
 ) -> Option<Published<'a>> {
     let attr = string(entry, "target_attr")?;
     let target = reference(entry, "target")?;
@@ -116,8 +116,8 @@ fn find<'a>(
     } else if let Some(id) = bae_model::effect::param_id(attr) {
         // By its place among the effect's parameters (its layer is 0).
         let mn = string(on, "match_name")?;
-        let def = definition(on, defs);
-        let params = effects::plan(on, mn, def.as_ref()).ok()?;
+        let def = defs.of(on).def;
+        let params = effects::plan(on, mn, def.as_deref()).ok()?;
         let i = params.iter().position(|p| p.id == id)?;
         place.push((Some(i as u32 + 1), effects::param_name(mn, id)));
     } else {
@@ -130,13 +130,6 @@ fn find<'a>(
         place,
         attr,
     })
-}
-
-/// An effect's definition: its own (a pseudo effect's), or the app's.
-fn definition(effect: &PrimTree, defs: &dyn EffectDefs) -> Option<bae_model::EffectDef> {
-    string(effect, bae_model::effect::DEFINITION_ATTR)
-        .and_then(|j| serde_json::from_str(j).ok())
-        .or_else(|| defs.def(string(effect, "match_name")?))
 }
 
 /// An id for the controller at `path`, always the same one: AE's are random
@@ -457,8 +450,8 @@ impl<'a> Index<'a> {
             return Ok((Kind::Plain, now.or_else(default)));
         };
         let mn = string(p.on, "match_name").unwrap_or_default();
-        let def = definition(p.on, self.defs);
-        let (kind, def) = effects::plan(p.on, mn, def.as_ref())
+        let def = self.defs.of(p.on).def;
+        let (kind, def) = effects::plan(p.on, mn, def.as_deref())
             .ok()
             .and_then(|all| all.into_iter().find(|p| p.id == id))
             .map(|p| (p.kind, p.def.cloned()))
@@ -589,7 +582,7 @@ impl<'a> Index<'a> {
             Kind::Text => out.source_text("ADBE EP Text Document", a, timing, layer)?,
             Kind::Param(kind, def) => {
                 let a = effects::as_kind(a, kind, def.as_deref());
-                let range = effects::slider(def.as_deref()).map(|(r, _, _)| (r[0], r[1]));
+                let range = effects::slider(def.as_deref()).map(|(r, _, _)| (r[2], r[3]));
                 out.effect_value(mn, &a, timing, kind, range, size)?;
             }
             Kind::Media | Kind::Plain => {
@@ -613,7 +606,9 @@ impl Index<'_> {
     /// project itself (pseudo effects), each defined once (`EfDf`: its
     /// matchName and what an instance of it starts with). AE knows an
     /// override's parameter by them: without, a freshly started AE does not
-    /// open a project where the override comes before the effect.
+    /// open a project where the override comes before the effect. A plug-in's
+    /// effects need none, and AE does not open a project whose definition is
+    /// another version's than the plug-in installed (without a word).
     pub(super) fn effect_definitions(&self) -> Result<Vec<(String, Chunks)>> {
         let mut out: Vec<(String, Chunks)> = Vec::new();
         let mut layers: Vec<&String> = self.trees.keys().collect();

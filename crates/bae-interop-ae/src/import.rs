@@ -66,6 +66,9 @@ pub struct ImportPlan {
     /// AE's project settings (`/project` attributes) to take, with
     /// [`ImportOptions::at_root`].
     pub settings: Vec<(String, Value)>,
+    /// How the AE project defines the plug-ins' effects it has, `/project`
+    /// attributes ([`set_project`]).
+    pub definitions: Vec<(String, Value)>,
 }
 
 /// Plans the import of `doc` (read from `file`) into `stage`. Read only.
@@ -237,8 +240,15 @@ pub fn plan_import(
     sort_items(&mut top);
 
     ctx.exporter_report();
+    let mut definitions = Vec::new();
     if let Some(project) = doc.root("project") {
         ctx.project_settings(project, stage);
+        let kept = project
+            .spec
+            .attrs
+            .iter()
+            .filter(|(k, _)| crate::aep::is_kept(k));
+        definitions.extend(kept.filter_map(|(k, a)| Some((k.clone(), a.value.clone()?))));
     }
     ctx.report.sort();
     Ok(ImportPlan {
@@ -246,7 +256,38 @@ pub fn plan_import(
         tree: top,
         report: ctx.report,
         settings: ctx.settings,
+        definitions,
     })
+}
+
+/// Take `settings` for the project, and the `definitions` of plug-ins'
+/// effects it does not have yet.
+pub(crate) fn set_project(
+    tx: &mut bae_model::Transaction<'_>,
+    settings: Vec<(String, Value)>,
+    definitions: Vec<(String, Value)>,
+) -> bae_model::Result<()> {
+    let project = PrimPath::root().child(PROJECT_PRIM)?;
+    let here = tx.stage().prim(&project);
+    let known = |attr: &str| here.as_ref().is_some_and(|p| p.value(attr).is_some());
+    let definitions = definitions.into_iter().filter(|(attr, _)| !known(attr));
+    let values: Vec<_> = settings.into_iter().chain(definitions).collect();
+    if !values.is_empty() && here.is_none() {
+        tx.apply(Op::CreatePrim {
+            path: project.clone(),
+            specifier: Specifier::Def,
+            prim_type: Some(PrimType::PROJECT),
+            index: None,
+        })?;
+    }
+    for (attr, value) in values {
+        tx.apply(Op::SetValue {
+            path: project.clone(),
+            attr,
+            value: Some(value),
+        })?;
+    }
+    Ok(())
 }
 
 /// The project settings prim (`bae_motion::project_settings::PROJECT`).
@@ -281,10 +322,10 @@ pub fn open_document_into(
         tree,
         report,
         settings,
+        definitions,
         ..
     } = plan_import(doc, file, stage, effects, &options)?;
     let root = PrimPath::root();
-    let project = root.child(PROJECT_PRIM)?;
     stage.transact(
         &bae_model::AuthorId::system(),
         "Open Project",
@@ -297,21 +338,7 @@ pub fn open_document_into(
                     index: None,
                 })?;
             }
-            if !settings.is_empty() && !tx.stage().has_prim(&project) {
-                tx.apply(Op::CreatePrim {
-                    path: project.clone(),
-                    specifier: Specifier::Def,
-                    prim_type: Some(PrimType::PROJECT),
-                    index: None,
-                })?;
-            }
-            for (attr, value) in settings {
-                tx.apply(Op::SetValue {
-                    path: project.clone(),
-                    attr,
-                    value: Some(value),
-                })?;
-            }
+            set_project(tx, settings, definitions)?;
             Ok(())
         },
     )?;

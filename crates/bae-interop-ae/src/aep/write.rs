@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 
 mod ae_params;
 mod check;
+mod definitions;
 mod effects;
 mod essential;
 mod layer_styles;
@@ -16,9 +17,16 @@ mod puppet;
 mod streams;
 mod text;
 
+use definitions::Definitions;
+
 pub use check::{NotWritable, Unwritable, unwritable};
 pub use effects::{EffectDefs, missing_ae_params};
 type Result<T> = std::result::Result<T, Error>;
+
+/// Whether effect `mn` comes with After Effects.
+pub(super) fn is_aes_own(mn: &str) -> bool {
+    effects::ae_params(mn).is_some()
+}
 
 fn put<const N: usize>(b: &mut [u8], at: usize, bytes: [u8; N]) {
     b[at..at + N].copy_from_slice(&bytes);
@@ -278,11 +286,11 @@ struct Index<'a> {
     trees: HashMap<String, &'a PrimTree>,
     folders: HashMap<String, Vec<String>>,
     next: u32,
-    /// The app's effect definitions.
-    defs: &'a dyn EffectDefs,
+    /// What effects are written from.
+    defs: &'a Definitions<'a>,
 }
 impl<'a> Index<'a> {
-    fn new(doc: &'a Interchange, defs: &'a dyn EffectDefs) -> Result<Self> {
+    fn new(doc: &'a Interchange, defs: &'a Definitions<'a>) -> Result<Self> {
         let mut index = Index {
             peers: HashMap::new(),
             ids: HashMap::new(),
@@ -1641,7 +1649,8 @@ pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
     if !problems.is_empty() {
         return Err(Error::NotWritable(problems));
     }
-    let index = Index::new(doc, defs)?;
+    let defs = Definitions::new(doc, defs);
+    let index = Index::new(doc, &defs)?;
     let effects = index.effect_definitions()?;
     essential::define_effects(encode_index(doc, index)?, effects)
 }
@@ -1654,8 +1663,12 @@ pub fn encode_edits(
     after: &Interchange,
     defs: &dyn EffectDefs,
 ) -> Result<Vec<u8>> {
-    let mut old = Index::new(before, defs)?;
-    let mut new = Index::new(after, defs)?;
+    let (was, is) = (
+        Definitions::new(before, defs),
+        Definitions::new(after, defs),
+    );
+    let mut old = Index::new(before, &was)?;
+    let mut new = Index::new(after, &is)?;
     for (path, tree) in &new.trees {
         old.peers.insert(new.ids[path], tree);
     }

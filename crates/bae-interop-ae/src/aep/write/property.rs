@@ -102,7 +102,7 @@ impl Chunks {
     }
     /// An effect parameter of AE's kind `kind` (`super::effects`), laid
     /// out as AE lays out one of that kind: points as a fraction of `size`,
-    /// a slider's valid `range` in `tdum`/`tduM`.
+    /// a slider's `range` in `tdum`/`tduM`.
     pub(super) fn effect_value(
         &mut self,
         mn: &str,
@@ -331,7 +331,7 @@ impl Chunks {
         }
         prop.expression(a);
         if let Some((kind, range, _)) = effect {
-            // A slider's valid range; nothing for the other kinds. AE says the
+            // A slider's range; nothing for the other kinds. AE says the
             // file's data is missing without: of a plug-in's parameter BAE
             // has no definition of, one that holds its values.
             let slider = matches!(

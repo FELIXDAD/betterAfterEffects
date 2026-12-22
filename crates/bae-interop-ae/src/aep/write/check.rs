@@ -2,6 +2,7 @@
 //! byte is written ([`unwritable`]): each with the comp and layer (or the
 //! footage item) it is on, for "Save as AE project" to say so.
 
+use super::definitions::Definitions;
 use super::effects::{self, EffectDefs};
 use super::layer_styles::{self, Problem};
 use super::{Importer, children, extension, name, split_path, string};
@@ -87,9 +88,10 @@ impl std::fmt::Display for NotWritable {
 /// Everything in `doc` a new `.aep` cannot carry yet (empty: it can be
 /// written).
 pub fn unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Vec<NotWritable> {
+    let defs = Definitions::new(doc, defs);
     let mut out = Vec::new();
     for t in &doc.prims {
-        walk(t, "", &mut out, defs);
+        walk(t, "", &mut out, &defs);
     }
     out
 }
@@ -119,7 +121,7 @@ fn ty(t: &PrimTree) -> &str {
     t.spec.prim_type.as_ref().map_or("", |p| p.as_str())
 }
 
-fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn EffectDefs) {
+fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definitions<'_>) {
     let mut push = |place: &str, what| {
         out.push(NotWritable {
             place: place.to_owned(),
@@ -230,13 +232,8 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
             for effect in children(&t.children, "effects") {
                 let mn = string(effect, "match_name").unwrap_or("");
                 let label = name(effect);
-                // A pseudo effect's own (it is defined in the project), or
-                // the app's.
-                let def: Option<bae_model::EffectDef> =
-                    string(effect, bae_model::effect::DEFINITION_ATTR)
-                        .and_then(|j| serde_json::from_str(j).ok())
-                        .or_else(|| defs.def(mn));
-                match effects::plan(effect, mn, def.as_ref()) {
+                let def = defs.of(effect).def;
+                match effects::plan(effect, mn, def.as_deref()) {
                     Ok(_) => {}
                     Err(effects::Problem::NoDefinition) => {
                         push(&here, Unwritable::UnknownEffect(label.to_owned()));
