@@ -39,7 +39,11 @@ pub fn height() -> f32 {
 /// Window settings that hide the system title bar on macOS while keeping a
 /// native, resizable window.
 pub fn viewport_builder(title: &str) -> ViewportBuilder {
-    let builder = ViewportBuilder::default().with_title(title);
+    without_system_bar(ViewportBuilder::default().with_title(title))
+}
+
+/// Hides the system title bar of `builder`'s window on macOS.
+pub(crate) fn without_system_bar(builder: ViewportBuilder) -> ViewportBuilder {
     if cfg!(target_os = "macos") {
         builder
             .with_fullsize_content_view(true)
@@ -104,6 +108,29 @@ pub fn show(ui: &mut Ui, title: &str, dirty: bool) -> Response {
     let ty = rect.top() + geom::TITLE_BASELINE - theme::baseline_offset(&galley);
     p.galley(pos2(tx, ty), galley, text);
 
+    window_actions(ui, &bar, dirty);
+    bar
+}
+
+/// The title bar of a floating panel window with [`without_system_bar`], at
+/// the top of `rect`: AE's shows only the three buttons, on a plain strip.
+/// `title` is what screen readers say. Returns what is left of `rect`.
+pub(crate) fn show_floating(ui: &Ui, rect: Rect, title: &str) -> Rect {
+    let (strip, rest) = rect.split_top_bottom_at_y(rect.top() + height());
+    if strip.is_positive() {
+        let id = Id::new("bae-floating-titlebar");
+        let bar = ui
+            .interact(strip, id, Sense::click_and_drag())
+            .labeled(egui::WidgetType::Other, title);
+        crate::theme::bar_fill(ui.painter(), strip, color::FLOATING_BAR);
+        window_actions(ui, &bar, false);
+    }
+    rest
+}
+
+/// The traffic lights in title bar `bar`, and what they and the bar do.
+fn window_actions(ui: &Ui, bar: &Response, dirty: bool) {
+    let rect = bar.rect;
     let (focused, fullscreen, maximized) = ui.input(|i| {
         let v = i.viewport();
         (
@@ -169,7 +196,7 @@ pub fn show(ui: &mut Ui, title: &str, dirty: bool) -> Response {
         None => {}
     }
 
-    if crate::clicks::double_clicked(&bar) {
+    if crate::clicks::double_clicked(bar) {
         ui.ctx()
             .send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     } else if bar.drag_started_by(PointerButton::Primary) {
@@ -178,7 +205,6 @@ pub fn show(ui: &mut Ui, title: &str, dirty: bool) -> Response {
     if bar.hovered() && !group_hovered {
         ui.ctx().set_cursor_icon(CursorIcon::Default);
     }
-    bar
 }
 
 /// The close button of a floating panel window drawn by the app (macOS).
