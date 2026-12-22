@@ -1201,7 +1201,9 @@ impl DirTransport {
     /// is `updates/` (the project directory only for a folder opened
     /// read-only before anyone wrote to it): an empty directory left in the
     /// folder's place (the mount point of an unmounted share) is not the
-    /// folder.
+    /// folder. Nor is one that somebody deleted and somebody else made again
+    /// since we last looked: our lock file is not the one we hold, and what we
+    /// write to the files we have open reaches nobody.
     fn check_folder(&self) -> Result<(), SyncError> {
         if let Some(file) = self.file.as_ref().filter(|f| f.is_gone()) {
             // Moved away or deleted, and not found under another name: edits
@@ -1215,11 +1217,19 @@ impl DirTransport {
                 Err(e) => Err(SyncError::io(&file.path)(e)),
             };
         }
-        if self.has_updates {
-            require_dir(&self.root.join(UPDATES))
-        } else {
+        if !self.has_updates {
             // Opened read-only before anyone wrote to it: no `updates/` yet.
-            require_dir(&self.root)
+            return require_dir(&self.root);
+        }
+        let updates = self.root.join(UPDATES);
+        require_dir(&updates)?;
+        let path = updates.join(format!("{}.{LOCK_EXT}", self.client));
+        match &self.lock {
+            Some(lock) if !is_still_at(lock, &path) => Err(SyncError::io(&path)(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the shared folder was deleted and made again",
+            ))),
+            _ => Ok(()),
         }
     }
 
@@ -3241,6 +3251,7 @@ impl Transport for DirTransport {
             } else if look && self.live.is_some() {
                 self.heard.store(false, Ordering::Relaxed);
                 self.last_look = Some(now);
+                self.check_folder()?;
                 self.poll_presence();
             }
             self.rerequest_behind();
@@ -3535,6 +3546,32 @@ fn lock_client(path: &Path, client: &ClientId) -> Result<(File, bool), SyncError
         }
         std::thread::sleep(LOCK_RETRY);
     }
+}
+
+/// Whether the lock file we hold as `lock` is the one at `path`. Only what is
+/// certain counts as another one: no file there, or one that is not ours. A
+/// file that cannot be looked at just now is taken for ours.
+fn is_still_at(lock: &File, path: &Path) -> bool {
+    #[cfg(unix)]
+    let same = {
+        use std::os::unix::fs::MetadataExt as _;
+        let id = |m: fs::Metadata| (m.dev(), m.ino());
+        fs::metadata(path).and_then(|there| Ok(id(there) == id(lock.metadata()?)))
+    };
+    // Files have no number here, but a lock is held against every other handle,
+    // this process's too. (Not on Unix: over NFS, closing the second handle
+    // gives up the lock of the first.)
+    #[cfg(not(unix))]
+    let same = {
+        let _ = lock;
+        File::open(path).map(|there| there.try_lock_shared().is_err())
+    };
+    same.unwrap_or_else(|e| {
+        !matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::StaleNetworkFileHandle
+        )
+    })
 }
 
 /// A new file name for [`DirTransport::probe_writable`]: a temporary file of
@@ -7369,6 +7406,16 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    fn presence_of(client: &str) -> Message {
+        Message::Presence {
+            client: ClientId::new(client).unwrap(),
+            seq: 1,
+            ttl_ms: 15_000,
+            state: Some(b"here".to_vec()),
+        }
+    }
+
     fn not_found(r: Result<(), SyncError>) -> bool {
         matches!(r, Err(SyncError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound)
     }
@@ -7453,20 +7500,64 @@ mod tests {
     fn presence_after_the_folder_went_away_creates_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let (mut t, dir, away) = gone_after_a_write(tmp.path());
-        let presence = || Message::Presence {
-            client: ClientId::new("a").unwrap(),
-            seq: 1,
-            ttl_ms: 15_000,
-            state: Some(b"here".to_vec()),
-        };
-        assert!(not_found(t.send(presence())));
+        assert!(not_found(t.send(presence_of("a"))));
         assert!(!dir.exists());
 
         fs::create_dir(&dir).unwrap();
-        assert!(not_found(t.send(presence())));
+        assert!(not_found(t.send(presence_of("a"))));
         assert!(fs::read_dir(&dir).unwrap().next().is_none());
         fs::remove_dir(&dir).unwrap();
         fs::rename(&away, &dir).unwrap();
+    }
+
+    /// The folder deleted, and made again by somebody else before we looked:
+    /// everything a link looks for by name is there but our own files. The
+    /// next look at who is here fails the link, as does a heartbeat, which is
+    /// not left in the new folder; so does a copy of the folder put in its
+    /// place, with a lock file that is not the one we hold. A new link on it
+    /// is fine.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_made_again_is_not_the_one_we_had() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Film.bae");
+        fs::create_dir(&dir).unwrap();
+        // Scans only every 4 intervals, once everyone's edits come live; the
+        // heartbeats are looked at every interval.
+        let config = || DirConfig {
+            poll_interval: Duration::from_millis(100),
+            ..no_polls()
+        };
+        for copied in [false, true] {
+            let mut t = transport(&dir, "a", config());
+            let _front = t.start_live(Arc::new(|| {})).unwrap();
+            drain(&mut t);
+            t.send(presence_of("a")).unwrap();
+            fs::rename(&dir, tmp.path().join("Away.bae")).unwrap();
+            fs::create_dir_all(dir.join(UPDATES)).unwrap();
+            fs::create_dir(dir.join(PRESENCE)).unwrap();
+            if copied {
+                fs::write(dir.join(UPDATES).join("a.lock"), b"").unwrap();
+            }
+            assert!(not_found(t.send(presence_of("a"))));
+            assert!(!dir.join(PRESENCE).join("a.presence").exists());
+
+            // Not due for a scan, only for a look.
+            t.last_poll = Some(Instant::now());
+            t.last_look = None;
+            t.here = BTreeMap::from([(PathBuf::from("b"), true)]);
+            t.poll_now = false;
+            let polls = t.stats().polls;
+            assert!(not_found(t.recv().map(|_| ())));
+            assert_eq!(t.stats().polls, polls);
+            drop(t);
+
+            let mut again = transport(&dir, "a", config());
+            drain(&mut again);
+            again.send(presence_of("a")).unwrap();
+            drop(again);
+            fs::remove_dir_all(tmp.path().join("Away.bae")).unwrap();
+        }
     }
 
     /// An empty directory where the folder was (the mount point of an

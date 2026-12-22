@@ -279,6 +279,66 @@ fn a_team_folder_that_is_deleted_comes_back() {
     assert!(has(&saved, "a") && has(&saved, "b"));
 }
 
+/// The team folder deleted, and at once made again by somebody else (whose
+/// link came back first): Alice notices within a second or so although a
+/// folder is there, and joins the new one. What she edits before she notices
+/// and while she is offline is in her logs there: Bob gets it, and so does
+/// somebody who only reads the folder.
+#[test]
+fn a_team_folder_that_somebody_made_again_gets_the_edits_since() {
+    let (_tmp, path) = project_file();
+    let open = |id: &str| {
+        let mut c = config(id);
+        // As the app has it (Windows does not let the live files go while
+        // they are open). Making the folder again takes less than a look.
+        c.folder.live = cfg!(unix);
+        c.folder.poll_interval = Duration::from_millis(400);
+        c.backoff.first = Duration::from_millis(300);
+        App {
+            conn: Some(Connection::start(Target::Folder(path.clone()), c)),
+            project: Project::open(&path).unwrap(),
+            who: author(&format!("user:{id}")),
+            path: path.clone(),
+        }
+    };
+    let (mut alice, mut bob) = (open("alice"), open("bob"));
+    wait("each other's edits", || {
+        alice.pump();
+        bob.pump();
+        if alice.online() && bob.online() && !alice.has("a") {
+            alice.create("a");
+            bob.create("b");
+        }
+        alice.has("b") && bob.has("a")
+    });
+    let team = team_folder(&path);
+    // Links write into it meanwhile.
+    wait("deleted", || fs::remove_dir_all(&team).is_ok());
+    for dir in ["updates", "presence"] {
+        wait(dir, || fs::create_dir_all(team.join(dir)).is_ok());
+    }
+    alice.create("AtOnce");
+    wait("alice notices", || {
+        alice.pump();
+        !alice.online()
+    });
+    alice.create("offline");
+    wait("bob has them", || {
+        alice.pump();
+        bob.pump();
+        alice.online() && bob.online() && bob.has("AtOnce") && bob.has("offline")
+    });
+    wait("all written", || {
+        alice.pump();
+        !alice.conn.as_ref().unwrap().status().unsynced
+    });
+    let mut reader = Project::open(&path).unwrap();
+    read_logs(&path, &mut reader.stage, None, None).unwrap();
+    for name in ["a", "b", "AtOnce", "offline"] {
+        assert!(has(&reader, name), "{name}");
+    }
+}
+
 /// BAE ended without closing the project: its folder is still there, and the
 /// next one to open the project gets the edits in it. Not if the file is
 /// another project by then.
