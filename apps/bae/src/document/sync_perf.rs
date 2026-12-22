@@ -491,6 +491,47 @@ fn env(name: &str, or: &str) -> Vec<usize> {
         .collect()
 }
 
+/// How long taking in edits of one value each takes that arrive in one frame.
+#[test]
+#[ignore = "timing"]
+fn edits_at_once() {
+    let root = SublayerId::root();
+    for n in env("BAE_TEST_LAYERS", "1000,3000") {
+        for edits in env("BAE_TEST_EDITS", "1,2,10") {
+            let mut a = doc();
+            let paths = film(&mut a, n);
+            let mut b = doc();
+            let snapshot = a.stage().sublayer(&root).unwrap().export_snapshot();
+            b.project
+                .stage
+                .import_updates(&root, &snapshot.unwrap())
+                .unwrap();
+            let times: Vec<f64> = (0..20)
+                .map(|round| {
+                    let updates: Vec<_> = (0..edits)
+                        .map(|i| {
+                            let since = a.stage().sublayer(&root).unwrap().version();
+                            drag(&mut a, &paths[i], round * edits + i + 1, i as u64);
+                            let layer = a.stage().sublayer(&root).unwrap();
+                            layer.export_updates(&since).unwrap()
+                        })
+                        .collect();
+                    let start = Instant::now();
+                    let event = b.project.stage.import_updates_batch(&root, &updates);
+                    let took = ms(start);
+                    assert!(!event.unwrap().changes.is_empty());
+                    took
+                })
+                .collect();
+            let later = times[1..].iter().copied().fold(0., f64::max);
+            eprintln!(
+                "PASTE edits base={n} at_once={edits} first={:.2} later={later:.2}",
+                times[0]
+            );
+        }
+    }
+}
+
 /// How long the receiving side's UI thread is held by one paste, and by its
 /// undo: the longest pump of the frames until it is there.
 #[test]

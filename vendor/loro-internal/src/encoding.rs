@@ -554,6 +554,27 @@ fn encode_with_capacity(
     Ok(ans)
 }
 
+/// BAE patch: `updates` as one, which holds the blocks of all of them.
+/// Importing it is importing them: Loro sorts what an update holds, and skips
+/// what it has. `None` if one is damaged, or not made of blocks (a snapshot,
+/// or an older format).
+pub fn join_updates(updates: &[Vec<u8>]) -> Option<Vec<u8>> {
+    let mut blocks = Vec::with_capacity(updates.len());
+    for update in updates {
+        let parsed = parse_header_and_body(update, true).ok()?;
+        if parsed.mode != EncodeMode::FastUpdates {
+            return None;
+        }
+        blocks.push(parsed.body);
+    }
+    let len = MIN_HEADER_SIZE + blocks.iter().map(|b| b.len()).sum::<usize>();
+    let joined = encode_with_capacity(EncodeMode::FastUpdates, len, &mut |ans| {
+        blocks.iter().for_each(|b| ans.extend_from_slice(b));
+        Ok(())
+    });
+    Some(joined.expect("copying cannot fail"))
+}
+
 pub(crate) fn decode_snapshot(
     doc: &LoroDoc,
     mode: EncodeMode,
