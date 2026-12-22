@@ -507,6 +507,8 @@ pub(crate) struct CompiledEffect {
     pub(crate) match_name: String,
     pub(crate) enabled: bool,
     pub(crate) params: Vec<(String, Prop)>,
+    /// What expressions call them ([`crate::expr::ParamNames`]).
+    pub(crate) names: crate::expr::ParamNames,
     /// The evaluated parameters when none animates: every frame shares them
     /// (1000 layers' effects used to rebuild every parameter map each frame).
     pub(crate) fixed_params: Option<Arc<BTreeMap<String, Value>>>,
@@ -1313,6 +1315,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .map(Arc::new);
         Some(CompiledEffect {
             fixed_params,
+            names: Default::default(),
             name: ev
                 .value(fx::NAME)
                 .and_then(Value::as_str)
