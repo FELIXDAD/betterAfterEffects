@@ -201,9 +201,12 @@ fn choker_tile_and_cell_evolution_are_repeatable() {
 fn cell_pattern_tiling_and_contrast() {
     let Some(gpu) = context() else { return };
     let rect = IRect::from_size(256, 128);
-    let input = Pixels::new(rect, |_, _| [0.; 4]);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
     let cells = builtin("ADBE Cell Pattern");
-    let image = run(&gpu, Rgba32Float, cells, vec![], &input, rect, 1.);
+    // Enough cells for their statistics.
+    let whole = IRect::from_size(960, 540);
+    let layer = Pixels::new(whole, |_, _| [0., 0., 0., 1.]);
+    let image = run(&gpu, Rgba32Float, cells, vec![], &layer, whole, 1.);
     let count = image.data.len() as f32;
     let mean = image.data.iter().map(|p| p[0]).sum::<f32>() / count;
     let variance = image
@@ -212,9 +215,9 @@ fn cell_pattern_tiling_and_contrast() {
         .map(|p| (p[0] - mean).powi(2))
         .sum::<f32>()
         / count;
-    // AE's default on this frame measures 218.3 ± 25.2 (8-bit levels).
-    assert!((mean * 255. - 218.3).abs() < 8.);
-    assert!((variance.sqrt() * 255. - 25.2).abs() < 9.);
+    // AE's default on this frame measures 215.6 ± 30.4 (8-bit levels).
+    assert!((mean * 255. - 215.6).abs() < 3.);
+    assert!((variance.sqrt() * 255. - 30.4).abs() < 3.);
     let tiled = run(
         &gpu,
         Rgba32Float,
