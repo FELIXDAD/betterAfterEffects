@@ -258,6 +258,10 @@ pub struct EncodeSettings {
     pub start_number: i64,
     /// Start timecode written to movies / EXR headers.
     pub start_timecode: Option<Timecode>,
+    /// How many frames will be written, when it is known: the length of a
+    /// movie's timecode track. A movie may still end earlier.
+    #[serde(default)]
+    pub frames: Option<u64>,
     /// Optional native AAC track for movie exports.
     pub audio: Option<AudioEncodeSettings>,
     /// PNG compression effort (PNG only).
@@ -337,6 +341,7 @@ impl EncodeSettings {
             keyframe_interval: None,
             start_number: 0,
             start_timecode: None,
+            frames: None,
             audio: None,
             png_compression: PngCompression::default(),
             threads: None,
