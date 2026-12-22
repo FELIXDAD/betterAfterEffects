@@ -8,11 +8,11 @@ use std::time::Duration;
 
 use bae_aex::effect::dialog::{ACTION, DialogAction, Request};
 use bae_aex::effect::drawn::{
-    self, Align, DrawCmd, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent, UiEventKind,
+    self, Align, DrawCmd, Interface, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent, UiEventKind,
 };
 use bae_model::{PrimPath, TextDocument, Time, UndoGroup, Value};
 use bae_ui::color_picker::{ColorEdit, picker};
-use bae_ui::theme::color;
+use bae_ui::theme::{self, color};
 use bae_ui::{Accessible as _, PanelContext};
 use egui::{Color32, ColorImage, Pos2, Rect, Sense, TextureHandle, TextureOptions, Ui, pos2, vec2};
 use kurbo::{Affine, BezPath, Cap, Stroke};
@@ -30,6 +30,7 @@ pub(crate) struct Look {
     /// Of the control or the panel, in points.
     pub size: [i32; 2],
     pub scale: f32,
+    pub interface: Interface,
     /// For the handles over the picture.
     pub over: Option<Over>,
 }
@@ -115,6 +116,23 @@ pub(crate) struct Asked<'a> {
     pub look: Look,
 }
 
+/// What BAE looks like now, with the skin or the Color Theme.
+pub(crate) fn interface() -> Interface {
+    let now = |c: Color32| {
+        let [r, g, b, _] = theme::shade(c).to_array();
+        [r, g, b]
+    };
+    Interface {
+        panel: now(color::PANEL),
+        text: now(color::TEXT),
+        disabled: now(color::TEXT_DISABLED),
+        accent: now(color::ACCENT),
+        frame: now(color::BUTTON_ON),
+        button: now(color::HOVER),
+        field: now(color::FIELD),
+    }
+}
+
 /// What the row knows of the control.
 pub(super) struct Control<'a> {
     pub effect: &'a PrimPath,
@@ -157,6 +175,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, own: &mut Own, contro
             values: control.values,
             size: [rect.width(), control.height].map(|v| v.round() as i32),
             scale: ui.pixels_per_point(),
+            interface: interface(),
             over: None,
         },
     };
@@ -213,6 +232,7 @@ impl Own {
             kind,
             frame: [0, 0, look.size[0], look.size[1]],
             scale: look.scale,
+            interface: look.interface,
             point: [at.x - asked.rect.left(), at.y - asked.rect.top()].map(|v| v.round() as i32),
             clicks,
             modifiers: ui.input(|i| Modifiers {
@@ -911,6 +931,12 @@ mod tests {
         out.textures_delta.clear();
     }
 
+    /// Without a skin a control is drawn in the colours it always was.
+    #[test]
+    fn the_interface_is_dark_without_a_skin() {
+        assert_eq!(interface(), Interface::DARK);
+    }
+
     /// Clicks and drags reach the plug-in in their order, a drag only as it is
     /// by then, and only if the plug-in follows the pointer.
     #[test]
@@ -922,6 +948,7 @@ mod tests {
             kind,
             frame: [0; 4],
             scale: 1.0,
+            interface: Interface::DARK,
             point: [x, 0],
             clicks: 1,
             modifiers: Modifiers::default(),

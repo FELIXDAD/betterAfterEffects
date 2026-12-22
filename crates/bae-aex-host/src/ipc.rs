@@ -1933,6 +1933,7 @@ mod tests {
                 kind,
                 frame: [0; 4],
                 scale: 1.0,
+                interface: crate::ui::Interface::DARK,
                 point: [0; 2],
                 clicks: 1,
                 modifiers: Modifiers::default(),

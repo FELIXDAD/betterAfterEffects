@@ -124,6 +124,7 @@ impl Module {
                 ..DialogResult::default()
             });
         }
+        crate::aegp::set_interface(event.interface);
         let (when, size) = Self::when_of(&dialog);
         let all = &mut editors.0;
         let mut editor = match all.iter().position(|e| e.id == dialog.instance) {
@@ -585,7 +586,7 @@ mod tests {
     use super::super::dialog::tests::{dialog, set_up};
     use super::*;
     use bae_aex_host::ipc::DialogAction;
-    use bae_aex_host::ui::{Align, DrawCmd, PathEl};
+    use bae_aex_host::ui::{Align, DrawCmd, Interface, PathEl};
     use bae_model::Value;
 
     /// How many contexts are open.
@@ -692,14 +693,16 @@ mod tests {
             let paths: &ae::DRAWBOT_PathSuite1 = suite(i, ae::kDRAWBOT_PathSuite, 1);
             let (mut drawing, mut canvas, mut supplier) = (null.cast(), null.cast(), null.cast());
             let app: &ae::PFAppSuite4 = suite(i, ae::kPFAppSuite, ae::kPFAppSuiteVersion4 as i32);
-            let color_of = |kind: i32| {
-                let mut color = std::mem::zeroed();
-                let get = app.PF_AppGetColor.unwrap();
-                assert_eq!(get(kind as _, &mut color), 0);
-                color.red
-            };
-            let text = color_of(ae::PF_App_Color_TEXT as i32);
-            assert!(text > color_of(ae::PF_App_Color_PANEL_BACKGROUND as i32) + 0x4000);
+            // As the event says BAE looks.
+            let mut color: ae::PF_App_Color = std::mem::zeroed();
+            let text = ae::PF_App_Color_TEXT as _;
+            assert_eq!(app.PF_AppGetColor.unwrap()(text, &mut color), 0);
+            assert_eq!(
+                [color.red, color.green, color.blue],
+                [0x1414, 0x1e1e, 0x2828]
+            );
+            assert_eq!(app.PF_AppGetBgColor.unwrap()(&mut color), 0);
+            assert_eq!(color.blue, 0xc8c8);
             let theme: &ae::PF_EffectCustomUIOverlayThemeSuite1 =
                 suite(i, ae::kPFEffectCustomUIOverlayThemeSuite, 1);
             let context = e.contextH;
@@ -758,6 +761,11 @@ mod tests {
             kind,
             frame: [0, 0, 180, 40],
             scale: 2.0,
+            interface: Interface {
+                panel: [200; 3],
+                text: [20, 30, 40],
+                ..Interface::DARK
+            },
             point: [x, 10],
             clicks,
             modifiers: Default::default(),

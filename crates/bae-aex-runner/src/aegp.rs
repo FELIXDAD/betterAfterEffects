@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use after_effects_sys as ae;
 
 use bae_aex_host::ipc::LayerKind;
+use bae_aex_host::ui::Interface;
 
 use crate::host::{Call, OtherEffect, When, call, running, unsupported};
 
@@ -2235,21 +2236,22 @@ static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Laz
 
 // ---------------------------------------------------------------- application
 
-/// A colour of BAE's interface (AE's dark one), for plug-ins that draw their own
-/// controls.
-const fn interface(rgb: u32) -> ae::PF_App_Color {
-    ae::PF_App_Color {
-        red: (rgb >> 16 & 255) as u16 * 0x101,
-        green: (rgb >> 8 & 255) as u16 * 0x101,
-        blue: (rgb & 255) as u16 * 0x101,
-    }
+/// BAE's interface now, for plug-ins that draw their own controls.
+static INTERFACE: Mutex<Interface> = Mutex::new(Interface::DARK);
+
+/// BAE's interface looks like this from now on.
+pub(crate) fn set_interface(colors: Interface) {
+    *INTERFACE.lock().unwrap_or_else(|e| e.into_inner()) = colors;
 }
 
-/// Behind the controls.
-const PANEL: ae::PF_App_Color = interface(0x1d1d1d);
+fn sixteen([red, green, blue]: [u8; 3]) -> ae::PF_App_Color {
+    let [red, green, blue] = [red, green, blue].map(|v| u16::from(v) * 0x101);
+    ae::PF_App_Color { red, green, blue }
+}
 
 /// The interface's colour of kind `kind`.
 fn color_of(kind: ae::PF_App_ColorType) -> ae::PF_App_Color {
+    let ui = *INTERFACE.lock().unwrap_or_else(|e| e.into_inner());
     let is = |kinds: &[u32]| kinds.iter().any(|k| *k as ae::PF_App_ColorType == kind);
     let rgb = if is(&[
         ae::PF_App_Color_TEXT as u32,
@@ -2258,20 +2260,20 @@ fn color_of(kind: ae::PF_App_ColorType) -> ae::PF_App_Color {
         ae::PF_App_Color_DARK_CAPTION_TEXT as u32,
         ae::PF_App_Color_TEXT_ON_LIGHTER_BG as u32,
     ]) {
-        0xb1b1b1
+        ui.text
     } else if is(&[
         ae::PF_App_Color_TEXT_DISABLED as u32,
         ae::PF_App_Color_BUTTON_TEXT_DISABLED as u32,
         ae::PF_App_Color_BUTTON_PRESSED_TEXT_DISABLED as u32,
         ae::PF_App_Color_HOT_TEXT_DISABLED as u32,
     ]) {
-        0x5a5a5a
+        ui.disabled
     } else if is(&[
         ae::PF_App_Color_HOT_TEXT as u32,
         ae::PF_App_Color_HOT_TEXT_PRESSED as u32,
         ae::PF_App_Color_TLW_NEEDLE_CURRENT_TIME as u32,
     ]) {
-        0x4096f3
+        ui.accent
     } else if is(&[
         ae::PF_App_Color_FRAME as u32,
         ae::PF_App_Color_LIGHT_TINGE as u32,
@@ -2284,12 +2286,12 @@ fn color_of(kind: ae::PF_App_ColorType) -> ae::PF_App_Color {
         ae::PF_App_Color_BUTTON_PRESSED_HILITE as u32,
         ae::PF_App_Color_BUTTON_PRESSED_FILL as u32,
     ]) {
-        0x3d3d3d
+        ui.frame
     } else if is(&[
         ae::PF_App_Color_BUTTON_FILL as u32,
         ae::PF_App_Color_FILL_LIGHT as u32,
     ]) {
-        0x2a2a2a
+        ui.button
     } else if is(&[
         ae::PF_App_Color_DARK_TINGE as u32,
         ae::PF_App_Color_SHADOW as u32,
@@ -2300,50 +2302,45 @@ fn color_of(kind: ae::PF_App_ColorType) -> ae::PF_App_Color {
         ae::PF_App_Color_LIST_BOX_FILL as u32,
         ae::PF_App_Color_DARK_CAPTION_FILL as u32,
     ]) {
-        0x0e0e0e
+        ui.field
     } else if is(&[
         ae::PF_App_Color_WHITE as u32,
         ae::PF_App_Color_PURE_WHITE as u32,
     ]) {
-        0xffffff
+        [255; 3]
     } else if is(&[
         ae::PF_App_Color_BLACK as u32,
         ae::PF_App_Color_PURE_BLACK as u32,
     ]) {
-        0x000000
+        [0; 3]
     } else if is(&[ae::PF_App_Color_RED as u32]) {
-        0xff0000
+        [255, 0, 0]
     } else if is(&[
         ae::PF_App_Color_YELLOW as u32,
         ae::PF_App_Color_HOT_TEXT_WARNING as u32,
     ]) {
-        0xffff00
+        [255, 255, 0]
     } else if is(&[ae::PF_App_Color_GREEN as u32]) {
-        0x00ff00
+        [0, 255, 0]
     } else if is(&[ae::PF_App_Color_CYAN as u32]) {
-        0x00ffff
+        [0, 255, 255]
     } else if is(&[ae::PF_App_Color_GRAY as u32])
         || (ae::PF_App_Color_LABEL_0 as ae::PF_App_ColorType
             ..=ae::PF_App_Color_LABEL_16 as ae::PF_App_ColorType)
             .contains(&kind)
     {
-        0x808080
+        [128; 3]
     } else {
         // Fills, and what has no place of its own in BAE.
-        return PANEL;
+        ui.panel
     };
-    interface(rgb)
+    sixteen(rgb)
 }
 
 unsafe extern "C" fn app_bg_color(color: *mut ae::PF_App_Color) -> ae::PF_Err {
+    let panel = ae::PF_App_Color_PANEL_BACKGROUND as ae::PF_App_ColorType;
     // SAFETY: `color` is the plug-in's out value.
-    match unsafe { color.as_mut() } {
-        Some(out) => {
-            *out = PANEL;
-            ok()
-        }
-        None => bad(),
-    }
+    unsafe { app_color(panel, color) }
 }
 
 unsafe extern "C" fn app_color(

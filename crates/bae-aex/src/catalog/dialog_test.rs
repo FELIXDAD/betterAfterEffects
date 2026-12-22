@@ -132,6 +132,7 @@ fn every_installed_plugin_draws() {
                     kind,
                     frame: [0, 0, width, height],
                     scale: 2.0,
+                    interface: drawn::Interface::DARK,
                     point,
                     clicks: 0,
                     modifiers: Modifiers::default(),
@@ -165,7 +166,7 @@ fn every_installed_plugin_draws() {
         }
     });
     let results = results.into_inner();
-    let (mut draws, mut nothing, mut without) = (Vec::new(), Vec::new(), 0);
+    let (mut draws, mut nothing, mut without) = (Vec::new(), Vec::new(), Vec::new());
     println!("--> {} effects", results.len());
     for (installed, result, took) in &results {
         let name = installed.descriptor.match_name.as_str();
@@ -174,13 +175,16 @@ fn every_installed_plugin_draws() {
         }
         match result {
             Err(e) => println!("--> {name}: {e}"),
-            Ok(None) => without += 1,
+            Ok(None) => without.push(name),
             Ok(Some(0)) => nothing.push(name),
             Ok(Some(_)) => draws.push(name),
         }
     }
-    println!("--> {without} have no interface of their own");
-    for (what, mut names) in [("draws", draws), ("draws nothing", nothing)] {
+    for (what, mut names) in [
+        ("draws", draws),
+        ("draws nothing", nothing),
+        ("has no interface of its own", without),
+    ] {
         names.sort_unstable();
         println!("--> {what}: {}", names.len());
         for names in names.chunks(10) {
@@ -327,6 +331,7 @@ fn installed_plugin_draws_its_controls() {
                 kind,
                 frame: [left, top, left + wide, top + height as i32],
                 scale: 2.0,
+                interface: drawn::Interface::DARK,
                 point,
                 clicks,
                 modifiers: Modifiers::default(),
