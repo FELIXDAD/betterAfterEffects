@@ -23,6 +23,7 @@ pub(crate) struct ShadowMapPipeline {
 
 impl ShadowMapPipeline {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
+        crate::compiling("shadow maps");
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.shadowmap"),
             source: wgpu::ShaderSource::Wgsl(

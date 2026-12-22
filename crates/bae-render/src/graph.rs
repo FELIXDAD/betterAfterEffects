@@ -122,6 +122,31 @@ pub struct RenderGraph {
 }
 
 impl RenderGraph {
+    /// The frame with nothing in it, incomplete: what it draws with is still
+    /// being compiled.
+    pub(crate) fn waiting(mut self) -> Self {
+        let output = self.nodes.swap_remove(self.output.index());
+        let owner = self.owners.get(self.output.index()).cloned().flatten();
+        let (prim, time) = match &output.kind {
+            NodeKind::Composite(c) => (c.prim.clone(), c.time),
+            _ => (PrimPath::root(), Time::ZERO),
+        };
+        self.nodes = vec![Node {
+            kind: NodeKind::Composite(CompositeNode {
+                prim,
+                time,
+                ops: Vec::new(),
+                clamp: false,
+            }),
+            cacheable: false,
+            ..output
+        }];
+        self.owners = vec![owner];
+        self.output = NodeId(0);
+        self.incomplete = true;
+        self
+    }
+
     /// The node with id `id`.
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.index()]

@@ -1211,6 +1211,12 @@ impl Renderer {
         let _ = crate::footage::take_footage_failures();
 
         let format = self.work_format(request);
+        // The UI thread compiles nothing: an incomplete frame until it is there.
+        let graph = if self.pipelines.prepare(&graph, format) {
+            graph
+        } else {
+            graph.waiting()
+        };
         // Content keys of the graph's nodes: what the layered cache finds,
         // and the frame as drawn.
         let keys =

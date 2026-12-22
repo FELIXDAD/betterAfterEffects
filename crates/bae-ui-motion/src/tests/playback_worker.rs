@@ -1657,14 +1657,17 @@ fn frames_passed_over_do_not_hold_up_the_lanes() {
         std::thread::sleep(Duration::from_millis(4));
     }
     // The playhead stands still: in a loop, what it has passed is almost a
-    // whole loop away, and there is enough nearer by that is missing.
-    let start = Instant::now();
+    // whole loop away, and there is enough nearer by that is missing. It goes
+    // before many more are prepared (however long the machine takes for them).
+    let (start, before) = (Instant::now(), p.worker.frames_prepared());
     loop {
         p.shows(1000);
         let waiting = p.worker.waiting_ahead();
         if waiting.iter().all(|until| *until < FRAMES / 2) {
             break;
         }
+        let more = p.worker.frames_prepared() - before;
+        assert!(more < 100, "{waiting:?} after {more} more frames");
         assert!(start.elapsed() < Duration::from_secs(60), "{waiting:?}");
         std::thread::sleep(Duration::from_millis(4));
     }

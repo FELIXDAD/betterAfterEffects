@@ -43,6 +43,7 @@ mod expression_coverage;
 mod expression_preferences;
 #[cfg(target_os = "macos")]
 mod files_flow;
+mod first_use;
 #[cfg(target_os = "macos")]
 mod i18n_retest;
 #[cfg(target_os = "macos")]
