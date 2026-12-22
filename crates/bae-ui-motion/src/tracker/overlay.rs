@@ -154,6 +154,16 @@ impl Drag {
 #[derive(Default)]
 pub(crate) struct Overlay {
     drag: Option<Drag>,
+    /// The points whose regions show their corners: the one last pressed, or
+    /// all after an analysis (AE).
+    selected: Vec<PrimPath>,
+}
+/// A track point as it shows now.
+struct Shown {
+    path: PrimPath,
+    now: Geometry,
+    dragged: bool,
+    lens: bool,
 }
 impl Overlay {
     #[allow(clippy::too_many_arguments)]
@@ -188,54 +198,59 @@ impl Overlay {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         let movable = !busy && s.job.is_none() && !query::is_locked(cx.stage, layer);
         let alt = ui.input(|i| i.modifiers.alt);
-        let mut hit = None;
-        for (i, pt) in model::points(cx.stage, track).iter().enumerate() {
+        let ppp = ui.ctx().pixels_per_point();
+        let points = model::points(cx.stage, track);
+        if s.job.is_some() {
+            self.selected.clone_from(&points);
+        }
+        let mut shown = Vec::new();
+        for (i, path) in points.into_iter().enumerate() {
             let at =
-                |key| DVec2::from(model::vector_at(cx.stage, pt, key, time).unwrap_or_default());
-            let mut g = Geometry {
+                |key| DVec2::from(model::vector_at(cx.stage, &path, key, time).unwrap_or_default());
+            let mut now = Geometry {
                 center: at("feature_center"),
                 feature: at("feature_size"),
                 offset: at("search_offset"),
                 search: at("search_size"),
                 attach: at("attach_point"),
             };
-            let dragged = self.drag.as_ref().is_some_and(|d| d.point == *pt);
-            let stroke = Stroke::new(1., if dragged { LINE_ACTIVE } else { LINE });
-            if s.display.paths {
-                let mut path = Vec::new();
-                if let Some(a) = query::attr_spec(cx.stage, pt, "feature_center") {
-                    for k in a.keyframes.values() {
-                        if let Value::Vec2(x) = k.value {
-                            path.push(screen(x.into()));
-                        }
-                    }
-                }
-                if path.len() > 1 {
-                    painter.add(egui::Shape::line(path, stroke));
-                }
-                let mut live = Vec::new();
-                for f in &s.live {
-                    if let Some(v) = f.points.get(i) {
-                        live.push(screen(v.center.into()));
-                    }
-                }
-                if live.len() > 1 {
-                    painter.add(egui::Shape::line(live, stroke));
-                }
+            if s.display.paths
+                && let Some(a) = query::attr_spec(cx.stage, &path, "attach_point")
+                && a.keyframes.len() > 1
+            {
+                let keys = a.keyframes.values().filter_map(|k| match k.value {
+                    Value::Vec2(at) => Some(screen(at.into())),
+                    _ => None,
+                });
+                track_path(&painter, keys, label_color(cx.stage, layer), ppp);
             }
             if let Some(v) = s.live.last().and_then(|f| f.points.get(i)) {
-                g.center = v.center.into();
-                g.attach = v.attach.map(DVec2::from).unwrap_or(g.center);
+                now.center = v.center.into();
+                now.attach = v.attach.map(DVec2::from).unwrap_or(now.center);
             }
-            let mut lens = false;
-            if let Some(d) = self.drag.as_mut().filter(|d| d.point == *pt)
-                && let Some(p) = pointer
-            {
-                d.moved |= p.distance(d.start) > LENS_AFTER;
-                let delta = view.to_comp(p) - view.to_comp(d.start);
-                g = d.at(delta);
-                lens = d.moved && matches!(d.handle, Handle::Center | Handle::Regions);
+            let (mut dragged, mut lens) = (false, false);
+            if let Some(d) = self.drag.as_mut().filter(|d| d.point == path) {
+                dragged = true;
+                if let Some(p) = pointer {
+                    d.moved |= p.distance(d.start) > LENS_AFTER;
+                    now = d.at(view.to_comp(p) - view.to_comp(d.start));
+                    lens = d.moved && matches!(d.handle, Handle::Center | Handle::Regions);
+                }
             }
+            shown.push(Shown {
+                path,
+                now,
+                dragged,
+                lens,
+            });
+        }
+        let attached: Vec<Pos2> = shown.iter().map(|p| screen(p.now.attach)).collect();
+        let count = model::count(cx.stage, track).min(attached.len());
+        joined(&painter, &attached[..count]);
+        let mut hit = None;
+        for p in &shown {
+            let (pt, g) = (&p.path, p.now);
+            let stroke = Stroke::new(1., if p.dragged { LINE_ACTIVE } else { LINE });
             let center = screen(g.center);
             let attach = screen(g.attach);
             let rects = [true, false].map(|outer| {
@@ -243,6 +258,7 @@ impl Overlay {
                 (outer, Rect::from_two_pos(screen(from), screen(to)))
             });
             label(&painter, cx.stage, pt, rects[0].1.left_top());
+            let corners = self.selected.contains(pt);
             for (outer, rect) in rects {
                 if pointer.is_some_and(|p| rect.expand(3.).contains(p)) {
                     // The search region's edge moves it alone; inside it the
@@ -263,7 +279,9 @@ impl Overlay {
                 let grab = GRAB.min(rect.width().min(rect.height()) * 0.3);
                 for (x, y) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
                     let p = rect.center() + rect.size() * 0.5 * vec2(x as f32, y as f32);
-                    painter.rect_filled(Rect::from_center_size(p, vec2(5., 5.)), 0., HANDLE);
+                    if corners {
+                        painter.rect_filled(Rect::from_center_size(p, vec2(5., 5.)), 0., HANDLE);
+                    }
                     if pointer.is_some_and(|m| m.distance(p) < grab) {
                         hit = Some((pt.clone(), Handle::Size { outer, x, y }, g));
                     }
@@ -274,8 +292,7 @@ impl Overlay {
             if pointer.is_some_and(|p| p.distance(attach) < near) {
                 hit = Some((pt.clone(), Handle::Attach, g));
             }
-            let ppp = ui.ctx().pixels_per_point();
-            if s.display.magnify && lens && view.scale * ppp < LENS_BELOW {
+            if s.display.magnify && p.lens && view.scale * ppp < LENS_BELOW {
                 let scale = LENS_SCALE / ppp;
                 let size = vec2(g.feature.x as f32 * view.aspect, g.feature.y as f32) * scale;
                 // Over the panel's edges, like AE's window of its own.
@@ -294,6 +311,9 @@ impl Overlay {
         if !movable {
             self.drag = None;
             return;
+        }
+        if ui.input(|i| i.pointer.primary_pressed()) && pointer.is_some_and(|p| area.contains(p)) {
+            self.selected = hit.iter().map(|h| h.0.clone()).collect();
         }
         if hit.is_none() && self.drag.is_none() {
             return;
@@ -339,6 +359,76 @@ impl Overlay {
             cx.invoke_with("attr.set_many", json!({"edits":edits}));
         }
     }
+}
+
+/// The lines AE draws between the attach points: an arrow from the first to
+/// the second of two (rotation, scale), or the outline of a corner pin.
+fn joined(painter: &egui::Painter, at: &[Pos2]) {
+    let (lines, arrow) = match *at {
+        [a, b] => {
+            let middle = a.lerp(b, 0.5);
+            let back = (a - b).normalized() * 5.5;
+            let turn = |angle| middle + egui::emath::Rot2::from_angle(angle) * back;
+            let turns = [std::f32::consts::FRAC_PI_4, -std::f32::consts::FRAC_PI_4];
+            (vec![a, b], turns.map(|t| [turn(t), middle]).to_vec())
+        }
+        // The fourth corner of a parallel corner pin follows from the others.
+        [a, b, c] => (vec![a, b, b + (c - a), c, a], Vec::new()),
+        [a, b, c, d] => (vec![a, b, d, c, a], Vec::new()),
+        _ => return,
+    };
+    for (shift, color) in [(vec2(1., 1.), SHADE), (egui::Vec2::ZERO, LINE)] {
+        for line in lines.windows(2).map(|l| [l[0], l[1]]).chain(arrow.clone()) {
+            painter.line_segment(line.map(|p| p + shift), Stroke::new(1., color));
+        }
+    }
+}
+
+fn label_color(stage: &Stage, layer: &PrimPath) -> Color32 {
+    let label = stage
+        .prim(layer)
+        .and_then(|l| query::static_value(&l, "label"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or_default();
+    bae_ui::theme::label_color(label as usize)
+}
+
+/// A tracked path in the layer's label color (AE): a square with a dot for
+/// each frame, joined by a thin line. One mesh, for tracks of many frames.
+fn track_path(
+    painter: &egui::Painter,
+    keys: impl Iterator<Item = Pos2>,
+    color: Color32,
+    pixels_per_point: f32,
+) {
+    const HALF: f32 = 4.5;
+    let visible = painter.clip_rect().expand(HALF + 1.);
+    let mut line = Vec::new();
+    let mut squares = egui::Mesh::default();
+    for at in keys {
+        line.push(at);
+        if !visible.contains(at) {
+            continue;
+        }
+        // Whole pixels keep the one-point lines sharp.
+        let corner = (at - vec2(HALF, HALF)) * pixels_per_point;
+        let corner = corner.round() / pixels_per_point;
+        for (shift, color) in [(1., SHADE), (0., color)] {
+            let mut rect = |x: f32, y: f32, w: f32, h: f32| {
+                let from = corner + vec2(x + shift, y + shift);
+                squares.add_colored_rect(Rect::from_min_size(from, vec2(w, h)), color);
+            };
+            let (size, end) = (2. * HALF, 2. * HALF - 1.);
+            rect(0., 0., size, 1.);
+            rect(0., end, size, 1.);
+            rect(0., 1., 1., end - 1.);
+            rect(end, 1., 1., end - 1.);
+            rect(HALF - 1., HALF - 1., 2., 2.);
+        }
+    }
+    let thin = Stroke::new(1., color.gamma_multiply(0.3));
+    painter.add(egui::Shape::line(line, thin));
+    painter.add(squares);
 }
 
 /// Two lines crossing at `at`, reaching `arms` to both sides, with a dark line
