@@ -517,10 +517,14 @@ impl Module {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use std::sync::atomic::AtomicUsize;
 
     /// The effect `entry` as if it were a plug-in's.
     pub(in crate::host) fn set_up(name: &str, entry: EntryPoint) -> Module {
-        let dir = std::env::temp_dir().join(format!("bae-aex-{name}-{}", std::process::id()));
+        static NUMBER: AtomicUsize = AtomicUsize::new(0);
+        let number = NUMBER.fetch_add(1, Ordering::Relaxed);
+        let process = std::process::id();
+        let dir = std::env::temp_dir().join(format!("bae-aex-{name}-{process}-{number}"));
         let path = dir.join(format!("{name}.plugin"));
         bae_aex_host::testing::effect_bundle(&path, name, name, 1);
         let descriptor = read_plugin(&path).unwrap().effects[0].clone();
