@@ -255,6 +255,14 @@ fn move_everywhere(
         }
         .into());
     }
+    if let Some(index) = index
+        && from.parent().as_ref() == Some(&new_parent)
+    {
+        let mut children = tx.stage().children(&new_parent);
+        children.retain(|c| c != from);
+        children.insert(index.min(children.len()), to.clone());
+        tx.order_children(&new_parent, &children);
+    }
     for id in sublayers_with_spec(tx, from) {
         tx.ensure_spec_in(&id, &new_parent)?;
         tx.apply_to(
@@ -617,6 +625,9 @@ pub fn move_opinions(
             path: path.clone(),
         })?
         .clone();
+    if remove && tx.stage().sublayer(to).is_some_and(|s| s.has_spec(path)) {
+        tx.preserve_position(to, path);
+    }
     tx.ensure_spec_in(to, path)?;
     let names: Vec<String> = match attr {
         Some(a) if spec.attrs.contains_key(a) => vec![a.to_owned()],
@@ -844,8 +855,7 @@ impl Command for FlattenSublayer {
             .sublayer(&p.from)
             .ok_or_else(|| ModelError::UnknownSublayer(p.from.clone()))?;
         // Parents before children so `def`s land before their descendants.
-        let mut paths: Vec<PrimPath> = layer.paths().cloned().collect();
-        paths.sort_by_key(|a| a.depth());
+        let paths = layer.ordered_paths(None);
         tx.stage()
             .sublayer(&p.into)
             .ok_or_else(|| ModelError::UnknownSublayer(p.into.clone()))?;

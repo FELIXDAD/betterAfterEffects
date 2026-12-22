@@ -13,7 +13,7 @@
 //!     - `expr`: JSON of [`Expression`] (optional)
 //!     - `keys`: mergeable map, time in flicks (decimal string) → JSON of [`Keyframe`]
 //! - Map `meta`: the sublayer's own metadata ([`Sublayer::meta`]), key → string.
-//!   Belongs to no prim and is not composed. Builds that do not read it (before
+//!   Includes sparse sibling orders and proposal bookkeeping. Older builds (before
 //!   it existed) ignore it, as Loro ignores any root container a reader does
 //!   not ask for.
 //!
@@ -38,6 +38,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::attr::{AttrSpec, Expression, Keyframe};
+use crate::child_order::Orders;
 use crate::error::{ModelError, Result, validate_attr_name};
 use crate::event::Change;
 use crate::ids::SublayerId;
@@ -63,6 +64,7 @@ const META: &str = "meta";
 /// copy of the document.
 #[derive(Clone)]
 pub struct SublayerMirror {
+    orders: Orders,
     id: SublayerId,
     nodes: FxHashMap<TreeID, Arc<Node>>,
     by_path: FxHashMap<PrimPath, TreeID>,
@@ -133,6 +135,7 @@ pub struct Sublayer {
     kids: FxHashMap<TreeParentId, Vec<TreeID>>,
     /// The `meta` map, mirrored for the same reason.
     meta: BTreeMap<String, String>,
+    pub(crate) orders: Orders,
     /// Prims this client deleted, so an import cannot bring them back by a
     /// side effect (see [`Sublayer::keep_own_deletes`]).
     own_deletes: OwnDeletes,
@@ -196,6 +199,7 @@ impl Sublayer {
             nodes: FxHashMap::default(),
             kids: FxHashMap::default(),
             meta: BTreeMap::new(),
+            orders: Orders::default(),
             own_deletes: OwnDeletes::default(),
         }
     }
@@ -215,6 +219,7 @@ impl Sublayer {
                 nodes: FxHashMap::default(),
                 kids: FxHashMap::default(),
                 meta: BTreeMap::new(),
+                orders: Orders::default(),
                 own_deletes: OwnDeletes::default(),
             };
             layer.rebuild();
@@ -228,6 +233,7 @@ impl Sublayer {
     /// just the specs they change.
     pub fn mirror(&self) -> SublayerMirror {
         SublayerMirror {
+            orders: self.orders.clone(),
             id: self.id.clone(),
             nodes: self.nodes.clone(),
             by_path: self.by_path.clone(),
@@ -248,6 +254,7 @@ impl Sublayer {
             by_path: mirror.by_path,
             nodes: mirror.nodes,
             kids: mirror.kids,
+            orders: mirror.orders,
             meta: BTreeMap::new(),
             own_deletes: OwnDeletes::default(),
         }
@@ -275,6 +282,8 @@ impl Sublayer {
                 }
             }
         }
+        changes.extend(self.orders.changes(&mirror.orders));
+        self.orders = mirror.orders;
         self.nodes = mirror.nodes;
         self.by_path = mirror.by_path;
         self.kids = mirror.kids;
@@ -444,6 +453,21 @@ impl Sublayer {
         self.by_path.keys()
     }
 
+    /// Parent-first traversal in the tree's authored sibling order, including
+    /// `under` itself. Unlike `paths`, this is suitable for transferring specs.
+    pub fn ordered_paths(&self, under: Option<&PrimPath>) -> Vec<PrimPath> {
+        let mut paths = match under {
+            Some(p) if !p.is_root() => self.has_spec(p).then(|| p.clone()).into_iter().collect(),
+            _ => self.children(&PrimPath::root()),
+        };
+        let mut i = 0;
+        while i < paths.len() {
+            paths.extend(self.children(&paths[i]));
+            i += 1;
+        }
+        paths
+    }
+
     /// Ordered child spec paths of `path` (`/` for top-level prims).
     pub fn children(&self, path: &PrimPath) -> Vec<PrimPath> {
         let Some(parent) = self.parent_id(path) else {
@@ -514,8 +538,7 @@ impl Sublayer {
     }
 
     /// An entry of the sublayer's own metadata (the Loro map `meta`): what
-    /// belongs to the sublayer rather than to a prim, never composed into the
-    /// stage. Written with [`Op::SetMeta`].
+    /// belongs to the sublayer rather than to a prim. Written with [`Op::SetMeta`].
     pub fn meta(&self, key: &str) -> Option<&str> {
         self.meta.get(key).map(String::as_str)
     }
@@ -535,10 +558,12 @@ impl Sublayer {
     }
 
     fn read_meta(&mut self) {
+        self.orders = Orders::default();
         self.meta.clear();
         if let LoroValue::Map(all) = self.doc.get_map(META).get_value() {
             for (k, v) in all.iter() {
                 if let LoroValue::String(v) = v {
+                    self.orders.update(k, Some(v));
                     self.meta.insert(k.clone(), v.to_string());
                 }
             }
@@ -615,16 +640,24 @@ impl Sublayer {
         imported?;
         let revived = std::mem::take(&mut *revived.lock().unwrap());
         self.keep_own_deletes(&revived);
-        if meta_changed.load(std::sync::atomic::Ordering::Relaxed) {
-            self.read_meta();
-        }
+        let orders = meta_changed
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .then(|| self.orders.clone());
         let touched = touched.lock().unwrap().take();
-        if let Some(changes) = touched.and_then(|ids| self.reread(ids)) {
-            return Ok(changes);
+        let mut changes = if let Some(changes) = touched.and_then(|ids| self.reread(ids)) {
+            if orders.is_some() {
+                self.read_meta();
+            }
+            changes
+        } else {
+            let old = std::mem::take(&mut self.nodes);
+            self.rebuild();
+            diff(&old, &self.nodes)
+        };
+        if let Some(old) = orders {
+            changes.extend(old.changes(&self.orders));
         }
-        let old = std::mem::take(&mut self.nodes);
-        self.rebuild();
-        Ok(diff(&old, &self.nodes))
+        Ok(changes)
     }
 
     /// Deletes again the prims this client deleted that an import brought
@@ -927,7 +960,11 @@ impl Sublayer {
                         key: key.clone(),
                         value: old,
                     },
-                    changes: Vec::new(),
+                    changes: self
+                        .orders
+                        .update(key, value.as_deref())
+                        .into_iter()
+                        .collect(),
                 })
             }
         }

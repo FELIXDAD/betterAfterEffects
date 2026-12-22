@@ -212,8 +212,20 @@ impl Stage {
 
     /// Composed child prims of `path`, in order: children from the weakest source
     /// first (referenced content, then weak sublayers), children added by stronger
-    /// sources after them.
+    /// sources after them. A partial transfer may weave the sources together.
     pub fn children(&self, path: &PrimPath) -> Vec<PrimPath> {
+        self.composed_children(path, None)
+    }
+
+    pub(crate) fn children_without_order(
+        &self,
+        path: &PrimPath,
+        layer: &SublayerId,
+    ) -> Vec<PrimPath> {
+        self.composed_children(path, Some(layer))
+    }
+
+    fn composed_children(&self, path: &PrimPath, skip: Option<&SublayerId>) -> Vec<PrimPath> {
         let mut out: Vec<PrimPath> = Vec::new();
         let opinions = self.opinions(path);
         let mut sources = opinions.len();
@@ -235,6 +247,18 @@ impl Stage {
             out.retain(|c| seen.insert(c.clone()));
         }
         out.retain(|c| self.is_defined_here(c));
+        if out.len() > 1 {
+            for o in opinions.iter().rev() {
+                if Some(o.sublayer()) != skip || o.is_referenced(path) {
+                    o.layer.orders.compose(&o.path, &mut out);
+                }
+            }
+            if path.is_root() {
+                for id in self.stack.iter().rev().filter(|id| Some(*id) != skip) {
+                    self.sublayers[id].orders.compose(path, &mut out);
+                }
+            }
+        }
         out
     }
 
