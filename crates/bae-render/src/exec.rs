@@ -45,6 +45,9 @@ mod mips;
 mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
+pub(crate) mod submitter;
+use submitter::Submitter;
+
 use crate::pool::TexturePool;
 use crate::source::{EncodeContext, GpuImage, ImageAllocator, ImageAlpha};
 
@@ -250,53 +253,15 @@ pub(crate) struct Timing<'a> {
     pub cpu: bool,
     /// GPU timestamps per node, when the device supports them.
     pub gpu: Option<&'a mut crate::gpu_timer::GpuTimer>,
-    /// Worker renders: submit in slices of a few milliseconds (see [`Slicer`]).
-    pub slices: Option<&'a mut Slicer>,
+    /// Worker renders: leave the GPU to the UI every few milliseconds
+    /// ([`submitter`]).
+    pub paced: bool,
 }
 
-/// Splits a worker's frame into GPU submissions of a few milliseconds and
-/// waits for each before encoding on: one queue serves the renderer and the
-/// UI, so a heavy frame submitted at once (50–100 ms with many effects) held
-/// every UI frame behind it. Between slices the queue is empty and the UI's
-/// frame runs. The node count per slice adapts to the measured time.
-#[derive(Debug)]
-pub struct Slicer {
-    budget: f64,
-    since: usize,
-}
-
-impl Default for Slicer {
-    fn default() -> Self {
-        Self {
-            budget: 4.0,
-            since: 0,
-        }
-    }
-}
-
-impl Slicer {
-    /// One more node encoded; whether to submit now.
-    fn tick(&mut self) -> bool {
-        self.since += 1;
-        self.since as f64 >= self.budget
-    }
-
-    /// A slice took `took` to run on the GPU.
-    fn ran(&mut self, took: std::time::Duration) {
-        self.since = 0;
-        let ms = took.as_secs_f64() * 1000.0;
-        if ms < 3.0 {
-            self.budget = (self.budget * 1.5).min(512.0);
-        } else if ms > 8.0 {
-            self.budget = (self.budget * 0.5).max(1.0);
-        }
-    }
-}
-
-/// Executes `graph` and submits it once. Returns the output node's image,
-/// with `output` its conversion into the requested RGBA8 target recorded before the
-/// same submission (the viewer path: one submit per frame), and, when
-/// `timed`, the CPU time of every node.
+/// Executes `graph` and submits it (a large one in parts, [`submitter`]).
+/// Returns the output node's image, with `output` its conversion into the
+/// requested RGBA8 target recorded before the last submission (the viewer path:
+/// no submission of its own), and, when `timed`, the CPU time of every node.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn execute(
     gpu: &Arc<GpuContext>,
@@ -309,13 +274,14 @@ pub(crate) fn execute(
     mut tiles: Option<TileCache<'_>>,
     layers: Option<crate::layer_cache::LayerLookup<'_>>,
     shadow_maps: &mut shadowmap::ShadowMapCache,
+    submitter: &mut Submitter,
     timing: Timing<'_>,
     output: Option<crate::renderer::DisplayOutput>,
     probe: Option<(usize, &crate::probe::Pipeline)>,
 ) -> Result<Executed, RenderError> {
     let timed = timing.cpu;
     let mut gpu_timer = timing.gpu;
-    let mut slices = timing.slices;
+    let paced = timing.paced;
     let gpu_timed = gpu_timer
         .as_deref_mut()
         .is_some_and(|t| t.begin(graph.nodes.len()));
@@ -456,6 +422,7 @@ pub(crate) fn execute(
     let order = schedule(graph);
     let parts = part_readers(graph);
     let effect_parts = effect_part_readers(graph);
+    let (mut recorded, mut in_parts) = (0, false);
     for (position, &index) in order.iter().enumerate() {
         let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
@@ -594,6 +561,7 @@ pub(crate) fn execute(
                     intermediates: None,
                     effect_masks: &[],
                     compute: None,
+                    before: Some(&*submitter),
                 };
                 // A file drawn as colour bars names this layer.
                 let _layer = crate::footage::drawing_layer(&src.layer);
@@ -689,6 +657,7 @@ pub(crate) fn execute(
                     intermediates: image_cache,
                     effect_masks: &effect_masks,
                     compute: None,
+                    before: Some(&*submitter),
                 };
                 let mut image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => image,
@@ -1037,11 +1006,10 @@ pub(crate) fn execute(
         }
         own[index] = candidate && !kept;
         outputs[index] = Some(image);
-        // A worker render hands the GPU to the UI between slices.
-        if let Some(slicer) = slices.as_deref_mut()
-            && index + 1 < graph.nodes.len()
-            && slicer.tick()
-        {
+        // Enough for the GPU to start on while the rest is recorded.
+        recorded += 1;
+        let left = order.len() - position - 1;
+        if left >= if paced { 1 } else { 8 } && submitter.enough(recorded, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1049,10 +1017,8 @@ pub(crate) fn execute(
                 }),
             );
             ctx.flush_writes();
-            gpu.queue().submit([done.finish()]);
-            let waiting = std::time::Instant::now();
-            gpu.wait_idle()?;
-            slicer.ran(waiting.elapsed());
+            submitter.send(gpu, done, std::mem::take(&mut recorded), paced);
+            in_parts = true;
         }
         if let Some(started) = started {
             node_times[index] = started.elapsed();
@@ -1086,7 +1052,14 @@ pub(crate) fn execute(
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
     ctx.flush_writes();
-    gpu.queue().submit([encoder.finish()]);
+    if in_parts {
+        submitter.send(gpu, encoder, recorded, paced);
+        submitter.wait()?;
+    } else {
+        // Parts of a frame that failed.
+        submitter.wait()?;
+        gpu.queue().submit([encoder.finish()]);
+    }
     ctx.pipelines.end_frame();
     if gpu_timed && let Some(t) = gpu_timer {
         t.submitted();

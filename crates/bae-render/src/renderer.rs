@@ -418,9 +418,11 @@ pub struct Renderer {
     gpu_timer: Option<crate::gpu_timer::GpuTimer>,
     /// The newest per-layer GPU times read back.
     gpu_times: Vec<(PrimPath, Duration)>,
-    /// Worker renderers: frames go to the GPU in short slices so the UI's
+    /// Worker renderers: frames go to the GPU a little at a time so the UI's
     /// frames are never queued behind a heavy one ([`Renderer::yield_to_ui`]).
-    slicer: Option<crate::exec::Slicer>,
+    paced: bool,
+    /// Finishes and submits large frames in parts while they are recorded.
+    submitter: crate::exec::submitter::Submitter,
     /// The pool's idle budget before the GPU memory scale.
     #[cfg_attr(not(feature = "media"), allow(dead_code))]
     pool_idle_bytes: u64,
@@ -595,7 +597,8 @@ impl Renderer {
             sample_jobs: Default::default(),
             gpu_timer: None,
             gpu_times: Vec::new(),
-            slicer: None,
+            paced: false,
+            submitter: Default::default(),
             gpu,
         }
     }
@@ -604,11 +607,11 @@ impl Renderer {
     /// Time column, [`RenderedFrame::layer_times`]). Off by default: it times
     /// every graph node.
     /// For renderers on worker threads (playback, live drags, caching): each
-    /// frame is submitted in slices of a few milliseconds, waiting (without
-    /// holding the device) for each, so the UI thread's frames get the GPU in
+    /// frame reaches the GPU in parts of a few milliseconds, each once the GPU
+    /// has done the one before, so the UI thread's frames get the GPU in
     /// between however heavy the comp. Never on the UI thread: it would wait.
     pub fn yield_to_ui(&mut self, on: bool) {
-        self.slicer = on.then(crate::exec::Slicer::default);
+        self.paced = on;
     }
 
     /// Frames are rendered one after another (export, the render queue):
@@ -1263,10 +1266,11 @@ impl Renderer {
                     overwritten_before: &self.overwritten_before,
                 }),
             &mut self.shadow_maps,
+            &mut self.submitter,
             crate::exec::Timing {
                 cpu: self.layer_times,
                 gpu: self.gpu_timer.as_mut(),
-                slices: self.slicer.as_mut(),
+                paced: self.paced,
             },
             output,
             probe.and_then(|(node, _)| Some((node, self.probe_pass.ready(self.gpu.device())?))),
@@ -1502,10 +1506,11 @@ impl Renderer {
                 None,
                 None,
                 &mut self.shadow_maps,
+                &mut self.submitter,
                 crate::exec::Timing {
                     cpu: false,
                     gpu: None,
-                    slices: None,
+                    paced: false,
                 },
                 None,
                 None,
