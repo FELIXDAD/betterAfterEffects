@@ -595,15 +595,18 @@ impl Peer {
                 sink.send(Ok(heard.presence));
             }
         }
+        // An edit waits for the next read. On a slow link no more than a
+        // quarter of the time goes into reading.
+        let took = now.elapsed();
         let idle = self.last.elapsed();
-        self.due = now
-            + Duration::from_millis(if self.moving && idle < Duration::from_millis(500) {
-                75
-            } else if idle < Duration::from_secs(1) {
-                120
-            } else {
-                240
-            });
+        let pace = Duration::from_millis(if self.moving && idle < Duration::from_millis(500) {
+            40
+        } else if idle < Duration::from_secs(5) {
+            60
+        } else {
+            160
+        });
+        self.due = now + pace.max(took * 4);
     }
 }
 

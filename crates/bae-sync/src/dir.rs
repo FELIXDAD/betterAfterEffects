@@ -600,6 +600,8 @@ pub struct DirTransport {
     scanned: bool,
     poll_now: bool,
     last_poll: Option<Instant>,
+    /// When the heartbeats were last looked at, with or without a scan.
+    last_look: Option<Instant>,
     wake: Arc<AtomicBool>,
     /// The file system told of a log or a heartbeat somebody wrote.
     heard: Arc<AtomicBool>,
@@ -902,6 +904,7 @@ impl DirTransport {
             scanned: false,
             poll_now: true,
             last_poll: None,
+            last_look: None,
             wake: Arc::new(AtomicBool::new(false)),
             heard: Arc::default(),
             here: BTreeMap::new(),
@@ -3201,16 +3204,18 @@ impl Transport for DirTransport {
             // discovery/repair scan at least every few seconds.
             let writing = self.live.as_ref().is_some_and(|l| l.busy(now));
             // Nor often while the edits of everyone here come with their
-            // live files: a scan finds who else comes, and repairs.
-            let interval = self.config.poll_interval;
+            // live files: a scan then only repairs. Who comes is seen by
+            // their heartbeat, looked at as often as ever.
+            let every = self.config.poll_interval;
+            let followed = self.live.is_some()
+                && !self.here.is_empty()
+                && self.here.values().all(|live| *live);
             let interval = if writing {
-                interval.max(Duration::from_secs(4))
-            } else if self.live.is_none() || self.here.values().any(|live| !live) {
-                interval
-            } else if self.here.is_empty() {
-                interval * 2
+                every.max(Duration::from_secs(4))
+            } else if followed {
+                every * 4
             } else {
-                interval * 4
+                every
             };
             // A scan takes a second and more on a slow share, and what is sent
             // meanwhile waits for it. While we drag, scan rarely, so that the
@@ -3218,20 +3223,25 @@ impl Transport for DirTransport {
             let since = |t| now.saturating_duration_since(t);
             let hold = self.live.as_ref().is_some_and(|l| l.drags(now))
                 && self.last_poll.is_some_and(|t| since(t) < WHILE_DRAGGING);
+            let look = !hold && !writing && self.last_look.is_none_or(|t| since(t) >= every);
+            // What somebody wrote is with their live file already.
+            let heard =
+                self.heard.load(Ordering::Relaxed) && (self.live.is_none() || look && !followed);
             let due = !hold
                 && (std::mem::take(&mut self.poll_now)
                     | self.wake.swap(false, Ordering::Relaxed)
-                    | (self.heard.load(Ordering::Relaxed)
-                        && (self.live.is_none()
-                            || self
-                                .last_poll
-                                .is_none_or(|t| since(t) >= self.config.poll_interval)))
+                    | heard
                     | self.last_poll.is_none_or(|t| since(t) >= interval));
             if due {
                 self.heard.store(false, Ordering::Relaxed);
                 self.last_poll = Some(now);
+                self.last_look = Some(now);
                 self.check_folder()?;
                 self.poll();
+            } else if look && self.live.is_some() {
+                self.heard.store(false, Ordering::Relaxed);
+                self.last_look = Some(now);
+                self.poll_presence();
             }
             self.rerequest_behind();
             self.release_deferred();
@@ -4419,6 +4429,55 @@ mod tests {
         polls_in(&mut t, 900);
         assert_eq!(t.here.len(), 2);
         assert!(polls_in(&mut t, 1700) >= 5);
+    }
+
+    /// Between the scans, who comes is seen as soon as with one.
+    #[test]
+    fn a_newcomer_is_seen_without_a_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = DirConfig {
+            poll_interval: Duration::from_secs(1),
+            watch: false,
+            ..DirConfig::default()
+        };
+        let presence = |id: &str| Message::Presence {
+            client: ClientId::new(id).unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("a")).unwrap();
+        let mut t = transport(tmp.path(), "t", config);
+        let _front = t.start_live(Arc::new(|| {})).unwrap();
+        let until = |t: &mut DirTransport, done: &dyn Fn(&DirTransport) -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !done(t) {
+                drain(t);
+                assert!(Instant::now() < limit);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // Followed, and the scan done that whoever is new asks for.
+        until(&mut t, &|t| t.here.values().eq([&true]));
+        let end = Instant::now() + Duration::from_millis(600);
+        until(&mut t, &|_| Instant::now() > end);
+        t.last_poll = Some(Instant::now());
+        let polls = t.stats().polls;
+        let mut b = transport(tmp.path(), "b", quick());
+        let sent = b.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("b")).unwrap();
+        // (Their first heartbeat may come before their live file: then a scan
+        // follows.)
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !t.recv().unwrap().is_some_and(
+            |m| matches!(m, Message::Presence { client, .. } if client.as_str() == "b"),
+        ) {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(t.stats().polls, polls);
     }
 
     /// A scan would hold up the value a drag ends with.
