@@ -20,8 +20,7 @@
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions) and paint
-//! strokes. What is not read yet (gradient midpoints, other effects' custom data, Essential
-//! Graphics groups and comments …) is listed in the report, never guessed.
+//! strokes. What is not read yet (gradient midpoints, other effects' custom data …) is listed in the report, never guessed.
 
 use std::collections::{HashMap, HashSet};
 
@@ -1067,9 +1066,10 @@ impl<'a> Reader<'a> {
         // Essential Graphics: the published properties, as prims of the
         // interchange (their targets resolved now that the layers are read).
         let controllers = self.controllers.get(&it_id).cloned().unwrap_or_default();
-        if !controllers.is_empty() {
-            let mut entries = Vec::new();
-            for c in &controllers {
+        let listed = essential_entries(chunk);
+        if !listed.is_empty() {
+            let mut property = |i: usize| {
+                let c = controllers.get(i)?;
                 match c.resolve(&ids, &layers, &path) {
                     Some((target, attr)) => {
                         let mut spec = PrimSpec::def(PrimType::ESSENTIAL_PROPERTY);
@@ -1078,27 +1078,23 @@ impl<'a> Reader<'a> {
                             set(&mut spec, "target", Value::PrimRef(target));
                         }
                         set(&mut spec, "target_attr", Value::String(attr));
-                        entries.push(PrimTree {
+                        Some(PrimTree {
                             name: c.entry.clone(),
                             spec,
                             children: Vec::new(),
-                        });
+                        })
                     }
-                    None => unsupported(&mut report, &path, Some(&c.name), NOT_READ_YET),
+                    None => {
+                        unsupported(&mut report, &path, Some(&c.name), NOT_READ_YET);
+                        None
+                    }
                 }
-            }
+            };
+            let entries = essential_tree(&listed, &mut property);
             if let Some(name) = template_name(chunk) {
                 set(&mut t.spec, "essential_name", Value::String(name));
             }
             t.children.push(container("essential", entries));
-        }
-        if essential_extras(chunk) > 0 {
-            unsupported(
-                &mut report,
-                &path,
-                Some("Essential Graphics groups and comments"),
-                NOT_READ_YET,
-            );
         }
         self.report = report;
         if !layers.is_empty() {
@@ -1899,17 +1895,7 @@ fn controllers(comp: &Chunk<'_>) -> Vec<Controller> {
         let Some(prp) = c.list_child(b"CPrp") else {
             continue;
         };
-        let name = c
-            .list_child(b"CpS2")
-            .and_then(|n| n.utf8())
-            .unwrap_or_default();
-        let uuid = c
-            .children
-            .iter()
-            .filter(|k| k.is(b"Utf8"))
-            .map(|k| String::from_utf8_lossy(k.data).into_owned())
-            .find(|u| u.len() == 36 && u.matches('-').count() == 4)
-            .unwrap_or_default();
+        let (uuid, name) = controller_id(c);
         let json: serde_json::Value = prp
             .utf8()
             .and_then(|j| serde_json::from_str(&j).ok())
@@ -1941,14 +1927,119 @@ fn controllers(comp: &Chunk<'_>) -> Vec<Controller> {
     out
 }
 
-/// What else the list holds (groups and comments: not read yet).
-fn essential_extras(comp: &Chunk<'_>) -> usize {
-    essential_list(comp).map_or(0, |l| {
-        l.children
-            .iter()
-            .filter(|c| c.is_list(b"CCtl") && c.list_child(b"CPrp").is_none())
-            .count()
-    })
+/// A list entry's id and its name (a comment's text).
+fn controller_id(c: &Chunk<'_>) -> (String, String) {
+    let name = c.list_child(b"CpS2").and_then(|n| n.utf8());
+    let uuid = c
+        .children
+        .iter()
+        .filter(|k| k.is(b"Utf8"))
+        .map(|k| String::from_utf8_lossy(k.data).into_owned())
+        .find(|u| is_uuid(u));
+    (uuid.unwrap_or_default(), name.unwrap_or_default())
+}
+
+fn is_uuid(s: &str) -> bool {
+    s.len() == 36 && s.matches('-').count() == 4
+}
+
+/// One entry of the list, in the file's order.
+struct ListEntry {
+    uuid: String,
+    name: String,
+    kind: EntryKind,
+}
+
+enum EntryKind {
+    /// Its place among the [`controllers`].
+    Property(usize),
+    /// The ids of its members, which follow it in the list.
+    Group(Vec<String>),
+    Comment,
+}
+
+/// Every entry of the comp's list (`CTyp`: 8 a comment, 10 a group, others
+/// a property).
+fn essential_entries(comp: &Chunk<'_>) -> Vec<ListEntry> {
+    let list = essential_list(comp).map_or(&[][..], |l| &l.children[..]);
+    let mut properties = 0..;
+    let entry = |c: &Chunk<'_>| {
+        let (uuid, mut name) = controller_id(c);
+        let kind = match c.child(b"CTyp").and_then(|k| Fields(k.data).u32(0)) {
+            Some(8) => {
+                // Its text is its value, after its type.
+                let after = c.children.iter().skip_while(|k| !k.is(b"CTyp"));
+                let mut texts = after.filter(|k| k.is(b"Utf8"));
+                if let Some(text) = texts.next().filter(|k| !k.data.is_empty()) {
+                    name = String::from_utf8_lossy(text.data).into_owned();
+                }
+                EntryKind::Comment
+            }
+            Some(10) => {
+                let members = c.list_child(b"StVc").map_or(&[][..], |l| &l.children[..]);
+                let ids = members.iter().filter(|k| k.is(b"Utf8"));
+                EntryKind::Group(
+                    ids.map(|k| String::from_utf8_lossy(k.data).into_owned())
+                        .collect(),
+                )
+            }
+            _ => {
+                c.list_child(b"CPrp")?;
+                EntryKind::Property(properties.next()?)
+            }
+        };
+        Some(ListEntry { uuid, name, kind })
+    };
+    let entries = list.iter().filter(|c| c.is_list(b"CCtl"));
+    entries.filter_map(entry).collect()
+}
+
+/// The list as prims: what a group names is in it, in its order.
+fn essential_tree(
+    list: &[ListEntry],
+    property: &mut dyn FnMut(usize) -> Option<PrimTree>,
+) -> Vec<PrimTree> {
+    let grouped = |e: &ListEntry| {
+        list.iter().any(
+            |g| matches!(&g.kind, EntryKind::Group(m) if !e.uuid.is_empty() && m.contains(&e.uuid)),
+        )
+    };
+    // Names number the groups and the comments, like the properties.
+    let number = |e: &ListEntry| {
+        let same =
+            |o: &&ListEntry| std::mem::discriminant(&o.kind) == std::mem::discriminant(&e.kind);
+        let before = list.iter().take_while(|o| !std::ptr::eq(*o, e));
+        before.filter(same).count() + 1
+    };
+    let mut prim = |e: &ListEntry, members: Vec<PrimTree>| {
+        let (ty, base) = match e.kind {
+            EntryKind::Property(i) => return property(i),
+            EntryKind::Group(_) => (PrimType::ESSENTIAL_GROUP, "Group"),
+            EntryKind::Comment => (PrimType::ESSENTIAL_COMMENT, "Comment"),
+        };
+        let mut spec = PrimSpec::def(ty);
+        set(&mut spec, "name", Value::String(e.name.clone()));
+        Some(PrimTree {
+            name: format!("{base}_{}", number(e)),
+            spec,
+            children: members,
+        })
+    };
+    let mut out = Vec::new();
+    for e in list.iter().filter(|e| !grouped(e)) {
+        let mut members = Vec::new();
+        if let EntryKind::Group(ids) = &e.kind {
+            for id in ids {
+                // AE has no groups in groups.
+                let member = list
+                    .iter()
+                    .find(|m| m.uuid == *id && !matches!(m.kind, EntryKind::Group(_)));
+                members.extend(member.and_then(|m| prim(m, Vec::new())));
+            }
+        }
+        out.extend(prim(e, members));
+    }
+    out
 }
 
 /// The template's name, when the comp publishes anything.
@@ -2054,6 +2145,32 @@ impl Controller {
     }
 }
 
+/// The entries of a layer's `ADBE Layer Overrides` in list order, those of a
+/// group after it: matchName, a media property's project item (`blsi`) and
+/// the property. Groups and comments have a place, and no value.
+fn override_streams<'c>(
+    group: &'c Chunk<'c>,
+    out: &mut Vec<(String, Option<&'c Chunk<'c>>, &'c Chunk<'c>)>,
+) {
+    let (mut current, mut media) = (None, None);
+    for c in &group.children {
+        if c.is(b"tdmn") {
+            let mn = Fields(c.data).cstr(0, c.data.len());
+            current = (mn != "ADBE Group End").then_some(mn);
+        } else if c.is(b"blsi") {
+            media = Some(c);
+        } else if c.list.is_some()
+            && let Some(mn) = current.take()
+        {
+            let nested = mn == "ADBE Layer Overrides Group";
+            out.push((mn, media.take(), c));
+            if nested {
+                override_streams(c, out);
+            }
+        }
+    }
+}
+
 impl Reader<'_> {
     /// The sizes a layer of comp `comp` keeps points as fractions of: its
     /// source's (its anchor point; `None`: in pixels), and that or the comp's
@@ -2079,8 +2196,9 @@ impl Reader<'_> {
     }
 
     /// A pre-comp layer's values for its comp's published properties
-    /// (`ADBE Layer Overrides`: the controllers' ids, then their properties
-    /// in the same order, each flagged when it has a value of its own).
+    /// (`ADBE Layer Overrides`: the ids of the list's entries, then their
+    /// properties in the same order, each flagged when it has a value of its
+    /// own; groups hold those of their members).
     fn overrides(
         &self,
         root: &Chunk<'_>,
@@ -2110,10 +2228,9 @@ impl Reader<'_> {
         let Some(group) = root.children.get(at + 2).filter(|c| c.is_list(b"tdgp")) else {
             return;
         };
-        // Replacements: each media property's project item (`blsi`), in order.
-        let mut media = group.children.iter().filter(|c| c.is(b"blsi"));
-        for (k, (mn, c)) in items(group).into_iter().enumerate() {
-            let item = (mn == MEDIA).then(|| media.next()).flatten();
+        let mut streams = Vec::new();
+        override_streams(group, &mut streams);
+        for (k, (mn, item, c)) in streams.into_iter().enumerate() {
             let Some(ctrl) = ids
                 .get(k)
                 .and_then(|id| controllers.iter().find(|c| c.uuid == *id))
