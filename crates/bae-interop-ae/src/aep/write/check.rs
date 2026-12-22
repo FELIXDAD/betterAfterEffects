@@ -52,10 +52,6 @@ pub enum Unwritable {
     /// A layer style parameter BAE's styles do not have, or of a type its
     /// field does not take (the style's English name).
     StyleParameter(String),
-    /// A footage item that is one layer of a PSD file BAE cannot find in
-    /// it: AE needs the layer's index, and the file cannot be read (or no
-    /// longer has the layer) to find it from Photoshop's id.
-    PsdLayer,
     /// Content under a layer of a kind this writer does not know (the
     /// group's name).
     LayerContent(String),
@@ -75,7 +71,6 @@ impl std::fmt::Display for NotWritable {
             Unwritable::StyleGradient(s) => format!("the gradient of its {s} layer style"),
             Unwritable::BlendIf => "the Blend If ranges of its layer styles".to_owned(),
             Unwritable::StyleParameter(s) => format!("a parameter of its {s} layer style"),
-            Unwritable::PsdLayer => "one layer of a PSD file it cannot find".to_owned(),
             Unwritable::LayerContent(g) => format!("its content of kind {g}"),
         };
         write!(f, "{}: {what}", self.place)
@@ -141,22 +136,6 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
             let gamma = super::number(t, "ae:workingGamma", 2.4);
             if gamma != 2.4 && gamma != 2.2 {
                 push(&here, Unwritable::WorkingGamma);
-            }
-        }
-        "Asset" => {
-            let solid = matches!(super::value(t, "solid_color"), Some(Value::Color(_)));
-            let placeholder = string(t, "kind") == Some("placeholder");
-            if let Some(path) = string(t, "file:original")
-                && !solid
-                && !placeholder
-                && let Some(Value::Int(key)) = super::value(t, bae_model::psd::LayerImage::KEY)
-                && let Ok(id) = u32::try_from(*key)
-                && super::psd_index_of(path, id).is_none()
-            {
-                // A layer BAE keys by Photoshop's id, which AE cannot
-                // find without its index (the file cannot be read, or
-                // the layer is gone).
-                push(name(t), Unwritable::PsdLayer);
             }
         }
         "Layer" => {

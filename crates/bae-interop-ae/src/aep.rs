@@ -372,7 +372,14 @@ struct Footage {
     /// (a group's two records count), its name, and whether it keeps the
     /// canvas's size (else its own, cropped).
     psd_layer: Option<(u32, String, bool)>,
+    /// AE's record of a source BAE has none for ([`KEPT_SOURCE`]).
+    kept: Option<Value>,
 }
+
+/// The attribute that keeps AE's own record (`Pin `, deflated) of footage
+/// from a source BAE cannot name: a sequence in alphabetical order (BAE shows
+/// its first frame), a linked composition of another app.
+const KEPT_SOURCE: &str = "ae:footage_source";
 
 #[derive(Debug, Clone)]
 struct FootageFile {
@@ -381,6 +388,8 @@ struct FootageFile {
     /// there ([`beside_project`]).
     relative: Option<String>,
     sequence: Option<(u32, String)>,
+    /// A sequence in alphabetical order; `path` is its first frame.
+    alphabetical: bool,
     /// The file as AE last read it: when it was modified (seconds since 1970)
     /// and its length. AE reads one that differs again.
     modified: Option<i64>,
@@ -418,6 +427,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
             path: path.to_owned(),
             relative,
             sequence: None,
+            alphabetical: false,
             modified: number(sspc.u16(116).map(u32::from), 118).map(|t| t - MAC_EPOCH),
             length: number(sspc.u32(204), 208),
         });
@@ -429,7 +439,19 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let first = sspc.u32(172)?;
     let digits = sspc.u32(180)? as usize;
     if !(1..=18).contains(&digits) {
-        return None;
+        // In alphabetical order: the frames' names, listed.
+        let names = pin.list_child(b"StVc")?.child(b"Utf8")?;
+        let separator = if path.contains('\\') { '\\' } else { '/' };
+        let folder = path.trim_end_matches(['/', '\\']);
+        let name = std::str::from_utf8(names.data).ok()?;
+        return Some(FootageFile {
+            path: format!("{folder}{separator}{name}"),
+            relative: relative.map(|folder| format!("{folder}/{name}")),
+            sequence: None,
+            alphabetical: true,
+            modified: None,
+            length: None,
+        });
     }
     let mut names = pin.children[alias_index + 1..]
         .iter()
@@ -449,6 +471,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
         path: format!("{folder}{separator}{name}"),
         relative: relative.map(|folder| format!("{folder}/{name}")),
         sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+        alphabetical: false,
         modified: None,
         length: None,
     })
@@ -480,6 +503,7 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             fps: None,
             audio: false,
             psd_layer: None,
+            kept: None,
         });
     }
     let file = footage_file(pin, &sspc);
@@ -494,16 +518,21 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
             let index = u32::try_from(o.i32(14)?).ok()?;
             Some((index, o.cstr(344, 256), sspc.u8(199) == Some(1)))
         });
+    // No source tag and no file: a placeholder (its name is in `opti`).
+    let placeholder = kind.iter().all(|b| *b == 0) && file.is_none();
+    let alphabetical = file.as_ref().is_some_and(|f| f.alphabetical);
+    let kept = (alphabetical || file.is_none() && !placeholder)
+        .then(|| pard::deflate(pin.data).map(Value::Bytes))
+        .flatten();
     // Movies: frames / rate, and the rate as 16.16 (stills: 0).
-    let duration = sspc.ratio(38, 42).filter(|d| *d > 0.0);
+    let duration = sspc.ratio(38, 42).filter(|d| *d > 0.0 && !alphabetical);
     let fps = sspc
         .u32(58)
         .map(|f| f64::from(f) / 65536.0)
         .filter(|f| *f > 0.0 && duration.is_some());
     Some(Footage {
         solid: None,
-        // No source tag and no file: a placeholder (its name is in `opti`).
-        placeholder: kind.iter().all(|b| *b == 0) && file.is_none(),
+        placeholder,
         width,
         height,
         pixel_aspect,
@@ -512,7 +541,25 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
         fps,
         audio: sspc.f64(160).is_some_and(|rate| rate > 0.0),
         psd_layer,
+        kept,
     })
+}
+
+/// AE's own record of footage `t`, a source BAE has none for
+/// ([`KEPT_SOURCE`]); `None` when `t` is another file since.
+fn kept_source(kept: &[u8], file: Option<&str>) -> Option<Vec<u8>> {
+    let data = pard::inflate(kept)?;
+    let pin = Chunk {
+        id: *b"LIST",
+        list: Some(*b"Pin "),
+        data: &data,
+        children: parse_chunks(&data, 0).ok()?,
+    };
+    let sspc = Fields(pin.child(b"sspc")?.data);
+    let theirs = footage_file(&pin, &sspc).map(|f| f.path);
+    let file_name = |path: &str| path.rsplit(['/', '\\']).next().map(str::to_owned);
+    let same = theirs.as_deref().and_then(file_name) == file.and_then(file_name);
+    same.then_some(data)
 }
 
 /// The name AE shows for an unnamed footage item: the solid's or the
@@ -882,6 +929,9 @@ impl<'a> Reader<'a> {
                                 "sequence:pattern",
                                 Value::String(pattern.clone()),
                             );
+                        }
+                        if let Some(kept) = &f.kept {
+                            set(&mut t.spec, KEPT_SOURCE, kept.clone());
                         }
                         if let Some(d) = f.duration {
                             set(&mut t.spec, "duration", time(d));

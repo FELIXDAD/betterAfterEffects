@@ -3088,7 +3088,8 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         bae_interop_ae::aep::encode(&doc, &defs),
         Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
     ));
-    // t3's movie, as if it were one layer of a PSD file.
+    // t3's movie, as if it were one layer of a PSD file that is missing: AE
+    // finds the layer by its name once the file is there again.
     let mut r = Run::new();
     import_aep(&mut r, "t3");
     let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
@@ -3098,21 +3099,8 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         bae_model::psd::LayerImage::KEY.into(),
         bae_model::AttrSpec::with_value(Value::Int(2)),
     );
-    let asset_name = asset.spec.attrs["name"]
-        .value
-        .as_ref()
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
-    assert_eq!(
-        listed,
-        [bae_interop_ae::aep::NotWritable {
-            place: asset_name,
-            what: Unwritable::PsdLayer
-        }]
-    );
+    assert_eq!(bae_interop_ae::aep::unwritable(&doc, &defs), []);
+    bae_interop_ae::aep::encode(&doc, &defs).unwrap();
 }
 
 /// A layer showing its footage's layer styles (a PSD layer's) gets a copy
@@ -5473,5 +5461,115 @@ fn footage_of_any_format_goes_into_a_new_aep() {
     let file = dir.join("other.aep");
     std::fs::write(&file, bytes).unwrap();
     assert_reads_back_as("other formats", &r, &report, &file, false);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A project whose footage BAE cannot read, or never saw, can be saved: what
+/// AE has of a source BAE has none for goes back as it was, and an item
+/// without a file is AE's placeholder.
+#[test]
+fn footage_without_a_file_goes_into_a_new_aep() {
+    // An image sequence in alphabetical order (`build_sequences.jsx`): its
+    // first frame here.
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "sequences");
+    let folder = "/private/tmp/bae-aep-sequences/";
+    let of = |r: &Run, attr: &str| -> Vec<Option<Value>> {
+        let assets = report.assets.iter();
+        assets.map(|a| r.value(a.as_str(), attr)).collect()
+    };
+    let text = |s: String| Some(Value::String(s));
+    let mut files = of(&r, "file:original");
+    files.sort_by_key(|f| format!("{f:?}"));
+    let names = ["apple 1.png", "cat 3.png", "frame_5.png"];
+    assert_eq!(files, names.map(|n| text(format!("{folder}{n}"))));
+    let kept = "ae:footage_source";
+    assert_eq!(of(&r, kept).iter().flatten().count(), 1);
+    assert_fresh_aep_round_trip("sequences");
+
+    // The frames' names go back; not once it is another file.
+    let write = |r: &Run| {
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        bae_interop_ae::aep::encode(&doc, &|_: &str| None).unwrap()
+    };
+    let has = |bytes: &[u8], what: &str| bytes.windows(what.len()).any(|w| w == what.as_bytes());
+    let bytes = write(&r);
+    assert!(has(&bytes, "bird 2.png"));
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("no_file_bae.aep"), &bytes).unwrap();
+    }
+    let mut assets = report.assets.iter();
+    let has_kept = |a: &&PrimPath| r.value(a.as_str(), kept).is_some();
+    let asset = assets.find(has_kept).unwrap().clone();
+    let change = |r: &mut Run, changes: Vec<(&str, Option<Value>)>| {
+        r.stage
+            .transact(&r.author, "Footage", |tx| {
+                changes.into_iter().try_for_each(|(attr, value)| {
+                    tx.apply(bae_model::Op::SetValue {
+                        path: asset.clone(),
+                        attr: attr.into(),
+                        value,
+                    })
+                })
+            })
+            .unwrap();
+    };
+    change(
+        &mut r,
+        vec![("file:original", text(format!("{folder}other.png")))],
+    );
+    let bytes = write(&r);
+    assert!(!has(&bytes, "bird 2.png") && has(&bytes, "other.png"));
+
+    // Nothing known of it but its name.
+    change(
+        &mut r,
+        ["file:original", "width", "height", "duration", "frame_rate"]
+            .map(|attr| (attr, None))
+            .to_vec(),
+    );
+    let bytes = write(&r);
+    let dir = tempdir();
+    let file = dir.join("no_file.aep");
+    std::fs::write(&file, &bytes).unwrap();
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("nothing_known_bae.aep"), &bytes).unwrap();
+    }
+    let mut back = Run::new();
+    let again = back.import(&file);
+    let kinds: Vec<_> = again
+        .assets
+        .iter()
+        .filter_map(|a| back.value(a.as_str(), "kind"))
+        .filter(|k| *k == Value::Enum("placeholder".into()))
+        .collect();
+    assert_eq!(kinds.len(), 1);
+
+    // A movie and a sequence without their timing or size.
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t23");
+    let ops: Vec<_> = report
+        .assets
+        .iter()
+        .flat_map(|a| {
+            ["width", "height", "duration", "frame_rate"].map(|attr| bae_model::Op::SetValue {
+                path: a.clone(),
+                attr: attr.into(),
+                value: None,
+            })
+        })
+        .collect();
+    r.stage
+        .transact(&r.author, "Unknown", |tx| {
+            ops.into_iter().try_for_each(|op| tx.apply(op))
+        })
+        .unwrap();
+    let bytes = write(&r);
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("no_timing_bae.aep"), &bytes).unwrap();
+    }
+    std::fs::write(&file, &bytes).unwrap();
+    let again = Run::new().import(&file);
+    assert_eq!(again.assets.len(), report.assets.len());
     std::fs::remove_dir_all(&dir).ok();
 }
