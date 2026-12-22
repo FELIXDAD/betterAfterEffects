@@ -606,6 +606,35 @@ fn drawn_texts(fx: &Fx, panel: &mut dyn Panel) -> Vec<String> {
     texts
 }
 
+/// Levels and Hue/Saturation with keyframes on their data (AE's Histogram and
+/// Channel Range): the controls show the data. Drawing them once waited for
+/// ever, on a session this very frame had locked. (On a thread of its own, so
+/// that it fails and does not hang.)
+#[test]
+fn effects_whose_data_is_keyframed_are_drawn() {
+    for (match_name, data) in [("ADBE Easy Levels2", 2), ("ADBE HUE SATURATION", 3)] {
+        let (done, drawn) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut fx = Fx::new();
+            let layer = fx.comp_with_layer();
+            let effect = fx.apply(&layer, match_name);
+            let attr = bae_model::effect::param_attr(data);
+            fx.run(
+                "attr.set_animated",
+                json!({"path": effect, "attr": attr, "animated": true, "time": 0}),
+            );
+            let spec = bae_motion::query::attr_spec(&fx.stage, &effect, &attr);
+            assert!(spec.is_some_and(|s| s.is_animated()), "{match_name}");
+            let mut panel = crate::EffectControlsPanel::default();
+            fx.frame("effect_controls", &mut panel);
+            let texts = drawn_texts(&fx, &mut panel).len();
+            done.send(texts).unwrap();
+        });
+        let texts = drawn.recv_timeout(std::time::Duration::from_secs(120));
+        assert!(texts.is_ok_and(|n| n > 5), "{match_name}: {texts:?}");
+    }
+}
+
 #[test]
 fn colorize_disables_the_expanded_hue_dial_and_saturation_slider() {
     use egui::Event::{PointerButton, PointerMoved};
