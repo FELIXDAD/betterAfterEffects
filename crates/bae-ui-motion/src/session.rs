@@ -152,6 +152,10 @@ pub struct Playback {
 /// Longest the clock waits for playback's first frame (a cold start).
 const PREROLL_MAX: Duration = Duration::from_millis(250);
 
+/// Pictures this late are made up for by showing the next ones sooner, where
+/// the display can. The sound is off by no more than anyone notices.
+const MADE_UP: Duration = Duration::from_millis(40);
+
 impl Playback {
     /// How long the preview has been playing, by its clock.
     fn clock(&self, now: Instant) -> Duration {
@@ -2153,8 +2157,8 @@ impl Session {
     /// a second at any frame rate: playback follows its clock, the device's
     /// while it plays the mix, and steps over the frames that are more than
     /// the display shows. A picture that is not there when it is due is
-    /// waited for, the clock and the sound standing still: every frame plays,
-    /// and is in the cache for the next time (AE). With Skip or without
+    /// waited for, and the sound with it: every frame plays, and is in the
+    /// cache for the next time (AE). With Skip or without
     /// video, late frames are left out instead. Ordinals count scheduled
     /// frames across loops, even when the event loop wakes several frames late.
     pub fn tick(&mut self, now: Instant) {
@@ -2196,18 +2200,20 @@ impl Session {
             if due < next && !early {
                 return;
             }
+            let heard = self.audio_clock && pb.sound.is_some();
             if shown {
-                // Still behind the sound: it waits. Without sound the clock
-                // goes on from here.
-                let behind = due >= next + step;
-                let heard = self.audio_clock && pb.sound.is_some();
+                // A display that shows more pictures than there are makes up
+                // for a short delay. Behind by more, the sound waits; without
+                // sound the clock goes on from here.
+                let short = (pb.fps * MADE_UP.as_secs_f64()) as u64;
+                let behind = due >= next + step.max(short);
                 if behind && !heard {
                     pb.run_from(Duration::from_secs_f64(next as f64 / pb.fps), now);
                 }
                 (next, behind && heard)
             } else {
                 pb.waiting_for_picture = true;
-                (pb.ordinal, true)
+                (pb.ordinal, heard)
             }
         } else {
             pb.waiting_for_picture = false;
@@ -2547,6 +2553,40 @@ mod tests {
         FrameRate::FPS_60,
         FrameRate::FPS_120,
     ];
+
+    /// A refresh missed now and then (a frame of the interface that took
+    /// longer) does not slow the preview down when the display is faster.
+    #[test]
+    fn a_missed_refresh_is_made_up_for() {
+        let fps = FrameRate::new(240, 1);
+        let mut i = info();
+        i.frame_rate = fps;
+        i.duration = Time::from_seconds(60.0);
+        i.work_area = TimeRange::new(Time::ZERO, i.duration);
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        let mut shown = Vec::new();
+        for refresh in 0..144 * 3 {
+            // One in twelve is missed.
+            if refresh % 12 == 5 {
+                continue;
+            }
+            let now = start + Duration::from_secs_f64(f64::from(refresh) / 144.0 + 1e-6);
+            s.set_preview_refresh(Some(144_000));
+            s.tick(now);
+            let frame = fps.time_to_frame(s.time(&i.path));
+            if shown.last() != Some(&frame) {
+                shown.push(frame);
+            }
+            s.drew_preview(fps.frame_to_time(frame));
+            s.frame_presented(now);
+        }
+        // Every other frame, all of them, and three seconds in three.
+        assert!(shown.windows(2).all(|w| w[1] == w[0] + 2), "{shown:?}");
+        assert!(*shown.last().unwrap() >= 720 - 10, "{shown:?}");
+        assert_eq!(s.playback_stats.dropped, 0);
+    }
 
     /// User feedback 6: a comp of 120 fps played in slow motion on a display
     /// of 60 Hz, which shows every other frame: each was waited for.

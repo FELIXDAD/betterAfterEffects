@@ -964,6 +964,11 @@ impl DecodeQueue {
         }
     }
 
+    /// Whether the picture drawn last has the movie `id`.
+    fn shows(&self, id: u64) -> bool {
+        self.state.lock().visible_movies.contains(&id)
+    }
+
     fn wait(&self, key: FrameKey) -> Result<bool, MediaError> {
         let mut waited = false;
         let mut state = self.state.lock();
@@ -1221,7 +1226,8 @@ impl MediaLibrary {
         self.scale.apply(&self.cache);
         if now.saturating_sub(self.swept.load(Ordering::Relaxed)) >= SWEEP_MS {
             self.swept.store(now, Ordering::Relaxed);
-            drop(sweep(&self.files(), now, &self.limits));
+            let visible = self.queue.state.lock().visible_movies.clone();
+            drop(sweep(&self.files(), &visible, now, &self.limits));
         }
         let open = || {
             let mut sources = self.sources.lock();
@@ -1346,9 +1352,11 @@ impl MediaLibrary {
             Open(Option<Arc<Session>>),
         }
         let select = |close: bool| {
+            // Before the sessions: nothing takes the queue's lock with them.
+            let visible = close && self.queue.shows(file.id);
             let mut sessions = file.sessions.lock();
             let closed = if close {
-                close_idle(&mut sessions, movie, now, &self.limits)
+                close_idle(&mut sessions, movie, visible, now, &self.limits)
             } else {
                 Vec::new()
             };
@@ -1945,6 +1953,7 @@ const SWEEP_MS: u64 = 1000;
 fn close_idle(
     sessions: &mut Vec<Arc<Session>>,
     movie: bool,
+    visible: bool,
     now: u64,
     limits: &DecoderLimits,
 ) -> Vec<Arc<Session>> {
@@ -1965,8 +1974,10 @@ fn close_idle(
         let used = s.used.load(Ordering::Relaxed);
         let mut limit = if used == newest { last } else { extra };
         // Component decoders keep GPU surfaces as well as an asynchronous
-        // frame queue. Release them soon after playback goes idle.
-        if s.interrupt.is_some() {
+        // frame queue. Release them soon after playback goes idle, but for
+        // the movies on screen: ten 4K ones took 1.3 s to open again when
+        // the user pressed Space.
+        if s.interrupt.is_some() && !(visible && used == newest) {
             limit = limit.min(2_000);
         }
         let keep = now.saturating_sub(used) < limit || s.busy();
@@ -1989,12 +2000,18 @@ fn files_of(sources: &Mutex<Sources>) -> Vec<Arc<OpenFile>> {
 }
 
 /// [`close_idle`] on every file.
-fn sweep(files: &[Arc<OpenFile>], now: u64, limits: &DecoderLimits) -> Vec<Arc<Session>> {
+fn sweep(
+    files: &[Arc<OpenFile>],
+    visible: &HashSet<u64>,
+    now: u64,
+    limits: &DecoderLimits,
+) -> Vec<Arc<Session>> {
     files
         .iter()
         .flat_map(|f| {
             let movie = f.info.kind == MediaKind::Movie;
-            close_idle(&mut f.sessions.lock(), movie, now, limits)
+            let visible = visible.contains(&f.id);
+            close_idle(&mut f.sessions.lock(), movie, visible, now, limits)
         })
         .collect()
 }
@@ -2080,11 +2097,11 @@ impl Janitor {
             let files = files_of(&sources);
             drop(sources);
             let now = self.created.elapsed().as_millis() as u64;
-            let mut closed = sweep(&files, now, &self.limits);
+            let visible = self.queue.state.lock().visible_movies.clone();
+            let mut closed = sweep(&files, &visible, now, &self.limits);
             self.scale.apply(&self.cache);
             let low = crate::memory::under_pressure();
             if low {
-                let visible = self.queue.state.lock().visible_movies.clone();
                 while let Some((file, session)) =
                     least_recently_used(&files, now, PRESSURE_IDLE_MS, &visible)
                 {
