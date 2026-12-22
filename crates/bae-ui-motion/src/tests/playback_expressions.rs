@@ -206,7 +206,7 @@ fn pixels(
 ) -> (u64, Vec<u8>) {
     let rate = FrameRate::FPS_30;
     let time = rate.frame_to_time(n);
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let deadline = crate::tests::hang_deadline();
     loop {
         for item in registry.snapshot() {
             if item.texture.is_some() {

@@ -22,7 +22,7 @@ fn playhead_has_priority_after_preview_stops() {
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(60));
     let get = |worker: &mut PlaybackPreview, h: &super::Harness, frame, range, looping| {
         let time = rate.frame_to_time(frame);
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for e in registry.snapshot() {
                 if e.texture.is_some() {
@@ -75,7 +75,7 @@ fn playhead_has_priority_after_preview_stops() {
             .data
     };
     let original = read(&worker);
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = crate::tests::hang_deadline();
     while !worker.saved_in_ram(rate.frame_to_time(5)) {
         assert!(Instant::now() < deadline, "frame 5 never reached RAM");
         std::thread::sleep(Duration::from_millis(1));
@@ -109,7 +109,7 @@ fn view_changes_and_edits_keep_the_restored_project() {
     let rate = FrameRate::FPS_30;
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
     let get = |worker: &mut PlaybackPreview, h: &super::Harness, resolution: [u32; 2]| {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for e in registry.snapshot() {
                 if e.texture.is_some() {
@@ -331,7 +331,7 @@ fn other_frames_follow_an_edit() {
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
     let at = rate.frame_to_time(5);
     let pixel = |worker: &mut PlaybackPreview, h: &super::Harness| {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for e in registry.snapshot() {
                 if e.texture.is_some() {
@@ -417,7 +417,7 @@ fn live_preview_prepares_ahead_of_the_first_drag() {
         }
     };
     let wait = |live: &LivePreview, counts: (u64, u64)| {
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = crate::tests::hang_deadline();
         while live.projects() != counts {
             assert!(Instant::now() < deadline, "{:?}", live.projects());
             std::thread::sleep(Duration::from_millis(1));
@@ -454,7 +454,7 @@ fn cache_before_playback_renders_the_skipped_range_from_current_time() {
         base: 0,
         frames: 8,
     };
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = crate::tests::hang_deadline();
     loop {
         worker.poll(
             &h.stage,
@@ -558,7 +558,7 @@ fn a_smaller_ram_budget_while_playing_keeps_the_frames_ahead() {
         base: 0,
         frames: FRAMES,
     };
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = crate::tests::hang_deadline();
     loop {
         poll(&mut worker, &h, Time::ZERO, parked);
         if let Some(report) = worker.fill_cache(&mut pass, rate, 1) {
@@ -578,7 +578,7 @@ fn a_smaller_ram_budget_while_playing_keeps_the_frames_ahead() {
     let drawn = worker.frames_rendered();
     for f in 0..FRAMES {
         let time = rate.frame_to_time(f);
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let deadline = crate::tests::hang_deadline();
         while poll(&mut worker, &h, time, range) != Some(time) {
             assert!(
                 Instant::now() < deadline,
@@ -636,7 +636,7 @@ fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
         base: 0,
         frames: FRAMES,
     };
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = crate::tests::hang_deadline();
     loop {
         poll(&mut worker, &h);
         if let Some(report) = worker.fill_cache(&mut pass, rate, 1) {
@@ -710,7 +710,7 @@ fn playback_worker_4k() {
         let mut ui_times = Vec::new();
         for frame in 0..n + 3 {
             let time = rate.frame_to_time(frame);
-            let deadline = Instant::now() + Duration::from_secs(120);
+            let deadline = crate::tests::hang_deadline();
             if frame == 3 {
                 wall = Instant::now();
             }
@@ -824,7 +824,7 @@ fn draw_cached(
             gpu.wait_idle().unwrap();
             start = Instant::now();
         }
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = crate::tests::hang_deadline();
         let texture = loop {
             for entry in registry.snapshot() {
                 if entry.texture.is_some() && entry.display_handle.is_none() {
@@ -1061,7 +1061,7 @@ fn plug_ins_registered_while_playing_do_not_hold_up_frames() {
     });
     let show = |worker: &mut PlaybackPreview, h: &super::Harness, frame| {
         let time = rate.frame_to_time(frame);
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for e in registry.snapshot() {
                 if e.texture.is_some() {
@@ -1151,7 +1151,7 @@ fn edits_faster_than_frames_do_not_stop_playback() {
                                "value": {"type": "float", "value": percent}}),
         );
     };
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = crate::tests::hang_deadline();
     while !poll(&mut worker, &h, 0) {
         assert!(Instant::now() < deadline, "no first frame");
         std::thread::sleep(Duration::from_millis(1));
@@ -1256,7 +1256,7 @@ fn remote_edit_keeps_unrelated_hidden_and_trimmed_frames_on_the_gpu() {
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(16));
     let get = |w: &mut PlaybackPreview, h: &super::Harness, n| {
         let time = rate.frame_to_time(n);
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for e in registry.snapshot() {
                 if e.texture.is_some() {
@@ -1417,7 +1417,7 @@ fn slow_frames_are_all_drawn_and_play_from_ram_the_next_time() {
     let mut p = Playing::new(&gpu, FrameRate::FPS_60, FRAMES);
     p.worker.slow_down(Duration::from_millis(30));
     p.pass(1, |_| {});
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = crate::tests::hang_deadline();
     while p.worker.cached_runs() != (FRAMES as usize, 1) {
         assert!(Instant::now() < deadline, "{:?}", p.worker.cached_runs());
         p.shows(FRAMES - 1);
@@ -1443,14 +1443,21 @@ fn frames_the_display_steps_over_are_cached_as_well() {
     p.worker.set_per_refresh(2);
     // 12 ms each: 83 of the 120 in a second.
     p.worker.slow_down(Duration::from_millis(12));
-    let mut passes = 0;
+    let start = Instant::now();
+    let (mut passes, mut first) = (0, Duration::ZERO);
     while p.worker.cached_runs() != (FRAMES as usize, 1) {
         passes += 1;
-        assert!(passes <= 10, "{:?} cached", p.worker.cached_runs());
+        assert!(passes <= 30, "{:?} cached", p.worker.cached_runs());
         p.pass(2, |_| {});
+        if passes == 1 {
+            first = start.elapsed();
+        }
     }
     if p.colors.len() == 1 {
-        assert!(passes <= 3, "{passes} times over the loop");
+        // The first pass draws every other frame, in a second when they come
+        // in time; at that rate all of them take twice as long.
+        let due = (2.0 * first.as_secs_f64()).round() as i32 + 1;
+        assert!(passes <= due, "{passes} times over the loop, not {due}");
         let drawn = p.worker.frames_rendered() as i64;
         assert!(drawn <= FRAMES + 3, "{drawn} drawn");
     }

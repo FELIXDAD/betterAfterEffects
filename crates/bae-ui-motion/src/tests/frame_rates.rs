@@ -59,12 +59,19 @@ struct Scene {
 }
 
 impl Scene {
-    fn new(gpu: Arc<bae_gpu::GpuContext>, file: &Path) -> Self {
+    fn new(gpu: Arc<bae_gpu::GpuContext>, file: &Path, rate: FrameRate) -> Self {
         let mut h = Harness::new();
         let source = bae_media::MediaFormats::builtin()
             .find(file)
             .and_then(|f| f.open(file))
             .unwrap();
+        let video = source.info().video.as_ref().unwrap();
+        assert_eq!(
+            (video.frame_rate, video.frame_count),
+            (Some(rate), Some(FRAMES as u64)),
+            "{}",
+            file.display()
+        );
         let attrs: serde_json::Map<String, serde_json::Value> = source
             .info()
             .asset_attributes()
@@ -201,7 +208,7 @@ fn footage_plays_at_its_own_speed_in_a_comp_of_any_frame_rate() {
             .path()
             .join(format!("{}-{}.mp4", source_rate.num, comp_rate.num));
         movie(&file, source_rate);
-        let mut s = Scene::new(gpu.clone(), &file);
+        let mut s = Scene::new(gpu.clone(), &file, source_rate);
         s.learn_greys(source_rate);
         let asset = s.asset.clone();
         let seconds = FRAMES as f64 / source_rate.as_f64();

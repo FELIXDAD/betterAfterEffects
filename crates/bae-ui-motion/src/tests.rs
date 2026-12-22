@@ -20,6 +20,13 @@ mod playback_expressions;
 mod playback_survey;
 mod playback_worker;
 
+/// When a test gives up waiting for a picture: it only ends a hang. On a
+/// software GPU the tests' work is done in turn, and what one test tracks
+/// keeps the others' pictures waiting for over a minute.
+pub(crate) fn hang_deadline() -> std::time::Instant {
+    std::time::Instant::now() + Patience::<()>::LIMIT
+}
+
 /// Waiting on another thread for as long as it gets on, however slow the
 /// machine: a software GPU on a busy one takes a minute for what takes a
 /// second here. A wait fails when nothing has changed for [`Self::STALL`],
@@ -31,8 +38,8 @@ pub(crate) struct Patience<P> {
 }
 
 impl<P: PartialEq + std::fmt::Debug> Patience<P> {
-    const STALL: std::time::Duration = std::time::Duration::from_secs(60);
-    const LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+    const STALL: std::time::Duration = std::time::Duration::from_secs(120);
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(300);
 
     pub(crate) fn new(state: P) -> Self {
         let now = std::time::Instant::now();
@@ -842,7 +849,7 @@ fn gpu_preview_renders_a_value_drag_in_the_background() {
         time: Time::ZERO,
         committed: None,
     });
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = crate::tests::hang_deadline();
     while shown(&registry, &preview) == own {
         assert!(std::time::Instant::now() < deadline, "no live frame");
         let image = preview.frame(&h.resources, &h.stage, &evaluated, [1; 2], None, false);
@@ -889,7 +896,7 @@ fn gpu_preview_renders_viewer_edits_in_the_background() {
         .find(|l| l.path == solid)
         .unwrap()
         .opacity = 0.0;
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = crate::tests::hang_deadline();
     let mut input = true;
     while shown(&registry, &preview) == own {
         assert!(std::time::Instant::now() < deadline, "no live frame");
@@ -953,7 +960,7 @@ fn value_drag_reads_samples_on_the_live_thread() {
         let r = ec.layer(&shape).unwrap().transform.rotation.z;
         (ec, r)
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let deadline = crate::tests::hang_deadline();
     loop {
         let (ec, r) = rotation(&mut eval, &h);
         preview.frame(&h.resources, &h.stage, &ec, [1; 2], None, false);
@@ -1845,7 +1852,7 @@ fn render_button_activates_with_space_and_enter() {
             "Tab focuses Render"
         );
         h.frame("render_queue", &mut panel, vec![key(activate)]);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = crate::tests::hang_deadline();
         loop {
             let status = queue.lock().items()[0].status.clone();
             match status {
@@ -3373,7 +3380,7 @@ fn audio_assistant_creates_three_frame_sampled_sliders_in_one_undo() {
         &mut timeline,
         Invocation::new("motion.anim.convert_audio_to_keyframes"),
     );
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = crate::tests::hang_deadline();
     let result = loop {
         let req = h.dialog_frame(vec![]);
         if let Some(inv) = req.invocations.into_iter().next() {

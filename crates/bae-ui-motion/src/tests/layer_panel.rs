@@ -805,7 +805,7 @@ fn roto_gpu_freeze_finishes_inclusive_range_and_keeps_the_seed() {
     let id = PanelId::new("dialog");
     let mut cx = PanelContext::new(&id, "", &h.stage, &h.author, app.resources(), &mut requests);
     vision_bake::start(&cx, &h.ctx, layer, Mode::Freeze(fx.clone()), range).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = crate::tests::hang_deadline();
     while jobs.freezing(&fx) {
         assert!(Instant::now() < deadline);
         let mut out = h
