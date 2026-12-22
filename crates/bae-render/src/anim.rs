@@ -1356,20 +1356,15 @@ fn matrix_3d(l: &EvaluatedLayer) -> Option<DMat4> {
         .then_some(l.world_matrix)
 }
 
-/// A collapsed pre-comp layer whose layers are drawn as this comp's
-/// ([`crate::collapse`]) has blurred ones.
+/// A collapsed pre-comp layer has blurred layers: they move with it
+/// ([`crate::collapse`]).
 fn carries_blur(l: &EvaluatedLayer) -> bool {
-    fn has_3d(comp: &EvaluatedComp) -> bool {
-        comp.layers
-            .iter()
-            .any(|l| l.switches.three_d || collapsed(l).is_some_and(has_3d))
-    }
-    fn blurred(comp: &EvaluatedComp) -> bool {
-        comp.layers.iter().any(|l| {
-            l.active && (!l.motion_blur_times.is_empty() || collapsed(l).is_some_and(blurred))
+    l.active
+        && collapsed(l).is_some_and(|comp| {
+            comp.layers
+                .iter()
+                .any(|l| l.active && (!l.motion_blur_times.is_empty() || carries_blur(l)))
         })
-    }
-    l.active && collapsed(l).is_some_and(|c| (l.switches.three_d || has_3d(c)) && blurred(c))
 }
 
 /// The comp of a pre-comp layer with Collapse Transformations on.

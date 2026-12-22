@@ -1,5 +1,5 @@
-//! Pre-comp layers with Collapse Transformations on whose layers are seen by
-//! this comp's camera (AE-CMP-053, AE-CMP-424; all measured in AE 26.2.1).
+//! Pre-comp layers with Collapse Transformations on (AE-CMP-051, AE-CMP-053,
+//! AE-CMP-424; all measured in AE 26.2.1).
 //!
 //! * The pre-comp's layers take the layer's place in the stack, whether its 3D
 //!   switch is on or not: the 3D ones are placed by its matrix (its 2D
@@ -7,22 +7,26 @@
 //!   around them, and are seen and lit by this comp's camera and lights; the
 //!   pre-comp's own cameras and lights are ignored. The 2D ones stay 2D, also
 //!   under a 3D pre-comp layer: placed like the 2D children of a 3D parent.
-//!   Each is faded by the layer's opacity; its blending mode is ignored. Their
+//!   Each is faded by the layer's opacity. Their blending modes, stencils and
+//!   adjustment layers reach this comp's layers below; the pre-comp layer's
+//!   own blending mode and Preserve Underlying Transparency are ignored. Their
 //!   own Motion Blur switches count, with the motion of the pre-comp layer too.
 //! * With an effect, a mask, a layer style or a track matte, or as another
 //!   layer's matte, the pre-comp is drawn on its own (a *group*): the same
 //!   layers, camera and lights over a frame of this comp's size, then the
 //!   masks where the layer is, then the effects in this comp's pixels.
 //!
-//! Collapsed pre-comps without a 3D layer are left as they are: the graph
-//! draws those in their own pixels ([`crate::graph`]).
+//! Where that makes no difference ([`differs`]) a collapsed pre-comp is left as
+//! it is: the graph draws it in its own pixels ([`crate::graph`]), and keeps
+//! that picture while only the pre-comp layer moves.
 
 use std::sync::Arc;
 
 use glam::{DAffine2, DMat4, DVec2};
 
 use crate::anim::affine_2d;
-use crate::blend::MaskMode;
+use crate::blend::{BlendMode, MaskMode};
+use crate::geom::axis_scales;
 use crate::input::{Dependency, LayerContent, RenderComp, RenderLayer};
 use crate::light::Light;
 use crate::motion::{CompMotionBlur, LayerSample};
@@ -51,11 +55,9 @@ pub(crate) fn collapse_precomps(
             i += 1;
             continue;
         }
-        if layer.adjustment || !(layer.matrix_3d.is_some() || has_3d(nested)) {
-            // Drawn in its own pixels; pre-comps in it can still be 3D.
-            if has_3d(nested) {
-                collapse_precomps(Arc::make_mut(nested), sampled, merged);
-            }
+        if layer.adjustment {
+            // Its picture only says where its effects apply.
+            collapse_precomps(Arc::make_mut(nested), sampled, merged);
             i += 1;
             continue;
         }
@@ -79,7 +81,17 @@ pub(crate) fn collapse_precomps(
             i += 1;
             continue;
         }
-        if used || !shown || alone(&comp.layers[i]) {
+        let own = used || !shown || alone(&comp.layers[i]);
+        if !differs(&comp.layers[i], own) {
+            if !own {
+                let layer = &mut comp.layers[i];
+                layer.blend_mode = BlendMode::Normal;
+                layer.preserve_transparency = false;
+            }
+            i += 1;
+            continue;
+        }
+        if own {
             let mut group = group(comp, i);
             collapse_precomps(&mut group, sampled, merged);
             comp.layers[i].content = LayerContent::Comp(Arc::new(group));
@@ -90,11 +102,14 @@ pub(crate) fn collapse_precomps(
             // Effects and expressions still find the layer, drawn on its own.
             let mut hidden = comp.layers[i].clone();
             hidden.visible = false;
+            let differs = differs(&hidden, true);
             comp.layers.push(hidden);
-            let last = comp.layers.len() - 1;
-            let mut group = group(comp, last);
-            collapse_precomps(&mut group, sampled, merged);
-            comp.layers[last].content = LayerContent::Comp(Arc::new(group));
+            if differs {
+                let last = comp.layers.len() - 1;
+                let mut group = group(comp, last);
+                collapse_precomps(&mut group, sampled, merged);
+                comp.layers[last].content = LayerContent::Comp(Arc::new(group));
+            }
         }
         // The layers brought here are looked at next: collapsed pre-comps too.
         let (layer, nested) = splice(comp, i);
@@ -111,12 +126,64 @@ fn has_3d(comp: &RenderComp) -> bool {
     })
 }
 
+/// Whether the collapsed pre-comp `layer`, drawn on its `own` or as layers of
+/// its comp, looks other than its comp's picture placed by its transform.
+fn differs(layer: &RenderLayer, own: bool) -> bool {
+    let LayerContent::Comp(nested) = &layer.content else {
+        return false;
+    };
+    let draws = |l: &&RenderLayer| {
+        l.visible && l.active && (l.adjustment || !matches!(l.content, LayerContent::None))
+    };
+    // A collapsed pre-comp in it brings its layers here too.
+    fn any(comp: &RenderComp, is: &dyn Fn(&RenderLayer) -> bool) -> bool {
+        comp.layers.iter().any(|l| {
+            is(l)
+                || matches!(&l.content, LayerContent::Comp(nested)
+                    if l.continuous && !nested.placed && any(nested, is))
+        })
+    }
+    if layer.matrix_3d.is_some() || has_3d(nested) {
+        return true;
+    }
+    // Which layers are blurred, and by which motion.
+    if !layer.motion_samples.is_empty() || any(nested, &|l| !l.motion_samples.is_empty()) {
+        return true;
+    }
+    // Magnified: vectors stay sharp, and so do pictures shown smaller there.
+    if axis_scales(&layer.transform).max_element() > 1.0 + 1e-6 && any(nested, &magnifies) {
+        return true;
+    }
+    if own {
+        // Effects work in this comp's pixels.
+        return layer.effects.iter().any(|e| e.enabled);
+    }
+    // One by one over what is below: fades, modes and adjustments.
+    (layer.opacity < 1.0 && nested.layers.iter().filter(draws).count() > 1)
+        || any(nested, &|l| {
+            draws(&l)
+                && (l.adjustment || l.blend_mode != BlendMode::Normal || l.preserve_transparency)
+        })
+}
+
+/// Whether `layer` has more detail than its own comp shows of it at 100 %.
+fn magnifies(layer: &RenderLayer) -> bool {
+    match &layer.content {
+        LayerContent::Custom(c) => {
+            c.provider != crate::input::VECTOR_FOOTAGE_PROVIDER || layer.continuous
+        }
+        LayerContent::Footage(_) | LayerContent::Comp(_) => {
+            axis_scales(&layer.transform).min_element() < 1.0 - 1e-6
+        }
+        _ => false,
+    }
+}
+
 /// Whether a collapsed pre-comp layer is drawn on its own.
 fn alone(layer: &RenderLayer) -> bool {
     layer.effects.iter().any(|e| e.enabled)
         || layer.masks.iter().any(|m| m.mode != MaskMode::None)
         || layer.track_matte.is_some()
-        || layer.preserve_transparency
         || layer.layer_styles.as_ref().is_some_and(|s| s.enabled)
         // A Photoshop group's mask, drawn as a stencil in its comp.
         || matches!(&layer.content, LayerContent::Comp(nested)

@@ -892,6 +892,7 @@
   render_collapsed(P, acc, t):                  # P = precomp layer with Collapse on
     # An adjustment layer of the nested comp changes nothing here (AE 26.2.1, unlike Adobe
     # help): it is a layer like the others, so it also adjusts acc, inside its own bounds
+    # P's Preserve Underlying Transparency counts for nothing here (AE 26.2.1)
     if P has (a closed mask with mode != None) or (an enabled effect) or (a layer style)
             or (a track matte), or is another layer's matte:
         # forced rasterisation ("partial collapse"; Adobe help: nested layers "are first
@@ -913,6 +914,8 @@
         nested 3D layers are depth-sorted/intersected with the outer 3D group and use the
         outer comp's active camera and lights (nested cameras/lights ignored; AE 26.2.1)
   ```
+  - What the nested layers do to acc goes for stencils and silhouettes too: they cut all of acc (AE 26.2.1). In a forced rasterisation blending modes, stencils and adjustment layers stay among the nested layers.
+  - BAE keeps a collapsed precomp whose picture would be the same either way (2D layers in Normal mode, no fade over overlapping layers, no motion blur, no effects on P, not magnified) as one cached image and transforms that.
   - Nested comp background colour is never rendered (always transparent).
   - The precomp layer's own blend mode: in the full-collapse case the nested layers keep their own modes and P's mode is ignored (AE 26.2.1).
   - Without the switch: the nested comp is rendered to an image of the nested comp's size (cropped at its frame), using the nested comp's own camera (or default camera) for its 3D layers, and treated as a 2D or 3D footage layer.

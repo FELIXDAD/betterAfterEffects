@@ -142,10 +142,18 @@ pub struct EvaluatedLayer {
 }
 
 impl EvaluatedLayer {
+    /// Whether the layer's effects work in composition pixels.
+    pub fn effects_in_comp_space(&self) -> bool {
+        bae_model::effect::effects_in_comp_space(
+            self.kind.as_str(),
+            self.switches.collapse_transformation,
+        )
+    }
+
     /// Effect points to composition pixels. A shape or text raster has
     /// already been placed, including its parents and camera projection.
     pub fn effect_to_comp(&self) -> DMat4 {
-        if bae_model::effect::effects_in_comp_space(self.kind.as_str()) {
+        if self.effects_in_comp_space() {
             DMat4::IDENTITY
         } else {
             self.world_matrix
