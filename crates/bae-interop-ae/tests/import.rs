@@ -3064,6 +3064,32 @@ fn effect_points_of_collapsed_pre_comps_are_aes() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A project moved together with its footage: AE says where a file is from
+/// the project's folder. Another of its name near the project is not it, and
+/// does not make BAE give up.
+#[test]
+fn footage_beside_the_project_is_found() {
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    let project = dir.join("moved/real_size.aep");
+    // AE recorded `…/bae-aep-fixtures/sized.png`, next to the project.
+    for (folder, byte) in [("moved", 1u8), ("bae-aep-fixtures", 2)] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        std::fs::write(dir.join(folder).join("sized.png"), vec![byte; 738]).unwrap();
+    }
+    std::fs::write(&project, fixture_bytes("real_size")).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&project);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    let beside = bae_model::asset::to_slash(&dir.join("moved/sized.png"));
+    assert!(
+        report
+            .assets
+            .iter()
+            .any(|a| r.value(a.as_str(), "file:original") == Some(Value::String(beside.clone())))
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_real_size.jsx: the project says when AE last read a footage file and
 /// how long it was. A file of another length by now is kept as the project
 /// knew it, so that it is found changed and read again in the background;

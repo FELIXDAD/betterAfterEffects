@@ -109,6 +109,10 @@ AE 工程能进来，也能回去。让团队里只用 AE 的人照常工作，�
 - 三维文字之前的属性名 `ADBE Text Position`、`ADBE Text Scale`、`ADBE Text Anchor Point` 按现在的读（AE 26.2.1 也这样，缩放的 Z 是 100）。
 - Legacy 文件夹 25 个文字预设和 AE 逐帧对过，10 个一致，其余 15 个还有差别没查（Contract - Expand、Front - Back、Frontside - Backside、Outgoing - Incoming、Twisty Ribbons 等）。
 
+### 工程旁边的素材（2026-12-22）
+
+- .aep 给每个素材记了它相对工程的位置：从工程文件往上 `ascendcount_base` 层，再接原路径最后 `ascendcount_target` 段（0 表示 AE 自己也没找到）。原来的绝对路径不在时 BAE 先看这里，再按文件名找。
+
 ### 关掉的表达式（2026-12-22）
 
 - AE 时间轴里关掉的表达式，以前从 `.aep` 和 `.ffx` 读进来会变成开着的。标志在属性的 `tdb4` 第 119 字节（1 是关掉），第 120 字节是“有表达式”；所有种类的属性都一样（26.2.1 里 334 个能写表达式的属性都试过）。
