@@ -772,8 +772,9 @@ impl RunState<'_, '_, '_> {
             .selected_props
             .iter()
             .any(|(p, a)| p == path && a == attr);
-        let spatial = spec
-            .is_some_and(|s| bae_anim::schema::curve_kind(attr, s) == bae_anim::CurveKind::Spatial);
+        let spatial = spec.is_some_and(|s| {
+            bae_anim::schema::curve_kind(attr, s) != bae_anim::CurveKind::PerDimension
+        });
         // AE's PropertyValueType, and whether values interpolate (else only
         // Hold keyframes are valid).
         let sampled = query::sample_attr(stage, path, attr, Time::ZERO).or_else(|| {

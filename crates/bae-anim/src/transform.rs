@@ -133,6 +133,37 @@ fn xyz_rotation(r: DVec3) -> DMat4 {
         * DMat4::from_rotation_z(r.z.to_radians())
 }
 
+/// The angle of the shortest turn from orientation `a` to `b`, in degrees.
+pub fn turn_angle(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let d = angles_quat(a).inverse() * angles_quat(b);
+    2.0 * d.xyz().length().atan2(d.w.abs()).to_degrees()
+}
+
+/// `Rx · Ry · Rz` of angles in degrees.
+fn angles_quat(v: [f64; 3]) -> DQuat {
+    let [x, y, z] = v.map(f64::to_radians);
+    DQuat::from_euler(glam::EulerRot::XYZ, x, y, z)
+}
+
+/// The orientation `p` of the shortest way from `a` to `b` (degrees), as AE
+/// gives its angles: each in 0–360, X and Z of a layer turned past Y = ±90
+/// flipped by 180, and all of the turn in Z at ±90 (AE 26.2, AE-ANI-057).
+pub(crate) fn turn_between(a: [f64; 3], b: [f64; 3], p: f64) -> [f64; 3] {
+    let m = DMat3::from_quat(angles_quat(a).slerp(angles_quat(b), p));
+    let y = m.z_axis.x.clamp(-1.0, 1.0);
+    let (x, z) = match y.abs() > 1.0 - 1e-12 {
+        true => (0.0, m.x_axis.y.atan2(m.y_axis.y)),
+        false => (
+            (-m.z_axis.y).atan2(m.z_axis.z),
+            (-m.y_axis.x).atan2(m.x_axis.x),
+        ),
+    };
+    [x, y.asin(), z].map(|v| {
+        let v = v.to_degrees().rem_euclid(360.0);
+        if v < 360.0 { v } else { 0.0 }
+    })
+}
+
 /// [`look_along`] `d`, a direction in the comp, for a layer whose parent's space
 /// is `parent`: what the parent turns is taken back (AE-ANI-021).
 pub(crate) fn look_along_in_comp(d: DVec3, parent: DMat4) -> AutoOrientRotation {

@@ -309,6 +309,8 @@ enum Kind {
     Vector(usize),
     /// `n` numbers with spatial tangents (position).
     Spatial(usize),
+    /// An orientation: its eases count whole turns from key to key.
+    Turn,
     /// RGBA 0–1.
     Color,
 }
@@ -317,6 +319,7 @@ impl Kind {
     fn dims(self) -> usize {
         match self {
             Kind::Vector(n) | Kind::Spatial(n) => n,
+            Kind::Turn => 3,
             Kind::Color => 4,
             Kind::Plain => 1,
         }
@@ -651,7 +654,7 @@ impl<'a> Exporter<'a> {
                 }
             }
             if let Some(p) = get("ADBE Orientation") {
-                let v = self.animated(&p, clock, Kind::Vector(3), path);
+                let v = self.animated(&p, clock, Kind::Turn, path);
                 ks.insert("or".into(), v);
             }
         } else if let Some(p) = get("ADBE Rotate Z") {
@@ -1247,7 +1250,9 @@ fn handles(a: &Keyframe, b: &Keyframe, seconds: f64, kind: Kind) -> (Json, Json)
     for d in 0..n {
         let dv = change(d);
         let slope = |speed: f64, influence: f64| {
-            if dv.abs() > 1e-9 {
+            if matches!(kind, Kind::Turn) {
+                speed * influence
+            } else if dv.abs() > 1e-9 {
                 speed * influence * seconds / dv
             } else {
                 influence
