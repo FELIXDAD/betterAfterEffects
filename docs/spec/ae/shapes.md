@@ -792,10 +792,10 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Exact semantics:**
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Size (大小) | scalar | 10 (UNVERIFIED) | ≥ 0 | px | max displacement; `ADBE Vector Roughen Size` |
-  | Detail (细节) | scalar | 10 (UNVERIFIED) | ≥ 0 | segments per… UNVERIFIED | subdivision density; `ADBE Vector Roughen Detail` |
-  | Points (点) | enum | Smooth (UNVERIFIED) | Corner (边角), Smooth (平滑) | — | `ADBE Vector Roughen Points` |
-  | Wiggles/Second (摇摆/秒) | scalar | 2 (UNVERIFIED) | ≥ 0 | Hz | `ADBE Vector Temporal Freq` |
+  | Size (大小) | scalar | 10 | ≥ 0 | px | max displacement; `ADBE Vector Roughen Size` |
+  | Detail (详细信息) | scalar | 10 | 0–100 | points added per segment | rounded; `ADBE Vector Roughen Detail` |
+  | Points (点) | enum | 1 Corner | 1 Corner (边角), 2 Smooth (平滑) | — | `ADBE Vector Roughen Points` |
+  | Wiggles/Second (摇摆/秒) | scalar | 2 | ≥ 0 | Hz | `ADBE Vector Temporal Freq` |
   | Correlation (关联) | scalar | 50 | 0–100 | % | neighbour-vertex similarity; `ADBE Vector Correlation` |
   | Temporal Phase (时间相位) | angle | 0 | any | revolutions + degrees | `ADBE Vector Temporal Phase` |
   | Spatial Phase (空间相位) | angle | 0 | any | revolutions + degrees | `ADBE Vector Spatial Phase` |
@@ -823,22 +823,24 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Exact semantics:**
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Wiggles/Second (摇摆/秒) | scalar | 2 (UNVERIFIED) | ≥ 0 | Hz | `ADBE Vector Xform Temporal Freq` |
-  | Correlation (关联) | scalar | 50 (UNVERIFIED) | 0–100 | % | similarity between repeated copies |
+  | Wiggles/Second (摇摆/秒) | scalar | 2 | ≥ 0 | Hz | `ADBE Vector Xform Temporal Freq` |
+  | Correlation (关联) | scalar | 50 | 0–100 | % | similarity between repeated copies |
   | Temporal Phase (时间相位) | angle | 0 | any | rev + deg | |
   | Spatial Phase (空间相位) | angle | 0 | any | rev + deg | |
   | Random Seed (随机植入) | integer | 0 | ≥ 0 | — | |
   | Transform (变换) › Anchor Point (锚点) | 2D | (0,0) | any | px | wiggle magnitude |
   | › Position (位置) | 2D | (0,0) | any | px | wiggle magnitude |
-  | › Scale (缩放) | 2D % | (0,0) (UNVERIFIED) | any | % | wiggle magnitude |
+  | › Scale (比例) | 2D % | (0,0) | any | % | wiggle magnitude |
   | › Rotation (旋转) | angle | 0 | any | degrees | wiggle magnitude |
-  - Every path, also those of groups inside, and every copy of it by a Repeater above, gets its own (x, y); Scale and Rotation use x (Scale on both axes), Position and Anchor Point both. The Anchor Point only sets what Scale and Rotation turn about: alone it does nothing (measured in AE 26.2.1):
+  - Every path, also those of groups inside, and every copy of it by a Repeater above, gets its own (x, y); Rotation uses x, Anchor Point, Position and Scale both. The Anchor Point only sets what Scale and Rotation turn about: alone it does nothing (measured in AE 26.2.1):
     ```
     x = N(u, v, w);  y = N(w, u, v)                          // u, v, w as for Wiggle Paths (AE-SHP-038), but
-    v = 0.47512 + SpatialPhase/360 + i * step(Correlation)     // i = 1;  on copy c (from 0) of a Repeater above:  i = 1874 + c
-    n = g' + index' + seed                                   // g': g of the group the path is in, index': the path's index there
-    point' = R(Rotation*x) · S(1 + Scale/100*x) · (point − Anchor*(x, y)) + Anchor*(x, y) + Position*(x, y)
+    v = 0.47512 + SpatialPhase/360 + i * step(Correlation)     // Correlation in single precision
+    i = 1;  for each Repeater above the path, from the first (k = 1, 2, …), on its copy c (from 0):  i = i * (c + 1) + 1873^k    // 32-bit, wraps
+    n = g' + index' + seed                                   // g': g of the group the path is in, index': the path's index there; for a merged path, its Merge Paths'
+    point' = R(Rotation*x) · S(1 + Scale/100*(x, y)) · (point − Anchor*(x, y)) + Anchor*(x, y) + Position*(x, y)
     ```
+  - Like every path operation it works in the path's own space, before the transforms of the groups around the path and of the Repeaters above place it: below a group scaled to 200 %, Position goes twice as far, and an Offset of 10 px widens by 20 (measured in AE 26.2.1; for a merged path that space is the Merge Paths' group).
   - Ordering semantics (Adobe): Wiggle Transform above a Repeater → all copies wiggle identically; below a Repeater → each copy gets its own random transform, with Correlation 100 % = all copies the same.
 - **Priority:** P2
 - **Owner:** bae-vector (+ bae-anim)

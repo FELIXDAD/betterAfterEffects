@@ -1314,17 +1314,18 @@ fn wiggle_clock(l: &EvaluatedLayer) -> Option<(Option<Time>, usize)> {
         prims
             .iter()
             .filter_map(|p| {
-                let own = matches!(
-                    p.get("match_name")
-                        .or_else(|| p.get("operator"))
-                        .and_then(bae_model::Value::as_str),
-                    Some("ADBE Vector Filter - Roughen" | "wiggle_paths" | "roughen")
-                )
-                .then(|| {
-                    p.f64("ae:ADBE_Vector_Temporal_Freq")
-                        .or_else(|| p.f64("wiggle_paths:frequency"))
-                        != Some(0.0)
-                });
+                let name = p.get("match_name").or_else(|| p.get("operator"));
+                let [kept, own] = match name.and_then(bae_model::Value::as_str) {
+                    Some("ADBE Vector Filter - Roughen" | "wiggle_paths" | "roughen") => {
+                        ["ae:ADBE_Vector_Temporal_Freq", "wiggle_paths:frequency"]
+                    }
+                    Some("ADBE Vector Filter - Wiggler" | "wiggle_transform") => [
+                        "ae:ADBE_Vector_Xform_Temporal_Freq",
+                        "wiggle_transform:frequency",
+                    ],
+                    _ => return wiggles(&p.children),
+                };
+                let own = Some(p.f64(kept).or_else(|| p.f64(own)) != Some(0.0));
                 own.max(wiggles(&p.children))
             })
             .max()

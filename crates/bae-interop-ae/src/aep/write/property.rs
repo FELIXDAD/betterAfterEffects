@@ -35,6 +35,9 @@ pub(super) fn is_spatial(mn: &str) -> bool {
             | "ADBE Vector Star Position"
             | "ADBE Vector Repeater Anchor"
             | "ADBE Vector Repeater Position"
+            | "ADBE Vector Twist Center"
+            | "ADBE Vector Wiggler Anchor"
+            | "ADBE Vector Wiggler Position"
             | "ADBE Vector Grad Start Pt"
             | "ADBE Vector Grad End Pt"
             | "ADBE MTracker Pt Feature Center"
@@ -312,7 +315,8 @@ impl Chunks {
         } else if !spatial
             && !mn.contains("Rotate")
             && !mn.contains("Rotation")
-            && !mn.contains("Angle")
+            // Twist's Angle is a slider.
+            && (!mn.contains("Angle") || mn == "ADBE Vector Twist Angle")
         {
             let (min, max) = if mn.ends_with("Size") {
                 (-32000f64, 32000f64)

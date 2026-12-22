@@ -440,6 +440,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Correlation", "关联"),
     ("Temporal Phase", "时间相位"),
     ("Spatial Phase", "空间相位"),
+    // Wiggle Paths' Detail (AE 26's word).
+    ("Detail", "详细信息"),
     ("Animator", "动画制作工具"),
     ("Based On", "依据"),
     ("Amount", "数量"),

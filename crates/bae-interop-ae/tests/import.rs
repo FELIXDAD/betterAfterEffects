@@ -3157,6 +3157,86 @@ fn tracking_types_and_index_offsets_are_aes() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_wiggle_transform.jsx: AE's Wiggle Transform (its matchName says
+/// Wiggler) and Wiggle Paths (Roughen) come in as themselves, with all their
+/// settings and no report line, and come back from BAE's own `.aep`.
+/// `bae-vector` has where AE draws them.
+#[test]
+fn wiggle_transforms_import_and_round_trip() {
+    fn check(r: &Run, report: &ImportReport) {
+        let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(dropped.is_empty(), "{dropped:#?}");
+        let at = |name: &str, t: f64| {
+            let time = Time::from_seconds(t);
+            let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+            let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+            fn operator(prims: &[bae_anim::EvaluatedPrim]) -> Option<bae_anim::EvaluatedPrim> {
+                prims.iter().find_map(|p| {
+                    let own = p.get("operator").and_then(Value::as_str);
+                    if own.is_some_and(|o| o.starts_with("wiggle_")) {
+                        return Some(p.clone());
+                    }
+                    operator(&p.children)
+                })
+            }
+            operator(&layer.contents).unwrap()
+        };
+        let token = |p: &bae_anim::EvaluatedPrim| {
+            let token = p.get("operator").and_then(Value::as_str);
+            token.unwrap().to_owned()
+        };
+        let turned = at("turned", 0.0);
+        assert_eq!(token(&turned), "wiggle_transform");
+        for (attr, v) in [
+            ("seed", 2.0),
+            ("correlation", 80.0),
+            ("temporal_phase", 40.0),
+            ("spatial_phase", 70.0),
+            ("rotation", 90.0),
+        ] {
+            let got = turned.f64(&format!("wiggle_transform:{attr}"));
+            assert_eq!(got, Some(v), "{attr}");
+            assert_ne!(turned.f64(&format!("wiggle_paths:{attr}")), Some(v));
+        }
+        let scaled = at("scaled", 0.0);
+        assert_eq!(scaled.f64("wiggle_transform:frequency"), Some(5.0));
+        for (attr, v) in [
+            ("anchor_point", [-60.0, 20.0]),
+            ("position", [50.0, 0.0]),
+            ("scale", [80.0, 40.0]),
+        ] {
+            let got = scaled.get(&format!("wiggle_transform:{attr}"));
+            assert_eq!(got, Some(&Value::Vec2(v)), "{attr}");
+        }
+        // Wiggles/Second holds between its keyframes.
+        for (t, v) in [(0.0, 1.0), (0.52, 1.0), (1.4, 6.0)] {
+            let got = at("keys", t).f64("wiggle_transform:frequency");
+            assert_eq!(got, Some(v), "at {t}");
+        }
+        for (t, v) in [(0.0, [10.0, 20.0]), (1.0, [200.0, 100.0])] {
+            let points = at("points", t);
+            let position = points.get("wiggle_transform:position");
+            assert_eq!(position, Some(&Value::Vec2(v)), "at {t}");
+        }
+        let paths = at("paths", 0.0);
+        assert_eq!(token(&paths), "wiggle_paths");
+        assert_eq!(paths.f64("wiggle_paths:size"), Some(40.0));
+        assert_eq!(paths.f64("wiggle_paths:detail"), Some(0.0));
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "wiggle_transform");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("wiggle_transform"));
+    let dir = tempdir();
+    let file = dir.join("wiggle_transform_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.

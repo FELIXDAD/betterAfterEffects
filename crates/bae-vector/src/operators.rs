@@ -69,15 +69,50 @@ pub struct Wiggle {
     pub size: f64,
     pub detail: f64,
     pub smooth: bool,
+    pub noise: Noise,
+}
+
+/// Wiggle Transform's own parameters: how far it goes at the noise's 1, and
+/// about where.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WiggleTransform {
+    pub anchor: [f64; 2],
+    pub position: [f64; 2],
+    /// Percent.
+    pub scale: [f64; 2],
+    /// Degrees.
+    pub rotation: f64,
+    pub noise: Noise,
+}
+
+/// What Wiggle Paths and Wiggle Transform share.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Noise {
     pub frequency: f64,
     pub correlation: f64,
     pub temporal_phase: f64,
     pub spatial_phase: f64,
     pub seed: f64,
-    /// The groups around it and its own place among their items
+    /// The groups around the operator and its own place among their items
     /// ([`bae_anim::wiggle::Operator`]).
     pub groups: Box<[usize]>,
     pub index: usize,
+}
+
+impl Noise {
+    fn at(&self, clock: Clock) -> bae_anim::wiggle::Operator<'_> {
+        bae_anim::wiggle::Operator {
+            seconds: clock.seconds,
+            per_second: self.frequency,
+            correlation: self.correlation,
+            temporal_phase: self.temporal_phase,
+            spatial_phase: self.spatial_phase,
+            random_seed: self.seed,
+            layer: clock.layer,
+            groups: &self.groups,
+            index: self.index,
+        }
+    }
 }
 
 /// What wiggles by itself reads beside the contents.
@@ -307,26 +342,41 @@ fn ridges(
 }
 
 impl Wiggle {
-    /// `p` wiggled, or the `copy` of it a Repeater above makes (AE-SHP-038).
-    pub(crate) fn apply(&self, p: &BezierPath, clock: Clock, copy: Option<usize>) -> BezierPath {
+    /// `p` wiggled (AE-SHP-038); `copies`: which copy of it, by the Repeaters
+    /// above.
+    pub(crate) fn apply(&self, p: &BezierPath, clock: Clock, copies: &[usize]) -> BezierPath {
         if self.size == 0.0 {
             return p.clone();
         }
-        let wiggle = bae_anim::wiggle::Operator {
-            seconds: clock.seconds,
-            per_second: self.frequency,
-            correlation: self.correlation,
-            temporal_phase: self.temporal_phase,
-            spatial_phase: self.spatial_phase,
-            random_seed: self.seed,
-            layer: clock.layer,
-            groups: &self.groups,
-            index: self.index,
-        };
+        let wiggle = self.noise.at(clock);
         // To the path's left, `ridges`' displacement being to its right.
         ridges(p, self.detail, self.smooth, |i| {
-            -0.5 * self.size * wiggle.vertex(i, copy)
+            -0.5 * self.size * wiggle.vertex(i, copies)
         })
+    }
+}
+
+impl WiggleTransform {
+    /// Where it takes the path item at `index` of the group that `groups`
+    /// lead to (AE-SHP-039); `copies`: which copy of it, by the Repeaters
+    /// above.
+    pub(crate) fn matrix(
+        &self,
+        groups: &[usize],
+        index: usize,
+        copies: &[usize],
+        clock: Clock,
+    ) -> Affine {
+        let [x, y] = self.noise.at(clock).transform(groups, index, copies);
+        let part = |v: [f64; 2]| Vec2::new(v[0] * x, v[1] * y);
+        let anchor = part(self.anchor);
+        Affine::translate(anchor + part(self.position))
+            * Affine::rotate((self.rotation * x).to_radians())
+            * Affine::scale_non_uniform(
+                1.0 + self.scale[0] / 100.0 * x,
+                1.0 + self.scale[1] / 100.0 * y,
+            )
+            * Affine::translate(-anchor)
     }
 }
 
@@ -418,6 +468,10 @@ pub fn parameter_attr(match_name: &str) -> String {
         | "ADBE Vector Repeater Rotation"
         | "ADBE Vector Repeater Opacity 1"
         | "ADBE Vector Repeater Opacity 2" => "ae:ADBE_Vector_Repeater_Transform:",
+        "ADBE Vector Wiggler Anchor"
+        | "ADBE Vector Wiggler Position"
+        | "ADBE Vector Wiggler Scale"
+        | "ADBE Vector Wiggler Rotation" => "ae:ADBE_Vector_Wiggler_Transform:",
         _ => "ae:",
     };
     format!("{prefix}{}", match_name.replace(' ', "_"))
@@ -432,13 +486,15 @@ mod tests {
             size,
             detail,
             smooth,
-            frequency: 0.0,
-            correlation: 100.0,
-            temporal_phase: 0.0,
-            spatial_phase: 0.0,
-            seed: 1.0,
-            groups: [0].into(),
-            index: 1,
+            noise: Noise {
+                frequency: 0.0,
+                correlation: 100.0,
+                temporal_phase: 0.0,
+                spatial_phase: 0.0,
+                seed: 1.0,
+                groups: [0].into(),
+                index: 1,
+            },
         }
     }
 
@@ -538,7 +594,7 @@ mod tests {
                 closed,
                 feather: Vec::new(),
             };
-            let got = wiggle(200.0, detail, false).apply(&path, Clock::default(), None);
+            let got = wiggle(200.0, detail, false).apply(&path, Clock::default(), &[]);
             let edge = |d: usize, pick: fn(f64, f64) -> f64| {
                 got.vertices.iter().map(|v| v[d]).reduce(pick).unwrap()
             };
@@ -562,7 +618,7 @@ mod tests {
             closed: false,
             feather: Vec::new(),
         };
-        let got = wiggle(1e-6, 0.0, true).apply(&path, Clock::default(), None);
+        let got = wiggle(1e-6, 0.0, true).apply(&path, Clock::default(), &[]);
         let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.2;
         assert!(near(got.out_tangents[0], [60.0, -90.0]), "{got:?}");
         assert!(near(got.in_tangents[1], [-104.7, -58.9]), "{got:?}");
