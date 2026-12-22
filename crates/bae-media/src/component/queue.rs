@@ -1,7 +1,7 @@
 //! One persistent decoder per active playhead. Queue decoder-owned images,
 //! not RGB copies. A seek invalidates both the queue and the in-flight read.
 use super::reader::{Image, Reader};
-use crate::{FrameRate, MediaError};
+use crate::{FrameRate, MediaError, library::READ_AHEAD_SKIP};
 use parking_lot::{Condvar, Mutex};
 use std::{
     collections::VecDeque,
@@ -19,6 +19,18 @@ struct State {
     capacity: usize,
     stop: bool,
 }
+impl State {
+    // An interrupt can reach the asynchronous worker after the caller
+    // already received its picture. Never deliver that stale cancellation
+    // to the next demand, even if the new picture is close to the cursor.
+    fn continues(&self, index: i64, interrupted: bool) -> bool {
+        !interrupted
+            && self
+                .head
+                .is_some_and(|head| (0..=READ_AHEAD_SKIP).contains(&index.saturating_sub(head)))
+    }
+}
+
 struct Shared {
     state: Mutex<State>,
     wake: Condvar,
@@ -158,32 +170,40 @@ impl Queue {
             return Err(MediaError::Canceled);
         }
         let mut state = self.shared.state.lock();
-        if state.head != Some(index) {
+        // A late presentation may skip a few frames. Consume the queued
+        // pictures (including the in-flight one) instead of flushing every
+        // playhead and decoding its GOP again. A seek still cancels now.
+        let continuing = state.continues(index, self.shared.cancel.load(Ordering::Acquire));
+        if !continuing {
             self.shared.cancel.store(true, Ordering::Release);
             state.generation = state.generation.wrapping_add(1);
             state.ready.clear();
             state.head = Some(index);
             state.capacity = 1;
         } else {
-            state.capacity = 2
+            state.capacity = super::LOOKAHEAD;
         }
-        self.shared.wake.notify_one();
-        while state.ready.is_empty() && !state.stop {
-            self.shared.wake.wait(&mut state);
-        }
-        let frame = state.ready.pop_front().ok_or(MediaError::Canceled)?;
-        if frame.is_ok() {
-            state.head = index.checked_add(1);
-            // Do not speculate after an isolated random request. A second
-            // consecutive demand establishes playback direction.
-            if state.capacity == 1 {
-                state.capacity = 0;
+        loop {
+            self.shared.wake.notify_one();
+            while state.ready.is_empty() && !state.stop {
+                self.shared.wake.wait(&mut state);
             }
-        } else {
-            state.head = None
+            let frame = state.ready.pop_front().ok_or(MediaError::Canceled)?;
+            if frame.is_err() {
+                state.head = None;
+                return frame;
+            }
+            let current = state.head.expect("queued picture has a frame index");
+            state.head = current.checked_add(1);
+            if current == index {
+                // One random request alone does not establish playback.
+                if !continuing {
+                    state.capacity = 0;
+                }
+                self.shared.wake.notify_one();
+                return frame;
+            }
         }
-        self.shared.wake.notify_one();
-        frame
     }
 }
 impl Drop for Queue {
@@ -194,5 +214,26 @@ impl Drop for Queue {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn decoder_budget_queue_skips_nearby_frames_but_not_across_interrupts() {
+        let state = State {
+            head: Some(10),
+            generation: 1,
+            ready: VecDeque::new(),
+            capacity: super::super::LOOKAHEAD,
+            stop: false,
+        };
+        assert!(state.continues(10, false));
+        assert!(state.continues(13, false));
+        assert!(!state.continues(10, true));
+        assert!(!state.continues(13, true));
+        assert!(!state.continues(9, false));
+        assert!(!state.continues(19, false));
     }
 }

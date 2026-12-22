@@ -1,7 +1,7 @@
 //! Allocate only on the first picture, never during import. FFmpeg owns
 //! its reference surfaces. The pool bounds aggregate decoder demand before
 //! DXGI can observe the allocations of other concurrently opening streams.
-use super::ffi::{Api, Buffer, Params, Ptr};
+use super::ffi::{Api, Buffer, CUDA, Codec, HardwareFrames, Params, Ptr};
 use parking_lot::Mutex;
 use std::{
     ptr::{null, null_mut},
@@ -75,36 +75,117 @@ impl Drop for Device {
 struct Pool {
     device: Weak<Device>,
     reserved: u64,
+    pending: u64,
 }
 static POOL: Mutex<Pool> = Mutex::new(Pool {
     device: Weak::new(),
     reserved: 0,
+    pending: 0,
 });
 pub(super) struct Lease {
     device: Arc<Device>,
-    bytes: u64,
+    charge: Mutex<Charge>,
 }
+
+#[derive(Default)]
+struct Charge {
+    bytes: u64,
+    pending: bool,
+}
+
 impl Drop for Lease {
     fn drop(&mut self) {
-        POOL.lock().reserved -= self.bytes;
+        let mut pool = POOL.lock();
+        let charge = self.charge.get_mut();
+        pool.reserved -= charge.bytes;
+        if charge.pending {
+            pool.pending -= charge.bytes;
+        }
     }
 }
 
-const fn reservation(width: i32, height: i32) -> u64 {
-    // Reserve for the H.264 reference pictures, reordering, two queued
-    // frames and up to three shared textures at 4:2:2 10-bit. This does
-    // not preallocate surfaces or override the codec's minimum pool.
-    width as u64 * height as u64 * 4 * 24
+// DXGI can already include the committed allocations. Only the opens
+// still in progress must be added to the reported process usage.
+fn fits(used: u64, reserved: u64, pending: u64, limit: u64, bytes: u64) -> bool {
+    used.saturating_add(pending)
+        .max(reserved)
+        .saturating_add(bytes)
+        <= limit
 }
 
-fn fits(used: u64, reserved: u64, limit: u64, bytes: u64) -> bool {
-    // Keep half the configured allowance for compositing and frame caches.
-    // DXGI's usage already includes committed surfaces. Do not add them twice.
-    reserved.saturating_add(bytes) <= limit / 2 && used.saturating_add(bytes) <= limit
+fn reservation(width: u64, height: u64, depth: i32, vertical: u8, pool: u64) -> Option<u64> {
+    // FFmpeg's NVDEC H.264 pool includes the SPS references, display
+    // reordering and deinterlacing. Its automatic pool adds three surfaces.
+    // The decoder queue, delivered frame and D3D bridge also retain pictures.
+    let pitch = (width * if depth > 8 { 2 } else { 1 }).next_multiple_of(256);
+    let rows = height.next_multiple_of(16);
+    let picture = pitch.checked_mul(rows + (rows >> vertical))?;
+    picture.checked_mul(pool + 3 + super::LOOKAHEAD as u64 + 1 + super::BRIDGE_SLOTS as u64)
 }
+
 impl Lease {
-    pub fn acquire(api: &'static Api, params: &Params) -> Option<Self> {
-        let (width, height) = (params.width, params.height);
+    /// Called only from the decoder's get_format callback. By now the
+    /// decoder has parsed the actual stream, including in-band parameter sets.
+    pub unsafe fn reserve(&self, ctx: *mut Codec) -> bool {
+        let api = self.device.api;
+        let mut reference = null_mut();
+        // SAFETY: get_format supplies a live codec and a borrowed CUDA device.
+        // The query returns an owned, uninitialized pool description only.
+        let bytes = unsafe {
+            if (api.avcodec_get_hw_frames_parameters)(ctx, (*ctx).device, CUDA, &mut reference) < 0
+            {
+                return false;
+            }
+            let bytes = reference
+                .as_ref()
+                .and_then(|r| r.data.cast::<HardwareFrames>().as_ref())
+                .and_then(|f| {
+                    if f.width <= 0 || f.height <= 0 || f.initial_pool_size <= 0 {
+                        return None;
+                    }
+                    let desc = super::pixels::descriptor(api, f.software_format).ok()?;
+                    reservation(
+                        f.width as u64,
+                        f.height as u64,
+                        desc.planes[0].bits,
+                        desc.vertical,
+                        f.initial_pool_size as u64,
+                    )
+                });
+            (api.av_buffer_unref)(&mut reference);
+            bytes
+        };
+        let Some(bytes) = bytes else {
+            return false;
+        };
+        let mut charge = self.charge.lock();
+        if charge.bytes >= bytes {
+            return true;
+        }
+        let mut pool = POOL.lock();
+        let (used, limit) = crate::gpu_memory()
+            .map(|m| (m.used, m.limit()))
+            .unwrap_or((0, 4 << 30));
+        let extra = bytes - charge.bytes;
+        if !fits(used, pool.reserved, pool.pending, limit, extra) {
+            return false;
+        }
+        pool.reserved += extra;
+        pool.pending += if charge.pending { extra } else { bytes };
+        charge.bytes = bytes;
+        charge.pending = true;
+        true
+    }
+
+    pub fn allocated(&self) {
+        let mut charge = self.charge.lock();
+        if charge.pending {
+            POOL.lock().pending -= charge.bytes;
+            charge.pending = false;
+        }
+    }
+
+    pub fn acquire(api: &'static Api, params: &Params) -> Option<Arc<Self>> {
         let kind = Kind::from(params);
         if SPEEDS
             .lock()
@@ -116,14 +197,7 @@ impl Lease {
         if crate::memory::under_pressure() || decoder_busy() {
             return None;
         }
-        let bytes = reservation(width, height);
         let mut pool = POOL.lock();
-        let (used, limit) = crate::gpu_memory()
-            .map(|m| (m.used, m.limit()))
-            .unwrap_or((0, 4 << 30));
-        if !fits(used, pool.reserved, limit, bytes) {
-            return None;
-        }
         let device = if let Some(device) = pool.device.upgrade() {
             device
         } else {
@@ -140,8 +214,10 @@ impl Lease {
             pool.device = Arc::downgrade(&device);
             device
         };
-        pool.reserved += bytes;
-        Some(Self { device, bytes })
+        Some(Arc::new(Self {
+            device,
+            charge: Mutex::default(),
+        }))
     }
     pub fn reference(&self) -> Ptr {
         // SAFETY: the codec takes ownership of the new reference.
@@ -223,21 +299,20 @@ mod tests {
         assert!(speeds.prefer_cpu());
     }
     #[test]
-    fn decoder_budget_caps_concurrent_4k_opens_on_small_cards() {
-        // Simultaneous opens must not all observe the initial DXGI
-        // usage before any of the codec pools is visible to the driver.
-        let lane = reservation(3840, 2160);
-        let small = 6_u64 << 30;
-        let large = 16_u64 << 30;
-        assert!(fits(0, 2 * lane, small, lane));
-        assert!(fits(0, 3 * lane, small, lane));
-        assert!(!fits(0, 4 * lane, small, lane));
-        assert!(fits(0, 9 * lane, large, lane));
+    fn decoder_budget_tracks_stream_surfaces_and_pixel_format() {
+        let bytes = |depth, vertical, pool| reservation(3840, 2160, depth, vertical, pool).unwrap();
+        assert_eq!(bytes(10, 0, 5), 3840 * 2160 * 4 * 14);
+        assert_eq!(bytes(8, 1, 5) * 2, bytes(10, 1, 5));
+        assert!(bytes(10, 1, 5) < bytes(10, 0, 5));
+        assert!(bytes(10, 0, 5) < bytes(10, 0, 12));
     }
+
     #[test]
-    fn decoder_budget_preserves_render_space_and_checks_live_usage() {
-        assert!(fits(20, 30, 100, 20));
-        assert!(!fits(20, 31, 100, 20));
-        assert!(!fits(81, 0, 100, 20));
+    fn decoder_budget_checks_current_usage_and_simultaneous_opens() {
+        assert!(fits(60, 60, 0, 100, 40));
+        assert!(!fits(60, 60, 0, 100, 41));
+        assert!(!fits(60, 50, 20, 100, 21));
+        assert!(!fits(0, 90, 0, 100, 11));
+        assert!(fits(60, 50, 20, 100, 20));
     }
 }

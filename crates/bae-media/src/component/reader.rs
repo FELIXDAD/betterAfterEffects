@@ -24,7 +24,7 @@ pub(super) struct Reader {
     pub cancel: Arc<AtomicBool>,
     pub hardware: bool,
     prefer_hardware: bool,
-    lease: Option<super::admission::Lease>,
+    lease: Option<Arc<super::admission::Lease>>,
 }
 // SAFETY: every pointer belongs to this decoder. No borrowed plane escapes
 // the read call. FFmpeg may call the interrupt callback from its own threads,
@@ -46,13 +46,21 @@ unsafe extern "C" fn interrupt(opaque: Ptr) -> i32 {
     i32::from(unsafe { &*opaque.cast::<AtomicBool>() }.load(Ordering::Relaxed))
 }
 unsafe extern "C" fn hardware_format<const PIXEL: i32>(
-    _ctx: *mut Codec,
+    ctx: *mut Codec,
     mut formats: *const i32,
 ) -> i32 {
     // SAFETY: AVCodecContext.get_format receives an AV_PIX_FMT_NONE terminated list.
     unsafe {
         while *formats != -1 {
             if *formats == PIXEL {
+                if PIXEL == CUDA {
+                    // The reader owns this lease until after avcodec_free_context.
+                    // Rejecting hardware selects the persistent CPU reader.
+                    let lease = &*(*ctx).opaque.cast::<super::admission::Lease>();
+                    if !lease.reserve(ctx) {
+                        return -1;
+                    }
+                }
                 return PIXEL;
             }
             formats = formats.add(1);
@@ -219,6 +227,7 @@ impl Reader {
                             "CUDA device reference failed",
                         ));
                     }
+                    (*codec).opaque = Arc::as_ptr(lease).cast_mut().cast();
                     (*codec).get_format = hardware_format::<CUDA>;
                 } else if vt {
                     (*codec).threads = 1;
@@ -350,6 +359,9 @@ impl Reader {
                 }
                 if code != EAGAIN {
                     self.check(code)?;
+                    if let Some(lease) = &self.lease {
+                        lease.allocated();
+                    }
                     return Ok(true);
                 }
                 if self.draining {

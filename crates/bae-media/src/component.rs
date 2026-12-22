@@ -8,6 +8,9 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
+const BRIDGE_SLOTS: usize = 3;
+const LOOKAHEAD: usize = 2;
+
 mod admission;
 #[cfg(windows)]
 mod cuda;
