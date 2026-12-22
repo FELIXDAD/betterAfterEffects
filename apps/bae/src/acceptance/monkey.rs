@@ -9,6 +9,9 @@
 //! ```text
 //! BAE_MONKEY_SEEDS=100..140 BAE_MONKEY_STEPS=1500 cargo test --release -p bae monkey
 //! ```
+//!
+//! `BAE_MONKEY_GPU=1`: with the GPU preview. `BAE_MONKEY_PROJECT=<file>`: in a
+//! copy of that project instead of a small one.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -69,6 +72,9 @@ impl Rng {
 struct Monkey {
     h: Ui,
     rng: Rng,
+    /// Where it saves, and what it saved.
+    dir: PathBuf,
+    saved: Vec<PathBuf>,
     /// What it did, the last things last.
     did: Vec<String>,
     slowest: (Duration, String),
@@ -157,27 +163,71 @@ const TYPED: &[&str] = &[
 ];
 
 impl Monkey {
-    fn new(seed: u64) -> Self {
-        let mut h = gui();
-        comp_with(
-            &mut h,
-            &[
-                "motion.layer.new.solid",
-                "motion.layer.new.text",
-                "motion.layer.new.camera",
-                "motion.layer.new.null",
-                "shape:rect",
-                "motion.layer.new.adjustment",
-            ],
-        );
-        settle(&mut h);
-        Self {
-            h,
+    fn new(seed: u64, dir: &Path) -> Self {
+        let mut gui = Gui::new();
+        if std::env::var_os("BAE_MONKEY_GPU").is_some() {
+            assert!(gui.with_gpu(), "no GPU");
+        }
+        let mut monkey = Self {
+            h: gui_with(gui),
             rng: Rng(seed),
+            dir: dir.to_owned(),
+            saved: Vec::new(),
             did: Vec::new(),
             slowest: (Duration::ZERO, String::new()),
             checked: 0,
+        };
+        match std::env::var_os("BAE_MONKEY_PROJECT").map(PathBuf::from) {
+            // (A copy: it saves over what it opened.)
+            Some(file) => {
+                let copy = dir.join(file.file_name().expect("a file"));
+                std::fs::copy(&file, &copy).expect("copy the project");
+                let h = &mut monkey.h;
+                h.state_mut().dialogs.open.push_back(Some(copy));
+                h.state_mut().invoke(Invocation::new(ids::OPEN));
+                settle(h);
+                let comps = bae_motion::query::comps(h.state().stage());
+                assert!(!comps.is_empty(), "{:?}", h.state().dialogs.errors);
+                let comp = monkey.rng.of(&comps).clone();
+                monkey.h.state().session().lock().open_comp(&comp);
+            }
+            None => comp_with(
+                &mut monkey.h,
+                &[
+                    "motion.layer.new.solid",
+                    "motion.layer.new.text",
+                    "motion.layer.new.camera",
+                    "motion.layer.new.null",
+                    "shape:rect",
+                    "motion.layer.new.adjustment",
+                ],
+            ),
         }
+        settle(&mut monkey.h);
+        monkey
+    }
+
+    /// Answers for the questions the next step may bring up.
+    fn answers(&mut self) {
+        use UnsavedChoice::{Cancel, DontSave, Save};
+        let answer = *self.rng.of(&[Save, DontSave, Cancel]);
+        let kind = *self.rng.of(&["bae", "baez", "aep"]);
+        let to = self.dir.join(format!("{}.{kind}", self.rng.below(6)));
+        self.saved.retain(|p| p.exists());
+        let from = match self.saved.is_empty() {
+            true => None,
+            false => Some(self.rng.of(&self.saved).clone()),
+        };
+        if !self.saved.contains(&to) {
+            self.saved.push(to.clone());
+        }
+        self.h.state_mut().dialogs = Script {
+            open: [from].into(),
+            save: [Some(to)].into(),
+            answers: [answer].into(),
+            replace: [true].into(),
+            ..Script::default()
+        };
     }
 
     /// A place worth a click: mostly on something with a name, or anywhere.
@@ -223,6 +273,7 @@ impl Monkey {
     }
 
     fn step(&mut self) {
+        self.answers();
         let began = Instant::now();
         let what = self.anything();
         let took = began.elapsed();
@@ -391,8 +442,13 @@ impl Monkey {
     }
 
     /// Undo leads back and redo forth, and the file holds the project.
-    fn check(&mut self, dir: &Path) {
+    fn check(&mut self) {
         self.leave();
+        if self.h.state().active_comp().is_none() {
+            // Everything is closed: something to work on.
+            key(&mut self.h, Modifiers::COMMAND, Key::N);
+            key(&mut self.h, Modifiers::NONE, Key::Enter);
+        }
         let now = self.project();
         // Each step back, then each step forth: the same states again.
         let doc = &mut self.h.state_mut().doc;
@@ -418,7 +474,7 @@ impl Monkey {
         if doc.versions().lock().viewing.is_some() {
             return;
         }
-        let file = dir.join("monkey.bae");
+        let file = self.dir.join("monkey.bae");
         doc.save_copy(&file).expect("save");
         let mut again = Document::new(None);
         again.open(&file).expect("open what was saved");
@@ -453,14 +509,14 @@ fn same(a: &str, b: &str, what: &str) {
 
 fn run(seed: u64, steps: usize) {
     let dir = tempfile::tempdir().unwrap();
-    let mut monkey = Monkey::new(seed);
+    let mut monkey = Monkey::new(seed, dir.path());
     let began = Instant::now();
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for i in 1..=steps {
             monkey.step();
             assert!(monkey.slowest.0 < HANGS, "{:?} hangs", monkey.slowest);
             if i % 60 == 0 {
-                monkey.check(dir.path());
+                monkey.check();
             }
         }
     }));
