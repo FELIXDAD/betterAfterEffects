@@ -1,7 +1,7 @@
 //! Paint the native top-level menu in the workbench palette. Windows still
 //! measures and operates the menu, including its mnemonics and accessibility.
 use bae_ui::theme::{self, color};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::{
     DRAWITEMSTRUCT, ODS_DISABLED, ODS_GRAYED, ODS_HOTLIGHT, ODS_NOACCEL, ODS_SELECTED,
@@ -59,19 +59,23 @@ unsafe extern "system" fn paint_menu(
     // synchronous menu paint. The callback owns no GDI objects or Rust pointers.
     unsafe {
         match message {
+            WM_NCPAINT | WM_NCACTIVATE => {
+                let result = DefSubclassProc(hwnd, message, w, l);
+                fill_below_menu(hwnd);
+                return result;
+            }
+            WM_DPICHANGED => {
+                let result = DefSubclassProc(hwnd, message, w, l);
+                // Its height is another one now: laid out and painted again,
+                // with what is below it.
+                let _ = DrawMenuBar(hwnd);
+                return result;
+            }
             WM_UAHDRAWMENU if l.0 != 0 => {
                 let paint = &*(l.0 as *const MenuPaint);
-                let mut bar = MENUBARINFO {
-                    cbSize: size_of::<MENUBARINFO>() as u32,
-                    ..Default::default()
-                };
-                let mut window = RECT::default();
-                if GetMenuBarInfo(hwnd, OBJID_MENU, 0, &mut bar).is_ok()
-                    && GetWindowRect(hwnd, &mut window).is_ok()
-                {
-                    let _ = OffsetRect(&mut bar.rcBar, -window.left, -window.top);
-                    bar.rcBar.top -= 1;
-                    fill(paint.dc, &bar.rcBar, color::PANEL);
+                if let Some((mut bar, _)) = menu_bar(hwnd) {
+                    bar.top -= 1;
+                    fill(paint.dc, &bar, color::PANEL);
                     return LRESULT(0);
                 }
             }
@@ -125,11 +129,96 @@ unsafe extern "system" fn paint_menu(
     }
 }
 
+/// The menu bar, and the window's top left corner on the screen: the bar's
+/// place is from there.
+fn menu_bar(hwnd: HWND) -> Option<(RECT, POINT)> {
+    let mut bar = MENUBARINFO {
+        cbSize: size_of::<MENUBARINFO>() as u32,
+        ..Default::default()
+    };
+    let mut window = RECT::default();
+    // SAFETY: a live window and structures to fill.
+    unsafe {
+        GetMenuBarInfo(hwnd, OBJID_MENU, 0, &mut bar).ok()?;
+        GetWindowRect(hwnd, &mut window).ok()?;
+        let _ = OffsetRect(&mut bar.rcBar, -window.left, -window.top);
+    }
+    let corner = POINT {
+        x: window.left,
+        y: window.top,
+    };
+    Some((bar.rcBar, corner))
+}
+
+/// The rows between the menu bar and what the app draws: neither paints them,
+/// so they kept a light line, or the feet of the letters of a menu bar that was
+/// taller before the display's scale changed (#227).
+fn fill_below_menu(hwnd: HWND) {
+    let Some((bar, corner)) = menu_bar(hwnd) else {
+        return;
+    };
+    let mut client = POINT::default();
+    // SAFETY: a live window; its device context is given back.
+    unsafe {
+        if !ClientToScreen(hwnd, &mut client).as_bool() {
+            return;
+        }
+        let gap = below_menu(bar, client.y - corner.y);
+        if gap.bottom > gap.top {
+            let dc = GetWindowDC(Some(hwnd));
+            if !dc.is_invalid() {
+                fill(dc, &gap, color::PANEL);
+                ReleaseDC(Some(hwnd), dc);
+            }
+        }
+    }
+}
+
+/// The rows from the bottom of the menu `bar` to `client_top`. A hidden menu
+/// bar has no height, and nothing below it.
+fn below_menu(bar: RECT, client_top: i32) -> RECT {
+    let top = bar.bottom.min(client_top - 1);
+    RECT {
+        left: bar.left,
+        top: if bar.bottom > bar.top {
+            top
+        } else {
+            client_top
+        },
+        right: bar.right,
+        bottom: client_top,
+    }
+}
+
 unsafe fn fill(dc: HDC, rect: &RECT, color: egui::Color32) {
     // SAFETY: the stock DC brush is borrowed; restore its previous color.
     unsafe {
         let previous = SetDCBrushColor(dc, rgb(theme::shade(color)));
         FillRect(dc, rect, HBRUSH(GetStockObject(DC_BRUSH).0));
         SetDCBrushColor(dc, previous);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_rows_below_the_menu_reach_the_app() {
+        let bar = |top, bottom| RECT {
+            left: 8,
+            top,
+            right: 1808,
+            bottom,
+        };
+        let rows = |bar, client| {
+            let gap = below_menu(bar, client);
+            (gap.top, gap.bottom)
+        };
+        // Two rows; the bar ends where the app begins (the system's light
+        // line is its last row); a hidden bar.
+        assert_eq!(rows(bar(31, 50), 52), (50, 52));
+        assert_eq!(rows(bar(31, 51), 51), (50, 51));
+        assert_eq!(rows(bar(0, 0), 31), (31, 31));
     }
 }
