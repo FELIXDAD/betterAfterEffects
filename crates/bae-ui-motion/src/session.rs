@@ -714,6 +714,8 @@ pub struct Session {
     validated: Option<(u64, [usize; 7])>,
     pub(crate) reveal_style_groups: Vec<String>,
     pub scrub: Option<Scrub>,
+    /// The layers being dragged in a viewer, by the viewers drawn in this UI
+    /// pass ([`Session::animate_peers`] empties it before).
     pub(crate) moving_layers: Vec<crate::DragSample>,
     pub(crate) remote_drags: crate::remote_drag::RemoteDrags,
     /// The properties this user dragged, typed into or changed, and when

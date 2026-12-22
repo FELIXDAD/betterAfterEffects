@@ -167,6 +167,9 @@ impl Session {
 
     /// Sample once per UI pass so the viewer and property fields agree.
     pub fn animate_peers(&mut self, stage: &Stage, now: Instant) -> Option<Duration> {
+        // Our own drag is noted again by the viewer it is in. Another viewer
+        // does not end it, and one that is not drawn any more does.
+        self.moving_layers.clear();
         let comp = self.active_comp.as_ref();
         let time = self.active_time();
         let r = &mut self.remote_drags;
