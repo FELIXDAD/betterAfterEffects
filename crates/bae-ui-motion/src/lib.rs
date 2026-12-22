@@ -88,6 +88,8 @@ mod text_outlines;
 mod timeline;
 pub mod tools;
 mod tracker;
+#[cfg(windows)]
+pub use tracker::prepare_distribution;
 mod viewer;
 mod vr_editor;
 mod workspaces;

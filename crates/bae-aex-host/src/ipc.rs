@@ -1141,6 +1141,8 @@ pub struct Runner {
     /// Tells whether the frame it renders is still wanted
     /// ([`Runner::set_wanted`]).
     wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// How long a plug-in may take to load.
+    load_timeout: Duration,
 }
 
 impl Runner {
@@ -1204,7 +1206,16 @@ impl Runner {
             cpu: None,
             patience: Patience::FRAME,
             wanted: None,
+            load_timeout: LOAD_TIMEOUT,
         })
+    }
+
+    /// For work nobody waits for: `lower` lowers the process's priority, and a
+    /// plug-in gets twice the time to load, as others may keep the processor
+    /// from it.
+    pub fn stay_in_background(&mut self, lower: impl FnOnce(&Child)) {
+        lower(&self.child);
+        self.load_timeout = 2 * LOAD_TIMEOUT;
     }
 
     /// A frame past [`Patience::min`] that `wanted` says nobody wants any
@@ -1408,7 +1419,7 @@ impl Runner {
         let request = Request::Describe {
             plugin: plugin.to_owned(),
         };
-        match self.exchange(&request, LOAD_TIMEOUT)? {
+        match self.exchange(&request, self.load_timeout)? {
             Reply::Described(e) => Ok(e),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
@@ -1420,7 +1431,7 @@ impl Runner {
             plugin: plugin.to_owned(),
             effect,
         };
-        match self.exchange(&request, LOAD_TIMEOUT)? {
+        match self.exchange(&request, self.load_timeout)? {
             Reply::Loaded(e) => Ok(e),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }

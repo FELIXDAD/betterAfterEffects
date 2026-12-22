@@ -33,6 +33,9 @@ impl WarmUp for BakeRenderer {
     fn name(&self) -> &str {
         "vision sequence renderer"
     }
+    fn waits(&self) -> bool {
+        true
+    }
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         let mut renderer = Renderer::with_config(
             gpu.clone(),

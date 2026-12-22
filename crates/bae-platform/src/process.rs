@@ -10,6 +10,25 @@ pub fn cpu_time(child: &Child) -> Option<Duration> {
     platform::cpu_time(child)
 }
 
+/// Lowers the priority of `child`: it gets the processor time others leave.
+pub fn lower_priority(child: &Child) {
+    #[cfg(unix)]
+    // SAFETY: changes the priority of the child only; if that is refused it
+    // keeps the one it has.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, child.id(), 10);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::Threading::{
+            BELOW_NORMAL_PRIORITY_CLASS, SetPriorityClass,
+        };
+        // SAFETY: the handle is the child's, open while `child` lives.
+        unsafe { SetPriorityClass(child.as_raw_handle(), BELOW_NORMAL_PRIORITY_CLASS) };
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod platform {
     use std::mem::MaybeUninit;
@@ -112,6 +131,22 @@ mod platform {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_childs_priority_is_lowered() {
+        let mut child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        // SAFETY: reads the priority of the child.
+        let priority = || unsafe { libc::getpriority(libc::PRIO_PROCESS, child.id()) };
+        let before = priority();
+        lower_priority(&child);
+        let after = priority();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(after > before, "{before} to {after}");
+    }
 
     /// A process that works shows its CPU time grow; one that waits does
     /// not.

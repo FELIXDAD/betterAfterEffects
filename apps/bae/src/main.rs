@@ -103,6 +103,7 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
         bae_effects::prepare_distribution(&gpu)?;
+        bae_ui_motion::prepare_distribution(&gpu);
         Ok(())
     };
     match build() {
