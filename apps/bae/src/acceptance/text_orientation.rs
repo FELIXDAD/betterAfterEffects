@@ -78,6 +78,11 @@ fn vertical_type_creates_ime_text_and_the_text_menu_converts_it() {
     let d = document(&h);
     assert_eq!(d.text, "中12A");
     assert_eq!(d.line_orientation, bae_model::LineOrientation::Vertical);
+    // New text stands its Latin letters upright (AE); the menu item lays them down.
+    assert_eq!(
+        d.style_at(3).baseline_direction,
+        bae_model::BaselineDirection::UprightRoman
+    );
     h.state().session().lock().selected_layers = vec![layer.clone()];
     to_front(&mut h, "character");
     let panel_menu = bae_ui::a11y::context(&["Character", "Panel Menu"]);
@@ -92,7 +97,7 @@ fn vertical_type_creates_ime_text_and_the_text_menu_converts_it() {
     settle(&mut h);
     assert_eq!(
         document(&h).style_at(3).baseline_direction,
-        bae_model::BaselineDirection::UprightRoman
+        bae_model::BaselineDirection::Default
     );
     h.state_mut().invoke(bae_ui::Invocation::with_params("text.set_style",
         serde_json::json!({"layers":[layer],"range":{"start":1,"end":3},"style":{"baseline_direction":"tate_chu_yoko","fill_color":[1.,0.,0.,1.]}})));
