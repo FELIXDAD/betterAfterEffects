@@ -90,6 +90,7 @@ pub mod tools;
 mod tracker;
 #[cfg(windows)]
 pub use tracker::prepare_distribution;
+pub use tracker::project_opened as end_tracking;
 mod viewer;
 mod vr_editor;
 mod workspaces;

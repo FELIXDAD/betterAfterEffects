@@ -1,13 +1,20 @@
 use bae_gpu::{GpuContext, WarmUp, wgpu};
 use bae_render::{Renderer, RendererConfig};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 pub(super) struct Ready {
     pub gpu: Arc<GpuContext>,
     pub matcher: Matcher,
     pub features: super::features::Features,
     /// Shared by background tracking jobs. Built during GPU warm-up.
-    pub renderer: Mutex<Renderer>,
+    renderer: Mutex<Renderer>,
+}
+impl Ready {
+    /// The renderer, once no other analysis has it. One that ended in a panic
+    /// does not keep the next from running.
+    pub fn renderer(&self) -> MutexGuard<'_, Renderer> {
+        self.renderer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 #[derive(Default)]
