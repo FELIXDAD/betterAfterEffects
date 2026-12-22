@@ -30,7 +30,7 @@ use std::sync::{Arc, RwLock};
 
 use bae_app::{Registry, Resources};
 use bae_effects::EffectInfo;
-use bae_model::{EffectDef, EffectParamDef, PrimPath, PrimType, Stage};
+use bae_model::{EffectDef, EffectParamDef, ParamKind, PrimPath, PrimType, Stage};
 use bae_render::effect::registry_id;
 use bae_ui::i18n::{self, Lang};
 use bae_ui::menu::{MenuItemSpec, MenuPos};
@@ -169,6 +169,12 @@ impl bae_anim::EffectParams for ParamNames {
             })
             .filter_map(|p| Some((p.id, p.default.clone()?)))
             .collect()
+    }
+
+    fn counts(&self, match_name: &str, id: u32) -> bool {
+        let def = self.0.def(match_name);
+        let kind = def.as_ref().and_then(|def| Some(&def.param(id)?.kind));
+        matches!(kind, Some(ParamKind::Slider { integer: true, .. }))
     }
 
     fn is_plugin(&self, match_name: &str) -> bool {
