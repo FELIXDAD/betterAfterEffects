@@ -76,9 +76,11 @@ fn flow_position(p:vec2f) -> vec2f {
     let size = vec2f(u.layer.zw-u.layer.xy);
     var q = p + vortex(p,point(2u),value(3u)) + vortex(p,point(4u),value(5u));
     if enabled(6u) {
+        // Mirrored at the first pixel and at the last but one.
         let origin=vec2f(u.layer.xy);
-        let tile=1.0-abs(fract((q-origin)/(2.0*size))*2.0-1.0);
-        q=origin+clamp(tile*size,vec2f(0.5),size-0.5);
+        let last=max(size-2.0,vec2f(1.0));
+        let at=abs(q-0.5-origin)%(2.0*last);
+        q=origin+last-abs(last-at)+0.5;
     }
     return q;
 }

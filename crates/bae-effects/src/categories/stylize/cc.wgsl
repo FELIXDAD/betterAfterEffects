@@ -97,7 +97,15 @@ fn smoothie(p:vec2f)->vec4f {
     if phase!=0.0 { t=fract(v+phase); }
     if value(7u)>=3.0 { t=1.0-abs(2.0*t-1.0); }
     if value(7u)==2.0 || value(7u)==4.0 { t=1.0-t; }
-    let rgb=src(mix(u.values[4].xy,u.values[5].xy,t)).rgb;
+    // The colors between the samples go through a table of 128.
+    let cell=(u.values[5].xy-u.values[4].xy)/128.0;
+    var rgb=vec3f(0);
+    for(var i=-6;i<=6;i++) {
+        let along=f32(i)*0.25;
+        let near=0.5*(1.5-abs(along))*(1.5-abs(along));
+        let weight=0.25*select(near,0.75-along*along,abs(along)<=0.5);
+        rgb+=weight*src(mix(u.values[4].xy,u.values[5].xy,t)+cell*along).rgb;
+    }
     return output(rgb,fx_sample(input_tex,u.images[0],p,true).a);
 }
 // As AE's plug-in: a lens loses light with the fourth power of the cosine, Angle of
