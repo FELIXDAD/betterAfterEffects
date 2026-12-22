@@ -124,7 +124,7 @@ fn movie_trims_keep_track_orientation() {
                     output: output.clone(),
                     mode,
                     handles: Time::from_flicks(0),
-                    range: TimeRange::new(rate.frame_to_time(4), rate.frame_to_time(9)),
+                    range: TimeRange::new(rate.frame_to_time(20), rate.frame_to_time(30)),
                     reencode_codec: None,
                 })
                 .unwrap();
