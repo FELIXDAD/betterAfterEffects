@@ -270,7 +270,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Light Rays | `CC Light Rays` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 82.02，99.9% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 171 毫秒，Rust 1 毫秒 |
 | CC Light Sweep | `CC Light Sweep` | 声明式（计算） | 已对照 |
 | CC Threads | `CS Threads` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 41.87，64.7% 的像素差超过 16 级；插件平均差 0.76，0.0%。1080p 每帧：插件约 13 毫秒，Rust 11 毫秒 |
-| Cell Pattern | `ADBE Cell Pattern` | 声明式（计算） | 有对照 17 组，最大差 255 / 平均差 144.63（有偏差） |
+| Cell Pattern | `ADBE Cell Pattern` | 声明式（计算） | 位置随机，不逐像素比；19 组统计对照，亮度差 3%、对比度差 1%、相关性差 0.06 以内 |
 | Checkerboard | `ADBE Checkerboard` | 声明式（逐像素） | 有对照 6 组，最大差 2 / 平均差 0.38（一致） |
 | Circle | `ADBE Circle` | 声明式（逐像素） | 有对照 9 组，最大差 2 / 平均差 0.18（一致） |
 | Ellipse | `ADBE ELLIPSE` | 声明式（逐像素） | 有对照 5 组，最大差 58 / 平均差 0.75（有偏差） |

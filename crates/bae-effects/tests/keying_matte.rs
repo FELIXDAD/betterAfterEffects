@@ -201,9 +201,12 @@ fn choker_tile_and_cell_evolution_are_repeatable() {
 fn cell_pattern_tiling_and_contrast() {
     let Some(gpu) = context() else { return };
     let rect = IRect::from_size(256, 128);
-    let input = Pixels::new(rect, |_, _| [0.; 4]);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
     let cells = builtin("ADBE Cell Pattern");
-    let image = run(&gpu, Rgba32Float, cells, vec![], &input, rect, 1.);
+    // Enough cells for their statistics.
+    let whole = IRect::from_size(960, 540);
+    let layer = Pixels::new(whole, |_, _| [0., 0., 0., 1.]);
+    let image = run(&gpu, Rgba32Float, cells, vec![], &layer, whole, 1.);
     let count = image.data.len() as f32;
     let mean = image.data.iter().map(|p| p[0]).sum::<f32>() / count;
     let variance = image
@@ -212,9 +215,9 @@ fn cell_pattern_tiling_and_contrast() {
         .map(|p| (p[0] - mean).powi(2))
         .sum::<f32>()
         / count;
-    // AE's default on this frame measures 218.3 ± 25.2 (8-bit levels).
-    assert!((mean * 255. - 218.3).abs() < 8.);
-    assert!((variance.sqrt() * 255. - 25.2).abs() < 9.);
+    // AE's default on this frame measures 215.6 ± 30.4 (8-bit levels).
+    assert!((mean * 255. - 215.6).abs() < 3.);
+    assert!((variance.sqrt() * 255. - 30.4).abs() < 3.);
     let tiled = run(
         &gpu,
         Rgba32Float,
@@ -236,6 +239,82 @@ fn cell_pattern_tiling_and_contrast() {
             assert!((tiled.get(x, y + 48)[0] - c).abs() < 0.0001);
         }
     }
+}
+
+/// AE 26.2.1 on 960 x 540 with cells of 24 px: what is set, then the mean, the
+/// standard deviation and the correlation at 1, 2, 4, 8 and 16 px. AE's sites
+/// are elsewhere (its random numbers are not public), so its frames are not
+/// comparable pixel by pixel; so many cells have the same statistics whatever
+/// the numbers.
+type CellStatistics = (&'static [(u32, f64)], f64, f64, [f64; 5]);
+#[rustfmt::skip]
+const CELL_STATISTICS_AE: &[CellStatistics] = &[
+    (&[(1, 1.)], 0.8472, 0.1175, [0.986, 0.948, 0.822, 0.479, -0.005]),
+    (&[(1, 2.)], 0.2319, 0.1797, [0.974, 0.907, 0.696, 0.230, -0.026]),
+    (&[(1, 3.)], 0.5231, 0.2210, [0.980, 0.939, 0.843, 0.656, 0.332]),
+    (&[(1, 4.)], 0.5089, 0.2815, [0.979, 0.937, 0.842, 0.654, 0.321]),
+    (&[(1, 7.)], 0.8506, 0.2378, [0.846, 0.592, 0.239, 0.011, -0.026]),
+    (&[(1, 8.)], 0.2489, 0.1787, [0.972, 0.897, 0.655, 0.098, -0.119]),
+    (&[(1, 9.)], 0.5230, 0.2222, [0.979, 0.935, 0.837, 0.650, 0.328]),
+    (&[(1, 10.)], 0.5090, 0.2824, [0.979, 0.935, 0.838, 0.651, 0.319]),
+    (&[(1, 12.)], 0.5045, 0.0729, [0.990, 0.963, 0.871, 0.611, 0.207]),
+    (&[(1, 13.)], 0.7490, 0.2392, [0.989, 0.959, 0.858, 0.565, 0.065]),
+    (&[(3, 300.), (4, 2.)], 0.7210, 0.1547, [0.987, 0.951, 0.821, 0.445, -0.062]),
+    (&[(3, 300.), (4, 3.)], 0.5787, 0.2794, [0.979, 0.926, 0.762, 0.372, -0.086]),
+    (&[(3, 50.)], 0.9246, 0.0588, [0.986, 0.948, 0.822, 0.479, -0.005]),
+    (&[(1, 2.), (3, 300.)], 0.5834, 0.3453, [0.957, 0.848, 0.552, 0.113, 0.002]),
+    (&[(5, 0.5)], 0.8684, 0.0896, [0.980, 0.926, 0.752, 0.334, 0.087]),
+    (&[(5, 1.5)], 0.8226, 0.1482, [0.990, 0.961, 0.864, 0.584, 0.076]),
+    (&[(13, 200.), (17, 35.)], 0.8470, 0.1185, [0.986, 0.949, 0.824, 0.488, 0.019]),
+    (&[(1, 3.), (3, 300.)], 0.5230, 0.2233, [0.973, 0.926, 0.829, 0.643, 0.325]),
+    (&[(1, 13.), (3, 50.)], 0.8749, 0.1213, [0.989, 0.959, 0.857, 0.566, 0.070]),
+];
+
+#[test]
+fn cell_pattern_statistics_match_ae() {
+    let Some(gpu) = context() else { return };
+    let (w, h) = (960_usize, 540_usize);
+    let rect = IRect::from_size(960, 540);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let mut off = Vec::new();
+    for (set, mean, spread, correlation) in CELL_STATISTICS_AE {
+        let mut params = vec![(6, Value::Float(24.))];
+        params.extend(set.iter().map(|(id, v)| {
+            let whole = matches!(id, 1 | 4 | 17);
+            (
+                *id,
+                if whole {
+                    Value::Int(*v as i64)
+                } else {
+                    Value::Float(*v)
+                },
+            )
+        }));
+        let cells = builtin("ADBE Cell Pattern");
+        let image = run(&gpu, Rgba32Float, cells, params, &input, rect, 1.);
+        let gray: Vec<f64> = image.data.iter().map(|p| f64::from(p[0])).collect();
+        let n = gray.len() as f64;
+        let m = gray.iter().sum::<f64>() / n;
+        let variance = gray.iter().map(|v| (v - m).powi(2)).sum::<f64>() / n;
+        let at = |x: usize, y: usize| gray[y * w + x] - m;
+        let far = [1, 2, 4, 8, 16].map(|by| {
+            let across = (0..h).flat_map(|y| (0..w - by).map(move |x| (x, y)));
+            let down = (0..h - by).flat_map(|y| (0..w).map(move |x| (x, y)));
+            let count = (h * (w - by) + w * (h - by)) as f64;
+            let sum = across.map(|(x, y)| at(x, y) * at(x + by, y)).sum::<f64>()
+                + down.map(|(x, y)| at(x, y) * at(x, y + by)).sum::<f64>();
+            sum / count / variance
+        });
+        let apart = far.iter().zip(correlation).map(|(a, b)| (a - b).abs());
+        let apart = apart.fold(0., f64::max);
+        if (m - mean).abs() > 0.03 || (variance.sqrt() - spread).abs() > 0.01 || apart > 0.06 {
+            off.push(format!(
+                "{set:?}: mean {m:.3} / {mean}, spread {:.3} / {spread}, {far:.2?} / {correlation:.2?}",
+                variance.sqrt()
+            ));
+        }
+    }
+    assert!(off.is_empty(), "{}", off.join("\n"));
 }
 
 #[test]
