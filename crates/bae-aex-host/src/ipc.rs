@@ -784,12 +784,26 @@ pub type ScriptOutcome = (Result<String, String>, u64);
 /// A UI selector. Buttons use the parameter index during IPC.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum DialogAction {
-    /// PF_Cmd_USER_CHANGED_PARAM.
+    /// PF_Cmd_USER_CHANGED_PARAM for a button: it may open a window.
     Button(u32),
+    /// PF_Cmd_USER_CHANGED_PARAM after the user changed a parameter the plug-in
+    /// asked to be told about: it may change others and its controls.
+    Changed(u32),
+    /// Only PF_Cmd_UPDATE_PARAMS_UI: which controls it shows with the values
+    /// there are.
+    Update,
     /// PF_Cmd_DO_DIALOG.
     Options,
     /// PF_Cmd_ABOUT.
     About,
+}
+
+impl DialogAction {
+    /// No window belongs to it: a runner that stays does it, and the user is
+    /// not told that a plug-in is at work.
+    pub fn is_quiet(self) -> bool {
+        matches!(self, DialogAction::Changed(_) | DialogAction::Update)
+    }
 }
 
 /// Per-instance controls. Strings belong to BAE after the callback returns.
