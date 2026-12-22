@@ -639,6 +639,36 @@ pub fn update_in_small_blocks(update: Vec<u8>, max_ops: usize) -> LoroResult<Vec
     Ok(update_of_blocks(&ans, 0, ans.len()))
 }
 
+/// BAE patch: all changes of `snapshot` as an update, to import it into a
+/// document that has most of them in several steps: a snapshot is imported at
+/// once. With at most `max_ops` operations in a block, as
+/// [`update_in_small_blocks`]; but those with only what `known` has stay as
+/// they are, for Loro to skip them when the document has the same block.
+/// `None`: not a snapshot, or one without its whole history.
+pub fn update_of_snapshot(
+    snapshot: &[u8],
+    known: &VersionVector,
+    max_ops: usize,
+) -> LoroResult<Option<Vec<u8>>> {
+    let parsed = parse_header_and_body(snapshot, true)?;
+    if parsed.mode != EncodeMode::FastSnapshot {
+        return Ok(None);
+    }
+    let (history, shallow) = fast_snapshot::_decode_snapshot_meta_partial(parsed.body)?;
+    if shallow {
+        return Ok(None);
+    }
+    let mut ans = Vec::with_capacity(snapshot.len());
+    crate::oplog::write_blocks_of_snapshot(
+        Bytes::copy_from_slice(history),
+        known,
+        max_ops.max(1),
+        &crate::arena::SharedArena::new(),
+        &mut ans,
+    )?;
+    Ok(Some(update_of_blocks(&ans, 0, ans.len())))
+}
+
 /// BAE patch: where the blocks of an update start ([`update_of_blocks`]).
 pub const UPDATE_BLOCKS_START: usize = MIN_HEADER_SIZE;
 

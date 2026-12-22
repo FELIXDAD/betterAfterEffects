@@ -1,13 +1,13 @@
 //! [`ThreadedTransport`]: runs a blocking transport on its own thread.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use bae_model::loro::LoroDoc;
+use bae_model::loro::{LoroDoc, VersionVector};
 
 use crate::error::SyncError;
 use crate::protocol::{DocKey, Message};
@@ -331,6 +331,8 @@ fn run<T: Transport>(
 ) {
     let mut notes = NotesCopier { seen: 0 };
     notes.sync(&inner, backlog);
+    // What the documents were last said to have.
+    let mut held: BTreeMap<DocKey, VersionVector> = BTreeMap::new();
     loop {
         let mut noted = false;
         let mut unstuck = false;
@@ -348,6 +350,18 @@ fn run<T: Transport>(
                 Out::Snapshot(..) => Some(1),
                 _ => None,
             };
+            match &m {
+                Out::Msg(Message::Hello { versions, .. }, _) => {
+                    held = versions.iter().cloned().collect();
+                }
+                Out::Msg(Message::Updates { doc, version, .. }, _) => {
+                    held.insert(doc.clone(), version.clone());
+                }
+                Out::Forget(doc) => {
+                    held.remove(doc);
+                }
+                _ => {}
+            }
             let r = match m {
                 Out::Msg(m, _) => inner.send(m),
                 Out::Snapshot(doc, source) => match bae_model::export_in_steps(&source) {
@@ -410,7 +424,10 @@ fn run<T: Transport>(
             match r {
                 Ok(Some(m)) => {
                     got = true;
-                    if in_tx.send(Ok(m.in_small_blocks())).is_err() {
+                    if in_tx
+                        .send(Ok(m.in_small_blocks(|doc| held.get(doc).cloned())))
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -541,6 +558,69 @@ mod tests {
         fn backlog(&self) -> usize {
             self.backlog.load(Ordering::Acquire)
         }
+    }
+
+    /// Hands over what the test put there.
+    struct Inbox(Receiver<Message>);
+
+    impl Transport for Inbox {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.0.try_recv().ok())
+        }
+    }
+
+    #[test]
+    fn a_snapshot_of_a_document_that_has_something_comes_as_an_update() {
+        use bae_model::loro::ExportMode;
+        let from = LoroDoc::new();
+        let insert = |key: &str| {
+            from.get_map("m").insert(key, 1).unwrap();
+            from.commit();
+            from.oplog_vv()
+        };
+        let old = insert("old");
+        let version = insert("new");
+        let data = from.export(ExportMode::Snapshot).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut t = ThreadedTransport::spawn(Inbox(rx), Duration::from_millis(1), || {});
+        let doc = DocKey::parse("root").unwrap();
+        let mut receive = |has: VersionVector| {
+            let hello = Message::Hello {
+                protocol: 1,
+                client: crate::ClientId::new("a").unwrap(),
+                versions: vec![(doc.clone(), has)],
+                seq: 1,
+                ack: None,
+            };
+            t.send(hello).unwrap();
+            wait_until("the hello to be sent", || t.backlog() == 0);
+            let (doc, version, data) = (doc.clone(), version.clone(), data.clone());
+            tx.send(Message::Snapshot { doc, version, data }).unwrap();
+            let mut got = None;
+            wait_until("the snapshot", || {
+                got = t.recv().unwrap();
+                got.is_some()
+            });
+            got.unwrap()
+        };
+        let Message::Snapshot { data: same, .. } = receive(VersionVector::new()) else {
+            panic!("a snapshot is faster for an empty document");
+        };
+        assert_eq!(same, data);
+        let Message::Updates {
+            data, version: of, ..
+        } = receive(old)
+        else {
+            panic!("imported at once");
+        };
+        assert_eq!(of, version);
+        let to = LoroDoc::new();
+        to.import(&data).unwrap();
+        assert_eq!(to.get_deep_value(), from.get_deep_value());
     }
 
     fn wait_until(what: &str, mut f: impl FnMut() -> bool) {

@@ -2,23 +2,34 @@
 
 use std::ops::Range;
 
+use loro::VersionVector;
 use loro_internal::encoding::{
     UPDATE_BLOCKS_START, update_blocks, update_in_small_blocks, update_of_blocks,
+    update_of_snapshot,
 };
+
+/// Operations in a block: about five layers, 0.3 ms to import.
+const OPS: usize = 128;
 
 /// `update` written so that [`UpdateParts`] can take small parts of it: a
 /// block as Loro writes them is some 60 layers, 4 ms to import. It takes about
 /// as long as reading the update, so do this where nobody waits. One that is
 /// small, or cannot be read, stays as it is.
 pub fn small_blocks(update: Vec<u8>) -> Vec<u8> {
-    /// About five layers, 0.3 ms.
-    const OPS: usize = 128;
     /// Bytes of an update not worth it: less than a block of those.
     const SMALL: usize = 4 * 1024;
     if update.len() <= SMALL {
         return update;
     }
     update_in_small_blocks(update.clone(), OPS).unwrap_or(update)
+}
+
+/// All of `snapshot` as an update in such blocks, for a document that has
+/// something already, `known` or about that: a snapshot is imported at once.
+/// (Into an empty one, a snapshot is much faster.) `None` if it cannot be read
+/// or does not have its whole history.
+pub fn snapshot_as_update(snapshot: &[u8], known: &VersionVector) -> Option<Vec<u8>> {
+    update_of_snapshot(snapshot, known, OPS).ok().flatten()
 }
 
 /// An update of a document somebody sent, to import in several steps when it
@@ -152,6 +163,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Whatever the link believed the document to have.
+    #[test]
+    fn a_snapshot_as_an_update_is_the_snapshot() {
+        let (doc, _) = edited();
+        let at = |ops: i32| -> VersionVector { [(1, ops), (2, ops)].into_iter().collect() };
+        let snapshot = doc.export(ExportMode::Snapshot).unwrap();
+        for (has, known) in [(700, 700), (1500, 700), (700, 1500), (0, 900)] {
+            let update = snapshot_as_update(&snapshot, &at(known)).unwrap();
+            let to = LoroDoc::new();
+            let old = ExportMode::updates_in_range(
+                (1..=2)
+                    .map(|peer| loro::IdSpan::new(peer, 0, has))
+                    .collect::<Vec<_>>(),
+            );
+            to.import(&doc.export(old).unwrap()).unwrap();
+            let mut parts = UpdateParts::new(update);
+            while parts.left() > 0 {
+                to.import(&parts.take(10_000)).unwrap();
+            }
+            assert_eq!(to.get_deep_value(), doc.get_deep_value());
+            assert_eq!(to.oplog_vv(), doc.oplog_vv());
+        }
+        assert_eq!(snapshot_as_update(b"no snapshot", &at(0)), None);
     }
 
     #[test]
