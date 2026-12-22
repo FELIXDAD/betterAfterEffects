@@ -10,6 +10,7 @@
 
 mod bench;
 mod dist;
+mod dmg;
 mod icon;
 mod size;
 mod util;
