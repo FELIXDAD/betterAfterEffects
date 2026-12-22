@@ -21,6 +21,30 @@ fn touch_pinch_zooms_the_layer_picture() {
     assert!((panel.zoom.unwrap() - 1.5).abs() < 1e-3);
 }
 
+/// AE: Space plays the Layer panel in front, also from the timeline.
+#[test]
+fn the_layer_panel_plays_where_no_viewer_does() {
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    h.session().lock().open_comp(&comp);
+    h.session().lock().layer_panel = Some(solid);
+    let mut panel = LayerPanel::new(None);
+    h.frame("layer", &mut panel, Vec::new());
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    h.session().lock().play(&info);
+    let mut now = std::time::Instant::now();
+    for _ in 0..12 {
+        now += std::time::Duration::from_millis(40);
+        h.session().lock().tick(now);
+        h.frame("layer", &mut panel, Vec::new());
+        h.session().lock().frame_presented(now);
+    }
+    let shown = info
+        .frame_rate
+        .time_to_frame(h.session().lock().time(&comp));
+    assert!((9..=11).contains(&shown), "{shown}");
+}
+
 #[test]
 fn dragging_an_end_of_the_layer_ruler_trims_the_layer() {
     let mut h = Harness::new();
