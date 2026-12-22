@@ -1,16 +1,13 @@
 use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
-    effects::sampled::{Sampled, Shader, unchanged},
+    effects::sampled::{Bumped, Sampled, Shader, unchanged},
     gpu,
     ink::Area,
     rust_builtin,
 };
-use crate::{EffectTarget, TargetEffect, common};
-use crate::{
-    effects::{image_grid, layer_input},
-    params::Params,
-};
+use crate::{EffectTarget, TargetEffect};
+use crate::{effects::image_grid, params::Params};
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, ParamKind, Time, Value};
 use bae_render::{
@@ -18,66 +15,6 @@ use bae_render::{
 };
 use glam::DVec2;
 use std::sync::Arc;
-
-/// Blobbylize blurs the blob layer by Softness first, then finds the normals and
-/// the Cut Away threshold on that smooth height field in one pass.
-struct Blobbylize(Sampled);
-
-impl Effect for Blobbylize {
-    fn def(&self) -> &EffectDef {
-        self.0.def()
-    }
-    fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
-        self.0.uses_scene(p)
-    }
-    fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
-        self.0.scene_lights(p)
-    }
-    fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
-        self.0.input_roi(p, roi)
-    }
-    fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
-        self.0.output_bounds(p, input)
-    }
-    fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
-        self.0.layer_dependencies(p)
-    }
-    fn render(
-        &self,
-        ctx: &mut EncodeContext<'_>,
-        p: &EffectParams<'_>,
-        input: &GpuImage,
-        roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        self.encode(ctx, p, input, roi)
-    }
-}
-
-impl TargetEffect for Blobbylize {
-    fn encode(
-        &self,
-        target: &mut dyn EffectTarget,
-        p: &EffectParams<'_>,
-        input: &GpuImage,
-        roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        if roi.is_empty() {
-            return Ok(input.clone());
-        }
-        let s = &self.0;
-        let blob = layer_input::dependency(p, 2, true).and_then(|dep| {
-            target.effect_layer(&dep).cloned().or_else(|| {
-                (p.layer_bounds.is_empty() && p.value(2).is_none()).then(|| input.clone())
-            })
-        });
-        let v = Params::new(&s.def, p);
-        let blob = blob
-            .map(|b| common::blurred(target, &b, v.f(4) * 0.5))
-            .transpose()?;
-        s.shader
-            .dispatch(target, v, roi, input, [blob.as_ref()], [s.mode, 0])
-    }
-}
 
 /// CC Ripple Pulse: the Pulse Level over the last Time Span, asked for at 64
 /// delays (newest first) through `parameter_times`, fills the uniform slots
@@ -470,7 +407,7 @@ fn cc_blobbylize() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Blobbylize(Sampled {
+            Arc::new(Bumped(Sampled {
                 lights: Some(22),
                 def,
                 shader: &SHADER,
