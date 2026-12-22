@@ -19,7 +19,7 @@ use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, is_valid_rate};
 
 enum Member {
     Memory(Vec<u8>),
-    Stream(BufReader<std::fs::File>),
+    Stream(std::fs::File),
 }
 
 /// One sequence member in transit to a decoder. A member too large for
@@ -30,12 +30,19 @@ pub(crate) struct SequenceRead {
 }
 
 impl SequenceRead {
+    pub(crate) fn buffered(&self) -> u64 {
+        match &self.member {
+            Member::Memory(bytes) => bytes.capacity() as u64,
+            Member::Stream(_) => 0,
+        }
+    }
+
     // JPEG entropy decoding reads a byte at a time. Choose the reader
     // once per frame so those reads can inline into the decoder.
     pub(crate) fn jpeg(self, path: &Path) -> Result<CpuFrame, MediaError> {
         match self.member {
             Member::Memory(bytes) => crate::still::decode_jpeg_from(path, Cursor::new(bytes)),
-            Member::Stream(file) => crate::still::decode_jpeg_from(path, file),
+            Member::Stream(file) => crate::still::decode_jpeg_from(path, BufReader::new(file)),
         }
     }
 
@@ -51,7 +58,7 @@ impl SequenceRead {
                 crate::still::decode_exr_gpu_from(path, Cursor::new(bytes), request, gpu, pixels)
             }
             Member::Stream(file) => {
-                crate::still::decode_exr_gpu_from(path, file, request, gpu, pixels)
+                crate::still::decode_exr_gpu_from(path, BufReader::new(file), request, gpu, pixels)
             }
         }
     }
@@ -426,7 +433,7 @@ impl ImageSequenceSource {
     pub(crate) fn read_member(
         &self,
         index: i64,
-        limit: u64,
+        reserve: impl FnOnce(u64) -> bool,
         wanted: impl Fn() -> bool,
     ) -> Result<SequenceRead, MediaError> {
         let start = std::time::Instant::now();
@@ -434,7 +441,7 @@ impl ImageSequenceSource {
         let io = |e| MediaError::io(&path, e);
         let mut file = std::fs::File::open(&path).map_err(io)?;
         let len = file.metadata().map_err(io)?.len();
-        let member = if len <= limit {
+        let member = if reserve(len) {
             let mut bytes = vec![0; len as usize];
             for chunk in bytes.chunks_mut(1024 * 1024) {
                 if !wanted() {
@@ -444,7 +451,7 @@ impl ImageSequenceSource {
             }
             Member::Memory(bytes)
         } else {
-            Member::Stream(BufReader::new(file))
+            Member::Stream(file)
         };
         Ok(SequenceRead {
             member,

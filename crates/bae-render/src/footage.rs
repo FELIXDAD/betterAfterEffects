@@ -7,6 +7,23 @@
 
 #![cfg_attr(not(feature = "media"), allow(dead_code))]
 
+thread_local! {
+    static PLAYBACK: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Scope the preview clock and its speed relative to the comp to this
+/// render thread. A stationary playhead demands only the frame under it.
+pub fn with_playback_rate<T>(fps: f64, speed: f64, render: impl FnOnce() -> T) -> T {
+    struct Restore(Option<(f64, f64)>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PLAYBACK.set(self.0);
+        }
+    }
+    let _restore = Restore(PLAYBACK.replace(Some((fps, speed))));
+    render()
+}
+
 pub(crate) use imp::FootageCache;
 
 /// Footage drawn as colour bars (or another placeholder) instead of its
@@ -285,7 +302,9 @@ mod imp {
     impl crate::source::FrameBatch for FootageBatch {
         fn flush(&mut self, _: &mut crate::source::BatchTarget<'_>) {
             for group in self.0.drain(..) {
-                group.library.prepare_frame(&group.gpu, group.requests);
+                group
+                    .library
+                    .prepare_frame(&group.gpu, group.requests, super::PLAYBACK.get());
             }
         }
     }

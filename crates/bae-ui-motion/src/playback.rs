@@ -264,6 +264,7 @@ impl Spares {
 }
 
 struct Demand {
+    preview_fps: f64,
     scene: Arc<Scene>,
     /// The playhead.
     at: Time,
@@ -1116,6 +1117,10 @@ impl PlaybackPreview {
             sources: sources.map(|s| s.0.generation()),
             effects: effects.map(|e| self.effects_version(stage, e)),
         };
+        let preview_fps = resources
+            .get::<crate::session::SharedSession>()
+            .and_then(|session| session.lock().preview_options().fps)
+            .unwrap_or_else(|| rate.as_f64());
         let mut state = self.shared.state.lock().unwrap();
         let (budget_mib, reserved_gb, explicit) = resources
             .get::<Arc<bae_prefs::PrefsStore>>()
@@ -1239,6 +1244,7 @@ impl PlaybackPreview {
             }
             self.shown = None;
             state.demand = Some(Demand {
+                preview_fps,
                 scene: Arc::new(Scene {
                     reads: Default::default(),
                     key,
@@ -1315,6 +1321,7 @@ impl PlaybackPreview {
             d.looping = looping;
             d.skip = skip;
             d.rate = rate;
+            d.preview_fps = preview_fps;
             d.times.clear();
             let have = |t: Time| {
                 let key = d.scene.key.frame(t);
@@ -2223,17 +2230,32 @@ fn render_worker(
             let (shared, epoch) = (shared.clone(), job.epoch);
             Arc::new(move || shared.state.lock().unwrap().epoch == epoch)
         };
+        let (fps, speed) = shared
+            .state
+            .lock()
+            .unwrap()
+            .demand
+            .as_ref()
+            .filter(|d| d.range.duration() > d.rate.frame_duration())
+            .map_or((0., 0.), |d| {
+                (
+                    d.preview_fps / (1. + f64::from(d.skip)),
+                    d.preview_fps / d.rate.as_f64(),
+                )
+            });
         let result = bae_render::effect::with_frame_wanted(wanted, || {
-            engine.render(
-                &job.stage,
-                &job.rc,
-                job.scene.key.resolution,
-                bae_render::Display::default(),
-                None,
-                spare,
-                None,
-                graph,
-            )
+            bae_render::footage::with_playback_rate(fps, speed, || {
+                engine.render(
+                    &job.stage,
+                    &job.rc,
+                    job.scene.key.resolution,
+                    bae_render::Display::default(),
+                    None,
+                    spare,
+                    None,
+                    graph,
+                )
+            })
         })
         .map_err(|e| e.to_string())
         .and_then(|(target, source, temporal)| {
