@@ -162,8 +162,15 @@ impl Module {
             };
             let mut data = self.in_data(&mut call);
             data.sequence_data = editor.instance.sequence;
+            // A plug-in may look at its parameters first, whatever the event is.
+            let mut params = self.params.clone();
+            let mut list: Vec<_> = params
+                .iter_mut()
+                .map(|d| d as *mut _)
+                .chain([std::ptr::null_mut()])
+                .collect();
             let kind = ae::PF_Event_CLOSE_CONTEXT as _;
-            let _ = self.send(&mut data, &mut [], extra(kind, &mut editor), &mut editor);
+            let _ = self.send(&mut data, &mut list, extra(kind, &mut editor), &mut editor);
         }
         self.forget(editor.instance);
     }
@@ -175,15 +182,11 @@ impl Module {
         mut extra: ae::PF_EventExtra,
         editor: &mut Editor,
     ) -> Result<ae::PF_EventExtra, Error> {
-        let params = match params.is_empty() {
-            true => std::ptr::null_mut(),
-            false => params.as_mut_ptr(),
-        };
         let out = self.run(
             ae::PF_Cmd_EVENT as u32,
             "EVENT",
             data,
-            params,
+            params.as_mut_ptr(),
             std::ptr::null_mut(),
             (&raw mut extra).cast(),
         )?;
