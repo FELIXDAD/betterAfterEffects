@@ -34,8 +34,6 @@ pub enum Unwritable {
     /// One of AE's own effects BAE has no definition of (its parameters'
     /// defaults and ranges are not known).
     UnknownEffect(String),
-    /// A mask with variable-width feather.
-    MaskFeather(String),
     /// A working gamma other than 2.2 and 2.4.
     WorkingGamma,
     /// A property the comp publishes (Essential Graphics) that AE has not.
@@ -72,7 +70,6 @@ impl std::fmt::Display for NotWritable {
             Unwritable::EffectData(e) => format!("the data of the effect {e}"),
             Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
             Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
-            Unwritable::MaskFeather(m) => format!("the variable-width feather of {m}"),
             Unwritable::WorkingGamma => "the working gamma".to_owned(),
             Unwritable::EssentialGraphics => "its Essential Graphics".to_owned(),
             Unwritable::LayerStyles => "its layer styles, read from an AE project".to_owned(),
@@ -291,15 +288,6 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
                         Some(_) => push(&here, Unwritable::EffectParameter(label.to_owned())),
                     }
                 }
-            }
-        }
-        "Mask" => {
-            let feathered = t.spec.attrs.values().any(|a| {
-                let has = |v: &Value| matches!(v, Value::Bezier(p) if !p.feather.is_empty());
-                a.value.as_ref().is_some_and(has) || a.keyframes.values().any(|k| has(&k.value))
-            });
-            if feathered {
-                push(place, Unwritable::MaskFeather(name(t).to_owned()));
             }
         }
         _ => {}

@@ -249,9 +249,6 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
         }
-        Unwritable::MaskFeather(m) => {
-            tr("the variable-width feather of the mask “{mask}”").replace("{mask}", m)
-        }
         Unwritable::WorkingGamma => tr("a working gamma other than 2.2 and 2.4").to_owned(),
         Unwritable::EssentialGraphics => tr("Essential Graphics").to_owned(),
         Unwritable::LayerStyles => {

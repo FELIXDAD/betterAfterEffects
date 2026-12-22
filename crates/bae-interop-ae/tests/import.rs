@@ -4789,3 +4789,136 @@ fn inter_character_blending_round_trips() {
     );
     assert_fresh_aep_round_trip("t44");
 }
+
+/// A path nobody has drawn yet and variable-width feather, still and with
+/// keyframes (`build_paths.jsx`), are read as AE has them and go into a new
+/// `.aep`; so do an empty path in a mask and one that keyframes start from.
+#[test]
+fn empty_paths_and_variable_feather_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "paths");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let paths = |r: &Run, layer: &str| -> Vec<bae_model::BezierPath> {
+        let layer = PrimPath::new(&format!("{}/layers/{layer}", report.comps[0])).unwrap();
+        let mut below = vec![r.stage.prim(&layer).expect("the layer")];
+        let mut out = vec![];
+        while let Some(prim) = below.pop() {
+            below.extend(prim.children().iter().filter_map(|c| r.stage.prim(c)));
+            for attr in prim.attr_names() {
+                let spec = prim.attr(attr).unwrap();
+                let keys = spec.keyframes.values().map(|k| &k.value);
+                let values = keys.chain(spec.value.as_ref());
+                out.extend(values.filter_map(|v| match v {
+                    Value::Bezier(p) => Some(p.clone()),
+                    _ => None,
+                }));
+            }
+        }
+        out
+    };
+    let [empty] = &paths(&r, "empty_shape")[..] else {
+        panic!("one path");
+    };
+    assert!(empty.vertices.is_empty(), "{empty:?}");
+    // AE writes no path for a mask nobody has drawn.
+    assert_eq!(paths(&r, "empty_mask"), []);
+    let point = |segment, t, radius| bae_model::FeatherPoint {
+        segment,
+        t,
+        radius,
+        ..Default::default()
+    };
+    let feather = |layer: &str| -> Vec<Vec<bae_model::FeatherPoint>> {
+        paths(&r, layer).into_iter().map(|p| p.feather).collect()
+    };
+    assert_eq!(feather("one_point"), [[point(1, 0.25, 40.0)]]);
+    let hold = |tension, p| bae_model::FeatherPoint {
+        hold: true,
+        tension,
+        ..p
+    };
+    let inner = bae_model::FeatherPoint {
+        inner: true,
+        tension: 0.5,
+        ..point(2, 0.5, 30.0)
+    };
+    assert_eq!(
+        feather("points"),
+        [[
+            point(0, 0.1, 40.0),
+            hold(0.25, point(1, 0.25, 20.0)),
+            inner,
+            hold(0.125, point(3, 0.75, 10.0)),
+        ]]
+    );
+    let corner = |corner_angle, p| bae_model::FeatherPoint { corner_angle, ..p };
+    assert_eq!(
+        feather("corners"),
+        [[
+            corner(0.5, point(0, 1.0, 40.0)),
+            corner(-0.25, point(2, 1.0, 25.0)),
+        ]]
+    );
+    let keyed = feather("keyed");
+    assert!(keyed.contains(&vec![point(0, 0.5, 40.0), point(2, 0.5, 10.0)]));
+    assert!(keyed.contains(&vec![point(0, 0.25, 10.0), point(2, 0.75, 50.0)]));
+    let many = feather("many_vertices");
+    // A clockwise path: what is to the right of it is inside.
+    let inside = |p| bae_model::FeatherPoint { inner: true, ..p };
+    let want = [inside(point(10, 0.5, 40.0)), inside(point(299, 0.5, 20.0))];
+    assert_eq!(many, [want]);
+    assert_fresh_aep_round_trip("paths");
+
+    let mask = |layer: &str| {
+        let masks = format!("{}/layers/{layer}/masks", report.comps[0]);
+        let masks = r.stage.prim(&PrimPath::new(&masks).unwrap()).unwrap();
+        masks.children()[0].clone()
+    };
+    let (still, keyed) = (mask("empty_mask"), mask("keyed"));
+    let closed = bae_model::BezierPath {
+        closed: true,
+        ..Default::default()
+    };
+    let keys = &r
+        .stage
+        .prim(&keyed)
+        .unwrap()
+        .attr("path")
+        .unwrap()
+        .keyframes;
+    let (time, first) = keys.iter().next().unwrap();
+    let set = |attr: &str, value| bae_model::Op::SetValue {
+        path: still.clone(),
+        attr: attr.into(),
+        value: Some(value),
+    };
+    let ops = [
+        // A path is read with whether it is a RotoBezier's.
+        set("path", Value::Bezier(closed.clone())),
+        set("roto_bezier", Value::Bool(false)),
+        bae_model::Op::SetKeyframe {
+            path: keyed.clone(),
+            attr: "path".into(),
+            time: *time,
+            keyframe: bae_model::Keyframe {
+                value: Value::Bezier(closed),
+                ..first.clone()
+            },
+        },
+    ];
+    r.stage
+        .transact(&r.author, "Empty", |tx| {
+            ops.into_iter().try_for_each(|op| tx.apply(op))
+        })
+        .unwrap();
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("paths"))).unwrap();
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("empty_paths_bae.aep"), &bytes).unwrap();
+    }
+    let dir = tempdir();
+    let file = dir.join("empty_paths.aep");
+    std::fs::write(&file, bytes).unwrap();
+    assert_reads_back_as("paths", &r, &report, &file, false);
+    std::fs::remove_dir_all(&dir).ok();
+}

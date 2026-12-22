@@ -472,10 +472,6 @@ const ZH: &[(&str, &str)] = &[
         "效果“{effect}”的一个参数",
     ),
     (
-        "the variable-width feather of the mask “{mask}”",
-        "蒙版“{mask}”的可变宽度羽化",
-    ),
-    (
         "a working gamma other than 2.2 and 2.4",
         "2.2 和 2.4 以外的工作伽马",
     ),
