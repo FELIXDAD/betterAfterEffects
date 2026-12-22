@@ -152,7 +152,7 @@ impl Module {
 #[cfg(test)]
 mod tests {
     use super::super::dialog::tests::{dialog, set_up};
-    use super::super::events::tests::{event, suite};
+    use super::super::events::tests::{canvas, event, suite};
     use super::*;
     use bae_aex_host::ipc::{Dialog, DialogAction, DialogResult};
     use bae_aex_host::ui::{DrawCmd, PathEl, UiEventKind};
@@ -353,6 +353,7 @@ mod tests {
 
     #[test]
     fn what_a_plugin_keeps_comes_back_when_it_changes() {
+        let _canvas = canvas();
         a_number_is_kept::<true>();
         a_number_is_kept::<false>();
     }

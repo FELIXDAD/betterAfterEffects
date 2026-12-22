@@ -334,6 +334,8 @@ SmartFX 把一帧分成两步：
 
 BAE 对应：04 的渲染图本来就是"请求区域 → 结果区域"的协商（`bae_render::Effect::input_roi` / `output_bounds`），19 的 `pre_render` + `checkout_input` 与 SmartFX 几乎一一对应（19 规格 §8.7、§10.2）。代码：`smart::PreRenderSession` / `SmartRenderSession`。附录 §7。
 
+**时间单位和 AE 相同**（`ae_time_base`，2026-12-22）：整数帧率一帧 1024 份，23.976、29.97、59.94 帧一秒 23976 份，和 AE 工程里 `cdta` 写的一样。插件拿时间数字算随机数，单位不同，粒子的位置就不同：CC Particle World 换成这套单位后和 AE 逐像素一致。
+
 ### 3.8 序列数据（global / sequence / frame）
 
 | 数据 | 生命周期 | BAE |

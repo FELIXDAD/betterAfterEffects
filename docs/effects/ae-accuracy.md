@@ -385,7 +385,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Hair | `CC Hair` | Rust | 有实现，没对照 |
 | CC Mr. Mercury | `CC Mr. Mercury` | Rust | 有实现，没对照 |
 | CC Particle Systems II | `CC Particle Systems II` | Rust | 有实现，没对照 |
-| CC Particle World | `CC Particle World` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 的差得远：形状、数量、运动都不同，默认参数第 1 秒平均差 50.1，32% 的像素差超过 16 级。走插件时样子和 AE 一样，粒子的随机位置不同 |
+| CC Particle World | `CC Particle World` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 的差得远：形状、数量、运动都不同，默认参数第 1 秒平均差 50.1，32% 的像素差超过 16 级。走插件时和 AE 平均差 0.03，没有差超过 16 级的像素 |
 | CC Pixel Polly | `CC Pixel Polly` | Rust | 有实现，没对照 |
 | CC Rainfall | `CSRainfall` | Rust | 有实现，没对照 |
 | CC Scatterize | `CC Scatterize` | Rust | 有实现，没对照 |

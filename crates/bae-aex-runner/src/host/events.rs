@@ -643,6 +643,15 @@ pub(super) mod tests {
     use bae_aex_host::ui::{Align, DrawCmd, Interface, PathEl};
     use bae_model::Value;
 
+    /// For a test that draws: a runner has one canvas, and one thread that uses
+    /// it.
+    pub(in crate::host) fn canvas() -> std::sync::MutexGuard<'static, ()> {
+        static CANVAS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        CANVAS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// How many contexts are open.
     static OPEN: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
@@ -832,6 +841,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_plugin_draws_its_control_and_follows_the_pointer() {
+        let _canvas = canvas();
         let module = set_up("Bar", bar);
         let mut editors = Editors::default();
         let mut ask = |instance, kind, x, clicks, value| {
