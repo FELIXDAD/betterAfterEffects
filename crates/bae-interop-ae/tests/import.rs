@@ -3526,3 +3526,41 @@ fn paint_of<'c>(comp: &'c bae_anim::EvaluatedComp, layer: &str) -> &'c bae_anim:
         .find(|c| c.path.name() == "Paint")
         .unwrap()
 }
+
+/// Expressions turned off in AE (the switch beside them in the Timeline)
+/// come in turned off, on properties of every storage kind, and go back so;
+/// the same ones turned on stay on.
+#[test]
+fn expressions_turned_off_stay_off() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t41");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let mut seen = [0, 0];
+    let mut todo = r.stage.children(&report.comps[0]);
+    while let Some(p) = todo.pop() {
+        let v = r.stage.prim(&p).unwrap();
+        for a in v.attr_names() {
+            if let Some(e) = v.attr(a).and_then(|a| a.expression.as_ref()) {
+                let on = !p.as_str().contains("/off");
+                assert_eq!(e.enabled, on, "{p} {a}: {}", e.source);
+                seen[usize::from(on)] += 1;
+            }
+        }
+        todo.extend(r.stage.children(&p));
+    }
+    assert_eq!(seen, [12, 12]);
+    // What AE gives at 0.5 s (build_t41.jsx's return value).
+    let comp =
+        bae_anim::evaluate_comp(&r.stage, &report.comps[0], Time::from_seconds(0.5)).unwrap();
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    for (layer, opacity, x) in [("on solid", 40.0, 10.0), ("off solid", 100.0, 150.0)] {
+        let l = comp.layers.iter().find(|l| &*l.name == layer).unwrap();
+        assert_eq!(l.opacity * 100.0, opacity, "{layer}");
+        assert!(
+            (l.transform.position[0] - x).abs() < 1e-2,
+            "{layer}: {:?}",
+            l.transform
+        );
+    }
+    assert_fresh_aep_round_trip("t41");
+}

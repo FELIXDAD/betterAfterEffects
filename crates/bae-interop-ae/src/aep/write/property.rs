@@ -209,9 +209,6 @@ impl Chunks {
             info[59] = 1;
             info[60] = 1;
         }
-        if a.expression.is_some() {
-            info[120] = 1;
-        }
         // Set on a static point or color.
         if spatial && !animated {
             info[79] = 1;
@@ -301,12 +298,7 @@ impl Chunks {
             }
             prop.records(stride as u32, 4, &keys);
         }
-        if let Some(expr) = &a.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled expression"));
-            }
-            prop.text(&expr.source);
-        }
+        prop.expression(a);
         if let Some((kind, range, _)) = effect {
             // A slider's valid range; nothing for the other kinds.
             if let (
@@ -359,7 +351,6 @@ impl Chunks {
         info[68] = u8::from(!a.keyframes.is_empty());
         // Set on a static point (see `numeric`).
         info[79] = u8::from(a.keyframes.is_empty());
-        info[120] = u8::from(a.expression.is_some());
         prop.leaf(b"tdb4", &info);
         let mut store = |v: Option<&Value>| -> Result<[f64; 3]> {
             let Some(Value::Vec3(values)) = v else {
@@ -404,12 +395,7 @@ impl Chunks {
             }
             prop.records(80, 4, &keys);
         }
-        if let Some(expr) = &a.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled expression"));
-            }
-            prop.text(&expr.source);
-        }
+        prop.expression(a);
         let mut body = Self::default();
         body.list(b"tdbs", prop);
         body.list(b"otky", table);

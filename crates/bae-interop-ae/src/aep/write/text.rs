@@ -238,12 +238,7 @@ impl Chunks {
         let mut text = Self::group("-_0_/-");
         let mut source = Self::default();
         let mut stream = Self::split(timing, &times, None);
-        if let Some(expr) = &attr.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled source text expression"));
-            }
-            stream.text(&expr.source);
-        }
+        stream.expression(attr);
         source.list(b"tdbs", stream);
         source.list(b"btdk", Self(engine(&docs)?));
         text.match_name("ADBE Text Document");
