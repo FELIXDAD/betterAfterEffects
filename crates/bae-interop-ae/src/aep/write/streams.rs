@@ -483,15 +483,37 @@ impl Chunks {
         units: [f64; 2],
         roto: bool,
     ) -> Result<()> {
+        self.path_of(mn, a, timing, units, roto, None)
+    }
+    /// The path of paint stroke `t`: with how it was drawn.
+    pub(super) fn stroke_path(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 2],
+        t: &PrimTree,
+    ) -> Result<()> {
+        self.path_of(mn, a, timing, units, false, Some(t))
+    }
+    fn path_of(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 2],
+        roto: bool,
+        stroke: Option<&PrimTree>,
+    ) -> Result<()> {
         let mut shapes = Self::default();
         let aspect = units[0] / units[1];
         let keys = timing.in_layer_order(&a.keyframes);
         let mut tdbs = if keys.is_empty() {
-            shapes.list(b"shap", shape(a.value.as_ref(), units, roto)?);
+            shapes.list(b"shap", shape(a.value.as_ref(), units, roto, stroke)?);
             Self::split(timing, &[], Some(aspect))
         } else {
             for (_, k) in &keys {
-                shapes.list(b"shap", shape(Some(&k.value), units, roto)?);
+                shapes.list(b"shap", shape(Some(&k.value), units, roto, stroke)?);
             }
             Self::path_keys(timing, &keys, aspect)?
         };
@@ -688,8 +710,14 @@ impl Chunks {
 }
 
 /// One path value; a RotoBezier path also gets its vertices' tensions
-/// (AE writes 1 for each, then works the tangents out from them).
-fn shape(v: Option<&Value>, units: [f64; 2], roto: bool) -> Result<Chunks> {
+/// (AE writes 1 for each, then works the tangents out from them), a paint
+/// `stroke`'s how it was drawn.
+fn shape(
+    v: Option<&Value>,
+    units: [f64; 2],
+    roto: bool,
+    stroke: Option<&PrimTree>,
+) -> Result<Chunks> {
     let Some(Value::Bezier(p)) = v else {
         return Err(format_error("expected Bezier path"));
     };
@@ -745,6 +773,9 @@ fn shape(v: Option<&Value>, units: [f64; 2], roto: bool) -> Result<Chunks> {
     let mut shape = Chunks::default();
     shape.leaf(b"shph", &header);
     shape.grouped_records(8, 4, 3, &data);
+    if let Some(t) = stroke {
+        shape.list(b"pnts", super::paint::drawing(t, p));
+    }
     let tensions: Vec<u8> = if roto {
         (0..n).flat_map(|_| 1f32.to_be_bytes()).collect()
     } else {

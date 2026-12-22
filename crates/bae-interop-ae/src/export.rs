@@ -436,6 +436,22 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "target_property",
         "origin",
     ];
+    // The rest of a stroke is AE's properties; these are the writer's to lay
+    // out (`aep::paint`).
+    const STROKE: &[&str] = &[
+        "name",
+        "tool",
+        "erase",
+        "in_point",
+        "out_point",
+        "clone:lock_time",
+        "timing",
+        "pressure:diameter",
+        "pressure:opacity",
+        "pressure:flow",
+        "pressure:angle",
+        "pressure:roundness",
+    ];
     const ITEM: &[&str] = &["match_name", "name", "enabled", "operator"];
     let list = match prim_type {
         "Project" => PROJECT,
@@ -446,6 +462,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "Mask" => MASK,
         "Marker" => MARKER,
         "MotionTracker" => TRACKER,
+        "PaintStroke" => STROKE,
         _ => ITEM,
     };
     list.contains(&attr)
@@ -465,6 +482,19 @@ fn property_of_attr(
     }
 }
 
+/// What a Clone Stamp stroke of an earlier version of BAE samples, relative
+/// to its path: it kept where its first point does.
+fn clone_offset(stroke: &PrimTree) -> Option<[f64; 2]> {
+    let (Some(Value::Vec2(at)), Some(Value::Bezier(path))) = (
+        static_value(stroke, "clone:position"),
+        static_value(stroke, "path"),
+    ) else {
+        return None;
+    };
+    let first = path.vertices.first()?;
+    Some([at[0] - first[0], at[1] - first[1]])
+}
+
 /// AE's matchName for a BAE prim that has none of its own (made in BAE).
 fn match_name_of(prim_type: &str, tree: &PrimTree) -> Option<String> {
     ae_match_name(prim_type, |a| {
@@ -482,6 +512,7 @@ pub fn ae_match_name(prim_type: &str, token: impl Fn(&str) -> Option<String>) ->
             "Mask" => "ADBE Mask Atom",
             "MotionTracker" => "ADBE MTracker",
             "TrackPoint" => "ADBE MTracker Pt",
+            "PaintStroke" => "ADBE Paint Atom",
             "ShapeGroup" => "ADBE Vector Group",
             "Path" => "ADBE Vector Shape - Group",
             "Rect" => "ADBE Vector Shape - Rect",
@@ -547,6 +578,7 @@ fn exportable(prim_type: &str) -> bool {
             | "TextSelector"
             | "MotionTracker"
             | "TrackPoint"
+            | "PaintStroke"
             | "EssentialProperty"
             | "EssentialGroup"
             | "EssentialComment"
@@ -748,6 +780,12 @@ impl Exporter {
                 AttrSpec::with_value(Value::String(tree.name.replace('_', " "))),
             );
         }
+        if prim_type == "PaintStroke"
+            && let Some(offset) = clone_offset(tree)
+        {
+            let key = names::encode_names(&["ADBE Paint Properties", "ADBE Paint Clone Position"]);
+            attrs.insert(key, AttrSpec::with_value(Value::Vec2(offset)));
+        }
         if !attrs.contains_key("match_name")
             && let Some(mn) = match_name_of(prim_type, tree)
         {
@@ -889,6 +927,11 @@ impl Exporter {
         }
         if name == bae_model::AE_ID {
             return Some(("ae:id".to_owned(), spec.clone()));
+        }
+        // Where a Clone Stamp stroke of an earlier version samples: AE's is
+        // relative to the path (`clone_offset`).
+        if prim_type == "PaintStroke" && name == "clone:position" {
+            return None;
         }
         if kept_out_of_ae(prim_type, name) {
             return None;
@@ -1045,7 +1088,7 @@ impl Exporter {
                 let stretch = ctx.layer.map_or(100.0, |(_, s)| s).abs();
                 Value::Time(Time((t.0 as f64 * stretch / 100.0).round() as i64))
             }
-            Value::Time(t) if prim_type == "Comp" || prim_type == "Layer" => {
+            Value::Time(t) if matches!(prim_type, "Comp" | "Layer" | "PaintStroke") => {
                 Value::Time(ctx.comp_time(*t))
             }
             other => other.clone(),

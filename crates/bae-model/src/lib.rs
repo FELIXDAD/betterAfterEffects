@@ -34,6 +34,7 @@ pub mod proposal_meta;
 pub mod psd;
 pub mod schema;
 mod stage;
+pub mod stroke;
 mod sublayer;
 mod text;
 mod time;
