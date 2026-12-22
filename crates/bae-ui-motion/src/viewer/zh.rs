@@ -247,4 +247,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "表达式中使用了未定义值（可能是超出范围的数组下标？）",
     ),
     ("Bad argument", "参数错误"),
+    (
+        "The expression does not come to an end (an endless loop?)",
+        "表达式一直没有运行完（可能是死循环）",
+    ),
 ];
