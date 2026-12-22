@@ -176,6 +176,8 @@ pub(crate) struct Script {
     pub asked_replace: Vec<String>,
     /// Dialogs that were shown with nothing scripted (a test bug or a surprise).
     pub unexpected: Vec<String>,
+    /// Answers for the question before a render is stopped.
+    pub stop_rendering: VecDeque<bool>,
 }
 
 impl FileDialogs for Script {
@@ -206,6 +208,14 @@ impl FileDialogs for Script {
         self.asked_replace.push(name.to_owned());
         self.replace.pop_front().unwrap_or_else(|| {
             self.unexpected.push(format!("replace question ({name})"));
+            false
+        })
+    }
+
+    fn confirm_stop_rendering(&mut self, comp: &str) -> bool {
+        self.stop_rendering.pop_front().unwrap_or_else(|| {
+            self.unexpected
+                .push(format!("question about the render of {comp}"));
             false
         })
     }
