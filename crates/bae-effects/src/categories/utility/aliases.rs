@@ -4,13 +4,15 @@ use crate::{
     categories::color::ocio::Operation,
     effects::lut::ocio_effect,
     effects::sampled::{Sampled, Shader, unchanged},
+    gpu,
     params::Params,
     rust_builtin,
 };
-use bae_render::IRect;
+use bae_gpu::wgpu;
+use bae_render::{IRect, RenderError};
 use std::sync::Arc;
 
-pub(super) static GROW_BOUNDS: Shader = Shader {
+static GROW_BOUNDS: Shader = Shader {
     label: "bae.effects/grow_bounds",
     source: &[
         bae_gpu::wgsl!("../../effects/sampled.wgsl"),
@@ -18,13 +20,27 @@ pub(super) static GROW_BOUNDS: Shader = Shader {
     ],
 };
 
+static CINEON: Shader = Shader {
+    label: "bae.effects/cineon",
+    source: &[
+        bae_gpu::wgsl!("../../effects/sampled.wgsl"),
+        bae_gpu::wgsl!("cineon.wgsl"),
+    ],
+};
+
+pub(super) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
+    GROW_BOUNDS.kernel(rt, format)?;
+    CINEON.kernel(rt, format)?;
+    Ok(())
+}
+
 /// AE grows the layer's buffer by Pixels on every side (at the render scale),
 /// so effects after it can draw outside the original bounds.
 fn grown(v: Params<'_>, input: IRect) -> IRect {
     input.inflate((v.f(1).max(0.) * v.p.scale).ceil() as i32)
 }
 
-fn cineon_converter() -> Builtin {
+pub(crate) fn cineon_converter() -> Builtin {
     let mut b = DefBuilder::new("ADBE Cineon Converter2", "Cineon Converter", "Utility");
     b = b.popup(
         1,
@@ -95,7 +111,18 @@ fn cineon_converter() -> Builtin {
     );
     let (def, labels) = b.build();
     let mut effect = rust_builtin(
-        (ocio_effect(def, Operation::Cineon), labels),
+        (
+            Arc::new(Sampled {
+                def,
+                shader: &CINEON,
+                mode: 0,
+                inputs: &[],
+                read: unchanged,
+                bounds: unchanged,
+                lights: None,
+            }),
+            labels,
+        ),
         "cineon-converter",
         "Cineon 转换器",
         &["胶片", "对数"],
@@ -220,7 +247,7 @@ pub(super) fn grow_bounds() -> Builtin {
 }
 
 pub(crate) fn entries() -> Vec<Builtin> {
-    vec![cineon_converter(), color_profile_converter()]
+    vec![color_profile_converter()]
 }
 
 const INPUT_PROFILES: &[&str] = &[
@@ -529,30 +556,6 @@ const OUTPUT_PROFILES: &[&str] = &[
 
 // Cineon controls describe an OCIO LogAffineTransform. Code values are in
 // 10-bit film density units; the black and white points anchor the linear side.
-pub(crate) fn cineon_processor(s: [f64; 9]) -> bae_color::ColorTransform {
-    use bae_color::{ColorOp, ColorTransform, LogOp};
-    let make = |black: f64, white: f64, lo: f64, hi: f64, gamma: f64, inverse: bool| {
-        let slope = 300. / gamma.max(0.01);
-        let toe = 10f64.powf((black - white) / slope);
-        let lin = (1. - toe) / (hi - lo).max(0.00001);
-        ColorTransform::from_ops([ColorOp::Log(LogOp {
-            base: 10.,
-            log_slope: [slope / 1023.; 3],
-            log_offset: [white / 1023.; 3],
-            lin_slope: [lin; 3],
-            lin_offset: [toe - lo * lin; 3],
-            lin_break: None,
-            linear_slope: None,
-            inverse,
-        })])
-    };
-    let grade = make(s[1], s[3], s[7], s[8], s[5], s[0] as i32 != 1);
-    if s[0] as i32 == 3 {
-        grade.then(&make(95., 685., 0., 1., 1.7, false))
-    } else {
-        grade
-    }
-}
 pub(crate) fn profile_processor(
     s: [i64; 9],
 ) -> Result<bae_color::ColorTransform, bae_color::ColorError> {
@@ -614,10 +617,7 @@ pub(crate) fn profile_processor(
 mod tests {
     use super::*;
     #[test]
-    fn cineon_code_points_and_project_profile() {
-        let t = cineon_processor([2., 95., 0., 685., 0., 1.7, 20., 0., 1.]);
-        let rgb = t.apply_f64([95. / 1023., 685. / 1023., 685. / 1023.]);
-        assert!(rgb[0].abs() < 1e-6 && (rgb[1] - 1.).abs() < 1e-6);
+    fn project_profile_and_grown_bounds() {
         let rgb = [0.2, 0.5, 0.8];
         assert_eq!(
             profile_processor([1, 0, 1, 0, 3, 1, 1, 0, 0])
