@@ -498,15 +498,16 @@ Effect-category name: Stylize (风格化). Conventions as stated at the start of
   | 13 | Cycle (in Revolutions) (循环（旋转次数）) | `ADBE Roughen Edges-0013` | integer slider | 1 | 1…1000 (UNVERIFIED) | revolutions | — |
   | 14 | Random Seed (随机植入) | `ADBE Roughen Edges-0014` | integer slider | 0 | 0…10000 (UNVERIFIED) | — | `-0015` is the group end marker. |
 
+  Types 1 and 2, measured in AE 26.2.1 on 2026-12-22 (alpha ramps, steps and even alphas in 32 bpc):
+
   ```
-  d = distance inside the alpha edge (0 at edge, grows inward), from alpha (e.g. via blur/distance field)
-  n = fractal_noise(p / (scale/100) with stretch, offset, octaves = complexity,
-                    evolution (cycled if Cycle Evolution), seed)   // same family as Fractal Noise, see effects.md [fx-c]
-  rough = clamp((d / border) - fractal_influence * n, ...)  // UNVERIFIED shape
-  alpha' = alpha * sharpen(rough, edge_sharpness)
-  Roughen Color / Rusty Color: band near the edge tinted with Edge Color
-  Cut: binary cut; Spiky: sharp spikes; Photocopy: outline-ish; exact per-type math UNVERIFIED
+  b    = alpha blurred by three equal boxes, standard deviation 0.37 * Border + 0.5 px (less under 3 px)
+  g    = 1 + Edge Sharpness * Scale / 10                      // 11 at 1 and 100 %
+  n    = 0.6 * 4b(1 - b) * Fractal Influence * sum over octaves i of 0.757^i * (noise_i - 0.5)
+  alpha' = clamp(b * (0.5 + g * (b + n - 0.5)), 0, 1)         // 0 more than a pixel outside the input
+  noise_i: Fractal Noise's Spline; cells of layer height * sqrt(2)/100 * Scale/100, each octave 1.75 times as fine
   ```
+  The noise's cells follow the layer's height (a text or shape layer's is the comp's), so the same Scale is coarser on a taller layer. AE's lattice values are not public: the picture differs, its statistics do not. Types 3–8 are matched by eye only.
 - **Priority:** P1 — popular for hand-made/grunge text looks.
 - **Owner:** bae-effects
 - **Notes:** Evolution semantics (revolutions progress forever; Cycle Evolution loops) are shared with Turbulent Displace (AE-FX-355) and Fractal Noise (effects.md [fx-c]). Implementation hint: share one WGSL fractal-noise module across Roughen Edges, Turbulent Displace and Fractal Noise.

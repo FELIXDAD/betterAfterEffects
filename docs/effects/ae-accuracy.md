@@ -422,7 +422,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Mosaic | `ADBE Mosaic` | Rust | 有对照 7 组，最大差 2 / 平均差 0.50（一致） |
 | Motion Tile | `ADBE Tile` | Rust | 有对照 15 组，最大差 2 / 平均差 0.56（一致） |
 | Posterize | `ADBE Posterize` | 声明式（逐像素） | 有对照 7 组，最大差 1 / 平均差 0.06（一致） |
-| Roughen Edges | `ADBE Roughen Edges` | Rust | 有对照 14 组，最大差 255 / 平均差 18.05（有偏差） |
+| Roughen Edges | `ADBE Roughen Edges` | Rust | “粗糙化”和“粗糙色”按 AE 实测重写（12-22）：不加分形时最大差 5（对照 clean1）；分形的颗粒大小、强度、八度和 AE 一致，图案不同（随机数不公开）。其余六种边缘类型只是看着像 |
 | Scatter | `ADBE Scatter` | 声明式（计算） | 有实现，没对照 |
 | Strobe Light | `ADBE Strobe` | 声明式（逐像素） | 有对照 21 组，最大差 2 / 平均差 1.15（一致） |
 | Texturize | `ADBE Texturize` | Rust | 有对照 5 组，最大差 0 / 平均差 0.00（一致） |

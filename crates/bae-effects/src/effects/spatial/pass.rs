@@ -93,6 +93,7 @@ fn pipeline(
             label: "bae.effects.spatial",
             wgsl: [
                 SOURCE,
+                crate::categories::noise_grain::LATTICE,
                 bae_gpu::wgsl!("stylize/stylize.wgsl"),
                 if filtered { FILTERED } else { UNFILTERED },
             ]
