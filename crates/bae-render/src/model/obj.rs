@@ -221,7 +221,7 @@ fn read_mtl(
                     .and_then(|b| super::decode_texture(&b))
                 {
                     textures.push(texture);
-                    m.base_texture = Some(textures.len() - 1);
+                    m.base_texture = Some(super::TextureMap::new(textures.len() - 1));
                     // The texture carries the colour.
                     m.base_color = [1.0, 1.0, 1.0, m.base_color[3]];
                 }

@@ -28,7 +28,7 @@ pub struct Model {
     /// Triangle lists, one per material.
     pub parts: Vec<Part>,
     pub materials: Vec<Material>,
-    /// Decoded textures (straight RGBA8, sRGB).
+    /// Decoded straight RGBA8. Each material slot selects its transfer function.
     pub textures: Vec<Texture>,
     /// [`Self::bounds`], once computed.
     pub bounds_cache: std::sync::OnceLock<[[f32; 3]; 2]>,
@@ -100,6 +100,9 @@ impl Model {
                 size_of_val(p.positions.as_slice())
                     + size_of_val(p.normals.as_slice())
                     + size_of_val(p.uvs.as_slice())
+                    + size_of_val(p.uvs1.as_slice())
+                    + size_of_val(p.tangents.as_slice())
+                    + size_of_val(p.colors.as_slice())
                     + size_of_val(p.indices.as_slice())
             })
             .sum();
@@ -146,8 +149,40 @@ pub struct Part {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
+    pub uvs1: Vec<[f32; 2]>,
+    pub tangents: Vec<[f32; 4]>,
+    pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
     pub material: usize,
+}
+
+/// A glTF texture *use*. One image can supply several slots with different
+/// UV sets, transforms, and transfer functions.
+#[derive(Clone, Copy, Debug)]
+pub struct TextureMap {
+    pub index: usize,
+    pub uv1: bool,
+    /// Rows of offset + rotation * scale * uv.
+    pub transform: [[f32; 3]; 2],
+}
+
+impl TextureMap {
+    pub fn new(index: usize) -> Self {
+        Self {
+            index,
+            uv1: false,
+            transform: [[1., 0., 0.], [0., 1., 0.]],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AlphaMode {
+    Opaque,
+    Mask(f32),
+    Blend,
+    /// OBJ and generated geometry can carry opacity without a glTF mode.
+    Auto,
 }
 
 /// A metallic-roughness material (glTF's PBR model; OBJ materials map onto it).
@@ -155,7 +190,17 @@ pub struct Part {
 pub struct Material {
     /// Linear RGBA.
     pub base_color: [f32; 4],
-    pub base_texture: Option<usize>,
+    pub base_texture: Option<TextureMap>,
+    pub normal_texture: Option<TextureMap>,
+    pub metallic_roughness_texture: Option<TextureMap>,
+    pub emissive_texture: Option<TextureMap>,
+    pub occlusion_texture: Option<TextureMap>,
+    pub transmission_texture: Option<TextureMap>,
+    pub normal_scale: f32,
+    pub occlusion_strength: f32,
+    pub transmission: f32,
+    pub ior: f32,
+    pub alpha_mode: AlphaMode,
     pub metallic: f32,
     pub roughness: f32,
     /// Linear RGB.
@@ -168,10 +213,20 @@ impl Default for Material {
         Self {
             base_color: [0.8, 0.8, 0.8, 1.0],
             base_texture: None,
+            normal_texture: None,
+            metallic_roughness_texture: None,
+            emissive_texture: None,
+            occlusion_texture: None,
+            transmission_texture: None,
+            normal_scale: 1.,
+            occlusion_strength: 1.,
+            transmission: 0.,
+            ior: 1.5,
+            alpha_mode: AlphaMode::Auto,
             metallic: 0.0,
             roughness: 0.5,
             emissive: [0.0; 3],
-            double_sided: false,
+            double_sided: true,
         }
     }
 }
@@ -189,17 +244,27 @@ pub struct Texture {
 /// centre in the layer's space ([`Model::layer_point`]), read cheaply (glTF:
 /// the JSON's accessor bounds; OBJ: its vertices, files up to 64 MB).
 pub fn anchor_of(path: &Path) -> Option<[f64; 3]> {
+    probe_anchor(path).ok().flatten()
+}
+
+/// Return the name of an unsupported model codec to the import dialog.
+pub fn probe_anchor(path: &Path) -> Result<Option<[f64; 3]>, &'static str> {
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
-    let [lo, hi] = match ext.as_deref() {
-        Some("glb" | "gltf") => gltf::quick_bounds(path)?,
-        Some("obj") => obj::quick_bounds(path)?,
-        _ => return None,
+    let bounds = match ext.as_deref() {
+        Some("glb" | "gltf") => gltf::probe(path)?,
+        Some("obj") => obj::quick_bounds(path),
+        _ => None,
+    };
+    let Some([lo, hi]) = bounds else {
+        return Ok(None);
     };
     let c = [0, 1, 2].map(|k| f64::from((lo[k] + hi[k]) / 2.0));
-    Some([c[0] * UNIT_PIXELS, -c[1] * UNIT_PIXELS, -c[2] * UNIT_PIXELS].map(|v| v + 0.0))
+    Ok(Some(
+        [c[0] * UNIT_PIXELS, -c[1] * UNIT_PIXELS, -c[2] * UNIT_PIXELS].map(|v| v + 0.0),
+    ))
 }
 
 pub fn is_model_file(path: &Path) -> bool {
@@ -246,11 +311,19 @@ impl Model {
             for n in &mut part.normals {
                 *n = [n[0], -n[1], -n[2]];
             }
+            for t in &mut part.tangents {
+                *t = [t[0], -t[1], -t[2], t[3]];
+            }
             if part.normals.len() != part.positions.len() {
                 part.normals = smooth_normals(&part.positions, &part.indices);
             }
             if part.uvs.len() != part.positions.len() {
                 part.uvs = vec![[0.0; 2]; part.positions.len()];
+            }
+            if part.tangents.is_empty()
+                && let Some(map) = self.materials[part.material].normal_texture
+            {
+                part.tangents = gltf::tangents(part, map);
             }
         }
         if lo[0] > hi[0] {

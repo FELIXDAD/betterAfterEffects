@@ -442,7 +442,7 @@
           addNull: function (d) { return add({ kind: "null", duration: d }); },
           addShape: function () { return add({ kind: "shape" }); },
           addCamera: function (name) { return add({ kind: "camera", name: name }); },
-          addLight: function (name) { return add({ kind: "light", name: name }); },
+          addLight: function (name, center) { return add({ kind: "light", name: name, position: center }); },
           add: function (item, d) {
             var type = (reads().itemRows.get(item._p) || itemInfo(item._p)).type;
             return add({ kind: type === "comp" ? "pre_comp" : "footage", source: item._p, duration: d });
@@ -841,21 +841,25 @@
     ["Point of Interest", "ADBE Point of Interest", "transform:point_of_interest", "pointOfInterest"],
   ];
 
-  var transformGroup = function (layer) {
-    var g0 = group("Transform", "ADBE Transform Group", layer, function () {
-      return TRANSFORM.map(function (d) {
+  function namedProperties(layer, name, matchName, fields) {
+    var g0 = group(name, matchName, layer, function () {
+      return fields.map(function (d) {
         var p = new Property(layer._p, d[2], d[0], d[1], g0);
         hide(p, "_alias", [d[3].toLowerCase()].concat(d[4] || []));
         return p;
       });
     });
-    TRANSFORM.forEach(function (d) {
+    fields.forEach(function (d) {
       Object.defineProperty(g0, d[3], {
         get: function () { return new Property(layer._p, d[2], d[0], d[1], g0); },
       });
     });
     return g0;
-  };
+  }
+
+  function transformGroup(layer) {
+    return namedProperties(layer, "Transform", "ADBE Transform Group", TRANSFORM);
+  }
 
   var effectGroup = function (layer, e, parent) {
     var eg = group(e.name, e.matchName, parent, function () {
@@ -1335,6 +1339,7 @@
       if (kind === "text") out.push(this.text);
       if (kind === "shape") out.push(vectorsGroup(this._p + "/contents", this._p, this, "ADBE Root Vectors Group"));
       out.push(this.mask, this.effect, this.transform);
+      if (kind === "light") out.push(this.lightOption);
       if (kind !== "camera" && kind !== "light" && kind !== "null") out.push(layerStylesGroup(this));
       out.push(this.marker);
       return out;
@@ -1438,7 +1443,53 @@
   function CameraLayer(path) { return once(this, path, Layer); }
   CameraLayer.prototype = Object.create(Layer.prototype, { constructor: { value: CameraLayer } });
   function LightLayer(path) { return once(this, path, Layer); }
-  LightLayer.prototype = Object.create(Layer.prototype, { constructor: { value: LightLayer } });
+  var LIGHT_OPTIONS = [
+    ["Source", "ADBE Light Env Atom", "light:source", "source"],
+    ["Background Visible", "ADBE Light Backgd Visible", "light:background_visible", "backgroundVisible"],
+    ["Background Opacity", "ADBE Light Backgd Opacity", "light:background_opacity", "backgroundOpacity"],
+    ["Background Blur", "ADBE Light Backgd Blur", "light:background_blur", "backgroundBlur"],
+    ["Intensity", "ADBE Light Intensity", "light:intensity", "intensity"],
+    ["Color", "ADBE Light Color", "light:color", "color"],
+    ["Cone Angle", "ADBE Light Cone Angle", "light:cone_angle", "coneAngle"],
+    ["Cone Feather", "ADBE Light Cone Feather 2", "light:cone_feather", "coneFeather"],
+    ["Falloff", "ADBE Light Falloff Type", "light:falloff", "falloff"],
+    ["Radius", "ADBE Light Falloff Start", "light:radius", "radius"],
+    ["Falloff Distance", "ADBE Light Falloff Distance", "light:falloff_distance", "falloffDistance"],
+    ["Casts Shadows", "ADBE Casts Shadows", "light:casts_shadows", "castsShadows"],
+    ["Shadow Darkness", "ADBE Light Shadow Darkness", "light:shadow_darkness", "shadowDarkness"],
+    ["Shadow Diffusion", "ADBE Light Shadow Diffusion", "light:shadow_diffusion", "shadowDiffusion"],
+  ];
+  LightLayer.prototype = Object.create(Layer.prototype, {
+    constructor: { value: LightLayer },
+    lightOption: { get: function () { return namedProperties(this, "Light Options", "ADBE Light Options Group", LIGHT_OPTIONS); } },
+    lightType: {
+      get: function () {
+        var type = H("sample", { path: this._p, attr: "light:type" });
+        return g.LightType[type.toUpperCase()];
+      },
+      set: function (v) {
+        var key = Object.keys(g.LightType).find(function (k) { return g.LightType[k] === v; });
+        if (!key) throw new RangeError("Invalid LightType");
+        H("set", { path: this._p, attr: "light:type", value: key.toLowerCase() });
+      },
+    },
+    lightSource: {
+      get: function () {
+        var index = this.lightOption.source.value;
+        return index ? this.containingComp.layer(index) : null;
+      },
+      set: function (layer) {
+        if (layer && (!layer.hasVideo || layer.threeDLayer || layer.containingComp._p !== this.containingComp._p))
+          throw new RangeError("Expected a 2D video layer in this composition");
+        this.lightOption.source.setValue(layer ? layer.index : 0);
+      },
+    },
+  });
+  LIGHT_OPTIONS.forEach(function (d) {
+    if (d[3] !== "source") Object.defineProperty(LightLayer.prototype, d[3], {
+      get: function () { return this.lightOption[d[3]]; },
+    });
+  });
   // Layer.matchName (AE 26.2.1: solids, nulls and pre-comps are AV layers).
   [[AVLayer, "ADBE AV Layer"], [TextLayer, "ADBE Text Layer"], [ShapeLayer, "ADBE Vector Layer"],
    [CameraLayer, "ADBE Camera Layer"], [LightLayer, "ADBE Light Layer"]].forEach(function (c) {
@@ -1576,7 +1627,7 @@
   g.LayerQuality = Object.freeze({ WIREFRAME: 4612, DRAFT: 4613, BEST: 4614 });
   g.LayerSamplingQuality = Object.freeze({ BILINEAR: 4812, BICUBIC: 4813 });
   g.AutoOrientType = Object.freeze({ NO_AUTO_ORIENT: 4212, ALONG_PATH: 4213, CAMERA_OR_POINT_OF_INTEREST: 4214, CHARACTERS_TOWARD_CAMERA: 4215 });
-  g.LightType = Object.freeze({ PARALLEL: 4412, SPOT: 4413, POINT: 4414, AMBIENT: 4415 });
+  g.LightType = Object.freeze({ PARALLEL: 4412, SPOT: 4413, POINT: 4414, AMBIENT: 4415, ENVIRONMENT: 4416 });
   g.FrameBlendingType = Object.freeze({ NO_FRAME_BLEND: 4012, FRAME_MIX: 4013, PIXEL_MOTION: 4014 });
   g.TimeDisplayType = Object.freeze({ TIMECODE: 2012, FRAMES: 2013 });
   g.FramesCountType = Object.freeze({ FC_START_0: 2612, FC_START_1: 2613, FC_TIMECODE_CONVERSION: 2614 });

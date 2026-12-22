@@ -1,5 +1,5 @@
 //! Still-image formats: PNG (`png`), JPEG (`zune-jpeg`), WebP (`image`'s
-//! `image-webp`), TIFF (`tiff`), DPX and OpenEXR (`exr`), all pure Rust.
+//! `image-webp`), TIFF (`tiff`), Radiance HDR, DPX and OpenEXR (`exr`), all pure Rust.
 //!
 //! Opening reads only the header (size, bit depth, color tags, alpha,
 //! timecode); pixels are decoded on each [`MediaSource::decode_cpu`] call into
@@ -15,9 +15,11 @@ use std::sync::Arc;
 use half::f16;
 
 mod dpx;
+mod hdr;
 mod openexr;
 
 pub use dpx::DpxFormat;
+pub use hdr::HdrFormat;
 
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
 use crate::meta::{
@@ -36,6 +38,7 @@ enum StillCodec {
     Tiff,
     Dpx(dpx::Image),
     Exr,
+    Hdr,
 }
 
 /// A single image file.
@@ -83,6 +86,7 @@ impl MediaSource for StillSource {
             StillCodec::WebP => decode_webp(path)?,
             StillCodec::Tiff => decode_tiff(path)?,
             StillCodec::Dpx(image) => image.decode(path, video)?,
+            StillCodec::Hdr => hdr::decode(path)?,
             StillCodec::Exr => {
                 return openexr::decode(path, video, None).map(|(frame, _)| frame);
             }
@@ -843,5 +847,6 @@ pub(crate) fn formats() -> Vec<Arc<dyn MediaFormat>> {
         Arc::new(TiffFormat),
         Arc::new(DpxFormat),
         Arc::new(ExrFormat),
+        Arc::new(HdrFormat),
     ]
 }
