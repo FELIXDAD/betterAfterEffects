@@ -66,10 +66,9 @@ pub fn prepare_distribution(gpu: &GpuContext) {
 }
 
 pub(super) struct Matcher {
-    scores: wgpu::ComputePipeline,
-    peak: wgpu::ComputePipeline,
-    scores_layout: wgpu::BindGroupLayout,
-    peak_layout: wgpu::BindGroupLayout,
+    /// The scores of every place, and the peak between them.
+    stages: [wgpu::ComputePipeline; 2],
+    layout: wgpu::BindGroupLayout,
     /// Buffers and bindings reused from frame to frame (one analysis runs
     /// at a time).
     state: Mutex<State>,
@@ -88,9 +87,7 @@ struct Slot {
     params: wgpu::Buffer,
     scores: wgpu::Buffer,
     peak: wgpu::Buffer,
-    /// The peak pass's bindings (params, scores, peak).
-    peak_group: wgpu::BindGroup,
-    /// Correlation bindings by (reference, current) texture: the analysed
+    /// Bindings by (reference, current) texture: the analysed
     /// frames come from a few reused textures.
     groups: Vec<(wgpu::Texture, wgpu::Texture, wgpu::BindGroup)>,
 }
@@ -117,28 +114,64 @@ pub(super) struct Options {
     pub radius: u32,
 }
 
+/// Regions being matched.
+pub(super) struct Pending {
+    staging: wgpu::Buffer,
+    ready: std::sync::mpsc::Receiver<Result<(), wgpu::BufferAsyncError>>,
+    regions: usize,
+}
+
 impl Matcher {
     pub fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("motion tracker"),
             source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("match.wgsl").into()),
         });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::COMPUTE,
+            ty,
+            count: None,
+        };
+        let picture = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let buffer = |ty| wgpu::BindingType::Buffer {
+            ty,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let storage = buffer(wgpu::BufferBindingType::Storage { read_only: false });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tracking"),
+            entries: &[
+                entry(0, picture),
+                entry(1, picture),
+                entry(2, buffer(wgpu::BufferBindingType::Uniform)),
+                entry(3, storage),
+                entry(4, storage),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("tracking"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
         let build = |name| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(name),
-                layout: None,
+                layout: Some(&pipeline_layout),
                 module: &module,
                 entry_point: Some(name),
                 compilation_options: Default::default(),
                 cache: None,
             })
         };
-        let (scores, peak) = (build("correlate"), build("peak"));
         Self {
-            scores_layout: scores.get_bind_group_layout(0),
-            peak_layout: peak.get_bind_group_layout(0),
-            scores,
-            peak,
+            stages: ["correlate", "peak"].map(build),
+            layout,
             state: Mutex::default(),
         }
     }
@@ -171,29 +204,10 @@ impl Matcher {
                 16,
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             );
-            let peak_group = d.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("tracking peak"),
-                layout: &self.peak_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: params.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: scores.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 4,
-                        resource: peak.as_entire_binding(),
-                    },
-                ],
-            });
             let slot = Slot {
                 params,
                 scores,
                 peak,
-                peak_group,
                 groups: Vec::new(),
             };
             if n < slots.len() {
@@ -204,8 +218,8 @@ impl Matcher {
         }
         &mut slots[n]
     }
-    /// Runs on the analysis thread. One readback and one submission for all
-    /// active points; the buffers and bindings are reused across frames.
+    /// Runs on the analysis thread: where each region is, and how well it
+    /// matches there.
     pub fn analyze(
         &self,
         gpu: &GpuContext,
@@ -213,6 +227,18 @@ impl Matcher {
         regions: &[Region<'_>],
         opts: Options,
     ) -> Result<Vec<[f32; 3]>, String> {
+        self.finish(gpu, self.begin(gpu, current, regions, opts)?)
+    }
+    /// Starts to match `regions`; [`Self::finish`] waits for it, before the
+    /// next begins. One readback and one submission for all of them; the
+    /// buffers and bindings are reused across frames.
+    pub fn begin(
+        &self,
+        gpu: &GpuContext,
+        current: &wgpu::Texture,
+        regions: &[Region<'_>],
+        opts: Options,
+    ) -> Result<Pending, String> {
         if regions.is_empty() || regions.len() > MAX_REGIONS {
             return Err("invalid track point count".into());
         }
@@ -229,7 +255,7 @@ impl Matcher {
                 mapped_at_creation: false,
             })
         });
-        let mut enc = d.create_command_encoder(&Default::default());
+        let mut groups = Vec::new();
         for (n, r) in regions.iter().enumerate() {
             let f = r.feature.map(|n| n.max(2));
             let search = [r.search[0].max(f[0]), r.search[1].max(f[1])];
@@ -276,27 +302,21 @@ impl Matcher {
                 None => {
                     let reference = r.reference.create_view(&Default::default());
                     let cur = current.create_view(&Default::default());
+                    let resources = [
+                        wgpu::BindingResource::TextureView(&reference),
+                        wgpu::BindingResource::TextureView(&cur),
+                        slot.params.as_entire_binding(),
+                        slot.scores.as_entire_binding(),
+                        slot.peak.as_entire_binding(),
+                    ];
+                    let entries: Vec<_> = (0..)
+                        .zip(resources)
+                        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+                        .collect();
                     let group = d.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("tracking"),
-                        layout: &self.scores_layout,
-                        entries: &[
-                            wgpu::BindGroupEntry {
-                                binding: 0,
-                                resource: wgpu::BindingResource::TextureView(&reference),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 1,
-                                resource: wgpu::BindingResource::TextureView(&cur),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 2,
-                                resource: slot.params.as_entire_binding(),
-                            },
-                            wgpu::BindGroupEntry {
-                                binding: 3,
-                                resource: slot.scores.as_entire_binding(),
-                            },
-                        ],
+                        layout: &self.layout,
+                        entries: &entries,
                     });
                     if slot.groups.len() >= MAX_GROUPS {
                         slot.groups.remove(0);
@@ -306,38 +326,50 @@ impl Matcher {
                     slot.groups.len() - 1
                 }
             };
-            for (pipeline, group, x, y) in [
-                (
-                    &self.scores,
-                    &slot.groups[at].2,
-                    grid[0].div_ceil(8),
-                    grid[1].div_ceil(8),
-                ),
-                (&self.peak, &slot.peak_group, 1, 1),
-            ] {
-                let mut pass = enc.begin_compute_pass(&Default::default());
-                pass.set_pipeline(pipeline);
+            let group = &slot.groups[at].2;
+            groups.push((group.clone(), grid.map(|n| n.div_ceil(8))));
+        }
+        // All regions at once, stage by stage.
+        let mut enc = d.create_command_encoder(&Default::default());
+        for (stage, pipeline) in self.stages.iter().enumerate() {
+            let mut pass = enc.begin_compute_pass(&Default::default());
+            pass.set_pipeline(pipeline);
+            for (group, grid) in &groups {
+                let [x, y] = if stage == 0 { *grid } else { [1, 1] };
                 pass.set_bind_group(0, group, &[]);
                 pass.dispatch_workgroups(x, y, 1);
             }
+        }
+        for (n, slot) in slots.iter().take(regions.len()).enumerate() {
             enc.copy_buffer_to_buffer(&slot.peak, 0, &staging, 16 * n as u64, 16);
         }
-        let submission = gpu.queue().submit([enc.finish()]);
-        let (tx, rx) = std::sync::mpsc::channel();
+        gpu.queue().submit([enc.finish()]);
+        let (tx, ready) = std::sync::mpsc::channel();
         staging.map_async(wgpu::MapMode::Read, .., move |r| {
             let _ = tx.send(r);
         });
-        let _ = (&d, submission);
+        Ok(Pending {
+            staging,
+            ready,
+            regions: regions.len(),
+        })
+    }
+    pub fn finish(&self, gpu: &GpuContext, pending: Pending) -> Result<Vec<[f32; 3]>, String> {
+        let Pending {
+            staging,
+            ready,
+            regions,
+        } = pending;
         // Without holding the device lock the UI's presents need.
         let mut got = None;
         gpu.wait_until(|| {
-            got = rx.try_recv().ok();
+            got = ready.try_recv().ok();
             got.is_some()
         })
         .map_err(|e| e.to_string())?;
         got.expect("ready").map_err(|e| e.to_string())?;
         let data = staging
-            .get_mapped_range(..16 * regions.len() as u64)
+            .get_mapped_range(..16 * regions as u64)
             .map_err(|e| e.to_string())?;
         let peaks = data
             .as_chunks::<16>()
@@ -351,7 +383,7 @@ impl Matcher {
             .collect();
         drop(data);
         staging.unmap();
-        state.staging = Some(staging);
+        self.state.lock().map_err(|e| e.to_string())?.staging = Some(staging);
         Ok(peaks)
     }
 }

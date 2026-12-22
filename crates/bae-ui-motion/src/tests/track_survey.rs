@@ -116,3 +116,92 @@ fn track_survey() {
         write("", serde_json::to_value(&s).unwrap());
     }
 }
+
+/// The point tracker on a real clip: `BAE_TRACK_CLIPS=/a.mov`,
+/// `BAE_TRACK_POINTS=x,y;x,y` tracked four at a time, `BAE_TRACK_SEARCH=60`,
+/// `BAE_TRACK_FEATURE=20`. Writes the centers per frame to
+/// `<BAE_TRACK_OUT>/<clip>.points.json`.
+#[test]
+#[ignore = "needs clips and a hardware adapter"]
+fn point_survey() {
+    let clip = PathBuf::from(std::env::var("BAE_TRACK_CLIPS").expect("BAE_TRACK_CLIPS"));
+    let out = PathBuf::from(std::env::var("BAE_TRACK_OUT").expect("BAE_TRACK_OUT"));
+    let name = clip.file_stem().unwrap().to_string_lossy().into_owned();
+    let points: Vec<Vec<f64>> = std::env::var("BAE_TRACK_POINTS")
+        .expect("BAE_TRACK_POINTS")
+        .split(';')
+        .map(|p| p.split(',').map(|v| v.parse().unwrap()).collect())
+        .collect();
+    let size = |name, usual| std::env::var(name).map_or(usual, |v| v.parse::<f64>().unwrap());
+    let (search, feature) = (
+        size("BAE_TRACK_SEARCH", 40.),
+        size("BAE_TRACK_FEATURE", 20.),
+    );
+    let gpu = bench_gpu();
+    let cache = crate::tracker::warmed_for_test(&gpu);
+    let mut h = Harness::new();
+    let mut modules = AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    h.resources.insert(PreviewEffects(app.registry()));
+    h.resources.insert(PreviewSources(app.registry()));
+    h.resources.insert(gpu);
+    cache(&mut h.resources);
+    let probed = crate::import::probe(&[clip], &crate::import::ImportDefaults::default());
+    let item = h.run("item.import", json!({"files": probed.files}))["items"][0].clone();
+    let made = h.run("comp.create_from_items", json!({"items": [item]}));
+    let comp = PrimPath::new(made["comps"][0].as_str().unwrap()).unwrap();
+    let layer = bae_motion::query::comp_layers(&h.stage, &comp)[0].clone();
+    let mut rows = Vec::new();
+    let mut best = Vec::new();
+    for points in points.chunks(4) {
+        let made = json!({"layer": layer, "center": points[0]});
+        let track = h.run("tracker.create", made);
+        let track = PrimPath::new(track.as_str().unwrap()).unwrap();
+        let four = json!({"track_type": Value::Enum("perspective".into())});
+        h.run(
+            "tracker.configure",
+            json!({"tracker": track, "values": four}),
+        );
+        for (i, at) in points.iter().enumerate() {
+            let point = track.child(&format!("point_{}", i + 1)).unwrap();
+            for (attr, value) in [
+                ("feature_center", [at[0], at[1]]),
+                ("feature_size", [feature; 2]),
+                ("search_size", [search; 2]),
+            ] {
+                let value = Value::Vec2(value);
+                h.run(
+                    "attr.set",
+                    json!({"path": point, "attr": attr, "value": value}),
+                );
+            }
+        }
+        let id = PanelId::new("tracker");
+        let mut requests = PanelRequests::default();
+        let cx = PanelContext::new(&id, "T", &h.stage, &h.author, &h.resources, &mut requests);
+        let mut frames = Vec::new();
+        let runs = (0..3).map(|_| {
+            let started = Instant::now();
+            frames = crate::tracker::track_for_test(&cx, &track);
+            frames.len() as f64 / started.elapsed().as_secs_f64()
+        });
+        best.push(runs.fold(0., f64::max));
+        for i in 0..points.len() {
+            let keys = |read: &dyn Fn(&bae_motion::tracker::Sample) -> serde_json::Value| {
+                let keys = frames.iter().enumerate();
+                keys.map(|(n, f)| json!([n, read(&f.points[i])]))
+                    .collect::<Vec<_>>()
+            };
+            rows.push(json!({
+                "name": format!("Track Point {}", rows.len() + 1),
+                "ADBE MTracker Pt Feature Center": keys(&|p| json!(p.center)),
+                "ADBE MTracker Pt Confidence": keys(&|p| json!(p.confidence)),
+            }));
+        }
+    }
+    best.sort_by(f64::total_cmp);
+    println!("{name}: {:.0} fps", best[best.len() / 2]);
+    let file = out.join(format!("{name}.points.json"));
+    std::fs::write(file, serde_json::to_vec(&rows).unwrap()).unwrap();
+}
