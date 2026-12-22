@@ -761,8 +761,13 @@ impl bae_ui::DialogHost for Host {
                     }
                 }
                 // What was found before an edit stays.
-                if edited && end.is_none() {
-                    end = Some(Err("Analysis stopped because the project changed".into()));
+                if edited {
+                    let s = &mut *s;
+                    let points = s.live.iter_mut().map(|f| &mut f.time);
+                    let masks = s.live_masks.iter_mut().map(|(t, _)| t);
+                    job.watch.follow(cx.stage, points.chain(masks));
+                    let stopped = "Analysis stopped because the project changed";
+                    end.get_or_insert(Err(stopped.into()));
                 }
                 let last = s
                     .live
