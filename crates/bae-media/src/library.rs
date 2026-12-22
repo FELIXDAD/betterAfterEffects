@@ -510,6 +510,26 @@ impl QueueState {
         self.running.insert(job.key());
         Some(job)
     }
+
+    fn finish(&mut self, key: FrameKey, bytes: u64, result: Result<(), MediaError>) {
+        self.working_bytes -= bytes;
+        self.running.remove(&key);
+        if let Err(error) = result
+            && self.wanted.contains(&key)
+        {
+            self.failures.insert(key, error);
+        }
+    }
+}
+
+/// Keep the worker and its completion path alive on unwind builds. Release
+/// builds abort on panic, so malformed input must still return normal errors.
+fn guarded_decode<T>(
+    path: &Path,
+    decode: impl FnOnce() -> Result<T, MediaError>,
+) -> Result<T, MediaError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(decode))
+        .unwrap_or_else(|_| Err(MediaError::decode(path, "frame decoder panicked")))
 }
 
 impl DecodeQueue {
@@ -540,15 +560,13 @@ impl DecodeQueue {
         loop {
             if let Some(job) = state.take() {
                 drop(state);
-                let result = library.upgrade().map(|library| job.decode(&library));
+                let result = library
+                    .upgrade()
+                    .map_or(Err(MediaError::Canceled), |library| {
+                        guarded_decode(&job.source.path, || job.decode(&library))
+                    });
                 state = self.state.lock();
-                state.working_bytes -= job.working_bytes();
-                state.running.remove(&job.key());
-                if let Some(Err(error)) = result
-                    && state.wanted.contains(&job.key())
-                {
-                    state.failures.insert(job.key(), error);
-                }
+                state.finish(job.key(), job.working_bytes(), result);
                 self.changed.notify_all();
             } else if self
                 .changed
@@ -1831,6 +1849,104 @@ fn read_ahead(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_panicking_job_releases_the_frame_and_reservation() {
+        let queue = DecodeQueue::default();
+        let key = FrameKey::new(1, &FrameRequest::new(4));
+        let mut state = queue.state.lock();
+        state.workers = 1;
+        state.running.insert(key);
+        state.wanted.insert(key);
+        state.working_bytes = 4096;
+        let result = guarded_decode(Path::new("frame.exr"), || panic!("decoder assertion"));
+        state.finish(key, 4096, result);
+        assert!(state.running.is_empty());
+        assert_eq!(state.working_bytes, 0);
+        assert_eq!(state.workers, 1);
+        drop(state);
+        assert!(matches!(queue.wait(key), Err(MediaError::Decode { .. })));
+    }
+
+    #[test]
+    fn truncated_jpeg_and_exr_do_not_stop_the_sequence() {
+        check_truncated_sequences(None);
+    }
+
+    #[test]
+    fn playback_queue_continues_after_a_truncated_frame() {
+        if let Some(ctx) = bae_gpu::testing::shared_context() {
+            check_truncated_sequences(Some(Arc::new(MediaGpu::new(ctx))));
+        }
+    }
+
+    fn check_truncated_sequences(gpu: Option<Arc<MediaGpu>>) {
+        use exr::prelude::{Image, SpecificChannels, Vec2, WritableImage as _, f16};
+        let dir = tempfile::tempdir().unwrap();
+        let rate = crate::FrameRate::FPS_30;
+        let open = OpenOptions::sequence(rate);
+        for ext in ["jpg", "exr"] {
+            let path = |i| dir.path().join(format!("frame_{i:04}.{ext}"));
+            for i in 0..3 {
+                if ext == "jpg" {
+                    image::save_buffer_with_format(
+                        path(i),
+                        &[i * 100; 16 * 16 * 3],
+                        16,
+                        16,
+                        image::ExtendedColorType::Rgb8,
+                        image::ImageFormat::Jpeg,
+                    )
+                    .unwrap();
+                } else {
+                    let channels = SpecificChannels::rgba(move |_: Vec2<usize>| {
+                        (
+                            f16::from_f32(i as f32 * 100. / 255.),
+                            f16::ZERO,
+                            f16::ZERO,
+                            f16::ONE,
+                        )
+                    });
+                    Image::from_channels((16, 16), channels)
+                        .write()
+                        .to_file(path(i))
+                        .unwrap();
+                }
+            }
+            let broken = std::fs::OpenOptions::new()
+                .write(true)
+                .open(path(1))
+                .unwrap();
+            broken
+                .set_len(broken.metadata().unwrap().len() / 2)
+                .unwrap();
+            drop(broken);
+            let library = Arc::new(MediaLibrary::new(
+                MediaFormats::builtin(),
+                Arc::new(FrameCache::new(1 << 20)),
+            ));
+            let first = path(0);
+            library.info(&first, &open).unwrap();
+            for index in 0..3 {
+                let request = FrameRequest::new(index);
+                let result = if let Some(gpu) = &gpu {
+                    let time = rate.frame_to_time(index);
+                    library.prepare_frame(gpu, [(first.clone(), open, request, time)]);
+                    library
+                        .frame_at_ahead(&first, &open, &request, time, gpu)
+                        .and_then(|frame| gpu.read_back(&frame))
+                } else {
+                    library.frame_cpu(&first, &open, &request)
+                };
+                if index == 1 {
+                    assert!(result.is_err(), "{ext} should reject the truncated frame");
+                } else {
+                    let pixels = result.unwrap();
+                    assert!((pixels.pixel_f32(0, 0)[0] - index as f32 * 100. / 255.).abs() < 0.02);
+                }
+            }
+        }
+    }
 
     #[test]
     fn sequence_step_is_local_to_each_source_and_delivery() {

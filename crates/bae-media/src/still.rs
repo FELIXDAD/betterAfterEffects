@@ -123,6 +123,18 @@ fn open_file(path: &Path) -> Result<BufReader<File>, MediaError> {
         .map_err(|e| MediaError::io(path, e))
 }
 
+/// Reject implausible headers before a decoder allocates a full plane.
+/// Allow panoramas as well as square images up to 16K on each side.
+fn check_dimensions(path: &Path, width: u64, height: u64) -> Result<(), MediaError> {
+    if width == 0 || height == 0 || width.max(height) > 65536 || width * height > 16384 * 16384 {
+        return Err(MediaError::decode(
+            path,
+            format!("invalid or oversized image: {width} x {height}"),
+        ));
+    }
+    Ok(())
+}
+
 fn still_video(
     width: u32,
     height: u32,
@@ -182,6 +194,7 @@ impl MediaFormat for PngFormat {
             .read_info()
             .map_err(|e| MediaError::decode(path, e))?;
         let info = reader.info();
+        check_dimensions(path, info.width.into(), info.height.into())?;
         let has_alpha = matches!(
             info.color_type,
             png::ColorType::Rgba | png::ColorType::GrayscaleAlpha
@@ -275,6 +288,11 @@ pub(crate) fn decode_png_from(
     let mut reader = decoder
         .read_info()
         .map_err(|e| MediaError::decode(path, e))?;
+    check_dimensions(
+        path,
+        reader.info().width.into(),
+        reader.info().height.into(),
+    )?;
     let size = reader
         .output_buffer_size()
         .ok_or_else(|| MediaError::decode(path, "image too large"))?;
@@ -361,6 +379,7 @@ impl MediaFormat for JpegFormat {
         let info = decoder
             .info()
             .ok_or_else(|| MediaError::decode(path, "no JPEG header"))?;
+        check_dimensions(path, info.width.into(), info.height.into())?;
         let video = jpeg_video(info, decoder.icc_profile());
         Ok(Box::new(StillSource::new(
             path,
@@ -390,25 +409,49 @@ fn jpeg_video(info: zune_jpeg::ImageInfo, icc: Option<Vec<u8>>) -> VideoInfo {
 
 /// Read the frame and its own colour tags through a single handle.
 pub(crate) fn decode_jpeg(path: &Path) -> Result<CpuFrame, MediaError> {
+    use std::io::{Read, Seek};
     use zune_jpeg::zune_core::colorspace::ColorSpace;
     use zune_jpeg::zune_core::options::DecoderOptions;
 
     let options = DecoderOptions::default()
         .jpeg_set_out_colorspace(ColorSpace::RGBA)
+        .set_strict_mode(true)
         .set_max_width(1 << 16)
         .set_max_height(1 << 16);
-    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(open_file(path)?, options);
-    let data = decoder
-        .decode()
+    let mut input = open_file(path)?;
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(&mut input, options);
+    decoder
+        .decode_headers()
         .map_err(|e| MediaError::decode(path, format!("{e:?}")))?;
     let info = decoder
         .info()
         .ok_or_else(|| MediaError::decode(path, "no JPEG header"))?;
     let (width, height) = (u32::from(info.width), u32::from(info.height));
+    check_dimensions(path, width.into(), height.into())?;
+    // zune can synthesize pixels from an empty scan even in strict mode.
+    // Within the entropy stream a literal FF must be stuffed as FF 00.
+    let video = jpeg_video(info, decoder.icc_profile());
+    drop(decoder);
+    let mut first = [0; 2];
+    input
+        .read_exact(&mut first)
+        .map_err(|e| MediaError::io(path, e))?;
+    if first[0] == 0xff && first[1] != 0 {
+        return Err(MediaError::decode(path, "missing JPEG scan data"));
+    }
+    let pos = input
+        .stream_position()
+        .map_err(|e| MediaError::io(path, e))?;
+    input
+        .seek_relative(-(pos as i64))
+        .map_err(|e| MediaError::io(path, e))?;
+    let mut decoder = zune_jpeg::JpegDecoder::new_with_options(input, options);
+    let data = decoder
+        .decode()
+        .map_err(|e| MediaError::decode(path, format!("{e:?}")))?;
     if data.len() != width as usize * height as usize * 4 {
         return Err(MediaError::decode(path, "unexpected JPEG output size"));
     }
-    let video = jpeg_video(info, decoder.icc_profile());
     Ok(CpuFrame {
         width,
         height,
@@ -528,6 +571,7 @@ fn tiff_layout<R: std::io::Read + std::io::Seek>(
 
     let err = |e: tiff::TiffError| MediaError::decode(path, e);
     let (width, height) = decoder.dimensions().map_err(err)?;
+    check_dimensions(path, width.into(), height.into())?;
     let photometric: u16 = decoder
         .find_tag_unsigned(Tag::PhotometricInterpretation)
         .map_err(err)?
@@ -815,6 +859,10 @@ fn exr_video<'a>(
     let alpha = ids[3].is_some();
     let attrs = &header.shared_attributes;
     let display = attrs.display_window;
+    check_dimensions(path, display.size.0 as u64, display.size.1 as u64)?;
+    for part in headers {
+        check_dimensions(path, part.layer_size.0 as u64, part.layer_size.1 as u64)?;
+    }
     let float = header
         .channels
         .list
