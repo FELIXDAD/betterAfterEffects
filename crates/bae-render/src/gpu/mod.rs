@@ -507,6 +507,7 @@ impl Shared {
             #[cfg(target_os = "macos")]
             if blendable {
                 self.warm_one((format, BlendKind::Normal, Variant::AffineImage));
+                self.warm_one((format, BlendKind::Screen, Variant::AffineImage));
                 self.warm_one((format, BlendKind::Normal, Variant::MotionImage));
             }
             for &kind in kinds {

@@ -456,6 +456,38 @@ fn blending_with(s: &mut Survey, styles: bool, only: Option<&str>, layout: Layou
     }
 }
 
+/// Ten precomps of the comp's size over each other, screened, each with five
+/// turning shapes; every other one enlarged a little.
+fn screen_precomps(s: &mut Survey) {
+    let comp = s.comp.clone();
+    let [w, h] = s.size;
+    for p in 0..10 {
+        let inner = s.run(
+            "comp.create",
+            json!({"name": format!("Inner {p}"), "width": w, "height": h, "fps": 60}),
+        );
+        let inner = path(&inner["path"]);
+        for i in 0..5 {
+            let position = s.cell((i * 7 + p * 3) % 40, 40);
+            s.shape(&inner, i, position);
+        }
+        let at = [f64::from(w) / 2.0, f64::from(h) / 2.0];
+        let out = s.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "pre_comp", "source": inner, "position": at}),
+        );
+        let layer = path(&out["path"]);
+        if p % 2 == 1 {
+            s.set(
+                &layer,
+                "transform:scale",
+                Value::Vec3([110.0, 110.0, 100.0]),
+            );
+        }
+        s.layer_attr(&[layer], "blend_mode", Value::Enum("screen".into()));
+    }
+}
+
 /// Scene 8: one effect on 10 turning shapes.
 fn effect_layers(s: &mut Survey, match_name: &str, params: &[(u32, Value)]) {
     let comp = s.comp.clone();
@@ -608,6 +640,12 @@ fn groups() -> Vec<(&'static str, String, Build)> {
             "all_multiply".into(),
             Box::new(|s| blending_with(s, false, Some("multiply"), Layout::Grid)),
         ),
+        (
+            "blend",
+            "all_screen".into(),
+            Box::new(|s| blending_with(s, false, Some("screen"), Layout::Grid)),
+        ),
+        ("blend", "screen_precomps".into(), Box::new(screen_precomps)),
         (
             "blend",
             "modes_stacked".into(),
