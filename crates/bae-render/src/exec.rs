@@ -731,7 +731,7 @@ pub(crate) fn execute(
             (NodeKind::Mesh(mesh), None) => {
                 let px = node_pixels(node);
                 let target = pool.acquire(device, format, px, node.pixel_scale)?;
-                let depth_out = pool.acquire(device, mesh::DEPTH_OUT, px, node.pixel_scale)?;
+                let depth_out = pool.acquire_beside(device, mesh::DEPTH_OUT, &target)?;
                 let environments: Vec<_> = mesh
                     .models
                     .iter()

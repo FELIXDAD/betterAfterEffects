@@ -822,6 +822,17 @@ impl AnimEvaluator {
         if !fx.enabled {
             return;
         }
+        // Without sound the effect draws a flat line, along its path too.
+        if let Some(mask) = fx
+            .param(4)
+            .and_then(Value::as_prim_ref)
+            .and_then(|p| owner.masks.iter().find(|m| m.path == *p))
+        {
+            fx.params.push((
+                crate::effect::AUDIO_VISUAL_PATH,
+                Value::Bezier(mask.shape.clone()),
+            ));
+        }
         let n = |id, default| fx.param(id).and_then(Value::as_f64).unwrap_or(default);
         let duration = n(
             if spectrum { 10 } else { 7 },
@@ -909,16 +920,6 @@ impl AnimEvaluator {
         } else {
             visual_audio::waveform(&pcm, points)
         };
-        if let Some(mask) = fx
-            .param(4)
-            .and_then(Value::as_prim_ref)
-            .and_then(|p| owner.masks.iter().find(|m| m.path == *p))
-        {
-            fx.params.push((
-                crate::effect::AUDIO_VISUAL_PATH,
-                Value::Bezier(mask.shape.clone()),
-            ));
-        }
         fx.params.push((
             crate::effect::AUDIO_VISUAL_VALUES,
             Value::FloatList(envelope),

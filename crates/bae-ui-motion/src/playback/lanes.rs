@@ -394,10 +394,10 @@ struct Lane {
 /// How long nothing happens before the lanes compile the comp on screen.
 const QUIET: Duration = Duration::from_millis(300);
 
-fn comp_id(scene: &Scene) -> u64 {
+pub(super) fn comp_id(comp: &PrimPath) -> u64 {
     use std::hash::{BuildHasher, BuildHasherDefault};
     let hasher = BuildHasherDefault::<std::collections::hash_map::DefaultHasher>::default();
-    hasher.hash_one(&scene.key.path).max(1)
+    hasher.hash_one(comp).max(1)
 }
 
 /// The lanes started so far.
@@ -417,7 +417,7 @@ impl Lanes {
     /// further ahead.
     fn choose(&mut self, scene: &Scene, count: usize, soon: bool) -> usize {
         self.list.truncate(count);
-        let comp = comp_id(scene);
+        let comp = comp_id(&scene.key.path);
         let loads = || {
             let lanes = self.list.iter().enumerate();
             lanes.map(|(i, l)| (l.load.load(Ordering::Relaxed), i))
@@ -474,7 +474,7 @@ impl Lanes {
     /// Whether one of `count` lanes has not compiled `scene`'s comp as it is
     /// now, and none is doing it.
     fn cold(&self, scene: &Scene, count: usize) -> bool {
-        let comp = comp_id(scene);
+        let comp = comp_id(&scene.key.path);
         let lanes = self.list.iter().take(count);
         let done = lanes
             .clone()
@@ -490,7 +490,7 @@ impl Lanes {
 
     /// Has the first cold lane ([`Self::cold`]) compile the comp of `version`.
     fn get_ready(&mut self, version: Version, count: usize, epoch: u64, time: Time) {
-        let comp = comp_id(&version.scene);
+        let comp = comp_id(&version.scene.key.path);
         let knows = |l: &Lane| l.knows.load(Ordering::Relaxed) == comp;
         let lane = self.list.iter().take(count).position(|l| !knows(l));
         let lane = lane.unwrap_or_else(|| {
@@ -571,7 +571,7 @@ fn run_lane(
                         started.elapsed().as_secs_f64() * 1e3,
                         done.err().unwrap_or_else(|| "ready".into())
                     );
-                    knows.store(comp_id(&scene), Ordering::Relaxed);
+                    knows.store(comp_id(&scene.key.path), Ordering::Relaxed);
                     #[cfg(test)]
                     shared.readied.fetch_add(1, Ordering::Relaxed);
                 }
@@ -603,18 +603,23 @@ fn run_lane(
                 ));
             }
             let scene = version.scene.clone();
+            let comp = comp_id(&scene.key.path);
+            let knew = knows.load(Ordering::Relaxed) == comp;
             let local = local.get_or_insert_with(|| Evaluate::new(scene.clone(), gpu.clone()));
             local.retarget(&scene);
             let prepared = local.frame(version, epoch, time, stride).and_then(|job| {
                 // Superseded meanwhile: no graph for it.
                 wanted().then(|| local.plan(job, disk)).transpose()
             });
-            knows.store(comp_id(&scene), Ordering::Relaxed);
+            knows.store(comp, Ordering::Relaxed);
             match prepared {
                 Ok(Some(planned)) => {
                     if let Some((busy, passed)) = local.share {
                         let mut state = shared.state.lock().unwrap();
                         state.worked.push((busy, passed));
+                        if knew {
+                            state.work = Some((comp, started.elapsed()));
+                        }
                     }
                     tracing::debug!(
                         "playback: {:.3} s prepared in {:.0} ms",

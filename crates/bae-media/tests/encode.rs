@@ -305,3 +305,86 @@ fn abort_deletes_the_movie_and_bad_settings_fail_early() {
     .with_alpha(AlphaMode::Straight);
     assert!(encoders.create(&h264_alpha).is_err());
 }
+
+/// Colours survive, whatever matrix the file is tagged with: movies below
+/// 720 lines are BT.601, larger ones BT.709. (Frames were once converted with
+/// BT.709 in both, which moved saturated colours of the small ones by 22 of
+/// 255 levels.) Mid tones are not darker either.
+#[cfg(target_arch = "aarch64")]
+#[test]
+fn colours_come_back_at_every_size() {
+    let dir = tempfile::tempdir().unwrap();
+    let colours: [[u8; 3]; 9] = [
+        [255, 0, 0],
+        [0, 255, 0],
+        [0, 0, 255],
+        [255, 255, 0],
+        [0, 255, 255],
+        [255, 0, 255],
+        [128, 128, 128],
+        [40, 60, 30],
+        [180, 90, 200],
+    ];
+    let (bar, mut worst) = (64, 0.0_f32);
+    for (height, bits, codec, limit) in [
+        (480, 8, VideoCodec::H264, 1.6),
+        (720, 8, VideoCodec::H264, 1.6),
+        (480, 8, VideoCodec::Hevc, 1.6),
+        (720, 8, VideoCodec::Hevc, 1.6),
+        (480, 10, VideoCodec::Hevc, 1.0),
+        (720, 10, VideoCodec::Hevc, 1.0),
+        (480, 10, VideoCodec::ProRes(ProResProfile::Hq), 1.0),
+        (720, 10, VideoCodec::ProRes(ProResProfile::Hq), 1.0),
+        (480, 10, VideoCodec::ProRes(ProResProfile::P4444), 1.0),
+        (720, 10, VideoCodec::ProRes(ProResProfile::P4444), 1.0),
+    ] {
+        let width = bar * colours.len() as u32;
+        let path = dir.path().join("c.mov");
+        let mut settings = EncodeSettings::new(&path, codec, width, height, FrameRate::FPS_24)
+            .with_alpha(AlphaMode::Opaque);
+        settings.bit_depth = bits;
+        settings.bit_rate = Some(40_000_000);
+        let mut data = Vec::new();
+        for _ in 0..height {
+            for x in 0..width {
+                let [r, g, b] = colours[(x / bar) as usize];
+                data.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        let frame = CpuFrame {
+            width,
+            height,
+            format: PixelFormat::Rgba8,
+            data,
+            alpha: AlphaMode::Opaque,
+            color: ColorInfo::srgb(),
+            pixel_aspect: PixelAspect::SQUARE,
+        };
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        for _ in 0..3 {
+            encoder.push_frame(&frame).unwrap();
+        }
+        encoder.finish().unwrap();
+        let mut source = MediaFormats::builtin()
+            .open(&path, &OpenOptions::default())
+            .unwrap();
+        let out = source.decode_cpu(&FrameRequest::new(1)).unwrap();
+        let mut bias = 0.0;
+        for (i, colour) in colours.iter().enumerate() {
+            let at = out.pixel_f32(i as u32 * bar + bar / 2, height / 2);
+            for k in 0..3 {
+                let off = at[k] * 255.0 - f32::from(colour[k]);
+                bias += off / 27.0;
+                worst = worst.max(off.abs());
+                assert!(
+                    off.abs() <= limit,
+                    "{codec:?} {bits} bit, {height} lines, {colour:?}: {:?}",
+                    at.map(|v| v * 255.0)
+                );
+            }
+        }
+        println!("{codec:?} {bits} bit {height}: worst {worst:.2}, bias {bias:+.2}");
+        worst = 0.0;
+        assert!(bias.abs() < 0.2, "{codec:?} {bits} bit, {height}: {bias}");
+    }
+}
