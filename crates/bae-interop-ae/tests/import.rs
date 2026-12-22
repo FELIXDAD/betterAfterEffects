@@ -4922,3 +4922,81 @@ fn empty_paths_and_variable_feather_round_trip() {
     assert_reads_back_as("paths", &r, &report, &file, false);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// An effect nothing defines (its plug-in is not installed): each number is
+/// written as a slider with its range. AE 26.2.1 does not open a file with
+/// one that has none ("the file's data is missing").
+#[test]
+fn sliders_of_an_unknown_plug_in_have_a_range() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t4");
+    let effects = PrimPath::new(&format!("{}/layers/controls/effects", report.comps[0])).unwrap();
+    let effect = r.stage.prim(&effects).unwrap().children()[0].clone();
+    let old = r.stage.prim(&effect).unwrap();
+    let set = |attr: &str, value| bae_model::Op::SetValue {
+        path: effect.clone(),
+        attr: attr.to_owned(),
+        value,
+    };
+    let mut ops: Vec<bae_model::Op> = old
+        .attr_names()
+        .into_iter()
+        .filter(|a| a.starts_with("param:") || *a == "definition")
+        .map(|a| set(a, None))
+        .collect();
+    let values = [
+        ("match_name", Value::String("BAE test plug-in".into())),
+        ("param:0001", Value::Float(12.25)),
+        ("param:0002", Value::Float(-250.0)),
+        ("param:0003", Value::Int(3000)),
+        ("param:0004", Value::Bool(true)),
+        ("param:0005", Value::Color([0.0, 0.2, 1.0, 1.0])),
+        ("param:0006", Value::Vec2([10.0, 20.0])),
+    ];
+    ops.extend(values.iter().map(|(a, v)| set(a, Some(v.clone()))));
+    r.stage
+        .transact(&r.author, "Plug-in", |tx| {
+            ops.into_iter().try_for_each(|op| tx.apply(op))
+        })
+        .unwrap();
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t4"))).unwrap();
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("plugin_bae.aep"), &bytes).unwrap();
+    }
+    let range = |id: &str| {
+        let at = |from: usize, what: &[u8]| {
+            let found = bytes[from..].windows(what.len()).position(|w| w == what);
+            from + found.unwrap_or_else(|| panic!("{id}: no {what:?}"))
+        };
+        // The stream, after the definition.
+        let name = format!("BAE test plug-in-{id}\0");
+        let start = at(at(0, name.as_bytes()) + 1, name.as_bytes());
+        let number = |at: usize| f64::from_be_bytes(bytes[at + 8..at + 16].try_into().unwrap());
+        let (min, max) = (at(start, b"tdum"), at(start, b"tduM"));
+        assert!(max < at(start + 1, b"tdmn"), "{id}: another's range");
+        (number(min), number(max))
+    };
+    assert_eq!(range("0001"), (0.0, 100.0));
+    assert_eq!(range("0002"), (-250.0, 100.0));
+    assert_eq!(range("0003"), (0.0, 3000.0));
+    let dir = tempdir();
+    let file = dir.join("plugin.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    let layer = format!("{}/layers/controls/effects", again.comps[0]);
+    let read = &back.stage.prim(&PrimPath::new(&layer).unwrap()).unwrap();
+    let read = read.children()[0].clone();
+    for (attr, value) in &values[1..] {
+        let got = back.value(read.as_str(), attr);
+        let same = match (&got, value) {
+            // Without a definition a number is all that is known.
+            (Some(Value::Float(a)), Value::Int(b)) => *a == *b as f64,
+            (Some(Value::Float(a)), Value::Bool(b)) => *a == f64::from(u8::from(*b)),
+            (a, b) => a.as_ref() == Some(b),
+        };
+        assert!(same, "{attr}: {got:?}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
