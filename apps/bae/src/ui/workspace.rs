@@ -215,6 +215,7 @@ pub fn edit_notice_action(
 pub fn plugin_notice_template(kind: bae_plugin::NoticeKind) -> &'static str {
     use bae_plugin::NoticeKind as K;
     match kind {
+        // Shown as a number of plug-ins instead (`crate::plugin_failures`).
         K::LoadFailed => "Plugin {plugin} could not be loaded and is disabled: {detail}",
         K::RenderFailed => "Plugin {plugin} failed to render a frame: {detail}",
         K::Crashed => "Plugin {plugin} crashed and will be restarted: {detail}",

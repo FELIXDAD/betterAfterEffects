@@ -613,6 +613,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         agent_pointers: crate::collab::AgentPointers::default(),
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
+        plugin_failures: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -732,6 +733,8 @@ struct Shell {
     /// When the notice became “… is editing …”: a change right after it
     /// (the drag that started it ending) does not clear it.
     editing_notice_at: Option<Instant>,
+    /// Plug-ins that could not be loaded and the user has not looked at.
+    plugin_failures: crate::plugin_failures::PluginFailures,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -1135,6 +1138,12 @@ impl Shell {
             bae_ui::settings::ACTION => self
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
+            crate::plugin_failures::SHOW => {
+                self.set_notice(String::new());
+                if let Some(alert) = self.plugin_failures.take_alert() {
+                    self.workspace.alert(PendingAlert::new(alert));
+                }
+            }
             CANCEL_SAVE => {
                 self.document.cancel_save();
                 self.set_notice(String::new());
@@ -2403,13 +2412,19 @@ impl Shell {
     }
 
     /// Plugin problems (a plugin failed to load, crashed or was disabled) in
-    /// the status bar; the latest wins.
+    /// the status bar; the latest wins. All that failed to load share a line.
     fn show_plugin_notices(&mut self) {
-        let notice = self
-            .app
-            .resource::<bae_plugin::PluginRuntime>()
-            .and_then(|r| r.take_notices().pop());
-        if let Some(notice) = notice {
+        let Some(runtime) = self.app.resource::<bae_plugin::PluginRuntime>() else {
+            return;
+        };
+        let mut notices = runtime.take_notices();
+        if self.plugin_failures.collect(&mut notices) {
+            let (text, action) = self.plugin_failures.notice();
+            self.set_notice(text);
+            if let Some(view) = &mut self.view {
+                view.status.notice_action = Some(action);
+            }
+        } else if let Some(notice) = notices.pop() {
             self.set_notice(ui::plugin_notice(&notice));
         }
     }
