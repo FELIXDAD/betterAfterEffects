@@ -42,16 +42,20 @@ fn height(soft: u32, technique: u32, size: f32, p: vec2f) -> f32 {
     return 0.5+clamp(along/(2.*(size+1.)),-0.5,0.5);
 }
 
-// The light the bevel's slope at `p` gets (`side` -1: were it turned over);
-// flat ground gets `level`.
-fn facing(op: Op, p: vec2f, side: f32) -> f32 {
+// How steep the bevel is at `p`. Summed up, not kept in a table: Windows'
+// shader compiler does not write a vector's component by a variable index.
+fn slope(op: Op, p: vec2f) -> vec2f {
     let technique=u32(op.options.z);
-    var row: array<vec3f,3>;
-    for(var y=0;y<3;y++) { for(var x=0;x<3;x++) {
-        row[y][x]=height(op.soft,technique,op.options.w,p+vec2f(f32(x-1),f32(y-1)));
-    }}
-    let rows=row[0]+row[1]+row[2];
-    let columns=row[2]-row[0];
-    let slope=vec2f(rows.z-rows.x,columns.x+columns.y+columns.z)*op.light.z*side/6.;
-    return saturate((op.geometry.z+dot(slope,op.light.xy))/sqrt(1.+dot(slope,slope)));
+    var sum=vec2f(0);
+    for(var i=0u;i<9u;i++) {
+        let d=vec2f(f32(i%3u),f32(i/3u))-1.;
+        if all(d==vec2f(0)) {continue;}
+        sum+=d*height(op.soft,technique,op.options.w,p+d);
+    }
+    return sum*op.light.z/6.;
+}
+// The light a slope gets (`side` -1: were it turned over); flat ground gets
+// `level`.
+fn facing(op: Op, steep: vec2f, side: f32) -> f32 {
+    return saturate((op.geometry.z+side*dot(steep,op.light.xy))/sqrt(1.+dot(steep,steep)));
 }
