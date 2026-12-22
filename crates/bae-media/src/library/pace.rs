@@ -1,6 +1,62 @@
 //! Per-sequence feedback for the two queues. Short windows compare the bytes
 //! delivered by concurrent readers. A pause starts a fresh comparison.
+use crate::sequence::SequencePlayback;
+use crate::{FrameRate, Time};
 use std::time::{Duration, Instant};
+
+/// Map scheduled comp times through the local slope of the layer's
+/// time mapping, including reverse and nested or stretched footage.
+/// Quantize only at the end: several comp times can name one member.
+pub(super) fn planned(
+    clock: &SequencePlayback,
+    previous: Option<(Time, Time)>,
+    source: Time,
+    rate: FrameRate,
+) -> (f64, Vec<i64>) {
+    let current = rate.time_to_frame(source);
+    let Some((prior, then)) = previous else {
+        return (0., Vec::new());
+    };
+    let dt = (clock.at - prior).as_seconds();
+    let ds = (source - then).as_seconds();
+    if dt == 0. || ds == 0. {
+        return (0., Vec::new());
+    }
+    let moved = current.saturating_sub(rate.time_to_frame(then));
+    // A scrub has no queued timeline. Stay close to the last gesture,
+    // never extrapolating a jump across the composition.
+    if clock.fps == 0. || dt.abs() > 0.25 || ds.abs() > 0.5 {
+        if moved == 0 {
+            return (0., Vec::new());
+        }
+        let step = if moved.unsigned_abs() <= super::READ_AHEAD_SKIP as u64 {
+            moved
+        } else {
+            moved.signum()
+        };
+        return (
+            0.,
+            vec![
+                current.saturating_add(step),
+                current.saturating_add(2 * step),
+            ],
+        );
+    }
+    let slope = ds / dt;
+    let fps = clock
+        .fps
+        .min(rate.as_f64() * clock.speed * slope.abs())
+        .clamp(0., 240.);
+    let mut members = Vec::with_capacity(clock.upcoming.len());
+    for offset in &clock.upcoming {
+        let time = Time::from_seconds(source.as_seconds() + offset.as_seconds() * slope);
+        let index = rate.time_to_frame(time);
+        if index != current && !members.contains(&index) {
+            members.push(index);
+        }
+    }
+    (fps, members)
+}
 
 pub(super) const MAX_READERS: usize = 32;
 
@@ -85,8 +141,11 @@ impl Pace {
     /// Parallel reads, distance to read, distance to decode. A renderer can
     /// consume compressed input much farther ahead than full GPU frames.
     pub(super) fn window(&self, now: Instant, fps: f64, free: u64) -> (usize, usize, usize) {
-        if fps <= 0. || free == 0 {
+        if free == 0 {
             return (1, 0, 0);
+        }
+        if fps <= 0. {
+            return (2, 2, 2);
         }
         let limit = self
             .backoff
@@ -106,6 +165,45 @@ impl Pace {
 mod tests {
     use super::*;
     #[test]
+    fn scheduled_frames_follow_stretch_reverse_and_slow_footage() {
+        let comp = FrameRate::new(240, 1);
+        let t = |i| comp.frame_to_time(i);
+        let mut c = SequencePlayback {
+            at: t(16),
+            fps: 240.,
+            speed: 1.,
+            upcoming: vec![t(7), t(15), t(15), t(24)],
+        };
+        let prev = Some((t(8), t(12)));
+        assert_eq!(planned(&c, prev, t(28), comp), (240., vec![42, 58, 76]));
+        assert_eq!(
+            planned(&c, Some((t(8), t(108))), t(100), comp).1,
+            vec![93, 85, 76]
+        );
+        c.upcoming = (1..=240).map(t).collect();
+        let (fps, ahead) = planned(&c, Some((t(8), t(8))), t(16), FrameRate::FPS_29_97);
+        assert!((fps - 29.97).abs() < 0.001);
+        assert_eq!(ahead.len(), 30);
+        assert!(ahead.windows(2).all(|w| w[1] == w[0] + 1));
+        c.upcoming.clear();
+        assert!(planned(&c, prev, t(28), comp).1.is_empty());
+        c.fps = 0.;
+        assert_eq!(
+            planned(&c, Some((t(14), t(14))), t(16), comp).1,
+            vec![18, 20]
+        );
+        assert_eq!(
+            planned(&c, Some((t(18), t(18))), t(16), comp).1,
+            vec![14, 12]
+        );
+        assert!(planned(&c, Some((t(8), t(16))), t(16), comp).1.is_empty());
+        assert_eq!(
+            planned(&c, Some((t(0), t(0))), t(300), comp).1,
+            vec![301, 302]
+        );
+    }
+
+    #[test]
     fn latency_sizes_the_read_window_but_not_the_decode_window() {
         let mut pace = Pace::default();
         let now = Instant::now();
@@ -113,7 +211,7 @@ mod tests {
         pace.decoded(Duration::from_millis(12));
         assert_eq!(pace.window(now, 240., 768 << 20), (18, 22, 4));
         assert_eq!(pace.window(now, 240., 432526 * 3), (3, 2, 2));
-        assert_eq!(pace.window(now, 0., 768 << 20), (1, 0, 0));
+        assert_eq!(pace.window(now, 0., 768 << 20), (2, 2, 2));
         assert_eq!(pace.window(now, 240., 0), (1, 0, 0));
         pace.read = Duration::from_millis(410);
         assert_eq!(pace.window(now, 240., 768 << 20).0, 32);

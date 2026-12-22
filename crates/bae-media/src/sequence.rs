@@ -15,7 +15,21 @@ use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind, SequenceInfo};
 use crate::source::{MediaError, MediaFormat, MediaSource, check_index};
-use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, is_valid_rate};
+use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, Time, is_valid_rate};
+
+/// The timeline's actual render order, shared by all sequences in one
+/// presentation. Each layer maps comp offsets to its own source clock.
+#[derive(Clone, Debug)]
+pub struct SequencePlayback {
+    /// Current composition time.
+    pub at: Time,
+    /// Requested presentations per second (zero during a scrub).
+    pub fps: f64,
+    /// Preview clock divided by the composition rate.
+    pub speed: f64,
+    /// Signed composition offsets, in the order the renderer wants them.
+    pub upcoming: Vec<Time>,
+}
 
 enum Member {
     Memory(Vec<u8>),

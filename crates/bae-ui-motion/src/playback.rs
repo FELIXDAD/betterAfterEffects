@@ -612,6 +612,34 @@ enum Work {
 }
 
 impl Mailbox {
+    /// Already queued jobs come before the remaining requests. This is a
+    /// snapshot only: the preview clock still owns all frame selection.
+    fn sequence_playback(&self, at: Time) -> bae_media::sequence::SequencePlayback {
+        let mut schedule = bae_media::sequence::SequencePlayback {
+            at,
+            fps: 0.,
+            speed: 0.,
+            upcoming: Vec::new(),
+        };
+        let Some(d) = self
+            .demand
+            .as_ref()
+            .filter(|d| d.range.duration() > d.rate.frame_duration())
+        else {
+            return schedule;
+        };
+        schedule.fps = d.preview_fps / (1. + f64::from(d.skip));
+        schedule.speed = d.preview_fps / d.rate.as_f64();
+        let after = self.queued.iter().skip_while(|t| **t != at).skip(1);
+        for &time in after.chain(&d.times) {
+            let offset = time - at;
+            if time != at && (time < at) == d.reverse && !schedule.upcoming.contains(&offset) {
+                schedule.upcoming.push(offset);
+            }
+        }
+        schedule
+    }
+
     /// Whether `scene` is what is asked for now: its frames may be kept.
     fn is_current(&self, scene: &Scene) -> bool {
         let demand = self.demand.as_ref();
@@ -2230,21 +2258,9 @@ fn render_worker(
             let (shared, epoch) = (shared.clone(), job.epoch);
             Arc::new(move || shared.state.lock().unwrap().epoch == epoch)
         };
-        let (fps, speed) = shared
-            .state
-            .lock()
-            .unwrap()
-            .demand
-            .as_ref()
-            .filter(|d| d.range.duration() > d.rate.frame_duration())
-            .map_or((0., 0.), |d| {
-                (
-                    d.preview_fps / (1. + f64::from(d.skip)),
-                    d.preview_fps / d.rate.as_f64(),
-                )
-            });
+        let schedule = shared.state.lock().unwrap().sequence_playback(job.time);
         let result = bae_render::effect::with_frame_wanted(wanted, || {
-            bae_render::footage::with_playback_rate(fps, speed, || {
+            bae_render::footage::with_sequence_playback(schedule, || {
                 engine.render(
                     &job.stage,
                     &job.rc,

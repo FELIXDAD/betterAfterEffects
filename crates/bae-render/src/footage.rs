@@ -7,20 +7,25 @@
 
 #![cfg_attr(not(feature = "media"), allow(dead_code))]
 
+#[cfg(feature = "media")]
+use bae_media::sequence::SequencePlayback;
+
+#[cfg(feature = "media")]
 thread_local! {
-    static PLAYBACK: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+    static PLAYBACK: std::cell::RefCell<Option<SequencePlayback>> = const { std::cell::RefCell::new(None) };
 }
 
-/// Scope the preview clock and its speed relative to the comp to this
-/// render thread. A stationary playhead demands only the frame under it.
-pub fn with_playback_rate<T>(fps: f64, speed: f64, render: impl FnOnce() -> T) -> T {
-    struct Restore(Option<(f64, f64)>);
+/// Scope upcoming render times to this render thread. Nested renders
+/// restore the previous schedule, even when a source unwinds.
+#[cfg(feature = "media")]
+pub fn with_sequence_playback<T>(schedule: SequencePlayback, render: impl FnOnce() -> T) -> T {
+    struct Restore(Option<SequencePlayback>);
     impl Drop for Restore {
         fn drop(&mut self) {
-            PLAYBACK.set(self.0);
+            PLAYBACK.set(self.0.take());
         }
     }
-    let _restore = Restore(PLAYBACK.replace(Some((fps, speed))));
+    let _restore = Restore(PLAYBACK.replace(Some(schedule)));
     render()
 }
 
@@ -302,9 +307,11 @@ mod imp {
     impl crate::source::FrameBatch for FootageBatch {
         fn flush(&mut self, _: &mut crate::source::BatchTarget<'_>) {
             for group in self.0.drain(..) {
-                group
-                    .library
-                    .prepare_frame(&group.gpu, group.requests, super::PLAYBACK.get());
+                super::PLAYBACK.with_borrow(|schedule| {
+                    group
+                        .library
+                        .prepare_frame(&group.gpu, group.requests, schedule.as_ref())
+                });
             }
         }
     }

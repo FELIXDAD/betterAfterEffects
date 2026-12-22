@@ -53,7 +53,7 @@ use crate::cache::{FrameCache, FrameKey, source_id_for};
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
-use crate::sequence::SequenceRead;
+use crate::sequence::{SequencePlayback, SequenceRead};
 use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions, frame_at};
 use crate::time::Time;
 
@@ -328,6 +328,7 @@ struct Sources {
 struct FrameJob {
     file: Arc<OpenFile>,
     source: SourceKey,
+    source_time: Time,
     request: FrameRequest,
     gpu: Arc<MediaGpu>,
     // Taken from the queue only after this job reserves its full output.
@@ -433,7 +434,7 @@ struct QueueState {
     /// are already cached or there is no room for a speculative job.
     visible_movies: HashSet<u64>,
     previous: Vec<FrameKey>,
-    directions: HashMap<FrameKey, i64>,
+    times: HashMap<FrameKey, (Time, Time)>,
     wanted: HashSet<FrameKey>,
     pending: VecDeque<FrameJob>,
     ready: VecDeque<(FrameJob, SequenceRead)>,
@@ -474,7 +475,12 @@ impl QueueState {
         }
     }
 
-    fn replace(&mut self, jobs: Vec<FrameJob>, cache: &FrameCache, playback: Option<(f64, f64)>) {
+    fn replace(
+        &mut self,
+        jobs: Vec<FrameJob>,
+        cache: &FrameCache,
+        playback: Option<&SequencePlayback>,
+    ) {
         self.budget = cache.stats().budget;
         self.visible_movies.clear();
         self.visible_movies.extend(
@@ -500,7 +506,7 @@ impl QueueState {
         let now = Instant::now();
         let pressure = crate::memory::under_pressure();
         let previous = std::mem::take(&mut self.previous);
-        let directions = std::mem::take(&mut self.directions);
+        let times = std::mem::take(&mut self.times);
         let mut streams = Vec::new();
         let mut remaining = self.budget;
         // Demand first across all layers. Then one frame per stream per
@@ -515,40 +521,33 @@ impl QueueState {
             remaining -= job.output_bytes();
             self.decoding.insert(key);
             if job.file.sequence.is_some() && !pressure && job.working_bytes() <= self.budget {
-                let source_fps = job
+                let rate = job
                     .file
                     .info
                     .video
                     .as_ref()
                     .and_then(|v| v.frame_rate)
-                    .map_or(30., |r| r.as_f64());
-                let (fps, speed) = playback.unwrap_or((source_fps, 1.));
-                let target = fps.min(source_fps * speed).clamp(0., 240.);
-                // A repeated source frame (slow footage) or a skipped
-                // presentation does not mean the playhead stopped.
-                let step = match playback {
-                    Some(_) if target > 0. => {
-                        let prior = previous
-                            .iter()
-                            .filter(|k| k.source == key.source && k.variant == key.variant)
-                            .min_by_key(|k| k.index.abs_diff(key.index));
-                        prior.and_then(|p| {
-                            let sign = key.index.cmp(&p.index) as i64;
-                            if sign == 0 {
-                                directions.get(p).copied()
-                            } else {
-                                Some(
-                                    sign * ((source_fps * speed / fps).round() as i64)
-                                        .clamp(1, READ_AHEAD_SKIP),
-                                )
-                            }
+                    .unwrap_or(crate::FrameRate::FPS_30);
+                let (target, mut indices) = if let Some(clock) = playback {
+                    let prior = previous
+                        .iter()
+                        .filter(|k| k.source == key.source && k.variant == key.variant)
+                        .min_by_key(|k| k.index.abs_diff(key.index))
+                        .and_then(|p| times.get(p).copied());
+                    self.times.insert(key, (clock.at, job.source_time));
+                    pace::planned(clock, prior, job.source_time, rate)
+                } else {
+                    // Non-interactive renders have no preview clock.
+                    let indices = play_step(&previous, key)
+                        .map(|step| {
+                            (1..=MAX_READERS as i64 + 4)
+                                .map(|n| key.index.saturating_add(n * step))
+                                .collect()
                         })
-                    }
-                    Some(_) => None,
-                    None => play_step(&previous, key),
+                        .unwrap_or_default();
+                    (rate.as_f64().min(240.), indices)
                 };
-                if let Some(step) = step {
-                    self.directions.insert(key, step);
+                if !indices.is_empty() {
                     let (slots, read, decode) =
                         job.file.pace.lock().window(now, target, self.read_budget);
                     let distance = if job.read_limit() != 0 {
@@ -557,27 +556,27 @@ impl QueueState {
                     } else {
                         decode
                     };
-                    streams.push((job.clone(), step, distance, decode));
+                    indices.truncate(distance);
+                    streams.push((job.clone(), indices, decode));
                 }
             }
             self.previous.push(key);
             self.schedule(job, cache);
         }
         remaining = remaining.min(self.budget / READ_AHEAD_SHARE);
-        let horizon = streams.iter().map(|s| s.2).max().unwrap_or(0);
-        for distance in 1..=horizon {
-            for (job, step, read, decode) in &streams {
-                if distance > *read {
+        let horizon = streams.iter().map(|s| s.1.len()).max().unwrap_or(0);
+        for distance in 0..horizon {
+            for (job, indices, decode) in &streams {
+                let Some(&index) = indices.get(distance) else {
                     continue;
-                }
-                let index = job.request.index.saturating_add(distance as i64 * step);
+                };
                 if clamp_index(&job.file.info, index) != index {
                     continue;
                 }
                 let mut next = job.clone();
                 next.request.index = index;
                 let key = next.key();
-                if distance <= *decode
+                if distance < *decode
                     && next.output_bytes() <= remaining
                     && self.decoding.insert(key)
                 {
@@ -756,7 +755,7 @@ impl DecodeQueue {
         self: &Arc<Self>,
         library: &Arc<MediaLibrary>,
         jobs: Vec<FrameJob>,
-        playback: Option<(f64, f64)>,
+        playback: Option<&SequencePlayback>,
     ) {
         let mut state = self.state.lock();
         state.replace(jobs, &library.cache, playback);
@@ -926,7 +925,7 @@ impl DecodeQueue {
     fn remove(&self, id: u64) {
         let mut state = self.state.lock();
         state.visible_movies.remove(&id);
-        state.directions.retain(|k, _| k.source != id);
+        state.times.retain(|k, _| k.source != id);
         state.pending.retain(|j| j.file.id != id);
         state.wanted.retain(|k| k.source != id);
         state.discard_stale_reads();
@@ -1512,13 +1511,13 @@ impl MediaLibrary {
     /// Submit all visible sources of the same render before drawing the
     /// first one. Only frames actually used by the graph may start a movie
     /// decoder. Image sequences can also read ahead in either direction.
-    /// Playback supplies requested presentations per second and the
-    /// playback clock divided by comp fps. Zero means a stationary scrub.
+    /// Playback supplies the next times in render order, or an empty
+    /// schedule while scrubbing. Other callers have no preview clock.
     pub fn prepare_frame(
         self: &Arc<Self>,
         gpu: &Arc<MediaGpu>,
         requests: impl IntoIterator<Item = (PathBuf, OpenOptions, FrameRequest, Time)>,
-        playback: Option<(f64, f64)>,
+        playback: Option<&SequencePlayback>,
     ) {
         let jobs = {
             let sources = self.sources.lock();
@@ -1532,6 +1531,7 @@ impl MediaLibrary {
                     Some(FrameJob {
                         file,
                         source,
+                        source_time: time,
                         request,
                         gpu: gpu.clone(),
                         pixels: Vec::new(),
@@ -2466,6 +2466,7 @@ mod tests {
                 options,
             },
             request: FrameRequest::new(index),
+            source_time: rate.frame_to_time(index),
             gpu: gpu.clone(),
             pixels: Vec::new(),
         };
@@ -2510,22 +2511,29 @@ mod tests {
         assert_eq!(state.buffered, 0);
         assert_eq!(state.working_bytes, 0);
 
-        // Repeated delivery of one low-rate source keeps useful work.
-        // A scrub demands only the new position, then reversal predicts
-        // backwards. Compressed read-ahead must be released on pause.
-        let play = Some((240., 1.));
-        state.replace(vec![job(1)], &large, play);
-        state.replace(vec![job(2)], &large, play);
-        let anticipated = state.wanted.clone();
-        state.replace(vec![job(2)], &large, play);
-        assert_eq!(state.wanted, anticipated);
+        // Only scheduled members, in presentation order. On reversal,
+        // drop stale compressed frames, including on pause.
+        let mut clock = SequencePlayback {
+            at: rate.frame_to_time(1),
+            fps: 240.,
+            speed: 1.,
+            upcoming: vec![rate.frame_to_time(2)],
+        };
+        state.replace(vec![job(1)], &large, Some(&clock));
+        clock.at = rate.frame_to_time(2);
+        state.replace(vec![job(2)], &large, Some(&clock));
+        assert!(!state.wanted.contains(&job(3).key()));
         if !crate::memory::under_pressure() {
-            assert!(state.wanted.contains(&job(3).key()));
+            assert!(state.wanted.contains(&job(4).key()));
             assert_eq!(state.read_limits[&file.id], 1);
         }
-        state.replace(vec![job(4)], &large, Some((0., 0.)));
-        assert_eq!(state.wanted.len(), 1);
-        state.replace(vec![job(3)], &large, play);
+        clock.upcoming.clear();
+        clock.fps = 0.;
+        clock.at = rate.frame_to_time(4);
+        state.replace(vec![job(4)], &large, Some(&clock));
+        assert_eq!(state.pending[0].request.index, 4);
+        clock.at = rate.frame_to_time(3);
+        state.replace(vec![job(3)], &large, Some(&clock));
         assert!(state.pending.iter().all(|j| j.request.index <= 3));
         assert!(!state.retire_idle());
         state.pending.pop_front();
