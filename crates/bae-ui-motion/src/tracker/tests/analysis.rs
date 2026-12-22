@@ -482,7 +482,12 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
     .unwrap();
     assert_eq!(solution.frames.len(), 3);
     assert!(solution.points.len() > 100 && solution.error < 0.75);
-    assert!(solution.frames[2].camera.position().length() > 1.);
+    // The plate moved 6 pixels.
+    let depth = solution.points.values().map(|p| p.world[2]).sum::<f64>();
+    let depth = depth / solution.points.len() as f64;
+    let camera = solution.frames[2].camera;
+    let moved = camera.position().length() / depth * camera.zoom;
+    assert!((moved - 6.).abs() < 0.5, "{moved}");
     assert!(
         tracker
             .measure(&gpu, &blank, &blank, 0, false, &mut ids)

@@ -1,9 +1,10 @@
 //! Sparse reconstruction in AE coordinates (+X right, +Y down, +Z forward).
 pub const FEATURES_SHADER: &str = include_str!("features.wgsl");
 pub mod attach;
+mod bundle;
 mod geometry;
-mod initialize;
 mod math;
+mod shot;
 use crate::{
     query,
     util::{ensure_unlocked, fail, set},
@@ -91,9 +92,19 @@ pub struct Frame {
     pub camera: Pose,
     pub samples: Vec<Sample>,
 }
+/// What a shot was solved as (the effect's "Method Used").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Method {
+    #[default]
+    Typical,
+    Flat,
+    Tripod,
+}
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Solution {
     pub settings: Settings,
+    #[serde(default)]
+    pub method: Method,
     pub size: [u32; 2],
     pub frames: Vec<Frame>,
     pub points: BTreeMap<u32, Landmark>,
@@ -115,65 +126,49 @@ pub struct Measurements {
     pub layer_from_comp: [f64; 6],
 }
 
+const STOPPED: &str = "Tracking stopped";
+
+/// Step 2: the cameras and points that explain the measurements.
 pub fn solve(
     size: [u32; 2],
-    mut frames: Vec<Measurements>,
+    frames: Vec<Measurements>,
     settings: Settings,
-    cancelled: impl Fn() -> bool,
+    cancelled: impl Fn() -> bool + Sync,
 ) -> Result<Solution, String> {
     if frames.len() < 2 || size.contains(&0) {
         return Err(SHORT.into());
     }
-    let check = || {
-        if cancelled() {
-            Err("Tracking stopped".to_string())
-        } else {
-            Ok(())
-        }
-    };
-    let width = f64::from(size[0]);
-    let specified = if settings.shot == 4 {
+    let zoom = if settings.shot == 4 {
         if !(0. < settings.angle && settings.angle < 180.) {
             return Err("Specify a horizontal angle of view between 0 and 180 degrees".into());
         }
-        Some(crate::camera::lens::zoom_from_angle(settings.angle, width))
+        Some(crate::camera::lens::zoom_from_angle(
+            settings.angle,
+            f64::from(size[0]),
+        ))
     } else {
         None
     };
-    check()?;
-    let scale = width.max(f64::from(size[1]));
+    if cancelled() {
+        return Err(STOPPED.into());
+    }
     if frames.iter().any(|f| f.samples.len() < 6) {
         return Err(FEATURES.into());
     }
-    initialize::split_tracks(&mut frames, size, check)?;
-    let attempt = |method| {
-        reconstruct(
-            &frames,
-            scale,
-            Settings { method, ..settings },
-            specified,
-            check,
-        )
-    };
-    let reconstruction = attempt(settings.method).or_else(|error| {
-        // Pure rotation can have poor two-view support on a noisy or blurred
-        // shot. Verify a constrained model across the shot before giving up.
-        if settings.method != 1 {
-            return Err(error);
-        }
-        check()?;
-        attempt(5).or_else(|_| {
-            check()?;
-            attempt(4)
-        })
-    })?;
-    let Reconstruction {
-        cameras,
-        points,
-        error,
-    } = reconstruction;
+    let shot = shot::Shot::new(&frames, size, zoom, settings.shot == 2);
+    if shot.cut() {
+        return Err(LINKS.into());
+    }
+    // Threads of its own: previews wait for the shared ones.
+    let threads = rayon::ThreadPoolBuilder::new()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let solved = threads.install(|| shot.solve(settings, &cancelled))?;
+    let method = solved.method;
+    let (cameras, points, error) = shot.export(solved)?;
     Ok(Solution {
         settings,
+        method,
         size,
         points,
         error,
@@ -190,192 +185,6 @@ pub fn solve(
     })
 }
 
-struct Reconstruction {
-    cameras: Vec<Pose>,
-    points: BTreeMap<u32, Landmark>,
-    error: f64,
-}
-
-fn reconstruct(
-    frames: &[Measurements],
-    scale: f64,
-    settings: Settings,
-    specified: Option<f64>,
-    check: impl Fn() -> Result<(), String> + Copy,
-) -> Result<Reconstruction, String> {
-    let initialize::Seed {
-        start,
-        mut zoom,
-        pan,
-        plane,
-        mut scene,
-    } = initialize::choose(frames, scale, settings, specified, check)?;
-    let variable = settings.shot == 2;
-    let mut cameras = vec![Pose::new(zoom); frames.len()];
-    let mut by_point: BTreeMap<u32, Vec<(usize, DVec2)>> = BTreeMap::new();
-    for (i, frame) in frames.iter().enumerate() {
-        let samples = &frame.samples;
-        for &s in samples {
-            by_point.entry(s.id).or_default().push((i, s.xy()));
-        }
-    }
-    let seeds: std::collections::BTreeSet<_> = scene.keys().copied().collect();
-    // Grow in both directions from the selected reference. Newly visible points
-    // need a real baseline before joining the depth solve.
-    for i in (start + 1..frames.len()).chain((0..start).rev()) {
-        let samples = &frames[i].samples;
-        check()?;
-        let previous = if i > start { i - 1 } else { i + 1 };
-        cameras[i] = geometry::refine(cameras[previous], samples, &scene, pan, variable, true)
-            .ok_or(LINKS)?;
-        for s in samples {
-            if seeds.contains(&s.id) {
-                continue;
-            }
-            let obs = &by_point[&s.id];
-            let &(j, xy) = if i > start {
-                &obs[obs.partition_point(|(j, _)| *j < start)]
-            } else {
-                &obs[obs.partition_point(|(j, _)| *j <= start) - 1]
-            };
-            // Update short-baseline depths as the camera moves away. The first
-            // pair alone can have less parallax than the measurement noise.
-            if scene.contains_key(&s.id)
-                && (pan || plane.is_some() || !matches!(i.abs_diff(j), 4 | 12 | 24 | 48))
-            {
-                continue;
-            }
-            let c = cameras[j];
-            let ray = c.quat() * (xy / c.zoom).extend(1.);
-            let point = if pan {
-                Some(ray * zoom)
-            } else if let Some(normal) = plane {
-                let depth = (zoom - normal.dot(c.position())) / normal.dot(ray);
-                (depth > 0. && depth.is_finite()).then(|| c.position() + ray * depth)
-            } else if i != j && c.position().distance(cameras[i].position()) > 0.025 {
-                let first = obs.partition_point(|(k, _)| *k < i.min(j));
-                let end = obs.partition_point(|(k, _)| *k <= i.max(j));
-                geometry::triangulate(obs[first..end].iter().map(|&(k, xy)| (cameras[k], xy)))
-            } else {
-                None
-            };
-            if let Some(p) = point
-                && c.pixel(p).is_some_and(|v| v.distance(xy) < 2.)
-                && cameras[i].pixel(p).is_some_and(|v| v.distance(s.xy()) < 2.)
-            {
-                scene.insert(s.id, p);
-            }
-        }
-    }
-    // Block coordinate bundle adjustment: solve 3D points against all their rays, then
-    // re-estimate each camera against the same world. The seed camera fixes the gauge.
-    let rounds = if pan || plane.is_some() {
-        1
-    } else if settings.detailed {
-        10
-    } else {
-        5
-    };
-    for _ in 0..rounds {
-        check()?;
-        if !pan && plane.is_none() {
-            for (&id, obs) in &by_point {
-                if let Some(p) = geometry::adjust_point(&cameras, obs, scene.get(&id).copied()) {
-                    scene.insert(id, p);
-                }
-            }
-        }
-        for (i, frame) in frames.iter().enumerate() {
-            if i == start {
-                continue;
-            }
-            let samples = &frame.samples;
-            check()?;
-            cameras[i] = geometry::refine(cameras[i], samples, &scene, pan, variable, false)
-                .ok_or(UNSTABLE)?;
-        }
-        if specified.is_none() && !variable && !pan && plane.is_none() {
-            let (mut num, mut den) = (0., 0.);
-            for (i, frame) in frames.iter().enumerate() {
-                let samples = &frame.samples;
-                for s in samples {
-                    if let Some(x) = scene.get(&s.id).and_then(|&p| cameras[i].pixel(p)) {
-                        let u = x / zoom;
-                        let w = 1. / (1. + x.distance_squared(s.xy()));
-                        num += w * u.dot(s.xy());
-                        den += w * u.length_squared();
-                    }
-                }
-            }
-            if den > 0. {
-                zoom = (num / den).clamp(scale * 0.1, scale * 10.);
-                for c in &mut cameras {
-                    c.zoom = zoom;
-                }
-            }
-        }
-    }
-    // Keep the exported world aligned to the first camera, regardless of seed.
-    let origin = cameras[0];
-    let inverse = origin.quat().conjugate();
-    for c in &mut cameras {
-        c.center = (inverse * (c.position() - origin.position())).to_array();
-        c.rotation = (inverse * c.quat()).normalize().to_array();
-    }
-    for p in scene.values_mut() {
-        *p = inverse * (*p - origin.position());
-    }
-    let mut points = BTreeMap::new();
-    let (mut sum, mut count) = (0., 0);
-    for (id, p) in scene {
-        let obs = &by_point[&id];
-        let err: Option<f64> = obs
-            .iter()
-            .map(|&(i, xy)| {
-                cameras[i]
-                    .pixel(p)
-                    .map(|v| v.distance(xy))
-                    .filter(|e| *e <= 8.)
-            })
-            .sum();
-        if let Some(e) = err
-            && obs.len() >= 2
-            && e / (obs.len() as f64) < 4.
-        {
-            sum += e;
-            count += obs.len();
-            points.insert(
-                id,
-                Landmark {
-                    world: p.to_array(),
-                    error: e / (obs.len() as f64),
-                },
-            );
-        }
-    }
-    if points.len() < 6
-        || frames.iter().zip(&cameras).any(|(f, c)| {
-            f.samples
-                .iter()
-                .filter(|s| {
-                    points
-                        .get(&s.id)
-                        .and_then(|p| c.pixel(DVec3::from_array(p.world)))
-                        .is_some_and(|v| v.distance(s.xy()) < 4.)
-                })
-                .take(6)
-                .count()
-                < 6
-        })
-    {
-        return Err(UNSTABLE.into());
-    }
-    Ok(Reconstruction {
-        cameras,
-        points,
-        error: sum / count as f64,
-    })
-}
 pub const RECORDED_SETTINGS: &str = "tracker:settings";
 pub struct Record;
 #[derive(Serialize, Deserialize, JsonSchema)]
