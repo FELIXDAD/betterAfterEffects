@@ -13,8 +13,8 @@ use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
 use bae_gpu::wgpu;
 use bae_model::{FrameRate, PrimPath, Stage, Time, Value};
 use bae_render::{
-    AssetFiles, FootageRef, LayerContent, OutputAlpha, RenderComp, RenderLayer, RenderPurpose,
-    RenderRequest, Renderer, RendererConfig,
+    FootageRef, LayerContent, OutputAlpha, RenderComp, RenderLayer, RenderPurpose, RenderRequest,
+    Renderer, RendererConfig,
 };
 use bae_ui::Accessible as _;
 use bae_ui::theme::{self, color};
@@ -101,8 +101,7 @@ struct Gpu {
     registry: Arc<ViewportTextureRegistry>,
     id: ViewportTextureId,
     renderer: Renderer,
-    assets: AssetFiles,
-    last: Option<(PrimPath, Time, u64)>,
+    last: Option<(PrimPath, Time, u64, u64)>,
 }
 
 impl Gpu {
@@ -122,17 +121,34 @@ impl Gpu {
             registry,
             id,
             renderer,
-            assets: AssetFiles::new(None),
             last: None,
         }
     }
 
     /// The frame of `footage` at `time` (rendered when it changed); its egui handle.
-    fn frame(&mut self, stage: &Stage, footage: &Footage, time: Time) -> Option<u64> {
-        let key = (footage.asset.clone(), time, stage.revision());
+    fn frame(
+        &mut self,
+        stage: &Stage,
+        footage: &Footage,
+        time: Time,
+        snapshot: &crate::footage_status::Snapshot,
+    ) -> Option<u64> {
+        if self
+            .last
+            .as_ref()
+            .is_none_or(|key| key.3 != snapshot.generation)
+        {
+            self.renderer.refresh_preview_footage();
+        }
+        let key = (
+            footage.asset.clone(),
+            time,
+            stage.revision(),
+            snapshot.generation,
+        );
         if self.last.as_ref() != Some(&key) {
             let view = stage.prim(&footage.asset)?;
-            let file = self.assets.file(&view).ok().flatten();
+            let file = snapshot.files.get(&footage.asset).cloned();
             let [w, h] = footage.size;
             let mut comp = RenderComp::new(footage.asset.clone(), w.max(1), h.max(1));
             let content = match footage.solid_color(stage) {
@@ -191,6 +207,9 @@ impl Gpu {
                 .renderer
                 .render_frame_with(&comp, &request, None)
                 .ok()?;
+            if frame.incomplete {
+                return None;
+            }
             let target = self
                 .renderer
                 .output_texture(&frame, OutputAlpha::Premultiplied, None);
@@ -426,7 +445,14 @@ impl Panel for FootagePanel {
         if let Some(f) = &footage {
             let stage = cx.stage;
             let time = self.time;
-            if let Some(handle) = self.gpu(cx).and_then(|g| g.frame(stage, f, time)) {
+            if let Some(snapshot) = crate::footage_status::FootageStatus::shared(ui.ctx()).snapshot(
+                stage,
+                cx.resources,
+                ui.ctx(),
+            ) && let Some(handle) = self
+                .gpu(cx)
+                .and_then(|g| g.frame(stage, f, time, &snapshot))
+            {
                 let [w, h] = f.size.map(|v| v.max(1) as f32);
                 let w = w * self.display.aspect(stage, Some(&f.asset));
                 // Fit (AE's default magnification for the Footage panel), never

@@ -31,6 +31,7 @@ const DEPTH: usize = 3;
 #[derive(Clone, PartialEq, Eq)]
 struct SceneKey {
     revision: u64,
+    files: u64,
     path: PrimPath,
     resolution: [u32; 2],
     nested_switches: bool,
@@ -64,6 +65,9 @@ impl SceneKey {
         if self.revision != old.revision {
             what.push("project");
         }
+        if self.files != old.files {
+            what.push("media files");
+        }
         if self.path != old.path {
             what.push("comp");
         }
@@ -90,6 +94,7 @@ impl SceneKey {
 
     fn same_view(&self, other: &Self) -> bool {
         self.path == other.path
+            && self.files == other.files
             && self.resolution == other.resolution
             && self.nested_switches == other.nested_switches
             && self.display == other.display
@@ -101,6 +106,7 @@ impl SceneKey {
 
 struct Scene {
     key: SceneKey,
+    files: Arc<crate::footage_status::Snapshot>,
     snapshot: PreviewSnapshot,
     sources: Option<PreviewSources>,
     effects: Option<PreviewEffects>,
@@ -979,8 +985,11 @@ impl PlaybackPreview {
         let effects = resources.get::<PreviewEffects>();
         let float = crate::project::render_depth(stage) == bae_render::BitDepth::Float32
             && crate::display_color::extended_display().is_some();
+        let files = crate::footage_status::FootageStatus::shared(repaint)
+            .snapshot(stage, resources, repaint)?;
         let key = SceneKey {
             revision: stage.revision(),
+            files: files.generation,
             path: path.clone(),
             resolution,
             nested_switches: crate::prefs::current(resources)
@@ -1034,6 +1043,7 @@ impl PlaybackPreview {
             }
             let scene = Arc::new(Scene {
                 key,
+                files,
                 snapshot: PreviewSnapshot::take(stage),
                 sources: sources.cloned(),
                 effects: effects.cloned(),
@@ -1057,6 +1067,7 @@ impl PlaybackPreview {
             state.demand = Some(Demand {
                 scene: Arc::new(Scene {
                     key,
+                    files,
                     snapshot: PreviewSnapshot::take(stage),
                     sources: sources.cloned(),
                     effects: effects.cloned(),
@@ -1337,6 +1348,7 @@ impl Evaluate {
         let mut eval = Evaluator::new();
         eval.set_image_samples(Some(samples.clone()));
         let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
+        anim.set_preview_files(scene.files.files.clone());
         anim.set_nested_switches(scene.key.nested_switches);
         Ok(Self {
             disk_revision: scene.snapshot.disk_revision(),
@@ -1404,7 +1416,8 @@ impl Evaluate {
     /// resolution, the display transform, the comp or the switches).
     fn retarget(&mut self, scene: Arc<Scene>) {
         let (old, new) = (&self.scene.key, &scene.key);
-        if old.sources != new.sources
+        if old.files != new.files
+            || old.sources != new.sources
             || old.effects != new.effects
             || old.nested_switches != new.nested_switches
         {
@@ -1412,6 +1425,7 @@ impl Evaluate {
             self.samples = Arc::new(bae_anim::ImageSamples::new());
             self.eval.set_image_samples(Some(self.samples.clone()));
         }
+        self.anim.set_preview_files(scene.files.files.clone());
         self.anim.set_nested_switches(new.nested_switches);
         self.scene = scene;
     }
@@ -1469,6 +1483,7 @@ impl Evaluate {
 
 /// Registers `scene`'s layer sources and effects with `engine`.
 fn sync_engine(engine: &mut RenderEngine, scene: &Scene) {
+    engine.sync_files(&scene.files);
     engine.anim.set_nested_switches(scene.key.nested_switches);
     if let Some(sources) = &scene.sources {
         for entry in sources.0.snapshot().iter() {
@@ -1715,7 +1730,11 @@ fn idle(shared: &Shared) -> bool {
 fn disk_key(job: &Job, engine: &RenderEngine, binary_stamp: u64) -> Option<u64> {
     use bae_render::{LayerContent, RenderComp};
     use std::hash::{Hash, Hasher};
-    fn media_versions(comp: &RenderComp, state: &mut impl Hasher) -> Option<()> {
+    fn media_versions(
+        comp: &RenderComp,
+        files: &crate::footage_status::Snapshot,
+        state: &mut impl Hasher,
+    ) -> Option<()> {
         for l in &comp.layers {
             if l.effects.iter().any(|e| {
                 matches!(
@@ -1726,11 +1745,11 @@ fn disk_key(job: &Job, engine: &RenderEngine, binary_stamp: u64) -> Option<u64> 
                 return None;
             }
             match &l.content {
-                LayerContent::Comp(c) => media_versions(c, state)?,
+                LayerContent::Comp(c) => media_versions(c, files, state)?,
                 LayerContent::Footage(f) => {
                     let mut path = f.file.clone()?;
                     if let Some(rate) = f.sequence {
-                        if f.blend.is_some() {
+                        if f.blend.is_some() || f.alphabetical {
                             return None;
                         }
                         let n =
@@ -1746,9 +1765,9 @@ fn disk_key(job: &Job, engine: &RenderEngine, binary_stamp: u64) -> Option<u64> 
                             width = n.digits
                         ));
                     }
-                    let meta = std::fs::metadata(&path).ok()?;
-                    meta.len().hash(state);
-                    meta.modified().ok()?.hash(state);
+                    let (len, modified) = files.stamps.get(&path)?;
+                    len.hash(state);
+                    (*modified)?.hash(state);
                 }
                 _ => {}
             }
@@ -1763,7 +1782,7 @@ fn disk_key(job: &Job, engine: &RenderEngine, binary_stamp: u64) -> Option<u64> 
     job.scene.key.effects.hash(&mut state);
     job.time.hash(&mut state);
     engine.renderer.content_hash(&job.rc).hash(&mut state);
-    media_versions(&job.rc, &mut state)?;
+    media_versions(&job.rc, &job.scene.files, &mut state)?;
     Some(state.finish())
 }
 
@@ -1786,7 +1805,7 @@ fn render_worker(
     engine.renderer.yield_to_ui(true);
     // Frames follow one another while jobs are queued (see the idle branch).
     engine.renderer.set_continuous_preview(true);
-    let mut synced: Option<(Option<u64>, Option<u64>)> = None;
+    let mut synced = None;
     // The project version the engine's evaluator caches hold.
     let mut evaluated: Option<u64> = None;
     // Packing one mapped 4K picture can take more than a refresh. Pack two
@@ -1851,7 +1870,11 @@ fn render_worker(
             );
             continue;
         }
-        let generations = (job.scene.key.sources, job.scene.key.effects);
+        let generations = (
+            job.scene.key.sources,
+            job.scene.key.effects,
+            job.scene.key.files,
+        );
         if synced != Some(generations) {
             sync_engine(&mut engine, &job.scene);
             synced = Some(generations);
@@ -2801,6 +2824,7 @@ mod tests {
     fn float_frames_are_cached_apart() {
         let key = |float| SceneKey {
             revision: 1,
+            files: 0,
             path: PrimPath::new("/comps/c").unwrap(),
             resolution: [1, 1],
             nested_switches: false,

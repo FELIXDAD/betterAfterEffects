@@ -40,6 +40,7 @@ impl TimelinePanel {
         last_visible: bool,
         switch_input: switches::SwitchInput,
         layers: &super::TimelineLayers,
+        unavailable: &crate::footage_status::Items,
         parent_items: &[&str],
         key_rects: &mut Vec<(Rect, KeyRef)>,
     ) {
@@ -290,11 +291,7 @@ impl TimelinePanel {
                             .and_then(bae_model::Value::as_prim_ref)
                             .cloned()
                     })
-                    .is_some_and(|source| {
-                        self.footage_status
-                            .items(stage, cx.resources, ui.ctx())
-                            .contains_key(&source)
-                    });
+                    .is_some_and(|source| unavailable.contains_key(&source));
                 paint_layer_type(ui.painter(), stage, layer, icon_c, missing);
                 // Double-click opens a precomp or renames an ordinary layer.
                 let name_rect = Rect::from_min_max(

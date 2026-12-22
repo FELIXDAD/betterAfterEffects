@@ -139,7 +139,7 @@ pub struct ProjectPanel {
     rows_cache: std::cell::RefCell<Option<RowsCache>>,
     /// Footage whose file is missing or cannot be read (AE's colour-bars
     /// icon and italic name).
-    footage_status: crate::footage_status::FootageStatus,
+    unavailable: crate::footage_status::Items,
 }
 
 struct RowsCache {
@@ -317,14 +317,8 @@ pub(crate) fn is_container(path: &PrimPath) -> bool {
 }
 
 impl ProjectPanel {
-    /// The rows shown; `base`: the folder relative footage paths start from
-    /// (the search "Missing Footage" lists footage whose file is not found).
-    fn rows(
-        &self,
-        stage: &Stage,
-        base: Option<std::path::PathBuf>,
-        effects: Option<&crate::effects::EffectRegistries>,
-    ) -> Vec<Row> {
+    /// The rows shown, filtered by the latest background scan for Missing Footage.
+    fn rows(&self, stage: &Stage, effects: Option<&crate::effects::EffectRegistries>) -> Vec<Row> {
         let needle = self.search.trim().to_lowercase();
         let missing_footage = is_search(&needle, MISSING_FOOTAGE);
         // The Find Missing searches look at files and effects: never cached.
@@ -349,16 +343,19 @@ impl ProjectPanel {
             None
         };
         let missing_only = missing_footage || missing_comps.is_some();
-        let resolver = bae_model::asset::AssetResolver::new(base, Vec::new());
         let matches = |c: &PrimPath, name: &str| {
             if let Some(comps) = &missing_comps {
                 comps.contains(c)
             } else if missing_footage {
                 item_kind(stage, c) == Some(ItemKind::Footage)
+                    && matches!(
+                        self.unavailable.get(c),
+                        Some(crate::footage_status::Unavailable::Missing)
+                    )
                     && stage
                         .prim(c)
-                        .and_then(|v| bae_model::asset::AssetFile::from_prim(&v))
-                        .is_some_and(|f| resolver.resolve(&f).is_missing())
+                        .and_then(|v| bae_model::AssetFile::from_prim(&v))
+                        .is_some()
             } else {
                 needle.is_empty() || name.contains(&needle)
             }
@@ -457,11 +454,7 @@ impl ProjectPanel {
                 _ => Icon::Footage,
             };
             // AE: a missing item's thumbnail is its colour bars.
-            if self
-                .footage_status
-                .items(stage, cx.resources, ui.ctx())
-                .contains_key(path)
-            {
+            if self.unavailable.contains_key(path) {
                 crate::footage_status::paint_icon(p, thumb.shrink(1.0));
             } else {
                 icons::paint(
@@ -671,7 +664,7 @@ impl ProjectPanel {
         stage: &Stage,
         effects: Option<&crate::effects::EffectRegistries>,
     ) -> Vec<PrimPath> {
-        self.rows(stage, None, effects)
+        self.rows(stage, effects)
             .into_iter()
             .map(|r| r.path)
             .collect()
@@ -711,6 +704,11 @@ impl Panel for ProjectPanel {
         let session = common::session(cx.resources);
         session.lock().sync(cx.stage);
         let stage = cx.stage;
+        self.unavailable = crate::footage_status::FootageStatus::shared(ui.ctx()).items(
+            stage,
+            cx.resources,
+            ui.ctx(),
+        );
         // Another panel asked to rename an item here (the Timeline's Rename).
         if let Some(p) = session.lock().rename_item.take()
             && stage.has_prim(&p)
@@ -750,31 +748,17 @@ impl Panel for ProjectPanel {
         ui.add_space(7.0);
 
         let width = ui.available_width();
-        let base = cx
-            .resources
-            .get::<bae_ui::files::ProjectFile>()
-            .and_then(|f| f.get())
-            .map(|loc| {
-                // Relative paths start at the `.bae` folder, or next to a `.baez`.
-                let packaged = loc
-                    .extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("baez"));
-                match loc.parent() {
-                    Some(dir) if packaged => dir.to_owned(),
-                    _ => loc,
-                }
-            });
         let effects = crate::effects::registries(cx.resources);
-        // Proxies whose file is not found (the square shows a warning).
-        let proxy_files = bae_model::asset::AssetResolver::new(base.clone(), Vec::new());
+        let unavailable = self.unavailable.clone();
         let proxy_missing = |item: &PrimPath| {
-            bae_model::asset::proxy_of(stage, item)
-                .and_then(|p| stage.prim(&p))
-                .and_then(|v| bae_model::asset::AssetFile::from_prim(&v))
-                .is_some_and(|f| proxy_files.resolve(&f).is_missing())
+            bae_model::asset::proxy_of(stage, item).is_some_and(|p| {
+                matches!(
+                    unavailable.get(&p),
+                    Some(crate::footage_status::Unavailable::Missing)
+                )
+            })
         };
-        let rows = self.rows(stage, base, effects.as_ref());
-        let unavailable = self.footage_status.items(stage, cx.resources, ui.ctx());
+        let rows = self.rows(stage, effects.as_ref());
         let footer_h = 25.0;
         // The 20 pt header (with its lines) above the list, the column
         // scroll bar and the footer below it.
@@ -1306,7 +1290,7 @@ impl Panel for ProjectPanel {
         ) {
             let effects = crate::effects::registries(cx.resources);
             let rows: Vec<PrimPath> = self
-                .rows(cx.stage, None, effects.as_ref())
+                .rows(cx.stage, effects.as_ref())
                 .into_iter()
                 .map(|r| r.path)
                 .collect();

@@ -419,9 +419,6 @@ impl MarqueeBase {
 #[derive(Default)]
 pub struct TimelinePanel {
     eval: EvalCache,
-    /// Footage whose file is missing or cannot be read (AE's colour-bars
-    /// icon before the layer's name).
-    footage_status: crate::footage_status::FootageStatus,
     pub(crate) expanded: HashSet<String>,
     /// Layers Shift+` twirled closed with their revealed properties kept:
     /// the reveal they keep (a new P, S … shows the layer again).
@@ -1894,6 +1891,11 @@ impl TimelinePanel {
             }
         }
         let mut hovered_layer = None;
+        let unavailable = crate::footage_status::FootageStatus::shared(ui.ctx()).items(
+            cx.stage,
+            cx.resources,
+            ui.ctx(),
+        );
         let scrolled = area.show_rows(&mut child, ROW_H, rows.len(), |ui, range| {
             let mut outline = ui.new_child(egui::UiBuilder::new().id_salt("outline_rows"));
             let mut clip = ui.clip_rect();
@@ -1932,6 +1934,7 @@ impl TimelinePanel {
                     i + 1 == visible_end,
                     switch_input,
                     &layers,
+                    &unavailable,
                     &parent_items,
                     &mut key_rects,
                 );

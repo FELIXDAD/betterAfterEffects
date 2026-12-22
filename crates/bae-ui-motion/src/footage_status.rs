@@ -36,79 +36,156 @@ impl Unavailable {
     }
 }
 
-type Items = Arc<HashMap<PrimPath, Unavailable>>;
+pub(crate) type Items = Arc<HashMap<PrimPath, Unavailable>>;
+type Stamp = (u64, Option<std::time::SystemTime>);
 
-/// How often the files are looked up again while nothing changes.
+/// A complete, immutable view for all the consumers of one preview scene.
+/// Paths, including those of proxies, and their disk-cache stamps are published together.
+#[derive(Default)]
+pub(crate) struct Snapshot {
+    pub files: Arc<HashMap<PrimPath, PathBuf>>,
+    pub stamps: HashMap<PathBuf, Stamp>,
+    pub generation: u64,
+    items: Items,
+}
+
+impl Snapshot {
+    /// The graph can be gone by the time a change is spotted. Its shared
+    /// decoder survives, including a failed open or a cached sequence member.
+    fn invalidate_changes(&self, next: &Self, library: &bae_media::MediaLibrary) {
+        for (path, old) in &self.stamps {
+            if next.stamps.get(path) != Some(old) {
+                library.invalidate(path);
+            }
+        }
+        if !self.stamps.is_empty() {
+            for path in next.stamps.keys() {
+                if !self.stamps.contains_key(path) {
+                    library.invalidate(path);
+                }
+            }
+        }
+    }
+}
+
 const RECHECK: Duration = Duration::from_secs(4);
+
+#[derive(Default, PartialEq, Eq)]
+struct Inputs {
+    project: Option<PathBuf>,
+    files: Vec<(PrimPath, Option<AssetFile>)>,
+    /// Whether each sequence uses alphabetical ordering.
+    sequences: HashMap<PrimPath, bool>,
+}
 
 #[derive(Default)]
 struct State {
-    items: Items,
-    /// The stage revision and time of the last check started (the revision
-    /// moves on without a check after edits that leave footage alone).
-    started: Option<(u64, Instant)>,
+    revision: Option<u64>,
+    inputs: Arc<Inputs>,
+    checked: Option<Instant>,
     running: bool,
+    snapshot: Arc<Snapshot>,
 }
 
-/// The unavailable footage items of the open project.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct FootageStatus {
     state: Arc<Mutex<State>>,
 }
 
 impl FootageStatus {
-    /// The items known to be unavailable; starts a new check when the
-    /// project changed or a few seconds passed.
-    pub(crate) fn items(&self, stage: &Stage, resources: &Resources, ctx: &egui::Context) -> Items {
+    /// Project, Timeline and viewers of one window use one scan.
+    pub fn shared(ctx: &egui::Context) -> Self {
+        ctx.data_mut(|data| {
+            data.get_temp_mut_or_default::<Self>(egui::Id::new("footage status"))
+                .clone()
+        })
+    }
+
+    pub fn items(&self, stage: &Stage, resources: &Resources, ctx: &egui::Context) -> Items {
+        self.snapshot(stage, resources, ctx)
+            .map_or_else(Items::default, |s| s.items.clone())
+    }
+
+    /// A new set of references needs its first scan before the viewer can
+    /// request frames. Periodic scans keep serving the previous snapshot.
+    pub fn snapshot(
+        &self,
+        stage: &Stage,
+        resources: &Resources,
+        ctx: &egui::Context,
+    ) -> Option<Arc<Snapshot>> {
         let mut state = self.state.lock().unwrap();
-        // Keeps the stage's change journal on: `footage_changed` reads it.
+        let project = resources
+            .get::<bae_ui::files::ProjectFile>()
+            .and_then(|p| p.get());
+        // Keep the change journal enabled for footage_changed.
         let _ = stage.changes_since(stage.revision());
-        let due = match state.started {
-            None => true,
-            Some((revision, at)) => {
-                at.elapsed() >= RECHECK
-                    || (revision != stage.revision() && {
-                        let footage = footage_changed(stage, revision);
-                        if !footage {
-                            // A layer moved, a value changed: no footage
-                            // listing and file check on the UI thread.
-                            state.started = Some((stage.revision(), at));
-                        }
-                        footage
-                    })
-            }
-        };
-        if due && !state.running {
-            let files = footage_files(stage);
-            if files.is_empty() {
-                state.items = Items::default();
-                state.started = Some((stage.revision(), Instant::now()));
-            } else {
-                state.running = true;
-                state.started = Some((stage.revision(), Instant::now()));
-                let project = resources
-                    .get::<bae_ui::files::ProjectFile>()
-                    .and_then(|p| p.get());
-                let library = crate::media_library::shared(resources);
-                let shared = self.state.clone();
-                let ctx = ctx.clone();
-                let spawned = std::thread::Builder::new()
-                    .name("bae-footage-status".into())
-                    .spawn(move || {
-                        let items = Arc::new(check(project, library.as_deref(), files));
-                        let mut state = shared.lock().unwrap();
-                        if *state.items != *items {
-                            ctx.request_repaint();
-                        }
-                        state.items = items;
-                        state.running = false;
-                    });
-                if spawned.is_err() {
-                    state.running = false;
-                }
+        if state.inputs.project != project
+            || state
+                .revision
+                .is_none_or(|r| r != stage.revision() && footage_changed(stage, r))
+        {
+            let inputs = Inputs::new(project, stage);
+            if *state.inputs != inputs {
+                state.inputs = Arc::new(inputs);
+                state.checked = None;
             }
         }
-        state.items.clone()
+        state.revision = Some(stage.revision());
+        // Dropping the last reference still needs a worker to retire the old decoders.
+        if state.inputs.files.is_empty() && state.snapshot.stamps.is_empty() {
+            if state.checked.is_none() {
+                state.snapshot = Arc::new(Snapshot {
+                    generation: state.snapshot.generation + 1,
+                    ..Snapshot::default()
+                });
+                state.checked = Some(Instant::now());
+            }
+            return Some(state.snapshot.clone());
+        }
+        if !state.running && state.checked.is_none_or(|at| at.elapsed() >= RECHECK) {
+            state.running = true;
+            let inputs = state.inputs.clone();
+            let previous = state.snapshot.clone();
+            let library = crate::media_library::shared(resources);
+            let shared = self.state.clone();
+            let repaint = ctx.clone();
+            let spawned = std::thread::Builder::new()
+                .name("bae-footage-status".into())
+                .spawn(move || {
+                    let mut next = check(&inputs, library.as_deref());
+                    let changed = previous.files != next.files || previous.stamps != next.stamps;
+                    next.generation = previous.generation + u64::from(changed);
+                    if changed && let Some(library) = library {
+                        previous.invalidate_changes(&next, &library);
+                    }
+                    let mut state = shared.lock().unwrap();
+                    state.running = false;
+                    let stale = !Arc::ptr_eq(&inputs, &state.inputs);
+                    let redraw =
+                        stale || changed || state.checked.is_none() || previous.items != next.items;
+                    if !stale {
+                        state.snapshot = Arc::new(next);
+                        state.checked = Some(Instant::now());
+                    }
+                    drop(state);
+                    if redraw {
+                        repaint.request_repaint();
+                    }
+                    repaint.request_repaint_after(RECHECK);
+                });
+            if let Err(e) = spawned {
+                tracing::warn!("footage status: {e}");
+                state.running = false;
+                ctx.request_repaint_after(RECHECK);
+            }
+        }
+        if let Some(at) = state.checked
+            && !state.running
+        {
+            ctx.request_repaint_after(RECHECK.saturating_sub(at.elapsed()));
+        }
+        state.checked.map(|_| state.snapshot.clone())
     }
 }
 
@@ -130,58 +207,150 @@ pub(crate) fn footage_changed(stage: &Stage, revision: u64) -> bool {
     })
 }
 
-/// The footage items of `stage` with their files (`None`: a placeholder,
-/// or an item whose file AE did not know).
-fn footage_files(stage: &Stage) -> Vec<(PrimPath, Option<AssetFile>)> {
-    stage
-        .traverse()
-        .into_iter()
-        .filter_map(|item| {
-            let prim = stage.prim(&item)?;
+impl Inputs {
+    fn new(project: Option<PathBuf>, stage: &Stage) -> Self {
+        let mut inputs = Self {
+            project,
+            ..Self::default()
+        };
+        for item in stage.traverse() {
+            let Some(prim) = stage.prim(&item) else {
+                continue;
+            };
             if !prim.is_a(&bae_model::PrimType::ASSET) {
-                return None;
+                continue;
             }
             let kind = prim.value("kind").and_then(bae_model::Value::as_str);
-            if matches!(kind, Some("solid" | "audio" | "vector" | "model")) {
-                return None;
+            let file = AssetFile::from_prim(&prim);
+            if file.is_none() && matches!(kind, Some("solid" | "audio" | "vector" | "model")) {
+                continue;
             }
-            Some((item, AssetFile::from_prim(&prim)))
-        })
-        .collect()
+            if kind == Some("sequence") {
+                let alphabetical = prim
+                    .value("sequence:pattern")
+                    .and_then(bae_model::Value::as_str)
+                    .is_some_and(|n| n.starts_with("*."));
+                inputs.sequences.insert(item.clone(), alphabetical);
+            }
+            inputs.files.push((item, file));
+        }
+        inputs
+    }
 }
 
-/// Looks the files up as the renderer does.
-fn check(
-    project: Option<PathBuf>,
-    library: Option<&bae_media::MediaLibrary>,
-    files: Vec<(PrimPath, Option<AssetFile>)>,
-) -> HashMap<PrimPath, Unavailable> {
-    let assets = match &project {
+/// Resolve different links concurrently, without queuing a thread per layer.
+/// All filesystem access, including opening a package, stays on the workers.
+fn check(inputs: &Inputs, library: Option<&bae_media::MediaLibrary>) -> Snapshot {
+    let assets = match &inputs.project {
         Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
             Ok(assets) => assets,
-            Err(_) => return HashMap::new(),
+            Err(e) => {
+                tracing::warn!("footage status: {e}");
+                return Snapshot::default();
+            }
         },
         None => bae_render::AssetFiles::new(None),
     };
-    let mut out = HashMap::new();
-    for (item, file) in files {
-        let Some(file) = file else {
-            out.insert(item, Unavailable::Missing);
-            continue;
+    let pending = Mutex::new(inputs.files.iter());
+    let scanned = Mutex::new(std::collections::HashSet::new());
+    let scan = || {
+        let mut stamps = HashMap::new();
+        let mut files = HashMap::new();
+        let mut items = HashMap::new();
+        loop {
+            let Some((item, file)) = pending.lock().unwrap().next() else {
+                break;
+            };
+            let resolved = file
+                .as_ref()
+                .and_then(|file| assets.resolve_file(file).ok().flatten())
+                .and_then(|path| Some((std::fs::metadata(&path).ok()?, path)));
+            let Some((info, path)) = resolved else {
+                items.insert(item.clone(), Unavailable::Missing);
+                continue;
+            };
+            if let Some(why) = library.and_then(|l| l.open_error(&path)) {
+                items.insert(item.clone(), Unavailable::Unreadable(why));
+            }
+            if let Some(&alphabetical) = inputs.sequences.get(item)
+                && scanned.lock().unwrap().insert((path.clone(), alphabetical))
+            {
+                sequence_stamps(&path, alphabetical, &mut stamps);
+            }
+            stamps.insert(path.clone(), (info.len(), info.modified().ok()));
+            files.insert(item.clone(), path);
+        }
+        (files, items, stamps)
+    };
+    // Package extraction can write the same entry for two references.
+    let workers = if assets.locator().package().is_some() {
+        1
+    } else {
+        inputs.files.len().min(4)
+    };
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (1..workers)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("bae-footage-status".into())
+                    .spawn_scoped(scope, scan)
+                    .ok()
+            })
+            .collect();
+        let (mut files, mut items, mut stamps) = scan();
+        for h in handles {
+            let (f, i, s) = h.join().unwrap();
+            files.extend(f);
+            items.extend(i);
+            stamps.extend(s);
+        }
+        Snapshot {
+            files: Arc::new(files),
+            items: Arc::new(items),
+            stamps,
+            generation: 0,
+        }
+    })
+}
+
+/// Only members of this sequence affect its preview. On Windows the
+/// directory entries already contain file sizes and modification times.
+fn sequence_stamps(
+    first: &std::path::Path,
+    alphabetical: bool,
+    stamps: &mut HashMap<PathBuf, Stamp>,
+) {
+    use bae_media::sequence::{parse_numbered_name, same_sequence};
+    let Some(dir) = first.parent() else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let reference = first
+        .file_name()
+        .and_then(|s| s.to_str())
+        .and_then(parse_numbered_name);
+    for entry in entries.flatten() {
+        let member = entry.path();
+        let matches = if alphabetical {
+            member
+                .extension()
+                .zip(first.extension())
+                .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+        } else {
+            member
+                .file_name()
+                .and_then(|n| n.to_str())
+                .and_then(parse_numbered_name)
+                .zip(reference.as_ref())
+                .is_some_and(|(n, r)| same_sequence(r, &n))
         };
-        let location = assets.locator().locate(&file);
-        match location.path() {
-            None => {
-                out.insert(item, Unavailable::Missing);
-            }
-            Some(path) => {
-                if let Some(why) = library.and_then(|l| l.open_error(path)) {
-                    out.insert(item, Unavailable::Unreadable(why));
-                }
-            }
+        if matches
+            && let Ok(info) = entry.metadata()
+            && info.is_file()
+        {
+            stamps.insert(member, (info.len(), info.modified().ok()));
         }
     }
-    out
 }
 
 /// AE's icon of a missing item: colour bars over a grey ramp.
@@ -233,6 +402,64 @@ pub(crate) fn paint_icon(p: &egui::Painter, rect: egui::Rect) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn scans_refresh_offline_files_and_sequence_members_without_blocking_the_viewer() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("frame01.png");
+        let next = dir.path().join("frame02.png");
+        std::fs::write(&first, b"first").unwrap();
+        std::fs::write(&next, b"next").unwrap();
+        let mut reg = bae_model::CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let mut stage = Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let out = reg.execute(&mut stage, &author, "item.import", serde_json::json!({
+            "files": [{"path": first, "attrs": {"kind": {"type":"enum","value":"sequence"}}}]
+        })).unwrap().output;
+        let item = PrimPath::new(out["items"][0].as_str().unwrap()).unwrap();
+        let ctx = egui::Context::default();
+        let resources = Resources::new();
+        let status = FootageStatus::shared(&ctx);
+        let get = || status.snapshot(&stage, &resources, &ctx);
+        let wait = || {
+            let start = Instant::now();
+            loop {
+                if let Some(snapshot) = get()
+                    && !status.state.lock().unwrap().running
+                {
+                    return snapshot;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let refresh = || {
+            status.state.lock().unwrap().checked = Some(Instant::now() - RECHECK);
+            let during = get().expect("previous snapshot remains available");
+            (during, wait())
+        };
+        assert!(get().is_none());
+        let snapshot = wait();
+        let member = snapshot.files[&item].with_file_name("frame02.png");
+        assert_eq!(snapshot.stamps[&member].0, 4);
+        std::fs::write(dir.path().join("unrelated02.png"), b"other").unwrap();
+        assert_eq!(refresh().1.generation, snapshot.generation);
+        std::fs::write(&next, b"changed").unwrap();
+        let (previous, changed) = refresh();
+        assert_eq!(previous.generation, snapshot.generation);
+        assert_ne!(previous.generation, changed.generation);
+        assert_eq!(changed.stamps[&member].0, 7);
+        std::fs::remove_file(&first).unwrap();
+        let (_, offline) = refresh();
+        assert!(!offline.files.contains_key(&item));
+        assert_eq!(offline.items.get(&item), Some(&Unavailable::Missing));
+        std::fs::write(&first, b"back").unwrap();
+        let (_, online) = refresh();
+        assert_ne!(offline.generation, online.generation);
+        assert!(online.files.contains_key(&item));
+        assert!(!online.items.contains_key(&item));
+    }
+
     /// A file that is gone is missing; one the decoders failed to open
     /// cannot be read (#869: never silently transparent); a good one is
     /// neither.
@@ -272,15 +499,18 @@ mod tests {
         library.info(&good, &options).unwrap();
         let p = |s: &str| PrimPath::new(s).unwrap();
         let found = check(
-            None,
+            &Inputs {
+                files: vec![
+                    (p("/assets/gone"), Some(gone_file)),
+                    (p("/assets/clip"), Some(bad_file)),
+                    (p("/assets/good"), Some(good_file)),
+                    (p("/assets/placeholder"), None),
+                ],
+                ..Inputs::default()
+            },
             Some(&library),
-            vec![
-                (p("/assets/gone"), Some(gone_file)),
-                (p("/assets/clip"), Some(bad_file)),
-                (p("/assets/good"), Some(good_file)),
-                (p("/assets/placeholder"), None),
-            ],
-        );
+        )
+        .items;
         assert_eq!(found.get(&p("/assets/gone")), Some(&Unavailable::Missing));
         assert_eq!(
             found.get(&p("/assets/clip")),

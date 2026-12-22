@@ -165,7 +165,7 @@ fn group_key(name: &NumberedName) -> GroupKey {
 }
 
 /// Whether `candidate` belongs to the same sequence as `reference`.
-fn same_sequence(reference: &NumberedName, candidate: &NumberedName) -> bool {
+pub fn same_sequence(reference: &NumberedName, candidate: &NumberedName) -> bool {
     if reference.prefix != candidate.prefix
         || !reference.suffix.eq_ignore_ascii_case(&candidate.suffix)
     {
