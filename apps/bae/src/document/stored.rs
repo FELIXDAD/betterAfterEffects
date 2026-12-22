@@ -280,7 +280,7 @@ mod tests {
         // Version History: a new version (written with the next save),
         // rename, delete; a branch made, renamed and deleted.
         doc.create_version("v2", "").unwrap();
-        doc.save_versions().unwrap();
+        doc.save_versions(true).unwrap();
         unchanged(doc, "save_versions");
         doc.create_version("gone", "").unwrap();
         let gone = doc.versions().lock().history.named_checkpoints(&Line::Main);

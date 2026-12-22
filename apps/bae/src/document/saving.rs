@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use bae_model::asset::Place;
+use bae_model::loro::VersionVector;
 use bae_model::project::{Saved, sublayer_file};
 use bae_model::{ProjectContents, ProjectError, ProjectManifest, Stage, WriteJob};
 use bae_package::embed::{self, Carried, Footage, Preparation};
@@ -36,6 +37,9 @@ pub(super) enum Kind {
     Project,
     /// Save a Copy: the open project stays where it is, and unsaved.
     Copy,
+    /// The named versions and branches only ([`Document::save_versions`]).
+    /// `asked`: the user hears if they are not written.
+    Versions { asked: bool },
 }
 
 /// A save, ready to run on any thread.
@@ -125,6 +129,9 @@ pub(super) enum Step {
     /// taken long. Our link to the folder has to let go before the file takes
     /// its place: [`Upgrading::finish`].
     Upgrade(Box<Upgrading>),
+    /// [`Kind::Versions`]: which version of their document was written.
+    /// `None`: the project is not there any more.
+    Versions(Option<VersionVector>),
 }
 
 pub(super) struct Upgrading {
@@ -304,7 +311,7 @@ pub(super) struct Begun {
 #[derive(Debug)]
 pub struct SaveDone {
     pub target: PathBuf,
-    /// Save a Copy.
+    /// Save a Copy, or only the versions: the project itself is as it was.
     pub copy: bool,
     pub result: anyhow::Result<()>,
 }
@@ -427,8 +434,25 @@ impl Document {
     /// for. Does not block.
     pub fn poll_save(&mut self) -> Option<SaveDone> {
         let running = self.saves.running.as_ref()?;
-        let result = match running.rx.try_recv() {
-            Ok(Ok(Step::Found(found))) => {
+        let step = match running.rx.try_recv() {
+            Ok(step) => step,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                Err(anyhow::anyhow!("the save stopped unexpectedly"))
+            }
+        };
+        if let Kind::Versions { .. } = running.begun.kind {
+            let begun = self.saves.running.take().expect("just polled").begun;
+            let target = begun.target.clone();
+            let result = self.finish_versions(begun, step);
+            return Some(self.begin_waiting().unwrap_or(SaveDone {
+                target,
+                copy: true,
+                result,
+            }));
+        }
+        let result = match step {
+            Ok(Step::Found(found)) => {
                 let (found, job) = *found;
                 let running = self.saves.running.take().expect("just polled");
                 let (target, kind) = (running.begun.target.clone(), running.begun.kind);
@@ -438,20 +462,17 @@ impl Document {
                 self.begin_waiting();
                 return Some(SaveDone {
                     target,
-                    copy: kind == Kind::Copy,
+                    copy: kind != Kind::Project,
                     result: Err(error),
                 });
             }
-            Ok(Ok(Step::Upgrade(upgrading))) => match self.finish_upgrade(upgrading) {
+            Ok(Step::Versions(_)) => unreachable!("handled above"),
+            Ok(Step::Upgrade(upgrading)) => match self.finish_upgrade(upgrading) {
                 Ok(()) => return None,
                 Err(error) => Err(error),
             },
-            Ok(Ok(Step::Written(written))) => Ok(*written),
-            Ok(Err(error)) => Err(error),
-            Err(mpsc::TryRecvError::Empty) => return None,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                Err(anyhow::anyhow!("the save stopped unexpectedly"))
-            }
+            Ok(Step::Written(written)) => Ok(*written),
+            Err(error) => Err(error),
         };
         let begun = self.saves.running.take().expect("just polled").begun;
         let (old, copy) = (begun.target.clone(), begun.kind == Kind::Copy);
@@ -474,13 +495,26 @@ impl Document {
         })
     }
 
+    /// Where the project is once the saves asked for are written.
+    pub(super) fn goes_to(&self) -> Option<PathBuf> {
+        // (Not that of the project that was open before.)
+        let running = self.saves.running.as_ref();
+        let running = running.filter(|r| r.begun.generation == self.generation);
+        let running = running.map(|r| (&r.begun.target, r.begun.kind));
+        let waiting = self.saves.waiting.iter().map(|(to, kind)| (to, *kind));
+        let mut saves = running.into_iter().chain(waiting);
+        let last = saves.rfind(|(_, kind)| *kind == Kind::Project);
+        let there = last.map(|(target, _)| target.clone());
+        there.or_else(|| self.project.location().map(Path::to_owned))
+    }
+
     /// Begins the save asked for next; it, if it did not even begin.
     fn begin_waiting(&mut self) -> Option<SaveDone> {
         let (target, kind) = self.saves.waiting.pop_front()?;
         let error = self.begin_save(&target, kind).err()?;
         Some(SaveDone {
             target,
-            copy: kind == Kind::Copy,
+            copy: kind != Kind::Project,
             result: Err(error),
         })
     }
@@ -506,6 +540,9 @@ impl Document {
                 self.saves.waiting.push_back(next);
             }
             return Ok(());
+        }
+        if let Kind::Versions { .. } = kind {
+            return self.begin_versions(target, kind);
         }
         let (job, begun) = self.prepare_save(target, kind);
         self.run_save(job, begun)
@@ -562,7 +599,7 @@ impl Document {
             };
             let result = step.and_then(|step| match step {
                 Step::Written(written) => Ok(*written),
-                Step::Found(_) => unreachable!("handled above"),
+                Step::Found(_) | Step::Versions(_) => unreachable!("handled above"),
                 Step::Upgrade(upgrading) => {
                     let (link, alone) = self.let_go_to_upgrade(&mut begun);
                     upgrading.finish(link, alone)
@@ -628,6 +665,69 @@ impl Document {
         let link = self.close_link_to_move();
         begun.relink = link.is_some();
         (link, true)
+    }
+
+    /// Writes the versions and the branches into the project at `target`, if
+    /// that is as it is here but for them ([`Document::save_versions`]).
+    fn begin_versions(&mut self, target: &Path, kind: Kind) -> anyhow::Result<()> {
+        // (It may be somewhere else since this was asked for.)
+        let here = self.project.location() == Some(target) && self.origin().is_none();
+        let by_link = self.sharing.is_some() && !self.folder && !self.in_hub();
+        // Nothing is written while the project's own could not be read
+        // ([`super::stored`]).
+        if !here || by_link || self.project_changed() || self.unread.first().is_some() {
+            return Ok(());
+        }
+        let versions = self.versions.lock();
+        let history = &versions.history;
+        let side = self
+            .lines
+            .side_docs(history, &versions.line, &self.project.stage);
+        let begun = Begun {
+            kind,
+            target: target.to_owned(),
+            in_place: true,
+            points: Vec::new(),
+            named: super::Named::of(history),
+            unsent_offline: false,
+            relink: false,
+            generation: self.generation,
+            applied: Preparation::default(),
+        };
+        let version = history.version();
+        drop(versions);
+        let to = target.to_owned();
+        let write = move || {
+            if !to.exists() {
+                return Ok(Step::Versions(None));
+            }
+            bae_model::project::write_side_docs(&to, &side)
+                .with_context(|| to.display().to_string())?;
+            Ok(Step::Versions(Some(version)))
+        };
+        if self.saves.wake.is_none() {
+            return self.finish_versions(begun, write());
+        }
+        let rx = self.on_save_thread(write)?;
+        self.saves.running = Some(Running {
+            rx,
+            begun,
+            progress: Arc::default(),
+        });
+        Ok(())
+    }
+
+    fn finish_versions(&self, begun: Begun, result: anyhow::Result<Step>) -> anyhow::Result<()> {
+        match result {
+            Err(error) if begun.kind == (Kind::Versions { asked: true }) => return Err(error),
+            Err(error) => tracing::warn!("versions not saved: {error:#}"),
+            Ok(Step::Versions(Some(version))) if begun.generation == self.generation => {
+                self.versions.lock().mark_saved_at(version);
+                self.named_saved.replace(begun.named);
+            }
+            Ok(_) => {}
+        }
+        Ok(())
     }
 
     fn prepare_save(&mut self, target: &Path, kind: Kind) -> (Job, Begun) {

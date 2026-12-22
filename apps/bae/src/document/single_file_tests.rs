@@ -147,6 +147,60 @@ fn editing_goes_on_while_the_project_is_saved() {
     assert_eq!(names(dir.path()), ["Copy.bae", "Film.bae"]);
 }
 
+/// Named versions are written on the save thread, after a save that is being
+/// written; one that cannot be written is said and stays unsaved.
+#[test]
+fn versions_are_written_on_the_save_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let named = |doc: &Document| -> Vec<String> {
+        let versions = doc.versions().lock();
+        let all = versions.history.named_checkpoints(&Line::Main);
+        all.into_iter().map(|c| c.name).collect()
+    };
+    let unsaved = |doc: &Document| doc.versions().lock().unsaved();
+    let mut doc = Document::new(None);
+    doc.save_on_worker(Arc::new(|| {}));
+    create(&mut doc, "/A");
+    doc.save_as(&path).unwrap();
+    doc.create_version("During the save", "").unwrap();
+    doc.save_versions(true).unwrap();
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+    let done = doc.wait_save().expect("versions");
+    assert!(done.copy && done.result.is_ok(), "{done:?}");
+    assert!(!doc.is_saving() && !unsaved(&doc) && !doc.is_dirty());
+    assert_eq!(named(&opened(&path)), ["During the save"]);
+
+    doc.create_version("Alone", "").unwrap();
+    doc.save_versions(true).unwrap();
+    assert!(doc.is_saving() && unsaved(&doc));
+    create(&mut doc, "/Meanwhile");
+    assert!(doc.wait_save().expect("versions").result.is_ok());
+    assert!(
+        !unsaved(&doc) && doc.is_dirty(),
+        "the edit is not saved by it"
+    );
+    let there = opened(&path);
+    assert_eq!(named(&there).len(), 2);
+    assert!(!has(&there, "/Meanwhile"));
+    doc.save().unwrap();
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+
+    // (Something else took the file's place.)
+    fs::write(&path, b"not a project").unwrap();
+    doc.create_version("Refused", "").unwrap();
+    doc.save_versions(false).unwrap();
+    assert!(
+        doc.wait_save().expect("versions").result.is_ok(),
+        "only logged"
+    );
+    assert!(unsaved(&doc));
+    doc.save_versions(true).unwrap();
+    assert!(doc.wait_save().expect("versions").result.is_err());
+    assert!(unsaved(&doc));
+    assert_eq!(fs::read(&path).unwrap(), b"not a project");
+}
+
 /// Another project opened while the old one is still being saved: the save
 /// ends in the old one's file and says nothing about the new one.
 #[test]

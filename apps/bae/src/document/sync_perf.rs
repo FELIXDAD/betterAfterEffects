@@ -492,11 +492,11 @@ fn env(name: &str, or: &str) -> Vec<usize> {
 }
 
 /// How long the UI thread is held while the project is saved, saved again,
-/// written as an auto-save copy, left alone, and (shared) while the folder
-/// asks for a whole snapshot of it: the longest of the frames meanwhile, one
-/// every millisecond, so that a short wait for the document is met too.
-/// `BAE_TEST_PROJECT` (a `.bae` or `.aep`) instead of made-up layers, saved as
-/// `BAE_TEST_FILE` (`Test.baez`).
+/// written as an auto-save copy, left alone, while a named version is written
+/// into it, and (shared) while the folder asks for a whole snapshot of it: the
+/// longest of the frames meanwhile, one every millisecond, so that a short
+/// wait for the document is met too. `BAE_TEST_PROJECT` (a `.bae` or `.aep`)
+/// instead of made-up layers, saved as `BAE_TEST_FILE` (`Test.baez`).
 #[test]
 #[ignore = "timing"]
 fn save_stalls() {
@@ -527,13 +527,15 @@ fn save_stalls() {
         let mut tick = 0;
         // One turn of the event loop: a drag's edit, then what
         // `about_to_wait` asks of the document. The parts, longest first.
-        let mut frame = |a: &mut Document| {
+        let mut frame = |a: &mut Document, edits: bool| {
             let start = Instant::now();
             let mut parts = Vec::new();
             let mut part = |name: &'static str, from: Instant| parts.push((ms(from), name));
             tick += 1;
             let t = Instant::now();
-            drag(a, &layer, tick, 7);
+            if edits {
+                drag(a, &layer, tick, 7);
+            }
             part("edit", t);
             let t = Instant::now();
             a.pump_sync();
@@ -565,10 +567,16 @@ fn save_stalls() {
                 }
             }
             for what in [
-                "first", "again", "again", "again", "auto", "idle", "snapshot",
+                "first", "again", "again", "again", "auto", "idle", "snapshot", "version",
             ] {
-                if what == "snapshot" && !shared {
+                if (what == "snapshot") != shared && ["snapshot", "version"].contains(&what) {
                     continue;
+                }
+                if what == "version" {
+                    // Written alone only into a project that has no edits.
+                    a.save_as(&file).unwrap();
+                    while frame(&mut a, false).2.is_none() {}
+                    a.create_version("Version", "").unwrap();
                 }
                 let mut worst = (0., Vec::new());
                 let mut over = 0;
@@ -583,6 +591,7 @@ fn save_stalls() {
                 let mut log = None;
                 match what {
                     "first" | "again" => a.save_as(&file).unwrap(),
+                    "version" => a.save_versions(true).unwrap(),
                     "auto" => {
                         let job = a.copy_job();
                         let to = dir.path().join("Copy.bae");
@@ -599,7 +608,7 @@ fn save_stalls() {
                 keep(ms(start), vec![(ms(start), "begin")]);
                 loop {
                     let turn = Instant::now();
-                    let (all, parts, done) = frame(&mut a);
+                    let (all, parts, done) = frame(&mut a, what != "version");
                     keep(all, parts);
                     if let Some(done) = done {
                         done.result.unwrap();
@@ -608,6 +617,7 @@ fn save_stalls() {
                     if copy.as_ref().is_some_and(|c| c.is_finished())
                         || log.as_ref().is_some_and(|l| l.exists())
                         || what == "idle" && start.elapsed() > Duration::from_secs(1)
+                        || what == "version" && !a.versions.lock().unsaved()
                     {
                         break;
                     }
