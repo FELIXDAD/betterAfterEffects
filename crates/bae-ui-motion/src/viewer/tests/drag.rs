@@ -35,6 +35,38 @@ fn dragged_items_are_taken_where_they_can_become_layers() {
     assert_eq!(made.params["position"], json!([320.0, 180.0]));
 }
 
+/// What others see of a drag does not depend on a second viewer, whichever is
+/// drawn first, and is gone once the layer is let go.
+#[test]
+fn a_second_viewer_keeps_the_drag_others_see() {
+    for second_first in [false, true] {
+        let mut h = H::new();
+        let layer = h.solid([200.0, 100.0], [320.0, 180.0]);
+        h.side = Some(Box::new(CompositionViewer::new(None)));
+        h.side_first = second_first;
+        h.tools().lock().set(Tool::Selection);
+        // As the app does before it draws the panels.
+        let begin = |h: &H| {
+            let session = h.session();
+            session
+                .lock()
+                .animate_peers(&h.stage, std::time::Instant::now());
+        };
+        h.frame(Vec::new(), Modifiers::NONE);
+        h.drag_to((300.0, 170.0), (340.0, 170.0), Modifiers::NONE);
+        begin(&h);
+        let at = h.screen(341.0, 170.0);
+        h.move_to(at, Modifiers::NONE, Vec::new());
+        let seen = h.session().lock().drag_samples();
+        assert_eq!(seen.len(), 1, "{second_first}: {seen:?}");
+        assert_eq!(seen[0].path, layer);
+        h.release((341.0, 170.0), Modifiers::NONE);
+        begin(&h);
+        h.frame(Vec::new(), Modifiers::NONE);
+        assert!(h.session().lock().drag_samples().is_empty());
+    }
+}
+
 /// Items moved into a folder keep everything that points at them.
 #[test]
 fn moving_an_item_into_a_folder_keeps_its_layers() {

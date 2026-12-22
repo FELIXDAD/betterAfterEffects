@@ -647,7 +647,6 @@ pub(super) fn frame(
     painter: &Painter,
     eval: &mut crate::common::EvalCache,
 ) -> Option<CursorIcon> {
-    session.lock().moving_layers.clear();
     if !matches!(tool, Tool::Selection | Tool::Rotation | Tool::PanBehind) {
         state.press = None;
         state.marquee = None;
