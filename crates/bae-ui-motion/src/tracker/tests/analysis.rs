@@ -238,6 +238,89 @@ fn mask_tracking_follows_the_image_inside_the_mask() {
 }
 
 use bae_gpu::{testing::shared_context, transfer::create_texture_with_data, wgpu};
+/// A picture whose green is `green` at each pixel.
+fn picture(
+    gpu: &bae_gpu::GpuContext,
+    [width, height]: [u32; 2],
+    green: impl Fn(f32, f32) -> f32,
+) -> wgpu::Texture {
+    let mut pixels = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let green = green(x as f32, y as f32).round() as u8;
+            pixels.extend_from_slice(&[240, green, 220, 255]);
+        }
+    }
+    create_texture_with_data(
+        gpu,
+        &wgpu::TextureDescriptor {
+            label: Some("tracker fixture"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        },
+        &pixels,
+    )
+    .unwrap()
+}
+/// A large region is searched by blocks first, a long one in parts: both end
+/// between pixels.
+#[test]
+fn gpu_finds_large_features_far_away() {
+    let Some(gpu) = shared_context() else {
+        return;
+    };
+    let matcher = Matcher::new(gpu.device());
+    // Waves of 7 to 60 pixels in all directions.
+    let texture = |dx: f32, dy: f32| {
+        picture(&gpu, [420, 380], |x, y| {
+            let waves = (0..16).map(|i| {
+                let (i, turn) = (i as f32, i as f32 * 2.4);
+                let along = (x - dx) * turn.cos() + (y - dy) * turn.sin();
+                (along * std::f32::consts::TAU / (7.0 + 0.23 * i * i) + i).sin()
+            });
+            128.0 + 7.0 * waves.sum::<f32>()
+        })
+    };
+    let reference = texture(0., 0.);
+    let (dx, dy) = (43.3, -37.6);
+    let current = texture(dx, dy);
+    let region = |feature, search| Region {
+        reference: &reference,
+        field: 0,
+        center: [200, 190],
+        search_center: [200, 190],
+        feature,
+        search,
+    };
+    let options = Options {
+        channel: 1,
+        subpixel: true,
+        enhance: 0,
+        radius: 2,
+        field: 0,
+    };
+    let regions = [
+        region([128, 128], [240, 240]),
+        region([7, 240], [420, 380]),
+        region([20, 20], [120, 120]),
+    ];
+    let found = matcher.analyze(&gpu, &current, &regions, options).unwrap();
+    for m in found {
+        assert!(
+            (m[0] - 200. - dx).hypot(m[1] - 190. - dy) < 0.05 && m[2] > 0.98,
+            "{m:?}"
+        );
+    }
+}
 #[test]
 fn gpu_finds_translated_feature_in_all_channels() {
     let Some(gpu) = shared_context() else {
@@ -245,33 +328,10 @@ fn gpu_finds_translated_feature_in_all_channels() {
     };
     let matcher = Matcher::new(gpu.device());
     let texture = |dx: f32, dy: f32| {
-        let mut pixels = Vec::new();
-        for y in 0..40 {
-            for x in 0..48 {
-                let (x, y) = (x as f32 - 20.0 - dx, y as f32 - 18.0 - dy);
-                let green = (30.0 + 160.0 * (-(x * x + y * y) / 9.0).exp()).round() as u8;
-                pixels.extend_from_slice(&[240, green, 220, 255]);
-            }
-        }
-        create_texture_with_data(
-            &gpu,
-            &wgpu::TextureDescriptor {
-                label: Some("tracker fixture"),
-                size: wgpu::Extent3d {
-                    width: 48,
-                    height: 40,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            },
-            &pixels,
-        )
-        .unwrap()
+        picture(&gpu, [48, 40], |x, y| {
+            let (x, y) = (x - 20.0 - dx, y - 18.0 - dy);
+            30.0 + 160.0 * (-(x * x + y * y) / 9.0).exp()
+        })
     };
     let reference = texture(0., 0.);
     for (dx, dy) in [(3.0, -2.0), (3.35, -2.4)] {
