@@ -569,7 +569,6 @@ const PLUGIN_FIRST: &[&str] = &[
     "CC Burn Film",
     "CC Drizzle",
     "CC Environment",
-    "CC Flo Motion",
     "CC Glass Wipe",
     "CC Glue Gun",
     "CC Hair",
