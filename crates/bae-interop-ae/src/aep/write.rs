@@ -3,6 +3,7 @@
 use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error, trackers};
 use crate::mapping::mesh;
 use crate::{Error, Interchange, names};
+use bae_model::asset::PROXY_ENABLED;
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, PrimType, Time, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -589,6 +590,9 @@ impl<'a> Index<'a> {
                 }
                 _ => 1,
             };
+            // Its proxy, in use.
+            let proxy = crate::import::proxy(&t.children);
+            header[22] = u8::from(proxy.is_some() && flag(t, PROXY_ENABLED, false));
             header[58] = label(t, 0.);
             item.leaf(b"iide", &id.to_le_bytes());
             item.leaf(b"idpc", &[0; 8]);
@@ -615,6 +619,10 @@ impl<'a> Index<'a> {
             // have no guide list.
             if ty != 1 {
                 item.list(b"Gide", guides());
+            }
+            if let Some(proxy) = proxy {
+                // Its own identity (`pgui`), next to the item's.
+                source(proxy, u128::from(id) | 1 << 64, &mut item)?;
             }
             out.list(b"Item", item);
             if ty == 4 {
@@ -1694,7 +1702,20 @@ fn psd_layers(path: &str) -> Option<PsdLayers> {
     })
 }
 
+/// A footage item's source and what follows it.
 fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
+    source(t, id.into(), out)?;
+    let mut ftgi = [0; 16];
+    word(&mut ftgi, 4, 1);
+    word(&mut ftgi, 8, u32::MAX);
+    word(&mut ftgi, 12, 600);
+    out.leaf(b"ftgi", &ftgi);
+    out.text("");
+    Ok(())
+}
+
+/// The source (`Pin `) of footage or a proxy, `id` its identity.
+fn source(t: &PrimTree, id: u128, out: &mut Chunks) -> Result<()> {
     // Sound and data files have none.
     let (w, h) = if !flag(t, "has_video", true) {
         (0, 0)
@@ -1702,19 +1723,10 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         size(t)
     };
     let file = string(t, "file:original").filter(|f| !f.is_empty());
-    let after = |out: &mut Chunks| {
-        let mut ftgi = [0; 16];
-        word(&mut ftgi, 4, 1);
-        word(&mut ftgi, 8, u32::MAX);
-        word(&mut ftgi, 12, 600);
-        out.leaf(b"ftgi", &ftgi);
-        out.text("");
-    };
     if let Some(Value::Bytes(kept)) = value(t, super::KEPT_SOURCE)
         && let Some(source) = super::kept_source(kept, file)
     {
         out.list(b"Pin ", Chunks(source));
-        after(out);
         return Ok(());
     }
     let mut pin = Chunks::default();
@@ -1934,7 +1946,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         pin.0.extend(names.0);
     }
     pin.leaf(b"opti", &opt);
-    pin.leaf(b"pgui", &u128::from(id).to_be_bytes());
+    pin.leaf(b"pgui", &id.to_be_bytes());
     let mut colors = Chunks::default();
     colors.leaf(b"epid", &[255; 16]);
     colors.leaf(b"apid", &[255; 16]);
@@ -1950,7 +1962,6 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     pin.list(b"CLRS", colors);
     pin.text("");
     out.list(b"Pin ", pin);
-    after(out);
     Ok(())
 }
 

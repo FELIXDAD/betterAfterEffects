@@ -818,7 +818,7 @@ fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8
         }
     }
     let flags: &[usize] = match tag {
-        b"idta" => &[23],
+        b"idta" => &[22, 23],
         b"ldta" => &[37, 38, 39, 103],
         b"cdta" => &[139],
         _ => &[],

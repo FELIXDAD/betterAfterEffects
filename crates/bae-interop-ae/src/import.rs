@@ -22,6 +22,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
+use bae_model::asset::PROXY_PRIM;
 use bae_model::effect::{EffectDef, ParamKind, param_id};
 use bae_model::schema;
 use bae_model::{
@@ -69,6 +70,16 @@ pub struct ImportPlan {
     /// How the AE project defines the plug-ins' effects it has, `/project`
     /// attributes ([`set_project`]).
     pub definitions: Vec<(String, Value)>,
+}
+
+/// Whether `t`, under a footage item or a comp, is its proxy.
+pub(crate) fn is_proxy(t: &PrimTree) -> bool {
+    t.name == PROXY_PRIM && t.spec.prim_type.as_ref() == Some(&PrimType::ASSET)
+}
+
+/// The proxy among an item's `children`.
+pub(crate) fn proxy(children: &[PrimTree]) -> Option<&PrimTree> {
+    children.iter().find(|c| is_proxy(c))
 }
 
 /// Plans the import of `doc` (read from `file`) into `stage`. Read only.
@@ -197,6 +208,13 @@ pub fn plan_import(
         .map(|(old, tree, _)| (old, *tree))
         .collect();
     let mut files = search.find_all(&assets).into_iter();
+    // And the proxies' of footage and comps.
+    let proxies: Vec<_> = items
+        .iter()
+        .filter_map(|(old, tree, _)| Some((old.child(PROXY_PRIM).ok()?, proxy(&tree.children)?)))
+        .collect();
+    let paths: Vec<_> = proxies.iter().map(|(old, t)| (old, *t)).collect();
+    let mut proxy_files = search.find_all(&paths).into_iter();
     for (old, tree, kind) in &items {
         let new = &placed[old];
         let mut t = (*tree).clone();
@@ -221,6 +239,12 @@ pub fn plan_import(
         }
         if *kind == "comp" {
             ctx.report.comps.push(new.clone());
+        }
+        if let Some(i) = t.children.iter().position(is_proxy) {
+            let file = proxy_files.next().expect("one for each proxy");
+            let old = old.child(PROXY_PRIM)?;
+            crate::relink::relink(&mut t.children[i], &old, doc, file, &mut ctx.report);
+            crate::relink::mark_vector_footage(&mut t.children[i]);
         }
         built.insert(new.clone(), t);
     }

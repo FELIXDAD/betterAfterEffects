@@ -24,6 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use bae_model::asset::{PROXY_ENABLED, PROXY_PRIM};
 use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
 use bae_model::{
     AttrSpec, BezierPath, Ease, Expression, FrameRate, Interpolation, Keyframe, KeyframeFlags,
@@ -485,8 +486,8 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     })
 }
 
-fn footage(item: &Chunk<'_>) -> Option<Footage> {
-    let pin = item.list_child(b"Pin ")?;
+/// A footage item's source, or a proxy's (`Pin `).
+fn footage(pin: &Chunk<'_>) -> Option<Footage> {
     let sspc = Fields(pin.child(b"sspc")?.data);
     let kind = sspc.0.get(22..26)?;
     let width = sspc.u32(30)?;
@@ -553,6 +554,99 @@ fn footage(item: &Chunk<'_>) -> Option<Footage> {
     })
 }
 
+/// What `f` is, as an asset's attributes.
+fn footage_attributes(f: &Footage, spec: &mut PrimSpec) {
+    set(spec, "width", Value::Int(i64::from(f.width)));
+    set(spec, "height", Value::Int(i64::from(f.height)));
+    set(spec, "pixel_aspect", Value::Float(f.pixel_aspect));
+    if let Some(c) = f.solid {
+        set(spec, "kind", Value::Enum("solid".into()));
+        set(spec, "solid_color", Value::Color(c));
+    } else {
+        let sequence = f.file.as_ref().and_then(|f| f.sequence.as_ref());
+        let kind = if sequence.is_some() {
+            "sequence"
+        } else if f.placeholder {
+            "placeholder"
+        } else {
+            "footage"
+        };
+        set(spec, "kind", Value::Enum(kind.into()));
+        if !f.placeholder {
+            let video = f.width > 0 && f.height > 0;
+            set(spec, "has_video", Value::Bool(video));
+            set(spec, "has_audio", Value::Bool(f.audio));
+        }
+        if let Some(file) = &f.file {
+            set(spec, "file:original", Value::String(file.path.clone()));
+            if let Some(relative) = &file.relative {
+                let relative = Value::String(relative.clone());
+                set(spec, "file:relative", relative);
+            }
+            if let Some(length) = file.length {
+                set(spec, "file:size", Value::Int(length));
+            }
+            if let Some(time) = file.modified {
+                set(spec, "file:mtime", Value::Int(time * 1000));
+            }
+        }
+        // BAE's key of a layer by its index (`bae_model::psd`).
+        if let Some((index, name, canvas)) = &f.psd_layer {
+            let key = bae_model::psd::LayerImage {
+                key: bae_model::psd::LayerKey::Index(*index),
+                canvas: *canvas,
+                mask: Default::default(),
+            };
+            for (k, v) in key.attributes() {
+                set(spec, k, v);
+            }
+            if !name.is_empty() {
+                set(spec, "psd:layer_name", Value::String(name.clone()));
+            }
+        }
+        if let Some((first, pattern)) = sequence {
+            set(spec, "sequence:first_frame", Value::Int(i64::from(*first)));
+            set(spec, "sequence:pattern", Value::String(pattern.clone()));
+        }
+        if let Some(kept) = &f.kept {
+            set(spec, KEPT_SOURCE, kept.clone());
+        }
+        if let Some(d) = f.duration {
+            set(spec, "duration", time(d));
+        }
+        if let Some(fps) = f.fps {
+            set(
+                spec,
+                "frame_rate",
+                Value::FrameRate(FrameRate::from_fps(fps)),
+            );
+        }
+    }
+}
+
+/// The proxy of the item `item`, as the prim it is under `t`, and whether it
+/// is in use: a source of its own (`Pin `) after a footage item's (`at` 1), a
+/// comp's only one (`at` 0), and `idta` byte 22 (AE 26.2.1,
+/// tests/aep/proxies).
+fn proxy(item: &Chunk<'_>, at: usize, t: &mut PrimTree) {
+    let pin = item.children.iter().filter(|c| c.is_list(b"Pin ")).nth(at);
+    let Some((pin, f)) = pin.and_then(|p| Some((p, footage(p)?))) else {
+        return;
+    };
+    let on = item
+        .child(b"idta")
+        .is_some_and(|c| Fields(c.data).bit(22, 0));
+    set(&mut t.spec, PROXY_ENABLED, Value::Bool(on));
+    let mut spec = PrimSpec::def(PrimType::ASSET);
+    set(&mut spec, "name", Value::String(footage_name(pin, &f)));
+    footage_attributes(&f, &mut spec);
+    t.children.push(PrimTree {
+        name: PROXY_PRIM.to_owned(),
+        spec,
+        children: Vec::new(),
+    });
+}
+
 /// AE's own record of footage `t`, a source BAE has none for
 /// ([`KEPT_SOURCE`]); `None` when `t` is another file since.
 fn kept_source(kept: &[u8], file: Option<&str>) -> Option<Vec<u8>> {
@@ -572,11 +666,8 @@ fn kept_source(kept: &[u8], file: Option<&str>) -> Option<Vec<u8>> {
 
 /// The name AE shows for an unnamed footage item: the solid's or the
 /// placeholder's name, or the file name.
-fn footage_name(item: &Chunk<'_>, f: &Footage) -> String {
-    let opti = item
-        .list_child(b"Pin ")
-        .and_then(|p| p.child(b"opti"))
-        .map(|c| Fields(c.data));
+fn footage_name(pin: &Chunk<'_>, f: &Footage) -> String {
+    let opti = pin.child(b"opti").map(|c| Fields(c.data));
     if let Some(o) = opti {
         if f.solid.is_some() {
             return o.cstr(26, 256);
@@ -614,11 +705,12 @@ fn collect_items<'a>(chunks: &'a [Chunk<'a>], parent: Option<u32>, out: &mut Vec
             _ => continue,
         };
         let label = i64::from(idta.u8(58).unwrap_or(0));
-        let footage = (kind == ItemKind::Footage).then(|| footage(c)).flatten();
+        let pin = c.list_child(b"Pin ").filter(|_| kind == ItemKind::Footage);
+        let footage = pin.and_then(footage);
         let mut name = c.utf8().unwrap_or_default();
         if name.is_empty() {
-            name = match &footage {
-                Some(f) => footage_name(c, f),
+            name = match pin.zip(footage.as_ref()) {
+                Some((pin, f)) => footage_name(pin, f),
                 None => "Item".into(),
             };
         }
@@ -872,87 +964,9 @@ impl<'a> Reader<'a> {
                 continue;
             }
             let mut t = self.base(it, PrimType::ASSET);
+            proxy(it.chunk, 1, &mut t);
             match &it.footage {
-                Some(f) => {
-                    set(&mut t.spec, "width", Value::Int(i64::from(f.width)));
-                    set(&mut t.spec, "height", Value::Int(i64::from(f.height)));
-                    set(&mut t.spec, "pixel_aspect", Value::Float(f.pixel_aspect));
-                    if let Some(c) = f.solid {
-                        set(&mut t.spec, "kind", Value::Enum("solid".into()));
-                        set(&mut t.spec, "solid_color", Value::Color(c));
-                    } else {
-                        let sequence = f.file.as_ref().and_then(|f| f.sequence.as_ref());
-                        let kind = if sequence.is_some() {
-                            "sequence"
-                        } else if f.placeholder {
-                            "placeholder"
-                        } else {
-                            "footage"
-                        };
-                        set(&mut t.spec, "kind", Value::Enum(kind.into()));
-                        if !f.placeholder {
-                            let video = f.width > 0 && f.height > 0;
-                            set(&mut t.spec, "has_video", Value::Bool(video));
-                            set(&mut t.spec, "has_audio", Value::Bool(f.audio));
-                        }
-                        if let Some(file) = &f.file {
-                            set(
-                                &mut t.spec,
-                                "file:original",
-                                Value::String(file.path.clone()),
-                            );
-                            if let Some(relative) = &file.relative {
-                                let relative = Value::String(relative.clone());
-                                set(&mut t.spec, "file:relative", relative);
-                            }
-                            if let Some(length) = file.length {
-                                set(&mut t.spec, "file:size", Value::Int(length));
-                            }
-                            if let Some(time) = file.modified {
-                                set(&mut t.spec, "file:mtime", Value::Int(time * 1000));
-                            }
-                        }
-                        // BAE's key of a layer by its index (`bae_model::psd`).
-                        if let Some((index, name, canvas)) = &f.psd_layer {
-                            let key = bae_model::psd::LayerImage {
-                                key: bae_model::psd::LayerKey::Index(*index),
-                                canvas: *canvas,
-                                mask: Default::default(),
-                            };
-                            for (k, v) in key.attributes() {
-                                set(&mut t.spec, k, v);
-                            }
-                            if !name.is_empty() {
-                                set(&mut t.spec, "psd:layer_name", Value::String(name.clone()));
-                            }
-                        }
-                        if let Some((first, pattern)) = sequence {
-                            set(
-                                &mut t.spec,
-                                "sequence:first_frame",
-                                Value::Int(i64::from(*first)),
-                            );
-                            set(
-                                &mut t.spec,
-                                "sequence:pattern",
-                                Value::String(pattern.clone()),
-                            );
-                        }
-                        if let Some(kept) = &f.kept {
-                            set(&mut t.spec, KEPT_SOURCE, kept.clone());
-                        }
-                        if let Some(d) = f.duration {
-                            set(&mut t.spec, "duration", time(d));
-                        }
-                        if let Some(fps) = f.fps {
-                            set(
-                                &mut t.spec,
-                                "frame_rate",
-                                Value::FrameRate(FrameRate::from_fps(fps)),
-                            );
-                        }
-                    }
-                }
+                Some(f) => footage_attributes(f, &mut t.spec),
                 None => {
                     let path = it.path.clone();
                     self.unsupported(&path, None, "footage whose source could not be read");
@@ -983,6 +997,7 @@ impl<'a> Reader<'a> {
         let it_id = it.id;
         let path = it.path.clone();
         let mut t = self.base(it, PrimType::COMP);
+        proxy(chunk, 0, &mut t);
         let cd = Fields(chunk.child(b"cdta").map_or(&[][..], |c| c.data));
         // Time base: ticks per second, and one frame in ticks.
         let frame = cd.u32(4).filter(|f| *f > 0).unwrap_or(1);
@@ -4515,9 +4530,10 @@ mod tests {
                     ],
                 )],
             );
-            let f = footage(&item).unwrap();
+            let pin = &item.children[0];
+            let f = footage(pin).unwrap();
             assert_eq!((f.width, f.height), (3840, 2160));
-            assert_eq!(footage_name(&item, &f), name);
+            assert_eq!(footage_name(pin, &f), name);
         }
     }
 

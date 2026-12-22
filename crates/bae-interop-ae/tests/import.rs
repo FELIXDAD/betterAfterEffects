@@ -5980,3 +5980,82 @@ fn mesh_layers_come_in_with_their_options() {
         assert_eq!(number(layer, attr), want, "{layer}: {attr}");
     }
 }
+
+/// Proxies of footage and comps, in use or not (build_proxies.jsx): read,
+/// written, and changed in the file they are from.
+#[test]
+fn proxies_come_in_and_go_out() {
+    use bae_interop_ae::{aep, export};
+    use bae_model::asset::{PROXY_ENABLED, proxy_in_use, proxy_of};
+    let state = |r: &Run| {
+        let mut out: Vec<_> = r
+            .stage
+            .traverse()
+            .into_iter()
+            .filter_map(|item| {
+                let proxy = r.stage.prim(&proxy_of(&r.stage, &item)?)?;
+                let text = |a: &str| proxy.value(a).and_then(Value::as_str).map(str::to_owned);
+                let size = ["width", "height"].map(|a| proxy.value(a).cloned());
+                assert_eq!(size, [Some(Value::Int(32)), Some(Value::Int(24))]);
+                let file = text("file:original")?;
+                Some((
+                    item.name().to_owned(),
+                    text("name")?,
+                    file.rsplit('/').next()?.to_owned(),
+                    proxy_in_use(&r.stage, &item).is_some(),
+                ))
+            })
+            .collect();
+        out.sort();
+        out
+    };
+    let row = |item: &str, file: &str, on| (item.to_owned(), file.to_owned(), file.to_owned(), on);
+    let bytes = fixture_bytes("proxies");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "proxies.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("proxies.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        r
+    };
+    let mut r = open(&bytes);
+    let expected = [
+        row("Comp_proxy", "Frame.png", true),
+        row("Off_png", "Small.png", false),
+        row("On_png", "Small.png", true),
+    ];
+    assert_eq!(state(&r), expected);
+    let again = |bytes: &[u8]| state(&open(bytes));
+    let before = export::export(&r.stage, &Default::default());
+    assert!(before.report.unsupported.is_empty());
+    let defs = ae_defs(&bytes);
+    assert_eq!(again(&aep::encode(&before, &defs).unwrap()), expected);
+
+    // The comp's proxy off, one on, one gone.
+    let path = |name: &str| {
+        let mut all = r.stage.traverse().into_iter();
+        all.find(|p| p.name() == name && p.depth() == 1).unwrap()
+    };
+    let (comp, off, on) = (path("Comp_proxy"), path("Off_png"), path("On_png"));
+    r.stage
+        .transact(&r.author, "Proxies", |tx| {
+            for (path, on) in [(&comp, false), (&off, true)] {
+                tx.apply(bae_model::Op::SetValue {
+                    path: path.clone(),
+                    attr: PROXY_ENABLED.into(),
+                    value: Some(Value::Bool(on)),
+                })?;
+            }
+            let path = on.child(bae_model::asset::PROXY_PRIM)?;
+            tx.apply(bae_model::Op::DeletePrim { path })
+        })
+        .unwrap();
+    let after = export::export(&r.stage, &Default::default());
+    let edited = aep::encode_edits(&bytes, &before, &after, &defs).unwrap();
+    let expected = [
+        row("Comp_proxy", "Frame.png", false),
+        row("Off_png", "Small.png", true),
+    ];
+    assert_eq!(again(&edited), expected);
+    assert_eq!(again(&aep::encode(&after, &defs).unwrap()), expected);
+}

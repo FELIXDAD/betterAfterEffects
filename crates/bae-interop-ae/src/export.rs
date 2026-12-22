@@ -153,6 +153,14 @@ pub fn export_mapped(
         if ty == "Asset" {
             ex.asset_file(&mut out, &item.path);
         }
+        if matches!(ty.as_str(), "Asset" | "Comp")
+            && let Some(proxy) = crate::import::proxy(&item.tree.children)
+        {
+            let path = format!("{}/{}", item.path, proxy.name);
+            let mut proxy = ex.prim(proxy, "Asset", &path, &ctx);
+            ex.asset_file(&mut proxy, &path);
+            out.children.push(proxy);
+        }
         let slot = match ty.as_str() {
             "Folder" => 0,
             "Asset" => 1,
@@ -348,6 +356,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "file:relative",
         "file:size",
         "file:mtime",
+        "proxy:enabled",
         // One layer of a PSD (`bae_model::psd`): the `.aep` writer gives AE
         // its index; a script can only import the whole file.
         "psd:layer",
@@ -371,6 +380,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "shutter_phase",
         "motion_blur_samples",
         "renderer",
+        "proxy:enabled",
         "preserve_frame_rate",
         "preserve_resolution",
     ];
@@ -861,6 +871,10 @@ impl Exporter {
         // Folders and assets are flat items; a comp's prims follow it.
         if !matches!(prim_type, "Folder" | "Asset" | "Project") || container {
             for c in &tree.children {
+                // A comp's proxy goes with the comp's own (`export_mapped`).
+                if prim_type == "Comp" && crate::import::is_proxy(c) {
+                    continue;
+                }
                 let cty = c.spec.prim_type.as_ref().map_or("", PrimType::as_str);
                 let cpath = format!("{path}/{}", c.name);
                 if cty.is_empty() || cty == "Folder" {
