@@ -167,6 +167,8 @@ impl Monkey {
         let mut gui = Gui::new();
         if std::env::var_os("BAE_MONKEY_GPU").is_some() {
             assert!(gui.with_gpu(), "no GPU");
+            // As in the app: this thread does not wait for shaders.
+            bae_render::set_interactive_thread(true);
         }
         let mut monkey = Self {
             h: gui_with(gui),
