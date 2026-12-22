@@ -78,7 +78,8 @@ fn shipped_shaders_need_no_compiler() {
     }
     let baked = records(&dir.path().join("baked"));
     let alone = records(&dir.path().join("alone"));
-    assert_eq!((baked.len(), alone.len()), (1, 1));
+    // (The context compiles some of its own on some adapters.)
+    assert!(!baked.is_empty() && baked.len() == alone.len());
     // The user's own records name the compiler, the shipped ones do not.
     assert_ne!(baked, alone);
     let compiled = records(&dir.path().join("shipped"));
