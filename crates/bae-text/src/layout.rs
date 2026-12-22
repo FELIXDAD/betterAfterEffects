@@ -128,8 +128,11 @@ pub struct GlyphRun {
     pub paint: TextPaint,
     /// Font data (the same type as `vello::peniko::FontData`).
     pub font: FontData,
-    /// Pixels per em.
+    /// Pixels per em of the outlines as drawn: [`Self::em`], times what AE
+    /// makes of the font's units ([`outline_scale`]).
     pub font_size: f32,
+    /// Pixels per em of the text: advances, metrics.
+    pub em: f32,
     /// Variable font instance: normalized design coordinates as F2Dot14 bits.
     pub normalized_coords: Vec<i16>,
     /// Outline expansion per side in pixels (faux bold or synthesized bold).
@@ -137,6 +140,29 @@ pub struct GlyphRun {
     /// Shear angle in degrees (faux italic or synthesized oblique); positive leans right.
     pub skew_degrees: f32,
     pub glyphs: Vec<PositionedGlyph>,
+}
+
+/// How much larger than their font size AE draws `font`'s outlines (AE
+/// 26.2.1): it keeps the size of a unit of PostScript outlines (`CFF `) in
+/// 16.16 fixed point, 66/65536 for the usual 1/1000 em, so PingFang, Hiragino,
+/// Source Han Sans and most `.otf` fonts are drawn 0.708 % larger than their
+/// advances say. TrueType outlines are drawn at their size.
+fn outline_scale(font: &FontData) -> f32 {
+    use skrifa::raw::TableProvider as _;
+    let Ok(font) = skrifa::FontRef::from_index(font.data.as_ref(), font.index) else {
+        return 1.0;
+    };
+    if font.cff().is_err() {
+        return 1.0;
+    }
+    font.head()
+        .map_or(1.0, |head| fixed_unit_scale(head.units_per_em()))
+}
+
+/// One unit of `units_per_em` in 16.16 fixed point over its exact size.
+fn fixed_unit_scale(units_per_em: u16) -> f32 {
+    let units = f64::from(units_per_em.max(1));
+    ((65536.0 / units).round() * units / 65536.0) as f32
 }
 
 /// A glyph's bounds at a run's size, `[x_min, y_min, x_max, y_max]` (y up).
@@ -477,6 +503,7 @@ impl TextLayout {
             run.font.data.id().hash(&mut h);
             run.font.index.hash(&mut h);
             run.font_size.to_bits().hash(&mut h);
+            run.em.to_bits().hash(&mut h);
             run.embolden.to_bits().hash(&mut h);
             run.skew_degrees.to_bits().hash(&mut h);
             for c in &run.normalized_coords {
@@ -1232,7 +1259,8 @@ fn shape_paragraph(
                     basis: scale_basis(style),
                     paint,
                     font: run.font().clone(),
-                    font_size: run.font_size(),
+                    font_size: run.font_size() * outline_scale(run.font()),
+                    em: run.font_size(),
                     normalized_coords: run
                         .normalized_coords()
                         .iter()
