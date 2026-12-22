@@ -3083,6 +3083,55 @@ fn footage_that_changed_since_is_found() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_tracking.jsx: Tracking Type (Before & After, Before, After, and with
+/// keyframes, which hold) and a Range Selector counting by index with a
+/// keyframed Offset come in, with no report line, and come back from BAE's own
+/// `.aep`. `bae-text` has where AE draws them.
+#[test]
+fn tracking_types_and_index_offsets_are_aes() {
+    fn check(r: &Run, report: &ImportReport) {
+        let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(dropped.is_empty(), "{dropped:#?}");
+        let at = |name: &str, t: f64| {
+            let time = Time::from_seconds(t);
+            let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+            let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+            let animator = &layer.text_animators[0];
+            let kind = animator
+                .get("animator:tracking_type")
+                .and_then(Value::as_str);
+            let offset = animator.children[0].f64("offset").unwrap_or(0.0);
+            (kind.map(str::to_owned), offset)
+        };
+        for (name, t, kind) in [
+            ("before", 0.0, "before"),
+            ("after", 0.0, "after"),
+            ("keys", 0.5, "before"),
+            ("keys", 1.0, "after"),
+        ] {
+            assert_eq!(at(name, t).0.as_deref(), Some(kind), "{name} at {t}");
+        }
+        let both = at("both", 0.0).0;
+        assert!(both.is_none_or(|k| k == "before_and_after"));
+        assert_eq!([0.0, 0.5, 1.0].map(|t| at("offset", t).1), [0.0, 2.0, 4.0]);
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "tracking");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("tracking"));
+    let dir = tempdir();
+    let file = dir.join("tracking_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+        std::fs::copy(&file, keep.join("tracking_bae.aep")).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.

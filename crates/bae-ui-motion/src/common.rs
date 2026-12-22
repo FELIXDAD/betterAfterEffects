@@ -318,6 +318,7 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:stroke_brightness" => "Stroke Brightness",
         "animator:stroke_opacity" => "Stroke Opacity",
         "animator:stroke_width" => "Stroke Width",
+        "animator:tracking_type" => "Tracking Type",
         "animator:tracking" => "Tracking Amount",
         "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",

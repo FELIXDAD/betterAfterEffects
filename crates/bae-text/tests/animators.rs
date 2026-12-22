@@ -365,6 +365,91 @@ fn line_anchor_keeps_its_share_of_the_line_in_place() {
     assert_eq!(dx, [-10.0, 0.0]);
 }
 
+/// Tracking Type says on which side of a character its space goes, and without
+/// a Line Anchor a line grows away from the side it is aligned to (AE 26.2.1:
+/// the edges of "HH" in Arial at 100 pixels with a Tracking Amount of 100 on
+/// both characters, the first and the second).
+#[test]
+fn tracking_type_and_alignment_place_the_space_as_ae_does() {
+    let mut fonts = FontSystem::new();
+    if !matches!(fonts.resolve("ArialMT"), bae_text::FontMatch::Found(_)) {
+        return;
+    }
+    let (both, first, second) = ((0.0, 2.0), (0.0, 1.0), (1.0, 2.0));
+    for (align, kind, anchor, selected, want) in [
+        ("left", None, None, both, [8.01, 236.38]),
+        ("left", None, None, first, [8.01, 186.38]),
+        ("left", Some("before"), None, first, [8.01, 136.38]),
+        ("left", Some("before"), None, second, [8.01, 236.38]),
+        ("left", Some("after"), None, first, [8.01, 236.38]),
+        ("left", Some("after"), None, second, [8.01, 136.38]),
+        ("center", None, None, both, [-114.21, 114.16]),
+        ("center", None, None, first, [-89.21, 89.16]),
+        ("center", Some("before"), None, first, [-64.21, 64.16]),
+        ("center", Some("after"), None, first, [-114.21, 114.16]),
+        ("right", None, None, both, [-236.43, -8.06]),
+        ("right", Some("before"), None, second, [-236.43, -8.06]),
+        // With a Line Anchor of its own.
+        ("left", None, Some(50.0), both, [-41.99, 186.38]),
+        ("center", Some("after"), Some(0.0), first, [-64.21, 164.16]),
+        ("right", None, Some(0.0), both, [-136.43, 91.94]),
+        (
+            "right",
+            Some("before"),
+            Some(50.0),
+            second,
+            [-186.43, 41.94],
+        ),
+    ] {
+        let mut doc = TextDocument::new("HH", "ArialMT", 100.0);
+        doc.paragraph.justification = align.into();
+        let mut attrs = vec![("animator:tracking", Value::Float(100.0))];
+        attrs.extend(kind.map(|k| ("animator:tracking_type", Value::Enum(k.into()))));
+        attrs.extend(anchor.map(|a| ("animator:line_anchor", Value::Float(a))));
+        let mut group = prim(PrimType::TEXT_ANIMATOR, &attrs);
+        group.children = vec![selector("characters", selected.0, selected.1, 0.0)].into();
+        let mut layout = layout_text(&mut fonts, &doc);
+        apply_animators(&mut layout, &[group], TextAnchor::default());
+        let r = layout.source_rect().unwrap();
+        let near = (r.x0 - want[0]).abs() < 0.1 && (r.x1 - want[1]).abs() < 0.1;
+        assert!(
+            near,
+            "{align} {kind:?} {anchor:?} {selected:?}: {} .. {}, AE {want:?}",
+            r.x0, r.x1
+        );
+    }
+}
+
+/// Justified paragraphs grow to both sides, their last lines too.
+#[test]
+fn tracking_grows_justified_lines_from_their_middle() {
+    let mut fonts = FontSystem::new();
+    if !matches!(fonts.resolve("ArialMT"), bae_text::FontMatch::Found(_)) {
+        return;
+    }
+    for (align, text, width, want) in [
+        ("justify_last_left", "H H H H", 300.0, [-241.99, 241.94]),
+        ("justify_last_left", "H H", 400.0, [-241.99, 14.16]),
+        ("justify_last_center", "H H", 400.0, [-128.10, 128.05]),
+        ("justify_last_right", "H H", 400.0, [-14.21, 241.94]),
+        ("justify_all", "H H", 400.0, [-241.99, 241.94]),
+    ] {
+        let mut doc = TextDocument::new(text, "ArialMT", 100.0);
+        doc.paragraph.justification = align.into();
+        doc.box_size = Some([width, 300.0]);
+        doc.box_position = Some([-width / 2.0, -150.0]);
+        let group = prim(
+            PrimType::TEXT_ANIMATOR,
+            &[("animator:tracking", Value::Float(50.0))],
+        );
+        let mut layout = layout_text(&mut fonts, &doc);
+        apply_animators(&mut layout, &[group], TextAnchor::default());
+        let r = layout.source_rect().unwrap();
+        let near = (r.x0 - want[0]).abs() < 0.1 && (r.x1 - want[1]).abs() < 0.1;
+        assert!(near, "{align} {text}: {} .. {}, AE {want:?}", r.x0, r.x1);
+    }
+}
+
 /// Variable Font Axes (AE: Font Axis, an offset from the font's own value):
 /// STIX Two Text's Weight moved by +200 on the second half (a Range Selector
 /// from 50 %) makes those characters heavier and wider; the first half keeps

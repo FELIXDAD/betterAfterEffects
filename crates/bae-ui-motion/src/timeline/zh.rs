@@ -455,6 +455,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Ease Low", "缓和低"),
     ("Randomize Order", "随机排序"),
     ("Random Seed", "随机植入"),
+    ("Tracking Type", "字符间距类型"),
     ("Tracking Amount", "字符间距大小"),
     ("Font Axis @0", "字体轴 @0"),
     ("Offset", "偏移"),

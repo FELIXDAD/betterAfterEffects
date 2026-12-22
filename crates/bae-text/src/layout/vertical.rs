@@ -190,6 +190,7 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
                 ascent: em / 2.,
                 descent: em / 2.,
                 chars: char_start..visible,
+                anchor: alignment.growth(),
             });
             if end == cells.len() {
                 break;

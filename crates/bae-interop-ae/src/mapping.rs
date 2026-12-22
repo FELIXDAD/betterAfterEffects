@@ -187,6 +187,7 @@ const MERGE: &[(i64, &str)] = &[
 const REPEATER_ORDER: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const UNITS: &[(i64, &str)] = &[(1, "percentage"), (2, "index")];
 const CHARACTER_RANGE: &[(i64, &str)] = &[(1, "preserve_case_digits"), (2, "full_unicode")];
+const TRACKING_TYPE: &[(i64, &str)] = &[(1, "before_and_after"), (2, "before"), (3, "after")];
 const BASED_ON: &[(i64, &str)] = &[
     (1, "characters"),
     (2, "characters_excluding_spaces"),
@@ -1515,6 +1516,12 @@ pub static PROPERTIES: &[PropertyMap] = &[
     ),
     p(
         "TextAnimator",
+        &[ANIMATOR, "ADBE Text Track Type"],
+        "animator:tracking_type",
+        Menu(TRACKING_TYPE),
+    ),
+    p(
+        "TextAnimator",
         &[ANIMATOR, "ADBE Text Tracking Amount"],
         "animator:tracking",
         Same,
@@ -1768,6 +1775,14 @@ const INDEX_RANGE: [PropertyMap; 3] = [
     p("TextSelector", &["ADBE Text Index End"], "end", Same),
     p("TextSelector", &["ADBE Text Index Offset"], "offset", Same),
 ];
+
+/// Whether an AE property of a text selector is one of Index Start, End and
+/// Offset: [`index_range`] takes them (AE keeps them in Units: Percentage too,
+/// where they do nothing).
+pub(crate) fn is_index_range(prim_type: &str, path: &[crate::names::Segment]) -> bool {
+    prim_type == "TextSelector"
+        && matches!(path, [only] if INDEX_RANGE.iter().any(|m| m.ae == [only.match_name.as_str()]))
+}
 
 /// How a text selector lays out its properties in AE.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
