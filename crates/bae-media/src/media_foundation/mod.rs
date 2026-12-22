@@ -191,33 +191,11 @@ fn h264_422_10(native: &IMFMediaType) -> bool {
 }
 
 fn h264_422_10_sps(header: &[u8]) -> bool {
-    use symphonia::core::io::{BitReaderLtr, ReadBitsLtr};
-
-    let Some(offset) = header
+    header
         .windows(4)
         .position(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7)
-    else {
-        return false;
-    };
-    let [profile, _constraints, _level, data @ ..] = &header[offset + 4..] else {
-        return false;
-    };
-    if *profile != eAVEncH264VProfile_422.0 as u8 {
-        return false;
-    }
-
-    // H.264 7.3.2.1.1: SPS id, chroma_format_idc and both bit_depth_minus8
-    // fields are unsigned Exp-Golomb codes. The largest valid value here
-    // is 31, so no emulation prevention byte can occur in this prefix.
-    let mut bits = BitReaderLtr::new(data);
-    let mut ue = || {
-        let zeros = bits.read_unary_zeros_capped(6).ok()?;
-        if zeros > 5 {
-            return None;
-        }
-        Some((1 << zeros) - 1 + bits.read_bits_leq32(zeros).ok()?)
-    };
-    matches!(ue(), Some(0..=31)) && ue() == Some(2) && ue() == Some(2) && ue() == Some(2)
+        .and_then(|i| crate::mp4::h264_sps(&header[i + 3..]))
+        == Some((2, 10))
 }
 
 impl Source {
@@ -259,13 +237,17 @@ impl Source {
             reader.SetStreamSelection(VIDEO, true)?;
             let native = reader.GetNativeMediaType(VIDEO, 0)?;
             let subtype = native.GetGUID(&MF_MT_SUBTYPE)?;
+            let moov = crate::mp4::read_moov(path);
             let codec = if subtype == MFVideoFormat_H264 {
-                if h264_422_10(&native) {
+                let layout = moov.as_deref().and_then(crate::mp4::avc_layout);
+                if layout == Some((2, 10)) || (layout.is_none() && h264_422_10(&native)) {
                     return Err(MediaError::UnsupportedH264422TenBit);
                 }
                 // The Windows decoder advertises NV12 even for High 10,
                 // High 4:2:2 and High 4:4:4, then fails at the first sample.
-                if matches!(native.GetUINT32(&MF_MT_MPEG2_PROFILE), Ok(110 | 122 | 244)) {
+                if layout.is_some_and(|(_, depth)| depth > 8)
+                    || matches!(native.GetUINT32(&MF_MT_MPEG2_PROFILE), Ok(110 | 122 | 244))
+                {
                     return Err(MediaError::DecoderComponentRequired);
                 }
                 "h264"
@@ -293,7 +275,6 @@ impl Source {
             if !crate::time::is_valid_rate(rate) {
                 return Err(MediaError::decode(path, "missing video frame rate"));
             }
-            let moov = crate::mp4::read_moov(path);
             let orientation = moov
                 .as_deref()
                 .and_then(crate::mp4::orientation)

@@ -26,27 +26,88 @@ fn check_audio(path: &Path) {
 #[test]
 #[ignore = "uses the locally generated codec matrix and an offline component"]
 fn component_decodes_video_seeks_and_sound() {
-    check_samples(samples(), (31, 8));
+    check_samples(&[
+        "4444.mov",
+        "4444xq.mov",
+        "anim.gif",
+        "animation.mov",
+        "av1.mkv",
+        "avc422.mp4",
+        "cfhd.mov",
+        "dnxhd.mov",
+        "dnxhr.mov",
+        "hevc422.mov",
+        "hq.mov",
+        "intra.mxf",
+        "libx264-420-10.mp4",
+        "libx264-420-8.mp4",
+        "libx264-422-8.mp4",
+        "libx264-444-10.mp4",
+        "libx264-444-8.mp4",
+        "libx265-420-10.mp4",
+        "libx265-420-8.mp4",
+        "libx265-422-10.mp4",
+        "libx265-422-8.mp4",
+        "libx265-444-10.mp4",
+        "libx265-444-8.mp4",
+        "lt.mov",
+        "mjpeg.avi",
+        "mpeg.mts",
+        "png.mov",
+        "proxy.mov",
+        "standard.mov",
+        "tone.aac",
+        "tone.aiff",
+        "tone.flac",
+        "tone.m4a",
+        "tone.mp3",
+        "tone.ogg",
+        "tone.wav",
+        "tone.wma",
+        "vp9.webm",
+        "windows.wmv",
+    ]);
 }
 
 #[test]
 #[ignore = "requires the additional decoder samples"]
 fn component_decodes_additional_formats() {
-    check_samples(samples(), (12, 9));
+    check_samples(&[
+        "dvd.vob",
+        "ffv1.mkv",
+        "h263.avi",
+        "hap.mov",
+        "lossless.avi",
+        "magicyuv.avi",
+        "movie.mpg",
+        "ntsc.dv",
+        "pal.dv",
+        "sorenson.flv",
+        "theora.ogv",
+        "tone-alaw.wav",
+        "tone-dolby.ac3",
+        "tone-float.caf",
+        "tone-lossless.ape",
+        "tone-mulaw.wav",
+        "tone-narrow.amr",
+        "tone-pcm.w64",
+        "tone-surround.dts",
+        "tone-wide.awb",
+        "utvideo.avi",
+    ]);
 }
 
-fn check_samples(root: PathBuf, expected: (usize, usize)) {
+fn check_samples(names: &[&str]) {
+    let root = samples();
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(false);
     let formats = MediaFormats::builtin();
-    let (mut pictures, mut sounds) = (0, 0);
-    for file in std::fs::read_dir(root).unwrap() {
-        let path = file.unwrap().path();
-        let name = path.file_name().unwrap().to_str().unwrap();
+    for &name in names {
+        let path = root.join(name);
+        assert!(path.is_file(), "missing decoder fixture {name}");
         if name.starts_with("tone.") || name.starts_with("tone-") {
             assert!(bae_media::audio::file_info(&path).is_some(), "{name}");
             check_audio(&path);
-            sounds += 1;
             continue;
         }
         let mut source = formats
@@ -81,9 +142,7 @@ fn check_samples(root: PathBuf, expected: (usize, usize)) {
                 assert!(first == *original.as_ref().unwrap(), "seek changed {name}");
             }
         }
-        pictures += 1;
     }
-    assert_eq!((pictures, sounds), expected);
 }
 
 #[test]
@@ -142,5 +201,31 @@ fn movie_decoder_selection_at_open() {
                 .decode_cpu(&FrameRequest::new(index))
                 .unwrap_or_else(|e| panic!("{name} frame {index}: {e}"));
         }
+    }
+}
+
+#[test]
+#[ignore = "requires the generated 10-bit AVC samples and an offline component"]
+fn h264_high_depth_survives_import() {
+    let root = samples();
+    #[cfg(windows)]
+    bae_media::media_foundation::set_hardware_decoding(false);
+    let formats = MediaFormats::builtin();
+    for name in ["libx264-420-10.mp4", "avc422.mp4", "libx264-444-10.mp4"] {
+        let mut src = formats
+            .open(&root.join(name), &OpenOptions::default())
+            .unwrap();
+        let info = src.info();
+        assert_eq!(info.video.as_ref().unwrap().bit_depth, 10, "{name}");
+        println!("{name} via {}", info.format);
+        let frame = src.decode_cpu(&FrameRequest::new(0)).unwrap();
+        assert!(
+            matches!(
+                frame.format,
+                bae_media::PixelFormat::Rgba16 | bae_media::PixelFormat::Rgba16Float
+            ),
+            "{name} {:?}",
+            frame.format
+        );
     }
 }

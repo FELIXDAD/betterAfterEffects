@@ -348,6 +348,65 @@ pub(crate) fn raw_codec(moov: &[u8]) -> Option<&'static str> {
     }
 }
 
+/// H.264 section 7.3.2.1.1. Read the chroma format and actual sample
+/// depth from an SPS NAL unit, with neither a length nor a start code.
+#[cfg(any(windows, target_vendor = "apple", test))]
+pub(crate) fn h264_sps(nal: &[u8]) -> Option<(u8, u8)> {
+    use symphonia::core::io::{BitReaderLtr, ReadBitsLtr};
+
+    fn ue(bits: &mut BitReaderLtr<'_>) -> Option<u32> {
+        let zeros = bits.read_unary_zeros_capped(6).ok()?;
+        if zeros > 5 {
+            return None;
+        }
+        Some((1 << zeros) - 1 + bits.read_bits_leq32(zeros).ok()?)
+    }
+
+    let [header, profile, _, _, data @ ..] = nal else {
+        return None;
+    };
+    if header & 0x9f != 7 {
+        return None;
+    }
+    // None of the bounded codes in this prefix can contain a run of
+    // sixteen zero bits, so we can read it before removing EPBs.
+    let mut bits = BitReaderLtr::new(data);
+    if ue(&mut bits)? > 31 {
+        return None;
+    }
+    match *profile {
+        66 | 77 | 88 => return Some((1, 8)),
+        44 | 83 | 86 | 100 | 110 | 118 | 122 | 128 | 134 | 135 | 138 | 139 | 144 | 244 => {}
+        _ => return None,
+    }
+    let chroma = ue(&mut bits)?;
+    if chroma > 3 {
+        return None;
+    }
+    if chroma == 3 {
+        bits.read_bits_leq32(1).ok()?; // separate_colour_plane_flag
+    }
+    let luma = ue(&mut bits)?;
+    let chroma_depth = ue(&mut bits)?;
+    (luma <= 6 && luma == chroma_depth).then_some((chroma as u8, 8 + luma as u8))
+}
+
+/// The first AVC sequence parameter set in a video sample description.
+#[cfg(any(windows, target_vendor = "apple", test))]
+pub(crate) fn avc_layout(moov: &[u8]) -> Option<(u8, u8)> {
+    let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    let (kind, entry) = children(stsd.get(8..)?).next()?;
+    if !matches!(&kind, b"avc1" | b"avc3") {
+        return None;
+    }
+    let config = find(entry.get(78..)?, b"avcC")?;
+    if *config.first()? != 1 || config.get(5)? & 31 == 0 {
+        return None;
+    }
+    let len = u16::from_be_bytes(config.get(6..8)?.try_into().ok()?);
+    h264_sps(config.get(8..8 + usize::from(len))?)
+}
+
 /// Range Extensions is a family of HEVC profiles, not a bit depth.
 /// Read chromaFormat and bitDepthLumaMinus8 from the configuration record in the visual sample entry.
 #[cfg(windows)]
@@ -920,6 +979,28 @@ mod tests {
         // Fragmented movie.
         let fragmented = [moov(&[video_trak(&[], false, None)]), boxed(b"mvex", &[])].concat();
         assert!(video_samples(&fragmented).is_none());
+    }
+
+    #[test]
+    fn h264_sps_depth_and_chroma() {
+        let read = |file: &str| {
+            let body = read_moov(
+                &Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures")
+                    .join(file),
+            )
+            .unwrap();
+            avc_layout(&body)
+        };
+        assert_eq!(read("h264-192x128.mp4"), Some((1, 8)));
+        assert_eq!(read("h264-422-10.mp4"), Some((2, 10)));
+        assert_eq!(h264_sps(&[0x67, 110, 0, 51, 0xa6, 0xc0]), Some((1, 10)));
+        // chroma_format_idc 3 adds a bit before the two depth fields.
+        assert_eq!(h264_sps(&[0x67, 244, 0, 51, 0x90, 0xd8]), Some((3, 10)));
+        assert_eq!(h264_sps(&[0x67, 244, 0, 51, 0x92, 0xd8]), Some((3, 10)));
+        assert_eq!(h264_sps(&[0x67, 122, 0, 51, 0xb6]), None);
+        assert_eq!(h264_sps(&[0x67, 122, 0, 51, 0xb7, 0x00]), None);
+        assert_eq!(h264_sps(&[0x68, 122, 0, 51, 0xb6, 0xc0]), None);
     }
 
     #[test]

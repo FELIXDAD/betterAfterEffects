@@ -422,10 +422,17 @@ impl AvSource {
         if !unsafe { source.track.isDecodable() } {
             return Err(MediaError::DecoderComponentRequired);
         }
-        source.pixel_buffer(0).map_err(|error| {
+        let first = source.pixel_buffer(0).map_err(|error| {
             tracing::debug!("AVFoundation could not decode the first frame: {error}");
             MediaError::DecoderComponentRequired
         })?;
+        let video = source.info.video.as_ref().expect("movies have a picture");
+        if video.codec == "h264"
+            && video.bit_depth > 8
+            && native_yuv_bits(&first) != Some(video.bit_depth)
+        {
+            return Err(MediaError::DecoderComponentRequired);
+        }
         Ok(source)
     }
 
@@ -515,6 +522,17 @@ impl AvSource {
             .as_deref()
             .and_then(crate::mp4::orientation)
             .unwrap_or_default();
+        // BitsPerComponent can be absent or report 8 for High 10 AVC.
+        // Only 4:2:0 has a native 10-bit plane path here. Preserve the
+        // other layouts through the component instead of subsampling them.
+        if video.codec == "h264"
+            && let Some((chroma, depth)) = moov.as_deref().and_then(crate::mp4::avc_layout)
+        {
+            video.bit_depth = depth;
+            if depth > 8 && (depth != 10 || chroma != 1) {
+                return Err(MediaError::DecoderComponentRequired);
+            }
+        }
         if video.alpha.has_alpha()
             && let Some((alpha, matte)) = moov.as_deref().and_then(crate::mp4::adobe_alpha)
         {
@@ -525,9 +543,9 @@ impl AvSource {
         // BAE's shader, as After Effects converts them (chroma position,
         // precision: #1138): VideoToolbox's conversion of 10-bit HEVC to half
         // floats also gave one of two results under load (#1082), its 8-bit
-        // BGRA differed from AE by up to 0.11 at colour edges. 10-bit H.264,
-        // constant-luminance BT.2020 and alpha keep VideoToolbox's conversion.
-        let native_yuv = (video.codec == "hevc" || (video.codec == "h264" && video.bit_depth <= 8))
+        // BGRA differed from AE by up to 0.11 at colour edges. Constant-
+        // luminance BT.2020 and alpha keep VideoToolbox's conversion.
+        let native_yuv = matches!(video.codec.as_str(), "hevc" | "h264")
             && !video.alpha.has_alpha()
             && matches!(
                 video.color.matrix,
