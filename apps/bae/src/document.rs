@@ -427,6 +427,9 @@ impl Default for FolderCleanup {
     }
 }
 
+/// How long a frame takes in others' edits: half of one at 240 a second.
+const IMPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
+
 /// The link to a shared folder or hub; others see `author` online.
 fn connect(
     target: &Target,
@@ -437,15 +440,17 @@ fn connect(
     cleanup: FolderCleanup,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client.clone(), wake);
+    let mut session = target.session_config(client);
+    // Hundreds of layers somebody pasted come in over several frames.
+    session.import_budget = Some(IMPORT_BUDGET);
     if matches!(target, Target::Folder(_)) {
         config.folder.live = true;
-        let mut session = target.session_config(client);
         session.min_send_interval = std::time::Duration::from_millis(90);
         // Keep edits in the document while an append is still in flight.
         // The next update then includes them all, even after a NAS stall.
         session.max_backlog = Some(0);
-        config.session = Some(session);
     }
+    config.session = Some(session);
     config.folder.inactive_after = cleanup.after;
     if let Some(every) = cleanup.every {
         config.folder.cleanup_interval = every;

@@ -376,6 +376,21 @@ impl Message {
         w
     }
 
+    /// The message with its update in blocks small enough to import over
+    /// several frames ([`crate::SessionConfig::import_budget`]). For a link's
+    /// own thread: a large one takes about as long as decoding it.
+    #[must_use]
+    pub fn in_small_blocks(self) -> Self {
+        match self {
+            Message::Updates { doc, version, data } => Message::Updates {
+                doc,
+                version,
+                data: bae_model::small_blocks(data),
+            },
+            other => other,
+        }
+    }
+
     /// Decode one message. Bytes after the known fields are ignored, so later
     /// protocol versions can append fields. An unknown tag is
     /// [`SyncError::UnknownMessage`], which receivers should skip.

@@ -575,6 +575,73 @@ pub fn join_updates(updates: &[Vec<u8>]) -> Option<Vec<u8>> {
     Some(joined.expect("copying cannot fail"))
 }
 
+/// BAE patch: where each block of changes of an update ends in it, to import
+/// the update in several steps ([`update_of_blocks`]). Checks the checksum.
+/// `None`: not an update made of blocks (a snapshot, or an older format).
+pub fn update_blocks(update: &[u8]) -> LoroResult<Option<Vec<usize>>> {
+    let parsed = parse_header_and_body(update, true)?;
+    if parsed.mode != EncodeMode::FastUpdates {
+        return Ok(None);
+    }
+    let mut ends = Vec::new();
+    let mut rest = parsed.body;
+    while !rest.is_empty() {
+        let len = leb128::read::unsigned(&mut rest)
+            .ok()
+            .and_then(|len| usize::try_from(len).ok())
+            .filter(|len| *len <= rest.len())
+            .ok_or_else(|| LoroError::DecodeError("update_blocks: invalid block length".into()))?;
+        rest = &rest[len..];
+        ends.push(update.len() - rest.len());
+    }
+    Ok(Some(ends))
+}
+
+/// BAE patch: the update that is only the blocks `from..to` of `update`, which
+/// are ends of blocks of it ([`update_blocks`]) or where the first one starts
+/// ([`UPDATE_BLOCKS_START`]). Importing all of `update` in such parts, in
+/// order, is importing it: a change whose dependencies are in a later part
+/// waits for them, as it does between updates.
+pub fn update_of_blocks(update: &[u8], from: usize, to: usize) -> Vec<u8> {
+    let blocks = &update[from..to];
+    encode_with_capacity(
+        EncodeMode::FastUpdates,
+        UPDATE_BLOCKS_START + blocks.len(),
+        &mut |ans| {
+            ans.extend_from_slice(blocks);
+            Ok(())
+        },
+    )
+    .expect("copying cannot fail")
+}
+
+/// BAE patch: `update` with at most `max_ops` operations in a block. Loro
+/// starts a new one only after about 1400 (whatever the size of their values),
+/// which take milliseconds to import. The changes are the same, those over
+/// `max_ops` cut in two or more that follow each other, as Loro cuts those
+/// over its own limit. Needs no document. A snapshot, or an older format, is
+/// returned as it is.
+pub fn update_in_small_blocks(update: Vec<u8>, max_ops: usize) -> LoroResult<Vec<u8>> {
+    let Some(ends) = update_blocks(&update)? else {
+        return Ok(update);
+    };
+    let update = Bytes::from(update);
+    let arena = crate::arena::SharedArena::new();
+    let mut ans = Vec::with_capacity(update.len() + update.len() / 4);
+    let mut start = UPDATE_BLOCKS_START;
+    for end in ends {
+        let mut block = &update[start..end];
+        leb128::read::unsigned(&mut block).expect("checked");
+        let block = update.slice(end - block.len()..end);
+        crate::oplog::write_small_blocks(block, max_ops.max(1), &arena, &mut ans)?;
+        start = end;
+    }
+    Ok(update_of_blocks(&ans, 0, ans.len()))
+}
+
+/// BAE patch: where the blocks of an update start ([`update_of_blocks`]).
+pub const UPDATE_BLOCKS_START: usize = MIN_HEADER_SIZE;
+
 pub(crate) fn decode_snapshot(
     doc: &LoroDoc,
     mode: EncodeMode,

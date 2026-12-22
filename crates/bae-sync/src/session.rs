@@ -4,8 +4,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
-use bae_model::StageEvent;
 use bae_model::loro::{Counter, PeerID, VersionVector};
+use bae_model::{StageEvent, UpdateParts};
 
 use crate::client::ClientId;
 use crate::docs::{DocSet, Imported};
@@ -17,14 +17,34 @@ use crate::transport::Transport;
 /// Default of [`SessionConfig::max_backlog`] (and of `HubLimits::max_backlog`).
 pub(crate) const DEFAULT_MAX_BACKLOG: usize = 16 << 20;
 
-/// Payloads received in one pump, per document: `(version, data)`.
-type Payloads = BTreeMap<DocKey, Vec<(VersionVector, Vec<u8>)>>;
+/// An update or a snapshot received and not (all) imported yet.
+#[derive(Debug)]
+struct Arrived {
+    doc: DocKey,
+    version: VersionVector,
+    data: UpdateParts,
+}
+
+/// How many bytes of updates are imported at once to begin with, and at least
+/// (about a block), with [`SessionConfig::import_budget`].
+const FIRST_STEP: usize = 16 * 1024;
+const MIN_STEP: usize = 4 * 1024;
+
+/// How much to import at once next, `taken` bytes of the `step` allowed having
+/// `took` that long: what fills most of the budget, going by those. After less
+/// than was allowed, that says nothing.
+fn next_step(step: usize, taken: usize, took: Duration, budget: Duration) -> usize {
+    let aim = budget.as_secs_f64() * 0.8 / took.as_secs_f64().max(1e-6);
+    if aim < 1.0 || taken * 2 >= step {
+        ((taken as f64 * aim) as usize).clamp(MIN_STEP, step.saturating_mul(2))
+    } else {
+        step
+    }
+}
 
 /// What one pump received that is handled after its receive loop.
 #[derive(Default)]
 struct Incoming {
-    /// Imported one batch per document.
-    payloads: Payloads,
     /// Documents the remote asked a snapshot of. They are answered after the
     /// import (of this pump, or of a later one when more wait than
     /// `max_snapshots_per_pump`), so a snapshot holds everything that arrived
@@ -187,6 +207,17 @@ pub struct SessionConfig {
     /// At most this many received messages are handled per [`SyncSession::pump`],
     /// so one pump never stalls the thread that owns the stage for long.
     pub max_messages_per_pump: usize,
+    /// About how long one [`SyncSession::pump`] imports what arrived
+    /// (measured, not a limit: at least one block of an update is imported
+    /// each time). A large update, hundreds of layers somebody pasted, is
+    /// taken in over several pumps, and the document holds a part of it in
+    /// between; a snapshot is imported as a whole. The link should hand over
+    /// updates in small blocks ([`Message::in_small_blocks`]:
+    /// [`crate::ThreadedTransport`] does).
+    /// [`SyncSession::is_importing`] says that something is left: then pump
+    /// again soon ([`crate::Connection`] does). `None`, the default:
+    /// everything is imported at once.
+    pub import_budget: Option<Duration>,
     /// At most this many `SnapshotRequest`s are answered per
     /// [`SyncSession::pump`] (at least one): each answer exports a whole
     /// document on the thread that owns the stage, and a shared folder asks
@@ -262,6 +293,7 @@ impl SessionConfig {
             client,
             hello_interval: Some(Duration::from_secs(5)),
             max_messages_per_pump: 256,
+            import_budget: None,
             max_snapshots_per_pump: 2,
             min_send_interval: Duration::ZERO,
             presence_heartbeat: Duration::from_secs(5),
@@ -345,6 +377,15 @@ pub struct SyncSession {
     hello_seq: u64,
     /// The highest `seq` of the remote's `Hello`s on this link (our `ack`).
     remote_hello_seq: u64,
+    /// The same when last everything received was imported.
+    imported_hello_seq: u64,
+    /// Received and not imported yet, the oldest first
+    /// ([`SessionConfig::import_budget`]). Kept over a [`reset`](Self::reset):
+    /// what arrived is imported whatever became of its link.
+    arrived: VecDeque<Arrived>,
+    /// How many bytes to import at once within the budget, by how long the
+    /// last ones took.
+    import_step: usize,
     remote_client: Option<ClientId>,
     remote_protocol: Option<u32>,
     last_hello: Option<Instant>,
@@ -417,6 +458,9 @@ impl SyncSession {
             in_flight: InFlight::default(),
             hello_seq: 0,
             remote_hello_seq: 0,
+            imported_hello_seq: 0,
+            arrived: VecDeque::new(),
+            import_step: FIRST_STEP,
             remote_client: None,
             remote_protocol: None,
             last_hello: None,
@@ -573,6 +617,7 @@ impl SyncSession {
         self.confirmed = None;
         self.in_flight.clear();
         self.remote_hello_seq = 0;
+        self.imported_hello_seq = 0;
         self.remote_client = None;
         self.remote_protocol = None;
         self.last_hello = None;
@@ -687,6 +732,20 @@ impl SyncSession {
     /// is not zero.
     pub fn pending_snapshot_requests(&self) -> usize {
         self.snapshot_requests.len()
+    }
+
+    /// Whether some of what was received is not imported yet
+    /// ([`SessionConfig::import_budget`]): then pump again soon.
+    pub fn is_importing(&self) -> bool {
+        !self.arrived.is_empty()
+    }
+
+    /// Import all that was received, however long it takes (before the link
+    /// closes, or the documents are gone).
+    pub fn finish_import(&mut self, docs: &mut dyn DocSet) -> PumpOutcome {
+        let mut out = PumpOutcome::default();
+        self.import(docs, None, &mut out);
+        out
     }
 
     /// Documents with local ops the remote is not known to have yet ("unsynced
@@ -829,14 +888,33 @@ impl SyncSession {
         now: Instant,
     ) -> Result<PumpOutcome, SyncError> {
         let mut out = PumpOutcome::default();
-        let hello = self.maybe_hello(docs, transport, now, &mut out);
+        let done = self.exchange(docs, transport, now, &mut out);
+        if done.is_err() {
+            self.import(docs, None, &mut out);
+        }
+        done.map(|()| out)
+    }
+
+    fn exchange(
+        &mut self,
+        docs: &mut dyn DocSet,
+        transport: &mut dyn Transport,
+        now: Instant,
+        out: &mut PumpOutcome,
+    ) -> Result<(), SyncError> {
+        let hello = self.maybe_hello(docs, transport, now, out);
         let mut incoming = Incoming::default();
-        let received = self.receive(docs, transport, &mut incoming, now, &mut out);
+        let received = self.receive(docs, transport, &mut incoming, now, out);
         // Import what arrived even when the link failed part-way (a periodic
         // `Hello` that could not be sent included): the remote counts it as
         // delivered (a client that sends its last edits and closes at once must
-        // not lose them), and the CRDT import does not need the link.
-        self.import(docs, incoming.payloads, &mut out);
+        // not lose them), and the CRDT import does not need the link. All of it
+        // then, and when a snapshot is wanted of a document that may only come
+        // with it.
+        let whole = received.is_err()
+            || (incoming.snapshot_requests.iter()).any(|doc| docs.version(doc).is_none());
+        let budget = self.config.import_budget.filter(|_| !whole);
+        self.import(docs, budget, out);
         self.forget_retired(docs, transport);
         // Keep every request taken off the transport that `send_snapshot`
         // answers (a request taken here is in no queue any more, and the
@@ -857,29 +935,34 @@ impl SyncSession {
             }
         }
         let mut answered = Ok(());
-        for _ in 0..self.config.max_snapshots_per_pump.max(1) {
+        // Not before all that arrived is in the documents: see `Incoming`.
+        let answers = match self.arrived.is_empty() {
+            true => self.config.max_snapshots_per_pump.max(1),
+            false => 0,
+        };
+        for _ in 0..answers {
             let Some(doc) = self.snapshot_requests.pop_front() else {
                 break;
             };
-            let r = self.send_snapshot(docs, transport, doc, &mut out);
+            let r = self.send_snapshot(docs, transport, doc, out);
             answered = answered.and(r);
         }
         hello?;
         received?;
         answered?;
         out.presence_changed |= self.peers.expire(now);
-        self.maybe_presence(transport, now, &mut out)?;
+        self.maybe_presence(transport, now, out)?;
         // A document that appeared since the last hello (created locally, or the
         // app added a sublayer the remote told us about): announce it so the
         // remote sends its contents.
-        self.maybe_hello(docs, transport, now, &mut out)?;
+        self.maybe_hello(docs, transport, now, out)?;
         let send_due = self
             .last_send
             .is_none_or(|t| now.saturating_duration_since(t) >= self.config.min_send_interval);
-        if send_due && self.send_missing(docs, transport, true, &mut out)? {
+        if send_due && self.send_missing(docs, transport, true, out)? {
             self.last_send = Some(now);
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Answer every snapshot request still waiting (whatever
@@ -913,7 +996,9 @@ impl SyncSession {
     ) -> Result<PumpOutcome, SyncError> {
         let mut out = PumpOutcome::default();
         let mut answered = Ok(());
-        while let Some(doc) = self.snapshot_requests.pop_front() {
+        while self.arrived.is_empty()
+            && let Some(doc) = self.snapshot_requests.pop_front()
+        {
             let r = self.send_snapshot(docs, transport, doc, &mut out);
             answered = answered.and(r);
         }
@@ -980,7 +1065,8 @@ impl SyncSession {
             // `versions` include what the remote sent before that `Hello`: a
             // pump imports what it received before it says hello again (what
             // could not be imported is missing, and the remote sees that).
-            ack: Some(self.remote_hello_seq),
+            // What arrived and still waits for its import is not in them.
+            ack: Some(self.imported_hello_seq),
         };
         self.send(transport, hello, out)
     }
@@ -1057,12 +1143,12 @@ impl SyncSession {
                 if let Some(confirmed) = &mut self.confirmed {
                     confirmed.entry(doc.clone()).or_default().merge(&version);
                 }
-                // Imported after the receive loop, one batch per document.
-                incoming
-                    .payloads
-                    .entry(doc)
-                    .or_default()
-                    .push((version, data));
+                // Imported after the receive loop.
+                self.arrived.push_back(Arrived {
+                    doc,
+                    version,
+                    data: UpdateParts::new(data),
+                });
             }
             Message::Presence { ref client, .. } => {
                 if client != &self.config.client {
@@ -1236,30 +1322,54 @@ impl SyncSession {
         Ok(())
     }
 
-    /// Import what arrived, one batch per document (one mirror rebuild and one
-    /// event per sublayer instead of one per message).
-    fn import(&mut self, docs: &mut dyn DocSet, incoming: Payloads, out: &mut PumpOutcome) {
-        for (doc, items) in incoming {
+    /// Import what arrived, one batch per document (one mirror update and one
+    /// event per sublayer instead of one per message); with a `budget`, what
+    /// can be imported in about that time.
+    fn import(&mut self, docs: &mut dyn DocSet, budget: Option<Duration>, out: &mut PumpOutcome) {
+        let started = Instant::now();
+        loop {
+            let next = match budget {
+                Some(_) => self.arrived.front().map(|a| &a.doc),
+                None => self.arrived.iter().map(|a| &a.doc).min(),
+            };
+            let Some(doc) = next.cloned() else {
+                self.imported_hello_seq = self.remote_hello_seq;
+                return;
+            };
             // A deleted branch's: neither imported nor unknown (spec 5.7).
-            if docs.retired(&doc) {
-                self.stats.redundant += items.len() as u64;
-                continue;
-            }
+            let retired = docs.retired(&doc);
             // A set may create documents on import (the relay does), so a missing
             // document is only "unknown" if the set says so.
             let have = docs.version(&doc).unwrap_or_default();
-            let total = items.len();
-            let batch: Vec<(VersionVector, Vec<u8>)> = items
-                .into_iter()
-                .filter(|(version, _)| !have.includes_vv(version))
-                .collect();
-            self.stats.redundant += (total - batch.len()) as u64;
+            let step = budget.map_or(usize::MAX, |_| self.import_step);
+            let mut taken = 0;
+            let mut batch: Vec<(VersionVector, Vec<u8>)> = Vec::new();
+            let mut whole = 0;
+            for a in self.arrived.iter_mut().filter(|a| a.doc == doc) {
+                if retired || have.includes_vv(&a.version) {
+                    a.data = UpdateParts::new(Vec::new());
+                    self.stats.redundant += 1;
+                    continue;
+                }
+                let part = a.data.take(step - taken);
+                taken = (taken + part.len()).min(step);
+                batch.push((a.version.clone(), part));
+                if a.data.left() > 0 {
+                    break;
+                }
+                whole += 1;
+                if taken == step {
+                    break;
+                }
+            }
+            self.arrived.retain(|a| a.doc != doc || a.data.left() > 0);
             if batch.is_empty() {
                 continue;
             }
+            let began = Instant::now();
             match docs.import_batch(&doc, &batch) {
                 Ok(Imported::Done(event)) => {
-                    self.stats.imports += batch.len() as u64;
+                    self.stats.imports += whole;
                     if let Some(ev) = event.filter(|e| !e.is_empty()) {
                         out.events.push(ev);
                     }
@@ -1273,6 +1383,12 @@ impl SyncSession {
                     }
                 }
                 Err(e) => out.errors.push(e),
+            }
+            if let Some(budget) = budget {
+                self.import_step = next_step(step, taken, began.elapsed(), budget);
+                if !self.arrived.is_empty() && started.elapsed() * 2 >= budget {
+                    return;
+                }
             }
         }
     }
@@ -1539,6 +1655,115 @@ mod tests {
         let d = docs.get(&key(doc)).unwrap();
         d.get_map("m").insert("v", value).unwrap();
         d.commit();
+    }
+
+    /// With a budget, a large update comes in over several pumps. What still
+    /// waits is not claimed: our `Hello`s do not acknowledge it, we are not
+    /// caught up, and a snapshot asked for after it is sent when it is in.
+    /// All of it is in at once when the link fails and before it closes.
+    #[test]
+    fn a_large_update_is_imported_over_several_pumps() {
+        /// A link that drops after its last message.
+        struct Dropped(Lagging);
+        impl Transport for Dropped {
+            fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+                self.0.send(msg)
+            }
+            fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+                self.0.recv()?.map(Some).ok_or(SyncError::Closed)
+            }
+        }
+        let peer = ClientId::new("peer").unwrap();
+        let theirs = bae_model::loro::LoroDoc::new();
+        let base = theirs.export(bae_model::loro::ExportMode::Snapshot);
+        let base = base.unwrap();
+        for i in 0..3000 {
+            let map = theirs.get_map("m");
+            map.insert(&format!("{i}"), text(i + 1, 50)).unwrap();
+        }
+        theirs.commit();
+        let version = theirs.oplog_vv();
+        let data = theirs.export(bae_model::loro::ExportMode::all_updates());
+        let data = bae_model::small_blocks(data.unwrap());
+        let start = |budget| {
+            let mut docs = MemDocs::new();
+            docs.load(key("a"), &base).unwrap();
+            let mut config = SessionConfig::new(ClientId::new("me").unwrap());
+            config.hello_interval = Some(Duration::ZERO);
+            config.import_budget = budget;
+            let mut t = Lagging::default();
+            t.inbox.extend([
+                Message::Hello {
+                    protocol: PROTOCOL_VERSION,
+                    client: peer.clone(),
+                    versions: vec![(key("a"), version.clone())],
+                    seq: 1,
+                    ack: None,
+                },
+                Message::Updates {
+                    doc: key("a"),
+                    version: version.clone(),
+                    data: data.clone(),
+                },
+                Message::SnapshotRequest { doc: key("a") },
+            ]);
+            (docs, SyncSession::new(config), t)
+        };
+        let all_in = |docs: &MemDocs, s: &SyncSession| {
+            let same = docs.get(&key("a")).unwrap().get_deep_value() == theirs.get_deep_value();
+            assert_eq!(same, !s.is_importing());
+            assert_eq!(same, s.is_caught_up(docs));
+            same
+        };
+        let acks = |t: &mut Lagging| -> Vec<Option<u64>> {
+            let sent = t.sent.drain(..);
+            sent.filter_map(|m| match m {
+                Message::Hello { ack, .. } => Some(ack),
+                _ => None,
+            })
+            .collect()
+        };
+
+        // No time at all: one block at a time.
+        let tight = Some(Duration::from_nanos(1));
+        let (mut docs, mut s, mut t) = start(tight);
+        let mut pumps = 0;
+        loop {
+            s.pump(&mut docs, &mut t).unwrap();
+            pumps += 1;
+            if all_in(&docs, &s) {
+                break;
+            }
+            assert_eq!(s.pending_snapshot_requests(), 1);
+            assert!(acks(&mut t).iter().all(|ack| *ack == Some(0)));
+        }
+        assert!(pumps > 10, "{pumps}");
+        assert_eq!(s.stats().imports, 1);
+        let snapshots = t.sent.iter().filter_map(|m| match m {
+            Message::Snapshot { version, .. } => Some(version),
+            _ => None,
+        });
+        assert!(snapshots.eq([&version]));
+        t.sent.clear();
+        s.pump(&mut docs, &mut t).unwrap();
+        assert!(acks(&mut t).contains(&Some(1)));
+
+        // As before without a budget, or with time enough.
+        for budget in [None, Some(Duration::from_secs(60))] {
+            let (mut docs, mut s, mut t) = start(budget);
+            s.pump(&mut docs, &mut t).unwrap();
+            assert!(all_in(&docs, &s));
+        }
+
+        let (mut docs, mut s, t) = start(tight);
+        assert!(s.pump(&mut docs, &mut Dropped(t)).is_err());
+        assert!(all_in(&docs, &s));
+
+        let (mut docs, mut s, mut t) = start(tight);
+        s.pump(&mut docs, &mut t).unwrap();
+        assert!(!all_in(&docs, &s));
+        s.finish_import(&mut docs);
+        assert!(all_in(&docs, &s));
     }
 
     #[test]

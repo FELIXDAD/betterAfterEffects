@@ -410,7 +410,7 @@ fn run<T: Transport>(
             match r {
                 Ok(Some(m)) => {
                     got = true;
-                    if in_tx.send(Ok(m)).is_err() {
+                    if in_tx.send(Ok(m.in_small_blocks())).is_err() {
                         return;
                     }
                 }
