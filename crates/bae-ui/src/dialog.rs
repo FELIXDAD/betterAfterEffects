@@ -466,7 +466,14 @@ pub fn button(ui: &mut Ui, label: &str, width: f32) -> egui::Response {
     let resp = resp.labeled(egui::WidgetType::Button, label);
     if ui.is_rect_visible(rect) {
         let p = widgets::unfaded(ui);
-        let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), false);
+        let ink = if ui.is_enabled() {
+            well(&p, rect, true, resp.hovered(), false)
+        } else {
+            // AE: only its outline.
+            let line = Stroke::new(1.0, WELL_BORDER);
+            p.rect_stroke(rect, WELL_RADIUS, line, egui::StrokeKind::Inside);
+            TEXT_DISABLED
+        };
         p.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, ink);
     }
     resp
@@ -493,6 +500,39 @@ fn well(p: &egui::Painter, rect: Rect, enabled: bool, hovered: bool, open: bool)
         (true, true) => color::TEXT_STRONG,
         (true, false) => color::TEXT,
     }
+}
+
+/// A square button with a chevron that opens a menu (AE: the frame rate
+/// presets after the Frame Rate field), named `label` for accessibility.
+pub fn chevron_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(CONTROL_H), Sense::click());
+    let resp = resp.labeled(egui::WidgetType::Button, label);
+    if ui.is_rect_visible(rect) {
+        let p = widgets::unfaded(ui);
+        let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), false);
+        chevron(&p, rect.center(), ink);
+    }
+    resp
+}
+
+/// The frame of one cell in a grid of choices (AE: Composition Settings'
+/// anchor): the picked cell is lighter. Returns the color to draw in it with.
+pub fn cell(p: &egui::Painter, rect: Rect, on: bool, enabled: bool, hovered: bool) -> Color32 {
+    if on {
+        let fill = if enabled { MENU_BORDER } else { WELL_DISABLED };
+        p.rect_filled(rect, WELL_RADIUS, fill);
+        let line = Stroke::new(1.0, WELL_OPEN_BORDER);
+        p.rect_stroke(rect, WELL_RADIUS, line, egui::StrokeKind::Inside);
+        return color::TEXT_STRONG;
+    }
+    let ink = well(p, rect, true, enabled && hovered, false);
+    if enabled { ink } else { TEXT_DISABLED }
+}
+
+/// A line across a dialog, `y` its top.
+pub fn rule(ui: &Ui, x: egui::Rangef, y: f32) {
+    let rect = Rect::from_x_y_ranges(x, y..=y + 2.0);
+    ui.painter().rect_filled(rect, 0.0, MENU_HOVER);
 }
 
 /// The pass in which Esc closed an open menu of a dialog (see [`keys`]).

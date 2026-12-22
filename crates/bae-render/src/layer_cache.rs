@@ -444,19 +444,6 @@ impl LayerLookup<'_> {
                 continue;
             }
             node.kind.for_each_input(|id| live[id.index()] = true);
-            // Lit layers read their shadow maps and the casters' pictures.
-            if let NodeKind::Composite(c) = &node.kind {
-                for lighting in c.ops.iter().filter_map(|op| op.lighting.as_ref()) {
-                    if let Some(map) = lighting.shadow_map {
-                        live[map.index()] = true;
-                    }
-                    for caster in lighting.casters.iter() {
-                        if let crate::light::CasterPixels::Image(id) = caster.pixels {
-                            live[id.index()] = true;
-                        }
-                    }
-                }
-            }
         }
         for (need, live) in needed.iter_mut().zip(live) {
             *need &= live;

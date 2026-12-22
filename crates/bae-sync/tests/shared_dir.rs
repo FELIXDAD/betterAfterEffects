@@ -1716,7 +1716,6 @@ fn replicate(
                     let wait = delay.0 + Duration::from_millis(rng.next() % (span + 1));
                     let key = (j, rel.clone());
                     let at = (now + wait).max(*last_at.get(&key).unwrap_or(&now));
-                    last_at.insert(key, at);
                     let had = shown.get(&(j, rel.clone())).copied().unwrap_or(0);
                     let mut keep_time = false;
                     if rng.chance(20) && had > 0 && had < bytes.len() {
@@ -1743,8 +1742,11 @@ fn replicate(
                     shown.insert((j, rel.clone()), bytes.len());
                     // Zeros stay a few polls before the data shows.
                     let after = if keep_time { 100 } else { 1 };
+                    let whole = at + Duration::from_millis(after);
+                    // What is written next arrives after all of this.
+                    last_at.insert(key, whole);
                     queue.push(Pending {
-                        at: at + Duration::from_millis(after),
+                        at: whole,
                         view: j,
                         rel: rel.clone(),
                         bytes: bytes.clone(),

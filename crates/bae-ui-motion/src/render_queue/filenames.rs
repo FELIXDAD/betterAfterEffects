@@ -373,6 +373,10 @@ pub(crate) fn add(cx: &PanelContext<'_>, comp: &CompInfo, frame: Option<i64>) {
         Some(frame) => q.add_frame(comp, &dir, frame),
         None => q.add(comp, &dir),
     };
+    // The item starts with the composition's label color (AE).
+    if let Some(item) = q.item_mut(id) {
+        item.label = crate::actions::label_of(cx.stage, &comp.path).max(0) as usize;
+    }
     q.assign_output(
         crate::prefs::current(cx.resources).bool("export.use_default_filename_and_folder"),
     );
