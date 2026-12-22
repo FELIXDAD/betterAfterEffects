@@ -2743,6 +2743,73 @@ fn anchor_points_of_every_layer_kind_are_aes() {
     }
 }
 
+/// build_t34.jsx: layers stretched after they were animated keep their keys in
+/// a time base of their own. Every key and marker, set at 0.4 s and 2 s of
+/// the unstretched layer, is there in layer time (AE's comp times 0.6 and 3
+/// at 150 %, 0.32 and 1.6 at 80 %, -0.6 and -3 at -150 %), read from AE's
+/// file and from BAE's own.
+#[test]
+fn keys_of_stretched_layers_are_where_ae_has_them() {
+    fn check(r: &Run, report: &ImportReport) {
+        assert_eq!(report.comps.len(), 4);
+        for comp in &report.comps {
+            let (mut animated, mut markers) = (0, Vec::new());
+            let mut todo = vec![comp.clone()];
+            while let Some(p) = todo.pop() {
+                let v = r.stage.prim(&p).unwrap();
+                for attr in v.attr_names() {
+                    let keys = r.keys(p.as_str(), attr);
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    animated += 1;
+                    let times: Vec<f64> = keys.iter().map(|t| t.as_seconds()).collect();
+                    let close = times.len() == 2
+                        && (times[0] - 0.4).abs() < 1e-4
+                        && (times[1] - 2.0).abs() < 1e-4;
+                    assert!(close, "{p} {attr}: {times:?}");
+                }
+                if v.prim_type() == Some(&bae_model::PrimType::MARKER) {
+                    markers.push(v.value("time").and_then(Value::as_time).unwrap());
+                }
+                todo.extend(r.stage.children(&p));
+            }
+            // Position, Opacity, the mask's path, Source Text.
+            assert_eq!(animated, 4, "{comp}");
+            markers.sort();
+            let times: Vec<f64> = markers.iter().map(|t| t.as_seconds()).collect();
+            assert_eq!(times.len(), 2, "{comp}");
+            assert!((times[0] - 0.4).abs() < 1e-4 && (times[1] - 2.0).abs() < 1e-4);
+        }
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t34");
+    check(&r, &report);
+    // At comp time 1 s the 150 % layer is 1/6 of the way (AE).
+    let comp = report
+        .comps
+        .iter()
+        .find(|c| r.value(c.as_str(), "name") == Some(Value::String("150".into())))
+        .unwrap();
+    let evaluated = bae_anim::evaluate_comp(&r.stage, comp, Time::ONE_SECOND).unwrap();
+    let solid = evaluated
+        .layers
+        .iter()
+        .find(|l| &*l.name == "solid")
+        .unwrap();
+    let x = solid.transform.position.x;
+    assert!((x - (50.0 + 350.0 / 6.0)).abs() < 0.01, "{x}");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t34"))).unwrap();
+    let dir = tempdir();
+    let file = dir.join("t34_bae.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.
