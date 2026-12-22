@@ -253,9 +253,6 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
         }
-        Unwritable::DisabledExpression(p) => {
-            tr("the disabled expression on {property}").replace("{property}", p)
-        }
         Unwritable::MaskFeather(m) => {
             tr("the variable-width feather of the mask “{mask}”").replace("{mask}", m)
         }
