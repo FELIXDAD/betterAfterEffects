@@ -159,7 +159,12 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
                 bae_model::TextJoin::Round => 1,
                 bae_model::TextJoin::Bevel => 2,
             };
-            write!(out, " /12 {caps} /13 {baseline}").expect("buffer");
+            let direction = match s.baseline_direction {
+                bae_model::BaselineDirection::UprightRoman => 1,
+                bae_model::BaselineDirection::Default => 2,
+                bae_model::BaselineDirection::TateChuYoko => 3,
+            };
+            write!(out, " /12 {caps} /13 {baseline} /35 {direction}").expect("buffer");
             for (id, [r, g, b, a]) in [
                 (53, s.fill_color),
                 (

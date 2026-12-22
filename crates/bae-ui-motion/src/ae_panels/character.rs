@@ -8,7 +8,7 @@
 
 use bae_model::{FillAndStroke, PrimPath, Stage, TextDocument, Value};
 use bae_motion::query;
-use bae_motion::text::{DEFAULT_FONT, DEFAULT_SIZE, SOURCE};
+use bae_motion::text::{DEFAULT_SIZE, SOURCE};
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::dialog::at_x;
 use bae_ui::icons::{self, Icon};
@@ -229,7 +229,7 @@ impl Panel for CharacterPanel {
         };
         let doc = current_doc(cx.stage, &layers, time)
             .or(defaults)
-            .unwrap_or_else(|| TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE));
+            .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
         let range = session.lock().text_range(layers.first());
         let selected = common::SelectedStyles {
             doc: &doc,

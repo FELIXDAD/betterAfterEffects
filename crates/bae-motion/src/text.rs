@@ -25,6 +25,15 @@ pub const FILL_AND_STROKE: &str = "text:fill_and_stroke";
 pub const DEFAULT_FONT: &str = "Arial";
 pub const DEFAULT_SIZE: f64 = 72.0;
 
+/// New text before anything was chosen in the Character panel: in a column its
+/// Latin letters stand upright (AE 26.2.1; Reset Character lays them on their
+/// side, [`bae_model::BaselineDirection::Default`]).
+pub fn new_document(text: impl Into<String>, size: f64) -> TextDocument {
+    let mut doc = TextDocument::new(text, DEFAULT_FONT, size);
+    doc.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;
+    doc
+}
+
 pub struct CreateText;
 
 #[derive(Deserialize, JsonSchema)]
@@ -122,7 +131,7 @@ impl Command for CreateText {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayerOutput, CommandError> {
         let style = match p.style {
             Some(style) => {
-                let base = TextDocument::new(String::new(), DEFAULT_FONT, DEFAULT_SIZE).style;
+                let base = new_document("", DEFAULT_SIZE).style;
                 Some(style.over(&base)?)
             }
             None => None,
@@ -167,7 +176,7 @@ impl Command for CreateText {
                 point_of_interest: None,
             },
         )?;
-        let mut doc = TextDocument::new(p.text, DEFAULT_FONT, size);
+        let mut doc = new_document(p.text, size);
         if let Some(style) = style {
             doc.style = style;
             doc.style.font_size = size;

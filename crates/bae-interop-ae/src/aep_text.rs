@@ -15,7 +15,8 @@
 use std::borrow::Cow;
 
 use bae_model::{
-    BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument, TextJoin, TextStyle,
+    BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument,
+    TextJoin, TextStyle,
 };
 
 /// One engine data value. Keys and names borrow from the data.
@@ -455,6 +456,8 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
         // Black is what a stroke that never was on has.
         (false, color) => s.stroke_off_color = color.filter(|c| *c != [0.0, 0.0, 0.0, 1.0]),
     }
+    // 2, AE's own default, lays Latin letters on their side.
+    s.baseline_direction = baseline_direction(num("35"));
     s.stroke_width = num("63").unwrap_or(0.0);
     s.stroke_over_fill = flag("58");
     s.line_join = match num("62") {
@@ -463,6 +466,15 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
         _ => TextJoin::Miter,
     };
     s
+}
+
+/// AE's `BaselineDirection` as the text engine numbers it.
+fn baseline_direction(number: Option<f64>) -> BaselineDirection {
+    match number {
+        Some(1.0) => BaselineDirection::UprightRoman,
+        Some(3.0) => BaselineDirection::TateChuYoko,
+        _ => BaselineDirection::Default,
+    }
 }
 
 fn paragraph_style(l: &Lookup<'_>) -> ParagraphStyle {
@@ -608,6 +620,7 @@ fn named_char_style(features: &effectcraft_psd::engine_data::EValue) -> TextStyl
     } else {
         s.stroke_off_color = stroke.filter(|c| *c != [0.0, 0.0, 0.0, 1.0]);
     }
+    s.baseline_direction = baseline_direction(num("BaselineDirection"));
     s.stroke_width = num("LineWidth").unwrap_or_default();
     s.stroke_over_fill = on("FillFirst");
     s.line_join = match num("LineJoin") {

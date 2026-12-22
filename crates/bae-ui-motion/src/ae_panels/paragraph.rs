@@ -4,9 +4,9 @@
 //! the selected text layers (`text.set_style`, one undo step) or, with none
 //! selected, to the settings for new text.
 
-use bae_model::{PrimPath, TextDocument};
+use bae_model::PrimPath;
 use bae_motion::query;
-use bae_motion::text::{DEFAULT_FONT, DEFAULT_SIZE, SOURCE};
+use bae_motion::text::{DEFAULT_SIZE, SOURCE};
 use bae_ui::dialog;
 use bae_ui::icons::{self, Icon};
 use bae_ui::{Panel, PanelContext, tr};
@@ -61,7 +61,7 @@ impl Panel for ParagraphPanel {
                 }
             })
             .or(defaults)
-            .unwrap_or_else(|| TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE));
+            .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
         let range = session.lock().text_range(layers.first());
         let selected = common::SelectedStyles {
             doc: &doc,

@@ -12,7 +12,7 @@ use bae_model::{
 };
 use bae_motion::{
     query,
-    text::{DEFAULT_FONT, DEFAULT_SIZE, SOURCE},
+    text::{DEFAULT_SIZE, SOURCE},
 };
 use bae_ui::{PanelContext, tr};
 use egui::Ui;
@@ -43,7 +43,7 @@ impl Selection {
             .first()
             .and_then(|l| source(cx, l, time))
             .or_else(|| s.text_defaults.clone())
-            .unwrap_or_else(|| TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE));
+            .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
         let range = s.text_range(layers.first());
         Self {
             layers,
@@ -325,7 +325,7 @@ mod tests {
 
     #[test]
     fn menus_follow_ae_and_toggle_the_selection() {
-        let mut doc = TextDocument::new("ab", DEFAULT_FONT, DEFAULT_SIZE);
+        let mut doc = TextDocument::new("ab", bae_motion::text::DEFAULT_FONT, DEFAULT_SIZE);
         doc.style.baseline_option = BaselineOption::Superscript;
         let sel = common::SelectedStyles {
             doc: &doc,
