@@ -67,7 +67,7 @@ pub(super) fn entry() -> Builtin {
         .popup(
             410,
             "Solve Method",
-            "解算方法",
+            "解决方法",
             1,
             &[
                 "Auto Detect",
@@ -125,11 +125,11 @@ pub(super) fn entry() -> Builtin {
         &["camera", "tracking", "跟踪"],
     );
     entry.info.param_options_zh = vec![
-        (403, vec!["视图的固定角度", "可变焦距", "(-", "指定视角"]),
+        (403, vec!["视图的固定角度", "变量缩放", "(-", "指定视角"]),
         (405, vec!["2D 源", "3D 已解析"]),
         (
             410,
-            vec!["自动检测", "(-", "典型", "大致平坦的场景", "三脚架摇摄"],
+            vec!["自动检测", "(-", "典型", "最平场景", "三脚架全景"],
         ),
     ]
     .into_iter()
