@@ -521,6 +521,8 @@ struct Mailbox {
     /// result. A single edit must not flash the previous slider value.
     allow_old: bool,
     queued: Vec<Time>,
+    /// Those of them drawn only for RAM ([`Mailbox::next_missing`]).
+    for_ram: Vec<Time>,
     failed: Vec<Time>,
     epoch: u64,
     shutdown: bool,
@@ -563,6 +565,7 @@ impl Mailbox {
             .enumerate()
             .find(|&(i, &t)| needed(t, i < d.display_times))
         {
+            self.for_ram.retain(|t| *t != time);
             return Work::Render(
                 d.scene.clone(),
                 time,
@@ -620,6 +623,8 @@ impl Mailbox {
     /// and what comes later (a light stretch makes up for a heavy one). As
     /// many as RAM holds: the frames behind the playhead make room.
     fn next_missing(&mut self) -> Work {
+        let queued = &self.queued;
+        self.for_ram.retain(|t| queued.contains(t));
         let Some(d) = self.demand.as_mut() else {
             return Work::Wait;
         };
@@ -662,6 +667,7 @@ impl Mailbox {
                 && !self.failed.contains(&time);
             if missing {
                 let stride = if d.reverse { -stride } else { stride };
+                self.for_ram.push(time);
                 return Work::Render(d.scene.clone(), time, stride);
             }
             d.fill_index += 1;
@@ -669,14 +675,15 @@ impl Mailbox {
         Work::CheckMore
     }
 
-    /// Whether the frame at `time` is one the viewer asked for: the others
-    /// are only for RAM.
+    /// Whether the viewer asked for the frame at `time`, or has got to it
+    /// since: it shows, however late (with Skip the playhead does not wait).
+    /// The others are only for RAM.
     fn for_display(&self, time: Time) -> bool {
-        self.demand.as_ref().is_none_or(|d| {
-            d.range.duration() <= d.rate.frame_duration()
-                || d.times[..d.display_times].contains(&time)
-                || d.display_times < d.times.len()
-        })
+        !self.for_ram.contains(&time)
+            || self
+                .demand
+                .as_ref()
+                .is_none_or(|d| d.times[..d.display_times].contains(&time))
     }
 }
 
@@ -1430,6 +1437,12 @@ impl PlaybackPreview {
     /// The texture and rect of the frame [`Self::poll`] returned last.
     pub(super) fn shown_channels(&self) -> Option<Arc<crate::gpu_preview::ChannelFrame>> {
         self.shown.as_ref()?.channels.clone()
+    }
+
+    /// The time of the picture shown.
+    #[cfg(test)]
+    pub(crate) fn shown_time(&self) -> Option<Time> {
+        self.shown.as_ref().map(|s| s.time)
     }
 
     /// The worker's state, for a test that times out waiting for a frame.
