@@ -1691,13 +1691,14 @@ fn render_items_select_delete_and_queued_menu() {
         out.textures_delta.clear();
         out.platform_output.accesskit_update.unwrap()
     };
+    // Where to click a row: right of its columns, clear of their controls.
     let labels = |update: &egui::accesskit::TreeUpdate| -> Vec<(String, Pos2)> {
         update
             .nodes
             .iter()
             .filter_map(|(_, n)| {
                 let b = n.bounds()?;
-                let c = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+                let c = pos2(b.x1 as f32 - 20.0, ((b.y0 + b.y1) / 2.0) as f32);
                 Some((n.label()?.to_owned(), c))
             })
             .collect()
