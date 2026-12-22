@@ -136,6 +136,9 @@ fn project_playback() {
         let (mut used, mut scale) = (0u64, 1.0f64);
         let mut at = h.state().now();
         let mut full = None;
+        // Pictures that stayed longer than two of the comp's: which, how long.
+        let mut stalls: Vec<(i64, f64)> = Vec::new();
+        let two = 2.0 / info.frame_rate.as_f64();
         loop {
             next = (next + refresh).max(Instant::now());
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
@@ -151,7 +154,12 @@ fn project_playback() {
             let seen = picture(&h, &registry);
             if seen.is_some() && seen != last {
                 last = seen;
-                longest = longest.max(since.elapsed());
+                let stayed = since.elapsed();
+                longest = longest.max(stayed);
+                if stayed.as_secs_f64() > two * 1.25 {
+                    let frame = info.frame_rate.time_to_frame(now - area.start);
+                    stalls.push((frame, stayed.as_secs_f64() * 1e3));
+                }
                 since = Instant::now();
                 if !wrapped {
                     shown += 1;
@@ -192,5 +200,15 @@ fn project_playback() {
             scale,
             slowest.as_secs_f64() * 1e3,
         );
+        if !stalls.is_empty() {
+            let each: Vec<_> = stalls
+                .iter()
+                .map(|(f, ms)| format!("{f} after {ms:.0}"))
+                .collect();
+            println!(
+                "pass {pass}: frames that came late (ms): {}",
+                each.join(", ")
+            );
+        }
     }
 }
