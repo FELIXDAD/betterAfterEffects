@@ -8,6 +8,7 @@ use bae_aex_host::ui::{UiAnswer, UiEventKind};
 use bae_model::{PrimType, Stage, effect::param_attr};
 use bae_render::{AnimEvaluator, CompEvaluator, graph::CompFrames};
 use serde_json::json;
+use std::sync::atomic::Ordering;
 
 pub const ACTION: &str = "motion.effect.aex_dialog";
 use bae_model::effect::{AEX_CONTROLS_ATTR as UI, STATE_ATTR};
@@ -105,13 +106,13 @@ pub fn registered(def: &EffectDef) -> Option<Arc<AexEffect>> {
     find(&def.match_name)
 }
 
-fn find(name: &str) -> Option<Arc<AexEffect>> {
+pub(super) fn find(name: &str) -> Option<Arc<AexEffect>> {
     PLUGINS
         .lock()
         .iter()
         .rev()
         .filter_map(std::sync::Weak::upgrade)
-        .find(|e| e.def.match_name == name)
+        .find(|e| e.def.match_name == name && !e.gave_up.load(Ordering::Relaxed))
 }
 
 fn plugin_of(stage: &Stage, effect: &PrimPath) -> Option<Arc<AexEffect>> {
@@ -120,6 +121,11 @@ fn plugin_of(stage: &Stage, effect: &PrimPath) -> Option<Arc<AexEffect>> {
         return None;
     }
     find(prim.value("match_name")?.as_str()?)
+}
+
+/// Whether an AE plug-in renders effect `name` now, not BAE.
+pub fn renders(name: &str) -> bool {
+    find(name).is_some()
 }
 
 /// Whether there are AE plug-ins at all.

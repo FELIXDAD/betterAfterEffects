@@ -965,12 +965,53 @@ pub struct AexEffect {
     params: Vec<ParamDescriptor>,
     caps: EffectCaps,
     pub(crate) options_button: Option<String>,
+    /// BAE's own of it.
+    pub(crate) own: Option<Own>,
+    /// It is what renders the effect now: the plug-in failed.
+    gave_up: std::sync::atomic::AtomicBool,
     /// How far from the frame's (layer seconds) the plug-in asked for the
     /// value of a parameter with an expression while it rendered
     /// ([`Self::learn_values`]).
     values_off: Mutex<Vec<f64>>,
     /// It was tried for them once ([`Self::try_values`]).
     values_tried: std::sync::atomic::AtomicBool,
+}
+
+/// An effect of BAE's that a plug-in takes the place of, for when that fails.
+#[derive(Clone)]
+pub(crate) struct Own {
+    pub registries: bae_plugin::AppEffectRegistries,
+    pub effect: bae_app::Entry<dyn Effect>,
+    pub def: bae_app::Entry<EffectDef>,
+}
+
+impl Own {
+    /// What is registered as `id`, unless that is a plug-in's effect: then what
+    /// it took the place of.
+    pub(crate) fn of(registries: &bae_plugin::AppEffectRegistries, id: &str) -> Option<Self> {
+        let effect = registries.effects.snapshot().entry(id)?.clone();
+        let def = registries.definitions.snapshot().entry(id)?.clone();
+        if def.item().plugin.is_some() {
+            return dialog::find(&def.item().match_name)?.own.clone();
+        }
+        Some(Own {
+            registries: registries.clone(),
+            effect,
+            def,
+        })
+    }
+
+    /// It is the effect again, for everybody.
+    fn comes_back(&self) {
+        let (e, d) = (&self.effect, &self.def);
+        let effects = &self.registries.effects;
+        let back = effects.replace(e.owner().clone(), e.id().clone(), e.item().clone());
+        let definitions = &self.registries.definitions;
+        let def = definitions.replace(d.owner().clone(), d.id().clone(), d.item().clone());
+        if let Some(e) = back.err().or(def.err()) {
+            tracing::warn!("{}: {e}", d.id());
+        }
+    }
 }
 
 impl AexEffect {
@@ -994,6 +1035,8 @@ impl AexEffect {
             params,
             caps,
             options_button: None,
+            own: None,
+            gave_up: Default::default(),
             values_off: Mutex::default(),
             values_tried: Default::default(),
         }
@@ -2329,6 +2372,17 @@ impl Effect for AexEffect {
         &self.def
     }
 
+    /// BAE's own once the plug-in failed, also where the effects were taken from
+    /// the registry before (an export).
+    fn resolve_alias(
+        &self,
+        instance: &bae_render::RenderEffect,
+    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
+        let own = self.own.as_ref()?;
+        let gave_up = self.gave_up.load(std::sync::atomic::Ordering::Relaxed);
+        gave_up.then(|| (own.effect.item().clone(), instance.clone()))
+    }
+
     /// Starts and warms up the plug-in's own runner in the background.
     fn prepare(&self) {
         self.plugin.prepare(|| default_warm_up(self.params.len()));
@@ -2500,10 +2554,26 @@ impl Effect for AexEffect {
                 // The frame shows the layer without the effect: an export
                 // says so. A frame given up because nobody wanted it any
                 // more is not a failure.
-                if e != RunnerError::Abandoned.to_string() {
-                    bae_render::effect::effect_failed(&self.def.name, &e);
+                if e == RunnerError::Abandoned.to_string() {
+                    return Ok(input.clone());
                 }
-                Ok(input.clone())
+                let own = self.own.as_ref();
+                let own = own.filter(|_| e != RunnerError::NeedsLayerTrees.to_string());
+                let Some(own) = own else {
+                    bae_render::effect::effect_failed(&self.def.name, &e);
+                    return Ok(input.clone());
+                };
+                // (It does not look like the plug-in's.)
+                let instead = format!("{e}; BAE's own is there instead");
+                bae_render::effect::effect_failed(&self.def.name, &instead);
+                if !self
+                    .gave_up
+                    .swap(true, std::sync::atomic::Ordering::Relaxed)
+                {
+                    tracing::warn!("{}: BAE's own renders it from now on", self.def.name);
+                    own.comes_back();
+                }
+                own.effect.item().render(ctx, params, input, output_roi)
             }
         }
     }
@@ -2792,6 +2862,104 @@ mod tests {
             "{}",
             failures[0].message
         );
+    }
+
+    /// An effect of BAE's own that a plug-in takes the place of renders the frame
+    /// the plug-in could not, and every one after it: it is registered again.
+    #[test]
+    fn baes_own_effect_comes_back_when_the_plugin_fails() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static RENDERED: AtomicU32 = AtomicU32::new(0);
+        struct Baes(EffectDef);
+        impl Effect for Baes {
+            fn def(&self) -> &EffectDef {
+                &self.0
+            }
+            fn render(
+                &self,
+                _: &mut EncodeContext<'_>,
+                _: &EffectParams<'_>,
+                input: &GpuImage,
+                _: IRect,
+            ) -> Result<GpuImage, RenderError> {
+                RENDERED.fetch_add(1, Ordering::Relaxed);
+                Ok(input.clone())
+            }
+        }
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let def = |plugin| EffectDef {
+            match_name: "TEST Own".into(),
+            name: "Own".into(),
+            category: String::new(),
+            plugin,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let registries = bae_plugin::AppEffectRegistries {
+            definitions: Arc::new(bae_app::Registry::default()),
+            effects: Arc::new(bae_app::Registry::default()),
+        };
+        let (owner, id) = (
+            bae_app::Owner::Core,
+            bae_render::effect::registry_id("TEST Own"),
+        );
+        let baes = Arc::new(Baes(def(None)));
+        let (effects, definitions) = (&registries.effects, &registries.definitions);
+        effects.replace(owner.clone(), id.as_ref(), baes).unwrap();
+        definitions
+            .replace(owner, id.as_ref(), Arc::new(def(None)))
+            .unwrap();
+
+        let own = Own::of(&registries, &id).unwrap();
+        let theirs = def(Some(bae_model::effect::PluginRef {
+            id: crate::catalog::OWNER.into(),
+            version: "1".into(),
+        }));
+        let caps = EffectCaps::default();
+        let mut effect = AexEffect::new(theirs.clone(), unstartable("Own"), Vec::new(), caps);
+        effect.own = Some(own);
+        let effect = Arc::new(effect);
+        AexEffect::track(&effect);
+        let plugin = bae_app::Owner::plugin(crate::catalog::OWNER);
+        effects
+            .replace(plugin.clone(), id.as_ref(), effect.clone())
+            .unwrap();
+        definitions
+            .replace(plugin, id.as_ref(), Arc::new(theirs))
+            .unwrap();
+        // Found once more, the plug-in still has it.
+        assert!(
+            Own::of(&registries, &id)
+                .unwrap()
+                .def
+                .item()
+                .plugin
+                .is_none()
+        );
+
+        let rect = IRect::new(0, 0, 4, 2);
+        let input = bae_render::testing::upload(&gpu, rect, 1.0, &[[0.2; 4]; 8]).unwrap();
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/own").unwrap(),
+            effect: "TEST Own".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        assert!(effect.resolve_alias(&instance).is_none());
+        let params = EffectParams::new(&instance);
+        bae_render::testing::render_effect(&gpu, &*effect, &params, &input, rect).unwrap();
+        assert_eq!(RENDERED.load(Ordering::Relaxed), 1);
+        // The frame is not what the plug-in makes of it: an export says so.
+        assert_eq!(bae_render::effect::take_effect_failures().len(), 1);
+        let registered = definitions.snapshot().get(&id).unwrap().clone();
+        assert!(registered.plugin.is_none());
+        assert!(effects.snapshot().get(&id).unwrap().def().plugin.is_none());
+        // Whoever has the plug-in's still, gets it too.
+        let (now, same) = effect.resolve_alias(&instance).unwrap();
+        assert!(now.def().plugin.is_none() && same == instance);
     }
 
     /// Frame memory for a frame with many layers does not stay for one with

@@ -575,6 +575,12 @@ impl RenderLayer {
         self.effects.len().hash(h);
         for e in &self.effects {
             e.hash_into(h);
+            // A plug-in's picture of an effect BAE has too is another one.
+            let effect = effects.and_then(|all| all.get(&e.effect));
+            if let Some(plugin) = effect.and_then(|e| e.def().plugin.as_ref()) {
+                plugin.id.hash(h);
+                plugin.version.hash(h);
+            }
         }
         for (effect, mask) in &self.effect_masks {
             effect.hash(h);

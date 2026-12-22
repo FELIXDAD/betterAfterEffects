@@ -526,21 +526,34 @@ impl ParamValue {
     /// (its AE layer id is the comp's to give) and a value of another kind.
     pub fn of(kind: &ParamKind, value: &bae_model::Value, s: f64) -> Option<ParamValue> {
         use bae_model::Value;
+        // BAE's own definition of the effect may say it is another kind of
+        // number, and the project have it so.
+        let number = match value {
+            Value::Int(i) => Some(*i as f64),
+            Value::Float(f) => Some(*f),
+            Value::Bool(b) => Some(f64::from(u8::from(*b))),
+            _ => None,
+        };
         Some(match (kind, value) {
-            (ParamKind::IntSlider { .. }, Value::Int(i)) => ParamValue::Int(*i as i32),
+            (ParamKind::IntSlider { .. }, _) => ParamValue::Int(number?.round() as i32),
             (
                 ParamKind::FloatSlider { .. }
                 | ParamKind::FixedSlider { .. }
                 | ParamKind::Angle { .. },
-                Value::Float(f),
-            ) => ParamValue::Float(*f),
-            (ParamKind::Checkbox { .. }, Value::Bool(b)) => ParamValue::Bool(*b),
+                _,
+            ) => ParamValue::Float(number?),
+            (ParamKind::Checkbox { .. }, _) => ParamValue::Bool(number? != 0.0),
+            (ParamKind::Popup { choices, .. }, _) => {
+                let last = choices.len().max(1) as f64;
+                ParamValue::Choice(number?.round().clamp(1.0, last) as u32)
+            }
             (ParamKind::Color { .. }, Value::Color(c)) => ParamValue::Color(*c),
-            (ParamKind::Point { .. }, Value::Vec2([x, y])) => ParamValue::Point([x / s, y / s]),
+            (ParamKind::Point { .. }, Value::Vec2([x, y]) | Value::Vec3([x, y, _])) => {
+                ParamValue::Point([x / s, y / s])
+            }
             (ParamKind::Point3D { .. }, Value::Vec3([x, y, z])) => {
                 ParamValue::Point3([x / s, y / s, *z])
             }
-            (ParamKind::Popup { .. }, Value::Int(i)) => ParamValue::Choice(*i as u32),
             // Empty: the plug-in's own default (it was not flattened).
             (ParamKind::ArbitraryData { .. }, Value::Bytes(flat)) if !flat.is_empty() => {
                 ParamValue::Arbitrary(flat.clone())
@@ -589,6 +602,48 @@ mod tests {
             ui: ParamUiFlags::default(),
             custom_ui_size: None,
         }
+    }
+
+    /// The plug-in gets the number the project has, whatever kind BAE's own
+    /// definition of the effect says it is, not its own default.
+    #[test]
+    fn a_number_is_a_value_of_every_numeric_parameter() {
+        use bae_model::Value;
+        let of = |kind: &ParamKind, v: Value| ParamValue::of(kind, &v, 2.0);
+        let whole = ParamKind::IntSlider {
+            valid: (0, 50),
+            slider: (1, 10),
+            default: 5,
+        };
+        assert_eq!(of(&whole, Value::Int(15)), Some(ParamValue::Int(15)));
+        assert_eq!(of(&whole, Value::Float(14.6)), Some(ParamValue::Int(15)));
+        let angle = ParamKind::Angle { default: Fixed(0) };
+        assert_eq!(of(&angle, Value::Int(45)), Some(ParamValue::Float(45.0)));
+        let check = ParamKind::Checkbox {
+            default: true,
+            label: String::new(),
+        };
+        assert_eq!(of(&check, Value::Float(0.0)), Some(ParamValue::Bool(false)));
+        assert_eq!(of(&check, Value::Int(1)), Some(ParamValue::Bool(true)));
+        let menu = ParamKind::Popup {
+            choices: parse_popup_choices("A|B|(-|C"),
+            default: 1,
+        };
+        assert_eq!(of(&menu, Value::Int(4)), Some(ParamValue::Choice(4)));
+        assert_eq!(of(&menu, Value::Float(1.7)), Some(ParamValue::Choice(2)));
+        // There is no such choice.
+        assert_eq!(of(&menu, Value::Float(0.0)), Some(ParamValue::Choice(1)));
+        assert_eq!(of(&menu, Value::Int(9)), Some(ParamValue::Choice(4)));
+        let point = ParamKind::Point {
+            default_percent: (50.0, 50.0),
+            restrict_bounds: false,
+        };
+        let at = Some(ParamValue::Point([5.0, 10.0]));
+        assert_eq!(of(&point, Value::Vec2([10.0, 20.0])), at);
+        assert_eq!(of(&point, Value::Vec3([10.0, 20.0, 0.0])), at);
+        // Not one.
+        assert_eq!(of(&whole, Value::String("15".into())), None);
+        assert_eq!(of(&menu, Value::Vec2([1.0, 1.0])), None);
     }
 
     #[test]

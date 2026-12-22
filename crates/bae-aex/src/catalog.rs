@@ -558,6 +558,10 @@ impl Scan {
     }
 }
 
+/// Effects BAE has of its own that do not look like AE's: where AE is installed,
+/// its plug-in renders them (`docs/effects/ae-accuracy.md` has the numbers).
+const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
+
 /// Registers one effect; `false` when BAE has its own.
 fn register(
     registries: &AppEffectRegistries,
@@ -574,7 +578,11 @@ fn register(
     def.category = category(&def.category).to_owned();
     let id = registry_id(name).into_owned();
     let ours = |d: &bae_model::EffectDef| d.plugin.as_ref().is_some_and(|p| p.id == OWNER);
-    if registries.definitions.get(&id).is_some_and(|d| !ours(&d)) {
+    let own = PLUGIN_FIRST
+        .contains(&name)
+        .then(|| crate::effect::Own::of(registries, &id))
+        .flatten();
+    if own.is_none() && registries.definitions.get(&id).is_some_and(|d| !ours(&d)) {
         return Ok(false);
     }
     let plugin = Arc::new(Plugin::new(
@@ -588,6 +596,7 @@ fn register(
     ));
     let mut effect = AexEffect::new(def.clone(), plugin, info.params.clone(), info.caps);
     effect.options_button = info.options_button.clone();
+    effect.own = own;
     let effect = Arc::new(effect);
     AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);

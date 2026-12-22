@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::ChildStdin as RunnerInput;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use bae_ipc::shm::{Shm, ShmSpec};
@@ -1242,6 +1243,11 @@ fn runner_line_level(line: &str) -> tracing::Level {
     }
 }
 
+/// What a plug-in stopped at when it took it back ([`Kept`]): the plug-in and
+/// the [`Kept::id`]. Data from another system or another version, say. The next
+/// runner starts without it, or every frame would stop one.
+static LEFT_OUT: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+
 /// How long a runner whose output ended is given to finish exiting, so the
 /// crash message can say how it ended.
 const CRASH_WAIT: Duration = Duration::from_secs(1);
@@ -1274,6 +1280,15 @@ pub struct Runner {
     /// The [`Kept::id`] it has of each instance: the data is sent once, not
     /// with every frame.
     kept: std::collections::HashMap<u64, u64>,
+    /// The plug-in and which of its effects.
+    serves: String,
+    /// The [`Kept::id`] sent with the request it works on.
+    restores: Option<u64>,
+}
+
+/// [`Runner::serves`].
+fn serves(plugin: &Path, effect: u32) -> String {
+    format!("{} {effect}", plugin.display())
 }
 
 impl Runner {
@@ -1341,17 +1356,30 @@ impl Runner {
             asked: Vec::new(),
             load_timeout: LOAD_TIMEOUT,
             kept: Default::default(),
+            serves: String::new(),
+            restores: None,
         })
     }
 
     /// `context` as it is sent about `instance`.
     fn told(&mut self, instance: u64, context: &FrameContext) -> FrameContext {
         let mut context = context.clone();
+        if self.leaves_out(&context.kept) {
+            context.kept = Kept::default();
+        }
         let id = context.kept.id;
         if self.kept.insert(instance, id) == Some(id) {
             context.kept.data = None;
+        } else {
+            self.restores = Some(id).filter(|id| *id != 0);
         }
         context
+    }
+
+    fn leaves_out(&self, kept: &Kept) -> bool {
+        let all = LEFT_OUT.lock().unwrap_or_else(PoisonError::into_inner);
+        all.iter()
+            .any(|(s, id)| *id == kept.id && *s == self.serves)
     }
 
     /// For work nobody waits for: `lower` lowers the process's priority, and a
@@ -1394,6 +1422,8 @@ impl Runner {
     ) -> Result<DialogResult, RunnerError> {
         let within = (!dialog.action.may_take_long()).then_some(self.answer_within);
         let instance = dialog.instance;
+        self.serves = serves(&plugin, effect);
+        let left_out = self.leaves_out(&dialog.context.kept);
         dialog.context = self.told(instance, &dialog.context);
         self.send(&Request::Dialog {
             plugin,
@@ -1409,7 +1439,11 @@ impl Runner {
                 }
             };
             match reply {
-                Reply::Dialog(result) => {
+                Reply::Dialog(mut result) => {
+                    if left_out {
+                        // The project keeps what it has.
+                        result.kept = None;
+                    }
                     if let Some(KeptData(data)) = &result.kept {
                         self.kept.insert(instance, Kept::id(data));
                     }
@@ -1473,6 +1507,15 @@ impl Runner {
         self.alive = false;
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if let Some(id) = self.restores.take() {
+            tracing::warn!(
+                "{}: stopped when it took back what it keeps in the project ({why}); it starts \
+                 without that now",
+                self.serves
+            );
+            let mut all = LEFT_OUT.lock().unwrap_or_else(PoisonError::into_inner);
+            all.push((self.serves.clone(), id));
+        }
         RunnerError::Crashed(why)
     }
 
@@ -1549,6 +1592,7 @@ impl Runner {
                 return Err(self.stop(why));
             }
             if now - asked >= p.min && self.wanted.as_ref().is_some_and(|w| !w()) {
+                self.restores = None;
                 self.stop("the frame was no longer wanted".into());
                 return Err(RunnerError::Abandoned);
             }
@@ -1562,6 +1606,7 @@ impl Runner {
                 .map_err(|e| self.stop(format!("bad reply from the plug-in runner: {e}")))?,
             Err(_) => return Err(self.crashed()),
         };
+        self.restores = None;
         match reply {
             Reply::Failed(m) => Err(RunnerError::Failed(m)),
             r => Ok(r),
@@ -1591,6 +1636,7 @@ impl Runner {
 
     /// Loads effect `effect` of `plugin` to render with.
     pub fn load(&mut self, plugin: &Path, effect: u32) -> Result<EffectInfo, RunnerError> {
+        self.serves = serves(plugin, effect);
         let request = Request::Load {
             plugin: plugin.to_owned(),
             effect,
@@ -1957,25 +2003,12 @@ mod tests {
                 step: 1,
                 scale: 30,
             };
-            let layer = LayerInfo {
-                start: 0.0,
-                in_point: 0.0,
-                out_point: 1.0,
-                stretch: 1.0,
-                adjustment: false,
-                three_d: false,
-                bounds: [0.0, 0.0, 8.0, 8.0],
-                comp_background: [0.0; 3],
-                to_world: None,
-                kind: LayerKind::Av,
-                id: 1,
-            };
             let dialog = Dialog {
                 action,
                 instance: 1,
                 owner: 0,
                 at,
-                layer,
+                layer: layer(),
                 values: Vec::new(),
                 controls: ParamControls::new(),
                 comp: Vec::new(),
@@ -2013,6 +2046,64 @@ mod tests {
         }
     }
 
+    /// A plug-in that stops when it gets back what it keeps in the project does
+    /// so once: the next runner starts it without that, in a frame and in a
+    /// question, and the project keeps it.
+    #[test]
+    fn what_stops_a_plugin_is_left_out_the_next_time() {
+        // Ends when a request brings the data, answers any other.
+        let start = |name: &str| {
+            let body = r#"while true; do
+len=$(dd bs=1 count=4 2>/dev/null | od -An -tu4 | tr -d ' '); [ "$len" ] || exit
+case "$(dd bs=1 count=$len 2>/dev/null)" in *'"data":"'*) kill -SEGV $$ ;; esac
+printf '\x11\0\0\0{"Failed":"fine"}'
+done"#;
+            let mut runner = script(name, body);
+            let loaded = runner.load(Path::new("spoilt.plugin"), 0);
+            assert!(matches!(loaded, Err(RunnerError::Failed(_))), "{loaded:?}");
+            runner
+        };
+        let at = FrameTime {
+            time: 0,
+            step: 1,
+            scale: 30,
+        };
+        let frame = Frame {
+            width: 8,
+            height: 8,
+            origin: [0; 2],
+            depth: Depth::Eight,
+            scale: 1.0,
+            output: Rect::default(),
+            layer: layer(),
+            linear: false,
+        };
+        let bounds = |runner: &mut Runner, kept: &[u8]| {
+            let context = FrameContext {
+                kept: Kept::new(kept.to_vec()),
+                ..FrameContext::default()
+            };
+            runner.bounds(1, at, &[], frame, &[], &context).unwrap_err()
+        };
+        let mut first = start("spoilt");
+        assert!(matches!(
+            bounds(&mut first, b"old"),
+            RunnerError::Crashed(_)
+        ));
+        let mut second = start("spoilt");
+        for _ in 0..2 {
+            assert!(matches!(
+                bounds(&mut second, b"old"),
+                RunnerError::Failed(_)
+            ));
+        }
+        // Other data is still tried.
+        assert!(matches!(
+            bounds(&mut second, b"new"),
+            RunnerError::Crashed(_)
+        ));
+    }
+
     /// A runner that is killed while it works on a call says how it ended.
     #[test]
     fn a_crash_says_how_the_runner_ended() {
@@ -2029,6 +2120,22 @@ mod tests {
             matches!(&e, RunnerError::Crashed(m) if m == "the plug-in crashed (exit code 3)"),
             "{e:?}"
         );
+    }
+
+    fn layer() -> LayerInfo {
+        LayerInfo {
+            start: 0.0,
+            in_point: 0.0,
+            out_point: 1.0,
+            stretch: 1.0,
+            adjustment: false,
+            three_d: false,
+            bounds: [0.0, 0.0, 8.0, 8.0],
+            comp_background: [0.0; 3],
+            to_world: None,
+            kind: LayerKind::Av,
+            id: 1,
+        }
     }
 
     /// A runner that is a Bash script with `body`.
