@@ -928,6 +928,7 @@ impl PlaybackPreview {
         let mut state = self.shared.state.lock().unwrap();
         if !state.cache.private_ram {
             state.cache.ram = FrameCache::new(bytes);
+            state.cache.frames = FrameCache::new(64 << 20);
             state.cache.private_ram = true;
         }
     }
@@ -948,6 +949,7 @@ impl PlaybackPreview {
         let mut state = self.shared.state.lock().unwrap();
         if !state.cache.private_ram {
             state.cache.ram = FrameCache::new(0);
+            state.cache.frames = FrameCache::new(64 << 20);
             state.cache.private_ram = true;
         }
         let cached = state.cache.ram.stats().bytes;

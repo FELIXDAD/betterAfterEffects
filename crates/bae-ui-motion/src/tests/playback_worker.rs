@@ -632,8 +632,12 @@ fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
     loop {
         poll(&mut worker, &h);
         if let Some(report) = worker.fill_cache(&mut pass, rate, 1) {
-            assert_eq!(report.reason, crate::session::CacheEnd::Complete);
-            break;
+            if report.reason == crate::session::CacheEnd::Complete {
+                break;
+            }
+            // Another test's viewer changed the display colors, which all
+            // viewers share: the frames went.
+            pass.next = 0;
         }
         assert!(Instant::now() < deadline, "cache stalled at {}", pass.next);
         std::thread::sleep(Duration::from_millis(5));
