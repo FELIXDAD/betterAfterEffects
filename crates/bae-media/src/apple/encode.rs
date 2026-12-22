@@ -54,6 +54,7 @@ use crate::export::{
 use crate::frame::{CpuFrame, PixelFormat};
 use crate::meta::{AlphaMode, ColorInfo, ColorPrimaries, MatrixCoefficients};
 use crate::source::MediaError;
+use crate::watched::{self, Progress, UNANSWERED};
 
 pub(super) fn writer_error(writer: &AVAssetWriter, what: &str) -> MediaError {
     // SAFETY: error query.
@@ -280,6 +281,8 @@ pub struct AvWriterEncoder {
     /// is written (`audio_finished`).
     audio_complete: bool,
     audio_finished: bool,
+    /// The encoder does not answer any more.
+    given_up: bool,
 }
 
 // SAFETY: the AVFoundation objects are only used through `&mut self` / `self`,
@@ -404,6 +407,7 @@ impl AvWriterEncoder {
                 pending_audio: Default::default(),
                 audio_complete: false,
                 audio_finished: false,
+                given_up: false,
             })
         }
     }
@@ -538,8 +542,12 @@ impl AvWriterEncoder {
         // The writer interleaves: with uncompressed audio it takes the next
         // frame only once audio ahead of it is in, so queued audio goes in
         // while the frame waits (#793: PCM audio deadlocked the export).
+        let mut progress = Progress::of(&self.settings.path);
         // SAFETY: status queries on a writing session.
         while !unsafe { self.input.isReadyForMoreMediaData() } {
+            if progress.quiet() >= UNANSWERED {
+                return Err(self.unanswered());
+            }
             // SAFETY: a status query on a writing session.
             if unsafe { self.writer.status() } == AVAssetWriterStatus::Failed {
                 return Err(writer_error(&self.writer, "encoding failed"));
@@ -584,17 +592,35 @@ impl AvWriterEncoder {
         Ok(appended)
     }
 
-    fn wait_ready(&self, input: &AVAssetWriterInput) -> Result<(), MediaError> {
+    /// The encoder is given up. Its writer is not even released: that waits
+    /// for it, or removes the file.
+    fn unanswered(&mut self) -> MediaError {
+        if !self.given_up {
+            self.given_up = true;
+            let _ = Retained::into_raw(self.writer.clone());
+        }
+        MediaError::Unanswered {
+            path: self.settings.path.clone(),
+        }
+    }
+
+    /// Whether `input` takes samples; `false` when the encoder does not
+    /// answer any more.
+    fn wait_ready(&self, input: &AVAssetWriterInput) -> Result<bool, MediaError> {
+        let mut progress = Progress::of(&self.settings.path);
         // SAFETY: status queries on a writing session.
         unsafe {
             while !input.isReadyForMoreMediaData() {
+                if progress.quiet() >= UNANSWERED {
+                    return Ok(false);
+                }
                 if self.writer.status() == AVAssetWriterStatus::Failed {
                     return Err(writer_error(&self.writer, "encoding failed"));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -787,6 +813,32 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
     }
 }
 
+/// Ends the session at `end` and writes the rest of the file; `None` when the
+/// encoder does not answer any more ([`watched`]).
+fn finish_writing(
+    writer: &Retained<AVAssetWriter>,
+    end: CMTime,
+    path: &Path,
+) -> Result<Option<bool>, MediaError> {
+    struct Shared(Retained<AVAssetWriter>);
+    // SAFETY: the writer is told to finish from any one thread; this one only
+    // waits meanwhile.
+    unsafe impl Send for Shared {}
+    impl Shared {
+        fn finish(self, end: CMTime) -> bool {
+            // SAFETY: closing a writing session whose inputs are finished.
+            #[allow(deprecated)]
+            unsafe {
+                self.0.endSessionAtSourceTime(end);
+                self.0.finishWriting()
+            }
+        }
+    }
+    let shared = Shared(writer.clone());
+    watched::run(path, UNANSWERED, move || shared.finish(end))
+        .map_err(|e| MediaError::write(path, e))
+}
+
 impl Encoder for AvWriterEncoder {
     fn settings(&self) -> &EncodeSettings {
         &self.settings
@@ -849,13 +901,18 @@ impl Encoder for AvWriterEncoder {
 
     fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
         let mut this = self;
+        if this.given_up {
+            return Err(this.unanswered());
+        }
         // SAFETY: closing a writing session.
         unsafe {
             // The video ends first, so the writer takes the rest of the audio.
             this.input.markAsFinished();
             while !this.pending_audio.is_empty() {
                 let input = &this.audio.as_ref().expect("configured audio").input;
-                this.wait_ready(input)?;
+                if !this.wait_ready(input)? {
+                    return Err(this.unanswered());
+                }
                 this.drain_audio()?;
             }
             if let Some(audio) = &this.audio
@@ -867,10 +924,10 @@ impl Encoder for AvWriterEncoder {
             // would last two without it.
             let rate = this.settings.frame_rate;
             let end = this.frames as i64 * i64::from(rate.den);
-            this.writer
-                .endSessionAtSourceTime(CMTime::new(end, rate.num as i32));
-            #[allow(deprecated)]
-            let finished = this.writer.finishWriting();
+            let end = CMTime::new(end, rate.num as i32);
+            let Some(finished) = finish_writing(&this.writer, end, &this.settings.path)? else {
+                return Err(this.unanswered());
+            };
             if !finished || this.writer.status() != AVAssetWriterStatus::Completed {
                 return Err(writer_error(&this.writer, "cannot finish the movie"));
             }

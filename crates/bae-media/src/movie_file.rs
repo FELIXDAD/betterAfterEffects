@@ -1,14 +1,15 @@
 //! The file of a movie being written. A movie is of no use until its encoder
 //! closed it, so:
 //!
-//! - one that could not be closed (a full disk) is removed;
+//! - one that could not be closed (a full disk) is removed, but not when the
+//!   system's encoder stopped answering: what it wrote may be hours of work;
 //! - a file that is there already is replaced by the finished movie only: it
 //!   is written next to it first.
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::export::{EncodeOutput, EncodeSettings, Encoder};
+use crate::export::{EncodeOutput, EncodeSettings, Encoder, VideoCodec};
 use crate::{AlphaMode, AudioBuffer, CpuFrame, MediaError, PixelFormat};
 
 /// The encoder `create` makes for the movie `settings`.
@@ -36,7 +37,7 @@ pub(crate) fn encoder(
         Err(error) => {
             // Nothing was there, or it is untouched.
             let _ = std::fs::remove_file(&written.path);
-            Err(renamed(error, &written.path, path))
+            Err(explained(renamed(error, &written.path, path), settings))
         }
     }
 }
@@ -65,6 +66,28 @@ pub(crate) fn renamed(error: MediaError, from: &Path, to: &Path) -> MediaError {
     }
 }
 
+/// `error` of a system encoder, which only says that the operation failed,
+/// when the frames are larger than every such encoder takes: that is why.
+fn explained(error: MediaError, settings: &EncodeSettings) -> MediaError {
+    let (width, height) = (settings.width, settings.height);
+    let codec = match settings.codec {
+        VideoCodec::H264 => "H.264",
+        VideoCodec::Hevc => "HEVC",
+        _ => return error,
+    };
+    match error {
+        MediaError::Platform { framework, message } if width.max(height) > 4096 => {
+            tracing::warn!("{codec} at {width}×{height}: {framework}: {message}");
+            MediaError::EncodeSize {
+                codec,
+                width,
+                height,
+            }
+        }
+        error => error,
+    }
+}
+
 struct MovieFile {
     settings: EncodeSettings,
     /// Where `inner` writes: the movie's own path, or next to it.
@@ -74,7 +97,12 @@ struct MovieFile {
 
 impl MovieFile {
     fn told<T>(&self, result: Result<T, MediaError>) -> Result<T, MediaError> {
-        result.map_err(|e| renamed(e, &self.written, &self.settings.path))
+        result.map_err(|e| {
+            explained(
+                renamed(e, &self.written, &self.settings.path),
+                &self.settings,
+            )
+        })
     }
 }
 
@@ -135,12 +163,14 @@ impl Encoder for MovieFile {
             written,
             inner,
         } = *self;
-        let path = settings.path;
+        let path = settings.path.clone();
         let mut output = match inner.finish() {
             Ok(output) => output,
+            // Hours of rendering may be in it: it stays where it is.
+            Err(error @ MediaError::Unanswered { .. }) => return Err(error),
             Err(error) => {
                 let _ = std::fs::remove_file(&written);
-                return Err(renamed(error, &written, &path));
+                return Err(explained(renamed(error, &written, &path), &settings));
             }
         };
         if written != path {
@@ -175,7 +205,6 @@ impl Encoder for MovieFile {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::VideoCodec;
     use bae_model::FrameRate;
 
     /// Writes one byte a frame; closing fails when `full`.
@@ -283,6 +312,87 @@ mod tests {
         assert_eq!(output.files, std::slice::from_ref(&path));
         assert_eq!(std::fs::read(&path).unwrap(), [7; 3]);
         assert_eq!(names(dir.path()), ["shot.mov"]);
+    }
+
+    #[test]
+    fn a_failed_encoder_is_explained_by_a_size_no_encoder_takes() {
+        let failed = || MediaError::Platform {
+            framework: "AVAssetWriter",
+            message: "The operation could not be completed".into(),
+        };
+        let told = |codec, width, height| {
+            let settings = EncodeSettings::new("a.mov", codec, width, height, FrameRate::FPS_30);
+            explained(failed(), &settings).to_string()
+        };
+        assert!(
+            told(VideoCodec::H264, 8192, 8192)
+                .starts_with("H.264 could not be encoded at 8192×8192")
+        );
+        assert!(told(VideoCodec::Hevc, 2000, 9000).starts_with("HEVC could not"));
+        assert!(told(VideoCodec::H264, 1920, 1080).contains("operation could not"));
+        assert!(told(VideoCodec::Animation, 9000, 9000).contains("operation could not"));
+        let settings =
+            EncodeSettings::new("a.mov", VideoCodec::H264, 9000, 9000, FrameRate::FPS_30);
+        let full = MediaError::write(Path::new("a.mov"), ErrorKind::StorageFull.into());
+        assert!(matches!(
+            explained(full, &settings),
+            MediaError::Write { .. }
+        ));
+    }
+
+    #[test]
+    fn what_an_encoder_without_an_answer_wrote_is_kept() {
+        struct Silent(EncodeSettings);
+        impl Encoder for Silent {
+            fn settings(&self) -> &EncodeSettings {
+                &self.0
+            }
+            fn push_frame(&mut self, _: &CpuFrame) -> Result<(), MediaError> {
+                Ok(())
+            }
+            fn frames_written(&self) -> u64 {
+                0
+            }
+            fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
+                let path = self.0.path;
+                std::fs::write(&path, b"hours of frames").unwrap();
+                Err(MediaError::Unanswered { path })
+            }
+            fn abort(self: Box<Self>) {}
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.mov");
+        for (old, written) in [(false, "shot.mov"), (true, "shot (rendering).mov")] {
+            if old {
+                std::fs::write(&path, b"the old one").unwrap();
+            }
+            let settings =
+                EncodeSettings::new(&path, VideoCodec::Animation, 1, 1, FrameRate::FPS_30);
+            let movie = encoder(&settings, |s| Ok(Box::new(Silent(s.clone())))).unwrap();
+            let error = movie.finish().unwrap_err();
+            let file = dir.path().join(written);
+            assert!(error.to_string().contains(written), "{error}");
+            assert!(matches!(error, MediaError::Unanswered { path } if path == file));
+            assert_eq!(std::fs::read(&file).unwrap(), b"hours of frames");
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), b"the old one");
+    }
+
+    #[test]
+    fn frames_larger_than_h264_has_are_refused() {
+        let checked = |codec, width, height| {
+            EncodeSettings::new("a.mov", codec, width, height, FrameRate::FPS_30).validate()
+        };
+        for (width, height) in [(8192, 4352), (4352, 8192), (7680, 4320), (1080, 16_000)] {
+            assert!(checked(VideoCodec::H264, width, height).is_ok());
+        }
+        for (width, height) in [(8192, 8192), (9000, 4000), (8192, 4354)] {
+            assert!(matches!(
+                checked(VideoCodec::H264, width, height),
+                Err(MediaError::EncodeSize { codec: "H.264", .. })
+            ));
+            assert!(checked(VideoCodec::Hevc, width, height).is_ok());
+        }
     }
 
     #[test]
