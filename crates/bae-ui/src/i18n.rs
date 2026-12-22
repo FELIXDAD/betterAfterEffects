@@ -311,7 +311,7 @@ const ZH: &[(&str, &str)] = &[
     ("Add Group", "添加组"),
     ("Add Comment", "添加注释"),
     ("Rename Essential Property", "重命名基本属性"),
-    ("Replace Media", "替换素材"),
+    ("Replace Media", "替换媒体"),
     ("Reorder Essential Properties", "将基本属性重新排序"),
     ("Remove Essential Property", "移除基本属性"),
     // bae-model built-in command titles
