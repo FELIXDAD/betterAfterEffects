@@ -1217,6 +1217,21 @@ impl Sublayer {
     }
 }
 
+/// Waits (5 s at most) for the edit another thread is in the middle of: an
+/// export commits it as it is by then, half a step, and nobody's.
+pub(crate) fn wait_for_edit(doc: &LoroDoc) {
+    use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
+    for _ in 0..5000 {
+        let step = doc
+            .inner()
+            .flush_for_export_step(&mut ExportFlushCursor::default(), 1, 1);
+        if !matches!(step, ExportFlushStep::Busy) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// [`Sublayer::encode_ahead`] on this thread (not the one that edits).
 fn encode_in_steps(doc: &LoroDoc) {
     use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
@@ -1255,6 +1270,7 @@ fn encode_in_steps(doc: &LoroDoc) {
 /// the export itself, which holds the document, has only the tables left.
 pub(crate) fn export_in_steps(doc: &LoroDoc) -> Result<Vec<u8>> {
     encode_in_steps(doc);
+    wait_for_edit(doc);
     doc.export(ExportMode::Snapshot)
         .map_err(|e| ModelError::Storage(e.to_string()))
 }
