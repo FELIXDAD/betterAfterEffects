@@ -1157,7 +1157,14 @@ mod tests {
         drop(hold);
         front.send(sample(18, "available")).unwrap();
         follow(18);
-        wait(|| fs::read(&heartbeat).is_ok_and(|b| b != first));
+        // Not the one before, which waited for its reader to let go.
+        wait(|| {
+            fs::read(&heartbeat).is_ok_and(|bytes| {
+                let (records, _) = parse_records(&bytes);
+                let first = records.first().and_then(|p| Message::decode(p).ok());
+                matches!(first, Some(Message::Presence { seq: 17, .. }))
+            })
+        });
         let mut legacy = DirTransport::open_read_only(
             tmp.path(),
             ClientId::new("legacy").unwrap(),
