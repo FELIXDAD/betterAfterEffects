@@ -565,6 +565,14 @@ pub(super) fn worker(
     let (order, rx) = sync_channel::<Coming>(DEPTH);
     let spares: Arc<Mutex<Spares>> = Arc::default();
     {
+        let (gpu, registry) = (gpu.clone(), registry.clone());
+        let (shared, spares) = (shared.clone(), spares.clone());
+        std::thread::Builder::new()
+            .name("bae-playback-upload".into())
+            .spawn(move || upload_worker(&gpu, &registry, &shared, &spares))
+            .expect("spawn playback upload thread");
+    }
+    {
         let (registry, spares) = (registry.clone(), spares.clone());
         let (gpu, shared, disk) = (gpu.clone(), shared.clone(), disk.clone());
         std::thread::Builder::new()

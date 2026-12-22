@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
     Play,
+    /// The layer time-reversed: the comp plays forward, the members backward.
     Reverse,
     /// The playhead dragged to and fro: 30 positions a second, 3 frames each.
     Scrub,
@@ -90,10 +91,14 @@ fn playback_sequence() {
                     "duration": rate.frame_to_time(frames)}),
             )["path"],
         );
-        h.run(
+        let layer = h.run(
             "layer.create",
             json!({"comp": comp, "kind": "footage", "source": item}),
         );
+        if mode == Mode::Reverse {
+            h.run("layer.time_reverse", json!({"layers": [layer["path"]]}));
+        }
+        let plays = matches!(mode, Mode::Play | Mode::Reverse);
         let registry = Arc::new(ViewportTextureRegistry::new());
         let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
         let work = TimeRange::new(Time::ZERO, rate.frame_to_time(frames));
@@ -111,7 +116,7 @@ fn playback_sequence() {
         let mut slowest_poll = Duration::ZERO;
         // The frames between two pictures of the display, and the clock that
         // stands still while one is late.
-        let step = if mode == Mode::Play {
+        let step = if plays {
             ((f64::from(fps) / hz - 0.05).ceil() as i64).max(1)
         } else {
             1
@@ -124,7 +129,7 @@ fn playback_sequence() {
                 break;
             }
             let frame = match mode {
-                Mode::Play => {
+                Mode::Play | Mode::Reverse => {
                     let due = ((now - started) * f64::from(fps)) as i64;
                     let next = playhead + step;
                     if due >= next && seen.last().is_some_and(|(_, shown)| *shown == playhead) {
@@ -135,7 +140,6 @@ fn playback_sequence() {
                     }
                     playhead
                 }
-                Mode::Reverse => frames - 1 - (now * f64::from(fps)) as i64,
                 Mode::Scrub | Mode::Drag => {
                     const EVEN: [i64; 10] = [3; 10];
                     const UNEVEN: [i64; 10] = [3, 2, 4, 3, 5, 1, 2, 4, 3, 3];
@@ -155,8 +159,7 @@ fn playback_sequence() {
                 }
             }
             let time = rate.frame_to_time(frame);
-            let playing = matches!(mode, Mode::Play | Mode::Reverse);
-            let range = if playing {
+            let range = if plays {
                 work
             } else {
                 TimeRange::new(time, rate.frame_to_time(frame + 1))
@@ -193,7 +196,7 @@ fn playback_sequence() {
                 seen.push((now, shown));
             }
             // Scrubs are measured in a 240 Hz window.
-            let hz = if mode == Mode::Play { hz } else { 240.0 };
+            let hz = if plays { hz } else { 240.0 };
             let next = ((now * hz).floor() + 1.0) / hz;
             let left = next - start.elapsed().as_secs_f64();
             std::thread::sleep(Duration::from_secs_f64(left.max(0.0)));
@@ -207,7 +210,7 @@ fn playback_sequence() {
             "{mode:?} {fps} fps: {:.1} new pictures/s (asked {}){}, first after {:.0} ms, gap p95 {:.0} ms max {:.0} ms, wait p50 {:.0} ms p95 {:.0} ms, slowest poll {:.1} ms",
             counted.len() as f64 / (run - warm),
             asked.len(),
-            if mode == Mode::Play {
+            if plays {
                 format!(", speed {:.2}", playhead as f64 / f64::from(fps) / run)
             } else {
                 String::new()

@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 mod pace;
-use pace::{MAX_READERS, Pace};
+use pace::{MAX_DECODES, MAX_READERS, Pace};
 
 use crate::cache::{FrameCache, FrameKey, source_id_for};
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
@@ -278,9 +278,9 @@ const REUSE_IDLE_MS: u64 = 250;
 /// the frames they decode stay cached until playback takes them (an evicted
 /// frame the decoder has passed costs a seek back).
 const READ_AHEAD_SHARE: u64 = 2;
-/// After a visible member came late, the sequence reads every member on the
-/// way for this long.
-const READS_LATE: Duration = Duration::from_secs(1);
+/// After the renderer waited for a member, its sequence stays this long
+/// twice as far ahead as playing it takes.
+const LATE: Duration = Duration::from_secs(1);
 /// A scrub's speed is that of about the last so many seconds.
 const SPEED_OVER: f64 = 0.1;
 /// No request for this long: the playhead rested, the next move starts anew.
@@ -372,6 +372,14 @@ impl FrameJob {
         })
     }
 
+    /// How many decode at a time: a large EXR takes several cores by itself.
+    fn most_decodes(&self) -> usize {
+        match self.file.info.format.as_str() {
+            "exr" => 4,
+            _ => MAX_DECODES,
+        }
+    }
+
     /// Include the full-resolution CPU frame and EXR block scratch space.
     fn working_bytes(&self) -> u64 {
         let mut bytes = self.output_bytes();
@@ -446,7 +454,7 @@ struct QueueState {
     batch: Option<Instant>,
     /// Members a second the playhead passed at the last batch, by sequence.
     speeds: HashMap<u64, f64>,
-    /// Sequences whose visible member was not read in time, and when.
+    /// Sequences whose visible member was not decoded in time, and when.
     late: HashMap<u64, Instant>,
     wanted: HashSet<FrameKey>,
     pending: VecDeque<FrameJob>,
@@ -519,7 +527,7 @@ impl QueueState {
         let now = Instant::now();
         let since = self.batch.replace(now).map_or(RESTED, |last| now - last);
         let speeds = std::mem::take(&mut self.speeds);
-        self.late.retain(|_, at| now - *at < READS_LATE);
+        self.late.retain(|_, at| now - *at < LATE);
         let pressure = crate::memory::under_pressure();
         let previous = std::mem::take(&mut self.previous);
         let times = std::mem::take(&mut self.times);
@@ -575,7 +583,7 @@ impl QueueState {
                     })
                 };
                 if !plan.members.is_empty() {
-                    if self.reads_late(&job, cache) {
+                    if !cache.contains(&key) {
                         self.late.insert(key.source, now);
                     }
                     let pace = job.file.pace.lock();
@@ -588,6 +596,7 @@ impl QueueState {
                         pace.scrub_window(now, speed, plan.step, self.read_budget)
                     };
                     drop(pace);
+                    let decode = decode.min(job.most_decodes());
                     let distance = if job.read_limit() != 0 {
                         self.read_limits.insert(key.source, slots);
                         read
@@ -629,15 +638,6 @@ impl QueueState {
         self.failures.retain(|k, _| self.wanted.contains(k));
         self.discard_stale_reads();
         self.trim_pixels();
-    }
-
-    /// The visible member of a sequence is still being read, or not even that.
-    fn reads_late(&self, job: &FrameJob, cache: &FrameCache) -> bool {
-        let key = job.key();
-        job.read_limit() != 0
-            && !cache.contains(&key)
-            && !self.ready.iter().any(|(job, _)| job.key() == key)
-            && (self.reading.contains(&key) || !self.running.contains(&key))
     }
 
     /// The full-resolution EXR output belongs to the job through upload.
@@ -817,7 +817,7 @@ impl DecodeQueue {
             .decoding
             .len()
             .min(state.running.len() + state.pending.len())
-            .min(cores.clamp(2, 16));
+            .min(cores.clamp(2, MAX_DECODES));
         let reads = state
             .pending
             .iter()

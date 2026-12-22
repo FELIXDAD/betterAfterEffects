@@ -565,8 +565,15 @@ struct Mailbox {
     lanes: usize,
     /// Processor time the lanes had for a frame, and how long it took.
     worked: Vec<(Duration, Duration)>,
+    /// Frames going from RAM to the GPU ([`upload_worker`]).
+    uploading: Vec<Time>,
     failed: Vec<Time>,
     epoch: u64,
+    /// The epoch the present scrub began with: the playhead only moved since,
+    /// so a picture of one after it is late, not wrong.
+    scrub_from: u64,
+    /// The newest such picture, until the viewer has shown it.
+    late: Option<Arc<Slot>>,
     shutdown: bool,
     /// The worker is restoring the project (seconds on a large one).
     preparing: bool,
@@ -632,10 +639,45 @@ impl Mailbox {
             && !self.failed.contains(&time)
     }
 
+    /// Whatever is on its way is not wanted any more.
+    fn start_over(&mut self) {
+        self.epoch += 1;
+        self.scrub_from = self.epoch;
+        self.late = None;
+    }
+
+    /// The playhead was dragged on while a frame of `epoch` was drawn. It
+    /// shows all the same: on a slow disk each takes longer than the pointer
+    /// takes to the next one, and nothing else would show before it rests.
+    fn is_late(&self, epoch: u64) -> bool {
+        (self.scrub_from..self.epoch).contains(&epoch)
+    }
+
     /// Whether `scene` is what is asked for now: its frames may be kept.
     fn is_current(&self, scene: &Scene) -> bool {
         let demand = self.demand.as_ref();
         demand.is_some_and(|d| d.scene.key == scene.key)
+    }
+
+    /// The next picture the viewer asked for that is in RAM.
+    fn next_upload(&mut self) -> Option<(Arc<Scene>, Time, Arc<RamFrame>)> {
+        let d = self.demand.as_ref()?;
+        let time = d.times[..d.display_times].iter().copied().find(|&t| {
+            self.cache.ram.contains(&d.scene.key.frame(t))
+                && !self.shows_or_uploads(d, t)
+                && !self.queued.contains(&t)
+                && !self.failed.contains(&t)
+        })?;
+        let scene = d.scene.clone();
+        let frame = self.cache.ram.get(&scene.key.frame(time))?.clone();
+        self.uploading.push(time);
+        Some((scene, time, frame))
+    }
+
+    fn shows_or_uploads(&self, d: &Demand, time: Time) -> bool {
+        self.cache.frames.contains(&d.scene.key.frame(time))
+            || self.ready.iter().any(|s| s.time == time)
+            || self.uploading.contains(&time)
     }
 
     /// The next frame to draw, in the order they are played; with [`DEPTH`]
@@ -656,18 +698,16 @@ impl Mailbox {
     /// The next frame that is not at hand nor drawn; `beyond` those being
     /// prepared.
     fn next_wanted(&mut self, beyond: bool) -> Work {
-        let Some(d) = self.demand.as_mut() else {
+        let Some(d) = self.demand.as_ref() else {
             return Work::Wait;
         };
         let needed = |t: Time, display: bool| {
-            let key = d.scene.key.frame(t);
-            let available = if display {
-                self.cache.frames.contains(&key) || self.ready.iter().any(|s| s.time == t)
-            } else {
-                self.cache.ram.contains(&key) || self.cache.uncached.contains(&t)
-            };
-            // From RAM it only has to be uploaded: nothing to prepare.
-            let available = available || beyond && self.cache.ram.contains(&key);
+            let available = self.cache.ram.contains(&d.scene.key.frame(t))
+                || if display {
+                    self.shows_or_uploads(d, t)
+                } else {
+                    self.cache.uncached.contains(&t)
+                };
             !available
                 && !self.queued.contains(&t)
                 && !self.failed.contains(&t)
@@ -716,21 +756,26 @@ impl Mailbox {
         let capacity = self.cache.ram.capacity() / bytes;
         // Check long runs of already-cached frames in batches. The UI shares
         // this lock to post immediate requests, which always take precedence.
+        let (mut index, mut allowance) = (d.idle_index, d.idle_allowance);
+        let mut work = Work::CheckMore;
         for _ in 0..64 {
-            if d.idle_index as u64 >= capacity {
-                return Work::Wait;
-            }
-            let Some(frame) = plan.frame(d.idle_index) else {
-                return Work::Wait;
+            let frame = Some(index).filter(|i| (*i as u64) < capacity);
+            let Some(frame) = frame.and_then(|i| plan.frame(i)) else {
+                work = Work::Wait;
+                break;
             };
-            d.idle_index += 1;
+            index += 1;
             let time = d.rate.frame_to_time(frame);
             if needed(time, false) {
-                d.idle_allowance -= 1;
-                return Work::Render(d.scene.clone(), time, 1);
+                allowance -= 1;
+                work = Work::Render(d.scene.clone(), time, 1);
+                break;
             }
         }
-        Work::CheckMore
+        if let Some(d) = &mut self.demand {
+            (d.idle_index, d.idle_allowance) = (index, allowance);
+        }
+        work
     }
 }
 
@@ -989,7 +1034,7 @@ impl PlaybackPreview {
                     .map(|f| rate.frame_to_time(pass.frame(f)))
                     .filter(|t| Some(*t) != displayed),
             );
-            self.shared.changed.notify_one();
+            self.shared.changed.notify_all();
         }
         None
     }
@@ -1219,12 +1264,12 @@ impl PlaybackPreview {
     pub(super) fn stop(&mut self) {
         let mut state = self.shared.state.lock().unwrap();
         if state.demand.take().is_some() {
-            state.epoch += 1;
+            state.start_over();
             state.ready.clear();
             state.queued.clear();
             state.failed.clear();
             self.shown = None;
-            self.shared.changed.notify_one();
+            self.shared.changed.notify_all();
         }
     }
 
@@ -1387,7 +1432,7 @@ impl PlaybackPreview {
                 effects: effects.cloned(),
             });
             state.demand.as_mut().expect("just looked at").scene = scene;
-            self.shared.changed.notify_one();
+            self.shared.changed.notify_all();
         } else if replaced {
             tracing::debug!(
                 "playback: new scene at {:.3} s ({})",
@@ -1397,7 +1442,7 @@ impl PlaybackPreview {
                     .as_ref()
                     .map_or_else(|| "started".to_owned(), |d| key.changes_from(&d.scene.key))
             );
-            state.epoch += 1;
+            state.start_over();
             state.queued.clear();
             state.ready.clear();
             state.failed.clear();
@@ -1441,6 +1486,8 @@ impl PlaybackPreview {
         let predicted = d.times[..d.display_times].contains(&time);
         let settings_changed =
             d.range != range || d.skip != skip || d.looping != looping || d.rate != rate;
+        let one = |range: TimeRange| range.duration() <= rate.frame_duration();
+        let scrubbed = !fresh && one(d.range) && one(range) && d.rate == rate;
         let reverse = !settings_changed
             && if predicted {
                 d.reverse
@@ -1510,7 +1557,11 @@ impl PlaybackPreview {
                 // new epoch. Completed frames inside the new horizon are reusable.
                 d.idle = None;
                 d.idle_index = 0;
-                state.epoch += 1;
+                if scrubbed {
+                    state.epoch += 1;
+                } else {
+                    state.start_over();
+                }
                 state.queued.clear();
                 state
                     .ready
@@ -1519,7 +1570,7 @@ impl PlaybackPreview {
             }
             state.failed.retain(|t| times.contains(t));
             state.cache.uncached.retain(|t| times.contains(t));
-            self.shared.changed.notify_one();
+            self.shared.changed.notify_all();
         }
         let mut shown_current = false;
         if let Some(slot) = state
@@ -1545,6 +1596,13 @@ impl PlaybackPreview {
         {
             self.shown = Some(slot.slot.clone());
             shown_current = slot.current;
+        } else if self.shown.as_ref().is_none_or(|s| s.time != time)
+            && let Some(late) = state.late.take_if(|s| s.image().is_some())
+        {
+            self.shown = Some(late);
+        }
+        if shown_current {
+            state.late = None;
         }
         state.followed |= shown_current;
         let registering = state
@@ -1653,7 +1711,7 @@ impl PlaybackPreview {
 impl Drop for PlaybackPreview {
     fn drop(&mut self) {
         self.shared.state.lock().unwrap().shutdown = true;
-        self.shared.changed.notify_one();
+        self.shared.changed.notify_all();
     }
 }
 
@@ -1668,6 +1726,37 @@ struct Job {
     stride: i64,
     errors: Vec<AttrError>,
     reads: FrameReads,
+}
+
+/// Shows the frames that are in RAM: on a thread of its own, or they wait
+/// behind the ones being drawn ahead of them.
+fn upload_worker(
+    gpu: &Arc<GpuContext>,
+    registry: &Arc<ViewportTextureRegistry>,
+    shared: &Shared,
+    spares: &Arc<Mutex<Spares>>,
+) {
+    let mut state = shared.state.lock().unwrap();
+    while !state.shutdown && !gpu.is_lost() {
+        let Some((scene, time, frame)) = state.next_upload() else {
+            state = shared.changed.wait(state).unwrap();
+            continue;
+        };
+        let epoch = state.epoch;
+        drop(state);
+        let slot = frame.upload(gpu, registry, spares, time);
+        shared
+            .state
+            .lock()
+            .unwrap()
+            .uploading
+            .retain(|t| *t != time);
+        match slot {
+            Ok(slot) => ready(shared, epoch, &scene, slot),
+            Err(error) => failed(shared, epoch, &scene, time, &error),
+        }
+        state = shared.state.lock().unwrap();
+    }
 }
 
 fn failed(shared: &Shared, epoch: u64, scene: &Scene, time: Time, error: &str) {
@@ -2060,7 +2149,7 @@ fn render_worker(
                 if state.epoch == epoch {
                     state.queued.retain(|t| *t != time);
                 }
-                shared.changed.notify_one();
+                shared.changed.notify_all();
             }
             Ok(Some((slot, temporal))) => {
                 shared
@@ -2111,6 +2200,15 @@ fn render_worker(
                         // maps and copies it. Keep the request queued until
                         // its RAM entry exists so a cache pass cannot repeat it.
                         let mut state = shared.state.lock().unwrap();
+                        if state.is_late(epoch) && state.is_current(&scene) && !state.shutdown {
+                            state.late = Some(slot);
+                            let repaint = state.demand.as_ref().map(|d| d.repaint.clone());
+                            drop(state);
+                            if let Some(repaint) = repaint {
+                                repaint.request_repaint();
+                            }
+                            return;
+                        }
                         if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
                             let current = state.is_current(&scene);
                             // Drawn for RAM only: what is on screen stays.
@@ -2243,7 +2341,7 @@ fn cache_worker(
             && gpu.wait_until(|| write.cost.get().is_some()).is_ok()
         {
             let image = match &ram {
-                Some(frame) => SaveImage::Pixels(frame.pixels.clone()),
+                Some(frame) => SaveImage::Pixels(frame.pixels.share()),
                 None => SaveImage::Texture {
                     texture: write.slot.texture.clone(),
                     _hold: write.slot.clone(),
@@ -2397,8 +2495,9 @@ fn memory_sample() -> MemorySample {
         other_resident: None,
         available: None,
     });
+    // Those being given back too: they are not other programs' memory.
     let ram = bae_media::memory::preview_ram();
-    let cached = ram.bytes();
+    let cached = ram.bytes() + ram::freeing();
     let s = MemorySample {
         cached,
         other_resident: bae_platform::memory::resident_bytes()
