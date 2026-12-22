@@ -43,13 +43,12 @@ fn idle_buffers(gpu: &Arc<GpuContext>) -> Idle {
 
 /// An idle buffer, or a new one, with `nodes` in it.
 fn geometry_buffer(gpu: &GpuContext, idle: &Idle, nodes: &[[f32; 12]]) -> wgpu::Buffer {
-    let mut bytes: Vec<u8> = nodes
-        .iter()
-        .flatten()
-        .flat_map(|v| v.to_le_bytes())
-        .collect();
     // A binding needs at least one node.
-    bytes.resize(bytes.len().max(48), 0);
+    let mut bytes = vec![0; (nodes.len() * 48).max(48)];
+    let values = nodes.iter().flatten();
+    for (bytes, v) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(values) {
+        *bytes = v.to_le_bytes();
+    }
     let size = bytes.len() as u64;
     let kept = {
         let mut idle = idle.lock();
