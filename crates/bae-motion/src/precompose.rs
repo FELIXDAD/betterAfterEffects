@@ -432,6 +432,7 @@ impl Command for Precompose {
             }
             moved.insert(layer.clone(), to);
         }
+        crate::essential::follow_moved(tx, &comp, &created.path, &moved)?;
         let affected: Vec<PrimPath> = moved.keys().cloned().collect();
         // Links inside the new comp follow their targets; links across the
         // boundary are removed (both directions).

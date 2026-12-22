@@ -649,6 +649,7 @@ impl bae_model::Command for RemoveEffects {
 
 /// Deletes `paths` in every sublayer that has a spec for them.
 pub(crate) fn delete_all(tx: &mut Transaction<'_>, paths: &[PrimPath]) -> Result<(), CommandError> {
+    let comps = crate::essential::comps_around(tx.stage(), paths);
     for path in paths {
         let stack: Vec<_> = tx.stage().layer_stack().to_vec();
         for id in stack {
@@ -657,7 +658,7 @@ pub(crate) fn delete_all(tx: &mut Transaction<'_>, paths: &[PrimPath]) -> Result
             }
         }
     }
-    Ok(())
+    crate::essential::forget_deleted(tx, &comps)
 }
 
 pub struct RemoveAllEffects;

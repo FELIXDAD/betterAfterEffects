@@ -7,6 +7,8 @@
 //! generic `attr.set_at`, `key.set`, `attr.set_expression` and `attr.clear`
 //! edit and reset them.
 
+use std::collections::BTreeMap;
+
 use bae_model::essential::{self, FOLDER};
 use bae_model::{
     Command, CommandError, ModelError, Op, PrimPath, PrimType, Stage, Transaction, Value,
@@ -450,6 +452,69 @@ impl Command for Remove {
         }
         Ok(())
     }
+}
+
+/// The comps with a layer among `paths`, or something in one: those whose
+/// lists [`forget_deleted`] looks at after `paths` are deleted.
+pub(crate) fn comps_around(stage: &Stage, paths: &[PrimPath]) -> Vec<PrimPath> {
+    let mut out: Vec<PrimPath> = Vec::new();
+    for comp in paths.iter().filter_map(|p| comp_of(stage, p)) {
+        if !out.contains(&comp) {
+            out.push(comp);
+        }
+    }
+    out
+}
+
+/// After layers, effects, masks or contents of `comps` were deleted: the
+/// published properties of what is gone go too, with the values pre-comp
+/// layers gave them, as in AE 26.2.1.
+pub(crate) fn forget_deleted(
+    tx: &mut Transaction<'_>,
+    comps: &[PrimPath],
+) -> Result<(), CommandError> {
+    for comp in comps {
+        let stage = tx.stage();
+        let paths: Vec<PrimPath> = essential::properties(stage, comp)
+            .into_iter()
+            .filter(|p| !stage.has_prim(&p.target))
+            .map(|p| p.path)
+            .collect();
+        if !paths.is_empty() {
+            tx.allow_locked(|tx| Remove.run(tx, RemoveParams { paths }))?;
+        }
+    }
+    Ok(())
+}
+
+/// Layers of `from` moved into the new comp `to` (`moved`: their old and new
+/// paths): their published properties are now `to`'s, in the same order. AE
+/// also publishes them again from `from`, which BAE cannot; the values
+/// layers showing `from` gave them go.
+pub(crate) fn follow_moved(
+    tx: &mut Transaction<'_>,
+    from: &PrimPath,
+    to: &PrimPath,
+    moved: &BTreeMap<PrimPath, PrimPath>,
+) -> Result<(), CommandError> {
+    let mut gone = Vec::new();
+    for p in essential::properties(tx.stage(), from) {
+        let new = moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
+        let Some(target) = new else {
+            continue;
+        };
+        let (folder, parent) = entry_parent(tx, to, None)?;
+        let path = child(&parent, &unique_entry(tx.stage(), &folder, "Property"))?;
+        create(tx, &path, PrimType::ESSENTIAL_PROPERTY, None)?;
+        set(tx, &path, "target", Value::PrimRef(target))?;
+        set(tx, &path, "target_attr", Value::String(p.attr))?;
+        set(tx, &path, "name", Value::String(p.name))?;
+        gone.push(p.path);
+    }
+    if !gone.is_empty() {
+        tx.allow_locked(|tx| Remove.run(tx, RemoveParams { paths: gone }))?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
