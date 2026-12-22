@@ -17,6 +17,14 @@ use crate::error::{PackageError, io_err};
 /// Prefix of embedded asset entries.
 pub const ASSETS_DIR: &str = "assets/";
 
+/// The folder an entry has to itself (`assets/shot/`: a sequence's frames, a
+/// model and its textures); `None`: it is right in `assets/`.
+pub(crate) fn own_folder(entry: &str) -> Option<String> {
+    let rest = entry.strip_prefix(ASSETS_DIR)?;
+    let (folder, _) = rest.split_once('/')?;
+    Some(format!("{ASSETS_DIR}{folder}/"))
+}
+
 /// One embedded file of a `.baez`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PackagedEntry {

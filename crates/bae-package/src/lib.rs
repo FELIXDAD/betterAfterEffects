@@ -15,6 +15,8 @@
 //! - [`fonts`]: font packaging ([`FontPolicy::Embed`]): the used fonts' files
 //!   into `fonts/` when their license allows, found through the application's
 //!   [`FontFinder`]; [`OpenedProject::font_data`] gives them back on open.
+//! - [`embed`]: what a save does about footage: into a project that carries it
+//!   (`.baez`), or named from where the project goes.
 //! - [`commands`]: `package.scan`, `package.pack`, `package.collect`,
 //!   `package.unpack`, `asset.relink`, `asset.set_files`
 //!   ([`register_commands`]).
@@ -32,7 +34,9 @@
 
 pub mod collect;
 pub mod commands;
+mod companions;
 pub mod container;
+pub mod embed;
 mod error;
 pub mod fonts;
 pub mod pack;
@@ -44,6 +48,7 @@ mod usage;
 
 pub use collect::{AssetEntry, AssetKind, CollectOptions, FontUse, Inventory, SequencePattern};
 pub use container::{EntryReader, PackageReader, PackagedEntry};
+pub use embed::LeftOut;
 pub use error::PackageError;
 pub use fonts::{Embedding, FontFile, FontFinder, install_font_finder, installed_font_finder};
 pub use pack::{

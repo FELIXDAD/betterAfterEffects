@@ -203,13 +203,41 @@ impl AssetLocator {
             && rel.starts_with(ASSETS_DIR)
             && pkg.contains(rel)
         {
+            // On the computer it was imported on nothing has to be taken out
+            // of the package, as long as the file is the one that went in.
+            if self.has_source(file) {
+                return Some(self.locate_source(file));
+            }
             return Some(AssetLocation::Packaged { entry: rel.clone() });
         }
         None
     }
 
-    /// Every file an asset needs at `location`: the file itself, or all frames
-    /// of an image sequence.
+    /// The file an asset was imported from is on this computer, as it was.
+    pub fn has_source(&self, file: &AssetFile) -> bool {
+        if file.trim_start.is_some() || !bae_model::asset::is_absolute(&file.original) {
+            return false;
+        }
+        AssetFile::from_path(Path::new(&file.original), None, false)
+            .is_ok_and(|now| now.size == file.size && now.mtime_ms == file.mtime_ms)
+    }
+
+    /// Where an asset's file is outside the package: what tells whether it
+    /// changed since.
+    pub fn locate_source(&self, file: &AssetFile) -> AssetLocation {
+        if file.is_embedded() {
+            // (Only from where it was imported.)
+            let imported = AssetFile {
+                relative: None,
+                ..file.clone()
+            };
+            return AssetLocation::from_resolution(self.resolver.resolve_recorded(&imported));
+        }
+        AssetLocation::from_resolution(self.resolver.resolve_recorded(file))
+    }
+
+    /// Every file an asset needs at `location`: the file itself (first), with
+    /// a 3D model's textures, or all frames of an image sequence.
     pub fn files(
         &self,
         asset: &AssetEntry,
@@ -226,7 +254,10 @@ impl AssetLocator {
                     .map(FileSource::Disk)
                     .collect()
             }
-            AssetLocation::File { path, .. } => vec![FileSource::Disk(path.clone())],
+            AssetLocation::File { path, .. } => std::iter::once(path.clone())
+                .chain(crate::companions::companions(path))
+                .map(FileSource::Disk)
+                .collect(),
             AssetLocation::Packaged { entry } if is_sequence => {
                 let pkg = self
                     .package
@@ -237,7 +268,20 @@ impl AssetLocator {
                     .map(FileSource::Packaged)
                     .collect()
             }
-            AssetLocation::Packaged { entry } => vec![FileSource::Packaged(entry.clone())],
+            AssetLocation::Packaged { entry } => {
+                // A model's textures are in its folder.
+                let folder = crate::container::own_folder(entry);
+                let others = folder.into_iter().flat_map(|folder| {
+                    let entries = self.package.iter().flat_map(PackageReader::entries);
+                    entries
+                        .map(|e| e.name.clone())
+                        .filter(move |n| n.starts_with(&folder) && n != entry)
+                });
+                std::iter::once(entry.clone())
+                    .chain(others)
+                    .map(FileSource::Packaged)
+                    .collect()
+            }
         })
     }
 

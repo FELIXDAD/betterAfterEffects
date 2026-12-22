@@ -475,7 +475,8 @@ fn properties(stage: &Stage, item: &PrimPath) -> Vec<(&'static str, String)> {
         if let Some(name) = path.file_name() {
             rows.push(("File Name", name.to_string_lossy().into_owned()));
         }
-        rows.push(("Path", file.original.clone()));
+        let shown = bae_model::asset::shown(&file.original).into_owned();
+        rows.push(("Path", shown));
         if file.size > 0 {
             rows.push(("File Size", file_size(file.size)));
         }

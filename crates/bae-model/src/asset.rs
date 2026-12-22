@@ -23,6 +23,9 @@ use crate::path::PrimPath;
 use crate::time::Time;
 use crate::value::Value;
 
+mod places;
+pub use places::{Place, keep_in, known, named, project_is_at, shown};
+
 /// Attribute names on `Asset` prims.
 pub mod attrs {
     pub const RELATIVE: &str = "file:relative";
@@ -50,7 +53,9 @@ pub struct AssetFile {
     /// the same volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relative: Option<String>,
-    /// Absolute path when the asset was imported (`/`-separated); only the
+    /// Absolute path when the asset was imported (`/`-separated). The project
+    /// may not say it ([`known`]): then what stands for it there
+    /// (`local:<key>/<name>`), on a computer that does not know it. Only the
     /// file's name in a project packed for somebody else.
     pub original: String,
     /// File size in bytes.
@@ -105,7 +110,7 @@ impl AssetFile {
         };
         Some(AssetFile {
             relative: s(attrs::RELATIVE),
-            original: s(attrs::ORIGINAL)?,
+            original: known(prim.value(attrs::ORIGINAL)?.as_str()?).into_owned(),
             size: i(attrs::SIZE).unwrap_or(0).max(0) as u64,
             mtime_ms: i(attrs::MTIME),
             hash: s(attrs::HASH),
@@ -113,8 +118,22 @@ impl AssetFile {
         })
     }
 
-    /// Ops that write this reference onto the asset prim at `path`.
+    /// The file is one of those embedded in the project.
+    pub fn is_embedded(&self) -> bool {
+        self.relative
+            .as_deref()
+            .is_some_and(|r| r.starts_with("assets/"))
+    }
+
+    /// Ops that write this reference onto the asset prim at `path`, saying no
+    /// more about this computer than the open project needs ([`known`]).
     pub fn to_ops(&self, path: &PrimPath) -> Vec<Op> {
+        self.stored().to_ops_as_is(path)
+    }
+
+    /// [`AssetFile::to_ops`] for a reference that is as it is to be stored
+    /// ([`AssetFile::stored_at`]).
+    pub fn to_ops_as_is(&self, path: &PrimPath) -> Vec<Op> {
         let set = |attr: &str, value: Option<Value>| Op::SetValue {
             path: path.clone(),
             attr: attr.to_owned(),

@@ -724,3 +724,194 @@ fn an_agent_and_the_app_save_into_the_same_file() {
     }
     assert!(has(&saved, "/Later") && has(&saved, "/Later2"));
 }
+
+// ---- projects that carry their footage (`.baez`) ----
+
+/// Imports `file` as a footage item.
+fn footage(doc: &mut Document, path: &str, file: &Path) {
+    let run = |doc: &mut Document, id: &str, params: serde_json::Value| {
+        let outcome = doc.run(&Invocation::with_params(id, params));
+        assert!(matches!(outcome, Outcome::Changed), "{id} {path}");
+    };
+    run(
+        doc,
+        "prim.create",
+        serde_json::json!({ "path": path, "prim_type": "Asset" }),
+    );
+    let file = bae_model::AssetFile::from_path(file, None, false).unwrap();
+    run(
+        doc,
+        "asset.set_file",
+        serde_json::json!({ "path": path, "file": file }),
+    );
+}
+
+/// What is embedded in the package at `path`.
+fn embedded(path: &Path) -> Vec<String> {
+    bae_package::PackageReader::open(path)
+        .unwrap()
+        .entries()
+        .map(|e| e.name.clone())
+        .collect()
+}
+
+/// Saved as `.baez` the project takes its footage along and says what is
+/// missing, once; footage added later goes in with a save before the project
+/// is closed, also when nobody presses Save.
+#[test]
+fn a_baez_takes_its_footage_along() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        let path = dir.path().join(name);
+        fs::write(&path, bytes).unwrap();
+        path
+    };
+    let (plate, gone) = (file("plate.mov", b"plate"), file("gone.mov", b"gone"));
+    let mut doc = Document::new(None);
+    footage(&mut doc, "/plate", &plate);
+    footage(&mut doc, "/gone", &gone);
+    fs::remove_file(&gone).unwrap();
+    let path = dir.path().join("Film.baez");
+    doc.save_as(&path).unwrap();
+    assert_eq!(embedded(&path), ["assets/plate.mov"]);
+    let left_out = doc.take_left_out().expect("one is missing");
+    assert_eq!(left_out.missing.len(), 1);
+    assert_eq!(left_out.missing[0].0, "gone.mov");
+    let text = crate::files::left_out_text(&path, &left_out);
+    assert!(
+        text.contains("Film.baez") && text.contains("gone.mov"),
+        "{text}"
+    );
+    assert!(!doc.has_new_footage() && !doc.is_dirty());
+
+    // Edited together: edits reach the file without a save, footage does not.
+    link(&mut doc, "a");
+    go_online(&mut doc);
+    let mut other = opened(&path);
+    link(&mut other, "b");
+    until("together", || {
+        doc.pump_sync();
+        other.pump_sync();
+        !doc.is_private()
+    });
+    let title = file("title.png", b"title");
+    footage(&mut doc, "/title", &title);
+    assert!(doc.has_new_footage());
+    // By itself, so that the others see it.
+    doc.save_new_footage();
+    assert_eq!(embedded(&path), ["assets/plate.mov", "assets/title.png"]);
+    let last = file("last.png", b"last");
+    footage(&mut doc, "/last", &last);
+    let mut dialogs = crate::files::NoDialogs;
+    let answer = crate::files::discard(&mut doc, &mut dialogs);
+    assert_eq!(answer, crate::files::Discard::Go);
+    assert_eq!(
+        embedded(&path),
+        ["assets/last.png", "assets/plate.mov", "assets/title.png"]
+    );
+    assert_eq!(doc.take_left_out(), None, "said before");
+    assert!(!doc.has_new_footage());
+    until("theirs too", || {
+        doc.pump_sync();
+        other.pump_sync();
+        let title = other.main_stage().prim(&"/last".parse().unwrap());
+        title
+            .and_then(|t| bae_model::AssetFile::from_prim(&t))
+            .is_some_and(|f| f.is_embedded())
+    });
+    assert!(!other.has_new_footage(), "it is in the file");
+    close(other);
+    close(doc);
+
+    // On a computer without the originals.
+    for original in [&plate, &title, &last] {
+        fs::remove_file(original).unwrap();
+    }
+    let there = opened(&path);
+    let missing = bae_package::open_project(&path).unwrap().missing();
+    assert_eq!(missing, ["/gone".parse().unwrap()]);
+    assert!(!there.has_new_footage());
+}
+
+/// A save copying footage can be stopped: the file stays as it was.
+#[test]
+fn a_save_that_copies_footage_can_be_canceled() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.baez");
+    let mut doc = Document::new(None);
+    create(&mut doc, "/A");
+    doc.save_as(&path).unwrap();
+    // Sparse: as large as a movie, and not written to the disk.
+    let movie = dir.path().join("long.mov");
+    fs::File::create(&movie).unwrap().set_len(2 << 30).unwrap();
+    footage(&mut doc, "/long", &movie);
+    doc.save_on_worker(Arc::new(|| {}));
+    doc.save().unwrap();
+    until("copying", || {
+        // (Once the project says where the footage will be.)
+        assert!(doc.poll_save().is_none());
+        doc.save_progress().is_some_and(|(copied, _)| copied > 0)
+    });
+    assert_eq!(doc.save_progress().map(|(_, total)| total), Some(2 << 30));
+    doc.cancel_save();
+    let done = doc.wait_save().expect("ended");
+    let error = done.result.unwrap_err();
+    assert!(error.is::<super::SaveCanceled>(), "{error:#}");
+    assert!(doc.is_dirty());
+    // It is not in the file, and the project does not say so.
+    let prim = doc.main_stage().prim(&"/long".parse().unwrap()).unwrap();
+    let file = bae_model::AssetFile::from_prim(&prim).unwrap();
+    assert!(!file.is_embedded() && std::path::Path::new(&file.original).is_file());
+    assert_eq!(embedded(&path), [""; 0]);
+    assert_eq!(names(dir.path()), ["Film.baez", "long.mov"]);
+}
+
+/// Save a Copy as `.baez`, and a first save with the app's save thread: the
+/// footage is in the file, edits go on meanwhile, and the open project of a
+/// copy stays as it is.
+#[test]
+fn copies_and_saves_in_the_background_take_footage_along() {
+    let dir = tempfile::tempdir().unwrap();
+    let plate = dir.path().join("plate.mov");
+    fs::write(&plate, b"plate").unwrap();
+    let mut doc = Document::new(None);
+    doc.save_on_worker(Arc::new(|| {}));
+    footage(&mut doc, "/plate", &plate);
+    let bae = dir.path().join("Film.bae");
+    doc.save_as(&bae).unwrap();
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+
+    let copy = dir.path().join("Copy.baez");
+    doc.save_a_copy(&copy).unwrap();
+    let done = doc.wait_save().expect("copied");
+    assert!(done.copy && done.result.is_ok(), "{done:?}");
+    assert_eq!(embedded(&copy), ["assets/plate.mov"]);
+    let file = |doc: &Document| {
+        let prim = doc.main_stage().prim(&"/plate".parse().unwrap()).unwrap();
+        bae_model::AssetFile::from_prim(&prim).unwrap()
+    };
+    assert!(!file(&doc).is_embedded() && !doc.is_dirty());
+    assert!(file(&opened(&copy)).is_embedded());
+
+    // The project itself, edited while its footage is looked for.
+    let path = dir.path().join("Film.baez");
+    doc.save_as(&path).unwrap();
+    create(&mut doc, "/Meanwhile");
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+    assert_eq!(doc.location(), Some(path.as_path()));
+    assert!(file(&doc).is_embedded() && !doc.has_new_footage());
+    assert_eq!(embedded(&path), ["assets/plate.mov"]);
+    doc.save().unwrap();
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+    assert!(!doc.is_dirty() && has(&opened(&path), "/Meanwhile"));
+
+    // Another project is opened before the save is through.
+    let last = dir.path().join("Last.baez");
+    let mut doc = opened(&bae);
+    doc.save_on_worker(Arc::new(|| {}));
+    doc.save_as(&last).unwrap();
+    doc.open(&path).unwrap();
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+    assert_eq!(embedded(&last), ["assets/plate.mov"]);
+    assert_eq!(doc.location(), Some(path.as_path()));
+}

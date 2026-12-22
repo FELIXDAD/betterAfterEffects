@@ -1868,6 +1868,7 @@ impl Document {
             log.clear();
         }
         self.watch_history();
+        self.note_footage(true);
     }
 
     /// Edit ▸ Purge ▸ Undo (and All Memory): no undo or redo steps left; the
@@ -2769,6 +2770,7 @@ impl Document {
     }
 
     fn follow_to(&mut self, now: PathBuf) {
+        bae_model::asset::project_is_at(Some(&now));
         if let Some(sharing) = self.sharing.as_mut()
             && let SharedPlace::Folder(place) = &mut sharing.place
         {

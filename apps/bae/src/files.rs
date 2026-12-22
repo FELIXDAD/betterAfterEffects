@@ -622,6 +622,11 @@ pub fn discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> Discard {
         return answer;
     }
     if !doc.is_dirty() {
+        // With others there edits reach the file of a `.baez` without a save;
+        // new footage only with one, which copies it in.
+        if doc.has_new_footage() && save(doc, dialogs) == FileOutcome::Saving {
+            return Discard::Saving;
+        }
         return Discard::Go;
     }
     match dialogs.ask_unsaved(&doc.display_name()) {
@@ -1067,6 +1072,51 @@ pub fn save_error(path: &Path, error: &anyhow::Error) -> String {
         }
     }
     format!("{}\n\n{}", tr("Could not save the project."), reason)
+}
+
+/// What a project that carries its footage was saved without.
+pub fn left_out_text(target: &Path, left_out: &bae_package::LeftOut) -> String {
+    const SHOWN: usize = 10;
+    let mut text = tr(
+        "“{file}” is saved, but these are not in it. It may look different on another computer.",
+    )
+    .replace(
+        "{file}",
+        &target.file_name().unwrap_or_default().to_string_lossy(),
+    );
+    let mut list = |title: &str, lines: Vec<String>| {
+        if lines.is_empty() {
+            return;
+        }
+        text.push_str("\n\n");
+        text.push_str(tr(title));
+        for line in lines.iter().take(SHOWN) {
+            text.push_str("\n• ");
+            text.push_str(line);
+        }
+        if lines.len() > SHOWN {
+            text.push('\n');
+            text.push_str(&tr("and {n} more").replace("{n}", &(lines.len() - SHOWN).to_string()));
+        }
+    };
+    list(
+        "Footage that is missing:",
+        left_out
+            .missing
+            .iter()
+            .map(|(name, place)| format!("{name}  ({place})"))
+            .collect(),
+    );
+    list(
+        "Fonts that are not installed on this computer:",
+        left_out.missing_fonts.clone(),
+    );
+    list(
+        "Fonts of the system, or whose license does not allow it:",
+        left_out.fonts.clone(),
+    );
+    list("Other projects it refers to:", left_out.projects.clone());
+    text
 }
 
 #[cfg(test)]

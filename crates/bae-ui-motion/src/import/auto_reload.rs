@@ -103,7 +103,11 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
         let mut next = HashMap::new();
         let mut updated = Vec::new();
         for source in scan.sources {
-            let location = assets.locator().locate(&source.file);
+            // The file it was imported from, not a copy of it in the project.
+            let mut location = assets.locator().locate_source(&source.file);
+            if location.is_missing() {
+                location = assets.locator().locate(&source.file);
+            }
             let linked = location.path().or_else(|| {
                 // If the old first frame disappeared, locate the surviving numbered frames.
                 (source.sequence && location.is_missing()).then(|| Path::new(&source.file.original))

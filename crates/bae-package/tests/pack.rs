@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use bae_model::asset::hash_file;
-use bae_model::{AssetFile, AuthorId, CommandRegistry, PrimPath, Project, Stage};
+use bae_model::{AssetFile, AuthorId, CommandRegistry, PrimPath, Project, Stage, WriteJob};
+use bae_package::embed::{self, Carried, Footage, LeftOut, Preparation};
 use bae_package::{
     AssetLocation, AssetLocator, AssetStatus, FoundVia, PackOptions, PackSource, PackageError,
     PackageReader, WarningCode, WriteOptions, collect_files, open_project, pack, scan, unpack,
@@ -1176,4 +1177,189 @@ fn a_package_says_nothing_about_the_computer_it_was_made_on() {
     assert_eq!(file.relative.as_deref(), Some("assets/plate.mov"));
     let paths = |stage: &Stage| -> Vec<PrimPath> { stage.traverse() };
     assert_eq!(paths(stage), paths(&fx.project.stage));
+}
+
+// ---- saving as a project that carries its footage ----
+
+impl Fixture {
+    /// Saves to `target` with everything the project shows. `carried`: what
+    /// the file had of it when it was saved last.
+    fn save_complete(&mut self, target: &Path, carried: &mut Carried) -> LeftOut {
+        let found = self.prepare(target, carried);
+        found.apply(&mut self.project.stage).unwrap();
+        let left_out = found.left_out.clone();
+        let saved = found
+            .into_contents(self.project.contents())
+            .write(target, WriteJob::default())
+            .unwrap();
+        self.project.saved(&saved);
+        *carried = embed::carried(&self.project.stage);
+        left_out
+    }
+
+    fn prepare(&self, target: &Path, carried: &Carried) -> Preparation {
+        let footage = Footage::of(&self.source());
+        footage.prepare(target, carried, None, None).unwrap()
+    }
+}
+
+fn entries(package: &Path) -> Vec<(String, u64)> {
+    PackageReader::open(package)
+        .unwrap()
+        .entries()
+        .map(|e| (e.name.clone(), e.size))
+        .collect()
+}
+
+/// Every file goes in, also what no layer uses (an expression may read it), a
+/// proxy, the textures of a 3D model and a mask's Photoshop file; what is
+/// missing is said.
+#[test]
+fn a_saved_baez_holds_everything_the_project_shows() {
+    let (mut fx, originals) = Fixture::new();
+    let proxy = fx.root.join("music/proxy.mov");
+    write(&proxy, &bytes(4, 700));
+    fx.asset("/assets/a/proxy", "footage", Some(&proxy));
+    let model = fx.root.join("shared/models/cube.obj");
+    write(&model, b"mtllib cube.mtl\nv 0 0 0\n");
+    write(
+        &fx.root.join("shared/models/cube.mtl"),
+        b"map_Kd tex/wood.png\n",
+    );
+    write(&fx.root.join("shared/models/tex/wood.png"), &bytes(5, 90));
+    fx.asset("/assets/cube", "model", Some(&model));
+    let psd = fx.root.join("shared/matte.psd");
+    write(&psd, &bytes(6, 80));
+    fx.create("/comps/main/layers/plate/masks", "Folder");
+    fx.create("/comps/main/layers/plate/masks/pixels", "Mask");
+    let mask = AssetFile::from_path(&psd, None, false).unwrap();
+    fx.run(
+        "asset.set_file",
+        json!({"path": "/comps/main/layers/plate/masks/pixels", "file": mask}),
+    );
+
+    let out = fx.root.join("handoff/Film.baez");
+    fs::create_dir_all(out.parent().unwrap()).unwrap();
+    let left_out = fx.save_complete(&out, &mut Carried::new());
+    assert_eq!(
+        left_out.missing,
+        [("d.mov".to_owned(), fx.file_of("/assets/d").original.clone())]
+    );
+    let relative = fx.file_of("/assets/a").relative;
+    assert_eq!(relative.as_deref(), Some("assets/a.mov"));
+    originals.assert_unchanged();
+
+    // Here, the originals are used: nothing to take out of the package.
+    let here = open_project(&out).unwrap();
+    assert!(matches!(
+        here.locate(&p("/assets/a")),
+        AssetLocation::File { .. }
+    ));
+
+    // Another computer: only the package.
+    fx.move_originals_away();
+    let there = open_project(&out).unwrap();
+    assert_eq!(there.missing(), [p("/assets/d")]);
+    let package = PackageReader::open(&out).unwrap();
+    let read = |asset: &str| match there.locate(&p(asset)) {
+        AssetLocation::Packaged { entry } => package.read_entry(&entry).unwrap(),
+        other => panic!("{asset}: {other:?}"),
+    };
+    assert_eq!(read("/assets/a"), bytes(1, 64 * 1024));
+    assert_eq!(read("/assets/b"), bytes(2, 3000));
+    assert_eq!(read("/assets/seq"), bytes(10, 2000));
+    assert_eq!(read("/assets/c"), bytes(3, 5000));
+    assert_eq!(read("/assets/a/proxy"), bytes(4, 700));
+    let mask = "/comps/main/layers/plate/masks/pixels";
+    let mask = AssetFile::from_prim(&there.project.stage.prim(&p(mask)).unwrap()).unwrap();
+    assert_eq!(
+        package.read_entry(&mask.relative.unwrap()).unwrap(),
+        bytes(6, 80)
+    );
+    let names: Vec<String> = entries(&out).into_iter().map(|(n, _)| n).collect();
+    for name in [
+        "assets/shot/shot_0003.png",
+        "assets/cube/cube.obj",
+        "assets/cube/cube.mtl",
+        "assets/cube/tex/wood.png",
+    ] {
+        assert!(names.iter().any(|n| n == name), "{name} in {names:?}");
+    }
+    assert!(!names.iter().any(|n| n.ends_with("notes.txt")));
+}
+
+/// Later saves copy only what is new or changed; what was removed from the
+/// project goes, unless the package has the only copy.
+#[test]
+fn saving_a_baez_again_copies_only_what_changed() {
+    let (mut fx, _) = Fixture::new();
+    let out = fx.root.join("work/Film.baez");
+    let mut carried = Carried::new();
+    fx.save_complete(&out, &mut carried);
+    let first = entries(&out);
+    let again = fx.prepare(&out, &carried);
+    assert!(again.bytes() == 0 && !again.edits(), "{again:?}");
+    fx.save_complete(&out, &mut carried);
+    assert_eq!(entries(&out), first);
+
+    // Rendered anew and reloaded: the copy is replaced.
+    let b = fx.root.join("shared/stills/b.png");
+    write(&b, &bytes(20, 3100));
+    let file = AssetFile::from_path(&b, None, false).unwrap();
+    fx.run("asset.set_file", json!({"path": "/assets/b", "file": file}));
+    // A frame more, and reloaded.
+    write(&fx.root.join("renders/seq/shot_0004.png"), &bytes(13, 2003));
+    let first = fx.root.join("renders/seq/shot_0001.png");
+    let file = AssetFile::from_path(&first, None, false).unwrap();
+    fx.run(
+        "asset.set_file",
+        json!({"path": "/assets/seq", "file": file}),
+    );
+    // New footage.
+    let e = fx.root.join("music/e.wav");
+    write(&e, &bytes(6, 400));
+    fx.asset("/assets/e", "footage", Some(&e));
+    // Removed footage: `c` can be copied again, `a` cannot.
+    fx.run("prim.delete", json!({"path": "/assets/c"}));
+    fx.run("prim.delete", json!({"path": "/assets/a"}));
+    fs::remove_file(fx.root.join("work/footage/a.mov")).unwrap();
+    fx.save_complete(&out, &mut carried);
+    let now = entries(&out);
+    assert_eq!(now.len(), 7, "{now:?}");
+    let size = |name: &str| now.iter().find(|(n, _)| n == name).map(|(_, s)| *s);
+    assert_eq!(size("assets/b.png"), Some(3100));
+    assert_eq!(size("assets/shot/shot_0004.png"), Some(2003));
+    assert_eq!(size("assets/e.wav"), Some(400));
+    assert_eq!(size("assets/c.wav"), None);
+    assert_eq!(size("assets/a.mov"), Some(64 * 1024));
+
+    // Saved elsewhere as a `.bae`: what is in the package goes along.
+    let bae = fx.root.join("elsewhere/Film.bae");
+    fs::create_dir_all(bae.parent().unwrap()).unwrap();
+    fx.project.save_as(&bae).unwrap();
+    fx.move_originals_away();
+    assert_eq!(open_project(&bae).unwrap().missing(), [p("/assets/d")]);
+}
+
+/// Two people save the same package: each one's footage is found.
+#[test]
+fn footage_of_two_people_stays_in_the_package() {
+    let (mut fx, _) = Fixture::new();
+    let out = fx.root.join("work/Film.baez");
+    let mut carried = Carried::new();
+    fx.save_complete(&out, &mut carried);
+    let mut other = Project::open(&out).unwrap();
+    let theirs = fx.root.join("music/theirs.wav");
+    write(&theirs, &bytes(7, 300));
+    fx.asset("/assets/theirs", "footage", Some(&theirs));
+    fx.save_complete(&out, &mut carried);
+
+    embed::save(&mut other).unwrap();
+    fx.move_originals_away();
+    let opened = open_project(&out).unwrap();
+    assert!(matches!(
+        opened.locate(&p("/assets/theirs")),
+        AssetLocation::Packaged { .. }
+    ));
+    assert_eq!(opened.missing(), [p("/assets/d")]);
 }
