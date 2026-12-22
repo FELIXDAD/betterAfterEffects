@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,9 @@ use super::Result;
 const MOST: usize = 64;
 /// A connection to this computer that is accepted or refused is so at once.
 const CONNECT_NOW: Duration = Duration::from_millis(20);
+/// How long a call waits before it looks whether its client was closed: on
+/// Windows closing one does not wake the thread that waits on it.
+const LOOK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Default)]
 pub(super) struct Clients(Arc<Mutex<Table>>);
@@ -31,6 +35,7 @@ struct Client {
     /// Once connected.
     stream: OnceLock<TcpStream>,
     io: Mutex<Buffers>,
+    closed: AtomicBool,
 }
 
 #[derive(Default)]
@@ -48,6 +53,15 @@ enum Wait {
     /// Not at all: what is not done is left for a later call.
     No,
     Until(Instant),
+}
+
+impl Wait {
+    fn is_over(self) -> bool {
+        match self {
+            Wait::No => true,
+            Wait::Until(until) => Instant::now() >= until,
+        }
+    }
 }
 
 fn text(error: std::io::Error) -> String {
@@ -151,6 +165,7 @@ impl Clients {
                 scope: scope_id,
                 stream: OnceLock::new(),
                 io: Mutex::default(),
+                closed: AtomicBool::new(false),
             }),
         );
         if table.scopes.insert(scope_id) {
@@ -185,9 +200,14 @@ impl Clients {
 impl Client {
     /// Also ends a call that waits on another thread.
     fn shut_down(&self) -> bool {
+        self.closed.store(true, Ordering::Release);
         self.stream
             .get()
             .is_some_and(|stream| stream.shutdown(Shutdown::Both).is_ok())
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
     }
 
     fn stream(&self) -> Result<&TcpStream> {
@@ -196,21 +216,20 @@ impl Client {
             .ok_or_else(|| "socket is closed".to_owned())
     }
 
-    /// Sets how long the next receive (or send) on the stream waits.
-    fn limit(stream: &TcpStream, wait: Wait, reading: bool) -> std::io::Result<()> {
+    /// Receives what there is; with a `wait` until some comes, but [`LOOK`] at
+    /// most.
+    fn receive(mut stream: &TcpStream, chunk: &mut [u8], wait: Wait) -> std::io::Result<usize> {
         stream.set_nonblocking(matches!(wait, Wait::No))?;
-        let Wait::Until(until) = wait else {
-            return Ok(());
-        };
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(ErrorKind::TimedOut.into());
+        if let Wait::Until(until) = wait {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(ErrorKind::TimedOut.into());
+            }
+            stream.set_read_timeout(Some(left.min(LOOK)))?;
+            // A receive that times out may lose bytes on Windows, a look not.
+            stream.peek(&mut [0])?;
         }
-        if reading {
-            stream.set_read_timeout(Some(left))
-        } else {
-            stream.set_write_timeout(Some(left))
-        }
+        stream.read(chunk)
     }
 
     /// Whether everything is sent.
@@ -218,12 +237,17 @@ impl Client {
         let mut stream = self.stream()?;
         let mut io = self.io.lock().unwrap();
         io.output.extend_from_slice(data);
+        // Without waiting: how much of a send that times out was sent is not
+        // known on Windows.
+        stream.set_nonblocking(true).map_err(text)?;
         while !io.output.is_empty() {
-            let sent = Self::limit(stream, wait, false).and_then(|()| stream.write(&io.output));
-            match sent {
+            match stream.write(&io.output) {
                 Ok(n) => drop(io.output.drain(..n)),
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if is_timeout(&e) && matches!(wait, Wait::No) => return Ok(false),
+                Err(e) if is_timeout(&e) && !wait.is_over() && !self.is_closed() => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
                 Err(e) => {
                     io.output.clear();
                     return Err(text(e));
@@ -237,7 +261,7 @@ impl Client {
     /// `None`: nothing yet. What is not returned, for a timeout too, comes with
     /// the next call.
     fn read(&self, limit: usize, line: bool, binary: bool, wait: Wait) -> Result<Option<Value>> {
-        let mut stream = self.stream()?;
+        let stream = self.stream()?;
         let mut io = self.io.lock().unwrap();
         let mut chunk = [0; 16 * 1024];
         loop {
@@ -275,12 +299,13 @@ impl Client {
                     return Ok(Some(json!({"text": text, "eof": eof})));
                 }
             }
-            let received = Self::limit(stream, wait, true).and_then(|()| stream.read(&mut chunk));
-            match received {
+            match Self::receive(stream, &mut chunk, wait) {
                 Ok(0) => io.ended = true,
+                Err(_) if self.is_closed() => io.ended = true,
                 Ok(n) => io.input.extend_from_slice(&chunk[..n]),
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
                 Err(e) if is_timeout(&e) && matches!(wait, Wait::No) => return Ok(None),
+                Err(e) if is_timeout(&e) && !wait.is_over() => {}
                 Err(e) => return Err(text(e)),
             }
         }
@@ -391,10 +416,16 @@ mod tests {
             peer.write_all(b"hello\n").unwrap();
             assert_eq!(waiting.join().unwrap()["text"], "hello\n");
         });
-        // More than the system takes at once.
-        let large = "0123456789".repeat(1 << 20);
+        // More than the system takes: Windows takes the first ten million
+        // bytes whole, and no more until some are read.
+        let mut large = "0123456789".repeat(1 << 20);
         let write = json!({"now": true, "text": large});
-        assert_eq!(now("socketWrite", write), waits);
+        let mut times = 1;
+        while now("socketWrite", write.clone()) != waits {
+            times += 1;
+            assert!(times < 10, "all of it was taken");
+        }
+        large = large.repeat(times);
         std::thread::scope(|scope| {
             let sending = scope.spawn(|| now("socketWrite", json!({})));
             let mut got = vec![0; large.len()];
