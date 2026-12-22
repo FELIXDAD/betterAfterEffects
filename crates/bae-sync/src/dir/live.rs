@@ -695,8 +695,11 @@ struct Writer {
 }
 
 fn sharing_violation(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::PermissionDenied
-        || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
+    // (Busy: a Mac, of a file that a Windows computer has open.)
+    matches!(
+        e.kind(),
+        io::ErrorKind::PermissionDenied | io::ErrorKind::ResourceBusy
+    ) || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
 impl Writer {

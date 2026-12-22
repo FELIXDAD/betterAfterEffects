@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use loro::{ExportMode, LoroDoc, VersionVector};
 
-use super::container::{self, CopyProgress, Entries, Stamp};
+use super::container::{self, CopyProgress, Entries, Put, Stamp};
+use super::tail::{self, AtEnd, Begun, SavingLock};
 use super::{
     BaezAsset, MANIFEST, ProjectError, ProjectManifest, SUBLAYERS, UPDATES, fault_point, io_err,
     is_project_data, path_key, replace_file, sublayer_file, sync_dir, sync_parent, temp_path,
@@ -276,11 +277,27 @@ impl ProjectContents {
         // Someone else saved the file while this was written: again, with theirs.
         const TRIES: usize = 5;
         let mut tried = 0;
+        let in_itself = own.is_some() && self.files_of.as_deref().is_some_and(same(path));
+        // A large file that is mostly waste is written anew, unless it cannot
+        // be replaced: somebody on Windows reads it. Then not with every save.
+        let mut tidy = !tail::is_kept_in_place(path);
+        // So is one somebody else wrote into while we did.
+        let mut anew = false;
+        let mut lock = match in_itself {
+            true => tail::lock_to_save(path, job.cancel),
+            false => None,
+        };
         let (stack, versions, theirs, id, stamp) = loop {
             tried += 1;
+            if tried >= TRIES && lock.is_none() && own.is_some() {
+                // Whoever else saves waits this time.
+                lock = SavingLock::take(path, job.cancel);
+            }
             let seen = container::stamp(path);
             let theirs = match own {
-                Some(o) if seen.is_some() && seen != o.stamp => Theirs::read(path, o, self)?,
+                Some(o) if seen.is_some() && seen != o.stamp => {
+                    crate::durable::read_again(|| Theirs::read(path, o, self), ProjectError::io)?
+                }
                 _ => Theirs::default(),
             };
             // Every place a project is saved to is a project of its own. In
@@ -290,8 +307,37 @@ impl ProjectContents {
             let id = own
                 .and_then(|o| o.id.clone().or_else(|| container::file_id(path)))
                 .unwrap_or_else(container::new_id);
+            if let Some(lock) = &lock
+                && tried < TRIES
+                && !anew
+            {
+                let at_end = match AtEnd::begin(path, &id, seen, tidy, lock) {
+                    Ok(Begun::Here(at_end)) => Some(at_end),
+                    Ok(Begun::Whole) => None,
+                    Ok(Begun::Changed) => continue,
+                    Err(e) => return Err(io_err(path)(e)),
+                };
+                if let Some(at_end) = at_end {
+                    let target = Target::End(at_end);
+                    match self.write_container(target, &id, &theirs, job) {
+                        Ok((stack, versions, Some(stamp))) => {
+                            break (stack, versions, theirs, id, stamp);
+                        }
+                        Ok(_) => {
+                            anew = true;
+                            continue;
+                        }
+                        // It is as before; now with the share there again.
+                        Err(e) if e.io().is_some_and(crate::durable::came_loose) => {
+                            tracing::warn!("saving once more: {e}");
+                            continue;
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
+            }
             let written = self
-                .write_container(&tmp, &id, &theirs, job)
+                .write_container(Target::New(&tmp), &id, &theirs, job)
                 .and_then(|w| fault_point().map(|()| w));
             let written = match written {
                 Ok(w) => w,
@@ -302,15 +348,46 @@ impl ProjectContents {
             };
             // Before the rename: right after it, it may be someone else's file.
             let stamp = container::stamp(&tmp);
-            let still = || own.is_none() || tried == TRIES || container::stamp(path) == seen;
-            let done = container::put_in_place_while(&tmp, path, &still).map_err(|e| {
-                let _ = fs::remove_file(&tmp);
-                io_err(path)(e)
-            })?;
-            if done {
-                break (written.0, written.1, theirs, id, stamp);
+            // Nobody saves between the last look at the file and the rename.
+            let only_us = match own.is_some() && lock.is_none() {
+                true => SavingLock::take(path, job.cancel),
+                false => None,
+            };
+            // Whoever took it over from us, because this took so long, may
+            // have saved since the last look.
+            let ours = || {
+                let lock = lock.as_ref().or(only_us.as_ref());
+                lock.is_none_or(SavingLock::is_ours)
+            };
+            let unchanged = || tried >= TRIES || container::stamp(path) == seen;
+            let still = || own.is_none() || unchanged() && ours();
+            match container::put_in_place_while(&tmp, path, &still) {
+                Ok(true) => break (written.0, written.1, theirs, id, stamp),
+                Ok(false) if !ours() => {
+                    drop(only_us);
+                    if lock.take().is_some() {
+                        lock = tail::lock_to_save(path, job.cancel);
+                    }
+                }
+                Ok(false) => {}
+                Err(e)
+                    if in_itself
+                        && container::in_use(&e)
+                        && (std::mem::take(&mut tidy) | std::mem::take(&mut anew)) =>
+                {
+                    tail::note_kept_in_place(path);
+                }
+                Err(e) => {
+                    if container::is_going(path) {
+                        tracing::error!("what was saved stays in {}", tmp.display());
+                    } else {
+                        let _ = fs::remove_file(&tmp);
+                    }
+                    return Err(io_err(path)(e));
+                }
             }
         };
+        let _ = fs::remove_file(&tmp);
         fault_point()?;
         sync_parent(path);
         let holds_files = self.holds_files || !self.assets.is_empty() || theirs.holds_files;
@@ -330,14 +407,16 @@ impl ProjectContents {
         Ok(saved)
     }
 
-    /// Writes the package to `tmp`; the layer stack and versions written.
+    /// Writes the package; the layer stack and versions written, and the file
+    /// as it is then: `None` if another one took its place meanwhile
+    /// ([`Target::End`]).
     fn write_container(
         &self,
-        tmp: &Path,
+        target: Target<'_>,
         id: &str,
         theirs: &Theirs,
         job: WriteJob<'_>,
-    ) -> Result<(Vec<SublayerId>, BTreeMap<String, VersionVector>), ProjectError> {
+    ) -> Result<WrittenContainer, ProjectError> {
         let mut manifest = self.manifest.clone();
         manifest.layer_stack = theirs.stack(&manifest.layer_stack);
         let written: Vec<&SublayerId> = self.layers.iter().map(|(id, _)| id).collect();
@@ -384,17 +463,16 @@ impl ProjectContents {
             manifest.version = super::PROJECT_VERSION_WITH_SIDE_DOCS;
         }
         let mut versions = BTreeMap::new();
-        container::write(
-            tmp,
-            Entries {
-                source,
-                drop: &drop,
-                assets: &assets,
-                id,
-                progress: job.progress,
-                cancel: job.cancel,
-            },
-            |put| {
+        let entries = Entries {
+            source,
+            drop: &drop,
+            assets: &assets,
+            id,
+            progress: job.progress,
+            cancel: job.cancel,
+        };
+        let data = {
+            |put: Put<'_>| {
                 for (name, doc) in self.docs() {
                     job.check()?;
                     let theirs = theirs.docs.get(&*name).map(Vec::as_slice);
@@ -404,9 +482,16 @@ impl ProjectContents {
                 }
                 let json = serde_json::to_vec_pretty(&manifest).expect("manifest serializes");
                 put(MANIFEST, &json)
-            },
-        )?;
-        Ok((manifest.layer_stack, versions))
+            }
+        };
+        let stamp = match target {
+            Target::New(tmp) => {
+                container::write(tmp, entries, data)?;
+                Some(container::stamp(tmp))
+            }
+            Target::End(at_end) => container::write_at_end(at_end, entries, data)?,
+        };
+        Ok((manifest.layer_stack, versions, stamp))
     }
 
     /// Every document written, by its name in the project.
@@ -526,9 +611,10 @@ impl ProjectContents {
             before,
             written: None,
         };
-        let written = self.write_container(&upgrade.tmp, &upgrade.id, &Theirs::default(), job)?;
+        let target = Target::New(&upgrade.tmp);
+        let written = self.write_container(target, &upgrade.id, &Theirs::default(), job)?;
         fault_point()?;
-        upgrade.written = Some(written);
+        upgrade.written = Some((written.0, written.1));
         Ok(Some(upgrade))
     }
 
@@ -668,6 +754,24 @@ fn saved(
             inode,
         },
     }
+}
+
+/// Where a package is written.
+enum Target<'a> {
+    /// A new file.
+    New(&'a Path),
+    /// The end of the project's own.
+    End(AtEnd<'a>),
+}
+
+type WrittenContainer = (
+    Vec<SublayerId>,
+    BTreeMap<String, VersionVector>,
+    Option<Stamp>,
+);
+
+fn same(path: &Path) -> impl Fn(&Path) -> bool + '_ {
+    move |other| super::same_file(other, path)
 }
 
 /// What others saved into the project's file since it was read or written
@@ -836,6 +940,8 @@ pub fn write_side_docs(location: &Path, side: &SideDocs) -> Result<(), ProjectEr
     let tmp = temp_path(location);
     // Someone else saved the project while this was written: again, with
     // what they have.
+    let lock = tail::lock_to_save(location, None);
+    let anew = std::cell::Cell::new(false);
     let write = |last: bool| -> Result<bool, ProjectError> {
         let seen = container::stamp(location);
         let mut there = container::ProjectDocs::open(location)?;
@@ -853,27 +959,40 @@ pub fn write_side_docs(location: &Path, side: &SideDocs) -> Result<(), ProjectEr
                 || (side.goes(name) && !keep)
                 || name == MANIFEST.as_bytes()
         };
-        container::write(
-            &tmp,
-            Entries {
-                source: Some((location, package)),
-                drop: &drop,
-                assets: &[],
-                id: &id,
-                progress: None,
-                cancel: None,
-            },
-            |put| {
-                for (name, doc) in std::iter::once(&side.index).chain(&side.docs) {
-                    let theirs = there.read(name)?;
-                    put(name, &export(doc, theirs.as_deref())?.0)?;
+        let entries = Entries {
+            source: Some((location, package)),
+            drop: &drop,
+            assets: &[],
+            id: &id,
+            progress: None,
+            cancel: None,
+        };
+        let data = |put: Put<'_>| {
+            for (name, doc) in std::iter::once(&side.index).chain(&side.docs) {
+                let theirs = there.read(name)?;
+                put(name, &export(doc, theirs.as_deref())?.0)?;
+            }
+            let manifest = there
+                .read(MANIFEST)?
+                .ok_or_else(|| ProjectError::NotAProject(location.to_owned()))?;
+            put(MANIFEST, &with_side_docs(manifest)?)
+        };
+        if let Some(lock) = lock.as_ref().filter(|_| !last && !anew.get()) {
+            match AtEnd::begin(location, &id, seen, false, lock).map_err(io_err(location))? {
+                Begun::Here(at_end) => {
+                    let written = container::write_at_end(at_end, entries, data)?.is_some();
+                    anew.set(!written);
+                    return Ok(written);
                 }
-                let manifest = there
-                    .read(MANIFEST)?
-                    .ok_or_else(|| ProjectError::NotAProject(location.to_owned()))?;
-                put(MANIFEST, &with_side_docs(manifest)?)
-            },
-        )?;
+                Begun::Changed => return Ok(false),
+                Begun::Whole => {}
+            }
+        }
+        container::write(&tmp, entries, data)?;
+        let _only_us = match &lock {
+            Some(_) => None,
+            None => SavingLock::take(location, None),
+        };
         let still = || last || container::stamp(location) == seen;
         container::put_in_place_while(&tmp, location, &still).map_err(io_err(location))
     };

@@ -228,6 +228,8 @@ pub enum SharingNotice {
     /// The project's file was moved away: it was saved into a new one in its
     /// place.
     MadeAgain,
+    /// The last save into the file was interrupted: this is the one before.
+    Unfinished,
     /// A save put the project outside the folder `place` it was shared
     /// through: it is not shared any more, the others go on in `place`.
     /// `unsent`: some edits did not reach `place` (they are in the saved
@@ -1846,6 +1848,9 @@ impl Document {
             self.notices.push(SharingNotice::NotLoaded {
                 layers: skipped.to_vec(),
             });
+        }
+        if self.project.had_unfinished_save() {
+            self.notices.push(SharingNotice::Unfinished);
         }
         self.project.stage.set_undo_limit(self.undo_limit);
         self.assets = opened.assets;

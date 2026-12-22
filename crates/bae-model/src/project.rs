@@ -26,7 +26,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use zip::ZipArchive;
 
 use crate::asset::PathMapping;
 use crate::error::ModelError;
@@ -37,12 +36,14 @@ use crate::sublayer::Sublayer;
 
 mod container;
 mod contents;
+mod tail;
 
-pub use container::{CopyProgress, ProjectDocs, file_id};
+pub use container::{CopyProgress, ProjectDocs, file_id, project_zip, tidy};
 use contents::Origin;
 pub use contents::{
     ProjectContents, Saved, SideDocs, SideFolder, Upgrade, WriteJob, files_not_in, write_side_docs,
 };
+pub use tail::{ProjectZip, SavingLock, write_at_end_from};
 
 /// `format` value of `project.json`.
 pub const PROJECT_FORMAT: &str = "bae.project";
@@ -104,6 +105,16 @@ pub enum ProjectError {
     NoLocation,
     #[error(transparent)]
     Model(#[from] ModelError),
+}
+
+impl ProjectError {
+    /// The system's error, if it is one.
+    pub fn io(&self) -> Option<&io::Error> {
+        match self {
+            ProjectError::Io { source, .. } => Some(source),
+            _ => None,
+        }
+    }
 }
 
 impl From<zip::result::ZipError> for ProjectError {
@@ -235,6 +246,8 @@ pub struct Project {
     /// Sublayers the manifest lists that were not loaded: each has the files
     /// of one listed before it ([`Project::skipped_sublayers`]).
     skipped: Vec<SublayerId>,
+    /// ([`Project::had_unfinished_save`].)
+    unfinished: bool,
 }
 
 impl Default for Project {
@@ -255,7 +268,14 @@ impl Project {
             manifest: ProjectManifest::default(),
             origin: None,
             skipped: Vec::new(),
+            unfinished: false,
         }
+    }
+
+    /// The last save into its file was interrupted when it was opened (a power
+    /// cut, a share that went away): this is what was saved before.
+    pub fn had_unfinished_save(&self) -> bool {
+        self.unfinished
     }
 
     /// The file (or `.bae` folder) this project was opened from / saved to.
@@ -557,14 +577,32 @@ fn open_inner(
     let path = &*real_file(path);
     // Before it is read: a save meanwhile is noticed by the next one here.
     let stamp = container::stamp(path);
-    let (manifest, blobs, id, holds_files) = if path.is_dir() {
+    let container::Contents {
+        manifest,
+        blobs,
+        id,
+        holds_files,
+        unfinished,
+    } = if path.is_dir() {
         let (manifest, blobs) = read_dir(path)?;
-        (manifest, blobs, None, false)
+        container::Contents {
+            manifest,
+            blobs,
+            id: None,
+            holds_files: false,
+            unfinished: false,
+        }
     } else if path.is_file() {
         container::read(path).map_err(|e| e.of(path))?
     } else {
         return Err(ProjectError::NotAProject(path.to_owned()));
     };
+    if unfinished {
+        tracing::warn!(
+            "{}: the last save did not finish; this is the one before",
+            path.display()
+        );
+    }
     let mut sublayers = Vec::with_capacity(manifest.layer_stack.len());
     let mut skipped = Vec::new();
     let mut keys = BTreeSet::new();
@@ -602,6 +640,7 @@ fn open_inner(
         }),
         manifest,
         skipped,
+        unfinished,
     };
     if options.load_references && chain.len() < MAX_PROJECT_DEPTH {
         chain.push(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()));
@@ -790,28 +829,30 @@ fn temp_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{TEMP}{}", &container::new_id()[..16]))
 }
 
+/// The temporary files saves in the folder of `path` write now, or left.
+fn temps(path: &Path) -> Vec<PathBuf> {
+    // As this version calls them, and earlier ones.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let ours = [TEMP.to_owned(), format!(".{name}.tmp-")];
+    let entries = fs::read_dir(folder_of(path)).into_iter().flatten();
+    let named = |e: &fs::DirEntry| {
+        let name = e.file_name();
+        ours.iter().any(|o| name.to_string_lossy().starts_with(o))
+    };
+    entries.flatten().filter(named).map(|e| e.path()).collect()
+}
+
 /// Removes what saves of `path` left that were cut off (a power cut, a process
 /// ended while it copied gigabytes): temporary files nobody has written for a
 /// day.
 fn remove_old_temps(path: &Path) {
     const OLD: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
-    // As this version calls them, and earlier ones.
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let ours = [TEMP.to_owned(), format!(".{name}.tmp-")];
-    for entry in fs::read_dir(folder_of(path))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if !ours.iter().any(|o| name.starts_with(o)) {
-            continue;
-        }
-        let age = entry.metadata().and_then(|m| m.modified()).ok();
+    for temp in temps(path) {
+        let age = fs::metadata(&temp).and_then(|m| m.modified()).ok();
         let old = age.and_then(|at| std::time::SystemTime::now().duration_since(at).ok());
-        if old.is_some_and(|age| age > OLD) && entry.path().is_file() {
-            tracing::info!("removing {}, left by a save that was cut off", name);
-            let _ = fs::remove_file(entry.path());
+        if old.is_some_and(|age| age > OLD) && temp.is_file() {
+            tracing::info!("removing {}, left by a save cut off", temp.display());
+            let _ = fs::remove_file(temp);
         }
     }
 }
@@ -821,6 +862,31 @@ pub fn folder_of(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
+}
+
+/// The folder stays out of sight: its name starts with a dot (hidden on macOS
+/// and Linux), and on Windows it is marked hidden.
+pub fn hide_folder(folder: &Path) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt as _;
+        use std::os::windows::fs::MetadataExt as _;
+        unsafe extern "system" {
+            fn SetFileAttributesW(name: *const u16, attributes: u32) -> i32;
+        }
+        const HIDDEN: u32 = 2;
+        let Ok(meta) = fs::metadata(folder) else {
+            return;
+        };
+        if meta.file_attributes() & HIDDEN == 0 {
+            let name: Vec<u16> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
+            // SAFETY: a NUL-terminated path for the call. Failing leaves the
+            // folder visible, nothing else.
+            unsafe { SetFileAttributesW(name.as_ptr(), meta.file_attributes() | HIDDEN) };
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = folder;
 }
 
 /// Windows: `folder` is not marked read-only any more, which keeps a folder on
@@ -1085,7 +1151,7 @@ fn extract_embedded(package: &Path, dir: &Path) -> Result<(), ProjectError> {
 pub fn extract_baez(path: impl AsRef<Path>, dir: impl AsRef<Path>) -> Result<(), ProjectError> {
     let (path, dir) = (path.as_ref(), dir.as_ref());
     let file = fs::File::open(path).map_err(io_err(path))?;
-    let mut zip = ZipArchive::new(file)?;
+    let mut zip = project_zip(&file, path)?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
         let Some(rel) = entry.enclosed_name() else {
@@ -1167,6 +1233,7 @@ mod tests {
     use super::container::read_entry;
     use super::*;
     use crate::{AuthorId, CommandRegistry, Value};
+    use zip::ZipArchive;
 
     fn bump(json: &mut Json) -> Result<(), String> {
         let stack = json["layers"].take();

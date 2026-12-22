@@ -26,6 +26,7 @@ pub use test_fs::test_file_operations;
 use test_fs::{self as fs, File, OpenOptions};
 
 use bae_model::loro::{EncodedBlobMode, LoroDoc, VersionVector};
+use bae_model::project::SavingLock;
 use serde::{Deserialize, Serialize};
 
 use crate::client::ClientId;
@@ -1335,7 +1336,8 @@ impl DirTransport {
         let stamp = file.look()?;
         // Followed to its new name.
         let moved = file.notes != before;
-        let docs = if stamp.is_none() || file.seen == stamp {
+        let docs = if stamp.is_none() || file.seen == stamp || SavingLock::is_held(&file.path) {
+            // (While a save is written at its end, every look is another.)
             Vec::new()
         } else {
             let docs = file.read()?;
@@ -3419,7 +3421,6 @@ fn append_checked(own: &mut OwnLog, record: &[u8]) -> Result<bool, SyncError> {
 
 /// How long a step on our own log waits out Windows refusing it for a
 /// moment ([`transient`]).
-#[cfg(windows)]
 const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
 
 /// `op` on our own log, tried again while Windows refuses it for a moment:
@@ -3433,36 +3434,33 @@ const TRANSIENT_WAIT: Duration = Duration::from_secs(2);
 /// connected again. Still refused after `TRANSIENT_WAIT`: that error, its
 /// message saying how long it waited (a log that was deleted is not found
 /// by then, and repaired as usual). Other errors, and access denied for good
-/// ([`is_transient`]), are returned at once; elsewhere such a refusal lasts:
-/// `op` runs once there.
+/// ([`is_transient`]), are returned at once. A Mac says "busy" of a file on a
+/// share that a Windows computer has open.
 ///
 /// The wait blocks the caller: `DirTransport` runs on a thread of its own
 /// in the app and in the hub (`ThreadedTransport`), never on the UI's or
 /// the relay's.
 fn transient<T>(path: &Path, mut op: impl FnMut() -> io::Result<T>) -> io::Result<T> {
-    #[cfg(windows)]
-    {
-        let start = Instant::now();
-        loop {
-            match op() {
-                Err(e) if is_transient(&e, path) => {
-                    let waited = start.elapsed();
-                    if waited >= TRANSIENT_WAIT {
-                        let message =
-                            format!("{e} (still refused after {:.1} s)", waited.as_secs_f64());
-                        return Err(io::Error::new(e.kind(), message));
-                    }
-                    std::thread::sleep(LOCK_RETRY);
+    let start = Instant::now();
+    loop {
+        match op() {
+            Err(e) if is_transient(&e, path) => {
+                let waited = start.elapsed();
+                if waited >= TRANSIENT_WAIT {
+                    let message =
+                        format!("{e} (still refused after {:.1} s)", waited.as_secs_f64());
+                    return Err(io::Error::new(e.kind(), message));
                 }
-                r => return r,
+                std::thread::sleep(LOCK_RETRY);
             }
+            r => return r,
         }
     }
-    #[cfg(not(windows))]
-    {
-        let _ = path;
-        op()
-    }
+}
+
+#[cfg(not(windows))]
+fn is_transient(e: &io::Error, _: &Path) -> bool {
+    e.kind() == io::ErrorKind::ResourceBusy
 }
 
 /// A refusal that passes: a sharing or lock violation (32, 33: another
@@ -3866,28 +3864,10 @@ fn new_generation() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-/// Open another client's log (or a log the cleanup reads) to read it.
-/// On macOS, uncached (`F_NOCACHE`, #1242): the SMB client keeps the pages
-/// of a file another computer appends to and serves them again, zeros
-/// where the data arrived since, for tens of seconds; an uncached read goes
-/// to the server (Apple's smbfs reads with `IO_NOCACHE` bypass the page
-/// cache). Elsewhere, and if the flag is refused, a plain open.
+/// Open another client's log (or a log the cleanup reads) to read what is in
+/// it now, not what this computer remembers of it.
 pub(crate) fn open_log_to_read(path: &Path) -> io::Result<File> {
-    let f = File::open(path)?;
-    #[cfg(target_os = "macos")]
-    let _ = no_cache(&f);
-    Ok(f)
-}
-
-/// Turn the page cache off for reads through `f` (macOS `F_NOCACHE`).
-#[cfg(target_os = "macos")]
-fn no_cache(f: &File) -> io::Result<()> {
-    use std::os::fd::AsRawFd as _;
-    // SAFETY: `fcntl` on a descriptor `f` owns, with an integer argument.
-    if unsafe { libc::fcntl(f.as_raw_fd(), libc::F_NOCACHE, 1) } == -1 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
+    bae_model::durable::open_uncached(path)
 }
 
 fn checksum(payload: &[u8]) -> [u8; 8] {
@@ -7723,7 +7703,7 @@ mod tests {
 
         let f = open_log_to_read(&log).unwrap();
         #[cfg(target_os = "macos")]
-        no_cache(&f).unwrap();
+        bae_model::durable::no_cache(&f).unwrap();
         drop(f);
     }
 

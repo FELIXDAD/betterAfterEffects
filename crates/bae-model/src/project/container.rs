@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use super::tail::{self, AtEnd, ProjectZip, SavingLock};
 use super::{
     BaezAsset, Blobs, MANIFEST, ProjectError, ProjectManifest, io_err, parse_manifest,
     sublayer_file,
@@ -20,7 +21,7 @@ use super::{
 pub(super) const FILE_DIRS: [&str; 2] = ["assets/", "fonts/"];
 
 /// What the zip's comment says before the project's ID ([`file_id`]).
-const ID_MARK: &str = "bae-project ";
+pub(super) const ID_MARK: &str = "bae-project ";
 
 /// Embedded files of this size in all are kept by copying the whole package
 /// and writing its end, not entry by entry.
@@ -30,7 +31,43 @@ const COPY_WHOLE: u64 = 4 << 20;
 /// much as at the default level, in a third of the time.
 const DATA_LEVEL: i64 = 3;
 
-pub(super) type Package = ZipArchive<io::BufReader<fs::File>>;
+/// The last whole save in a project's file.
+pub(super) struct Package {
+    zip: ProjectZip,
+    /// Where it ends in the file.
+    pub end: u64,
+    /// Another save follows that is not whole.
+    pub torn: bool,
+}
+
+impl std::ops::Deref for Package {
+    type Target = ProjectZip;
+    fn deref(&self) -> &ProjectZip {
+        &self.zip
+    }
+}
+
+impl std::ops::DerefMut for Package {
+    fn deref_mut(&mut self) -> &mut ProjectZip {
+        &mut self.zip
+    }
+}
+
+/// Opens the zip in `file`, the project file at `path`.
+fn open_zip(file: &fs::File, path: &Path, search: bool) -> Result<Package, zip::result::ZipError> {
+    let found = tail::open(file, &|| SavingLock::ended(path), search)?;
+    Ok(Package {
+        zip: found.zip,
+        end: found.end,
+        torn: found.torn,
+    })
+}
+
+/// The zip in `file`, the project file at `path`: its last whole save, if one
+/// is going on or was interrupted.
+pub fn project_zip(file: &fs::File, path: &Path) -> Result<ProjectZip, ProjectError> {
+    Ok(open_zip(file, path, true)?.zip)
+}
 
 /// Length and modification time of a file, to tell whether someone wrote it
 /// since.
@@ -50,7 +87,7 @@ pub(super) fn stamp(path: &Path) -> Stamp {
 /// project).
 pub fn file_id(path: &Path) -> Option<String> {
     let file = fs::File::open(path).ok()?;
-    id_of(&ZipArchive::new(io::BufReader::new(file)).ok()?)
+    id_of(&open_zip(&file, path, false).ok()?.zip)
 }
 
 pub(super) fn id_of<R: Read + Seek>(zip: &ZipArchive<R>) -> Option<String> {
@@ -76,13 +113,38 @@ pub(super) fn new_id() -> String {
     format!("{:016x}{:016x}", part(), part())
 }
 
-/// The manifest, the sublayer snapshots it lists, the project's ID, and
-/// whether there are footage or fonts in it.
-pub(super) fn read(
-    path: &Path,
-) -> Result<(ProjectManifest, Blobs, Option<String>, bool), ProjectError> {
+/// What is read of a project's file when it is opened.
+pub(super) struct Contents {
+    pub manifest: ProjectManifest,
+    /// The sublayer snapshots the manifest lists.
+    pub blobs: Blobs,
+    pub id: Option<String>,
+    /// There are footage or fonts in it.
+    pub holds_files: bool,
+    /// The last save was interrupted; this is the one before.
+    pub unfinished: bool,
+}
+
+pub(super) fn read(path: &Path) -> Result<Contents, ProjectError> {
+    crate::durable::read_again(|| read_once(path), ProjectError::io)
+}
+
+fn read_once(path: &Path) -> Result<Contents, ProjectError> {
     let file = fs::File::open(path).map_err(io_err(path))?;
-    let mut zip = ZipArchive::new(io::BufReader::new(file))?;
+    let mut zip = open_zip(&file, path, true)?;
+    let mut unfinished = zip.torn && !SavingLock::is_held(path);
+    // Or it was finished just now; a share may say for a moment that there is
+    // more in the file than it gives.
+    for wait in [0, 300, 1000] {
+        if !unfinished {
+            break;
+        }
+        if !cfg!(test) {
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+        }
+        zip = open_zip(&fs::File::open(path).map_err(io_err(path))?, path, true)?;
+        unfinished = zip.torn && !SavingLock::is_held(path);
+    }
     let manifest = parse_manifest(
         &read_entry(&mut zip, MANIFEST)?
             .ok_or_else(|| ProjectError::NotAProject(path.to_owned()))?,
@@ -95,7 +157,13 @@ pub(super) fn read(
     }
     let id = id_of(&zip);
     let holds_files = holds_files(&zip);
-    Ok((manifest, blobs, id, holds_files))
+    Ok(Contents {
+        manifest,
+        blobs,
+        id,
+        holds_files,
+        unfinished,
+    })
 }
 
 /// Whether there are footage or fonts in it.
@@ -206,14 +274,12 @@ pub(super) fn open_package(path: &Path) -> Result<Option<Package>, ProjectError>
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(io_err(path)(e)),
     };
-    ZipArchive::new(io::BufReader::new(file))
-        .map(Some)
-        .map_err(|e| {
-            ProjectError::Zip(format!(
-                "{}: {e}; its embedded files cannot be kept",
-                path.display()
-            ))
-        })
+    open_zip(&file, path, true).map(Some).map_err(|e| {
+        ProjectError::Zip(format!(
+            "{}: {e}; its embedded files cannot be kept",
+            path.display()
+        ))
+    })
 }
 
 /// `assets` may go into a package under their names.
@@ -235,6 +301,9 @@ pub(super) fn check_names(assets: &[BaezAsset]) -> Result<(), ProjectError> {
 /// entry at hand.
 pub type CopyProgress<'a> = &'a (dyn Fn(u64, u64, &str) + Sync);
 
+/// Writes a document of the project, by its name in the package.
+pub(super) type Put<'a> = &'a mut dyn FnMut(&str, &[u8]) -> Result<(), ProjectError>;
+
 /// What goes into a package, besides the entries of `source` that stay.
 pub(super) struct Entries<'a> {
     /// The package whose entries stay, unless `drop` says otherwise, and
@@ -254,9 +323,7 @@ pub(super) struct Entries<'a> {
 pub(super) fn write(
     tmp: &Path,
     entries: Entries<'_>,
-    data: impl FnOnce(
-        &mut dyn FnMut(&str, &[u8]) -> Result<(), ProjectError>,
-    ) -> Result<(), ProjectError>,
+    data: impl FnOnce(Put<'_>) -> Result<(), ProjectError>,
 ) -> Result<(), ProjectError> {
     write_entries(tmp, entries, data).map_err(|e| e.of(tmp))
 }
@@ -264,9 +331,7 @@ pub(super) fn write(
 fn write_entries(
     tmp: &Path,
     entries: Entries<'_>,
-    data: impl FnOnce(
-        &mut dyn FnMut(&str, &[u8]) -> Result<(), ProjectError>,
-    ) -> Result<(), ProjectError>,
+    data: impl FnOnce(Put<'_>) -> Result<(), ProjectError>,
 ) -> Result<(), ProjectError> {
     let Entries {
         source,
@@ -303,18 +368,95 @@ fn write_entries(
     };
     zip.set_raw_comment(format!("{ID_MARK}{id}").into_bytes().into_boxed_slice())?;
     copy_in(&mut zip, assets, progress, cancel)?;
+    write_data(&mut zip, tmp, data)?;
+    let file = zip.finish()?;
+    // On disk before the rename makes it the project: after a power cut the
+    // package is the old one or the new one, never a truncated one.
+    crate::durable::sync_file(&file).map_err(io_err(tmp))
+}
+
+/// [`write`] at the end of the project's file itself, which `at_end` holds.
+/// `None`: another file is in its place by now.
+pub(super) fn write_at_end(
+    at_end: AtEnd<'_>,
+    entries: Entries<'_>,
+    data: impl FnOnce(Put<'_>) -> Result<(), ProjectError>,
+) -> Result<Option<Stamp>, ProjectError> {
+    let Entries {
+        source,
+        drop,
+        assets,
+        id,
+        progress,
+        cancel,
+    } = entries;
+    let path = source.map(|(path, _)| path.to_owned()).unwrap_or_default();
+    let goes = |name: &[u8]| drop(name) || assets.iter().any(|a| a.name.as_bytes() == name);
+    // What `data` is about to write is known by its names only then: the
+    // records of the older ones go (`drop` says so).
+    at_end.write(id, &goes, |zip| {
+        copy_in(zip, assets, progress, cancel)?;
+        write_data(zip, &path, data)
+    })
+}
+
+/// The documents and the manifest.
+fn write_data<W: Write + Seek>(
+    zip: &mut ZipWriter<W>,
+    path: &Path,
+    data: impl FnOnce(Put<'_>) -> Result<(), ProjectError>,
+) -> Result<(), ProjectError> {
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .compression_level(Some(DATA_LEVEL));
     data(&mut |name, bytes| {
         let large = bytes.len() as u64 >= u64::from(u32::MAX);
         zip.start_file(name, options.large_file(large))?;
-        zip.write_all(bytes).map_err(io_err(tmp))
-    })?;
-    let file = zip.finish()?;
-    // On disk before the rename makes it the project: after a power cut the
-    // package is the old one or the new one, never a truncated one.
-    crate::durable::sync_file(&file).map_err(io_err(tmp))
+        zip.write_all(bytes).map_err(io_err(path))
+    })
+}
+
+/// Writes the project file at `path` anew without what nothing is in any more,
+/// if that is more than a quarter of a large one: for whoever closes it last.
+/// `false`: there was nothing to do, or somebody reads it (Windows does not
+/// put another file in its place then).
+pub fn tidy(
+    path: &Path,
+    progress: Option<CopyProgress<'_>>,
+    cancel: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<bool, ProjectError> {
+    let len = fs::metadata(path).map_err(io_err(path))?.len();
+    if !tail::worth_it(path, len) {
+        return Ok(false);
+    }
+    let Some(saving) = SavingLock::take(path, cancel) else {
+        return Ok(false);
+    };
+    let seen = stamp(path);
+    let Some(package) = open_package(path)?.filter(|p| wasteful(p).unwrap_or(false)) else {
+        return Ok(false);
+    };
+    let id = id_of(&package.zip).unwrap_or_else(new_id);
+    let tmp = super::temp_path(path);
+    let entries = Entries {
+        source: Some((path, package)),
+        drop: &|_| false,
+        assets: &[],
+        id: &id,
+        progress,
+        cancel,
+    };
+    let done = write(&tmp, entries, |_| Ok(())).and_then(|()| {
+        let still = || stamp(path) == seen && saving.is_ours();
+        match put_in_place_while(&tmp, path, &still) {
+            Err(e) if in_use(&e) => Ok(false),
+            done => done.map_err(io_err(path)),
+        }
+    });
+    if !matches!(done, Ok(true)) {
+        let _ = fs::remove_file(&tmp);
+    }
+    done
 }
 
 /// Bytes of the entries that stay (from the directory: nothing else is read).
@@ -329,9 +471,39 @@ fn kept_size(package: &Package, goes: &dyn Fn(&[u8]) -> bool) -> Result<u64, Pro
     Ok(total)
 }
 
+/// What the bytes of a package are.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Share {
+    /// Of all entries.
+    pub used: u64,
+    /// Of the footage and fonts among them.
+    pub files: u64,
+    /// Nothing is in them any more.
+    pub waste: u64,
+}
+
+pub(super) fn share(package: &ProjectZip) -> Result<Share, ProjectError> {
+    let mut share = Share::default();
+    for i in 0..package.len() {
+        let entry = package.by_index_data(i)?;
+        share.used += entry.compressed_size();
+        let name = entry.name_raw();
+        if FILE_DIRS.iter().any(|dir| name.starts_with(dir.as_bytes())) {
+            share.files += entry.compressed_size();
+        }
+    }
+    share.waste = package.central_directory_start().saturating_sub(share.used);
+    Ok(share)
+}
+
+/// Nothing is in more than a quarter of the package.
+pub(super) fn wasteful(package: &ProjectZip) -> Result<bool, ProjectError> {
+    share(package).map(|share| share.waste > share.used / 4)
+}
+
 /// Copying the whole package would keep more than a quarter of it that nothing
 /// is in: footage that goes, or went before ([`append_to_copy`]).
-fn mostly_waste(package: &Package, goes: &dyn Fn(&[u8]) -> bool) -> Result<bool, ProjectError> {
+fn mostly_waste(package: &ProjectZip, goes: &dyn Fn(&[u8]) -> bool) -> Result<bool, ProjectError> {
     let (mut used, mut gone) = (0, 0);
     for i in 0..package.len() {
         let entry = package.by_index_data(i)?;
@@ -384,6 +556,9 @@ fn append_to_copy(
         .open(tmp)
         .map_err(io_err(tmp))?;
     let end = file.try_clone().map_err(io_err(tmp))?;
+    if package.torn {
+        end.set_len(package.end).map_err(io_err(tmp))?;
+    }
     let mut zip = ZipWriter::new_append(file)?;
     for _ in 0..tail_len {
         zip.abort_file()?;
@@ -461,8 +636,8 @@ fn writable(path: &Path) -> Result<(), ProjectError> {
 }
 
 /// Copies `assets` into `zip`, uncompressed (decoders read them in place).
-fn copy_in(
-    zip: &mut ZipWriter<fs::File>,
+fn copy_in<W: Write + Seek>(
+    zip: &mut ZipWriter<W>,
     assets: &[BaezAsset],
     progress: Option<CopyProgress<'_>>,
     cancel: Option<&std::sync::atomic::AtomicBool>,
@@ -504,7 +679,8 @@ fn copy_in(
 
 /// Renames `tmp` over `path`. Windows refuses while another program has
 /// `path` open (a virus scanner, a colleague's BAE reading it on the share),
-/// which passes: tried again for a few seconds.
+/// and so does a Mac on a share where a Windows computer has: it passes, tried
+/// again for a few seconds.
 pub(super) fn put_in_place(tmp: &Path, path: &Path) -> io::Result<()> {
     put_in_place_while(tmp, path, &|| true).map(drop)
 }
@@ -516,22 +692,50 @@ pub(super) fn put_in_place_while(
     path: &Path,
     still: &dyn Fn() -> bool,
 ) -> io::Result<bool> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let started = std::time::Instant::now();
     loop {
         if !still() {
             return Ok(false);
         }
-        match fs::rename(tmp, path) {
-            Err(e) if in_use(&e) && std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-            done => return done.map(|()| true),
+        let done = rename(tmp, path);
+        let Err(e) = done else {
+            return Ok(true);
+        };
+        let wait = match is_going(path) {
+            true => IN_USE_WAIT * 12,
+            false => IN_USE_WAIT,
+        };
+        if !in_use(&e) || started.elapsed() >= wait {
+            return Err(e);
         }
+        std::thread::sleep(IN_USE_WAIT / 50);
     }
 }
 
-/// Access denied, a sharing violation or a lock violation on Windows; nothing
-/// elsewhere (a rename there does not mind open files).
+const IN_USE_WAIT: std::time::Duration =
+    std::time::Duration::from_secs(if cfg!(test) { 1 } else { 5 });
+
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    #[cfg(test)]
+    if super::tail::tests::READ_BY_OTHERS.get() {
+        let code = if cfg!(windows) { 5 } else { 16 };
+        return Err(io::Error::from_raw_os_error(code));
+    }
+    fs::rename(from, to)
+}
+
+/// The file at `path` cannot even be read: it is removed as soon as whoever has
+/// it open closes it. Then a new one is the only one there is.
+pub(super) fn is_going(path: &Path) -> bool {
+    fs::File::open(path).is_err_and(|e| in_use(&e))
+}
+
+/// Access denied, a sharing violation or a lock violation on Windows; busy
+/// elsewhere, which a Mac says of a file on a share that a Windows computer has
+/// open (a rename on its own disks does not mind open files).
 pub(super) fn in_use(e: &io::Error) -> bool {
-    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+    match cfg!(windows) {
+        true => matches!(e.raw_os_error(), Some(5 | 32 | 33)),
+        false => e.kind() == io::ErrorKind::ResourceBusy,
+    }
 }

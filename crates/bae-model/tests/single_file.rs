@@ -32,6 +32,18 @@ fn has(project: &Project, path: &str) -> bool {
     project.stage.has_prim(&PrimPath::new(path).unwrap())
 }
 
+/// In the test binary `at_end` every save is written at the end of the file.
+/// Whether it is this one.
+fn saves() -> bool {
+    let binary = std::env::current_exe().unwrap();
+    let name = binary.file_name().unwrap().to_string_lossy();
+    let at_end = name.starts_with("at_end");
+    if at_end {
+        bae_model::project::write_at_end_from(0);
+    }
+    at_end
+}
+
 fn project(path: &Path, comp: &str) -> Project {
     let mut p = Project::new();
     make(&mut p, "root", comp);
@@ -66,6 +78,7 @@ fn names(dir: &Path) -> Vec<String> {
 
 #[test]
 fn a_bae_is_one_file_and_its_relative_paths_start_at_it() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(tmp.path()).unwrap();
     let path = root.join("Film.bae");
@@ -106,6 +119,7 @@ fn a_bae_is_one_file_and_its_relative_paths_start_at_it() {
 /// footage stays byte for byte and in place, and the file does not grow.
 #[test]
 fn saving_a_large_package_writes_only_its_end() {
+    let at_end = saves();
     let tmp = tempfile::tempdir().unwrap();
     let clip = tmp.path().join("clip.mov");
     let bytes: Vec<u8> = (0..5_000_000u32).map(|i| (i * 31 % 251) as u8).collect();
@@ -141,8 +155,12 @@ fn saving_a_large_package_writes_only_its_end() {
         assert_eq!(entry(&path, "assets/clip.mov").as_ref(), Some(&bytes));
         assert!(has(&Project::open(&path).unwrap(), &format!("/C{i}")));
     }
-    assert!(sizes[3] < sizes[0], "{sizes:?}");
-    assert!(sizes[2] < sizes[0] + 2_000, "{sizes:?}");
+    if !at_end {
+        // (There what is not needed any more stays until the file is put in
+        // order.)
+        assert!(sizes[3] < sizes[0], "{sizes:?}");
+        assert!(sizes[2] < sizes[0] + 2_000, "{sizes:?}");
+    }
     assert_eq!(names(tmp.path()), ["Film.baez", "clip.mov"]);
 }
 
@@ -151,6 +169,7 @@ fn saving_a_large_package_writes_only_its_end() {
 /// sublayer the first one made.
 #[test]
 fn a_save_keeps_what_someone_else_saved_meanwhile() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     project(&path, "/A");
@@ -209,6 +228,7 @@ fn note(doc: &LoroDoc, text: &str) {
 /// that are gone.
 #[test]
 fn versions_and_branches_stay_in_the_file() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     for folder in [false, true] {
         let path = tmp.path().join(format!("Film{folder}.bae"));
@@ -261,6 +281,7 @@ fn manifest(path: &Path) -> serde_json::Value {
 /// one whose versions are all gone, does not.
 #[test]
 fn a_file_with_versions_in_it_asks_older_versions_to_update() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.baez");
     let mut p = project(&path, "/A");
@@ -293,6 +314,7 @@ fn a_file_with_versions_in_it_asks_older_versions_to_update() {
 /// branch only one of them has.
 #[test]
 fn versions_of_two_people_are_all_in_the_file() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     project(&path, "/A");
@@ -316,6 +338,7 @@ fn versions_of_two_people_are_all_in_the_file() {
 #[cfg(unix)]
 #[test]
 fn a_link_to_a_project_saves_the_project() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let (nas, desktop) = (tmp.path().join("nas"), tmp.path().join("desktop"));
     fs::create_dir_all(&nas).unwrap();
@@ -351,6 +374,7 @@ fn a_link_to_a_project_saves_the_project() {
 /// fails to open, and takes no memory for that.
 #[test]
 fn a_damaged_size_does_not_end_the_program() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     project(&path, "/A");
@@ -372,6 +396,7 @@ fn a_damaged_size_does_not_end_the_program() {
 /// people keep in its `updates/` are in the file's team folder.
 #[test]
 fn a_folder_becomes_one_file() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut p = Project::new();
@@ -432,6 +457,7 @@ fn a_folder_becomes_one_file() {
 /// file not yet in its place: opening it puts it back.
 #[test]
 fn an_upgrade_cut_short_opens_as_the_folder_it_was() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut p = Project::new();
@@ -446,6 +472,7 @@ fn an_upgrade_cut_short_opens_as_the_folder_it_was() {
 /// that was there stays.
 #[test]
 fn copying_footage_in_reports_and_can_be_stopped() {
+    saves();
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     let tmp = tempfile::tempdir().unwrap();
     let clip: PathBuf = tmp.path().join("clip.mov");
@@ -484,6 +511,7 @@ fn copying_footage_in_reports_and_can_be_stopped() {
 /// meanwhile.
 #[test]
 fn a_large_document_keeps_what_someone_else_saved() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut alice = Project::new();
@@ -532,6 +560,7 @@ fn a_large_document_keeps_what_someone_else_saved() {
 /// after the other's next save, so none of the later saves takes it out.
 #[test]
 fn saving_again_keeps_what_someone_else_saved() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     project(&path, "/A");
@@ -594,6 +623,7 @@ fn without_id(path: &Path) {
 /// whoever still had it open as a folder when somebody made it a file.
 #[test]
 fn a_project_keeps_the_id_somebody_gave_it() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Old.baez");
     project(&path, "/A");
@@ -645,6 +675,7 @@ fn a_project_keeps_the_id_somebody_gave_it() {
 /// file: what cannot be read fails the upgrade, whatever it is called.
 #[test]
 fn an_upgrade_takes_all_of_the_footage_or_none() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut p = Project::new();
@@ -693,6 +724,7 @@ fn an_upgrade_takes_all_of_the_footage_or_none() {
 /// folder, with what they saved.
 #[test]
 fn a_folder_saved_into_meanwhile_stays_a_folder() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut p = Project::new();
@@ -713,6 +745,7 @@ fn a_folder_saved_into_meanwhile_stays_a_folder() {
 /// again, as in After Effects.
 #[test]
 fn a_save_without_the_file_it_takes_footage_from_fails() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let clip = tmp.path().join("clip.mov");
     fs::write(&clip, b"footage").unwrap();
@@ -756,6 +789,7 @@ fn a_save_without_the_file_it_takes_footage_from_fails() {
 /// they are a day old; one being written stays.
 #[test]
 fn what_a_save_that_was_cut_off_left_is_removed() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut p = project(&path, "/A");
@@ -791,6 +825,7 @@ fn what_a_save_that_was_cut_off_left_is_removed() {
 /// renamed file, which the project goes on with. A copy of it is not it.
 #[test]
 fn a_save_goes_into_the_renamed_file() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     let mut p = project(&path, "/A");
@@ -824,6 +859,7 @@ fn a_save_goes_into_the_renamed_file() {
 /// and says so. The moved one stays as it was.
 #[test]
 fn a_save_without_its_file_says_that_it_made_it_again() {
+    saves();
     let (tmp, elsewhere) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let path = tmp.path().join("Film.bae");
     let mut p = project(&path, "/A");
@@ -844,6 +880,7 @@ fn a_save_without_its_file_says_that_it_made_it_again() {
 /// share that takes 143, on every computer the same.
 #[test]
 fn a_long_name_can_be_saved() {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let name = "长".repeat(80);
     let path = tmp.path().join(format!("{name}.bae"));
