@@ -73,7 +73,7 @@ pub use text::{
     ParagraphStyle, StyleRun, TextDocument, TextJoin, TextStyle,
 };
 pub use time::{FrameRate, Time, TimeRange};
-pub use value::{BezierPath, FeatherPoint, Value, ValueType, base64_bytes};
+pub use value::{BezierPath, FeatherPoint, Value, ValueType, base64_bytes, drawable};
 
 /// Re-exported for `bae-sync` (version vectors, export modes).
 pub use loro;
