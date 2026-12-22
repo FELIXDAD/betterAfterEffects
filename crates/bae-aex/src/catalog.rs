@@ -45,11 +45,22 @@ struct Crashes {
     times: u32,
 }
 
-/// The descriptions one runner build gave.
+/// What a description holds and how the runner gets it. Raise it when either
+/// changes: every installed plug-in is read again then, which takes a minute
+/// and more with a few hundred of them, at the user's next start.
+const DESCRIPTION_FORMAT: u32 = 1;
+/// Builds since 2026-12-22 (nanoseconds since 1970) wrote this format without
+/// its number.
+const TODAY: u64 = 1_797_897_600_000_000_000;
+
+/// The descriptions of the installed plug-ins, kept from one BAE build to the
+/// next while [`DESCRIPTION_FORMAT`] stays.
 #[derive(Serialize, Deserialize)]
 struct Cache {
     #[serde(skip)]
     changed: bool,
+    #[serde(default)]
+    format: u32,
     runner: (u64, u64),
     /// What each file's effects set up. A crash is not kept here: it is
     /// tried again ([`Cache::crashes`]).
@@ -289,13 +300,23 @@ fn register_with(
         .ok()
         .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
     {
-        Some(c) if c.runner == runner => c,
-        // Another runner build describes again (files that crashed the
-        // last one too).
+        Some(c) if c.runner == runner && c.format == DESCRIPTION_FORMAT => c,
+        // Another BAE build: only what the last one could not read.
+        Some(mut c) if c.format == DESCRIPTION_FORMAT || c.format == 0 && c.runner.1 >= TODAY => {
+            c.files
+                .retain(|_, file| file.effects.iter().all(|e| e.is_ok()));
+            Cache {
+                changed: true,
+                format: DESCRIPTION_FORMAT,
+                runner,
+                ..c
+            }
+        }
         found => {
             let (crashes, blocked) = found.map(|c| (c.crashes, c.blocked)).unwrap_or_default();
             Cache {
                 changed: false,
+                format: DESCRIPTION_FORMAT,
                 runner,
                 files: BTreeMap::new(),
                 crashes,
@@ -821,11 +842,22 @@ mod tests {
         assert_eq!(reads.load(Ordering::SeqCst), 2);
         assert_eq!(done.effects, 1, "{:?}", done.problems);
         assert!(posted.is_empty());
-        // Kept: the next start does not read it.
-        let (reads, describe) = reading(usize::MAX);
-        let (done, _) = start(describe);
-        assert_eq!(reads.load(Ordering::SeqCst), 0);
-        assert_eq!(done.effects, 1, "{:?}", done.problems);
+        // Kept: the next start does not read it, nor does another build.
+        for build in ["22", "333"] {
+            std::fs::write(&runner, build).unwrap();
+            let (reads, describe) = reading(usize::MAX);
+            let (done, _) = start(describe);
+            assert_eq!(reads.load(Ordering::SeqCst), 0, "{build}");
+            assert_eq!(done.effects, 1, "{:?}", done.problems);
+        }
+        // A cache of another format is not used.
+        let text = std::fs::read_to_string(&cache).unwrap();
+        let other = text.replacen("\"format\":1", "\"format\":9", 1);
+        assert_ne!(text, other);
+        std::fs::write(&cache, other).unwrap();
+        let (reads, describe) = reading(0);
+        start(describe);
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
         std::fs::remove_dir_all(&root).unwrap();
     }
 
