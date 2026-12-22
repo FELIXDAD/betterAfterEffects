@@ -217,14 +217,18 @@ fn video_track(moov: &[u8]) -> Option<&[u8]> {
         .map(|(_, trak)| trak)
 }
 
-pub(crate) fn orientation(moov: &[u8]) -> Option<crate::Orientation> {
+fn track_matrix(moov: &[u8]) -> Option<&[u8]> {
     let tkhd = find(video_track(moov)?, b"tkhd")?;
     let start = match tkhd.first()? {
         0 => 40,
         1 => 52,
         _ => return None,
     };
-    let m = tkhd.get(start..start + 36)?;
+    tkhd.get(start..start + 36)
+}
+
+pub(crate) fn orientation(moov: &[u8]) -> Option<crate::Orientation> {
+    let m = track_matrix(moov)?;
     // Reject perspective and shear; never guess a turn for an arbitrary transform.
     if be_u32(m, 8)? != 0 || be_u32(m, 20)? != 0 || be_u32(m, 32)? != 1 << 30 {
         return None;
@@ -235,6 +239,38 @@ pub(crate) fn orientation(moov: &[u8]) -> Option<crate::Orientation> {
         be_u32(m, 12)? as i32,
         be_u32(m, 16)? as i32,
     ])
+}
+
+/// Both trimmers keep the coded picture. Copy the video matrix (including
+/// translation and reflection) only after the muxer has finished writing.
+/// The fixed-size patch leaves sample offsets, audio and timecode untouched.
+#[cfg(any(windows, target_vendor = "apple"))]
+pub(crate) fn preserve_matrix(source: &Path, output: &Path) -> Result<(), crate::MediaError> {
+    use crate::MediaError;
+    use std::io::Write;
+    let input =
+        read_moov(source).ok_or_else(|| MediaError::decode(source, "missing movie header"))?;
+    let matrix = track_matrix(&input)
+        .ok_or_else(|| MediaError::decode(source, "missing video track matrix"))?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(output)
+        .map_err(|e| MediaError::write(output, e))?;
+    let (_, _, dest) =
+        locate_moov(&mut file).ok_or_else(|| MediaError::decode(output, "missing movie header"))?;
+    let end = file
+        .stream_position()
+        .map_err(|e| MediaError::write(output, e))?;
+    let current = track_matrix(&dest)
+        .ok_or_else(|| MediaError::decode(output, "missing video track matrix"))?;
+    if current == matrix {
+        return Ok(());
+    }
+    let offset = current.as_ptr() as usize - dest.as_ptr() as usize;
+    file.seek(SeekFrom::Start(end - dest.len() as u64 + offset as u64))
+        .and_then(|_| file.write_all(matrix))
+        .map_err(|e| MediaError::write(output, e))
 }
 
 /// The media time shown first: that of the track's only non-empty edit (0

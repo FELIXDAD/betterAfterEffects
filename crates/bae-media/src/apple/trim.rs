@@ -44,6 +44,9 @@ impl Trimmer for AvTrimmer {
 
     fn trim(&self, request: &TrimRequest) -> Result<TrimResult, MediaError> {
         let mut source = AvSource::open(&request.source)?;
+        // A private trim reader feeds the encoder in coded coordinates on
+        // both native YUV and RGB paths. The output keeps the track matrix.
+        let display = std::mem::take(&mut source.display);
         let info = source.info().clone();
         let rate = info
             .video
@@ -57,6 +60,9 @@ impl Trimmer for AvTrimmer {
             source.copy_range(&request.output, &plan)?;
         } else {
             reencode(&mut source, request, &plan)?;
+        }
+        if display.orientation != crate::Orientation::default() {
+            crate::mp4::preserve_matrix(&request.source, &request.output)?;
         }
         Ok(TrimResult {
             files: vec![request.output.clone()],
