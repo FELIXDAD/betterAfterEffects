@@ -24,7 +24,6 @@ struct Applied {
 }
 
 fn applied() -> Applied {
-    let runner = crate::runner_exe().unwrap();
     let path = PathBuf::from(std::env::var_os("BAE_AEX_DIALOG_PLUGIN").unwrap());
     let installed = Installed {
         descriptor: bae_aex_host::binary::read_plugin(&path)
@@ -35,21 +34,26 @@ fn applied() -> Applied {
         effect: 0,
         in_ae: false,
     };
-    let info = Runner::start(&runner)
-        .unwrap()
-        .load(&installed.path, 0)
-        .unwrap();
+    applied_of(&crate::runner_exe().unwrap(), &installed).unwrap()
+}
+
+fn applied_of(runner: &Path, installed: &Installed) -> Result<Applied, String> {
+    static NUMBER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let number = NUMBER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let info = Runner::start(runner)
+        .and_then(|mut runner| runner.load(&installed.path, installed.effect))
+        .map_err(|e| e.to_string())?;
     let registries = AppEffectRegistries {
         definitions: Arc::new(Registry::default()),
         effects: Arc::new(Registry::default()),
     };
-    let dir = std::env::temp_dir().join(format!("bae-dialog-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("bae-dialog-{}-{number}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     register(
         &registries,
         &Notices::default(),
-        &runner,
-        &installed,
+        runner,
+        installed,
         &info,
         &Arc::new(crate::learned::Learned::load(dir.join("learned.json"))),
     )
@@ -72,7 +76,7 @@ fn applied() -> Applied {
     );
     let effect = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
     let comp = PrimPath::new(comp["path"].as_str().unwrap()).unwrap();
-    Applied {
+    Ok(Applied {
         registries,
         match_name: info.match_name,
         commands: reg,
@@ -81,6 +85,107 @@ fn applied() -> Applied {
         comp,
         effect,
         dir,
+    })
+}
+
+/// Every installed effect with an interface of its own draws its controls and
+/// its handles, and hears of the pointer. No clicks: a window may open. What
+/// went wrong is printed, and how many there are; `BAE_AEX_EVERY` leaves out
+/// the files whose path does not contain it.
+#[test]
+#[ignore = "loads every installed effect"]
+fn every_installed_plugin_draws() {
+    use crate::effect::drawn::{self, Modifiers, Over, UiEvent, UiEventKind};
+    let name = format!("bae-aex-runner{}", std::env::consts::EXE_SUFFIX);
+    let exe = std::env::current_exe().unwrap();
+    let built = exe.ancestors().map(|dir| dir.join(&name));
+    let runner = built.into_iter().find(|p| p.is_file());
+    let runner = runner.or_else(crate::runner_exe).unwrap();
+    let only = std::env::var("BAE_AEX_EVERY").unwrap_or_default();
+    let (mut all, _) = bae_aex_host::scan::scan(&bae_aex_host::scan::ae_folders());
+    all.retain(|i| i.path.to_string_lossy().contains(&only));
+    let one = |installed: &Installed| -> Result<Option<usize>, String> {
+        let a = applied_of(&runner, installed)?;
+        let fx = a.registries.effects.get(&registry_id(&a.match_name));
+        let def = fx.ok_or("not registered")?.def().clone();
+        let plugin = dialog::registered(&def).ok_or("not a plug-in's")?;
+        let same = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        let over = Over {
+            to_comp: same,
+            to_frame: [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+        };
+        let controls = def.params.iter().filter_map(|p| {
+            let [_, height] = plugin.own_control(p.id)?;
+            Some((p.id, None, [280, height as i32]))
+        });
+        let handles = plugin
+            .may_draw_handles()
+            .then_some((drawn::HANDLES, Some(over), [640, 360]));
+        let mut most = None;
+        for (param, over, [width, height]) in controls.chain(handles) {
+            use UiEventKind::{Draw, Hover};
+            for (kind, point) in [(Draw, [0, 0]), (Hover, [320, 180]), (Hover, [40, 30])] {
+                let event = UiEvent {
+                    param,
+                    panel: u64::from(over.is_some()),
+                    over,
+                    kind,
+                    frame: [0, 0, width, height],
+                    scale: 2.0,
+                    point,
+                    clicks: 0,
+                    modifiers: Modifiers::default(),
+                };
+                let request = Request {
+                    effect: a.effect.clone(),
+                    time: Time::ZERO,
+                    action: DialogAction::Event(event),
+                    step: None,
+                };
+                let stage = a.stage.reading_copy();
+                let no_pixels = || unreachable!();
+                let mut changes = dialog::run(&stage, request, 0, |_| {}, no_pixels, None)?;
+                let (.., ui) = changes.take_ui().ok_or("no answer")?;
+                most = most.max(Some(ui.drawing.len()));
+            }
+        }
+        let _ = std::fs::remove_dir_all(a.dir);
+        Ok(most)
+    };
+    let (next, results) = (Mutex::new(all.iter()), Mutex::new(Vec::new()));
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(installed) = { next.lock().next() } {
+                    let began = std::time::Instant::now();
+                    let result = one(installed);
+                    results.lock().push((installed, result, began.elapsed()));
+                }
+            });
+        }
+    });
+    let results = results.into_inner();
+    let (mut draws, mut nothing, mut without) = (Vec::new(), Vec::new(), 0);
+    println!("--> {} effects", results.len());
+    for (installed, result, took) in &results {
+        let name = installed.descriptor.match_name.as_str();
+        if took.as_secs() >= 10 {
+            println!("--> {name}: took {took:?}");
+        }
+        match result {
+            Err(e) => println!("--> {name}: {e}"),
+            Ok(None) => without += 1,
+            Ok(Some(0)) => nothing.push(name),
+            Ok(Some(_)) => draws.push(name),
+        }
+    }
+    println!("--> {without} have no interface of their own");
+    for (what, mut names) in [("draws", draws), ("draws nothing", nothing)] {
+        names.sort_unstable();
+        println!("--> {what}: {}", names.len());
+        for names in names.chunks(10) {
+            println!("--> {what}: {}", names.join(", "));
+        }
     }
 }
 

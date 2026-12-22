@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::caps::EffectCaps;
 use crate::params::{ParamDescriptor, ParamValue};
-use crate::ui::{Rgba, UiAnswer, UiEvent};
+use crate::ui::{Rgba, UiAnswer, UiEvent, UiEventKind};
 
 /// How long loading (global and parameter setup) may take.
 pub const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -812,6 +812,19 @@ impl DialogAction {
     }
 }
 
+impl DialogAction {
+    /// The user may do something in a window of the plug-in's until it answers.
+    fn may_take_long(self) -> bool {
+        match self {
+            DialogAction::Update => false,
+            DialogAction::Event(event) => event.kind == UiEventKind::Click,
+            // (It may say something about the value.)
+            DialogAction::Changed(_) => true,
+            DialogAction::Button(_) | DialogAction::Options | DialogAction::About => true,
+        }
+    }
+}
+
 /// Per-instance controls. Strings belong to BAE after the callback returns.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ParamUi {
@@ -1209,6 +1222,9 @@ pub struct Runner {
     /// Tells whether it works on a frame ([`Runner::watch_cpu`]).
     cpu: Option<CpuTime>,
     patience: Patience,
+    /// How long a question no window belongs to may take, its plug-in's start
+    /// included.
+    answer_within: Duration,
     /// Tells whether the frame it renders is still wanted
     /// ([`Runner::set_wanted`]).
     wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
@@ -1278,6 +1294,7 @@ impl Runner {
             alive: true,
             cpu: None,
             patience: Patience::FRAME,
+            answer_within: Duration::from_secs(60),
             wanted: None,
             asked: Vec::new(),
             load_timeout: LOAD_TIMEOUT,
@@ -1312,7 +1329,8 @@ impl Runner {
     }
 
     /// Invoke a UI selector on a separate runner. The user controls how long
-    /// the window is open. EOF and process crashes still end the wait.
+    /// the window is open. EOF and process crashes still end the wait, and so
+    /// does a plug-in that hangs where no window can be open.
     pub fn dialog(
         &mut self,
         plugin: PathBuf,
@@ -1321,14 +1339,21 @@ impl Runner {
         mut input: impl FnMut(LayerTime, u32) -> Option<([u32; 2], Vec<u8>)>,
         pick: PickColor<'_>,
     ) -> Result<DialogResult, RunnerError> {
+        let within = (!dialog.action.may_take_long()).then_some(self.answer_within);
         self.send(&Request::Dialog {
             plugin,
             effect,
             dialog: Box::new(dialog),
         })?;
         loop {
-            let message = self.replies.recv().map_err(|_| self.crashed())?;
-            match self.reply(message)? {
+            let reply = match within {
+                Some(within) => self.receive(within)?,
+                None => {
+                    let message = self.replies.recv().map_err(|_| self.crashed())?;
+                    self.reply(message)?
+                }
+            };
+            match reply {
                 Reply::Dialog(result) => return Ok(result),
                 Reply::PickColor { title, color } => {
                     let picked = pick(&title, color);
@@ -1856,6 +1881,72 @@ mod tests {
             p.give_up(Duration::from_secs(120), None),
         ] {
             assert!(RunnerError::Crashed(why.unwrap()).timed_out());
+        }
+    }
+
+    /// A question no window belongs to is not waited for without end; with a
+    /// click a window may open, which the user closes when they like.
+    #[test]
+    fn a_plugin_that_hangs_on_a_quiet_question_is_stopped() {
+        use crate::ui::{Modifiers, UiEvent};
+        let ask = |action| {
+            let at = FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            };
+            let layer = LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 1.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 8.0, 8.0],
+                comp_background: [0.0; 3],
+                to_world: None,
+                kind: LayerKind::Av,
+                id: 1,
+            };
+            let dialog = Dialog {
+                action,
+                instance: 1,
+                owner: 0,
+                at,
+                layer,
+                values: Vec::new(),
+                controls: ParamControls::new(),
+                comp: Vec::new(),
+                context: FrameContext::default(),
+            };
+            let mut slow = script("quiet-hang", "sleep 1; exit 3");
+            slow.answer_within = Duration::from_millis(200);
+            let done = slow.dialog("x.plugin".into(), 0, dialog, |_, _| None, &mut |_, _| None);
+            assert!(!slow.alive());
+            done.unwrap_err()
+        };
+        let event = |kind| {
+            DialogAction::Event(UiEvent {
+                param: 1,
+                panel: 1,
+                over: None,
+                kind,
+                frame: [0; 4],
+                scale: 1.0,
+                point: [0; 2],
+                clicks: 1,
+                modifiers: Modifiers::default(),
+            })
+        };
+        for action in [
+            DialogAction::Update,
+            event(UiEventKind::Draw),
+            event(UiEventKind::Hover),
+        ] {
+            assert!(ask(action).timed_out(), "{action:?}");
+        }
+        for action in [DialogAction::Options, event(UiEventKind::Click)] {
+            assert!(!ask(action).timed_out(), "{action:?}");
         }
     }
 
