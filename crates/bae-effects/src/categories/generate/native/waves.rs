@@ -2,8 +2,8 @@
 //! shapes and stars within a 64th of a pixel):
 //!
 //! - A wave's radius grows by 30 pixels a second for each unit of Expansion;
-//!   Velocity and Spin are pixels and degrees a second. Without a Frequency
-//!   there is one wave.
+//!   Velocity and Spin are pixels and degrees a second. A keyed Frequency
+//!   adds up over time; without one there is one wave.
 //! - The stroke lies inside the outline, its corners sharp.
 //! - A star's inner corners are the middles of the polygon's edges, moved out
 //!   by Star Depth. Curve Size cuts the corners, up to the middles of their
@@ -11,6 +11,9 @@
 //! - A mask's points are measured from the middle of the layer; the furthest
 //!   is at the radius.
 //! - The fade-out takes no longer than the wave lives.
+//! - Keyed parameters count as they are at the last thirtieth of a second,
+//!   but for the Producer Point a wave is born at. Set at Each Frame, growth,
+//!   movement and spin add up over those steps.
 //! - Reflected waves turn round at the layer's edges, and what reaches past an
 //!   edge comes back in.
 use super::*;
@@ -186,28 +189,99 @@ impl Outline {
     }
 }
 
+/// The seconds AE reads keyed parameters in.
+const STEP: f64 = 1. / 30.;
+fn on_step(time: Time) -> Time {
+    Time::from_seconds((time.as_seconds() / STEP + 1e-6).floor() * STEP)
+}
+
+/// How fast each wave grows, moves and turns (Expansion, Velocity, Direction,
+/// Spin).
+const MOTION: [u32; 4] = [36, 40, 42, 44];
+
 impl RadioWaves {
     fn births(&self, p: &EffectParams<'_>) -> Vec<Time> {
         let v = Params::new(&self.def, p);
-        let time = p.time.as_seconds();
-        let (rate, life) = (v.f(34), v.f(56));
-        if time < 0. || life <= 0. {
-            return Vec::new();
+        let (time, life) = (p.time.as_seconds(), v.f(56));
+        match p.tracks.iter().find(|(id, _)| *id == 34) {
+            Some((_, track)) => {
+                let total = Total::new(|t| track.at(t).0, time, STEP);
+                births(|t| total.at(t), time, life)
+            }
+            None => {
+                let rate = v.f(34).max(0.);
+                births(|t| t * rate, time, life)
+            }
         }
-        if rate <= 0. {
-            return if time < life {
-                vec![Time::ZERO]
-            } else {
-                Vec::new()
-            };
-        }
-        let last = (time * rate).floor() as i64;
-        let first = ((time - life) * rate).ceil().max(0.) as i64;
-        (first.max(last - MAX_WAVES as i64 + 1)..=last)
-            .map(|i| Time::from_seconds(i as f64 / rate))
-            .collect()
     }
 }
+
+/// The running total of a keyed rate: AE takes each step's from its start.
+struct Total {
+    step: f64,
+    /// Up to each step, and its rate.
+    sums: Vec<(f64, f64)>,
+}
+
+impl Total {
+    /// For times up to `end`.
+    fn new(rate: impl Fn(f64) -> f64, end: f64, step: f64) -> Self {
+        // Four hours at 60 frames a second.
+        let steps = (end.max(0.) / step.max(1e-4)).min(1e6) as usize + 1;
+        let mut before = 0.;
+        let sums = (0..steps)
+            .map(|i| {
+                let now = rate(i as f64 * step);
+                let sum = (before, now);
+                before += now * step;
+                sum
+            })
+            .collect();
+        Self { step, sums }
+    }
+    fn at(&self, t: f64) -> f64 {
+        let i = ((t / self.step).max(0.) as usize).min(self.sums.len() - 1);
+        self.sums[i].0 + (t - i as f64 * self.step) * self.sums[i].1
+    }
+}
+
+/// When the waves alive at `time` were born: at 0, and whenever `total`, which
+/// never falls, reaches a whole number. At most `MAX_WAVES`, the youngest.
+fn births(total: impl Fn(f64) -> f64, time: f64, life: f64) -> Vec<Time> {
+    if time < 0. || life <= 0. {
+        return Vec::new();
+    }
+    let last = (total(time) + 1e-9).floor();
+    let mut born = Vec::new();
+    let mut later = time;
+    for i in 0..MAX_WAVES {
+        let n = last - i as f64;
+        if n < 0. {
+            break;
+        }
+        let (mut from, mut to) = (0., later);
+        if n > 0. {
+            for _ in 0..60 {
+                let middle = (from + to) / 2.;
+                if total(middle) < n {
+                    from = middle;
+                } else {
+                    to = middle;
+                }
+            }
+            later = to;
+        } else {
+            later = 0.;
+        }
+        if later < time - life {
+            break;
+        }
+        born.push(Time::from_seconds(later));
+    }
+    born.reverse();
+    born
+}
+
 impl Effect for RadioWaves {
     /// It reads the time itself.
     fn varies_with_time(&self, _params: &bae_render::EffectParams<'_>) -> bool {
@@ -224,15 +298,20 @@ impl Effect for RadioWaves {
     fn parameter_ids(&self) -> &'static [u32] {
         &[4, 36, 38, 40, 42, 44, 46, 50, 52, 54, 56, 58, 60, 62]
     }
+    fn integrated_parameters(&self) -> &'static [u32] {
+        &[34, 36, 40, 42, 44]
+    }
     fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
-        if Params::new(&self.def, p).popup(6) == 1 {
-            self.births(p)
-                .into_iter()
-                .filter(|&t| t != p.time)
-                .collect()
+        let mut times = if Params::new(&self.def, p).popup(6) == 1 {
+            let births = self.births(p);
+            births.iter().flat_map(|&t| [on_step(t), t]).collect()
         } else {
-            Vec::new()
-        }
+            vec![on_step(p.time)]
+        };
+        times.sort();
+        times.dedup();
+        times.retain(|&t| t != p.time);
+        times
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         if Params::new(&self.def, p).popup(2) == 2 {
@@ -277,7 +356,7 @@ impl TargetEffect for RadioWaves {
             image_grid::layer_rect(p)
         };
         let size = DVec2::new(f64::from(rect.width()), f64::from(rect.height()));
-        let kind = v.popup(2);
+        let kind = v.popup(2).clamp(1, 3);
         let outline = match kind {
             1 => Some(Outline::polygon(v)),
             2 => Some(Outline {
@@ -301,10 +380,38 @@ impl TargetEffect for RadioWaves {
             Vec::new()
         };
         let outline = outline.unwrap_or_else(|| Outline::polygon(v));
+        // Set at Each Frame every wave goes by the parameters of now, and has
+        // gone by those of each step before.
+        let each = v.popup(6) == 2;
+        let now = v.at_time(on_step(p.time));
+        let time = p.time.as_seconds();
+        let keyed = each && p.tracks.iter().any(|(id, _)| MOTION.contains(id));
+        let totals = keyed.then(|| {
+            let rate = |id: u32, t: f64| match p.tracks.iter().find(|(i, _)| *i == id) {
+                Some((_, k)) => (k.signed_integral(t + 1e-4) - k.signed_integral(t)) / 1e-4,
+                None => now.f(id),
+            };
+            let [grow, speed, way, spin] = MOTION;
+            let toward = |t: f64| rate(way, t).to_radians();
+            [
+                Total::new(|t| rate(grow, t), time, STEP),
+                Total::new(|t| rate(speed, t) * toward(t).sin(), time, STEP),
+                Total::new(|t| -rate(speed, t) * toward(t).cos(), time, STEP),
+                Total::new(|t| rate(spin, t), time, STEP),
+            ]
+        });
         for birth in births {
-            let at = v.at_time(birth);
+            let at = if each { now } else { v.at_time(on_step(birth)) };
             let age = (p.time - birth).as_seconds().max(0.);
-            let radius = at.f(36) * EXPANSION * age * p.scale;
+            let (sin, cos) = at.f(42).to_radians().sin_cos();
+            let [grown, right, down, turned] = match &totals {
+                Some(all) => {
+                    let from = birth.as_seconds();
+                    all.each_ref().map(|total| total.at(time) - total.at(from))
+                }
+                None => [at.f(36), at.f(40) * sin, -at.f(40) * cos, at.f(44)].map(|v| v * age),
+            };
+            let radius = grown * EXPANSION * p.scale;
             let life = at.f(56);
             let fade_in = at.f(58);
             let fade = if fade_in > 0. { age / fade_in } else { 1. }.min(1.)
@@ -317,10 +424,9 @@ impl TargetEffect for RadioWaves {
             }
             let index = WAVES_AT + count * 48;
             count += 1;
-            let mut origin = point(at, 4);
-            let direction = at.f(42).to_radians();
-            for (i, delta) in [direction.sin(), -direction.cos()].into_iter().enumerate() {
-                origin[i] += (delta * at.f(40) * age * p.scale) as f32;
+            let mut origin = point(if each { now } else { v.at_time(birth) }, 4);
+            for (i, moved) in [right, down].into_iter().enumerate() {
+                origin[i] += (moved * p.scale) as f32;
                 if at.b(62) {
                     let limit = size[i].max(1.) as f32;
                     origin[i] = limit - (origin[i].rem_euclid(2. * limit) - limit).abs();
@@ -333,10 +439,7 @@ impl TargetEffect for RadioWaves {
             widest = widest.max(width * p.scale);
             u.f32s(index, &origin)
                 .f32(index + 8, radius as f32)
-                .f32(
-                    index + 12,
-                    ((at.f(38) + at.f(44) * age).to_radians()) as f32,
-                )
+                .f32(index + 12, (at.f(38) + turned).to_radians() as f32)
                 .f32s(index + 16, &color(at, 46))
                 .f32s(
                     index + 32,
@@ -424,5 +527,41 @@ impl TargetEffect for RadioWaves {
             PASS.encode_into(target, grid, images, band, u, &out)?;
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// AE 26.2.1, Frequency keyed from 1 to 5 over two seconds: the radii of
+    /// the rings at 2 s, with an Expansion of 2.
+    #[test]
+    fn a_keyed_frequency_adds_up() {
+        let total = Total::new(|t| 1. + 2. * t, 2., STEP);
+        let radii: Vec<f64> = births(|t| total.at(t), 2., 10.)
+            .iter()
+            .map(|t| (2. - t.as_seconds()) * 2. * EXPANSION)
+            .collect();
+        let ae = [120., 82.25, 59.25, 41., 25.5, 11.5];
+        assert_eq!(radii.len(), ae.len(), "{radii:?}");
+        let off = radii.iter().zip(ae).map(|(a, b)| (a - b).abs());
+        assert!(off.fold(0., f64::max) < 0.3, "{radii:?}");
+        // Expansion keyed from 5 to 1 over one second, set at Each Frame: the
+        // radii at frame 14 of the waves born every quarter of a second.
+        let end = 14. / 24.;
+        let grown = Total::new(|t| (5. - 4. * t).max(1.), end, STEP);
+        let radii = [0., 0.25, 0.5].map(|b| (grown.at(end) - grown.at(b)) * EXPANSION);
+        let off = radii
+            .iter()
+            .zip([68., 33.8, 7.])
+            .map(|(a, b)| (a - b).abs());
+        assert!(off.fold(0., f64::max) < 0.4, "{radii:?}");
+        assert_eq!(on_step(Time::from_seconds(0.25)).as_seconds(), 7. / 30.);
+        // Steady: evenly, the ones older than a life gone.
+        let steady = births(|t| t * 2., 3.25, 1.);
+        assert_eq!(steady, [2.5, 3.].map(Time::from_seconds));
+        assert_eq!(births(|_| 0., 0.5, 10.), [Time::ZERO]);
+        assert_eq!(births(|t| t * 1e6, 1., 10.).len(), MAX_WAVES);
     }
 }
