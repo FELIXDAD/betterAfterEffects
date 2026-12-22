@@ -25,6 +25,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use bae_model::loro::LoroDoc;
 use bae_model::{PrimPath, StageEvent};
 
 use crate::client::ClientId;
@@ -1874,8 +1875,15 @@ fn classify(e: &SyncError) -> Option<Failure> {
 /// document that does not fit is skipped by the session and stays unsynced
 /// ([`Closing::unsynced`]) instead of failing the closing thread's send.
 struct Collect {
-    msgs: Vec<Message>,
+    msgs: Vec<Collected>,
     max_message: Option<usize>,
+}
+
+#[derive(Debug)]
+enum Collected {
+    Message(Message),
+    /// [`Transport::send_snapshot_of`].
+    Snapshot(DocKey, LoroDoc),
 }
 
 impl Collect {
@@ -1890,8 +1898,17 @@ impl Collect {
 impl Transport for Collect {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
         crate::transport::check_size(&msg, self.max_message)?;
-        self.msgs.push(msg);
+        self.msgs.push(Collected::Message(msg));
         Ok(())
+    }
+
+    fn send_snapshot_of(&mut self, doc: &DocKey, source: &LoroDoc) -> bool {
+        let takes = self.max_message.is_none();
+        if takes {
+            self.msgs
+                .push(Collected::Snapshot(doc.clone(), source.clone()));
+        }
+        takes
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
@@ -1919,7 +1936,7 @@ struct Pacing {
 /// a link that failed says so there, and the error is returned.
 fn send_paced(
     transport: &mut ThreadedTransport,
-    msgs: Vec<Message>,
+    msgs: Vec<Collected>,
     pacing: Pacing,
 ) -> Result<(), SyncError> {
     for msg in msgs {
@@ -1946,7 +1963,14 @@ fn send_paced(
                 std::thread::sleep(CLOSE_POLL);
             }
         }
-        transport.send(msg)?;
+        match msg {
+            Collected::Message(msg) => transport.send(msg)?,
+            Collected::Snapshot(doc, source) => {
+                if !transport.send_snapshot_of(&doc, &source) {
+                    return Err(SyncError::Closed);
+                }
+            }
+        }
     }
     Ok(())
 }

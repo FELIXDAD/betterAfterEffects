@@ -265,10 +265,14 @@ impl Lines {
         mode: ExportMode<'_>,
     ) -> Result<Vec<u8>, SyncError> {
         let unknown = || SyncError::InvalidDocKey(format!("{line:?}/{id}"));
-        Ok(match self.idle.get(line).ok_or_else(unknown)? {
-            Idle::Stage(s) => s.sublayer(id).ok_or_else(unknown)?.doc().export(mode)?,
-            Idle::Docs(d) => d.get(id).ok_or_else(unknown)?.export(mode)?,
-        })
+        Ok(self.document(line, id).ok_or_else(unknown)?.export(mode)?)
+    }
+
+    pub(crate) fn document(&self, line: &Line, id: &SublayerId) -> Option<&LoroDoc> {
+        match self.idle.get(line)? {
+            Idle::Stage(s) => Some(s.sublayer(id)?.doc()),
+            Idle::Docs(d) => d.get(id),
+        }
     }
 
     pub(crate) fn import(

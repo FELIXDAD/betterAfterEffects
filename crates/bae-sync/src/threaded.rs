@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use bae_model::loro::LoroDoc;
+
 use crate::error::SyncError;
 use crate::protocol::{DocKey, Message};
 use crate::transport::{LinkNotes, Transport, check_size};
@@ -33,6 +35,9 @@ struct Stall {
 enum Out {
     /// A message and its size as counted in [`Backlog::queued`].
     Msg(Message, usize),
+    /// [`Transport::send_snapshot_of`]: a message the worker makes. Counted as
+    /// one of a byte.
+    Snapshot(DocKey, LoroDoc),
     /// [`Transport::set_held_docs`] for the inner transport, after what was
     /// sent before it and before what comes after (a [`Out::Close`] too).
     /// No message: not counted in [`Backlog::queued`] nor in a [`Stall`].
@@ -259,6 +264,28 @@ impl ThreadedTransport {
         stuck
     }
 
+    /// Hand the worker `out`, a message counted as `len` bytes.
+    fn queue(&self, out: Out, len: usize) -> Result<(), SyncError> {
+        let tx = self.tx.as_ref().ok_or(SyncError::Closed)?;
+        self.backlog.queued.fetch_add(len, Ordering::AcqRel);
+        {
+            let mut b = self.backlog.stall();
+            if b.handed >= b.queued {
+                b.since = Some(Instant::now());
+            }
+            b.queued += 1;
+        }
+        tx.send(out).map_err(|_| {
+            self.backlog.queued.fetch_sub(len, Ordering::AcqRel);
+            let mut b = self.backlog.stall();
+            b.queued -= 1;
+            if b.handed >= b.queued {
+                b.since = None;
+            }
+            SyncError::Closed
+        })
+    }
+
     /// Stop the worker once it handled everything queued (`close`: and closed
     /// the inner transport); the first error it reported that `recv` has not
     /// returned yet.
@@ -316,23 +343,22 @@ fn run<T: Transport>(
         }
         outgoing.extend(out_rx.try_iter());
         for m in outgoing {
+            let len = match &m {
+                Out::Msg(_, len) => Some(*len),
+                Out::Snapshot(..) => Some(1),
+                _ => None,
+            };
             let r = match m {
-                Out::Msg(m, len) => {
-                    let r = inner.send(m);
-                    noted |= notes.sync(&inner, backlog);
-                    backlog.queued.fetch_sub(len, Ordering::AcqRel);
-                    let mut b = backlog.stall();
-                    b.handed += 1;
-                    b.since = (b.handed < b.queued).then(Instant::now);
-                    // The stall `stuck` reported ended, also when more was
-                    // queued during it (a presence heartbeat at least, on a
-                    // stall long enough to be shown): what waits now has
-                    // waited only since. The woken pump does not show the
-                    // link as stuck, and sets its alarm for when this wait
-                    // would be.
-                    unstuck |= std::mem::take(&mut b.watched);
-                    r
-                }
+                Out::Msg(m, _) => inner.send(m),
+                Out::Snapshot(doc, source) => match bae_model::export_in_steps(&source) {
+                    Ok((data, version)) => inner.send(Message::Snapshot { doc, version, data }),
+                    Err(e) => {
+                        backlog.notes().last_error = Some(format!("{doc}: {e}"));
+                        backlog.notes_seq.fetch_add(1, Ordering::AcqRel);
+                        noted = true;
+                        Ok(())
+                    }
+                },
                 Out::HeldDocs(docs) => {
                     inner.set_held_docs(&docs);
                     Ok(())
@@ -348,6 +374,20 @@ fn run<T: Transport>(
                     return;
                 }
             };
+            if let Some(len) = len {
+                noted |= notes.sync(&inner, backlog);
+                backlog.queued.fetch_sub(len, Ordering::AcqRel);
+                let mut b = backlog.stall();
+                b.handed += 1;
+                b.since = (b.handed < b.queued).then(Instant::now);
+                // The stall `stuck` reported ended, also when more was
+                // queued during it (a presence heartbeat at least, on a
+                // stall long enough to be shown): what waits now has
+                // waited only since. The woken pump does not show the
+                // link as stuck, and sets its alarm for when this wait
+                // would be.
+                unstuck |= std::mem::take(&mut b.watched);
+            }
             if let Err(e) = r {
                 if in_tx.send(Err(e)).is_err() {
                     return;
@@ -401,7 +441,9 @@ fn run<T: Transport>(
 
 impl Transport for ThreadedTransport {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
-        let tx = self.tx.as_ref().ok_or(SyncError::Closed)?;
+        if self.tx.is_none() {
+            return Err(SyncError::Closed);
+        }
         check_size(&msg, self.max_message)?;
         if let Some(live) = &self.live
             && matches!(&msg, Message::Presence { .. })
@@ -409,23 +451,14 @@ impl Transport for ThreadedTransport {
             return live.send(msg);
         }
         let len = msg.approx_len();
-        self.backlog.queued.fetch_add(len, Ordering::AcqRel);
-        {
-            let mut b = self.backlog.stall();
-            if b.handed >= b.queued {
-                b.since = Some(Instant::now());
-            }
-            b.queued += 1;
-        }
-        tx.send(Out::Msg(msg, len)).map_err(|_| {
-            self.backlog.queued.fetch_sub(len, Ordering::AcqRel);
-            let mut b = self.backlog.stall();
-            b.queued -= 1;
-            if b.handed >= b.queued {
-                b.since = None;
-            }
-            SyncError::Closed
-        })
+        self.queue(Out::Msg(msg, len), len)
+    }
+
+    fn send_snapshot_of(&mut self, doc: &DocKey, source: &LoroDoc) -> bool {
+        self.max_message.is_none()
+            && self
+                .queue(Out::Snapshot(doc.clone(), source.clone()), 1)
+                .is_ok()
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
@@ -926,6 +959,82 @@ mod tests {
         assert!(t.recv().unwrap().is_none());
         t.close().unwrap();
         assert_eq!(got.lock().unwrap().len(), 1);
+    }
+
+    /// Holds its first message until `go`, and keeps all it was sent.
+    struct Gated {
+        go: Option<Receiver<()>>,
+        got: Arc<Mutex<Vec<Message>>>,
+    }
+
+    impl Transport for Gated {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            if let Some(go) = self.go.take() {
+                go.recv().unwrap();
+            }
+            self.got.lock().unwrap().push(msg);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(None)
+        }
+    }
+
+    /// A snapshot is exported by the worker when its turn comes: it counts as
+    /// waiting until then, holds the edits made meanwhile (so never less than
+    /// what was sent before it), and `close` waits for it. A link with a
+    /// message limit takes none.
+    #[test]
+    fn a_snapshot_is_exported_on_the_worker_in_its_turn() {
+        let (go, wait) = mpsc::channel();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let gated = Gated {
+            go: Some(wait),
+            got: got.clone(),
+        };
+        let mut t = ThreadedTransport::spawn(gated, Duration::from_millis(1), || {});
+        let (key, doc) = (DocKey::parse("root").unwrap(), LoroDoc::new());
+        let edit = |value: i64| {
+            doc.get_map("m").insert("v", value).unwrap();
+            doc.commit();
+            doc.oplog_vv()
+        };
+        let version = edit(1);
+        t.send(Message::Updates {
+            doc: key.clone(),
+            version,
+            data: Vec::new(),
+        })
+        .unwrap();
+        assert!(t.send_snapshot_of(&key, &doc));
+        let version = edit(2);
+        assert!(t.backlog() > 0 && t.stalled() > Duration::ZERO);
+        go.send(()).unwrap();
+        t.close().unwrap();
+        let got = got.lock().unwrap();
+        let [
+            Message::Updates { .. },
+            Message::Snapshot {
+                version: v, data, ..
+            },
+        ] = &got[..]
+        else {
+            panic!("{got:?}")
+        };
+        assert_eq!(*v, version);
+        let read = LoroDoc::new();
+        read.import(data).unwrap();
+        assert_eq!(read.get_deep_value(), doc.get_deep_value());
+
+        let mut capped = ThreadedTransport::spawn(
+            Capped {
+                got: Default::default(),
+            },
+            Duration::from_millis(1),
+            || {},
+        );
+        assert!(!capped.send_snapshot_of(&key, &doc));
     }
 
     /// Logs what reaches it, in order. The first `set_held_docs` tells
