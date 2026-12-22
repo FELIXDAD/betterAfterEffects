@@ -650,7 +650,8 @@ pub struct Session {
     audio_clock: bool,
     mute_slow_preview: bool,
     last_scrub: Option<Time>,
-    mix_revision: Option<(PrimPath, u64)>,
+    /// The composition, the edit and the scan of the footage it was made of.
+    mix_revision: Option<(PrimPath, u64, u64)>,
     mix_has_audio: bool,
     /// The Footage panel's preview owns the device (its own sound).
     footage_sound: bool,
@@ -1737,8 +1738,10 @@ impl Session {
         let revision = cx.stage.revision();
         // The journal of edits starts with the first read.
         let _ = cx.stage.changes_since(revision);
-        if let Some((comp, seen)) = self.mix_revision.as_mut()
+        let files = crate::footage_status::found(cx.resources);
+        if let Some((comp, seen, found)) = self.mix_revision.as_mut()
             && comp == &info.path
+            && *found == files.generation
         {
             // Most edits change nothing one hears: the sound plays on.
             if !bae_media::mix::may_differ(cx.stage, *seen) {
@@ -1746,14 +1749,16 @@ impl Session {
                 return false;
             }
         }
-        let mix = bae_media::mix::AudioMix::from_stage(cx.stage, &info.path).with_cache(
-            cx.resources
-                .get::<Arc<bae_media::conform::ConformedAudio>>()
-                .cloned(),
-        );
+        let mix =
+            bae_media::mix::AudioMix::with_files(cx.stage, &info.path, &|asset| files.file(asset))
+                .with_cache(
+                    cx.resources
+                        .get::<Arc<bae_media::conform::ConformedAudio>>()
+                        .cloned(),
+                );
         self.mix_has_audio = !mix.is_empty();
         output.prepare(mix);
-        self.mix_revision = Some((info.path.clone(), revision));
+        self.mix_revision = Some((info.path.clone(), revision, files.generation));
         true
     }
 
@@ -1903,11 +1908,14 @@ impl Session {
         let Some(output) = &self.output else {
             return;
         };
-        let mix = bae_media::mix::AudioMix::from_footage(cx.stage, asset).with_cache(
-            cx.resources
-                .get::<Arc<bae_media::conform::ConformedAudio>>()
-                .cloned(),
-        );
+        let files = crate::footage_status::found(cx.resources);
+        let mix =
+            bae_media::mix::AudioMix::from_footage(cx.stage, asset, &|asset| files.file(asset))
+                .with_cache(
+                    cx.resources
+                        .get::<Arc<bae_media::conform::ConformedAudio>>()
+                        .cloned(),
+                );
         self.mix_revision = None;
         if mix.is_empty() {
             output.stop();

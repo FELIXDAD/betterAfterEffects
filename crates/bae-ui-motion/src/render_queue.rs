@@ -1863,17 +1863,21 @@ pub fn start(
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
+    let project = crate::common::project_place(resources);
     let worker_queue = queue.clone();
     let worker = std::thread::Builder::new()
         .name("bae-render-queue".into())
         .spawn(move || {
+            let mut evaluator = AnimEvaluator::new(None)
+                .with_assets(bae_render::AssetFiles::open(project.as_deref()));
+            evaluator.set_nested_switches(nested_switches);
             run_worker(
                 &worker_queue,
                 &snapshot,
                 gpu,
                 &providers,
                 effects.as_deref(),
-                nested_switches,
+                evaluator,
                 feedback.as_ref(),
             )
         });
@@ -1906,7 +1910,7 @@ pub(crate) fn run_worker(
     gpu: Arc<GpuContext>,
     providers: &[Arc<dyn SourceProvider>],
     effects: Option<&Registry<dyn bae_render::Effect>>,
-    nested_switches: bool,
+    mut evaluator: AnimEvaluator,
     feedback: Option<&RenderFeedback>,
 ) {
     let report = |event| {
@@ -1936,8 +1940,6 @@ pub(crate) fn run_worker(
     if let Some(effects) = effects {
         renderer.sync_effects(effects);
     }
-    let mut evaluator = AnimEvaluator::new(None);
-    evaluator.set_nested_switches(nested_switches);
     let comp_frames = |comp: &PrimPath| {
         let stage = stage.as_ref().ok()?;
         bae_motion::query::comp_info(stage, comp).map(|c| c.frame_count())
@@ -5347,7 +5349,15 @@ mod tests {
             }
             bae_platform::take_launches();
             let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
-            run_worker(&queue, &snapshot, gpu.clone(), &[], None, true, None);
+            run_worker(
+                &queue,
+                &snapshot,
+                gpu.clone(),
+                &[],
+                None,
+                AnimEvaluator::new(None),
+                None,
+            );
             let played = bae_platform::take_launches().contains(&bae_platform::Launch::Sound);
             assert_eq!(played, sound);
         }
@@ -5410,7 +5420,15 @@ mod tests {
         let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
         let (send, received) = std::sync::mpsc::channel();
         let feedback = RenderFeedback(Arc::new(move |event| send.send(event).unwrap()));
-        run_worker(&queue, &snapshot, gpu, &[], None, true, Some(&feedback));
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            Some(&feedback),
+        );
         let events: Vec<_> = received.try_iter().collect();
         assert!(matches!(events.first(), Some(RenderEvent::Progress(0))));
         assert!(matches!(

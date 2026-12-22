@@ -449,7 +449,7 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             children: essential,
         });
     }
-    if bae_media::audio::layer_file(stage, layer).is_some() {
+    if bae_media::audio::layer_footage(stage, layer).is_some() {
         out.push(Node::Group {
             id: format!("{layer}#audio"),
             label: tr("Audio").to_owned(),

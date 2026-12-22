@@ -165,6 +165,11 @@ impl AnimEvaluator {
         self
     }
 
+    /// Finds footage files with `assets` from now on.
+    pub fn set_assets(&mut self, assets: AssetFiles) {
+        self.assets = assets;
+    }
+
     /// Preview conversion, including nested comps, must never probe the filesystem.
     pub fn set_preview_files(&mut self, files: Arc<std::collections::HashMap<PrimPath, PathBuf>>) {
         self.assets.set_preview_files(files);
@@ -1121,6 +1126,13 @@ impl CompEvaluator for AnimEvaluator {
         worker.set_proxy_use(self.proxies);
         worker.set_nested_switches(self.propagate_switches);
         Some(Box::new(worker))
+    }
+
+    fn footage_file(&self, asset: &bae_model::PrimView<'_>) -> Option<std::path::PathBuf> {
+        self.assets.file(asset).unwrap_or_else(|error| {
+            tracing::warn!("{error}");
+            None
+        })
     }
 
     fn evaluate(

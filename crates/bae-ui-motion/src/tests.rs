@@ -3314,7 +3314,8 @@ fn double_l_reveals_the_imported_audio_layer_waveform() {
     )
     .unwrap();
     assert_eq!(
-        bae_media::audio::layer_file(&h.stage, &layer)
+        bae_media::audio::layer_footage(&h.stage, &layer)
+            .and_then(|asset| bae_media::audio::imported_from(&asset))
             .unwrap()
             .canonicalize()
             .unwrap(),

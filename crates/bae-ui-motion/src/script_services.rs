@@ -233,6 +233,9 @@ fn call_system(command: &str) -> Result<Value> {
     Ok(json!(String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Length and time of a file, if it is there.
+type FileStamp = Option<(u64, Option<std::time::SystemTime>)>;
+
 #[derive(Clone)]
 pub struct Desktop(Arc<State>);
 
@@ -243,6 +246,9 @@ struct Sampler {
     engine: crate::gpu_preview::RenderEngine,
     sources: Option<u64>,
     project: Option<(u64, u64, usize)>,
+    /// The project's file the engine finds footage from, as it was then: a
+    /// save may put other footage into it.
+    footage: Option<(PathBuf, FileStamp)>,
 }
 
 /// Runs an app action after the current script run ([`Desktop::use_actions`]).
@@ -351,8 +357,19 @@ impl Desktop {
             engine: crate::gpu_preview::RenderEngine::new(gpu, 0),
             sources: None,
             project: None,
+            footage: None,
         });
         let engine = &mut sampler.engine;
+        let place = self.0.project.get().map(|path| {
+            let meta = std::fs::metadata(&path).ok();
+            let stamp = meta.map(|m| (m.len(), m.modified().ok()));
+            (path, stamp)
+        });
+        if sampler.footage != place {
+            let path = place.as_ref().map(|(path, _)| path.as_path());
+            engine.anim.set_assets(bae_render::AssetFiles::open(path));
+            sampler.footage = place;
+        }
         if let Some(sources) = self.0.sources.lock().unwrap().as_ref()
             && sampler.sources != Some(sources.generation())
         {

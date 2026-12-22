@@ -220,6 +220,12 @@ impl AppModule for MotionUiModule {
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
         }
+        if app
+            .resource::<std::sync::Arc<footage_status::Found>>()
+            .is_none()
+        {
+            app.insert_resource(std::sync::Arc::new(footage_status::Found::default()));
+        }
         if app.resource::<common::ActionEval>().is_none() {
             app.insert_resource(common::ActionEval::default());
         }

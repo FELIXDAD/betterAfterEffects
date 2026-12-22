@@ -1146,7 +1146,7 @@ impl TimelinePanel {
                     }
                 }
                 if matches!(r, Reveal::Attrs(attrs) if attrs.iter().any(|a| a == "audio:waveform"))
-                    && bae_media::audio::layer_file(stage, layer).is_some()
+                    && bae_media::audio::layer_footage(stage, layer).is_some()
                 {
                     out.push(Row {
                         kind: RowKind::Waveform,
