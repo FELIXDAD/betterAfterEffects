@@ -1171,7 +1171,7 @@ fn text_outlines(text: &TextLayout) -> bae_render::source::Outlines {
                 }
                 let contours = &mut out.fills.last_mut().expect("pushed").contours;
                 for path in batch {
-                    kurbo::flatten(matrix * path, 0.25, |el| match el {
+                    bae_render::mask::flatten(matrix * path, 0.25, |el| match el {
                         kurbo::PathEl::MoveTo(p) => contours.push(vec![[p.x, p.y]]),
                         kurbo::PathEl::LineTo(p) => {
                             if let Some(c) = contours.last_mut() {

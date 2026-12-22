@@ -129,7 +129,7 @@ fn open_file(path: &Path) -> Result<BufReader<File>, MediaError> {
 
 /// Reject implausible headers before a decoder allocates a full plane.
 /// Allow panoramas as well as square images up to 16K on each side.
-fn check_dimensions(path: &Path, width: u64, height: u64) -> Result<(), MediaError> {
+pub(crate) fn check_dimensions(path: &Path, width: u64, height: u64) -> Result<(), MediaError> {
     if width == 0 || height == 0 || width.max(height) > 65536 || width * height > 16384 * 16384 {
         return Err(MediaError::decode(
             path,
@@ -501,6 +501,7 @@ impl MediaFormat for WebpFormat {
         let mut decoder = image::codecs::webp::WebPDecoder::new(open_file(path)?)
             .map_err(|e| MediaError::decode(path, e))?;
         let (width, height) = decoder.dimensions();
+        check_dimensions(path, width.into(), height.into())?;
         let mut video = still_video(width, height, 8, SampleType::UInt, "webp");
         video.alpha = if decoder.color_type().has_alpha() {
             AlphaMode::Straight
@@ -524,6 +525,7 @@ fn decode_webp(path: &Path) -> Result<Decoded, MediaError> {
     let decoder = image::codecs::webp::WebPDecoder::new(open_file(path)?)
         .map_err(|e| MediaError::decode(path, e))?;
     let (width, height) = decoder.dimensions();
+    check_dimensions(path, width.into(), height.into())?;
     let channels = usize::from(decoder.color_type().channel_count());
     let mut buf = vec![0; decoder.total_bytes() as usize];
     decoder
