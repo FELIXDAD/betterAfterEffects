@@ -501,3 +501,51 @@ fn installed_fonts_have_files_and_project_fonts_are_added() {
     assert!(matches!(later.resolve(&name), FontMatch::Found(_)));
     assert!(!later.families().is_empty());
 }
+
+/// AE 26.2.1 draws fonts with PostScript outlines (`CFF `) 66/65536 em per
+/// unit, not 1/1000: `sourceRectAtTime` of "H" and "中" at 1000 px. Their
+/// advances are not scaled, TrueType fonts are drawn at their size.
+#[test]
+fn postscript_outlines_are_as_large_as_in_ae() {
+    let mut fonts = FontSystem::new();
+    let near = |r: kurbo::Rect, [left, top, w, h]: [f64; 4], what: &str| {
+        let got = [r.x0, r.y0, r.width(), r.height()];
+        let close = got
+            .iter()
+            .zip([left, top, w, h])
+            .all(|(g, w)| (g - w).abs() < 0.15);
+        assert!(close, "{what}: {got:?}, AE has {:?}", [left, top, w, h]);
+    };
+    for (font, text, want) in [
+        (
+            "HiraginoSansGB-W3",
+            "H",
+            [77.545, -771.423, 628.418, 765.381],
+        ),
+        (
+            "HiraginoSansGB-W3",
+            "中",
+            [105.743, -839.905, 795.593, 912.415],
+        ),
+        ("STHeitiSC-Medium", "中", [127.0, -809.0, 745.0, 908.0]),
+        ("ArialMT", "H", [80.078, -715.82, 561.523, 715.82]),
+    ] {
+        let layout = layout_text(&mut fonts, &TextDocument::new(text, font, 1000.0));
+        if !matches!(layout.font, bae_text::FontMatch::Found(_)) {
+            continue; // not on this machine
+        }
+        near(
+            layout.source_rect().unwrap(),
+            want,
+            &format!("{font} {text}"),
+        );
+        // The next character starts where the font says.
+        let two = layout_text(&mut fonts, &TextDocument::new(text.repeat(2), font, 1000.0));
+        let step = two.source_rect().unwrap().width() - layout.source_rect().unwrap().width();
+        let advance = layout.lines[0].width;
+        assert!(
+            (step - advance).abs() < 0.2,
+            "{font} {text}: {step} and {advance}"
+        );
+    }
+}
