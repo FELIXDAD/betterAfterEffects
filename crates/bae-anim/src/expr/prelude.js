@@ -11,6 +11,8 @@
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
 //   __h.mask(c, l, nameOrIndex) -> object|undefined  mask path, name, index, inverted
+//   __h.tracker(c, l, nameOrIndex) -> object|undefined  motion tracker name, index, points
+//                                                    (path, name)
 //   __h.master(c, l, nameOrIndex) -> object|null     an Essential Property: own (the layer's
 //                                                    attr) or the comp's (c, l, prim, attr)
 //   __h.xform(c, l, t, kind, point) -> number[]      0 toComp 1 fromComp 2 toCompVec 3 fromCompVec
@@ -21,12 +23,20 @@
 "use strict";
 var __now = 0;
 
+// AE random(), seedRandom() and wiggle() are deterministic. Only calls
+// to the JS runtime's own random source need conservative invalidation.
+Math.random = (function (draw) {
+  return function random() { __h.untracked(); return draw(); };
+})(Math.random);
+
 // AE 26's messages (JavaScript engine) for names that do not resolve.
 function __missing(what, name, orDeleted) {
+  __h.untracked();
   return new Error(what + " named \u2018" + name + "\u2019 is missing or does not exist. It may have been renamed, moved, " +
     (orDeleted ? "or deleted" : "deleted") + ", or the name may have been mistyped");
 }
 function __noMember(name, cls) {
+  __h.untracked();
   return new Error("property or method named \u2018" + name + "\u2019 in Class \u2018" + cls + "\u2019 is missing or does not exist. " +
     "It may have been renamed, moved, deleted, or the name may have been mistyped");
 }
@@ -537,6 +547,7 @@ Footage.prototype = {
   dataKeyValues: function (p, t0, t1) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), t0, t1, "values"); },
 };
 function footage(name) {
+  __h.untracked();
   var f = __h.footage(String(name));
   if (!f) throw new Error("couldn\u2019t find footage named \u2018" + name + "\u2019");
   return new Footage(f);
@@ -819,7 +830,9 @@ var __SHAPE_MEMBERS = (function () {
   var gradient = { "Start Point": "startPoint", "End Point": "endPoint", "Highlight Length": "highlightLength",
                    "Highlight Angle": "highlightAngle", "ADBE Vector Grad Start Pt": "startPoint",
                    "ADBE Vector Grad End Pt": "endPoint", "ADBE Vector Grad HiLite Length": "highlightLength",
-                   "ADBE Vector Grad HiLite Angle": "highlightAngle" };
+                   "ADBE Vector Grad HiLite Angle": "highlightAngle", "Scale": "scale", "比例": "scale",
+                   "Rotation": "rotation", "旋转": "rotation", "ADBE Vector Grad Scale": "scale",
+                   "ADBE Vector Grad Rotation": "rotation" };
   function all() { return Object.assign.apply(null, [{}].concat([].slice.call(arguments))); }
   return {
     Rect: all(size, position, { "Roundness": "roundness", "圆度": "roundness", "ADBE Vector Rect Size": "size",
@@ -845,8 +858,58 @@ var __SHAPE_MEMBERS = (function () {
                 "ADBE Vector Repeater Offset": "offset" },
   };
 })();
+// A stroke's Dashes, Taper and Wave: `content("Stroke 1").dash.offset`,
+// `("Taper")("Start Length")`; each property's expression name, attribute,
+// AE name, Chinese name and match name, in AE's order (numbers count them).
+var __STROKE_GROUPS = {
+  dash: { names: ["Dashes", "虚线", "ADBE Vector Stroke Dashes", 9], props: [
+    ["dash", "dash_1", "Dash", "虚线", "ADBE Vector Stroke Dash 1"],
+    ["gap", "gap_1", "Gap", "间隙", "ADBE Vector Stroke Gap 1"],
+    ["dash2", "dash_2", "Dash 2", "虚线 2", "ADBE Vector Stroke Dash 2"],
+    ["gap2", "gap_2", "Gap 2", "间隙 2", "ADBE Vector Stroke Gap 2"],
+    ["dash3", "dash_3", "Dash 3", "虚线 3", "ADBE Vector Stroke Dash 3"],
+    ["gap3", "gap_3", "Gap 3", "间隙 3", "ADBE Vector Stroke Gap 3"],
+    ["offset", "dash_offset", "Offset", "偏移", "ADBE Vector Stroke Offset"]] },
+  taper: { names: ["Taper", "锥度", "ADBE Vector Stroke Taper", 10], props: [
+    ["lengthUnits", "taper:units", "Length Units", "长度单位", "ADBE Vector Taper Length Units"],
+    ["startLength", "taper:start_length", "Start Length", "起始长度", "ADBE Vector Taper Start Length"],
+    ["endLength", "taper:end_length", "End Length", "结束长度", "ADBE Vector Taper End Length"],
+    [null, "taper:start_length_px", null, null, "ADBE Vector Taper StartWidthPx"],
+    [null, "taper:end_length_px", null, null, "ADBE Vector Taper EndWidthPx"],
+    ["startWidth", "taper:start_width", "Start Width", "开始宽度", "ADBE Vector Taper Start Width"],
+    ["endWidth", "taper:end_width", "End Width", "末端宽度", "ADBE Vector Taper End Width"],
+    ["startEase", "taper:start_ease", "Start Ease", "开始缓和", "ADBE Vector Taper Start Ease"],
+    ["endEase", "taper:end_ease", "End Ease", "结束缓和", "ADBE Vector Taper End Ease"]] },
+  wave: { names: ["Wave", "波形", "ADBE Vector Stroke Wave", 11], props: [
+    ["amount", "wave:amount", "Amount", "数量", "ADBE Vector Taper Wave Amount"],
+    ["units", "wave:units", "Units", "单位", "ADBE Vector Taper Wave Units"],
+    ["wavelength", "wave:wavelength", "Wavelength", "波长", "ADBE Vector Taper Wavelength"],
+    [null, "wave:cycles", "Cycles", "环形", "ADBE Vector Taper Wave Cycles"],
+    ["phase", "wave:phase", "Phase", "相位", "ADBE Vector Taper Wave Phase"]] },
+};
+function __isStroke(item) { return item.__t === "Stroke" || item.__t === "GradientStroke"; }
+function __strokeGroup(item, key) {
+  var props = __STROKE_GROUPS[key].props;
+  function prop(attr) { return __prop(item.__c, item.__l, item.__p, attr); }
+  var g = __callableGroup(__STROKE_GROUPS[key].names[0], function (which) {
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i];
+      if (which === i + 1 || which && (which === p[2] || which === p[3] || which === p[4])) return prop(p[1]);
+    }
+    throw __noMember(which, "Group");
+  });
+  props.forEach(function (p) {
+    if (p[0]) Object.defineProperty(g, p[0], { get: function () { return prop(p[1]); } });
+  });
+  return g;
+}
 function __shapeMember(item, which) {
   var own = Object.prototype.hasOwnProperty;
+  if (__isStroke(item)) {
+    for (var key in __STROKE_GROUPS) {
+      if (__STROKE_GROUPS[key].names.indexOf(which) >= 0) return __strokeGroup(item, key);
+    }
+  }
   if (item.__t === "ShapeGroup") {
     switch (own.call(__SHAPE_GROUP_MEMBERS, which) ? __SHAPE_GROUP_MEMBERS[which] : undefined) {
       case "contents": return __callableGroup("Contents", function (x) { return item.content(x); });
@@ -887,6 +950,11 @@ __ShapeItem.prototype = {
     return t;
   },
 };
+Object.keys(__STROKE_GROUPS).forEach(function (key) {
+  Object.defineProperty(__ShapeItem.prototype, key, {
+    get: function () { return __isStroke(this) ? __strokeGroup(this, key) : undefined; },
+  });
+});
 // AE's property names by item type (and by operator).
 var __SHAPE_PROPS = {
   Rect: { size: "size", position: "position", roundness: "roundness" },
@@ -897,10 +965,11 @@ var __SHAPE_PROPS = {
   Fill: { color: "color", opacity: "opacity" },
   Stroke: { color: "color", opacity: "opacity", strokeWidth: "width", miterLimit: "miter_limit" },
   GradientFill: { startPoint: "start_point", endPoint: "end_point", highlightLength: "highlight_length",
-                  highlightAngle: "highlight_angle", opacity: "opacity" },
+                  highlightAngle: "highlight_angle", opacity: "opacity", scale: "gradient_scale",
+                  rotation: "gradient_rotation" },
   GradientStroke: { startPoint: "start_point", endPoint: "end_point", highlightLength: "highlight_length",
                     highlightAngle: "highlight_angle", opacity: "opacity", strokeWidth: "width",
-                    miterLimit: "miter_limit" },
+                    miterLimit: "miter_limit", scale: "gradient_scale", rotation: "gradient_rotation" },
 };
 var __OPERATOR_PROPS = {
   trim: { start: "trim:start", end: "trim:end", offset: "trim:offset" },
@@ -1275,11 +1344,38 @@ var __layerGroups = {
   "Light Options": "lightOption", "灯光选项": "lightOption", "ADBE Light Options Group": "lightOption",
   "Material Options": "materialOption", "材质选项": "materialOption", "ADBE Material Options Group": "materialOption",
   "Contents": "contents", "内容": "contents", "ADBE Root Vectors Group": "contents",
+  "Motion Trackers": "trackers", "动态跟踪器": "trackers", "ADBE MTrackers": "trackers",
 };
 // Effects and Masks as groups: called with a name or an index.
 function __callableGroup(name, item) {
   var g = function (which) { return item(which); };
   Object.defineProperty(g, "name", { value: name });
+  return g;
+}
+// A track point's properties: expression name, attribute, AE's name, Chinese
+// name and match name, in AE's order (26.2.1; numbers count them).
+var __TRACK_POINT = [
+  ["featureCenter", "feature_center", "Feature Center", "功能中心", "ADBE MTracker Pt Feature Center"],
+  ["featureSize", "feature_size", "Feature Size", "功能大小", "ADBE MTracker Pt Feature Size"],
+  ["searchOffset", "search_offset", "Search Offset", "搜索位移", "ADBE MTracker Pt Search Ofst"],
+  ["searchSize", "search_size", "Search Size", "搜索大小", "ADBE MTracker Pt Search Size"],
+  ["confidence", "confidence", "Confidence", "可信度", "ADBE MTracker Pt Confidence"],
+  ["attachPoint", "attach_point", "Attach Point", "附加点", "ADBE MTracker Pt Attach Pt"],
+  ["attachPointOffset", "attach_offset", "Attach Point Offset", "附加点位移", "ADBE MTracker Pt Attach Pt Ofst"],
+];
+function __trackPoint(c, l, point, index) {
+  function prop(p) { return __prop(c, l, point.path, p[1]); }
+  var g = __callableGroup(point.name, function (which) {
+    for (var i = 0; i < __TRACK_POINT.length; i++) {
+      if (which === i + 1 || __TRACK_POINT[i].indexOf(which, 2) >= 0) return prop(__TRACK_POINT[i]);
+    }
+    throw __noMember(which, "Group");
+  });
+  g.propertyIndex = index;
+  g.numProperties = __TRACK_POINT.length;
+  __TRACK_POINT.forEach(function (p) {
+    Object.defineProperty(g, p[0], { get: function () { return prop(p); } });
+  });
   return g;
 }
 // A callable layer (`thisLayer("Effects")`), made without `new` (the object
@@ -1292,6 +1388,7 @@ function Layer(c, l) {
       case "effects": return __callableGroup("Effects", function (x) { return layer.effect(x); });
       case "masks": return __callableGroup("Masks", function (x) { return layer.mask(x); });
       case "contents": return __callableGroup("Contents", function (x) { return layer.content(x); });
+      case "trackers": return __callableGroup("Motion Trackers", function (x) { return layer.motionTracker(x); });
       case undefined: throw __noMember(name, "Group");
       default: return layer[group];
     }
@@ -1448,6 +1545,21 @@ Layer.prototype = {
       maskOpacity: { get: function () { return __prop(c, l, p, "opacity"); } },
       maskExpansion: { get: function () { return __prop(c, l, p, "expansion"); } },
     });
+  },
+  // A motion tracker: called with a track point's name or number (AE).
+  motionTracker: function (nameOrIndex) {
+    var info = __h.tracker(this.__c, this.__l, nameOrIndex);
+    if (info == null) throw __noMember(nameOrIndex, "Group");
+    var c = this.__c, l = this.__l, points = info.points;
+    var tracker = __callableGroup(info.name, function (which) {
+      for (var i = 0; i < points.length; i++) {
+        if (which === i + 1 || which === points[i].name) return __trackPoint(c, l, points[i], i + 1);
+      }
+      throw __noMember(which, "Group");
+    });
+    tracker.propertyIndex = info.index;
+    tracker.numProperties = points.length;
+    return tracker;
   },
   __xf: function (kind, point, t) {
     return __h.xform(this.__c, this.__l, t === undefined ? __now : __val(t), kind, __val(point));

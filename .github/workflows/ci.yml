@@ -110,7 +110,7 @@ jobs:
           # The AE shortcut sweep (apps/bae acceptance::shortcut_sweep) writes its
           # coverage report here; uploaded with the package.
           BAE_SHORTCUT_REPORT: ${{ github.workspace }}/shortcut-sweep.md
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Test with the D3D12 debug layer
         # Same test binaries (no rebuild) with D3D12 validation on, so debug-layer errors
@@ -118,7 +118,7 @@ jobs:
         if: (!inputs.packages_only && runner.os == 'Windows')
         env:
           BAE_GPU_VALIDATION: "1"
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
 
       - name: Test the UI crates one by one
         id: test-ui
@@ -128,9 +128,11 @@ jobs:
         # dev-dependency) still passes there and fails when the crate is tested alone.
         # These are the crates whose tests run egui.
         run: |
+          failed=0
           for crate in bae-ui bae-ui-motion bae; do
-            cargo test --locked -p "$crate"
+            cargo test --locked --no-fail-fast -p "$crate" || failed=1
           done
+          exit $failed
 
       - name: Collect the system crash reports of the tests
         # A test process killed by a signal (issue #249: SIGSEGV / SIGTRAP in bae-media)
@@ -322,9 +324,10 @@ jobs:
           ditto "$mount/BAE.app" "$app"
           test -x "$app/Contents/MacOS/bae"
           version="$(jq -er .version size-report.json)"
-          for key in CFBundleShortVersionString CFBundleVersion; do
-            test "$(plutil -extract "$key" raw "$app/Contents/Info.plist")" = "${version%%[-+]*}"
-          done
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "${version%%[-+]*}"
+          # The build number: when the package was made.
+          plutil -extract CFBundleVersion raw "$plist" | grep -Eqx '20[0-9]{2}\.[0-9]{3,4}\.[0-9]{1,4}'
           xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");CI;" "$app"
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign --display --verbose=2 "$app"

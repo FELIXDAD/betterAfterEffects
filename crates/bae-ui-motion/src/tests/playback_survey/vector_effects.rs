@@ -155,7 +155,8 @@ fn compare(text: bool, scene: Scene, name: &str, params: &[(u32, Value)]) {
     for (res, expected) in resolutions.into_iter().zip(reference) {
         let actual = picture(&s, &mut r, &inner, res);
         assert_eq!(actual.len(), expected.len());
-        let ink = expected.chunks_exact(4).filter(|p| p[3] > 20).count();
+        let (pixels, _) = expected.as_chunks::<4>();
+        let ink = pixels.iter().filter(|p| p[3] > 20).count();
         let delta = actual.iter().zip(&expected).map(|(a, b)| a.abs_diff(*b));
         let max = delta.clone().max().unwrap();
         let count = delta.filter(|&d| d > 2).count();
@@ -228,6 +229,54 @@ fn projection_masks_and_shutter_precede_vector_effects() {
                 "ADBE Twirl",
                 &[(1, Value::Float(40.)), (2, Value::Float(34.2))],
             );
+        }
+    }
+}
+
+/// These draw where the shape or text is, or as far as they move it.
+#[test]
+fn effects_drawn_from_the_ink_match_a_precomp() {
+    use Value::*;
+    for text in [false, true] {
+        for scene in [
+            Scene::Flat,
+            Scene::Parent,
+            Scene::ThreeD,
+            Scene::Motion,
+            Scene::Mask,
+            Scene::Feather,
+            Scene::Large,
+            Scene::Style,
+        ] {
+            compare(text, scene, "ADBE Fractal Noise", &[(4, Float(180.))]);
+        }
+        for (name, params) in [
+            ("ADBE Tint", vec![(2, Color([0.9, 0.2, 0.1, 1.]))]),
+            ("ADBE Easy Levels2", vec![(3, Float(0.3)), (7, Float(0.8))]),
+            ("ADBE Bevel Alpha", vec![(1, Float(6.))]),
+        ] {
+            compare(text, Scene::Flat, name, &params);
+        }
+        // As far as they move it.
+        for (name, params) in [
+            (
+                "ADBE Turbulent Displace",
+                vec![(2, Float(40.)), (3, Float(20.)), (5, Float(2.))],
+            ),
+            ("ADBE Wave Warp", vec![(2, Int(9)), (4, Float(35.))]),
+            ("ADBE Twirl", vec![(1, Float(110.)), (3, Vec2([90., 80.]))]),
+            ("ADBE Bulge", vec![(1, Float(45.)), (4, Float(1.6))]),
+            ("ADBE Spherize", vec![(1, Float(50.))]),
+            ("ADBE Mirror", vec![(1, Vec2([110., 90.])), (2, Float(70.))]),
+            (
+                "ADBE Magnify",
+                vec![(1, Vec2([110., 90.])), (2, Float(30.))],
+            ),
+            ("CC Slant", vec![(1, Float(40.))]),
+        ] {
+            for scene in [Scene::Flat, Scene::ThreeD, Scene::Style] {
+                compare(text, scene, name, &params);
+            }
         }
     }
 }
@@ -314,7 +363,8 @@ fn plugin_sees_composition_bounds_and_transformed_mask() {
         r.effects_mut()
             .register(Arc::new(Probe { show_mask: false }));
         let pixels = picture(&s, &mut r, &s.comp, Resolution::Half);
-        assert!(pixels.chunks_exact(4).any(|p| p[3] > 128));
+        let (pixels, _) = pixels.as_chunks::<4>();
+        assert!(pixels.iter().any(|p| p[3] > 128));
     }
     // A mask entirely inside a rectangle has the same alpha on the drawing
     // as it does when the effect checks the mask out separately.
@@ -335,9 +385,11 @@ fn plugin_sees_composition_bounds_and_transformed_mask() {
     r.effects_mut()
         .register(Arc::new(Probe { show_mask: true }));
     let actual = picture(&s, &mut r, &s.comp, Resolution::Half);
+    let (actual, _) = actual.as_chunks::<4>();
+    let (reference, _) = reference.as_chunks::<4>();
     let delta = actual
-        .chunks_exact(4)
-        .zip(reference.chunks_exact(4))
+        .iter()
+        .zip(reference)
         .map(|(a, b)| a[3].abs_diff(b[3]))
         .max()
         .unwrap();
@@ -438,4 +490,207 @@ fn static_twirl_reuses_the_placed_text_until_a_change() {
     let (drawn, moved) = draw(&s, 0.2);
     assert!(drawn > 0 && moved != key);
     assert_eq!(draw(&s, 0.3), (0, moved));
+}
+
+/// Where blurs of text and shapes end, against AE 26.2.1 (480 × 270 comp; the
+/// box of all pixels with an alpha of 8 of 255 or more). With Repeat Edge Pixels the Gaussian
+/// Blur stops at the layer's `sourceRectAtTime` with extents, placed in the
+/// comp and rounded out: strokes leave it room, masks do not move it. Fast Box
+/// Blur blurs text and shapes freely, checked or not.
+#[test]
+fn blurs_end_where_aes_do() {
+    #[derive(Clone, Copy, Default)]
+    struct Case {
+        blur: &'static str,
+        repeat: bool,
+        stroke: f64,
+        scale: Option<[f64; 2]>,
+        rotation: f64,
+        mask: bool,
+    }
+    const GAUSSIAN: &str = "ADBE Gaussian Blur 2";
+    const BOX: &str = "ADBE Box Blur2";
+    let case = |blur: &'static str, repeat: bool| Case {
+        blur,
+        repeat,
+        ..Case::default()
+    };
+    let gauss = case(GAUSSIAN, true);
+    let free = case(GAUSSIAN, false);
+    let scaled = Some([180.0, 130.0]);
+    let shapes = [
+        (gauss, [180, 100, 300, 170]),
+        (free, [170, 90, 310, 180]),
+        (
+            Case {
+                stroke: 16.0,
+                ..gauss
+            },
+            [162, 82, 318, 188],
+        ),
+        (
+            Case {
+                stroke: 16.0,
+                ..free
+            },
+            [162, 82, 318, 188],
+        ),
+        (
+            Case {
+                scale: scaled,
+                ..gauss
+            },
+            [132, 89, 348, 181],
+        ),
+        (
+            Case {
+                scale: scaled,
+                ..free
+            },
+            [122, 79, 358, 191],
+        ),
+        (
+            Case {
+                rotation: 25.0,
+                ..gauss
+            },
+            [170, 77, 310, 193],
+        ),
+        (
+            Case {
+                mask: true,
+                ..gauss
+            },
+            [200, 105, 280, 165],
+        ),
+        (case(BOX, true), [160, 80, 320, 190]),
+        (case(BOX, false), [160, 80, 320, 190]),
+    ];
+    let texts = [
+        (gauss, [179, 88, 296, 182]),
+        (free, [172, 79, 307, 192]),
+        (
+            Case {
+                stroke: 16.0,
+                ..gauss
+            },
+            [163, 72, 312, 198],
+        ),
+        (
+            Case {
+                scale: scaled,
+                ..gauss
+            },
+            [119, 86, 329, 208],
+        ),
+        (
+            Case {
+                rotation: 25.0,
+                ..gauss
+            },
+            [179, 98, 308, 228],
+        ),
+    ];
+    let mut s = Survey::new([480, 270]);
+    let Some(mut r) = renderer(&s) else { return };
+    bae_anim::set_source_bounds(bae_text::render::TextProvider::shared());
+    let mut wrong = Vec::new();
+    let cases = shapes.iter().map(|c| (false, c));
+    for (text, (case, want)) in cases.chain(texts.iter().map(|c| (true, c))) {
+        let comp = path(&s.run("comp.create", json!({"width":480,"height":270,"fps":25}))["path"]);
+        let layer = if text {
+            let at = if case.scale.is_some() {
+                [120.0, 180.0]
+            } else {
+                [180.0, 160.0]
+            };
+            let created = s.run(
+                "text.create",
+                json!({"comp":comp,"text":"Ag","font":"ArialMT","font_size":100.,
+                    "position":at,"fill_color":[1.,1.,1.,1.]}),
+            );
+            path(&created["path"])
+        } else {
+            let created = s.run(
+                "layer.create",
+                json!({"comp":comp,"kind":"shape","shape":"rect","position":[240.,135.],
+                    "color":[1.,1.,1.,1.]}),
+            );
+            path(&created["path"])
+        };
+        if text {
+            let ec = bae_anim::evaluate_comp(&s.h.stage, &comp, Time::ZERO).unwrap();
+            let [_, _, w, h] = bae_anim::layer_source_rect(&ec, &ec.layers[0], false);
+            if (w - 115.77).abs() > 0.1 || (h - 92.63).abs() > 0.1 {
+                eprintln!("no Arial ({w} x {h}): the text cases are skipped");
+                break;
+            }
+            if case.stroke > 0.0 {
+                s.run(
+                    "text.set_style",
+                    json!({"layers":[layer],"style":{"stroke_color":[1.,1.,1.,1.],
+                        "stroke_width":case.stroke,"stroke_over_fill":true}}),
+                );
+            }
+        } else {
+            let mut todo = vec![layer.child("contents").unwrap()];
+            while let Some(p) = todo.pop() {
+                todo.extend(s.h.stage.children(&p));
+                let kind = s.h.stage.prim(&p).and_then(|v| v.prim_type().cloned());
+                if kind != Some(bae_model::PrimType::RECT) {
+                    continue;
+                }
+                s.set(&p, "size", Value::Vec2([120.0, 70.0]));
+                if case.stroke > 0.0 {
+                    s.run(
+                        "shape.add_item",
+                        json!({"targets":[p],"item":"stroke","color":[1.,1.,1.,1.],"width":case.stroke}),
+                    );
+                }
+            }
+        }
+        if let Some([x, y]) = case.scale {
+            s.set(&layer, "transform:scale", Value::Vec3([x, y, 100.0]));
+        }
+        s.set(&layer, "transform:rotation", Value::Float(case.rotation));
+        if case.mask {
+            s.run(
+                "mask.create",
+                json!({"layer":layer,"kind":"rect","position":[0.,0.],"size":[60.,40.]}),
+            );
+        }
+        let (amount, repeat) = if case.blur == BOX {
+            (10.0, 4)
+        } else {
+            (20.0, 3)
+        };
+        s.effect(
+            &layer,
+            case.blur,
+            &[
+                (1, Value::Float(amount)),
+                (repeat, Value::Bool(case.repeat)),
+            ],
+        );
+        let pixels = picture(&s, &mut r, &comp, Resolution::Full);
+        let mut got = [480, 270, 0, 0];
+        for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
+            if p[3] >= 8 {
+                let (x, y) = (i as i32 % 480, i as i32 / 480);
+                got = [
+                    got[0].min(x),
+                    got[1].min(y),
+                    got[2].max(x + 1),
+                    got[3].max(y + 1),
+                ];
+            }
+        }
+        if got.iter().zip(want).any(|(a, b)| (a - b).abs() > 1) {
+            wrong.push(format!(
+                "text={text} {} repeat={} stroke={} scale={:?} rotation={} mask={}: {got:?}, AE {want:?}",
+                case.blur, case.repeat, case.stroke, case.scale, case.rotation, case.mask
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -42,7 +42,11 @@ impl Document {
 
     pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<AepSource> {
         let source = self.aep.as_ref();
-        let model = export::export(self.stage(), &Default::default());
+        let options = export::ExportOptions {
+            project_dir: self.project.base_dir().map(Path::to_owned),
+            ..Default::default()
+        };
+        let model = export::export(self.stage(), &options);
         // Effects BAE has are matched by the registries the effect crates
         // published (as when opening an `.aep`).
         let resources = bae_app::Resources::default();
@@ -248,9 +252,6 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         }
         Unwritable::UnknownEffect(e) => {
             tr("the effect “{effect}”, which BAE does not know yet").replace("{effect}", e)
-        }
-        Unwritable::DisabledExpression(p) => {
-            tr("the disabled expression on {property}").replace("{property}", p)
         }
         Unwritable::MaskFeather(m) => {
             tr("the variable-width feather of the mask “{mask}”").replace("{mask}", m)

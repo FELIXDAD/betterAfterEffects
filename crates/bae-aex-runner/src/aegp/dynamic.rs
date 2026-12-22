@@ -147,8 +147,20 @@ unsafe extern "C" fn count(h: ae::AEGP_StreamRefH, out: *mut ae::A_long) -> ae::
     }
 }
 
-/// AEGP_GetDynamicStreamFlags: everything BAE sends shows and is enabled.
+/// AEGP_GetDynamicStreamFlags. Effect parameters have mutable UI flags.
 unsafe extern "C" fn flags(h: ae::AEGP_StreamRefH, out: *mut ae::AEGP_DynStreamFlags) -> ae::A_Err {
+    // SAFETY: this stream belongs to the running command.
+    if let Some(u) = unsafe { parameter(h) } {
+        let mut flags = 0;
+        if u.hidden {
+            flags |= ae::AEGP_DynStreamFlag_HIDDEN;
+        }
+        if u.disabled {
+            flags |= ae::AEGP_DynStreamFlag_DISABLED;
+        }
+        // SAFETY: the plug-in's out value.
+        return unsafe { put(out, flags as _) };
+    }
     // SAFETY: called in a command; the plug-in's handle and out value.
     match unsafe { node(h) } {
         // SAFETY: the plug-in's out value.
@@ -297,14 +309,65 @@ unsafe extern "C" fn can_add(
     unsafe { put(out, 0) }
 }
 
-/// Adding, deleting, reordering, duplicating and renaming properties, and
-/// changing their flags: refused.
+/// # Safety
+/// The handle is live in this command. Do not retain the reference across callbacks.
+unsafe fn parameter<'a>(h: ae::AEGP_StreamRefH) -> Option<&'a mut bae_aex_host::ipc::ParamUi> {
+    // SAFETY: the caller supplies the plug-in's live stream.
+    let StreamRef::Param(i) = (unsafe { stream(h) })? else {
+        return None;
+    };
+    // SAFETY: runs on the command thread.
+    crate::host::dialog::control(unsafe { running() }?, i)
+}
+
+unsafe extern "C" fn set_flag(
+    h: ae::AEGP_StreamRefH,
+    flag: ae::AEGP_DynStreamFlags,
+    _: ae::A_Boolean,
+    set: ae::A_Boolean,
+) -> ae::A_Err {
+    // SAFETY: the plug-in's stream, only for this call.
+    let Some(u) = (unsafe { parameter(h) }) else {
+        return bad();
+    };
+    match flag as u32 {
+        f if f == ae::AEGP_DynStreamFlag_HIDDEN as u32 => u.hidden = set != 0,
+        f if f == ae::AEGP_DynStreamFlag_DISABLED as u32 => u.disabled = set != 0,
+        _ => return bad(),
+    }
+    ok()
+}
+
+unsafe extern "C" fn set_flag_v1(
+    h: ae::AEGP_StreamRefH,
+    flag: ae::AEGP_DynStreamFlags,
+    set: ae::A_Boolean,
+) -> ae::A_Err {
+    // SAFETY: v1 omits the undoable argument.
+    unsafe { set_flag(h, flag, 1, set) }
+}
+
+unsafe extern "C" fn set_name<const WIDE: bool>(
+    h: ae::AEGP_StreamRefH,
+    ptr: *const std::ffi::c_void,
+) -> ae::A_Err {
+    // SAFETY: the stream and NUL-terminated name belong to the running command.
+    match unsafe { (parameter(h), super::idle::name(ptr, WIDE)) } {
+        (Some(u), Some(name)) => {
+            u.name = name;
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
+/// Adding, deleting, reordering and duplicating properties: refused.
 unsafe extern "C" fn change() -> ae::A_Err {
     eprintln!("bae-aex-runner: a plug-in tried to change a layer's properties");
     crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
 }
 
-fn implemented() -> Vec<(&'static str, Stub)> {
+fn implemented(version: i32) -> Vec<(&'static str, Stub)> {
     type S = ae::AEGP_StreamRefH;
     type E = ae::A_Err;
     type P = ae::AEGP_PluginID;
@@ -382,11 +445,42 @@ fn implemented() -> Vec<(&'static str, Stub)> {
                 unsafe extern "C" fn(S, *const c_char, *mut ae::A_Boolean) -> E
             ),
         ),
-        ("AEGP_SetDynamicStreamFlag", change),
+        (
+            "AEGP_SetDynamicStreamFlag",
+            if version == 1 {
+                slot!(
+                    set_flag_v1,
+                    unsafe extern "C" fn(S, ae::AEGP_DynStreamFlags, ae::A_Boolean) -> E
+                )
+            } else {
+                slot!(
+                    set_flag,
+                    unsafe extern "C" fn(
+                        S,
+                        ae::AEGP_DynStreamFlags,
+                        ae::A_Boolean,
+                        ae::A_Boolean,
+                    ) -> E
+                )
+            },
+        ),
         ("AEGP_DeleteStream", change),
         ("AEGP_ReorderStream", change),
         ("AEGP_DuplicateStream", change),
-        ("AEGP_SetStreamName", change),
+        (
+            "AEGP_SetStreamName",
+            if version >= ae::kAEGPDynamicStreamSuiteVersion4 as i32 {
+                slot!(
+                    set_name::<true>,
+                    unsafe extern "C" fn(S, *const std::ffi::c_void) -> E
+                )
+            } else {
+                slot!(
+                    set_name::<false>,
+                    unsafe extern "C" fn(S, *const std::ffi::c_void) -> E
+                )
+            },
+        ),
         ("AEGP_AddStream", change),
     ]
 }
@@ -399,7 +493,7 @@ pub(super) fn suite(version: i32) -> Option<*const std::ffi::c_void> {
     by_name(
         ae::kAEGPDynamicStreamSuite,
         version,
-        &implemented(),
+        &implemented(version),
         &TABLES,
     )
 }

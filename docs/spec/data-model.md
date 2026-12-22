@@ -94,7 +94,7 @@
   - `attrs`：可合并 map，属性名 → 可合并 map：`value`（Value 的 JSON）、`expr`（表达式 JSON）、`keys`（可合并 map，flicks 十进制字符串 → 关键帧 JSON）
 - map `meta`：工程层自己的元数据，键 → 字符串。读写用 `Sublayer::meta(key)` / `meta_with_prefix(prefix)` 和 Op `set_meta`。`child_order <父路径>` 存子项名称的 JSON 数组，参与子项排序。Agent 提案层另用它记指纹（见第 5 节“提案的指纹”）。没有这个 map 的旧版本读到它时直接忽略：Loro 只解出读取方要的根容器，旧版本照常读写 `prims`，保存时原样保留 `meta`。Hub 把每个文档当普通 Loro 文档转发，同样原样保留（有测试）。
 - 每个字段各自"后写者胜"，所以两个人改同一 Prim 的不同属性、同一属性的不同关键帧，都能干净合并。用"可合并容器"（`ensure_mergeable_map`），两端同时创建同一个属性时不会互相覆盖。
-- 两端并发创建同名的兄弟 Prim 时两者都保留，后出现的那个路径变成 `<名字>_<peer>_<counter>`，各端结果确定且一致。
+- 两端并发创建同名的兄弟 Prim 时两者都保留，后出现的那个路径变成 `<名字>_<peer>_<counter>`，各端结果确定且一致；前面那个删掉或移走以后，后面的接过这个名字。撤销按节点找 Prim，不按路径（见 `docs/spec/sync.md` 5.3）。
 - 读取不经过 Loro：每层在内存里维护一份按路径索引的镜像；本地 Op 增量更新镜像，导入远端更新时重建镜像，并对比前后差异生成事件。
 
 ## 5. Op、事务与撤销
@@ -104,6 +104,7 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 - 每个 Op 在应用前完成全部校验，失败时这一层不会被改动；应用后返回逆 Op。
 - `Stage::transact(author, label, |tx| ...)`：一个撤销单元。闭包失败时，已经应用的 Op 按逆序撤回，不发事件，也不进撤销栈。提交时给每个被修改的 Loro 文档写一条提交信息 `{"author", "label"}`（供历史和审计）。
 - **按作者撤销：** 每个作者有自己的撤销/重做栈（最多 1000 步）。撤销只回放自己那一步的逆 Op；如果某个逆 Op 已经不适用（比如协作者删了这个 Prim），就跳过它，其余照常撤销。新的修改会清空该作者的重做栈。远端导入不进任何撤销栈。
+- **预览（对话框的“预览”）：** `Stage::preview(author, allow, |tx| ...)` 只改界面和渲染器读的内存镜像，不写 Loro 文档，所以预览里的值不会保存、不会同步给别人、不是撤销步骤，也不清重做栈；事件的 `origin` 是 `preview`。`Stage::end_preview()` 换回原来的镜像。真正的修改、撤销、重做和远端导入会先收回预览，对话框下一帧再显示一次（`bae_ui_motion` 的 `LivePreview`）。命令带参数 `"live_preview": true` 就按预览运行，`edit.revert_preview` 收回。
 - 层叠操作（新建/删除/移动工程层）和切换 Edit Target 不可撤销，单独发 `origin = stack` 的事件。
 
 ### 用户编辑被 Agent 提案盖住的属性（用户接手）
@@ -173,7 +174,7 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 
 ## 7. 事件
 
-`StageEvent { origin, author, sublayers, changes }`，`origin` 为 `local | undo | redo | remote | stack`。`Change`：
+`StageEvent { origin, author, sublayers, changes }`，`origin` 为 `local | undo | redo | remote | stack | preview`。`Change`：
 
 - `prim_created`、`prim_removed`（含子树）、`prim_moved`（`from == to` 表示重排）、`prim_changed`（类型、specifier、引用）
 - `attr_changed { path, attr, range }`：静态值和表达式的范围是全部时间；关键帧的范围是前一个关键帧到后一个关键帧，渲染缓存据此精确失效

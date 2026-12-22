@@ -34,9 +34,9 @@ fn dragging_an_end_of_the_layer_ruler_trims_the_layer() {
     let mut panel = LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
     let info = query::comp_info(&h.stage, &comp).unwrap();
-    // The ruler is the 22 points above the 28-point bar (window 1280 × 800);
+    // The ruler is the 22 points above the 48-point bar (window 1280 × 800);
     // its track starts 10 points in.
-    let y = 800.0 - 28.0 - 11.0;
+    let y = 800.0 - 48.0 - 11.0;
     let (left, width) = (10.0, 1260.0);
     let at = |t: f64| left + (t / info.duration.as_seconds()) as f32 * width;
     let from = pos2(at(0.0), y);
@@ -156,7 +156,7 @@ fn the_picture_zooms_and_pans_under_track_points_and_tools() {
         let mut panel = LayerPanel::new(None);
         h.frame("layer", &mut panel, Vec::new());
         // The middle of the picture, where the point is, beside its cross.
-        let area = pos2(640.0, (800.0 - 28.0 - 22.0) / 2.0);
+        let area = pos2(640.0, (800.0 - 48.0 - 22.0) / 2.0);
         let at = area + egui::vec2(6.0, 0.0);
         h.frame("layer", &mut panel, vec![Event::PointerMoved(at)]);
         h.frame("layer", &mut panel, Vec::new());
@@ -585,7 +585,7 @@ fn roto_span_handles_and_play_stop_follow_comp_frames() {
         ),
     );
     assert_eq!(now(), t(5));
-    let at = |t: Time| pos2(10. + 1260. * t.0 as f32 / info.duration.0 as f32, 736.);
+    let at = |t: Time| pos2(10. + 1260. * t.0 as f32 / info.duration.0 as f32, 744.);
     let from = at(info.duration - Time(dt));
     let to = at(t(8));
     let button = |pos, pressed| Event::PointerButton {

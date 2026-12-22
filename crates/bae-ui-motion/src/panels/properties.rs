@@ -829,7 +829,8 @@ fn count(stage: &Stage, item: &PrimPath, attr: &str, default: usize) -> usize {
 
 /// A gradient's colors left to right, along its midpoints' curves.
 fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
-    let mut mesh = egui::Mesh::default();
+    // The gradient's own colors, whatever the skin.
+    let mut mesh = theme::true_color_mesh(p.ctx());
     let mut ts = g.ramp_positions(15);
     ts.insert(0, 0.0);
     ts.push(1.0);
@@ -839,8 +840,9 @@ fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
         let c = Color32::from_rgb(cr, cg, cb);
         let x = r.left() + r.width() * t as f32;
         let i = mesh.vertices.len() as u32;
-        mesh.colored_vertex(pos2(x, r.top()), c);
-        mesh.colored_vertex(pos2(x, r.bottom()), c);
+        for y in [r.top(), r.bottom()] {
+            mesh.vertices.push(theme::true_color_vertex(pos2(x, y), c));
+        }
         if i >= 2 {
             mesh.add_triangle(i - 2, i - 1, i);
             mesh.add_triangle(i - 1, i, i + 1);
@@ -994,16 +996,19 @@ fn camera_settings_button(ui: &mut Ui, cx: &mut PanelContext<'_>) {
 /// A light's rows: Light Type, then its options (a falloff's radius and
 /// distance only with a falloff, AE).
 fn light_rows(stage: &Stage, light: &PrimPath) -> Vec<&'static str> {
-    let falloff = stage
-        .prim(light)
-        .and_then(|v| query::static_value(&v, "light:falloff"))
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_default();
+    // Falloff can have keys: with one that is not None.
+    let falls_off = stage.prim(light).is_some_and(|v| {
+        let some = |v: &Value| v.as_str().is_some_and(|t| t != "none");
+        v.attr("light:falloff").is_some_and(|a| {
+            a.value.as_ref().is_some_and(some) || a.keyframes.values().any(|k| some(&k.value))
+        })
+    });
     std::iter::once("light:type")
-        .chain(props::light_options(stage, light).into_iter().filter(|a| {
-            !(matches!(*a, "light:radius" | "light:falloff_distance")
-                && (falloff.is_empty() || falloff == "none"))
-        }))
+        .chain(
+            props::light_options(stage, light)
+                .into_iter()
+                .filter(|a| falls_off || !matches!(*a, "light:radius" | "light:falloff_distance")),
+        )
         .collect()
 }
 

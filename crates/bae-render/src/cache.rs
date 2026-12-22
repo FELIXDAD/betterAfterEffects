@@ -23,6 +23,7 @@ use rustc_hash::FxHashMap;
 use crate::GpuImage;
 use crate::input::Dependency;
 use std::hash::BuildHasher;
+use std::sync::Arc;
 
 /// Frame-local writes and submitted intermediates share the renderer's LRU budget.
 pub(crate) struct IntermediateImages<'a> {
@@ -75,10 +76,14 @@ pub struct FrameKey {
 
 #[derive(Debug)]
 struct Entry<T> {
+    reads: Option<Arc<bae_anim::FrameReads>>,
     value: T,
     history: bool,
     bytes: u64,
-    deps: Vec<Dependency>,
+    /// The prims of the frame's [`Dependency`] list, shared with the frames
+    /// around it, and the time of each.
+    paths: Arc<[PrimPath]>,
+    times: Box<[Time]>,
     content_hash: u64,
     last_used: u64,
     /// An edit may have changed it: not served until its content key is
@@ -153,6 +158,9 @@ impl Drop for RetainedGpuBytes {
 #[derive(Debug)]
 pub struct FrameCache<T> {
     entries: FxHashMap<FrameKey, Entry<T>>,
+    /// The lists of prims frames were stored with last, newest first
+    /// ([`FrameCache::share_paths`]).
+    paths: std::collections::VecDeque<Arc<[PrimPath]>>,
     clock: u64,
     stats: CacheStats,
     /// The budget it also counts against ([`FrameCache::shared`]).
@@ -168,6 +176,7 @@ impl<T> FrameCache<T> {
     pub fn new(budget: u64) -> Self {
         Self {
             entries: FxHashMap::default(),
+            paths: std::collections::VecDeque::new(),
             clock: 0,
             stats: CacheStats {
                 budget,
@@ -379,19 +388,42 @@ impl<T> FrameCache<T> {
             self.account();
         }
         self.stats.bytes += bytes;
+        let paths = self.share_paths(&deps);
         self.entries.insert(
             key,
             Entry {
+                reads: None,
                 history,
                 value,
                 bytes,
-                deps,
+                paths,
+                times: deps.iter().map(|d| d.time).collect(),
                 content_hash,
                 last_used: self.clock,
                 suspect: false,
             },
         );
         self.account();
+    }
+
+    /// The prims of `deps`, as one list with the frames stored lately that
+    /// have the same ones: most frames of a comp do, and a change is then
+    /// matched against each list once, not once for every frame.
+    fn share_paths(&mut self, deps: &[Dependency]) -> Arc<[PrimPath]> {
+        /// Frames are rendered on several threads and for several requests, so
+        /// those of two spans of a comp come in turns.
+        const LISTS: usize = 16;
+        let same = |list: &Arc<[PrimPath]>| {
+            list.len() == deps.len() && list.iter().zip(deps).all(|(path, d)| *path == d.path)
+        };
+        let found = self.paths.iter().position(same);
+        let list = match found.and_then(|i| self.paths.remove(i)) {
+            Some(list) => list,
+            None => deps.iter().map(|d| d.path.clone()).collect(),
+        };
+        self.paths.push_front(list.clone());
+        self.paths.truncate(LISTS);
+        list
     }
 
     /// A feedback effect's earlier surfaces: only the newest are worth keeping
@@ -522,6 +554,31 @@ impl<T> FrameCache<T> {
         }
     }
 
+    /// The expression inputs for this evaluation. Replace them even if
+    /// the pixels match: switching branches can give the same value today.
+    pub fn set_reads(&mut self, key: &FrameKey, reads: Arc<bae_anim::FrameReads>) {
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.reads = Some(reads);
+        }
+    }
+
+    /// Confirmed pixels can now come from different layers or sample times.
+    pub fn confirm_with(
+        &mut self,
+        key: &FrameKey,
+        deps: &[Dependency],
+        reads: Arc<bae_anim::FrameReads>,
+    ) {
+        if self.entries.contains_key(key) {
+            let paths = self.share_paths(deps);
+            let entry = self.entries.get_mut(key).expect("just looked");
+            entry.suspect = false;
+            entry.paths = paths;
+            entry.times = deps.iter().map(|d| d.time).collect();
+            entry.reads = Some(reads);
+        }
+    }
+
     /// The frame's content key was found unchanged: it is served again.
     pub fn confirm(&mut self, key: &FrameKey) {
         if let Some(entry) = self.entries.get_mut(key) {
@@ -549,29 +606,37 @@ impl<T> FrameCache<T> {
                 _ => None,
             })
             .collect();
-        self.entries
-            .iter()
-            .filter(|(_, entry)| {
-                event.changes.iter().any(|c| {
-                    if let Some((_, comp, range)) = created
-                        .iter()
-                        .find(|(layer, ..)| layer.is_prefix_of(c.path()))
-                    {
-                        return entry
-                            .deps
-                            .iter()
-                            .any(|d| d.path == *comp && range.contains(d.time));
-                    }
-                    if entry.history
-                        && let Change::AttrChanged { path, .. } = c
-                    {
-                        return entry.deps.iter().any(|d| related(&d.path, path));
-                    }
-                    affects(c, &entry.deps)
-                })
-            })
-            .map(|(key, _)| key.clone())
-            .collect()
+        // What each change means to a list of prims, by the list.
+        let mut lists: FxHashMap<*const PrimPath, Vec<Touch>> = FxHashMap::default();
+        let touches = |paths: &[PrimPath]| -> Vec<Touch> {
+            let on = |c| {
+                let new = created
+                    .iter()
+                    .find(|(l, ..)| l.is_prefix_of(Change::path(c)));
+                match new {
+                    Some((_, comp, range)) => Touch::At {
+                        deps: places(paths, |p| p == comp),
+                        range: *range,
+                        switch: false,
+                        history: None,
+                    },
+                    None => Touch::of(c, paths),
+                }
+            };
+            event.changes.iter().map(on).collect()
+        };
+        let mut hit = Vec::new();
+        for (key, entry) in &self.entries {
+            let reads = |c| entry.reads.as_ref().is_some_and(|r| r.touched_by(c));
+            let touches = lists
+                .entry(entry.paths.as_ptr())
+                .or_insert_with(|| touches(&entry.paths));
+            let touched = |touch: &Touch| touch.hits(&entry.times, entry.history);
+            if touches.iter().any(touched) || event.changes.iter().any(reads) {
+                hit.push(key.clone());
+            }
+        }
+        hit
     }
 
     /// Drops everything.
@@ -596,47 +661,82 @@ impl<T> FrameCache<T> {
     }
 }
 
-/// Whether `change` can alter a frame built from `deps`.
-pub fn affects(change: &Change, deps: &[Dependency]) -> bool {
-    match change {
-        Change::AttrChanged { path, attr, range } => {
-            // The most specific dependencies covering `path` decide, in their own
-            // time base; a layer that does not show in the frame only through
-            // the switches that could make it show.
-            let affected = |dep: &Dependency| {
-                if dep.time == Dependency::INACTIVE {
-                    dep.path == *path && Dependency::SWITCHES.contains(&attr.as_str())
-                } else {
-                    range.contains(dep.time)
-                }
-            };
-            let mut best_depth = None;
-            let mut hit = false;
-            for dep in deps.iter().filter(|d| d.path.is_prefix_of(path)) {
-                let depth = dep.path.depth();
-                match best_depth {
-                    Some(best) if depth < best => {}
-                    Some(best) if depth == best => hit |= affected(dep),
-                    _ => {
-                        best_depth = Some(depth);
-                        hit = affected(dep);
-                    }
+/// What a change means to the frames built from one list of prims: which of
+/// their times decide.
+#[derive(Debug)]
+enum Touch {
+    /// All of the frames, or none.
+    All(bool),
+    /// Those with the time of one of `deps` (places in the list) in `range`.
+    /// A prim that does not show in the frame counts only if the change is to
+    /// one of the `switch`es that could make it show. `history`: whether
+    /// frames that carry earlier ones change, at whatever time.
+    At {
+        deps: Vec<u32>,
+        range: TimeRange,
+        switch: bool,
+        history: Option<bool>,
+    },
+    /// Those in which one of the prims at these places shows.
+    Shown(Vec<u32>),
+}
+
+impl Touch {
+    fn of(change: &Change, paths: &[PrimPath]) -> Self {
+        match change {
+            Change::AttrChanged { path, attr, range } => {
+                // The most specific dependencies covering `path` decide, in
+                // their own time base.
+                let covering = paths.iter().filter(|p| p.is_prefix_of(path));
+                let depth = covering.map(PrimPath::depth).max();
+                let deps = places(paths, |p| Some(p.depth()) == depth && p.is_prefix_of(path));
+                let itself = deps.first().is_some_and(|&i| paths[i as usize] == *path);
+                Touch::At {
+                    deps,
+                    range: *range,
+                    switch: itself && Dependency::SWITCHES.contains(&attr.as_str()),
+                    history: Some(paths.iter().any(|p| related(p, path))),
                 }
             }
-            hit
-        }
-        Change::PrimMoved { from, to } => deps
-            .iter()
-            .any(|d| related(&d.path, from) || related(&d.path, to)),
-        // A removed layer changes only the frames it showed in (AE).
-        Change::PrimRemoved { path } if deps.iter().any(|d| d.path == *path) => deps
-            .iter()
-            .any(|d| path.is_prefix_of(&d.path) && d.time != Dependency::INACTIVE),
-        other => {
-            let path = other.path();
-            deps.iter().any(|d| related(&d.path, path))
+            Change::PrimMoved { from, to } => {
+                Touch::All(paths.iter().any(|p| related(p, from) || related(p, to)))
+            }
+            // A removed layer changes only the frames it showed in (AE).
+            Change::PrimRemoved { path } if paths.contains(path) => {
+                Touch::Shown(places(paths, |p| path.is_prefix_of(p)))
+            }
+            other => Touch::All(paths.iter().any(|p| related(p, other.path()))),
         }
     }
+
+    /// Whether the frame sampled at `times` can look different; `carries`
+    /// earlier frames (a feedback effect's).
+    fn hits(&self, times: &[Time], carries: bool) -> bool {
+        let time = |i: &u32| times[*i as usize];
+        match self {
+            Touch::All(all) => *all,
+            Touch::At {
+                history: Some(changed),
+                ..
+            } if carries => *changed,
+            Touch::At {
+                deps,
+                range,
+                switch,
+                ..
+            } => deps.iter().any(|i| match time(i) {
+                Dependency::INACTIVE => *switch,
+                time => range.contains(time),
+            }),
+            Touch::Shown(deps) => deps.iter().any(|i| time(i) != Dependency::INACTIVE),
+        }
+    }
+}
+
+/// Where in `paths` the ones are that `is` says.
+fn places(paths: &[PrimPath], is: impl Fn(&PrimPath) -> bool) -> Vec<u32> {
+    let all = paths.iter().enumerate();
+    all.filter(|(_, p)| is(p)).map(|(i, _)| i as u32).collect()
 }
 
 fn related(a: &PrimPath, b: &PrimPath) -> bool {
@@ -746,6 +846,64 @@ mod tests {
             comp: p("/comps/main"),
             time: Time::from_flicks(t),
             request: 0,
+        }
+    }
+
+    fn affects(change: &Change, deps: &[Dependency]) -> bool {
+        let paths: Vec<PrimPath> = deps.iter().map(|d| d.path.clone()).collect();
+        let times: Vec<Time> = deps.iter().map(|d| d.time).collect();
+        Touch::of(change, &paths).hits(&times, false)
+    }
+
+    /// How long one edit takes to find the frames it changes, with a cached
+    /// work area of a comp with many layers, some with expressions, and one
+    /// frame to be stored.
+    #[test]
+    #[ignore = "timing"]
+    fn finding_the_frames_an_edit_changes() {
+        use bae_anim::FrameReads;
+        for (frames, layers) in [(600, 300), (2400, 300), (600, 1000)] {
+            let paths: Vec<PrimPath> = (0..layers)
+                .map(|i| p(&format!("/comps/main/layers/L{i}")))
+                .collect();
+            let mut cache: FrameCache<u32> = FrameCache::new(1 << 30);
+            let mut stored = std::time::Duration::ZERO;
+            for t in 0..frames {
+                let time = Time::from_flicks(t);
+                let mut deps = vec![Dependency {
+                    path: p("/comps/main"),
+                    time,
+                }];
+                let mut reads = FrameReads::default();
+                for (i, path) in paths.iter().enumerate() {
+                    deps.push(Dependency {
+                        path: path.clone(),
+                        time,
+                    });
+                    if i % 7 == 0 {
+                        reads.sample_comp(path, time);
+                    }
+                }
+                let start = std::time::Instant::now();
+                cache.insert(key(t), 0, 1, deps, 1);
+                stored += start.elapsed();
+                cache.set_reads(&key(t), std::sync::Arc::new(reads));
+            }
+            let edit = event(vec![Change::AttrChanged {
+                path: paths[1].clone(),
+                attr: "transform:rotation".into(),
+                range: TimeRange::new(Time::from_flicks(0), Time::from_flicks(10)),
+            }]);
+            let start = std::time::Instant::now();
+            let mut hit = 0;
+            for _ in 0..50 {
+                hit = cache.suspect_with(&edit, |_| None);
+            }
+            eprintln!(
+                "{frames} frames of {layers} layers: {:.3} ms per edit, {hit} frames; {:.4} ms per frame stored",
+                start.elapsed().as_secs_f64() * 1000. / 50.,
+                stored.as_secs_f64() * 1000. / frames as f64
+            );
         }
     }
 

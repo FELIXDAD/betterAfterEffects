@@ -111,6 +111,71 @@ fn run_with(h: &mut Ui, params: serde_json::Value) {
     assert!(dialogs.open.is_none(), "{:?}", dialogs.open);
 }
 
+/// A script finds a layer's visible edges as FMT's anchor buttons do: in a
+/// duplicate comp, with a white Fill, a binary search of `sampleImage` areas
+/// 16384 px wide in one text expression; then the same for the next click.
+/// Solids answer in their own pixels, shapes in the comp's (AE 26.2).
+#[test]
+fn a_script_measures_visible_edges_through_sample_image() {
+    let Some(gpu) = gpu() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    h.state()
+        .app
+        .resource::<bae_ui_motion::script_services::Desktop>()
+        .unwrap()
+        .use_gpu(&gpu);
+    run(
+        &mut h,
+        r#"
+        function edges(layer) {
+            var comp = layer.containingComp.duplicate(), copy = comp.layer(layer.index), out;
+            copy.property("ADBE Effect Parade").addProperty("ADBE Fill").property("ADBE Fill-0002").setValue([1, 1, 1, 1]);
+            var probe = comp.layers.addText("");
+            probe.moveToEnd();
+            probe.enabled = false;
+            var doc = probe.property("ADBE Text Properties").property("ADBE Text Document");
+            doc.expression = [
+                "var L=thisComp.layer(" + copy.index + "),X0=-30000,Y0=-30000,X1=31000,Y1=31000;",
+                "function hit(l,t,r,b){var x,y,x1,y1;for(y=t;y<b;y+=16384){y1=Math.min(y+16384,b);for(x=l;x<r;x+=16384){x1=Math.min(x+16384,r);if(L.sampleImage([(x+x1-1)/2,(y+y1-1)/2],[(x1-x)/2,(y1-y)/2],true,0)[0]>0){return true;}}}return false;}",
+                "function edge(axis,high){var lo=axis==0?X0:Y0,hi=axis==0?X1:Y1,mid,present;while(hi-lo>1){mid=Math.floor((lo+hi)/2);present=axis==0?(high?hit(mid,Y0,hi,Y1):hit(lo,Y0,mid,Y1)):(high?hit(X0,mid,X1,hi):hit(X0,lo,X1,mid));if(present){if(high){lo=mid;}else{hi=mid;}}else{if(high){hi=mid;}else{lo=mid;}}}return high?hi:lo;}",
+                "[edge(0,false),edge(1,false),edge(0,true),edge(1,true)].join(',');"
+            ].join("\n");
+            out = doc.valueAtTime(0, false).text;
+            comp.remove();
+            return out;
+        }
+        function check(layer, want) {
+            var got = edges(layer);
+            if (got !== want) throw Error(layer.name + ": " + got + ", expected " + want);
+        }
+        var c = app.project.items.addComp("Edges", 400, 300, 1, 2, 25);
+        var solid = c.layers.addSolid([0, 0, 1], "solid", 200, 100, 1);
+        solid.property("ADBE Transform Group").property("ADBE Position").setValue([120, 90]);
+        solid.property("ADBE Transform Group").property("ADBE Rotate Z").setValue(30);
+        var mask = solid.property("ADBE Mask Parade").addProperty("ADBE Mask Atom"), path = new Shape();
+        path.vertices = [[20, 10], [150, 10], [150, 80], [20, 80]];
+        path.closed = true;
+        mask.property("ADBE Mask Shape").setValue(path);
+        var shape = c.layers.addShape(), xf = shape.property("ADBE Transform Group");
+        shape.name = "shape";
+        var items = shape.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group").property("ADBE Vectors Group");
+        items.addProperty("ADBE Vector Shape - Rect").property("ADBE Vector Rect Size").setValue([100, 50]);
+        items.addProperty("ADBE Vector Graphic - Fill");
+        items.addProperty("ADBE Vector Graphic - Stroke").property("ADBE Vector Stroke Width").setValue(10);
+        xf.property("ADBE Position").setValue([40, 200]);
+        xf.property("ADBE Scale").setValue([200, 100]);
+        // The stroke's outline is 110 × 60: 220 × 60 around 40, 200.
+        for (var click = 0; click < 2; click += 1) {
+            check(solid, "20,10,150,80");
+            check(shape, "-70,170,150,230");
+        }
+        "#,
+    );
+}
+
 /// `valueAtTime(t, false)` runs the expression, and the pixels its
 /// `sampleImage` reads are drawn by the app's renderer (as FMT's anchor
 /// buttons measure a layer's visible bounds), as the project stands after
@@ -356,6 +421,81 @@ fn jsx_render_waits_for_all_output_modules() {
         let image = std::fs::read(dir.path().join(name)).unwrap();
         assert!(image.starts_with(b"\x89PNG\r\n\x1a\n"));
     }
+}
+
+/// A script that waits for another program on the network does not hold up the
+/// UI, and its palette stays. It goes on with the answer, and what it left open
+/// is closed when it ends.
+#[test]
+fn a_script_waits_for_the_network_beside_the_ui() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::time::{Duration, Instant};
+
+    const ANSWER_AFTER: Duration = Duration::from_millis(1500);
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let companion = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut lines = BufReader::new(stream);
+        let mut line = String::new();
+        lines.read_line(&mut line).unwrap();
+        std::thread::sleep(ANSWER_AFTER);
+        lines.get_mut().write_all("你好\n".as_bytes()).unwrap();
+        // Until the script closes it.
+        lines.read_to_end(&mut Vec::new()).unwrap();
+        line
+    });
+    let source = format!(
+        r#"var w = new Window("palette", "Companion");
+        w.add("button", undefined, "Ask").onClick = function () {{
+            var s = new Socket();
+            s.timeout = 10;
+            if (!s.open("{address}", "UTF-8")) throw Error(s.error);
+            s.writeln("ping");
+            var name = s.readln();
+            app.project.items.addComp(name || s.error, 100, 100, 1, 1, 25);
+            w.close();
+        }};
+        w.show();"#
+    );
+    let start = |h: &mut Ui, params| {
+        h.state_mut()
+            .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
+    };
+    let windows = |h: &Ui| {
+        let all = h.state().app.resource::<bae_script::ScriptWindows>();
+        all.unwrap().windows()
+    };
+    start(&mut h, json!({"source": source, "interactive": true}));
+    let palette = windows(&h).pop().expect("the palette");
+    let button = palette.tree["children"][0]["id"].clone();
+    let click = json!({"id": button, "kind": "onClick"});
+    start(&mut h, json!({"window": palette.id, "event": click}));
+    let (begun, mut slowest, mut frames) = (Instant::now(), Duration::ZERO, 0);
+    while let Some(window) = windows(&h).pop() {
+        assert!(begun.elapsed() < Duration::from_secs(30), "no answer");
+        assert_eq!(window.tree["type"], "application");
+        assert_eq!(window.behind.unwrap()["type"], "palette");
+        let frame_began = Instant::now();
+        frame(&mut h);
+        slowest = slowest.max(frame_began.elapsed());
+        frames += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(begun.elapsed() >= ANSWER_AFTER);
+    assert!(
+        frames > 5 && slowest < ANSWER_AFTER / 2,
+        "{frames}: {slowest:?}"
+    );
+    let stage = h.state().doc.stage();
+    let names: Vec<_> = query::comps(stage)
+        .iter()
+        .map(|comp| query::display_name_of(stage, comp))
+        .collect();
+    assert_eq!(names, ["你好"]);
+    assert_eq!(companion.join().unwrap(), "ping\n");
 }
 
 #[test]

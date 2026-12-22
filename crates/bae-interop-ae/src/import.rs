@@ -32,7 +32,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::format::Interchange;
-use crate::mapping::{self, Conv};
+use crate::mapping;
 use crate::names;
 use crate::report::{EntryKind, ImportReport};
 use crate::time::{bae_rate, comp_to_layer, import_time};
@@ -184,7 +184,14 @@ pub fn plan_import(
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
     let base_dir = file.parent().unwrap_or(Path::new("."));
     let project_dir = options.project_dir.as_deref().map(Path::new);
-    let search = crate::relink::ProjectSearch::new(base_dir, doc);
+    // The footage files, many at a time: a disk can be slow, or away.
+    let search = crate::relink::ProjectSearch::new(base_dir, project_dir, doc);
+    let assets: Vec<_> = items
+        .iter()
+        .filter(|(_, _, kind)| *kind == "asset")
+        .map(|(old, tree, _)| (old, *tree))
+        .collect();
+    let mut files = search.find_all(&assets).into_iter();
     for (old, tree, kind) in &items {
         let new = &placed[old];
         let mut t = (*tree).clone();
@@ -198,7 +205,11 @@ pub fn plan_import(
             "asset" => {
                 ctx.rewrite_tree(&mut t, &[], None);
                 ctx.report.assets.push(new.clone());
-                crate::relink::relink(&mut t, old, doc, &search, project_dir, &mut ctx.report);
+                let report = &mut ctx.report;
+                let file = files.next().expect("one for each asset");
+                if crate::relink::relink(&mut t, old, doc, file, report) {
+                    report.changed_footage.push(new.clone());
+                }
                 crate::relink::mark_vector_footage(&mut t);
             }
             _ => ctx.rewrite_tree(&mut t, &[], None),
@@ -570,6 +581,21 @@ impl Importer<'_> {
                 });
             }
         }
+        // When paint strokes show: layer times.
+        for effect in t
+            .children
+            .iter_mut()
+            .filter(|c| c.name == "effects")
+            .flat_map(|c| &mut c.children)
+        {
+            for stroke in &mut effect.children {
+                if stroke.spec.prim_type.as_ref() == Some(&PrimType::PAINT_STROKE) {
+                    for attr in ["in_point", "out_point"] {
+                        convert_time(&mut stroke.spec, attr, |v| import_time(v, ae, bae));
+                    }
+                }
+            }
+        }
         self.report.counts.layers += 1;
         self.rewrite_tree(t, &crumbs[..crumbs.len() - 1], Some(&clock));
     }
@@ -627,7 +653,7 @@ impl Importer<'_> {
         let def = effect.as_ref().and_then(|m| self.effect_def_of(m, &attrs));
         if let Some(m) = &effect {
             self.report.counts.effects += 1;
-            if def.is_none() {
+            if def.is_none() && bae_model::effect::left_out(m).is_none() {
                 self.report.add(
                     EntryKind::Effect,
                     crumbs,
@@ -722,6 +748,9 @@ impl Importer<'_> {
                 "camera:type".into(),
                 AttrSpec::with_value(Value::Enum(ty.into())),
             );
+        }
+        if ty == "ShapeOperator" {
+            mapping::shape_operator(&mut out);
         }
         if ty == "TextSelector" {
             if let Some(kind) = mapping::selector_type(&out) {
@@ -825,7 +854,7 @@ impl Importer<'_> {
             if let Some(what) = unused_setting(ty, &path, &a) {
                 self.report
                     .add(EntryKind::Property, crumbs, &match_path(&path), what);
-            } else if is_authored(&a) && !quiet(&path) {
+            } else if is_authored(&a) && !quiet(&path) && !mapping::is_index_range(ty, &path) {
                 self.report.add(
                     EntryKind::Property,
                     crumbs,
@@ -835,14 +864,14 @@ impl Importer<'_> {
             }
             return (name, a);
         };
-        match convert(&a, m.conv) {
+        match convert(&a, m) {
             Some(b)
                 if schema::attr_def(prim_type, m.attr).is_none()
                     || b.value.as_ref().is_none_or(|v| {
                         schema::check_value(&PrimPath::root(), Some(prim_type), m.attr, v).is_ok()
                     }) =>
             {
-                if a.keyframes.len() > 1 && b.keyframes.is_empty() && !m.conv.keeps_keyframes() {
+                if a.keyframes.len() > 1 && b.keyframes.is_empty() && !keeps_keyframes(m) {
                     self.report.add(
                         EntryKind::Property,
                         crumbs,
@@ -1128,9 +1157,7 @@ fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'s
         ("TextAnimator", m) if !m.starts_with("ADBE 3DText") => {
             let default = match m {
                 "ADBE Text Fill Opacity" | "ADBE Text Stroke Opacity" => 100.0,
-                "ADBE Text Character Range"
-                | "ADBE Text Character Change Type"
-                | "ADBE Text Track Type" => 1.0,
+                "ADBE Text Character Range" => 1.0,
                 "ADBE Text Line Anchor" => 50.0,
                 _ => 0.0,
             };
@@ -1182,6 +1209,8 @@ pub(crate) fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
             Value::Float(o),
         ) => (*o - 100.0).abs() < 1e-9,
         ("animator:character_range", v) => v.as_str() == Some("preserve_case_digits"),
+        ("animator:tracking_type", v) => v.as_str() == Some("before_and_after"),
+        ("animator:character_alignment", v) => v.as_str() == Some("left_or_top"),
         ("animator:fill_color" | "animator:stroke_color", Value::Color(c)) => {
             close(c, &[1.0, 0.0, 0.0, 1.0])
         }
@@ -1226,7 +1255,14 @@ pub fn carried_definition(attrs: &BTreeMap<String, AttrSpec>) -> Option<EffectDe
 
 /// An attribute's value and keyframes through `conv`; `None` when a value
 /// does not convert.
-pub(crate) fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
+/// Whether BAE's attribute keeps the keyframes of AE's property.
+pub(crate) fn keeps_keyframes(m: &mapping::PropertyMap) -> bool {
+    m.conv.keeps_keyframes()
+        || schema::attr_def(&PrimType::new(m.prim), m.attr).is_some_and(|d| d.animatable)
+}
+
+pub(crate) fn convert(a: &AttrSpec, m: &mapping::PropertyMap) -> Option<AttrSpec> {
+    let conv = m.conv;
     let mut out = AttrSpec {
         value: None,
         keyframes: BTreeMap::new(),
@@ -1235,7 +1271,7 @@ pub(crate) fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
     if let Some(v) = &a.value {
         out.value = Some(conv.import(v)?);
     }
-    if conv.keeps_keyframes() {
+    if keeps_keyframes(m) {
         for (t, k) in &a.keyframes {
             out.keyframes.insert(
                 *t,

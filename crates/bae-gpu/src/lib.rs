@@ -35,6 +35,7 @@ pub mod transfer;
 pub mod viewport;
 pub mod warm_up;
 pub mod wgsl_text;
+mod writes;
 
 pub use caps::{GpuCapabilities, GpuReport, optional_features};
 pub use context::{
@@ -54,3 +55,4 @@ pub use warm_up::WarmUp;
 pub use wgpu;
 #[cfg(windows)]
 pub use wgpu_hal::dx12::set_fxc_cache_directory;
+pub use writes::LaterWrites;

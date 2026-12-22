@@ -55,6 +55,26 @@ if args.size == "192x128":
         "-pix_fmt", "yuv422p10le", "-threads", "1", str(args.out / "h264-422-10.mp4"),
     ], check=True)
 
+# Red and blue rows by turns, which only full chroma rows keep apart.
+if args.size == "192x128":
+    rows = ("color=black:s=128x64:r=25:d=0.12,format=gbrp,"
+            "geq=r='if(mod(Y,2),0,255)':g=0:b='if(mod(Y,2),255,0)',"
+            "scale=out_color_matrix=bt709:out_range=tv,format=")
+    for name, pixels, codec in [
+        ("h264-422-10-rows", "yuv422p10le",
+         ["libx264", "-profile:v", "high422", "-bsf:v", "filter_units=remove_types=6"]),
+        ("hevc-444-10-rows", "yuv444p10le",
+         ["libx265", "-profile:v", "main444-10", "-tag:v", "hvc1",
+          "-x265-params", "log-level=error:info=0"]),
+    ]:
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", rows + pixels,
+            "-c:v", *codec, "-crf", "6", "-threads", "1",
+            "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            "-color_range", "tv", "-map_metadata", "-1", "-fflags", "+bitexact",
+            str(args.out / f"{name}.mp4"),
+        ], check=True)
+
 # An open GOP with pictures 18 and 19 presented before the CRA at 20.
 # The luma ramp identifies the displayed frame, including the last GOP.
 if args.size == "192x128":

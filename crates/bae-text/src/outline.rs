@@ -134,24 +134,38 @@ pub fn char_outlines(layout: &TextLayout) -> Vec<CharOutline> {
 /// Text, animators and Path Options (an empty layout for other layers).
 pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayout {
     let Some(doc) = &layer.text else {
-        return TextLayout::empty(TextPaint {
-            fill: None,
-            stroke: None,
-            stroke_over_fill: false,
-        });
+        return TextLayout::empty(TextPaint::NONE);
     };
-    let mut layout = crate::animator::layout_animated(fonts, doc, &layer.text_animators);
+    let path = layer.text_path.as_ref().and_then(|options| {
+        let mask = layer.masks.iter().find(|m| m.path == options.mask)?;
+        Some((&mask.shape, options))
+    });
+    let mut layout = layout_source(
+        fonts,
+        &bae_anim::SourceText {
+            doc,
+            animators: &layer.text_animators,
+            anchor: layer.text_anchor,
+            path,
+        },
+    );
     layout.fill_and_stroke = layer.text_fill_and_stroke;
+    layout.blend = layer
+        .text_character_blend
+        .as_deref()
+        .filter(|_| !layer.switches.per_char_3d)
+        .and_then(bae_vector::BlendMode::from_token)
+        .unwrap_or_default();
+    layout
+}
+
+/// The layout of a layer's text with its animators and Path Options.
+pub(crate) fn layout_source(fonts: &mut FontSystem, text: &bae_anim::SourceText<'_>) -> TextLayout {
+    let mut layout = crate::animator::layout_anchored(fonts, text.doc, text.animators, text.anchor);
     // Text on a path (AE: Path Options with a mask chosen).
-    if let Some(options) = &layer.text_path
-        && let Some(mask) = layer.masks.iter().find(|m| m.path == options.mask)
-    {
-        crate::path::place_on_path(
-            &mut layout,
-            &mask.shape,
-            options,
-            &doc.paragraph.justification,
-        );
+    if let Some((path, options)) = text.path {
+        let justification = &text.doc.paragraph.justification;
+        crate::path::place_on_path(&mut layout, path, options, justification);
     }
     layout
 }

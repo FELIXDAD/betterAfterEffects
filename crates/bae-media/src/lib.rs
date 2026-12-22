@@ -49,6 +49,7 @@ pub mod apple;
 pub mod audio;
 mod audio_fx;
 mod cache;
+pub mod component;
 pub mod conform;
 pub mod export;
 mod frame;
@@ -90,6 +91,7 @@ pub use meta::{
     MatrixCoefficients, MediaInfo, MediaKind, PixelAspect, SampleType, SequenceInfo,
     TransferFunction, VideoInfo,
 };
+pub use mp4::picture_size;
 pub use orientation::Orientation;
 pub use sequence::{ImageSequence, ImageSequenceSource, detect_sequence};
 pub use source::{MediaError, MediaFormat, MediaFormats, MediaSource, OpenOptions, SequenceMode};
@@ -115,6 +117,7 @@ pub fn builtin_formats() -> Vec<Arc<dyn MediaFormat>> {
     formats.push(Arc::new(apple::AvFoundationFormat));
     #[cfg(windows)]
     formats.push(Arc::new(media_foundation::MediaFoundationFormat));
+    formats.push(Arc::new(component::Movies));
     formats
 }
 

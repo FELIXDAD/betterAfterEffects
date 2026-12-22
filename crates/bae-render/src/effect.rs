@@ -531,6 +531,9 @@ impl LayerKind {
 /// effect needs (the equivalents of AE's `PF_InData`), with typed accessors.
 #[derive(Clone, Copy, Debug)]
 pub struct EffectParams<'a> {
+    /// The auxiliary source uses the output grid and covers just the requested
+    /// region. Its image rect is a crop, not the size of the source layer.
+    pub aligned_layer_roi: bool,
     /// Previous complete surface selected by a temporal feedback effect.
     pub previous_frame: Option<&'a GpuImage>,
     /// The instance (prim, effect ID, values).
@@ -631,6 +634,7 @@ impl<'a> EffectParams<'a> {
         effect.path.hash(&mut h);
         Self {
             effect,
+            aligned_layer_roi: false,
             previous_frame: None,
             translated_values: None,
             parameter_samples: &[],
@@ -886,6 +890,25 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Whether the effect repeats the pixels at its input's edges and draws
+    /// nothing beyond: its input is then the layer's whole box, whatever its
+    /// masks leave of it.
+    fn repeats_edges(&self, _instance: &RenderEffect) -> bool {
+        false
+    }
+
+    /// Where the effect draws on a shape or text that covers only `ink` of
+    /// the composition-sized surface its effects run on (`layer_bounds`), or
+    /// `None` when it has to see all of that surface. `Some` promises the
+    /// same pixels from an input cropped to `ink` as from the whole surface,
+    /// nothing outside the returned bounds (which may go beyond its
+    /// [`Self::output_bounds`] on the whole surface), and nothing at all for a
+    /// surface without pixels. In render pixels, like those bounds.
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        (self.filters_transformed_vectors(params.effect) && !self.repeats_edges(params.effect))
+            .then(|| self.output_bounds(params, ink))
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false
@@ -906,6 +929,12 @@ pub trait Effect: Send + Sync {
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()
+    }
+
+    /// Can a single equal-sized layer source be sampled at the output pixel
+    /// centers, without a halo? See [`EffectParams::aligned_layer_roi`].
+    fn accepts_aligned_layer_roi(&self) -> bool {
+        false
     }
 
     /// Masks of its own layer this instance reads. Default: none.

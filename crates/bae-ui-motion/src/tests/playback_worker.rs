@@ -632,8 +632,12 @@ fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
     loop {
         poll(&mut worker, &h);
         if let Some(report) = worker.fill_cache(&mut pass, rate, 1) {
-            assert_eq!(report.reason, crate::session::CacheEnd::Complete);
-            break;
+            if report.reason == crate::session::CacheEnd::Complete {
+                break;
+            }
+            // Another test's viewer changed the display colors, which all
+            // viewers share: the frames went.
+            pass.next = 0;
         }
         assert!(Instant::now() < deadline, "cache stalled at {}", pass.next);
         std::thread::sleep(Duration::from_millis(5));
@@ -656,17 +660,20 @@ fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
     worker.simulate_memory(16 * gib, 4 * gib, true, secs(25));
     poll(&mut worker, &h);
     assert!(worker.ram_budget() < budget);
+    assert_eq!(worker.cached_in_ram(), FRAMES as usize);
     worker.simulate_memory(16 * gib, gib / 2, false, secs(30));
     poll(&mut worker, &h);
     let short = worker.ram_budget();
-    assert!(short < budget);
-    // Memory back: not within a minute of shrinking, then once it stayed.
-    for at in [60, 81] {
+    // Never nothing: these frames would be drawn again on every loop.
+    assert_eq!(short, gib / 4);
+    assert_eq!(worker.cached_in_ram(), FRAMES as usize);
+    // Memory back: not right after shrinking, then once it stayed.
+    for at in [35, 36] {
         worker.simulate_memory(16 * gib, 5 * gib, false, secs(at));
         poll(&mut worker, &h);
         assert_eq!(worker.ram_budget(), short, "{at} s");
     }
-    worker.simulate_memory(16 * gib, 5 * gib, false, secs(92));
+    worker.simulate_memory(16 * gib, 5 * gib, false, secs(41));
     poll(&mut worker, &h);
     assert_eq!(worker.ram_budget(), budget);
 }
@@ -1170,4 +1177,325 @@ fn edits_faster_than_frames_do_not_stop_playback() {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
+}
+
+#[test]
+fn remote_edit_keeps_unrelated_hidden_and_trimmed_frames_on_the_gpu() {
+    use bae_model::{PrimPath, Stage, Sublayer, SublayerId, Value};
+    use serde_json::json;
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let hidden: PrimPath = serde_json::from_value(
+        h.run(
+            "layer.create",
+            json!({"comp":comp,"kind":"solid","color":[0.,0.,1.,1.]}),
+        )["path"]
+            .clone(),
+    )
+    .unwrap();
+    let (_, other, _) = h.comp_with_layers();
+    let later: PrimPath = serde_json::from_value(
+        h.run(
+            "layer.create",
+            json!({"comp":comp,"kind":"solid","color":[0.,1.,0.,1.]}),
+        )["path"]
+            .clone(),
+    )
+    .unwrap();
+    let rate = FrameRate::FPS_60;
+    h.run(
+        "attr.set_expression",
+        json!({"path":solid,"attr":"transform:opacity","source":"50 + 20 * Math.sin(time)"}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path":hidden,"attr":"enabled","value":Value::Bool(false)}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path":later,"attr":"in_point","value":Value::Time(rate.frame_to_time(10))}),
+    );
+    let id = SublayerId::root();
+    let mut peer = Stage::from_sublayers(vec![
+        Sublayer::from_snapshot(
+            id.clone(),
+            &h.stage.sublayer(&id).unwrap().export_snapshot().unwrap(),
+        )
+        .unwrap(),
+    ])
+    .unwrap();
+    let mut edit = |h: &mut super::Harness, p: &PrimPath, attr: &str, value: Value| {
+        h.reg
+            .execute(
+                &mut peer,
+                &h.author,
+                "attr.set",
+                json!({"path":p,"attr":attr,"value":value}),
+            )
+            .unwrap();
+        let bytes = peer
+            .sublayer(&id)
+            .unwrap()
+            .export_updates(&h.stage.sublayer(&id).unwrap().version())
+            .unwrap();
+        assert!(!h.stage.import_updates(&id, &bytes).unwrap().is_empty());
+    };
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu, registry.clone());
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(16));
+    let get = |w: &mut PlaybackPreview, h: &super::Harness, n| {
+        let time = rate.frame_to_time(n);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            if let Some((image, actual, _)) = w.poll(
+                &h.stage,
+                &h.resources,
+                &comp,
+                time,
+                rate,
+                range,
+                false,
+                0,
+                [1; 2],
+                true,
+                &h.ctx,
+            ) && actual == time
+            {
+                return image.handle;
+            }
+            assert!(Instant::now() < deadline, "{}", w.debug_state());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let future = get(&mut worker, &h, 12);
+    let first = get(&mut worker, &h, 0);
+    let generation = worker.scene_generation();
+    let rechecked = worker.kept_frames();
+    for p in [&other, &hidden] {
+        edit(&mut h, p, "transform:opacity", Value::Float(25.));
+        assert_eq!(get(&mut worker, &h, 0), first);
+        assert_eq!(worker.scene_generation(), generation, "{p}");
+        assert_eq!(worker.kept_frames(), rechecked);
+    }
+    edit(&mut h, &later, "transform:opacity", Value::Float(10.));
+    assert_eq!(get(&mut worker, &h, 0), first);
+    assert_eq!(worker.scene_generation().0, generation.0);
+    assert_eq!(worker.kept_frames(), rechecked);
+    assert_ne!(get(&mut worker, &h, 12), future);
+    edit(&mut h, &hidden, "enabled", Value::Bool(true));
+    assert_ne!(get(&mut worker, &h, 0), first);
+    h.run(
+        "attr.set",
+        json!({"path":hidden,"attr":"enabled","value":Value::Bool(false)}),
+    );
+    h.run(
+        "layer.set_parent",
+        json!({"layers":[solid],"parent":hidden,"keep_transform":false}),
+    );
+    let parented = get(&mut worker, &h, 0);
+    edit(
+        &mut h,
+        &hidden,
+        "transform:position",
+        Value::Vec3([300., 300., 0.]),
+    );
+    assert_ne!(get(&mut worker, &h, 0), parented);
+}
+
+/// A viewer on a comp whose every frame is another picture, driven as the
+/// session does: the playhead goes on once the frame it is on shows.
+struct Playing {
+    h: super::Harness,
+    path: bae_model::PrimPath,
+    solid: bae_model::PrimPath,
+    registry: Arc<ViewportTextureRegistry>,
+    worker: PlaybackPreview,
+    rate: FrameRate,
+    frames: i64,
+    /// The display colors seen. All viewers share them: another test that
+    /// changes them makes every frame of this one go.
+    colors: std::collections::HashSet<u64>,
+}
+
+impl Playing {
+    fn new(gpu: &Arc<bae_gpu::GpuContext>, rate: FrameRate, frames: i64) -> Self {
+        let mut h = super::Harness::new();
+        let (path, solid, _) = h.comp_with_layers();
+        h.run(
+            "attr.set_expression",
+            serde_json::json!({"path": solid, "attr": "transform:rotation", "source": "time * 90"}),
+        );
+        let registry = Arc::new(ViewportTextureRegistry::new());
+        let worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+        worker.set_ram_budget(4 << 30);
+        Self {
+            h,
+            path,
+            solid,
+            registry,
+            worker,
+            rate,
+            frames,
+            colors: Default::default(),
+        }
+    }
+
+    /// One frame of the interface with the playhead at `frame`: whether the
+    /// viewer shows it.
+    fn shows(&mut self, frame: i64) -> bool {
+        self.colors.insert(crate::display_color::current().0);
+        for e in self.registry.snapshot() {
+            if e.texture.is_some() {
+                self.registry.set_display_handle(e.id, Some(e.id.raw()));
+            }
+        }
+        let time = self.rate.frame_to_time(frame);
+        let range = TimeRange::new(Time::ZERO, self.rate.frame_to_time(self.frames));
+        let shown = self.worker.poll(
+            &self.h.stage,
+            &self.h.resources,
+            &self.path,
+            time,
+            self.rate,
+            range,
+            true,
+            0,
+            [1; 2],
+            false,
+            &self.h.ctx,
+        );
+        shown.is_some_and(|(_, actual, _)| actual == time)
+    }
+
+    /// Plays the loop once, `step` frames each 1/60 s at best.
+    fn pass(&mut self, step: i64, mut each: impl FnMut(&mut Self)) {
+        let mut frame = 0;
+        while frame < self.frames {
+            let due = Instant::now();
+            while !self.shows(frame) {
+                each(self);
+                std::thread::sleep(Duration::from_millis(1));
+                let since = due.elapsed();
+                assert!(
+                    since < Duration::from_secs(60),
+                    "frame {frame}: {}",
+                    self.worker.debug_state()
+                );
+            }
+            each(self);
+            let next = due + Duration::from_micros(16_667);
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            frame += step;
+        }
+    }
+}
+
+/// A comp whose frames take longer to draw than to play: all of them are
+/// drawn, once, and the next time over they play from RAM.
+#[test]
+fn slow_frames_are_all_drawn_and_play_from_ram_the_next_time() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const FRAMES: i64 = 45;
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, FRAMES);
+    p.worker.slow_down(Duration::from_millis(30));
+    p.pass(1, |_| {});
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while p.worker.cached_runs() != (FRAMES as usize, 1) {
+        assert!(Instant::now() < deadline, "{:?}", p.worker.cached_runs());
+        p.shows(FRAMES - 1);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    p.pass(1, |_| {});
+    p.pass(1, |_| {});
+    // From RAM: nothing is drawn again.
+    if p.colors.len() == 1 {
+        assert_eq!(p.worker.frames_rendered() as i64, FRAMES);
+    }
+}
+
+/// The display shows every other frame: those come in time although not all
+/// could be drawn as fast as they play, and the others get to RAM too.
+#[test]
+fn frames_the_display_steps_over_are_cached_as_well() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const FRAMES: i64 = 120;
+    let mut p = Playing::new(&gpu, FrameRate::FPS_120, FRAMES);
+    p.worker.set_per_refresh(2);
+    // 12 ms each: 83 of the 120 in a second.
+    p.worker.slow_down(Duration::from_millis(12));
+    let mut passes = 0;
+    while p.worker.cached_runs() != (FRAMES as usize, 1) {
+        passes += 1;
+        assert!(passes <= 10, "{:?} cached", p.worker.cached_runs());
+        p.pass(2, |_| {});
+    }
+    if p.colors.len() == 1 {
+        assert!(passes <= 3, "{passes} times over the loop");
+        let drawn = p.worker.frames_rendered() as i64;
+        assert!(drawn <= FRAMES + 3, "{drawn} drawn");
+    }
+}
+
+/// While another person drags a value every frame is out of date before it
+/// is done: the preview goes on, slower, with the frames as they were asked
+/// for.
+#[test]
+fn slow_frames_keep_coming_through_a_stream_of_edits() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, 30);
+    p.worker.slow_down(Duration::from_millis(45));
+    let start = Instant::now();
+    let mut edited = 0;
+    p.pass(1, |p| {
+        let n = start.elapsed().as_millis() / 30;
+        if n > edited {
+            edited = n;
+            p.h.run(
+                "attr.set",
+                serde_json::json!({"path": p.solid, "attr": "transform:opacity",
+                    "value": {"type": "float", "value": 20.0 + (n % 60) as f64}}),
+            );
+        }
+    });
+    // 45 ms each, three at a time on their way.
+    let took = start.elapsed();
+    assert!(edited > 10 && took < Duration::from_secs(12), "{took:?}");
+}
+
+/// With Skip the playhead goes on without waiting: pictures that take longer
+/// than playing them show when they are done.
+#[test]
+fn late_pictures_show_when_the_playhead_does_not_wait() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, 600);
+    p.worker.slow_down(Duration::from_millis(40));
+    let start = Instant::now();
+    let mut shown = Vec::new();
+    while start.elapsed() < Duration::from_secs(3) {
+        let frame = (start.elapsed().as_secs_f64() * 60.0) as i64;
+        p.shows(frame);
+        let time = p.worker.shown_time();
+        if time.is_some() && shown.last() != Some(&time) {
+            shown.push(time);
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    // 40 ms each: 75 at best.
+    assert!(shown.len() >= 15, "{} shown", shown.len());
 }

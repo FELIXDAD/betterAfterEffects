@@ -226,8 +226,9 @@ fn one_layer_is_restored_through_the_ui() {
     assert_eq!(h.state().name(&top), "Title v2");
 }
 
-/// After a reconnect the window says what merged (here: another person's
-/// change of the comp's name) and OK (Enter) closes it.
+/// After a reconnect nothing opens (feedback 20): the notice says it, its
+/// link opens the window with what merged (here: another person's change of
+/// the comp's name) and OK (Enter) closes it.
 #[test]
 fn the_offline_merge_summary_shows_and_closes() {
     let mut h = gui();
@@ -245,7 +246,11 @@ fn the_offline_merge_summary_shows_and_closes() {
         }],
         ..Default::default()
     };
-    bae_ui_collab::show_merge_summary(h.state().app.resources(), summary);
+    let notice = bae_ui_collab::keep_merge_summary(h.state().app.resources(), summary);
+    assert_eq!(notice, "Back online. Changes made meanwhile are merged.");
+    settle(&mut h);
+    assert!(find_text(&h, "Changes While You Were Offline").is_none());
+    bae_ui_collab::show_merge_summary(h.state().app.resources());
     settle(&mut h);
     assert!(find_text(&h, "Changes While You Were Offline").is_some());
     assert!(find_text(&h, "Changes by others").is_some());
@@ -301,7 +306,8 @@ fn others_show_by_the_name_they_go_by() {
         }],
         ..Default::default()
     };
-    bae_ui_collab::show_merge_summary(h.state().app.resources(), summary);
+    bae_ui_collab::keep_merge_summary(h.state().app.resources(), summary);
+    bae_ui_collab::show_merge_summary(h.state().app.resources());
     settle(&mut h);
     assert!(find_text(&h, "Changes While You Were Offline").is_some());
     assert_eq!(

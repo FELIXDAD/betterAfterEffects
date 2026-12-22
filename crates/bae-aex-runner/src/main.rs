@@ -36,6 +36,8 @@ fn main() {
     bae_aex_runner::report_crashes();
     #[cfg(windows)]
     find_ae_libraries();
+    #[cfg(windows)]
+    let gdiplus = std::mem::ManuallyDrop::new(bae_aex_runner::gdiplus::GdiPlus::start());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match &args[..] {
         [] => serve(),
@@ -58,12 +60,17 @@ fn main() {
             1
         }
     };
+    // Effects that were only described are still there, and may be using it.
+    #[cfg(windows)]
+    if !DESCRIBED.load(std::sync::atomic::Ordering::Relaxed) {
+        drop(std::mem::ManuallyDrop::into_inner(gdiplus));
+    }
     end(code)
 }
 
-/// Ends the runner once its plug-ins are set down, without the teardown
-/// of their libraries at exit (C++ statics, DLL detach), which hangs in
-/// some (Mocha Pro).
+/// Ends the runner once its plug-ins are set down, or have been described,
+/// without the teardown of their libraries at exit (C++ statics, DLL detach),
+/// which hangs in some (Mocha Pro).
 fn end(code: u8) -> ! {
     unsafe extern "C" {
         fn fflush(stream: *mut std::ffi::c_void) -> i32;
@@ -116,17 +123,24 @@ fn info(module: &Module) -> EffectInfo {
         match_name: d.match_name.as_str().to_owned(),
         caps: module.caps(),
         params: module.params(),
+        options_button: module.options_button.clone(),
         idle: bae_aex_runner::has_idle_hooks(),
     }
 }
 
+/// Effects were described: they are never set down.
+static DESCRIBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the effects of a plug-in file are. They are not set down: the runner
+/// ends as soon as BAE has the answer.
 fn describe(path: &Path) -> Result<Vec<Result<EffectInfo, String>>, String> {
+    DESCRIBED.store(true, std::sync::atomic::Ordering::Relaxed);
     let file = read_plugin(path).map_err(|e| e.to_string())?;
     Ok((0..file.effects.len())
         .map(|i| {
-            Module::load(path, i)
-                .map(|m| info(&m))
-                .map_err(|e| e.to_string())
+            let module =
+                std::mem::ManuallyDrop::new(Module::load(path, i).map_err(|e| e.to_string())?);
+            Ok(info(&module))
         })
         .collect())
 }
@@ -278,9 +292,9 @@ fn try_cli(path: &Path) -> u8 {
                         .times
                         .iter()
                         .zip(other_pixels.iter_mut())
-                        .map(|(t, p)| {
+                        .map(|((param, t), p)| {
                             (
-                                0,
+                                *param,
                                 *t,
                                 World {
                                     width: 64,
@@ -451,6 +465,9 @@ impl State {
                 }
                 Err(e) => Reply::Failed(e.to_string()),
             },
+            Request::Dialog { .. } | Request::DialogPixels { .. } => {
+                Reply::Failed("unexpected dialog request".into())
+            }
             Request::Render {
                 instance,
                 at,
@@ -536,9 +553,11 @@ impl State {
                                 &comp,
                                 &context,
                                 &mut output,
-                            )
+                            )?;
+                            Ok(instance.take_asked_values())
                         }) {
-                        Ok(()) => Reply::Rendered,
+                        Ok(asked) if asked.is_empty() => Reply::Rendered,
+                        Ok(asked) => Reply::RenderedAsking(asked),
                         Err(e) => failure(e),
                     };
                     if let Some(began) = began {
@@ -667,7 +686,13 @@ fn serve() -> u8 {
         }
     };
     #[cfg(windows)]
-    let mut input = io::stdin().lock();
+    let mut input = {
+        use std::os::windows::io::AsHandle;
+        let Ok(handle) = io::stdin().as_handle().try_clone_to_owned() else {
+            return 1;
+        };
+        std::fs::File::from(handle)
+    };
     let mut state = State::default();
     loop {
         let Ok(bytes) = read_message(&mut input) else {
@@ -681,6 +706,41 @@ fn serve() -> u8 {
             }
         };
         let reply = match request {
+            // An editor owns its runner until the window closes. Some plug-ins
+            // request source frames on another thread during their modal loop.
+            Request::Dialog {
+                plugin,
+                effect,
+                dialog,
+            } => {
+                let Ok(mut pipe) = output.try_clone() else {
+                    return 1;
+                };
+                let mut mapping: Option<Mapping> = None;
+                let frames = move |at, scale| {
+                    write_message(&mut pipe, &Reply::DialogFrame(at, scale)).ok()?;
+                    let bytes = read_message(&mut input).ok()?;
+                    let Request::DialogPixels { size: [w, h], shm } =
+                        serde_json::from_slice(&bytes).ok()?
+                    else {
+                        return None;
+                    };
+                    if let Some(spec) = shm {
+                        mapping = Some(spec.open().ok()?);
+                    }
+                    let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+                    if len == 0 {
+                        return None;
+                    }
+                    Some(([w, h], mapping.as_ref()?.get(..len)?.to_vec()))
+                };
+                let reply =
+                    match Module::dialog(&plugin, effect as usize, *dialog, Box::new(frames)) {
+                        Ok(r) => Reply::Dialog(r),
+                        Err(e) => failure(e),
+                    };
+                return u8::from(write_message(&mut output, &reply).is_err());
+            }
             // Scripts the idle hooks run go to BAE and back meanwhile.
             Request::Idle { active_comp, stamp } => {
                 let mut script = |source: &str| -> Result<String, String> {
@@ -732,6 +792,11 @@ fn to_layer_corner(
     let by = [-f64::from(c[0]), -f64::from(c[1])];
     for v in values.iter_mut() {
         moved_point(v, by);
+    }
+    for p in &mut context.animation.params {
+        for (_, value) in &mut p.samples {
+            moved_point(value, by);
+        }
     }
     for key in context
         .animation

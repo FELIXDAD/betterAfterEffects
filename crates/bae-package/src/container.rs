@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -15,6 +16,14 @@ use crate::error::{PackageError, io_err};
 
 /// Prefix of embedded asset entries.
 pub const ASSETS_DIR: &str = "assets/";
+
+/// The folder an entry has to itself (`assets/shot/`: a sequence's frames, a
+/// model and its textures); `None`: it is right in `assets/`.
+pub(crate) fn own_folder(entry: &str) -> Option<String> {
+    let rest = entry.strip_prefix(ASSETS_DIR)?;
+    let (folder, _) = rest.split_once('/')?;
+    Some(format!("{ASSETS_DIR}{folder}/"))
+}
 
 /// One embedded file of a `.baez`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -28,6 +37,8 @@ pub struct PackagedEntry {
     pub offset: u64,
     /// Stored uncompressed (directly readable in place).
     pub stored: bool,
+    /// CRC-32 of the content.
+    pub crc32: u32,
 }
 
 /// An open `.baez`: the list of embedded assets with their byte ranges.
@@ -57,6 +68,7 @@ fn packaged(entry: &zip::read::ZipFile<'_, impl Read>) -> Result<PackagedEntry, 
         size: entry.size(),
         offset,
         stored: entry.compression() == CompressionMethod::Stored,
+        crc32: entry.crc32(),
     })
 }
 
@@ -102,6 +114,11 @@ impl PackageReader {
         packaged(&found)
     }
 
+    /// It has another name now.
+    pub(crate) fn moved_to(&mut self, path: &Path) {
+        self.path = path.to_owned();
+    }
+
     /// The `.baez` file.
     pub fn path(&self) -> &Path {
         &self.path
@@ -144,7 +161,7 @@ impl PackageReader {
     /// The whole entry in memory (small files; any compression).
     pub fn read_entry(&self, name: &str) -> Result<Vec<u8>, PackageError> {
         let entry = self.require(name)?;
-        let mut buf = Vec::with_capacity(entry.size as usize);
+        let mut buf = Vec::with_capacity(entry.size.min(64 << 20) as usize);
         if entry.stored {
             self.open_entry(name)?
                 .read_to_end(&mut buf)
@@ -165,12 +182,15 @@ impl PackageReader {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(io_err(parent))?;
         }
+        // Of its own: two threads may take out the same file at once.
+        static PARTS: AtomicU64 = AtomicU64::new(0);
         let tmp = dest.with_file_name(format!(
-            ".{}.part-{}",
+            ".{}.part-{}-{}",
             dest.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            std::process::id()
+            std::process::id(),
+            PARTS.fetch_add(1, Ordering::Relaxed)
         ));
         let mut out = fs::File::create(&tmp).map_err(io_err(&tmp))?;
         let copied = if entry.stored {

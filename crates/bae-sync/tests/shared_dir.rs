@@ -22,7 +22,7 @@ fn project_dir() -> (tempfile::TempDir, PathBuf) {
     let dir = tmp.path().join("Film.bae");
     let base = base_snapshots();
     let mut project = Project::from_stage(client_stage(&base));
-    project.save_as(&dir).unwrap();
+    project.save_as_folder(&dir).unwrap();
     (tmp, dir)
 }
 
@@ -1549,15 +1549,7 @@ fn the_cleanup_is_off_unless_asked_for() {
 }
 
 /// Clients join, edit, compact and leave in waves while every live one cleans
-/// up: whatever got deleted, a newcomer still gets every op. (No two clients
-/// create the same name here: how the mirror names such twins can depend on
-/// import order, which is the doc model's business, not the folder's.)
-//
-// TODO(#737): back to colliding names (`collide: true`) once the doc-model
-// issue reported on #737 is fixed: prims of the same name created
-// concurrently end up named differently in the mirrors (`to_trees`) of two
-// clients whose Loro version vectors are identical (`shared` on one,
-// `shared_<peer>_<counter>` on the other), in about one run in five.
+/// up: whatever got deleted, a newcomer still gets every op.
 #[test]
 fn clients_coming_and_going_lose_nothing() {
     let (_tmp, dir) = project_dir();
@@ -1574,10 +1566,7 @@ fn clients_coming_and_going_lose_nothing() {
                 absorb_departed: next == 0 || rng.chance(50),
                 ..cleaner()
             };
-            let mut c = Client::open(&dir, &format!("k{next}"), config, 100 + next);
-            // TODO(#737): see above.
-            c.collide = false;
-            live.push(c);
+            live.push(Client::open(&dir, &format!("k{next}"), config, 100 + next));
             next += 1;
         }
         work(&mut live, 8);
@@ -1613,8 +1602,6 @@ fn clients_coming_and_going_lose_nothing() {
         },
         7,
     );
-    // TODO(#737): see above.
-    last.collide = false;
     last.pump();
     last.pump();
     edit_each(&mut last);
@@ -1716,7 +1703,6 @@ fn replicate(
                     let wait = delay.0 + Duration::from_millis(rng.next() % (span + 1));
                     let key = (j, rel.clone());
                     let at = (now + wait).max(*last_at.get(&key).unwrap_or(&now));
-                    last_at.insert(key, at);
                     let had = shown.get(&(j, rel.clone())).copied().unwrap_or(0);
                     let mut keep_time = false;
                     if rng.chance(20) && had > 0 && had < bytes.len() {
@@ -1743,8 +1729,11 @@ fn replicate(
                     shown.insert((j, rel.clone()), bytes.len());
                     // Zeros stay a few polls before the data shows.
                     let after = if keep_time { 100 } else { 1 };
+                    let whole = at + Duration::from_millis(after);
+                    // What is written next arrives after all of this.
+                    last_at.insert(key, whole);
                     queue.push(Pending {
-                        at: at + Duration::from_millis(after),
+                        at: whole,
                         view: j,
                         rel: rel.clone(),
                         bytes: bytes.clone(),

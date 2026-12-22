@@ -197,7 +197,9 @@ fn comps_missing_effects(
                 v.is_a(&PrimType::EFFECT)
                     && v.value("match_name")
                         .and_then(|m| m.as_str())
-                        .is_some_and(|m| effects.def(m).is_none())
+                        .is_some_and(|m| {
+                            effects.def(m).is_none() && bae_model::effect::left_out(m).is_none()
+                        })
             })
         })
         .filter_map(|p| comp_of(stage, &p))
@@ -602,7 +604,7 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
             })
             .unwrap_or_default(),
         "File Path" => bae_model::asset::AssetFile::from_prim(&v)
-            .map(|f| f.original)
+            .map(|f| bae_model::asset::shown(&f.original).into_owned())
             .unwrap_or_default(),
         "Tape Name" => text("tape_name"),
         "Comment" => text("comment"),
@@ -979,6 +981,10 @@ impl Panel for ProjectPanel {
                     }
 
                     // Interaction.
+                    let missing = matches!(
+                        unavailable,
+                        Some(crate::footage_status::Unavailable::Missing)
+                    );
                     if resp.clicked() {
                         let mods = ui.input(|i| i.modifiers);
                         let mut s = session.lock();
@@ -995,7 +1001,12 @@ impl Panel for ProjectPanel {
                     if bae_ui::clicks::double_clicked(&resp) {
                         match row.kind {
                             ItemKind::Comp => open_comp = Some(row.path.clone()),
-                            // AE: footage and solids open in the Footage panel.
+                            // AE asks where missing footage is; the other
+                            // footage and solids open in the Footage panel.
+                            ItemKind::Footage if missing => {
+                                session.lock().selected_items = vec![row.path.clone()];
+                                cx.invoke(crate::actions::ids::REPLACE_FOOTAGE);
+                            }
                             ItemKind::Footage | ItemKind::Solid => {
                                 open_footage = Some(row.path.clone())
                             }
@@ -1035,7 +1046,15 @@ impl Panel for ProjectPanel {
                         }
                         use crate::context_menu as m;
                         let kind = row.kind.context_kind();
-                        let chosen = m::show_item(ui, cx, m::PROJECT_ITEM, &[], kind);
+                        let entries = match missing {
+                            true => m::PROJECT_MISSING,
+                            false => m::PROJECT_ITEM,
+                        };
+                        let chosen = m::show_item(ui, cx, entries, &[], kind);
+                        if chosen == Some(m::LINK_MISSING) {
+                            session.lock().selected_items = vec![row.path.clone()];
+                            cx.invoke(crate::actions::ids::REPLACE_FOOTAGE);
+                        }
                         if chosen == Some("Rename") {
                             self.rename = Some((row.path.clone(), name.clone()));
                         }

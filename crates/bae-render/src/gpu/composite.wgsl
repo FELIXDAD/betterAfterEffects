@@ -5,7 +5,8 @@
 //
 // Normal, Add (float) and Screen use fixed-function blending (the shader returns
 // the premultiplied source). Every other case reads the backdrop from a copy of
-// the target (`t_dst`) and the pipeline replaces the pixel. With Blend Colors
+// the target (`t_dst`; from the target itself on Apple's GPUs, `in_place` in
+// gpu/mod.rs) and the pipeline replaces the pixel. With Blend Colors
 // Using 1.0 Gamma every blend reads the backdrop: source and backdrop colour
 // are raised to the gamma, blended, and the result raised to its inverse.
 //
@@ -57,7 +58,8 @@ struct Draw {
     // Clip count, first motion sample, sample count, lighting record (vec4 index).
     extra: vec4<u32>,
     // FLAG_OCCLUDE: the plane's camera depth a·x + b·y + c at target texel
-    // (x, y); w: 1 perspective (1 / depth), 2 orthographic (depth).
+    // (x, y). |w|: 1 perspective (1 / depth), 2 orthographic (depth).
+    // Negative draws the portion behind the models, positive the front.
     occl: vec4<f32>,
     // First texel of the mask's window (x, y): mask_uv gives texels of the
     // whole mask, its region holds the window.
@@ -709,25 +711,32 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
         k = k * clamp(v, 0.0, 1.0);
     }
     if (flags & FLAG_OCCLUDE) != 0u {
+        var behind = false;
         let mt = vec2<i32>(floor(p - d.matte.xy));
         if all(mt >= vec2<i32>(0)) && all(vec2<f32>(mt) < d.matte.zw) {
             let m = textureLoad(t_matte, mt, 0);
             let kz = d.occl.x * p.x + d.occl.y * p.y + d.occl.z;
             var z = kz;
-            if d.occl.w < 1.5 {
+            if abs(d.occl.w) < 1.5 {
                 z = select(-1.0, 1.0 / kz, kz > 0.0);
             }
-            let model = m.x + m.y;
-            if m.z > 0.0 && z > model * (1.0 + 1e-4) + 1e-3 {
-                k = k * (1.0 - m.z);
-            }
+            // MSAA averages the two depth halves with the zero clear.
+            // Divide by geometric coverage, independently of material opacity.
+            let model = (m.x + m.y) / max(m.w, 1e-6);
+            behind = m.z > 0.0 && z > model * (1.0 + 1e-4) + 1e-3;
         }
+        if behind != (d.occl.w < 0.0) { k = 0.0; }
     }
     src = src * k;
-
     if (flags & FLAG_DST) == 0u {
         return src;
     }
+    return over_backdrop(d, p, src, light, k);
+}
+
+// `src` (premultiplied, coverage `k` applied) blended with what is below it.
+fn over_backdrop(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k: f32) -> vec4<f32> {
+    var src = src_in;
     var backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
     // Blend Colors Using 1.0 Gamma: blend in linear light. One call of the
     // blend below (it is inlined: a second call would double the shader).

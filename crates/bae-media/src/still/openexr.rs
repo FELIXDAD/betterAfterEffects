@@ -1,16 +1,21 @@
 //! Read the root RGBA and auxiliary channels from the flat parts that contain them.
+mod zip;
+
 use super::*;
 use bae_gpu::{
     channels::{Channel, ChannelInfo, ChannelKind, ChannelPlanes, FootageChannels},
     transfer, wgpu,
 };
 use exr::{
-    block::reader::ChunksReader,
+    block::{UncompressedBlock, reader::ChunksReader},
+    error::UnitResult,
     meta::{attribute::SampleType as ExrType, header::Header},
     prelude::AttributeValue,
 };
+use parking_lot::Mutex;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 type DecodedExr = (CpuFrame, Option<Arc<FootageChannels>>);
 
@@ -28,15 +33,50 @@ pub(super) fn root_rgba(headers: &[Header]) -> Option<(usize, [Option<usize>; 4]
 
 type Source = (usize, usize);
 
+/// Both packed RGBA and auxiliary planes use the same display-window clip.
+/// Check byte ranges before slicing: corrupt chunks can be shorter than the
+/// rows described by the channel list.
+fn visit_lines(
+    meta: &exr::meta::MetaData,
+    block: UncompressedBlock,
+    size: [usize; 2],
+    mut copy: impl FnMut(Source, ExrType, std::ops::Range<usize>, &[u8]),
+) -> UnitResult {
+    let h = &meta.headers[block.index.layer];
+    let display = h.shared_attributes.display_window;
+    for (range, loc) in exr::block::lines::LineIndex::lines_in_block(block.index, &h.channels) {
+        let x = i64::from(h.own_attributes.layer_position.0) - i64::from(display.position.0)
+            + loc.position.0 as i64;
+        let y = i64::from(h.own_attributes.layer_position.1) - i64::from(display.position.1)
+            + loc.position.1 as i64;
+        let left = x.max(0);
+        let right = (x + loc.sample_count as i64).min(size[0] as i64);
+        if y < 0 || y >= size[1] as i64 || left >= right {
+            continue;
+        }
+        let kind = h.channels.list[loc.channel].sample_type;
+        let stride = kind.bytes_per_sample();
+        let start = (left - x) as usize * stride;
+        let dst = y as usize * size[0] + left as usize;
+        let len = (right - left) as usize;
+        let bytes = block
+            .data
+            .get(range)
+            .and_then(|line| line.get(start..start + len * stride))
+            .ok_or_else(|| exr::error::Error::Invalid("short EXR row".into()))?;
+        copy((loc.layer, loc.channel), kind, dst..dst + len, bytes);
+    }
+    Ok(())
+}
+
 /// Read just the chunks containing the requested channels. Copy complete scanline
 /// spans, keeping float ID words intact and clipping each part to the display window.
-fn read_planes(
+fn read_planes<R: std::io::Read + std::io::Seek + Send>(
+    reader: exr::block::reader::Reader<R>,
     path: &Path,
     sources: &[Source],
     size: [usize; 2],
 ) -> Result<Vec<Vec<u8>>, MediaError> {
-    let reader =
-        exr::block::read(open_file(path)?, false).map_err(|e| MediaError::decode(path, e))?;
     let mut destinations = BTreeMap::new();
     let mut parts = BTreeSet::new();
     let mut planes = Vec::new();
@@ -67,101 +107,265 @@ fn read_planes(
             tile.is_largest_resolution_level() && parts.contains(&block.layer)
         })
         .and_then(|r| {
-            r.decompress_sequential(false, |meta, block| {
-                let h = &meta.headers[block.index.layer];
-                let display = h.shared_attributes.display_window;
-                for line in block.lines(&h.channels) {
-                    let loc = line.location;
-                    let Some(&(index, stride)) = destinations.get(&(loc.layer, loc.channel)) else {
-                        continue;
-                    };
-                    let x = i64::from(h.own_attributes.layer_position.0)
-                        - i64::from(display.position.0)
-                        + loc.position.0 as i64;
-                    let y = i64::from(h.own_attributes.layer_position.1)
-                        - i64::from(display.position.1)
-                        + loc.position.1 as i64;
-                    let left = x.max(0);
-                    let right = (x + loc.sample_count as i64).min(size[0] as i64);
-                    if y < 0 || y >= size[1] as i64 || left >= right {
-                        continue;
+            unpack(r, size, |meta, block| {
+                visit_lines(meta, block, size, |src, _, dst, bytes| {
+                    if let Some(&(index, stride)) = destinations.get(&src) {
+                        planes[index][dst.start * stride..dst.end * stride].copy_from_slice(bytes);
                     }
-                    let dst = (y as usize * size[0] + left as usize) * stride;
-                    let start = (left - x) as usize * stride;
-                    let len = (right - left) as usize * stride;
-                    planes[index][dst..dst + len].copy_from_slice(&line.value[start..start + len]);
-                }
-                Ok(())
+                })
             })
         })
         .map_err(|e| MediaError::decode(path, e))?;
     Ok(planes)
 }
 
+fn read_header(path: &Path) -> Result<exr::block::reader::Reader<BufReader<File>>, MediaError> {
+    exr::block::read(open_file(path)?, false).map_err(|e| MediaError::decode(path, e))
+}
+
+// Sequence frames already run concurrently. Limit the extra block workers
+// across *all* frames, including direct still and auxiliary-channel reads.
+static HELPERS: AtomicUsize = AtomicUsize::new(0);
+
+struct BlockWorkers(usize);
+
+impl Drop for BlockWorkers {
+    fn drop(&mut self) {
+        HELPERS.fetch_sub(self.0, Ordering::Relaxed);
+    }
+}
+
+fn unpack(
+    chunks: impl ChunksReader + Send,
+    size: [usize; 2],
+    insert: impl FnMut(&exr::meta::MetaData, UncompressedBlock) -> UnitResult + Send,
+) -> UnitResult {
+    if chunks.len() < 4 || size[0] * size[1] < 512 * 512 {
+        return chunks.decompress_sequential(false, insert);
+    }
+    // Read one chunk at a time. Inflate outside both locks. Never accumulate
+    // another full image of compressed chunks or uncompressed channel planes.
+    let meta = chunks.meta_data().clone();
+    let source = Mutex::new(chunks);
+    let output = Mutex::new(insert);
+    let work = || -> UnitResult {
+        loop {
+            let Some(chunk) = source.lock().next() else {
+                return Ok(());
+            };
+            let block = UncompressedBlock::decompress_chunk(chunk?, &meta, false)?;
+            output.lock()(&meta, block)?;
+        }
+    };
+    run_workers(work)
+}
+
+/// Each worker keeps a single block in flight. The limit applies across
+/// all parts and frames, including direct reads outside the play queue.
+fn run_workers(work: impl Fn() -> UnitResult + Sync) -> UnitResult {
+    let limit = std::thread::available_parallelism().map_or(0, |n| n.get() / 2);
+    let mut helpers = BlockWorkers(0);
+    while helpers.0 < 3
+        && HELPERS
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |count| {
+                (count < limit).then_some(count + 1)
+            })
+            .is_ok()
+    {
+        helpers.0 += 1;
+    }
+    if helpers.0 == 0 {
+        return work();
+    }
+    std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..helpers.0)
+            .filter_map(|_| {
+                std::thread::Builder::new()
+                    .name("bae-exr-block".into())
+                    .spawn_scoped(scope, &work)
+                    .ok()
+            })
+            .collect();
+        work()?;
+        for thread in threads {
+            thread.join().expect("EXR block worker panicked")?;
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn decode(
     path: &Path,
-    video: &VideoInfo,
+    input: impl std::io::Read + std::io::Seek + Send,
     gpu: Option<&crate::MediaGpu>,
+    mut data: Vec<u8>,
 ) -> Result<DecodedExr, MediaError> {
-    let meta = exr::meta::MetaData::read_from_file(path, false)
-        .map_err(|e| MediaError::decode(path, e))?;
-    let headers = &meta.headers;
-    let size = [video.width as usize, video.height as usize];
-    let mut rgba = vec![
-        f16::ZERO;
-        size[0]
-            .checked_mul(size[1])
-            .and_then(|n| n.checked_mul(4))
-            .ok_or_else(|| MediaError::decode(path, "display window too large"))?
-    ];
-    if let Some((part, ids)) = root_rgba(headers) {
-        let sources: Vec<_> = ids.iter().flatten().map(|&idx| (part, idx)).collect();
-        let planes = read_planes(path, &sources, size)?;
-        if ids[3].is_none() {
-            for a in rgba.iter_mut().skip(3).step_by(4) {
-                *a = f16::ONE;
-            }
-        }
-        for ((c, idx), plane) in ids
-            .iter()
-            .enumerate()
-            .filter_map(|(c, idx)| Some((c, (*idx)?)))
-            .zip(planes)
-        {
-            let kind = headers[part].channels.list[idx].sample_type;
-            let dest = rgba.iter_mut().skip(c).step_by(4);
-            match kind {
-                ExrType::F16 => {
-                    for (out, b) in dest.zip(plane.as_chunks::<2>().0) {
-                        *out = f16::from_bits(u16::from_ne_bytes(*b));
-                    }
-                }
-                ExrType::F32 => {
-                    for (out, b) in dest.zip(plane.as_chunks::<4>().0) {
-                        *out = f16::from_f32(f32::from_ne_bytes(*b));
-                    }
-                }
-                ExrType::U32 => {
-                    for (out, b) in dest.zip(plane.as_chunks::<4>().0) {
-                        *out = f16::from_f32(u32::from_ne_bytes(*b) as f32);
-                    }
-                }
-            }
-        }
-    }
+    let reader = exr::block::read(input, false).map_err(|e| MediaError::decode(path, e))?;
+    let headers = reader.headers();
+    let (video, _) = super::exr_video(path, headers)?;
     let channels = gpu.map(|g| channels(path, headers, [video.width, video.height], g));
+    let size = [video.width as usize, video.height as usize];
+    let (part, ids) =
+        root_rgba(headers).ok_or_else(|| MediaError::decode(path, "no flat image layer"))?;
+    let zip = zip::supported(&headers[part], ids);
+    let bytes = size[0] * size[1] * 8;
+    if data.len() != bytes {
+        // A sequence can change dimensions. Drop the old allocation first.
+        drop(data);
+        data = vec![0; bytes];
+    }
+    let rgba: &mut [[u8; 8]] = bytemuck::cast_slice_mut(&mut data);
+    // Only the ZIP path proves that every pixel was overwritten. A
+    // cropped part or a missing channel must never show an earlier frame.
+    if !zip {
+        let mut empty = [0u8; 8];
+        if ids[3].is_none() {
+            empty[6..].copy_from_slice(&f16::ONE.to_ne_bytes());
+        }
+        rgba.fill(empty);
+    }
+    if ids.iter().any(Option::is_some) {
+        let chunks = reader
+            .filter_chunks(false, |_, tile, block| {
+                tile.is_largest_resolution_level() && block.layer == part
+            })
+            .map_err(|e| MediaError::decode(path, e))?;
+        if zip {
+            zip::read(chunks, rgba, size[0], part, ids[3].is_some())
+        } else {
+            unpack(chunks, size, |meta, block| {
+                if block.index.layer != part {
+                    return Err(exr::error::Error::Invalid("unexpected EXR part".into()));
+                }
+                visit_lines(meta, block, size, |(_, channel), kind, dst, bytes| {
+                    let Some(c) = ids.iter().position(|&i| i == Some(channel)) else {
+                        return;
+                    };
+                    let dest = &mut rgba[dst];
+                    let slot = c * 2..c * 2 + 2;
+                    match kind {
+                        ExrType::F16 => {
+                            for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<2>().0) {
+                                px[slot.clone()].copy_from_slice(b);
+                            }
+                        }
+                        kind => {
+                            for (px, b) in dest.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                                let v = if kind == ExrType::F32 {
+                                    f32::from_ne_bytes(*b)
+                                } else {
+                                    u32::from_ne_bytes(*b) as f32
+                                };
+                                px[slot.clone()].copy_from_slice(&f16::from_f32(v).to_ne_bytes());
+                            }
+                        }
+                    }
+                })
+            })
+        }
+        .map_err(|e| MediaError::decode(path, e))?;
+    }
     Ok((
         CpuFrame {
             width: video.width,
             height: video.height,
             format: PixelFormat::Rgba16Float,
-            data: bytemuck::cast_slice(&rgba).to_vec(),
+            data,
             alpha: video.alpha,
             color: video.color.clone(),
             pixel_aspect: video.pixel_aspect,
         },
         channels,
     ))
+}
+
+#[test]
+fn zip_half_rows_overwrite_reused_pixels_including_partial_blocks() {
+    use exr::prelude::{
+        Compression, Encoding, Image, Layer, LayerAttributes, SpecificChannels, Vec2,
+        WritableImage as _,
+    };
+    use std::io::Cursor;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("half.exr");
+    let size = (513, 517);
+    let sample = |p: Vec2<usize>| {
+        (
+            f16::from_f32(p.0 as f32),
+            f16::from_f32(-(p.1 as f32)),
+            f16::from_f32((p.0 ^ p.1) as f32),
+            f16::from_f32((p.1 % 8) as f32 / 8.),
+        )
+    };
+    for (alpha, compression) in [(false, Compression::ZIP16), (true, Compression::ZIP1)] {
+        let encoding = Encoding {
+            compression,
+            ..Encoding::SMALL_LOSSLESS
+        };
+        if alpha {
+            let channels = SpecificChannels::rgba(sample);
+            let layer = Layer::new(size, LayerAttributes::default(), encoding, channels);
+            Image::from_layer(layer).write().to_file(&path).unwrap();
+        } else {
+            let channels = SpecificChannels::rgb(|p| {
+                let (r, g, b, _) = sample(p);
+                (r, g, b)
+            });
+            let layer = Layer::new(size, LayerAttributes::default(), encoding, channels);
+            Image::from_layer(layer).write().to_file(&path).unwrap();
+        }
+        let bytes = std::fs::read(&path).unwrap();
+        let old = vec![0xff; size.0 * size.1 * 8];
+        let ptr = old.as_ptr();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, old).unwrap();
+        assert_eq!(ptr, frame.data.as_ptr());
+        for (i, pixel) in frame.data.as_chunks::<8>().0.iter().enumerate() {
+            let (r, g, b, a) = sample(Vec2(i % size.0, i / size.0));
+            let values = [r, g, b, if alpha { a } else { f16::ONE }];
+            assert_eq!(pixel, bytemuck::bytes_of(&values));
+        }
+        let mut bad = bytes;
+        bad.truncate(bad.len() - 1);
+        assert!(decode(&path, Cursor::new(bad), None, frame.data).is_err());
+    }
+}
+
+#[test]
+fn parallel_blocks_preserve_half_and_float_rows_and_reject_bad_data() {
+    use exr::prelude::{
+        Encoding, Image, Layer, LayerAttributes, SpecificChannels, Vec2, WritableImage as _,
+    };
+    use std::io::Cursor;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sequence.exr");
+    for encoding in [Encoding::SMALL_LOSSLESS, Encoding::FAST_LOSSLESS] {
+        let channels = SpecificChannels::rgba(|pos: Vec2<usize>| {
+            (
+                f16::from_f32(pos.0 as f32),
+                pos.1 as f32,
+                f16::from_f32(-1.5),
+                f16::from_f32(0.5),
+            )
+        });
+        let layer = Layer::new((513, 517), LayerAttributes::default(), encoding, channels);
+        Image::from_layer(layer).write().to_file(&path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let (frame, _) = decode(&path, Cursor::new(&bytes), None, Vec::new()).unwrap();
+        for y in 0..517 {
+            for x in [0, 16, 127, 512] {
+                assert_eq!(frame.pixel_f32(x, y), [x as f32, y as f32, -1.5, 0.5]);
+            }
+        }
+        assert!(
+            decode(
+                &path,
+                Cursor::new(&bytes[..bytes.len() / 2]),
+                None,
+                Vec::new()
+            )
+            .is_err()
+        );
+    }
 }
 
 fn channels(
@@ -250,7 +454,8 @@ fn channels(
         {
             return None;
         }
-        let planes = read_planes(&path, &sources, size.map(|x| x as usize))
+        let planes = read_header(&path)
+            .and_then(|reader| read_planes(reader, &path, &sources, size.map(|x| x as usize)))
             .map_err(|e| tracing::warn!("EXR channel read failed: {e}"))
             .ok()?;
         let array = |format, layers: u32| {

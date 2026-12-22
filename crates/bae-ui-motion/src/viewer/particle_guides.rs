@@ -195,7 +195,7 @@ fn paint_effect(
     } * DMat4::from_translation((size * 0.5).extend(0.))
         * DMat4::from_scale(DVec3::splat(size.x));
     let layer_to_comp = match view.camera {
-        _ if bae_model::effect::effects_in_comp_space(layer.kind.as_str()) => DMat3::IDENTITY,
+        _ if layer.effects_in_comp_space() => DMat3::IDENTITY,
         Some((camera, viewport)) if layer.switches.three_d => {
             camera.plane_homography(&layer.world_matrix, viewport)
         }

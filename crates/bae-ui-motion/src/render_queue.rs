@@ -24,6 +24,7 @@ use bae_render::{
     RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, export_frames,
 };
 use bae_ui::Accessible as _;
+use bae_ui::theme::color;
 use bae_ui::{Panel, PanelContext, TabInfo, tr};
 
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
@@ -1863,17 +1864,21 @@ pub fn start(
     }
     let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
     let feedback = resources.get::<RenderFeedback>().cloned();
+    let project = crate::common::project_place(resources);
     let worker_queue = queue.clone();
     let worker = std::thread::Builder::new()
         .name("bae-render-queue".into())
         .spawn(move || {
+            let mut evaluator = AnimEvaluator::new(None)
+                .with_assets(bae_render::AssetFiles::open(project.as_deref()));
+            evaluator.set_nested_switches(nested_switches);
             run_worker(
                 &worker_queue,
                 &snapshot,
                 gpu,
                 &providers,
                 effects.as_deref(),
-                nested_switches,
+                evaluator,
                 feedback.as_ref(),
             )
         });
@@ -1906,7 +1911,7 @@ pub(crate) fn run_worker(
     gpu: Arc<GpuContext>,
     providers: &[Arc<dyn SourceProvider>],
     effects: Option<&Registry<dyn bae_render::Effect>>,
-    nested_switches: bool,
+    mut evaluator: AnimEvaluator,
     feedback: Option<&RenderFeedback>,
 ) {
     let report = |event| {
@@ -1936,8 +1941,6 @@ pub(crate) fn run_worker(
     if let Some(effects) = effects {
         renderer.sync_effects(effects);
     }
-    let mut evaluator = AnimEvaluator::new(None);
-    evaluator.set_nested_switches(nested_switches);
     let comp_frames = |comp: &PrimPath| {
         let stage = stage.as_ref().ok()?;
         bae_motion::query::comp_info(stage, comp).map(|c| c.frame_count())
@@ -2055,15 +2058,15 @@ fn reveal_label() -> &'static str {
 }
 
 const COLUMNS: &[Column] = &[
-    Column::new("Render", 54.0, true, false),
-    Column::new("Label", 37.0, true, false),
-    Column::new("#", 28.0, true, false),
-    Column::new("Comp Name", 130.0, true, true),
-    Column::new("Status", 104.0, true, false),
-    Column::new("Started", 90.0, true, false),
-    Column::new("Render Time", 82.0, true, false),
+    Column::new("Render", 69.0, true, false),
+    Column::new("Label", 21.0, true, false),
+    Column::new("#", 24.0, true, false),
+    Column::new("Comp Name", 118.0, true, true),
+    Column::new("Status", 100.0, true, false),
+    Column::new("Started", 131.0, true, false),
+    Column::new("Render Time", 129.0, true, false),
     Column::new("Comment", 132.0, false, false),
-    Column::new("Notify", 56.0, false, false),
+    Column::new("Notify", 78.0, true, false),
     Column::new("Comp Size", 90.0, false, false),
     Column::new("Frames", 54.0, false, false),
     Column::new("Duration", 88.0, false, false),
@@ -2533,7 +2536,7 @@ impl RenderQueuePanel {
         // AE's batch footer, at the bottom of the panel.
         let rest = ui.available_height();
         if rest.is_finite() && rest > 30.0 {
-            ui.add_space(rest - 24.0);
+            ui.add_space(rest - chrome::FOOTER_H - 1.0);
         }
         chrome::rule(ui);
         let started = current
@@ -2594,6 +2597,8 @@ struct ItemView {
     settings: bool,
     /// Output modules whose twirl is open.
     modules: std::collections::HashSet<usize>,
+    /// Where the longest template name of its rows ends, from the row's left.
+    links_end: f32,
 }
 
 /// The file a finished (or stopped) render wrote first.
@@ -2605,24 +2610,24 @@ fn rendered_file(item: &QueueItem) -> Option<&Path> {
     }
 }
 
-/// Left edge (from the row's left) of the Log / Output To group, as in AE.
-const SECOND_GROUP: f32 = 440.0;
+/// Left edge (from the row's left) of the + and − buttons, as in AE; the Log
+/// and Output To titles come after them.
+const STEP_BOXES: f32 = 336.0;
 
 /// Width of the widest of `titles` (row titles are right-aligned to it).
 fn title_width(ui: &egui::Ui, titles: &[&str]) -> f32 {
-    titles
-        .iter()
-        .map(|t| {
-            ui.painter()
-                .layout_no_wrap((*t).to_owned(), bae_ui::theme::body(), egui::Color32::WHITE)
-                .size()
-                .x
-        })
-        .fold(0.0, f32::max)
-        + 2.0
+    let font = chrome::bold(ui.ctx(), bae_ui::theme::metrics::FONT_SIZE);
+    let width = |title: &&str| {
+        let text = (*title).to_owned();
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text, font.clone(), egui::Color32::WHITE);
+        galley.size().x
+    };
+    titles.iter().map(width).fold(0.0, f32::max) + 2.0
 }
 
-/// A Render Settings / Output Module row: 16 pt, a rule under it.
+/// A Render Settings / Output Module row with a rule under it.
 fn sub_row<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui, f32) -> R) -> R {
     let width = ui.available_width();
     let left = ui.cursor().left();
@@ -2646,7 +2651,10 @@ fn row_title(ui: &mut egui::Ui, text: &str, width: f32) {
     ui.allocate_ui_with_layout(
         egui::vec2(width, chrome::ROW_H),
         egui::Layout::right_to_left(egui::Align::Center),
-        |ui| ui.label(text),
+        |ui| {
+            let font = chrome::bold(ui.ctx(), bae_ui::theme::metrics::FONT_SIZE);
+            ui.label(egui::RichText::new(text).font(font))
+        },
     );
 }
 
@@ -2660,10 +2668,7 @@ fn skip_to(ui: &mut egui::Ui, x: f32, gap: f32) {
 fn details(ui: &mut egui::Ui, indent: f32, text: &str) {
     sub_row(ui, |ui, _| {
         ui.add_space(indent);
-        ui.add(
-            egui::Label::new(egui::RichText::new(text).color(bae_ui::theme::color::TEXT_DIM))
-                .truncate(),
-        );
+        ui.add(egui::Label::new(egui::RichText::new(text).color(color::TEXT_DIM)).truncate());
     });
 }
 
@@ -2697,6 +2702,9 @@ fn item_ui(
     let title_w = title_width(ui, &[tr("Render Settings:"), tr("Output Module:")]);
     let right_w = title_width(ui, &[tr("Log:"), tr("Output To:")]);
     let indent = 18.0 + 14.0 + 4.0 + title_w + 4.0;
+    // The second group stays where AE has it unless a template's name is longer.
+    let second = STEP_BOXES.max(view.links_end + 16.0);
+    let mut links_end: f32 = 0.0;
 
     // AE's columns on a gray row; a right click opens the item menu.
     let width = columns
@@ -2711,12 +2719,7 @@ fn item_ui(
         let m = ui.input(|i| i.modifiers);
         *select = Some((item.id, row_resp.clicked() && (m.shift || m.command)));
     }
-    let fill = if view.selected {
-        chrome::ITEM_ROW_SELECTED
-    } else {
-        chrome::ITEM_ROW
-    };
-    ui.painter().rect_filled(row, 0.0, fill);
+    ui.painter().rect_filled(row, 0.0, chrome::ITEM_ROW);
     let mut x = row.left();
     for col in columns {
         let cell = egui::Rect::from_min_size(
@@ -2757,9 +2760,10 @@ fn item_ui(
                 continue;
             }
             "Label" => {
-                ui.add_space(4.0);
+                ui.add_space(3.0);
                 let (r, resp) =
                     ui.allocate_exact_size(egui::vec2(13.0, 13.0), egui::Sense::click());
+                bae_ui::icons::swatch(ui.painter(), r.center(), 12.0, chrome::SWATCH_BORDER);
                 bae_ui::icons::swatch(
                     ui.painter(),
                     r.center(),
@@ -2848,7 +2852,17 @@ fn item_ui(
             "Duration" => bae_ui::widgets::timecode(item.frame_count() as i64, item.rate.as_f64()),
             _ => unreachable!(),
         };
-        ui.add_space(7.0);
+        // AE marks a selected item by its name.
+        if view.selected && col.title == "Comp Name" {
+            let field = cell.with_max_x(cell.right() - 1.0);
+            ui.painter().rect_filled(field, 0.0, color::NAME_FIELD);
+            ui.add_space(5.0);
+            let font = chrome::bold(ui.ctx(), bae_ui::theme::metrics::FONT_SIZE);
+            let text = egui::RichText::new(text).font(font);
+            ui.add(egui::Label::new(text.color(color::NAME_TEXT)).truncate());
+            continue;
+        }
+        ui.add_space(5.0);
         ui.add(egui::Label::new(text).truncate());
     }
     chrome::rule(ui);
@@ -2949,16 +2963,16 @@ fn item_ui(
                 }
                 None => {}
             }
-            if bae_ui::widgets::link(ui, &render_label)
-                .labeled(egui::WidgetType::Link, &name("Render Settings"))
-                .clicked()
-            {
+            let link = bae_ui::widgets::link(ui, &render_label)
+                .labeled(egui::WidgetType::Link, &name("Render Settings"));
+            links_end = links_end.max(link.rect.right() - left);
+            if link.clicked() {
                 *open = Some((item.id, QueueLink::RenderSettings));
             }
-            skip_to(ui, left + SECOND_GROUP - right_w - 4.0, 16.0);
+            skip_to(ui, left + second + 36.0, 12.0);
             row_title(ui, tr("Log:"), right_w);
             let label = tr(LogMode::ALL.iter().find(|(m, _)| *m == item.log).unwrap().1);
-            chrome::field_menu(ui, 134.0, label, &name("Log"), |ui| {
+            chrome::field_menu(ui, 114.0, label, &name("Log"), |ui| {
                 for (mode, title) in LogMode::ALL {
                     if ui.radio_value(&mut item.log, mode, tr(title)).clicked() {
                         ui.close();
@@ -3106,23 +3120,16 @@ fn item_ui(
                         }
                     });
                     // AE: + after the last module adds one, − removes this one.
-                    skip_to(ui, left + SECOND_GROUP - right_w - 48.0, 12.0);
-                    ui.spacing_mut().item_spacing.x = 1.0;
-                    if ui
-                        .add_enabled(
-                            index + 1 == count,
-                            egui::Button::new("+").min_size(egui::vec2(18.0, 15.0)),
-                        )
+                    links_end = links_end.max(header.rect.right() - left);
+                    skip_to(ui, left + second, 12.0);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    if chrome::step_box(ui, true, index + 1 == count)
                         .labeled(egui::WidgetType::Button, &name("Add Output Module"))
                         .clicked()
                     {
                         *command = Some((id, ItemAction::AddOutput));
                     }
-                    if ui
-                        .add_enabled(
-                            multiple,
-                            egui::Button::new("−").min_size(egui::vec2(18.0, 15.0)),
-                        )
+                    if chrome::step_box(ui, false, multiple)
                         .labeled(egui::WidgetType::Button, &name("Remove Output Module"))
                         .on_hover_text(tr("Remove Output Module"))
                         .clicked()
@@ -3130,7 +3137,7 @@ fn item_ui(
                         remove_output = Some(index);
                     }
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    skip_to(ui, left + SECOND_GROUP - right_w - 4.0, 4.0);
+                    skip_to(ui, left + second + 36.0, 4.0);
                     row_title(ui, tr("Output To:"), right_w);
                     if let Some(comp) = comp {
                         let button =
@@ -3160,7 +3167,7 @@ fn item_ui(
                             egui::Label::new(
                                 egui::RichText::new(tr("Not yet specified"))
                                     .italics()
-                                    .color(bae_ui::theme::color::ACCENT),
+                                    .color(color::ACCENT),
                             )
                             .sense(egui::Sense::click()),
                         )
@@ -3214,6 +3221,10 @@ fn item_ui(
                 );
             }
         });
+    }
+    if view.links_end != links_end {
+        view.links_end = links_end;
+        ui.ctx().request_repaint();
     }
     if let Some(i) = remove_output {
         item.outputs.remove(i);
@@ -5347,7 +5358,15 @@ mod tests {
             }
             bae_platform::take_launches();
             let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
-            run_worker(&queue, &snapshot, gpu.clone(), &[], None, true, None);
+            run_worker(
+                &queue,
+                &snapshot,
+                gpu.clone(),
+                &[],
+                None,
+                AnimEvaluator::new(None),
+                None,
+            );
             let played = bae_platform::take_launches().contains(&bae_platform::Launch::Sound);
             assert_eq!(played, sound);
         }
@@ -5410,7 +5429,15 @@ mod tests {
         let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
         let (send, received) = std::sync::mpsc::channel();
         let feedback = RenderFeedback(Arc::new(move |event| send.send(event).unwrap()));
-        run_worker(&queue, &snapshot, gpu, &[], None, true, Some(&feedback));
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            Some(&feedback),
+        );
         let events: Vec<_> = received.try_iter().collect();
         assert!(matches!(events.first(), Some(RenderEvent::Progress(0))));
         assert!(matches!(

@@ -776,13 +776,47 @@ impl<'a> Exporter<'a> {
                     if gradient {
                         self.gradient(item, &ipath, clock, &mut s);
                     }
-                    if item
-                        .spec
-                        .attrs
-                        .keys()
-                        .any(|k| k.starts_with("ae:ADBE_Vector_Stroke_Dashes"))
+                    let mut dashes = Vec::new();
+                    for (kind, name, mn) in [
+                        ("d", "dash", "ADBE Vector Stroke Dash 1"),
+                        ("g", "gap", "ADBE Vector Stroke Gap 1"),
+                        ("d", "dash2", "ADBE Vector Stroke Dash 2"),
+                        ("g", "gap2", "ADBE Vector Stroke Gap 2"),
+                        ("d", "dash3", "ADBE Vector Stroke Dash 3"),
+                        ("g", "gap3", "ADBE Vector Stroke Gap 3"),
+                        ("o", "offset", "ADBE Vector Stroke Offset"),
+                    ] {
+                        // An offset alone does nothing.
+                        if (kind != "o" || !dashes.is_empty())
+                            && let Some(p) = prop(item, &["ADBE Vector Stroke Dashes", mn])
+                        {
+                            let v = self.animated(&p, clock, Kind::Plain, &ipath);
+                            dashes.push(json!({"n": kind, "nm": name, "v": v}));
+                        }
+                    }
+                    if !dashes.is_empty() {
+                        s.insert("d".into(), Json::Array(dashes));
+                    }
+                    let set = |group: &str, mn: &str| {
+                        prop(item, &[group, mn]).is_some_and(|p| {
+                            crate::import::is_authored(&p)
+                                || p.value.as_ref().and_then(Value::as_f64) != Some(0.0)
+                        })
+                    };
+                    // Lottie has no place for these.
+                    if [
+                        "ADBE Vector Taper Start Length",
+                        "ADBE Vector Taper End Length",
+                        "ADBE Vector Taper StartWidthPx",
+                        "ADBE Vector Taper EndWidthPx",
+                    ]
+                    .iter()
+                    .any(|mn| set("ADBE Vector Stroke Taper", mn))
                     {
-                        self.left_out(&ipath, "stroke dashes");
+                        self.left_out(&ipath, "stroke taper");
+                    }
+                    if set("ADBE Vector Stroke Wave", "ADBE Vector Taper Wave Amount") {
+                        self.left_out(&ipath, "stroke wave");
                     }
                     if gradient {
                         &[

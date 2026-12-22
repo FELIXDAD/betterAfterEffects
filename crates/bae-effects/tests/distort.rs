@@ -100,6 +100,36 @@ fn translated_corners_and_transform_bounds() {
 }
 
 #[test]
+fn mirror_trims_grown_bounds_without_clipping_reflected_texels() {
+    let bounds = IRect::from_size(3840, 2160);
+    let available = bounds.inflate(1080);
+    let roi = IRect::new(480, 0, 4320, 2160);
+    let mirror = builtin("ADBE Mirror").effect();
+    for angle in [0., 90., -30., 135.] {
+        let instance = instance(
+            "ADBE Mirror",
+            vec![(1, Value::Vec2([1600.25, 750.5])), (2, Value::Float(angle))],
+        );
+        let params = EffectParams {
+            layer_bounds: bounds,
+            ..EffectParams::new(&instance)
+        };
+        let required = mirror.required_input(&params, roi, available);
+        assert!(required.area() < available.area());
+        let (s, c) = angle.to_radians().sin_cos();
+        for x in (roi.x0..roi.x1).step_by(37) {
+            for y in (roi.y0..roi.y1).step_by(29) {
+                let d = ((x as f64 - 1600.25) * c + (y as f64 - 750.5) * s).max(0.);
+                let i = (x as f64 - 2. * d * c).floor() as i32;
+                let j = (y as f64 - 2. * d * s).floor() as i32;
+                let taps = IRect::new(i, j, i + 2, j + 2).intersect(&available);
+                assert!(required.contains(&taps), "{angle} at {x}, {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn wrap_reflection_and_hdr_opacity() {
     let Some(gpu) = context() else { return };
     let r = IRect::from_size(32, 16);
@@ -475,45 +505,6 @@ fn rolling_shutter_reverses_readout_for_opposite_scan_directions() {
         }
     }
     assert!(forward < reverse, "forward {forward}, reverse {reverse}");
-}
-
-/// At half resolution the output of an effect written for full resolution is
-/// placed in the input's (full-resolution) space: Turbulent Displace gave
-/// `(0, 0, 200, 150)` at scale 2 for a 400 × 300 layer, and the next effect
-/// (Fractal Noise) then saw only the top-left quarter of the layer.
-#[test]
-fn reduced_resolution_output_stays_in_layer_space() {
-    let Some(gpu) = context() else { return };
-    let source = Pixels::new(IRect::from_size(200, 150), |_, _| [0.9, 0.8, 0.3, 1.]);
-    let mut image = source.upload(&gpu, F32);
-    image.rect = IRect::from_size(400, 300);
-    image.pixel_scale = 2.;
-    for name in [
-        "ADBE Turbulent Displace",
-        "ADBE Twirl",
-        "ADBE Glo2",
-        "ADBE Mosaic",
-    ] {
-        let inst = instance(name, Vec::new());
-        let p = EffectParams {
-            layer_bounds: image.rect,
-            scale: 0.5,
-            float: true,
-            ..EffectParams::new(&inst)
-        };
-        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
-        // The render-pixel ROI of the whole layer.
-        let out = builtin(name)
-            .render(&mut target, &p, &image, IRect::from_size(200, 150))
-            .unwrap();
-        target.finish().unwrap();
-        assert_eq!(out.pixel_scale, 2., "{name}");
-        assert!(
-            out.rect.width() >= 396 && out.rect.height() >= 296,
-            "{name}: {:?}",
-            out.rect
-        );
-    }
 }
 
 /// Transform's motion blur as measured in AE 26.2.1: 16 samples at

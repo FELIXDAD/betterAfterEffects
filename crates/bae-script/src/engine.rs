@@ -361,7 +361,7 @@ pub(crate) fn interactive_file(
             host.api.load(&ctx)?.eval()?.1.finish::<()>()?;
             // `alert` keeps the prelude's report entry: it returns nothing, so it never suspends
             // the run and splits its undo step.
-            ctx.eval::<(), _>("globalThis.confirm = (m,d,t) => __scriptQuestion('confirm',m,d,t); globalThis.prompt = (m,d,t) => __scriptQuestion('prompt',m,d,t);")?;
+            ctx.eval::<(), _>("globalThis.__interactive = true; globalThis.confirm = (m,d,t) => __scriptQuestion('confirm',m,d,t); globalThis.prompt = (m,d,t) => __scriptQuestion('prompt',m,d,t);")?;
             let dock = matches!(&source, crate::panel_program::InteractiveSource::Panel(_));
             let result = match source {
                 crate::panel_program::InteractiveSource::Panel(program) => program.eval(&ctx)?,

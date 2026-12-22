@@ -4,7 +4,8 @@
 //! the part's name, `tdsn`) up to an end sentinel, then the parts in the same
 //! order: an effect (`sspc`: definition and values, as in projects), a
 //! property (`tdbs`), a group (`tdgp`; a mask's is preceded by `mkif`) or
-//! text (`btds` + `btgu`).
+//! text (`btds` + `btgu`). A path names a group's members with their index
+//! (`tdix`, -1 for what a layer has one of).
 //!
 //! Read: effects (values, keys, expressions; pseudo effects with their
 //! definitions), the layer's properties (Transform, Source Text, text
@@ -94,6 +95,74 @@ pub struct FfxStyle {
     pub values: BTreeMap<String, Value>,
 }
 
+/// A text animator's path from its layer.
+const TEXT_ANIMATOR: [&str; 3] = [
+    "ADBE Text Properties",
+    "ADBE Text Animators",
+    "ADBE Text Animator",
+];
+
+/// One step of a part's path: a matchName and which of its group's items it
+/// is (the bytes of its `tdmn` and `tdix`).
+#[derive(PartialEq)]
+struct Step<'a> {
+    name: &'a [u8],
+    index: &'a [u8],
+}
+
+impl Step<'_> {
+    fn match_name(&self) -> String {
+        Fields(self.name).cstr(0, self.name.len())
+    }
+}
+
+impl<'a> Chunk<'a> {
+    /// An empty property group.
+    fn group() -> Self {
+        Chunk {
+            id: *b"LIST",
+            list: Some(*b"tdgp"),
+            data: &[],
+            children: Vec::new(),
+        }
+    }
+
+    fn leaf(id: &[u8; 4], data: &'a [u8]) -> Self {
+        Chunk {
+            id: *id,
+            list: None,
+            data,
+            children: Vec::new(),
+        }
+    }
+
+    /// Puts `part` into this group at `path`, inside the groups on the way:
+    /// those there are, else new ones, which keep their index.
+    fn put(&mut self, path: &[Step<'a>], part: &Chunk<'a>) {
+        let Some((step, rest)) = path.split_first() else {
+            return;
+        };
+        if rest.is_empty() {
+            self.children.push(Chunk::leaf(b"tdmn", step.name));
+            self.children.push(part.clone());
+            return;
+        }
+        let there = self.children.windows(2).position(|c| {
+            c[0].is(b"tdmn")
+                && c[0].data == step.name
+                && c[1].child(b"tdix").is_some_and(|i| i.data == step.index)
+        });
+        let at = there.unwrap_or(self.children.len()) + 1;
+        if there.is_none() {
+            let mut group = Chunk::group();
+            group.children.push(Chunk::leaf(b"tdix", step.index));
+            self.children.push(Chunk::leaf(b"tdmn", step.name));
+            self.children.push(group);
+        }
+        self.children[at].put(rest, part);
+    }
+}
+
 /// Whether `bytes` look like an `.ffx` preset.
 pub fn is_ffx(bytes: &[u8]) -> bool {
     bytes.len() >= 12 && &bytes[..4] == b"RIFX" && &bytes[8..12] == b"FaFX"
@@ -128,23 +197,27 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
             fps: 30.0,
         });
     // The targets, then their parts in the same order.
-    let mut targets: Vec<(Vec<String>, String)> = Vec::new();
+    let mut targets: Vec<(Vec<Step<'_>>, String)> = Vec::new();
     // Each part, with the `mkif` before it (a mask's settings).
     let mut parts: Vec<(&Chunk<'_>, &[u8])> = Vec::new();
     let mut mkif: &[u8] = &[];
     let mut ended = false;
     for c in &besc.children {
         if c.is_list(b"tdsp") {
-            let path: Vec<String> = c
+            let path: Vec<Step<'_>> = c
                 .children
                 .iter()
                 .filter(|s| s.is_list(b"tdsi"))
-                .filter_map(|s| s.child(b"tdmn"))
-                .map(|m| Fields(m.data).cstr(0, m.data.len()))
+                .filter_map(|s| {
+                    Some(Step {
+                        name: s.child(b"tdmn")?.data,
+                        index: s.child(b"tdix").map_or(&[], |i| i.data),
+                    })
+                })
                 .collect();
             if path
                 .first()
-                .is_some_and(|m| m == "ADBE End of path sentinel")
+                .is_some_and(|m| m.match_name() == "ADBE End of path sentinel")
             {
                 ended = true;
             } else if !ended {
@@ -206,11 +279,35 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
     for (part, _) in &parts {
         param_types(std::slice::from_ref(*part), &mut types);
     }
-    for ((path, name), part) in targets.iter().zip(parts) {
-        let at: Vec<&str> = path.iter().map(String::as_str).collect();
+    let mut parts = targets.iter().zip(parts).peekable();
+    while let Some(((path, name), part)) = parts.next() {
+        let at: Vec<String> = path.iter().map(Step::match_name).collect();
+        let at: Vec<&str> = at.iter().map(String::as_str).collect();
+        // Properties of a text animator, saved without the animator: AE puts
+        // them in a new one (26.2.1), all of the same index in the same one.
+        if at.starts_with(&TEXT_ANIMATOR) && at.len() > TEXT_ANIMATOR.len() {
+            let own = TEXT_ANIMATOR.len();
+            let mut animator = Chunk::group();
+            animator.put(&path[own..], part.0);
+            while let Some(((path, _), part)) =
+                parts.next_if(|((p, _), _)| p.len() > own && p[..own] == path[..own])
+            {
+                animator.put(&path[own..], part.0);
+            }
+            read_part(
+                &mut out,
+                &TEXT_ANIMATOR,
+                "",
+                (&animator, &[]),
+                &types,
+                &cx,
+                &mut report,
+            );
+            continue;
+        }
         if !read_part(&mut out, &at, name, part, &types, &cx, &mut report) {
             out.skipped.push(if name.is_empty() {
-                path.join(" > ")
+                at.join(" > ")
             } else {
                 name.clone()
             });
@@ -242,6 +339,20 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         }
     }
     untab(&mut out);
+    // Saved from a text layer with Per-character 3D: AE turns it on for the
+    // layer the preset goes on (byte 50; the 3D switch is byte 49).
+    let per_char_3d = besc
+        .child(b"beso")
+        .is_some_and(|b| b.data.len() >= 52 && b.data[50] == 1);
+    if per_char_3d {
+        for attr in ["three_d", "text:per_char_3d"] {
+            out.properties.push(FfxProperty {
+                path: Vec::new(),
+                attr: attr.to_owned(),
+                spec: AttrSpec::with_value(Value::Bool(true)),
+            });
+        }
+    }
     Ok(out)
 }
 
@@ -358,14 +469,7 @@ fn read_part(
                 None => false,
             }
         }
-        (
-            [
-                "ADBE Text Properties",
-                "ADBE Text Animators",
-                "ADBE Text Animator",
-            ],
-            Some(b"tdgp"),
-        ) => {
+        (path, Some(b"tdgp")) if *path == TEXT_ANIMATOR => {
             let tree = text_animator(part, &taken(out, "animators"), cx, report);
             add(out, "animators", tree);
             true
@@ -438,6 +542,16 @@ fn read_part(
     }
 }
 
+/// Whether a layer property BAE does not use has the value a new layer has
+/// (AE's text presets store these too): nothing is missing then.
+fn at_default(mn: &str, a: &AttrSpec) -> bool {
+    let default = match mn {
+        "ADBE Text Variable Font Spacing" | "ADBE Envir Appear in Reflect" => 1.0,
+        _ => return false,
+    };
+    !crate::import::is_authored(a) && a.value.as_ref().and_then(Value::as_f64) == Some(default)
+}
+
 /// A layer property at `path`: as BAE's attribute, else kept as AE data
 /// (listed in [`Ffx::unused`]), as the .aep importer keeps it.
 fn property(out: &mut Ffx, path: &[&str], spec: AttrSpec) -> bool {
@@ -449,10 +563,25 @@ fn property(out: &mut Ffx, path: &[&str], spec: AttrSpec) -> bool {
         })
         .collect();
     let mapped = crate::mapping::property("Layer", &segments)
-        .and_then(|m| Some((m.attr.to_owned(), crate::import::convert(&spec, m.conv)?)));
+        .and_then(|m| Some((m.attr.to_owned(), crate::import::convert(&spec, m)?)));
+    let mapped = mapped.map(|(attr, mut spec)| {
+        // Points are read as 3D ones, as positions are.
+        let def = bae_model::schema::attr_def(&bae_model::PrimType::LAYER, &attr);
+        if def.is_some_and(|d| d.value_type == bae_model::ValueType::Vec2) {
+            let keys = spec.keyframes.values_mut().map(|k| &mut k.value);
+            for v in spec.value.iter_mut().chain(keys) {
+                if let Value::Vec3([x, y, _]) = *v {
+                    *v = Value::Vec2([x, y]);
+                }
+            }
+        }
+        (attr, spec)
+    });
     let (attr, spec) = mapped.unwrap_or_else(|| {
-        out.unused
-            .push((*path.last().expect("a property")).to_owned());
+        let mn = *path.last().expect("a property");
+        if !at_default(mn, &spec) {
+            out.unused.push(mn.to_owned());
+        }
         (crate::names::encode_names(path), spec)
     });
     out.properties.push(FfxProperty {
@@ -498,7 +627,7 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
             tree.spec.attrs.insert(name, a);
             continue;
         };
-        match crate::import::convert(&a, m.conv) {
+        match crate::import::convert(&a, m) {
             Some(b) => tree.spec.attrs.insert(m.attr.to_owned(), b),
             None => tree.spec.attrs.insert(name, a),
         };
@@ -621,15 +750,19 @@ mod tests {
     use super::super::pard::build::*;
     use super::*;
 
-    /// An `.ffx` with the given targets (matchName paths and names) and
-    /// parts.
+    /// An `.ffx` with the given targets (matchName paths, `name#2` for the
+    /// item of index 2, and names) and parts.
     fn preset(targets: &[(&[&str], &str)], parts: &[Vec<u8>]) -> Vec<u8> {
         let tdsp = |path: &[&str]| {
             list(
                 b"tdsp",
                 &path
                     .iter()
-                    .map(|m| list(b"tdsi", &[cstr(b"tdmn", m)]))
+                    .map(|m| {
+                        let (m, index) = m.split_once('#').unwrap_or((m, "-1"));
+                        let index = index.parse::<i32>().unwrap().to_be_bytes();
+                        list(b"tdsi", &[leaf(b"tdix", &index), cstr(b"tdmn", m)])
+                    })
                     .collect::<Vec<_>>(),
             )
         };
@@ -654,9 +787,14 @@ mod tests {
     /// A one-dimensional property (`tdbs`) with a value and, optionally,
     /// an expression.
     fn tdbs(value: f64, expression: Option<&str>) -> Vec<u8> {
+        tdbs_of(&[value], expression)
+    }
+
+    fn tdbs_of(value: &[f64], expression: Option<&str>) -> Vec<u8> {
         let mut tdb4 = vec![0u8; 124];
-        tdb4[2..4].copy_from_slice(&1u16.to_be_bytes());
-        let mut children = vec![leaf(b"tdb4", &tdb4), leaf(b"cdat", &value.to_be_bytes())];
+        tdb4[2..4].copy_from_slice(&(value.len() as u16).to_be_bytes());
+        let value: Vec<u8> = value.iter().flat_map(|v| v.to_be_bytes()).collect();
+        let mut children = vec![leaf(b"tdb4", &tdb4), leaf(b"cdat", &value)];
         if let Some(e) = expression {
             children.push(leaf(b"Utf8", e.as_bytes()));
         }
@@ -713,6 +851,79 @@ mod tests {
         assert_eq!(ffx.skipped, ["Mystery"]);
     }
 
+    /// Single properties of text animators go in new ones (AE 26.2.1), one
+    /// for each index; Position, Scale and Anchor Point under the names they
+    /// had before per-character 3D are the 3D ones.
+    #[test]
+    fn single_properties_of_a_text_animator_make_one() {
+        let selector = |n| {
+            [
+                "ADBE Text Properties",
+                "ADBE Text Animators",
+                n,
+                "ADBE Text Selectors",
+                "ADBE Text Selector#0",
+                "ADBE Text Percent End",
+            ]
+        };
+        let of = |n, mn| {
+            [
+                "ADBE Text Properties",
+                "ADBE Text Animators",
+                n,
+                "ADBE Text Animator Properties",
+                mn,
+            ]
+        };
+        let (first, second) = ("ADBE Text Animator#0", "ADBE Text Animator#1");
+        let bytes = preset(
+            &[
+                (
+                    &[
+                        "ADBE Text Properties",
+                        "ADBE Text More Options",
+                        "ADBE Text Anchor Point Align",
+                    ],
+                    "Grouping Alignment",
+                ),
+                (&selector(first), "End"),
+                (&of(first, "ADBE Text Scale"), "Scale"),
+                (&of(first, "ADBE Text Opacity"), "Opacity"),
+                (&of(second, "ADBE Text Position"), "Position"),
+            ],
+            &[
+                tdbs_of(&[0.0, -25.0], None),
+                tdbs(50.0, None),
+                tdbs_of(&[100.0, -100.0], None),
+                tdbs(0.0, None),
+                tdbs_of(&[5.0, 6.0], None),
+            ],
+        );
+        let ffx = read_ffx(&bytes).unwrap();
+        assert!(ffx.unused.is_empty() && ffx.skipped.is_empty(), "{ffx:?}");
+        let [align] = ffx.properties.as_slice() else {
+            panic!("{ffx:?}")
+        };
+        assert_eq!(align.attr, "text:grouping_alignment");
+        assert_eq!(align.spec.value, Some(Value::Vec2([0.0, -25.0])));
+        let [a, b] = ffx.contents.as_slice() else {
+            panic!("{ffx:?}")
+        };
+        let value = |t: &PrimTree, attr: &str| t.spec.attrs[attr].value.clone();
+        assert_eq!(
+            value(&a.tree, "animator:scale"),
+            Some(Value::Vec3([100.0, -100.0, 100.0]))
+        );
+        assert_eq!(value(&a.tree, "animator:opacity"), Some(Value::Float(0.0)));
+        assert_eq!(value(&a.tree.children[0], "end"), Some(Value::Float(50.0)));
+        assert_eq!(
+            value(&b.tree, "animator:position"),
+            Some(Value::Vec3([5.0, 6.0, 0.0]))
+        );
+        assert!(b.tree.children.is_empty());
+        assert_ne!(a.tree.name, b.tree.name);
+    }
+
     #[test]
     fn not_a_preset_is_an_error() {
         assert!(read_ffx(b"").is_err());
@@ -725,5 +936,38 @@ mod tests {
         let empty = preset(&[], &[]);
         let ffx = read_ffx(&empty).unwrap();
         assert!(ffx.effects.is_empty() && ffx.properties.is_empty() && ffx.skipped.is_empty());
+    }
+
+    /// A setting BAE does not use is told only when it is not what a new
+    /// layer has: AE's text presets store them either way.
+    #[test]
+    fn unused_settings_at_their_default_are_not_told() {
+        let mut out = Ffx::default();
+        let option = |mn| ["ADBE Text Properties", "ADBE Text More Options", mn];
+        let put = |out: &mut Ffx, mn, v| property(out, &option(mn), AttrSpec::with_value(v));
+        put(&mut out, "ADBE Text Anchor Point Option", Value::Float(2.0));
+        put(
+            &mut out,
+            "ADBE Text Anchor Point Align",
+            Value::Vec2([0.0, -30.0]),
+        );
+        put(
+            &mut out,
+            "ADBE Text Variable Font Spacing",
+            Value::Float(1.0),
+        );
+        assert!(out.unused.is_empty(), "{:?}", out.unused);
+        put(
+            &mut out,
+            "ADBE Text Variable Font Spacing",
+            Value::Float(3.0),
+        );
+        assert_eq!(out.unused, ["ADBE Text Variable Font Spacing"]);
+        let attrs: Vec<&str> = out.properties.iter().map(|p| p.attr.as_str()).collect();
+        assert_eq!(
+            attrs[..2],
+            ["text:anchor_grouping", "text:grouping_alignment"]
+        );
+        assert_eq!(attrs.len(), 4, "all of them are kept");
     }
 }

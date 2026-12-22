@@ -30,7 +30,7 @@ impl AppModule for McpCliModule {
                 Arg::new("project")
                     .value_name("PROJECT")
                     .value_parser(clap::value_parser!(PathBuf))
-                    .help("A .bae directory or .baez file (omitted: an unsaved, empty project)"),
+                    .help("The project, .bae or .baez (omitted: an unsaved, empty project)"),
             )
             .arg(
                 Arg::new("create")
@@ -97,6 +97,9 @@ impl AppModule for McpCliModule {
             let (project, history) = match m.get_one::<PathBuf>("project") {
                 Some(path) if !path.exists() && m.get_flag("create") => {
                     let mut project = Project::new();
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
                     project.save_as(path)?;
                     (project, None)
                 }
@@ -119,6 +122,7 @@ impl AppModule for McpCliModule {
                     (Project::new(), None)
                 }
             };
+            bae_model::asset::project_is_at(project.location().map(bae_model::asset::Place::of));
             let permission: Permission = m
                 .get_one::<String>("permission")
                 .expect("has default")
@@ -162,6 +166,14 @@ impl AppModule for McpCliModule {
                 .collect();
             // Real frames for render_frame (a headless GPU made on first use).
             let frames = Arc::new(crate::agent_render::GpuFrames::headless(ctx.app, &project));
+            // Scripts draw with it too (`sampleImage`, `saveFrameToPng`).
+            if let Some(desktop) = ctx
+                .app
+                .resource::<bae_ui_motion::script_services::Desktop>()
+            {
+                let frames = frames.clone();
+                desktop.use_gpu_source(move || frames.gpu().map_err(|e| e.to_string()));
+            }
             let mut workspace = Workspace::with_commands(project, module_commands);
             if let Some(history) = history {
                 workspace.history = history;

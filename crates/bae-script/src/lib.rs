@@ -177,8 +177,10 @@ pub trait ScriptApplication: Send + Sync {
     /// The current UI language, including changes between script runs.
     fn locale(&self) -> &'static str;
 
+    /// `scope`: the run, to let go of what the script opens when it ends.
     fn call(
         &self,
+        scope: &RunScope,
         stage: &Stage,
         operation: &str,
         args: &serde_json::Value,
@@ -197,6 +199,52 @@ pub trait ScriptApplication: Send + Sync {
         time: Time,
         samples: &Arc<bae_anim::ImageSamples>,
     ) -> Result<(), String>;
+}
+
+/// As long as a script's engine: a run, with its windows; a panel until it is
+/// closed; a session. Dropped when that ends, however it does.
+pub struct RunScope {
+    id: u64,
+    ended: Mutex<Vec<Box<dyn FnOnce() + Send>>>,
+}
+
+impl RunScope {
+    /// Its own among all runs of this process.
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
+    /// Calls `f` when the engine ends.
+    pub fn on_end(&self, f: impl FnOnce() + Send + 'static) {
+        self.ended.lock().unwrap().push(Box::new(f));
+    }
+}
+
+impl Default for RunScope {
+    fn default() -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        RunScope {
+            id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            ended: Mutex::default(),
+        }
+    }
+}
+
+impl std::fmt::Debug for RunScope {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RunScope")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for RunScope {
+    fn drop(&mut self) {
+        let ended = self.ended.get_mut().unwrap_or_else(|e| e.into_inner());
+        for f in ended.drain(..) {
+            f();
+        }
+    }
 }
 
 /// What a script run has changed so far ([`ScriptApplication::render_samples`]).
@@ -255,6 +303,7 @@ fn new_state<'a, 'e, 't>(
         sessions: None,
         engine_name: None,
         application: None,
+        scope: Arc::default(),
         selected: env.selected_layers.clone(),
         selected_props: Vec::new(),
         selected_groups: Vec::new(),
@@ -509,9 +558,10 @@ impl bae_model::Command for RunScript {
         if state.selection_changed
             && let Some(view) = &self.view
         {
+            let comp = state.active_comp().cloned();
             view.set_selection(ScriptSelection {
-                comp: state.opened.clone().or(env.active_comp.clone()),
-                layers: state.selected,
+                layers: state.selection(comp.as_ref()),
+                comp,
                 props: state.selected_props,
                 groups: state.selected_groups,
                 keys: state.selected_keys,

@@ -971,6 +971,58 @@ impl TimelinePanel {
                         color::TEXT,
                     );
                 }
+                // A stroke's Dashes: + and − (AE).
+                if let Some(stroke) = id
+                    .strip_suffix("#dashes")
+                    .and_then(crate::session::group_prim)
+                    && !query::is_locked(stage, layer)
+                {
+                    let has = bae_motion::shape_dash::dashes(stage, &stroke).len();
+                    let left = l + cols.x(Column::Switches) + 4.0;
+                    for (i, (sign, command, title, on)) in [
+                        (
+                            "+",
+                            "shape.add_dash",
+                            "Add a Dash or Gap",
+                            has < bae_motion::shape_dash::DASHES.len(),
+                        ),
+                        ("−", "shape.remove_dash", "Remove a Dash or Gap", has > 0),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let b = Rect::from_min_size(
+                            pos2(left + 18.0 * i as f32, rect.top() + 2.0),
+                            vec2(16.0, ROW_H - 4.0),
+                        );
+                        let sense = if on { Sense::click() } else { Sense::hover() };
+                        let bresp = ui
+                            .interact(b, rid(command), sense)
+                            .labeled(
+                                egui::WidgetType::Button,
+                                &bae_ui::a11y::context(&[&layer_ctx, label, tr(title)]),
+                            )
+                            .on_hover_text(tr(title));
+                        ui.painter().text(
+                            b.center(),
+                            Align2::CENTER_CENTER,
+                            sign,
+                            theme::body(),
+                            if !on {
+                                color::TEXT_DISABLED
+                            } else if bresp.hovered() {
+                                color::TEXT_STRONG
+                            } else {
+                                color::TEXT_DIM
+                            },
+                        );
+                        if bresp.clicked() {
+                            // Twirled open, so what was added shows (AE).
+                            self.expanded.insert(id.clone());
+                            cx.invoke_with(command, json!({ "strokes": [stroke] }));
+                        }
+                    }
+                }
                 // Text: "Animate:" (a new animator); an animator, a shape
                 // layer's Contents: "Add:" (AE).
                 let animator = id.strip_suffix("#animator");
@@ -1305,9 +1357,7 @@ impl TimelinePanel {
         // Value.
         let value = session
             .lock()
-            .scrub
-            .as_ref()
-            .and_then(|s| s.value_for(path, attr))
+            .preview_value(path, attr)
             .cloned()
             .or_else(|| common::current_value(self.eval.get(cx.stage), stage, path, attr, now));
         if attr == "text:path" {
@@ -1451,7 +1501,7 @@ impl TimelinePanel {
                     common::Edit::None
                 }
             } else if let (bae_model::Value::Enum(cur), false) = (&value, options.is_empty()) {
-                let names: Vec<&str> = options.iter().map(|o| option_label(o)).collect();
+                let names: Vec<&str> = options.iter().map(|o| option_label(attr, o)).collect();
                 let mut sel = options.iter().position(|o| o == cur).unwrap_or(0);
                 let before = sel;
                 widgets::dropdown(&mut child, id.with("choice"), &mut sel, &names, 160.0)
@@ -1821,8 +1871,35 @@ fn insert_expression(
 /// The name of a choice token in the UI language. A table of its own: some of
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
-fn option_label(token: &str) -> &'static str {
-    const NAMES: [(&str, &str, &str); 27] = [
+fn option_label(attr: &str, token: &str) -> &'static str {
+    /// Shape paints' menus, by property: some of their tokens have another
+    /// name elsewhere.
+    const SHAPES: [(&str, &str, &str, &str); 13] = [
+        (
+            "composite",
+            "below",
+            "Below Previous in Same Group",
+            "在同组中前一个之下",
+        ),
+        (
+            "composite",
+            "above",
+            "Above Previous in Same Group",
+            "在同组中前一个之上",
+        ),
+        ("fill_rule", "non_zero", "Non-Zero Winding", "非零环绕"),
+        ("fill_rule", "even_odd", "Even-Odd", "奇偶"),
+        ("line_cap", "butt", "Butt Cap", "平头端点"),
+        ("line_cap", "round", "Round Cap", "圆头端点"),
+        ("line_cap", "projecting", "Projecting Cap", "矩形端点"),
+        ("line_join", "miter", "Miter Join", "斜接连接"),
+        ("line_join", "round", "Round Join", "圆角连接"),
+        ("line_join", "bevel", "Bevel Join", "斜面连接"),
+        ("taper:units", "percent", "Percent", "百分比"),
+        ("", "pixels", "Pixels", "像素"),
+        ("wave:units", "cycles", "Cycles", "周期"),
+    ];
+    const NAMES: [(&str, &str, &str); 38] = [
         ("linear", "Linear", "线性"),
         ("radial", "Radial", "径向"),
         ("percentage", "Percentage", "百分比"),
@@ -1848,6 +1925,11 @@ fn option_label(token: &str) -> &'static str {
         ("round", "Round", "圆形"),
         ("smooth", "Smooth", "平滑"),
         ("none", "None", "无"),
+        // Character Alignment ($$$/AE/BEE/LStr/0750).
+        ("left_or_top", "Left or Top", "左侧或顶部"),
+        ("center", "Center", "中心"),
+        ("right_or_bottom", "Right or Bottom", "右侧或底部"),
+        ("adjust_kerning", "Adjust Kerning", "调整字偶间距"),
         // Character Range ($$$/AE/BEE/LStr/0728).
         (
             "preserve_case_digits",
@@ -1855,6 +1937,15 @@ fn option_label(token: &str) -> &'static str {
             "保留大小写及数位",
         ),
         ("full_unicode", "Full Unicode", "完整的 Unicode"),
+        // Tracking Type ($$$/AE/BEE/LStr/0663).
+        ("before_and_after", "Before & After", "之前和之后"),
+        ("before", "Before", "之前"),
+        ("after", "After", "之后"),
+        // More Options > Anchor Point Grouping.
+        ("character", "Character", "字符"),
+        ("word", "Word", "词"),
+        ("line", "Line", "行"),
+        ("all", "All", "全部"),
         // More Options > Fill & Stroke ($$$/AE/BEE/LStr/0759).
         ("per_character", "Per Character Palette", "每字符调板"),
         (
@@ -1874,10 +1965,19 @@ fn option_label(token: &str) -> &'static str {
         ),
     ];
     let zh = bae_ui::i18n::lang() == bae_ui::i18n::Lang::Zh;
-    NAMES
+    SHAPES
         .iter()
-        .find(|(t, _, _)| *t == token)
-        .map_or("", |(_, en, z)| if zh { z } else { en })
+        .find(|(a, t, ..)| *t == token && (a.is_empty() || *a == attr))
+        .map(|(_, _, en, z)| (en, z))
+        .or_else(|| {
+            NAMES
+                .iter()
+                .find(|(t, ..)| *t == token)
+                .map(|(_, en, z)| (en, z))
+        })
+        .map(|(en, z)| if zh { *z } else { *en })
+        .or_else(|| super::modes::blend_mode_name(token))
+        .unwrap_or_default()
 }
 
 /// The Frame Blending switch of a layer that has one (AE): pre-comps and

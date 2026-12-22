@@ -9,6 +9,7 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
+use super::super::paint;
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::streams::mask_id;
 use super::*;
@@ -215,6 +216,15 @@ pub(super) fn plan<'a>(
         }
     }
     Ok(out)
+}
+
+/// Parameter `id` of effect `mn` as AE names it.
+fn param_name(mn: &str, id: u32) -> String {
+    let own = |(_, n): &&(&str, i32)| mn == paint::EFFECT && *n as u32 == id;
+    match paint::PARAMS.iter().find(own) {
+        Some((name, _)) => (*name).to_owned(),
+        None => format!("{mn}-{id:04}"),
+    }
 }
 
 /// Controls that show the effect's data: Hue/Saturation's Hue, Saturation
@@ -582,7 +592,10 @@ impl Chunks {
             if !flag(effect, "enabled", true) {
                 props.0[11] = 0;
             }
-            table.number(b"parn", params.len() as u32 + 2);
+            // The effect's layer, the parameters, a Paint effect's strokes and
+            // Compositing Options.
+            let strokes = u32::from(mn == paint::EFFECT);
+            table.number(b"parn", params.len() as u32 + 2 + strokes);
             let source = format!("{mn}-0000");
             table.match_name(&source);
             let mut input = [0; 148];
@@ -607,7 +620,7 @@ impl Chunks {
             props.match_name(&source);
             props.list(b"tdbs", src);
             for p in &params {
-                let param = format!("{mn}-{:04}", p.id);
+                let param = param_name(mn, p.id);
                 if param.len() >= 40 {
                     return Err(format_error("effect match name too long"));
                 }
@@ -663,6 +676,13 @@ impl Chunks {
                         }
                     }
                 }
+            }
+            if mn == paint::EFFECT {
+                let mut strokes = [0; 148];
+                strokes[15] = NO_DATA;
+                table.match_name(paint::GROUP);
+                table.leaf(b"pard", &strokes);
+                props.strokes(effect, timing, size, layer, layer_id)?;
             }
             let builtin = "ADBE Effect Built In Params";
             table.match_name(builtin);

@@ -35,8 +35,13 @@ pub(super) fn is_spatial(mn: &str) -> bool {
             | "ADBE Vector Star Position"
             | "ADBE Vector Repeater Anchor"
             | "ADBE Vector Repeater Position"
+            | "ADBE Vector Twist Center"
+            | "ADBE Vector Wiggler Anchor"
+            | "ADBE Vector Wiggler Position"
             | "ADBE Vector Grad Start Pt"
             | "ADBE Vector Grad End Pt"
+            | "ADBE MTracker Pt Feature Center"
+            | "ADBE MTracker Pt Attach Pt"
     )
 }
 
@@ -48,10 +53,18 @@ pub(super) const GLOBAL_LIGHT: u8 = 0x80;
 pub(super) const BLEND_SWITCH: u8 = 0x81;
 /// Blending Options' Fill Opacity: a slider laid out apart from the others.
 pub(super) const FILL_OPACITY: u8 = 0x82;
+/// The layouts of a paint stroke's properties (AE 26.2.1, tests/aep/t45): a
+/// menu, an angle, a point, a pair of numbers, and its start and length. Its
+/// numbers are laid out as `FILL_OPACITY`.
+pub(super) const PAINT_MENU: u8 = 0x83;
+pub(super) const PAINT_ANGLE: u8 = 0x84;
+pub(super) const PAINT_POINT: u8 = 0x85;
+pub(super) const PAINT_PAIR: u8 = 0x86;
+pub(super) const PAINT_SPAN: u8 = 0x87;
 
 /// An effect parameter's (or a layer style property's) kind, slider range
 /// and its layer's aspect (`Chunks::numeric_as`).
-type Look = (u8, Option<(f64, f64)>, f64);
+pub(super) type Look = (u8, Option<(f64, f64)>, f64);
 
 pub(super) fn interpolation(i: Interpolation) -> u8 {
     match i {
@@ -134,6 +147,17 @@ impl Chunks {
             Some((kind, range, aspect)),
         )
     }
+    /// A paint stroke's property in one of its layouts (`PAINT_MENU` …).
+    pub(super) fn stroke_value(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 3],
+        look: Look,
+    ) -> Result<()> {
+        self.numeric_as(mn, a, timing, units, 1, look.0 == PAINT_POINT, Some(look))
+    }
     pub(super) fn position(&mut self, a: &AttrSpec, timing: Timing) -> Result<()> {
         self.numeric("ADBE Position", a, timing, [1.; 3], 0x801, true)
     }
@@ -207,9 +231,6 @@ impl Chunks {
             info[59] = 1;
             info[60] = 1;
         }
-        if a.expression.is_some() {
-            info[120] = 1;
-        }
         // Set on a static point or color.
         if spatial && !animated {
             info[79] = 1;
@@ -228,6 +249,12 @@ impl Chunks {
             Some(effects::COLOR) => info[7] = 1,
             Some(GLOBAL_LIGHT) => put(&mut info, 8, [0, 2, 0xff, 0xff]),
             Some(FILL_OPACITY) => (info[59], info[60]) = (4, 8),
+            Some(PAINT_MENU) => {
+                put(&mut info, 8, [0, 2, 0, 0]);
+                (info[59], info[60]) = (4, 4);
+            }
+            Some(PAINT_ANGLE) => put(&mut info, 8, [0, 2, 0xff, 0xff]),
+            Some(PAINT_SPAN) => put(&mut info, 8, [0xff, 0xff, 0, 0]),
             Some(BLEND_SWITCH) => {
                 put(&mut info, 8, [0xff, 0xff, 0, 4]);
                 (info[59], info[60]) = (4, 4);
@@ -238,6 +265,9 @@ impl Chunks {
         // layer's or a shape's, and its layer's aspect (AE 26.2.1, t24, t27).
         if let Some((effects::POINT | effects::POINT_3D, _, aspect)) = effect {
             double(&mut info, 16, f64::from_bits(0x3d9b_7cdf_d9d7_bdbc));
+            double(&mut info, 24, aspect);
+        }
+        if let Some((PAINT_POINT, _, aspect)) = effect {
             double(&mut info, 24, aspect);
         }
         prop.leaf(b"tdb4", &info);
@@ -290,7 +320,8 @@ impl Chunks {
                     for (i, ease) in eases.iter().take(n).enumerate() {
                         let at = if spatial { 24 } else { 8 + 8 * dims };
                         let pos = at + 8 * (2 * side * n + i);
-                        double(&mut key, pos, ease.speed / unit(i));
+                        // A point's: a fraction of the height.
+                        double(&mut key, pos, ease.speed / unit(i + usize::from(spatial)));
                         double(&mut key, pos + n * 8, ease.influence / 100.);
                     }
                 }
@@ -298,16 +329,16 @@ impl Chunks {
             }
             prop.records(stride as u32, 4, &keys);
         }
-        if let Some(expr) = &a.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled expression"));
-            }
-            prop.text(&expr.source);
-        }
+        prop.expression(a);
         if let Some((kind, range, _)) = effect {
             // A slider's valid range; nothing for the other kinds.
             if let (
-                effects::SLIDER | effects::FIX_SLIDER | effects::FLOAT_SLIDER | FILL_OPACITY,
+                effects::SLIDER
+                | effects::FIX_SLIDER
+                | effects::FLOAT_SLIDER
+                | FILL_OPACITY
+                | PAINT_PAIR
+                | PAINT_SPAN,
                 Some((min, max)),
             ) = (kind, range)
             {
@@ -317,7 +348,8 @@ impl Chunks {
         } else if !spatial
             && !mn.contains("Rotate")
             && !mn.contains("Rotation")
-            && !mn.contains("Angle")
+            // Twist's Angle is a slider.
+            && (!mn.contains("Angle") || mn == "ADBE Vector Twist Angle")
         {
             let (min, max) = if mn.ends_with("Size") {
                 (-32000f64, 32000f64)
@@ -356,7 +388,6 @@ impl Chunks {
         info[68] = u8::from(!a.keyframes.is_empty());
         // Set on a static point (see `numeric`).
         info[79] = u8::from(a.keyframes.is_empty());
-        info[120] = u8::from(a.expression.is_some());
         prop.leaf(b"tdb4", &info);
         let mut store = |v: Option<&Value>| -> Result<[f64; 3]> {
             let Some(Value::Vec3(values)) = v else {
@@ -401,12 +432,7 @@ impl Chunks {
             }
             prop.records(80, 4, &keys);
         }
-        if let Some(expr) = &a.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled expression"));
-            }
-            prop.text(&expr.source);
-        }
+        prop.expression(a);
         let mut body = Self::default();
         body.list(b"tdbs", prop);
         body.list(b"otky", table);

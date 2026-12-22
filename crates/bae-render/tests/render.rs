@@ -182,6 +182,46 @@ fn rotated_layer_coverage_sums_to_its_area() {
 }
 
 #[test]
+fn screened_precomps_keep_their_individual_bounds_and_opacity() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut sub = RenderComp::new(p("/comps/sub"), 9, 7);
+    sub.layers = vec![solid("tile", [0.5, 0.25, 1., 0.5], [9, 7], [0., 0.])];
+    let sub = Arc::new(sub);
+    let screen = |name: &str, x, opacity| {
+        let mut l = RenderLayer::new(
+            p(&format!("/comps/main/layers/{name}")),
+            LayerContent::Comp(sub.clone()),
+        );
+        l.transform = DAffine2::from_translation(DVec2::new(x, 0.));
+        l.opacity = opacity;
+        l.blend_mode = BlendMode::Screen;
+        l
+    };
+    let mut c = RenderComp::new(p("/comps/main"), 17, 7);
+    c.layers = vec![
+        screen("a", 1., 0.5),
+        screen("b", 7., 1.),
+        solid("back", [0.25, 0., 0.5, 1.], [17, 7], [0., 0.]),
+    ];
+    let img = render(
+        &mut r,
+        &c,
+        &RenderRequest::full(),
+        OutputAlpha::Premultiplied,
+    );
+    for x in 0..17 {
+        let a = if (1..10).contains(&x) { 0.25 } else { 0. };
+        let b = if (7..16).contains(&x) { 0.5 } else { 0. };
+        let expected = 1. - 0.5 * (1. - a) * (1. - b);
+        assert!(
+            (f64::from(img.px(x, 3)[2]) - 255. * expected).abs() <= 1.,
+            "x={x}"
+        );
+    }
+}
+
+#[test]
 fn blend_modes_match_the_reference() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu.clone());
@@ -1397,6 +1437,87 @@ fn half_to_f32(bits: u16) -> f32 {
         (1.0 + mantissa) * 2f32.powi(exp - 15)
     };
     if bits & 0x8000 != 0 { -value } else { value }
+}
+
+/// A collapsed pre-comp's image covers what its layers draw, not all the comp
+/// shows of its surroundings: turned at 10 % of its size that was 22,000
+/// pixels wide (Direct3D 12 allows 16,384), and at 40 % 700 MB in a 4K comp.
+#[test]
+fn collapsed_precomps_take_the_memory_of_what_they_draw() {
+    let Some(gpu) = gpu() else { return };
+    let mut sub = RenderComp::new(p("/comps/sub"), 960, 540);
+    let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+    // One inside its size, one far outside it.
+    sub.layers
+        .push(solid("red", red, [200, 200], [380.0, 170.0]));
+    sub.layers
+        .push(solid("blue", blue, [200, 200], [2380.0, 170.0]));
+    let sub = Arc::new(sub);
+    // Around the middle of the pre-comp, which stays in the comp's.
+    let (middle, center) = (DVec2::new(480.0, 270.0), DVec2::new(960.0, 540.0));
+    for (scale, degrees) in [(0.1, 30.0f64), (0.4, 45.0), (1.0, 90.0)] {
+        let turn = DAffine2::from_scale_angle_translation(
+            DVec2::splat(scale),
+            degrees.to_radians(),
+            center,
+        ) * DAffine2::from_translation(-middle);
+        for masked in [false, true] {
+            let mut r = Renderer::new(gpu.clone());
+            let mut comp = RenderComp::new(p("/comps/main"), 1920, 1080);
+            let mut pre =
+                RenderLayer::new(p("/comps/main/layers/pre"), LayerContent::Comp(sub.clone()));
+            pre.transform = turn;
+            pre.continuous = true;
+            if masked {
+                // Around the red one only.
+                let shape = bae_model::BezierPath {
+                    closed: true,
+                    vertices: vec![[300., 90.], [660., 90.], [660., 450.], [300., 450.]],
+                    in_tangents: vec![[0.0; 2]; 4],
+                    out_tangents: vec![[0.0; 2]; 4],
+                    ..Default::default()
+                };
+                pre.masks.push(bae_render::RenderMask {
+                    path: p("/comps/main/layers/pre/masks/m"),
+                    shape,
+                    mode: bae_render::MaskMode::Add,
+                    inverted: false,
+                    opacity: 1.0,
+                    feather: [0.0, 0.0],
+                    expansion: 0.0,
+                    linear_falloff: false,
+                    motion: Vec::new(),
+                });
+            }
+            comp.layers.push(pre);
+            comp.layers
+                .push(solid("bg", [0.0, 1.0, 0.0, 1.0], [1920, 1080], [0.0, 0.0]));
+            let img = render(&mut r, &comp, &RenderRequest::full(), OutputAlpha::Straight);
+            let name = format!("{scale} at {degrees} degrees, masked {masked}");
+            let at = |x: f64, y: f64| turn.transform_point2(DVec2::new(x, y));
+            let green = [0, 255, 0, 255];
+            let second = if masked { green } else { [0, 0, 255, 255] };
+            for (point, want) in [
+                (at(480.0, 270.0), [255, 0, 0, 255]),
+                (at(395.0, 185.0), [255, 0, 0, 255]),
+                (at(480.0, 100.0), green),
+                (at(2480.0, 270.0), second),
+                (at(2395.0, 355.0), second),
+                (at(2300.0, 270.0), green),
+                (at(1400.0, 270.0), green),
+            ] {
+                let [x, y] = point.floor().to_array();
+                if (0.0..1920.0).contains(&x) && (0.0..1080.0).contains(&y) {
+                    let got = img.px(x as u32, y as u32);
+                    assert!(close(got, want, 1), "{name} ({x}, {y}): {got:?}, {want:?}");
+                }
+            }
+            // The two layers and what lies between them, the comp itself and
+            // the picture read back.
+            let mib = r.pool_stats().bytes >> 20;
+            assert!(mib < 80, "{name}: {mib} MiB");
+        }
+    }
 }
 
 /// A 2D pre-comp with Collapse Transformations on has no frame: a layer of it

@@ -371,7 +371,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   | Line Join (线段连接) | enum | Miter Join | AE-SHP-019 | — | Lottie `lj` |
   | Miter Limit (尖角限制) | scalar | 4 | ≥ 1 (UNVERIFIED max) | × width | Lottie `ml` (static) / `ml2` (animated) |
   | Dashes (虚线) | group | empty | AE-SHP-020 | — | Lottie `d[]` |
-  | Taper (锥度（译名待核；帮助页作“椎体化”）) | group | no taper (lengths 0) | AE-SHP-021 | — | AE 17.1+ |
+  | Taper (锥度) | group | no taper (lengths 0) | AE-SHP-021 | — | AE 17.1+ |
   | Wave (波形) | group | no wave (Amount 0) | AE-SHP-022 | — | AE 17.1+ |
   - The stroke outline is computed in the stroke's own group space with the given width and then transformed by enclosing transforms (so group/layer scale scales the stroke width, non-uniform scale makes it anisotropic). A path's own group transform scales the path but not a stroke that sits outside that group.
   - Open paths get caps at both ends; closed paths get a join at the start vertex and no caps. Each sub-path of a compound path is stroked independently (no joins between sub-paths).
@@ -396,76 +396,74 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 ### AE-SHP-020 · Stroke dashes (虚线)
 
 - **What it does:** Turns a stroke into a repeating pattern of up to three dash/gap pairs with an animatable offset.
-- **Exact semantics:**
+- **Exact semantics** (checked against AE 26.2.1 on 2026-12-22):
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Dash (虚线) | scalar | UNVERIFIED (10) | ≥ 0 | px | `ADBE Vector Stroke Dash 1`, Lottie `{n:"d"}` |
-  | Gap (间隙) | scalar | UNVERIFIED (= Dash when added) | ≥ 0 | px | `ADBE Vector Stroke Gap 1`, Lottie `{n:"g"}` |
-  | Dash 2 / Gap 2 / Dash 3 / Gap 3 | scalar | — | ≥ 0 | px | `… Dash 2`, `… Gap 2`, `… Dash 3`, `… Gap 3` |
-  | Offset (偏移) | scalar | 0 | any | px | `ADBE Vector Stroke Offset`, Lottie `{n:"o"}` |
+  | Dash (虚线) | scalar | 10 when added | ≥ 0 | px | `ADBE Vector Stroke Dash 1`, `dash_1`, Lottie `{n:"d"}`, expression `dash.dash` |
+  | Gap (间隙) | scalar | 10 when added | ≥ 0 | px | `ADBE Vector Stroke Gap 1`, `gap_1`, Lottie `{n:"g"}`, `dash.gap` |
+  | Dash 2 / Gap 2 / Dash 3 / Gap 3 | scalar | 10 when added | ≥ 0 | px | `… Dash 2`, `… Gap 2`, `… Dash 3`, `… Gap 3`; `dash.dash2` … `dash.gap3` |
+  | Offset (偏移) | scalar | 0 | any | px | `ADBE Vector Stroke Offset`, `dash_offset`, Lottie `{n:"o"}`, `dash.offset` |
   - UI: the Dashes group has "+" (Add a Dash or Gap, 添加虚线或间隙) and "−" buttons; each "+" adds the next element in the sequence Dash(+Offset on first click), Gap, Dash 2, Gap 2, Dash 3, Gap 3; maximum 3 dashes and 3 gaps. "−" removes the last one.
-  - Pattern = [Dash, Gap, Dash 2, Gap 2, …] in the order present; if the pattern has an odd number of entries it is repeated twice to make it even (SVG semantics; UNVERIFIED for AE, best understanding: missing Gap behaves as Gap = Dash).
-  - Distance is measured along the path's arc length in the stroke's group space, starting at vertex 0 of each sub-path (each sub-path restarts the pattern; UNVERIFIED — lottie-web/canvas restart per sub-path).
+  - Pattern = [Dash, Gap, Dash 2, Gap 2, …] in the order present; if the pattern has an odd number of entries it is repeated twice to make it even (SVG semantics; a missing Gap behaves as Gap = Dash, and Dash 40, Gap 10, Dash 2 5 draws 40, 10, 5, 40, 10, 5).
+  - Distance is measured along the path's arc length in the stroke's group space, starting at vertex 0 of each sub-path (each sub-path restarts the pattern).
     ```
-    phase(s) = (s + Offset) mod patternLength        // SVG stroke-dashoffset semantics (lottie-web)
+    phase(s) = (s + Offset) mod patternLength        // SVG stroke-dashoffset semantics
     // a point at arc length s is "on" if phase(s) falls in a dash interval
     ```
-    So increasing Offset moves dashes toward the path start (against path direction). UNVERIFIED for AE's visual direction (lottie-web passes Offset to stroke-dashoffset unchanged).
-  - Each dash is an independent open sub-stroke with the stroke's Line Cap; a zero-length dash with Round or Projecting cap still draws a dot/square (used for dotted lines).
+    So increasing Offset moves dashes toward the path start (against path direction).
+  - Each dash is an independent open sub-stroke with the stroke's Line Cap; a zero-length dash with Round or Projecting cap still draws a dot/square (used for dotted lines), with Butt Cap next to nothing.
   - Closed paths: the pattern runs from vertex 0 around and is cut at the end (no wrap-around continuity unless the length is an exact multiple).
-  - All-zero pattern → stroke drawn solid (UNVERIFIED; SVG treats an all-zero dasharray as solid).
+  - All-zero pattern, or a Gap of 0 → stroke drawn solid.
+  - After Trim Paths the pattern starts at the trimmed start.
+  - In an `.aep` a dash is there once it was added, at 10 px too; a stroke without any has an empty Dashes group. `crates/bae-interop-ae/tests/aep/build_t37.jsx` builds a project with each case.
 - **Priority:** P0
 - **Owner:** bae-vector
-- **Notes:** Lottie stroke `d: [{n,nm,v}]`. Gradient Stroke has the same Dashes group. Dashes are computed after Trim Paths (trim is a path operator, dashing is part of paint), so trimming does not shift the dash phase relative to the original start? — UNVERIFIED: in AE the dash pattern is anchored to the start of the trimmed path (dashes "crawl" while trimming); Skottie applies dashing to the already-trimmed geometry (`AdjustStrokeGeometry`), which implies anchoring at the trimmed start.
+- **Notes:** Lottie stroke `d: [{n,nm,v}]`. Gradient Stroke has the same Dashes group. BAE draws AE's reference frames within anti-aliasing (16/255 on straight lines); along curves a dash can sit up to 0.4 px from AE's.
 
 ### AE-SHP-021 · Stroke taper (锥度)
 
 - **What it does:** Varies stroke width along the path so the stroke narrows toward its start and/or end, with easing.
-- **Exact semantics:**
-  | Parameter (中文) | Type | Default | Range | Units | Notes |
-  |---|---|---|---|---|---|
-  | Length Units (长度单位) | enum | UNVERIFIED (best understanding: Percentage) | Percentage (百分比) / Pixels (像素) (help-page labels; UI may read "Percent") | — | `ADBE Vector Taper Length Units` |
-  | Start Length (起始长度) | scalar | 0 | 0–100 % or ≥ 0 px | % of path length or px | `ADBE Vector Taper Start Length` |
-  | End Length (末端长度（译名待核）) | scalar | 0 | same | same | `ADBE Vector Taper End Length` |
-  | Start Width (起始宽度) | scalar | 0 (UNVERIFIED) | 0–100 (UNVERIFIED) | % of Stroke Width | `ADBE Vector Taper Start Width` |
-  | End Width (末端宽度（译名待核）) | scalar | 0 (UNVERIFIED) | 0–100 (UNVERIFIED) | % of Stroke Width | `ADBE Vector Taper End Width` |
-  | Start Ease (起始缓动) | scalar | 0 | UNVERIFIED (−100–100) | % | negative = pointy, 0 = linear, positive = rounder |
-  | End Ease (末端缓动（译名待核）) | scalar | 0 | same | % | |
-  - Width profile along arc length s of each open path (total length Ltot), UNVERIFIED reconstruction (Adobe documents only the qualitative behaviour):
+- **Exact semantics** (measured in AE 26.2.1 on 2026-12-22, a straight 260 px line and curves, corners and closed paths):
+  | Parameter (中文) | Default | Units | matchName |
+  |---|---|---|---|
+  | Length Units (长度单位): Percent (百分比) / Pixels (像素) | Percent | — | `ADBE Vector Taper Length Units` (1 / 2) |
+  | Start / End Length (起始长度 / 结束长度), Percent | 0 | % of the path | `ADBE Vector Taper Start Length` / `… End Length` |
+  | Start / End Length, Pixels | 0 | px of the group | `ADBE Vector Taper StartWidthPx` / `… EndWidthPx` (AE's own spelling) |
+  | Start / End Width (开始宽度 / 末端宽度) | 0 | % of Stroke Width | `ADBE Vector Taper Start Width` / `… End Width` |
+  | Start / End Ease (开始缓和 / 结束缓和) | 0 | −100–100 % | `ADBE Vector Taper Start Ease` / `… End Ease` |
+  - Only the two lengths of the chosen units show. The width at the distance `s` along a path of length `L`:
     ```
-    Ls = StartLength (Percent: StartLength/100*Ltot);  Le likewise
-    if Ls+Le > Ltot: scale both by Ltot/(Ls+Le)        // UNVERIFIED overlap handling
-    f(s) = 1
-    if s < Ls:          u = s/Ls;          f = lerp(StartWidth/100, 1, easeCurve(u, StartEase))
-    if s > Ltot - Le:   u = (Ltot-s)/Le;   f = lerp(EndWidth/100, 1, easeCurve(u, EndEase))
-    width(s) = StrokeWidth * f(s) * waveFactor(s)        // AE-SHP-021 × AE-SHP-022
-    easeCurve(u, 0) = u;  ease > 0 bows outward (rounder), ease < 0 bows inward (pointier)
+    width(s) = StrokeWidth * side(s, Ls, StartWidth, StartEase) * side(L - s, Le, EndWidth, EndEase) * wave(s)
+    side(d, length, w, e) = d >= length ? 1 : w + (1 - w) * ease(d / length, e)
+    ease(u, e): the cubic Bezier (0,0) (0,e) (1-e,1) (1,1) read at x = u;  e < 0: 1 - ease(1 - u, -e)
     ```
-  - Pixels units keep taper length constant while the path length changes (e.g. with Trim Paths); Percent is relative to the (trimmed) path length.
-  - Caps are applied at the tapered ends (a taper to 0 % with Round Cap ends in a point). Closed paths: taper starts/ends at vertex 0 (UNVERIFIED).
+  - Two tapers that overlap multiply; they are not made shorter. A length in pixels may be longer than the path. The distances count along the path as drawn (after Trim Paths), from its first vertex on a closed one, where both ends keep their own width.
+  - The edges slant with the width. Butt and Projecting Cap end square, Projecting as long as the end's half width and still tapering. A Round Cap is the circle both edges run into: `r * (sqrt(1 + k²) - k)` long for a half width `r` that narrows by `k` for each pixel. An end the other end's taper widens up to has a plain cap: that taper is over there. A miter join ends where the slanted edges meet.
+  - Dashes are cut from the tapered stroke: the taper runs along the whole path.
 - **Priority:** P1
 - **Owner:** bae-vector
-- **Notes:** Introduced in AE 17.1 (May 2020) as "tapered shape strokes" (public beta from April 2020: Adobe community "Feature Focus: Tapered Shape Strokes"). Also present on Gradient Stroke (UNVERIFIED). Adobe: tapered strokes cannot be imported from Illustrator. Source: https://helpx.adobe.com/after-effects/using/taper-shape-strokes.html Not representable in Lottie/bodymovin (taper is dropped on export); Illustrator variable-width strokes are not imported as taper. Implementation hint: build the outline by offsetting the path's arc-length-parameterised normal by ±width(s)/2 at adaptive samples, then fill; cache per (path hash, params).
+- **Notes:** Introduced in AE 17.1 (May 2020). Also on Gradient Stroke. Not representable in Lottie/bodymovin; Illustrator variable-width strokes are not imported as taper. Expressions: `taper.startLength`, `endLength`, `startWidth`, `endWidth`, `startEase`, `endEase`, `lengthUnits`. Source: https://helpx.adobe.com/after-effects/using/taper-shape-strokes.html
 
 ### AE-SHP-022 · Stroke wave (波形)
 
 - **What it does:** Modulates the stroke width periodically along the path, producing wavy or bead-like strokes.
-- **Exact semantics:**
-  | Parameter (中文) | Type | Default | Range | Units | Notes |
-  |---|---|---|---|---|---|
-  | Amount (数量) | scalar | 0 | 0–100 (UNVERIFIED) | % | `ADBE Vector Taper Wave Amount` |
-  | Units (单位) | enum | Pixels (UNVERIFIED) | Pixels (像素) / Cycles (周期) | — | `ADBE Vector Taper Wave Units` |
-  | Wavelength (波长) / Cycles (周期) | scalar | UNVERIFIED | > 0 | px, or count per path | label switches with Units; `ADBE Vector Taper Wavelength` |
-  | Phase (相位) | angle | 0 | any | degrees (UNVERIFIED) | `ADBE Vector Taper Wave Phase` |
-  - Width factor, UNVERIFIED reconstruction:
+- **Exact semantics** (measured in AE 26.2.1 on 2026-12-22):
+  | Parameter (中文) | Default | Units | matchName |
+  |---|---|---|---|
+  | Amount (数量) | 0 | % | `ADBE Vector Taper Wave Amount` |
+  | Units (单位): Pixels (像素) / Cycles (周期) | Pixels | — | `ADBE Vector Taper Wave Units` (1 / 2) |
+  | Wavelength (波长) | 100 | px | `ADBE Vector Taper Wavelength` |
+  | Cycles (环形) | 10 | waves along the path | `ADBE Vector Taper Wave Cycles` |
+  | Phase (相位) | 0 | degrees | `ADBE Vector Taper Wave Phase` |
+  - Only the one of Wavelength and Cycles the units choose shows.
     ```
-    λ = (Units == Pixels) ? Wavelength : Ltot / Cycles
-    waveFactor(s) = 1 - (Amount/100) * (0.5 - 0.5*cos(2π*s/λ + Phase))
+    λ = Pixels: Wavelength;  Cycles: L / Cycles
+    wave(s) = 1 - Amount/100 * (0.5 + 0.5 * cos(2π * (s + Phase/360 * L) / λ))
     ```
-    Cycles makes an integer number of waves fit a closed path seamlessly; Phase animates the wave along the path (Adobe example: Phase 0→360 over 4 s gives one full travel per 4 s, implying degrees).
+  - The wave is narrowest at the path's start. 360° of Phase moves it by the whole path, whatever the wavelength. It multiplies with the taper.
 - **Priority:** P2
 - **Owner:** bae-vector
-- **Notes:** Introduced together with Taper in AE 17.1 (May 2020). Adobe: with Units = Cycles the Wavelength property is relabelled Cycles and a value of 1 gives a single wave; Cycles suits closed paths (seamless), Pixels suits open paths. Not exported to Lottie. Combines multiplicatively with Taper (UNVERIFIED).
+- **Notes:** Introduced together with Taper in AE 17.1 (May 2020). Cycles suits closed paths (seamless), Pixels open ones. Not exported to Lottie. Expressions: `wave.amount`, `units`, `wavelength`, `phase`; AE has no name for Cycles there.
 
 ### AE-SHP-023 · Gradient Fill (渐变填充)
 
@@ -562,19 +560,19 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Owner:** bae-vector
 - **Notes:** Lottie `h` is percent (lottie-web multiplies by 0.01), `a` in degrees. lottie-web canvas uses `createRadialGradient(F, 0, S, r)`, SVG uses `fx/fy`. UNVERIFIED: AE clamps highlight to ±100 % and how AE renders |h| → 100 % (lottie-web clamps to 0.99 to avoid the degenerate cone). Vello `Gradient::new_two_point_radial(F, 0, S, r)`.
 
-### AE-SHP-063 · Gradient Scale and Rotation (渐变缩放和旋转（译名待核）)
+### AE-SHP-063 · Gradient Scale and Rotation (渐变比例和旋转)
 
 - **What it does:** Animatable Scale and Rotation properties on Gradient Fill and Gradient Stroke that stretch, squash and rotate the gradient independently of Start/End Point (e.g. elliptical radial gradients), added for Illustrator/SVG gradient fidelity.
-- **Exact semantics:**
-  | Parameter (中文) | Type | Default | Range | Units | Notes |
-  |---|---|---|---|---|---|
-  | Scale (缩放) | UNVERIFIED (best understanding: 2D, linked) | UNVERIFIED (best understanding: (100, 100)) | UNVERIFIED | % | gradient-space scale; matchName UNVERIFIED |
-  | Rotation (旋转) | angle | UNVERIFIED (best understanding: 0) | any | degrees | gradient-space rotation; matchName UNVERIFIED |
-  - Adobe documents only that they exist on all shape-layer gradients (native, converted Illustrator and imported SVG), combine with the existing gradient properties and are animatable. UNVERIFIED reconstruction: the gradient coordinate `t` (AE-SHP-027/028) is evaluated at `G⁻¹ · p`, where `G = T(Start) · R(Rotation) · S(Scale/100) · T(−Start)` (pivot at Start Point), so non-uniform Scale turns a radial gradient elliptical; SVG `gradientTransform` maps onto these plus Start/End.
-  - Defaults are identity, so files from earlier versions render unchanged.
+- **Exact semantics** (measured in AE 26.2.1 on 2026-12-22):
+  | Parameter (中文) | Default | Units | matchName |
+  |---|---|---|---|
+  | Scale (比例) | [100, 100] | % | `ADBE Vector Grad Scale` |
+  | Rotation (旋转) | 0 | degrees | `ADBE Vector Grad Rotation` |
+  - The whole gradient, Start and End Point included, is scaled and then turned about the origin of the group it is in (not about the Start Point): a point `p` of the group has the colour the gradient has at `(R(Rotation) · S(Scale))⁻¹ · p`. An uneven Scale makes a radial gradient elliptical.
+  - Defaults are identity, so files from earlier versions render unchanged. Expressions: `scale`, `rotation`.
 - **Priority:** P2 — new in AE 26.x; needed mainly for SVG/Illustrator import fidelity
 - **Owner:** bae-vector (+ bae-model)
-- **Notes:** Introduced in AE 26.x (public beta 26.0x8, October 2025; listed under "Improved Illustrator layer conversion" in Adobe's What's New for the 2026 releases). Not in the Lottie format (bake into Start/End where the transform is a similarity; otherwise export is lossy). Sources: https://helpx.adobe.com/after-effects/using/creating-shapes-masks.html ("use the Scale and Rotation properties to animate the gradient"), https://community.adobe.com/t5/after-effects-beta-discussions/new-vector-workflow-enhancements-in-after-effects-beta/td-p/15559138. Pivot, defaults, ranges, dimensionality and matchNames must be checked in AE 26.x before implementation.
+- **Notes:** Introduced in AE 26.x (listed under "Improved Illustrator layer conversion" in Adobe's What's New for the 2026 releases). Not in the Lottie format.
 
 ## Group transform
 
@@ -794,27 +792,30 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Exact semantics:**
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Size (大小) | scalar | 10 (UNVERIFIED) | ≥ 0 | px | max displacement; `ADBE Vector Roughen Size` |
-  | Detail (细节) | scalar | 10 (UNVERIFIED) | ≥ 0 | segments per… UNVERIFIED | subdivision density; `ADBE Vector Roughen Detail` |
-  | Points (点) | enum | Smooth (UNVERIFIED) | Corner (边角), Smooth (平滑) | — | `ADBE Vector Roughen Points` |
-  | Wiggles/Second (摇摆/秒) | scalar | 2 (UNVERIFIED) | ≥ 0 | Hz | `ADBE Vector Temporal Freq` |
+  | Size (大小) | scalar | 10 | ≥ 0 | px | max displacement; `ADBE Vector Roughen Size` |
+  | Detail (详细信息) | scalar | 10 | 0–100 | points added per segment | rounded; `ADBE Vector Roughen Detail` |
+  | Points (点) | enum | 1 Corner | 1 Corner (边角), 2 Smooth (平滑) | — | `ADBE Vector Roughen Points` |
+  | Wiggles/Second (摇摆/秒) | scalar | 2 | ≥ 0 | Hz | `ADBE Vector Temporal Freq` |
   | Correlation (关联) | scalar | 50 | 0–100 | % | neighbour-vertex similarity; `ADBE Vector Correlation` |
   | Temporal Phase (时间相位) | angle | 0 | any | revolutions + degrees | `ADBE Vector Temporal Phase` |
   | Spatial Phase (空间相位) | angle | 0 | any | revolutions + degrees | `ADBE Vector Spatial Phase` |
   | Random Seed (随机植入) | integer | 0 | ≥ 0 | — | `ADBE Vector Random Seed` |
   - Behaviour (Adobe): output = series of irregular peaks/valleys; changes over time without keyframes at Wiggles/Second; Correlation low → neighbouring vertices move independently (jagged); Corner = sharp vertices (no tangents), Smooth = smooth vertices; with Wiggles/Second 0, animating Temporal Phase drives the wiggle manually; same seed and parameters → identical result.
-  - UNVERIFIED reconstruction for implementation:
+  - Vertex number j of the path, the ones Detail adds included, moves to the left of the path's direction by (measured in AE 26.2.1, `sourceRectAtTime`):
     ```
-    subdivide each segment into k = max(1, round(Detail * segLen / Lref)) pieces   // Lref unknown
-    for vertex j at time t:
-        τ = t*WigglesPerSecond + TemporalPhase/360
-        σ = j*(1 - Correlation/100) + SpatialPhase/360
-        offset_j = Size * noise2D(seed, τ, σ)            // smooth noise in [-1,1], per x and y or along normal
-    Smooth: tangents = Catmull-Rom style from neighbours; Corner: zero tangents
+    Size/2 * N(w, v, u)                                      // N: the noise of the noise() expression without its offsets
+    u = (layer time + 0.761234) * WigglesPerSecond + TemporalPhase/360 + 2.3070587183818174e-5 * (n*n mod 2^32)
+    v = 0.47512 + SpatialPhase/360 + 3*j * step(Correlation)   // step: text.md, AE-TXT-075
+    w = 0.17312 + 0.13527589518823643 * n                    // n is a 32-bit number and wraps
+    n = seed + 1;   on copy c (from 0) of a Repeater above:  n = seed + 2566 * (26 + c)
+    Random Seed 0:  seed = g + own index in the group;  u += 0.15423 + 0.39812 * layer;  v += 0.56423 + 1.20816 * layer
+    g = 1128400;  for each group around it, from outside:  g = (g + the group's index) * 2500 + 670300      // indices from 0
     ```
-- **Priority:** P1 — widely used for organic motion; exact AE numeric match not required
+    Detail (rounded) adds that many points to every segment, evenly by length. A point goes across the line from the control point before it to the one after it; a control point that lies on it (no handle) is passed over for the next one. With Points = Smooth a curve keeps its shape: its handles are cut with it, and only a point without a handle gets one, half the piece's length long, on that line (vertices read with `sourceRectAtTime`, handles fitted to rendered frames; 60 frames compared). Zig Zag places its points the same way.
+    Every path of the group starts at j = 0 with the same n. Seeds other than 0 give the same wiggle everywhere. As in the Wiggly Selector, Wiggles/Second and Correlation hold each keyframe's value until the next one.
+- **Priority:** P1 — widely used for organic motion
 - **Owner:** bae-vector (+ bae-anim)
-- **Notes:** Not exported to Lottie (no `ty`); lottie-web/Skottie do not support it. The timing parameters behave like the text Wiggly selector (text.md, Wiggly selector). BAE decision: implement with a deterministic seeded noise so renders are reproducible across machines; exact AE numeric match is not expected (document as a known deviation until reverse-engineered).
+- **Notes:** Not exported to Lottie (no `ty`); lottie-web/Skottie do not support it. The timing parameters behave like the text Wiggly selector (text.md, Wiggly selector).
 
 ### AE-SHP-039 · Wiggle Transform (摆动变换)
 
@@ -822,21 +823,28 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Exact semantics:**
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Wiggles/Second (摇摆/秒) | scalar | 2 (UNVERIFIED) | ≥ 0 | Hz | `ADBE Vector Xform Temporal Freq` |
-  | Correlation (关联) | scalar | 50 (UNVERIFIED) | 0–100 | % | similarity between repeated copies |
+  | Wiggles/Second (摇摆/秒) | scalar | 2 | ≥ 0 | Hz | `ADBE Vector Xform Temporal Freq` |
+  | Correlation (关联) | scalar | 50 | 0–100 | % | similarity between repeated copies |
   | Temporal Phase (时间相位) | angle | 0 | any | rev + deg | |
   | Spatial Phase (空间相位) | angle | 0 | any | rev + deg | |
   | Random Seed (随机植入) | integer | 0 | ≥ 0 | — | |
   | Transform (变换) › Anchor Point (锚点) | 2D | (0,0) | any | px | wiggle magnitude |
   | › Position (位置) | 2D | (0,0) | any | px | wiggle magnitude |
-  | › Scale (缩放) | 2D % | (0,0) (UNVERIFIED) | any | % | wiggle magnitude |
+  | › Scale (比例) | 2D % | (0,0) | any | % | wiggle magnitude |
   | › Rotation (旋转) | angle | 0 | any | degrees | wiggle magnitude |
-  - Each frame a random transform is generated with each component in [−magnitude, +magnitude] (smooth over time at Wiggles/Second) and applied as a group-like transform (AE-SHP-029 order) to the paths above it in the group.
-  - Ordering semantics (Adobe): Wiggle Transform above a Repeater → all copies wiggle identically; below a Repeater → each copy gets its own random transform, with Correlation 100 % = all copies the same, 0 % = independent.
-  - All random components share one noise channel per instance, which is why Adobe recommends separate Wiggle Transform instances to wiggle properties independently (UNVERIFIED interpretation).
+  - Every path, also those of groups inside, and every copy of it by a Repeater above, gets its own (x, y); Rotation uses x, Anchor Point, Position and Scale both. The Anchor Point only sets what Scale and Rotation turn about: alone it does nothing (measured in AE 26.2.1):
+    ```
+    x = N(u, v, w);  y = N(w, u, v)                          // u, v, w as for Wiggle Paths (AE-SHP-038), but
+    v = 0.47512 + SpatialPhase/360 + i * step(Correlation)     // Correlation in single precision
+    i = 1;  for each Repeater above the path, from the first (k = 1, 2, …), on its copy c (from 0):  i = i * (c + 1) + 1873^k    // 32-bit, wraps
+    n = g' + index' + seed                                   // g': g of the group the path is in, index': the path's index there; for a merged path, its Merge Paths'
+    point' = R(Rotation*x) · S(1 + Scale/100*(x, y)) · (point − Anchor*(x, y)) + Anchor*(x, y) + Position*(x, y)
+    ```
+  - Like every path operation it works in the path's own space, before the transforms of the groups around the path and of the Repeaters above place it: below a group scaled to 200 %, Position goes twice as far, and an Offset of 10 px widens by 20 (measured in AE 26.2.1; for a merged path that space is the Merge Paths' group).
+  - Ordering semantics (Adobe): Wiggle Transform above a Repeater → all copies wiggle identically; below a Repeater → each copy gets its own random transform, with Correlation 100 % = all copies the same.
 - **Priority:** P2
 - **Owner:** bae-vector (+ bae-anim)
-- **Notes:** Matchname `ADBE Vector Filter - Wiggler`, Transform group `ADBE Vector Wiggler Transform`. Not in Lottie. Same determinism decision as AE-SHP-038.
+- **Notes:** Matchname `ADBE Vector Filter - Wiggler`, Transform group `ADBE Vector Wiggler Transform`. Not in Lottie.
 
 ### AE-SHP-040 · Zig Zag (Z 字形)
 
@@ -847,7 +855,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   | Size (大小) | scalar | 10 (UNVERIFIED) | any | px | amplitude; `ADBE Vector Zigzag Size`, Lottie `s` |
   | Ridges per segment (每段的背脊（译名待核）) | scalar | 5 (UNVERIFIED) | ≥ 0, rounded to integer | count | `ADBE Vector Zigzag Detail`, Lottie `r` |
   | Points (点) | enum | Corner (UNVERIFIED) | 1 Corner (边角), 2 Smooth (平滑) | — | `ADBE Vector Zigzag Points`, Lottie `pt` |
-  - Algorithm (lottie-web `ZigZagModifier`):
+  - AE 26.2.1 places the points, their direction and their handles as in Wiggle Paths (AE-SHP-038): by length, not by the Bezier parameter. For comparison, lottie-web's algorithm (`ZigZagModifier`):
     ```
     f = max(0, round(Ridges)); A = Size; dir = -1 initially
     for each sub-path (count = #segments):
@@ -866,7 +874,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
     Original vertices are also displaced (they are ridges).
 - **Priority:** P1
 - **Owner:** bae-vector
-- **Notes:** Lottie `ty: "zz"`. UNVERIFIED: whether AE spaces ridges by arc length (likely) rather than Bezier parameter (lottie-web); on curved segments the ridges differ. Adobe's help mentions "absolute or relative size", which does not match the current property list (legacy wording).
+- **Notes:** Lottie `ty: "zz"`. Adobe's help mentions "absolute or relative size", which does not match the current property list (legacy wording).
 
 ## Bezier path model
 

@@ -1,28 +1,32 @@
-//! Project files (ARCHITECTURE §4.6, §16): the `.bae` directory package and the
-//! single-file `.baez` container.
+//! Project files (ARCHITECTURE §4.6, §16): one file, a zip (`.bae`; `.baez`
+//! with the footage in it).
 //!
 //! ```text
-//! MyFilm.bae/
+//! MyFilm.bae
 //!   project.json                  manifest: format, version, layer stack, path mappings
 //!   sublayers/<sublayer-id>.loro  one Loro snapshot per sublayer ("anim/shot010" →
 //!                                 sublayers/anim/shot010.loro)
-//!   updates/<sublayer>/<client>.log   append-only update logs (bae-sync, reserved)
-//!   assets/                       project-local assets (optional)
-//!   cache/                        disposable
+//!   history.loro, branches/       named versions and branches (bae-sync)
+//!   assets/, fonts/               embedded files (optional)
 //! ```
 //!
-//! `.baez` is a zip of the same layout: project data deflated, files under `assets/`
-//! stored uncompressed (zip64 for large media) so they can be read in place.
+//! Project data is deflated, embedded files are stored uncompressed (zip64 for
+//! large media) so they can be read in place. While people have the project
+//! open, the edits since it was saved are in a hidden folder next to it
+//! ([`team_folder`]).
+//!
+//! Earlier versions wrote a `.bae` as a folder with this layout (and
+//! `updates/<sublayer>/<client>.log` for the edits); such a folder opens and
+//! saves as before ([`ProjectContents::upgrade_folder`] makes it one file).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{self, Read, Seek, Write};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
+use zip::ZipArchive;
 
 use crate::asset::PathMapping;
 use crate::error::ModelError;
@@ -31,12 +35,28 @@ use crate::path::PrimPath;
 use crate::stage::Stage;
 use crate::sublayer::Sublayer;
 
+mod container;
+mod contents;
+
+pub use container::{CopyProgress, ProjectDocs, file_id};
+use contents::Origin;
+pub use contents::{
+    ProjectContents, Saved, SideDocs, SideFolder, Upgrade, WriteJob, files_not_in, write_side_docs,
+};
+
 /// `format` value of `project.json`.
 pub const PROJECT_FORMAT: &str = "bae.project";
-/// Current `project.json` version. Bump it with a migration in [`MIGRATIONS`].
+/// The `project.json` version written. Bump it with a migration in
+/// [`MIGRATIONS`].
 pub const PROJECT_VERSION: u32 = 1;
-/// Extension of the single-file container.
+/// The one written into a single file with named versions or branches in it.
+/// BAE 0.1.1 opens a `.baez`, and drops them when it saves: it asks for an
+/// update instead.
+pub const PROJECT_VERSION_WITH_SIDE_DOCS: u32 = 2;
+/// Extension of a project whose footage is in the file.
 pub const BAEZ_EXTENSION: &str = "baez";
+/// Extension of a project.
+pub const BAE_EXTENSION: &str = "bae";
 
 const MANIFEST: &str = "project.json";
 const SUBLAYERS: &str = "sublayers";
@@ -49,15 +69,25 @@ const MAX_PROJECT_DEPTH: usize = 8;
 /// Upgrades `project.json` from version `i + 1` to `i + 2`.
 type Migration = fn(&mut Json) -> Result<(), String>;
 
-/// Format migrations, oldest first. Empty while the format is at version 1.
-const MIGRATIONS: &[Migration] = &[];
+/// Format migrations, oldest first. Version 2 only says that there is more in
+/// the file than `project.json` lists ([`PROJECT_VERSION_WITH_SIDE_DOCS`]).
+const MIGRATIONS: &[Migration] = &[|_| Ok(())];
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
     #[error("{path}: {source}")]
     Io { path: PathBuf, source: io::Error },
-    #[error("{0} is not a BAE project (expected a .bae directory or a .baez file)")]
+    #[error("{0} is not a BAE project (expected a .bae or .baez file, or a .bae folder)")]
     NotAProject(PathBuf),
+    /// Saving in place: the file is another project's by now.
+    #[error("{0} was replaced by another project since it was opened")]
+    OtherProject(PathBuf),
+    /// The project's file had footage in it and is not there any more: a save
+    /// would be without it.
+    #[error("{0} is gone, with the footage in it")]
+    FilesGone(PathBuf),
+    #[error("cancelled")]
+    Cancelled,
     #[error("invalid project.json: {0}")]
     Manifest(String),
     #[error(
@@ -78,7 +108,32 @@ pub enum ProjectError {
 
 impl From<zip::result::ZipError> for ProjectError {
     fn from(e: zip::result::ZipError) -> Self {
-        ProjectError::Zip(e.to_string())
+        match e {
+            // The system's (the disk is full), not the package's. Whoever
+            // knows the file names it ([`ProjectError::of`]).
+            zip::result::ZipError::Io(source) if source.raw_os_error().is_some() => {
+                ProjectError::Io {
+                    path: PathBuf::new(),
+                    source,
+                }
+            }
+            e => ProjectError::Zip(e.to_string()),
+        }
+    }
+}
+
+impl ProjectError {
+    /// The error happened with the file `path`, if it names none.
+    fn of(self, path: &Path) -> Self {
+        match self {
+            ProjectError::Io { path: none, source } if none.as_os_str().is_empty() => {
+                ProjectError::Io {
+                    path: path.to_owned(),
+                    source,
+                }
+            }
+            e => e,
+        }
     }
 }
 
@@ -175,7 +230,8 @@ pub struct BaezAsset {
 pub struct Project {
     pub stage: Stage,
     pub manifest: ProjectManifest,
-    location: Option<PathBuf>,
+    /// Where it was opened from or saved to last.
+    origin: Option<Origin>,
     /// Sublayers the manifest lists that were not loaded: each has the files
     /// of one listed before it ([`Project::skipped_sublayers`]).
     skipped: Vec<SublayerId>,
@@ -197,25 +253,20 @@ impl Project {
         Project {
             stage,
             manifest: ProjectManifest::default(),
-            location: None,
+            origin: None,
             skipped: Vec::new(),
         }
     }
 
-    /// The `.bae` directory or `.baez` file this project was opened from / saved to.
+    /// The file (or `.bae` folder) this project was opened from / saved to.
     pub fn location(&self) -> Option<&Path> {
-        self.location.as_deref()
+        self.origin.as_ref().map(|o| &*o.path)
     }
 
-    /// Directory that relative paths (assets, cross-project references) resolve
-    /// against: the `.bae` directory itself, or the folder containing a `.baez`.
+    /// What relative paths (assets, cross-project references) start from
+    /// ([`base_dir`]).
     pub fn base_dir(&self) -> Option<&Path> {
-        let loc = self.location.as_deref()?;
-        if is_baez(loc) {
-            loc.parent()
-        } else {
-            Some(loc)
-        }
+        base_dir(self.location()?)
     }
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self, ProjectError> {
@@ -237,34 +288,127 @@ impl Project {
         }
     }
 
-    /// Save to the current location.
-    ///
-    /// A `.baez` keeps every file it holds besides the project data (footage
-    /// under `assets/`, fonts under `fonts/`, entries of a newer build): they
-    /// are copied into the rewritten package as they are stored, without
-    /// reading them into memory or compressing them again. If the package is
-    /// there but cannot be read, the save fails and leaves it as it is; if it
-    /// is gone, the project data is written on its own.
-    pub fn save(&mut self) -> Result<(), ProjectError> {
-        let loc = self.location.clone().ok_or(ProjectError::NoLocation)?;
-        self.save_to(&loc)
+    /// What a save writes, as of now: document handles, nothing is encoded or
+    /// copied ([`ProjectContents`]).
+    pub fn contents(&self) -> ProjectContents {
+        self.contents_of(&self.stage)
     }
 
-    /// Save to `path` (a `.baez` file if it has that extension, otherwise a `.bae`
-    /// directory) and make it the project's location.
+    /// [`Project::contents`] with `stage` as the project's (the app keeps the
+    /// main line elsewhere while a branch is edited).
+    pub fn contents_of(&self, stage: &Stage) -> ProjectContents {
+        let mut manifest = self.manifest.clone();
+        manifest.format = PROJECT_FORMAT.to_owned();
+        manifest.version = PROJECT_VERSION;
+        manifest.layer_stack = stage.layer_stack().to_vec();
+        ProjectContents {
+            manifest,
+            layers: stage
+                .sublayers()
+                .map(|l| (l.id().clone(), l.doc().clone()))
+                .collect(),
+            skipped: self.skipped.clone(),
+            files_of: self.location().map(Path::to_owned),
+            holds_files: self.origin.as_ref().is_some_and(|o| o.holds_files),
+            origin: self.origin.clone(),
+            side: None,
+            assets: Vec::new(),
+            forget: Vec::new(),
+        }
+    }
+
+    /// The project was written there ([`ProjectContents::write`]): it is where
+    /// it is from now on. What others had saved there meanwhile is in what was
+    /// written and comes into the project here, with the sublayers they made:
+    /// the next save would leave out again what it does not have.
+    pub fn saved(&mut self, saved: &Saved) {
+        self.take_in(saved, true);
+    }
+
+    /// [`Project::saved`] of a project edited together (bae-sync): the
+    /// sublayers others made join the stack through the link, which knows
+    /// where they go. Until then saves keep them in the file.
+    pub fn saved_while_linked(&mut self, saved: &Saved) {
+        self.take_in(saved, false);
+    }
+
+    fn take_in(&mut self, saved: &Saved, new_layers: bool) {
+        let mut origin = saved.origin.clone();
+        let mut complete = true;
+        // Bottom first: each one new goes on top, as they are stacked there.
+        for id in saved.origin.known.iter().rev() {
+            let Some(bytes) = saved.merged.get(&sublayer_file(id)) else {
+                continue;
+            };
+            let taken = if self.stage.sublayer(id).is_some() {
+                self.stage.import_updates(id, bytes).map(drop)
+            } else if new_layers {
+                Sublayer::from_snapshot(id.clone(), bytes)
+                    .and_then(|layer| self.stage.insert_sublayer(layer, 0))
+                    .map(drop)
+            } else {
+                continue;
+            };
+            if let Err(error) = taken {
+                tracing::warn!("{id}: what others saved is not in the open project: {error}");
+                complete = false;
+            }
+        }
+        // One of theirs that is not in the project was not removed from it.
+        origin.known.retain(|id| {
+            self.stage.sublayer(id).is_some() || !saved.merged.contains_key(&sublayer_file(id))
+        });
+        if !complete {
+            // Not all of the file is here: the next save merges it again.
+            origin.stamp = None;
+        }
+        self.origin = Some(origin);
+    }
+
+    /// The project's file has another name or place now, and is the same one.
+    pub fn moved_to(&mut self, path: &Path) {
+        if let Some(origin) = &mut self.origin {
+            origin.path = path.to_owned();
+        }
+    }
+
+    /// Save to the current location.
     ///
-    /// Files embedded in the `.baez` the project is at go with it, as in
-    /// [`Project::save`]: copied into a `.baez` target, extracted into a `.bae`
-    /// target (whose folder their relative paths resolve against, as they did
-    /// in the package).
+    /// A single file keeps every file it holds besides the project data
+    /// (footage under `assets/`, fonts under `fonts/`, entries of a newer
+    /// build): they are copied into the rewritten file as they are stored,
+    /// without reading them into memory or compressing them again. If the file
+    /// is there but cannot be read, the save fails and leaves it as it is; if
+    /// it is gone, the save fails too when there were such files in it
+    /// ([`ProjectError::FilesGone`]).
+    pub fn save(&mut self) -> Result<(), ProjectError> {
+        let loc = self.location().ok_or(ProjectError::NoLocation)?.to_owned();
+        self.save_as(&loc)
+    }
+
+    /// Save to `path` and make it the project's location: a single file, or
+    /// into the folder there if it is one (a `.bae` folder).
+    ///
+    /// Files embedded in the project where it is now go with it, as in
+    /// [`Project::save`]: relative paths find them there as before.
     pub fn save_as(&mut self, path: impl AsRef<Path>) -> Result<(), ProjectError> {
-        let path = path.as_ref().to_owned();
-        self.save_to(&path)?;
-        self.location = Some(path);
+        self.sync_manifest();
+        let saved = self.contents().write(path.as_ref(), WriteJob::default())?;
+        self.saved(&saved);
         Ok(())
     }
 
-    /// Write a `.baez` holding the project data and exactly `assets`, without
+    /// Save as a `.bae` folder, what earlier versions wrote, and make it the
+    /// project's location: Collect Files (a folder with the footage in it), a
+    /// hub's data, tests of that format.
+    pub fn save_as_folder(&mut self, dir: impl AsRef<Path>) -> Result<(), ProjectError> {
+        self.sync_manifest();
+        let saved = self.contents().write_folder(dir.as_ref())?;
+        self.saved(&saved);
+        Ok(())
+    }
+
+    /// Write a package holding the project data and exactly `assets`, without
     /// changing the location. Entries of a package already at `path` are not
     /// kept (the caller lists everything it should hold; [`Project::save`]
     /// keeps them).
@@ -273,36 +417,22 @@ impl Project {
         path: impl AsRef<Path>,
         assets: &[BaezAsset],
     ) -> Result<(), ProjectError> {
-        self.sync_manifest();
-        write_baez(
-            path.as_ref(),
-            &self.manifest,
-            &self.stage,
-            assets,
-            None,
-            &[],
-        )
+        self.write_package(path.as_ref(), assets, WriteJob::default())
     }
 
-    fn save_to(&mut self, path: &Path) -> Result<(), ProjectError> {
+    /// [`Project::write_baez`] with progress, stopped when asked.
+    pub fn write_package(
+        &mut self,
+        path: &Path,
+        assets: &[BaezAsset],
+        job: WriteJob<'_>,
+    ) -> Result<(), ProjectError> {
         self.sync_manifest();
-        // The package the project is at: what it embeds goes with the save.
-        let package = self.location.as_deref().filter(|l| is_baez(l));
-        if is_baez(path) {
-            write_baez(
-                path,
-                &self.manifest,
-                &self.stage,
-                &[],
-                package,
-                &self.skipped,
-            )
-        } else {
-            if let Some(package) = package {
-                extract_embedded(package, path)?;
-            }
-            write_dir(path, &self.manifest, &self.stage, &self.skipped)
-        }
+        let mut contents = self.contents().with_files_of(None).embed(assets.to_vec());
+        contents.origin = None;
+        contents.skipped.clear();
+        contents.write(path, job)?;
+        Ok(())
     }
 
     /// Sublayers the opened project lists that were not loaded, because their
@@ -324,8 +454,93 @@ impl Project {
     }
 }
 
-fn is_baez(path: &Path) -> bool {
+pub(crate) fn is_baez(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()) == Some(BAEZ_EXTENSION)
+}
+
+/// 32 random hex digits.
+pub(crate) fn random_id() -> String {
+    container::new_id()
+}
+
+/// What the relative paths of the project at `location` start from. Of a
+/// `.bae` it is the project itself, one file or a folder, as if the file were
+/// one: `../footage/a.mov` is next to it, `assets/a.mov` in it. Of a `.baez`
+/// it is the folder it is in. By name, no disk access; joined with
+/// [`crate::asset::join_relative`].
+pub fn base_dir(location: &Path) -> Option<&Path> {
+    if is_baez(location) {
+        location.parent()
+    } else {
+        Some(location)
+    }
+}
+
+/// The end of the name of a [`team_folder`].
+pub const TEAM_SUFFIX: &str = "-team";
+
+/// File names longer than this (bytes) are shortened in their
+/// [`team_folder`]'s name, which gets longer still for a moment when it is
+/// removed: an encrypted NAS share takes 143.
+const LONGEST_IN_TEAM: usize = 110;
+
+/// Where the edits of those who have the project file open go until it is
+/// saved (`updates/`, `presence/`, bae-sync): a hidden folder next to it,
+/// `.<file name>-team` (`Film.bae`: `.Film.bae-team`), there only while
+/// somebody has it open. Of a very long name only the beginning, and what
+/// tells it from others (the same on every computer, however its system
+/// writes accents). By name, no disk access.
+pub fn team_folder(file: &Path) -> PathBuf {
+    let own = file.file_name().unwrap_or_default();
+    let mut name = std::ffi::OsString::from(".");
+    match shortened(&own.to_string_lossy(), LONGEST_IN_TEAM) {
+        Some(short) => name.push(short),
+        None => name.push(own),
+    }
+    name.push(TEAM_SUFFIX);
+    file.with_file_name(name)
+}
+
+/// What stands for `name` in a file name that adds to it, where it is longer
+/// than `longest` bytes: its beginning, and a hash of all of it. The same in
+/// every version, on every computer, however its system writes accents.
+pub fn shortened(name: &str, longest: usize) -> Option<String> {
+    use unicode_normalization::UnicodeNormalization as _;
+    let name: String = name.nfc().collect();
+    if name.len() <= longest {
+        return None;
+    }
+    // FNV-1a.
+    let hash = crate::ids::file_key(&name)
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+    let end = name.floor_char_boundary(longest.saturating_sub(17));
+    Some(format!("{}~{hash:016x}", &name[..end]))
+}
+
+/// The file that `path`, a symbolic link, stands for: it is what is saved and
+/// edited together, whoever has it open by which name. Any other path as it is.
+fn real_file(path: &Path) -> std::borrow::Cow<'_, Path> {
+    let mut real = std::borrow::Cow::Borrowed(path);
+    // (A link to itself ends too.)
+    for _ in 0..16 {
+        let Ok(target) = fs::read_link(&real) else {
+            break;
+        };
+        real = real.with_file_name("").join(target).into();
+    }
+    real
+}
+
+/// Two paths name the same file (symlinks and `..` resolved).
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    a == b
+        || matches!(
+            (fs::canonicalize(a), fs::canonicalize(b)),
+            (Ok(a), Ok(b)) if a == b
+        )
 }
 
 /// File name of a sublayer inside the package (`/` in IDs become directories).
@@ -338,10 +553,15 @@ fn open_inner(
     options: &OpenOptions,
     chain: &mut Vec<PathBuf>,
 ) -> Result<Project, ProjectError> {
-    let (manifest, blobs) = if path.is_dir() {
-        read_dir(path)?
-    } else if is_baez(path) && path.is_file() {
-        read_baez(path)?
+    recover_upgrade(path);
+    let path = &*real_file(path);
+    // Before it is read: a save meanwhile is noticed by the next one here.
+    let stamp = container::stamp(path);
+    let (manifest, blobs, id, holds_files) = if path.is_dir() {
+        let (manifest, blobs) = read_dir(path)?;
+        (manifest, blobs, None, false)
+    } else if path.is_file() {
+        container::read(path).map_err(|e| e.of(path))?
     } else {
         return Err(ProjectError::NotAProject(path.to_owned()));
     };
@@ -372,15 +592,22 @@ fn open_inner(
     }
     let mut project = Project {
         stage: Stage::from_sublayers(sublayers)?,
+        origin: Some(Origin {
+            path: path.to_owned(),
+            stamp,
+            known: manifest.layer_stack.clone(),
+            id,
+            holds_files,
+            inode: inode_of(path),
+        }),
         manifest,
-        location: Some(path.to_owned()),
         skipped,
     };
     if options.load_references && chain.len() < MAX_PROJECT_DEPTH {
         chain.push(fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()));
         let base = project.base_dir().map(Path::to_owned).unwrap_or_default();
         for key in referenced_projects(&project.stage) {
-            let target = base.join(&key);
+            let target = crate::asset::join_relative(&base, &key);
             let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
             if chain.contains(&canonical) {
                 continue;
@@ -465,6 +692,22 @@ fn write_mirror(dir: PathBuf, file: PathBuf, mirror: Vec<u8>) {
         .spawn(write);
 }
 
+/// A `.bae` folder being turned into a file ([`ProjectContents::upgrade_folder`])
+/// is for a moment only at its team folder's name. If the process ended right
+/// then, it goes back; opening the project does that, and whoever only looks
+/// whether it is there (lists of projects) calls this. `true`: it was moved.
+pub fn recover_upgrade(path: &Path) -> bool {
+    if path.exists() {
+        return false;
+    }
+    let team = team_folder(path);
+    let back = team.join(MANIFEST).is_file() && fs::rename(&team, path).is_ok();
+    if back {
+        tracing::warn!("{} is back in its place", path.display());
+    }
+    back
+}
+
 /// Distinct `Reference::project` keys used in the local layer stack.
 fn referenced_projects(stage: &Stage) -> Vec<String> {
     let mut keys: Vec<String> = Vec::new();
@@ -503,72 +746,6 @@ fn read_dir(dir: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
     Ok((manifest, blobs))
 }
 
-/// Writes the project into the folder `dir`. `project.json` is the commit
-/// point: the snapshots it lists are complete and on disk before it is
-/// replaced, and snapshots are removed only after it no longer lists them, so
-/// wherever the save stops (crash, kill, power cut), the manifest on disk names
-/// snapshots that are all there (each one the previous or the new version).
-fn write_dir(
-    dir: &Path,
-    manifest: &ProjectManifest,
-    stage: &Stage,
-    skipped: &[SublayerId],
-) -> Result<(), ProjectError> {
-    let new_folder = !dir.is_dir();
-    let sublayers = dir.join(SUBLAYERS);
-    // Folders whose entries change before the manifest does: synced before it
-    // is replaced, so no listed snapshot can be lost to a power cut after the
-    // manifest that lists it reached the disk.
-    let mut changed: BTreeSet<PathBuf> = BTreeSet::new();
-    if !sublayers.is_dir() {
-        changed.insert(dir.to_owned());
-    }
-    fs::create_dir_all(&sublayers).map_err(io_err(dir))?;
-    let mut keep: Vec<PathBuf> = Vec::new();
-    for layer in stage.sublayers() {
-        let file = dir.join(sublayer_file(layer.id()));
-        let folder = file.parent().expect("under sublayers/").to_owned();
-        if !folder.is_dir() {
-            // New folders for an ID with `/`: their entries in the folders
-            // above change too.
-            changed.extend(
-                folder
-                    .ancestors()
-                    .skip(1)
-                    .take_while(|a| a.starts_with(&sublayers))
-                    .map(Path::to_owned),
-            );
-        }
-        let bytes = layer.export_snapshot()?;
-        replace_file(&file, |f| f.write_all(&bytes))?;
-        changed.insert(folder);
-        keep.push(file);
-        fault_point()?;
-    }
-    for folder in &changed {
-        sync_dir(folder);
-    }
-    fault_point()?;
-    let json = serde_json::to_vec_pretty(manifest).expect("manifest serializes");
-    write_atomic(&dir.join(MANIFEST), &json)?;
-    if new_folder {
-        sync_parent(dir);
-    }
-    fault_point()?;
-    // A shared folder (`updates/`, bae-sync) is saved into by several
-    // people, each with a layer stack of their own (it is not in the CRDT,
-    // `docs/spec/sync.md` 2.5): a snapshot this stack does not list may be a
-    // layer someone else just added, listed by the manifest they write next.
-    // Deleting it would make their project fail to open, so in a shared
-    // folder snapshots are never removed.
-    if !dir.join(UPDATES).is_dir() {
-        keep.extend(skipped.iter().map(|id| dir.join(sublayer_file(id))));
-        let keep: BTreeSet<String> = keep.iter().map(|p| path_key(p)).collect();
-        remove_stale(&sublayers, &keep)?;
-    }
-    Ok(())
-}
-
 /// `path` as macOS and Windows compare file names ([`crate::file_key`]): a
 /// listing may spell a file differently from the path it was written as.
 /// Component by component: on Windows a path built with `/`
@@ -602,21 +779,111 @@ fn remove_stale(dir: &Path, keep: &BTreeSet<String>) -> Result<(), ProjectError>
     Ok(())
 }
 
+/// How the names of temporary files begin.
+const TEMP: &str = ".bae.tmp-";
+
 /// A temporary sibling name that does not collide between processes or machines
-/// writing the same project on a NAS: pid, time and a per-process counter.
+/// writing the same project on a NAS: random. Short, whatever the project is
+/// called: a file name may have 255 bytes (85 Chinese characters), on an
+/// encrypted NAS share 143, and the project's own may be just that long.
 fn temp_path(path: &Path) -> PathBuf {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    path.with_file_name(format!(".{name}.tmp-{}-{nanos:x}-{n}", std::process::id()))
+    path.with_file_name(format!("{TEMP}{}", &container::new_id()[..16]))
+}
+
+/// Removes what saves of `path` left that were cut off (a power cut, a process
+/// ended while it copied gigabytes): temporary files nobody has written for a
+/// day.
+fn remove_old_temps(path: &Path) {
+    const OLD: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+    // As this version calls them, and earlier ones.
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let ours = [TEMP.to_owned(), format!(".{name}.tmp-")];
+    for entry in fs::read_dir(folder_of(path))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !ours.iter().any(|o| name.starts_with(o)) {
+            continue;
+        }
+        let age = entry.metadata().and_then(|m| m.modified()).ok();
+        let old = age.and_then(|at| std::time::SystemTime::now().duration_since(at).ok());
+        if old.is_some_and(|age| age > OLD) && entry.path().is_file() {
+            tracing::info!("removing {}, left by a save that was cut off", name);
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+/// The folder `path` is in.
+pub fn folder_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Windows: `folder` is not marked read-only any more, which keeps a folder on
+/// a share from being removed. The `.bae` folders of earlier versions are:
+/// Explorer shows their icon only then.
+pub fn clear_read_only(folder: &Path) {
+    #[cfg(windows)]
+    if let Ok(meta) = fs::metadata(folder)
+        && meta.permissions().readonly()
+    {
+        let mut permissions = meta.permissions();
+        // (Only the attribute, on Windows.)
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        let _ = fs::set_permissions(folder, permissions);
+    }
+    #[cfg(not(windows))]
+    let _ = folder;
+}
+
+/// What a file is for the file system, whatever its name (Unix; `None`
+/// elsewhere).
+pub type Inode = (u64, u64);
+
+pub fn inode_of(path: &Path) -> Option<Inode> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The one file in `folder` that is the project `id` ([`file_id`]), or (a
+/// project without an ID) that is the file `inode`: where a project went that
+/// somebody renamed. `None` also when several are, copies of it: which of them
+/// is meant is not known.
+pub fn find_project(folder: &Path, id: Option<&str>, inode: Option<Inode>) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| {
+                e.eq_ignore_ascii_case(BAE_EXTENSION) || e.eq_ignore_ascii_case(BAEZ_EXTENSION)
+            })
+        })
+        .filter(|p| match id {
+            Some(id) => file_id(p).as_deref() == Some(id),
+            None => inode.is_some() && inode_of(p) == inode,
+        })
+        .collect();
+    if found.len() > 1 {
+        found.retain(|p| inode.is_some() && inode_of(p) == inode);
+    }
+    match found.len() {
+        1 => found.pop(),
+        _ => None,
+    }
 }
 
 /// Replaces `path` with what `write` puts in a temporary sibling, which is
@@ -654,7 +921,7 @@ fn replace_file(
 /// Write via a temporary file and rename, so a crash never leaves a half-written
 /// file, and sync the folder so the rename is on disk when this returns (where
 /// the file system can sync a folder, [`sync_dir`]).
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
     replace_file(path, |f| f.write_all(bytes))?;
     sync_parent(path);
     Ok(())
@@ -759,42 +1026,6 @@ fn fault_point() -> Result<(), ProjectError> {
     Ok(())
 }
 
-fn read_baez(path: &Path) -> Result<(ProjectManifest, Blobs), ProjectError> {
-    let file = fs::File::open(path).map_err(io_err(path))?;
-    let mut zip = ZipArchive::new(file)?;
-    let manifest = parse_manifest(
-        &read_entry(&mut zip, MANIFEST)?
-            .ok_or_else(|| ProjectError::NotAProject(path.to_owned()))?,
-    )?;
-    let mut blobs = Blobs::new();
-    for id in &manifest.layer_stack {
-        if let Some(bytes) = read_entry(&mut zip, &sublayer_file(id))? {
-            blobs.insert(id.clone(), bytes);
-        }
-    }
-    Ok((manifest, blobs))
-}
-
-fn read_entry<R: Read + Seek>(
-    zip: &mut ZipArchive<R>,
-    name: &str,
-) -> Result<Option<Vec<u8>>, ProjectError> {
-    match zip.by_name(name) {
-        Ok(mut f) => {
-            let mut buf = Vec::with_capacity(f.size() as usize);
-            f.read_to_end(&mut buf)
-                .map_err(|e| ProjectError::Zip(e.to_string()))?;
-            Ok(Some(buf))
-        }
-        Err(zip::result::ZipError::FileNotFound) => Ok(None),
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// The folders of a `.baez` that hold copied files: footage (`assets/`) and
-/// fonts (`fonts/`, font packaging).
-const BAEZ_FILE_DIRS: [&str; 2] = ["assets/", "fonts/"];
-
 /// Entries a save writes itself: the manifest and the sublayer snapshots
 /// (those of sublayers no longer in the stack are dropped, as a folder save
 /// removes their files). Everything else in a package is kept.
@@ -805,133 +1036,11 @@ fn is_project_data(name: &[u8]) -> bool {
             && name.ends_with(b".loro"))
 }
 
-type Package = ZipArchive<io::BufReader<fs::File>>;
-
-/// The `.baez` a save takes embedded files from. `None` when there is no file
-/// at `path` any more: nothing is left to keep. A file that is there but cannot
-/// be read as a package fails the save, before anything is written: replacing
-/// it would lose what it holds.
-fn open_package(path: &Path) -> Result<Option<Package>, ProjectError> {
-    let file = match fs::File::open(path) {
-        Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(io_err(path)(e)),
-    };
-    ZipArchive::new(io::BufReader::new(file))
-        .map(Some)
-        .map_err(|e| {
-            ProjectError::Zip(format!(
-                "{}: {e}; its embedded files cannot be kept",
-                path.display()
-            ))
-        })
-}
-
-/// Writes a `.baez`: the project data, the entries of `package` other than
-/// project data (copied raw: same bytes, same compression) unless `assets`
-/// has the same name, and `assets`. The package is written to a temporary
-/// sibling, synced, and renamed over `path`.
-fn write_baez(
-    path: &Path,
-    manifest: &ProjectManifest,
-    stage: &Stage,
-    assets: &[BaezAsset],
-    package: Option<&Path>,
-    skipped: &[SublayerId],
-) -> Result<(), ProjectError> {
-    for asset in assets {
-        if !BAEZ_FILE_DIRS.iter().any(|d| asset.name.starts_with(d))
-            || asset.name.split('/').any(|s| s == ".." || s.is_empty())
-        {
-            return Err(ProjectError::Zip(format!(
-                "invalid asset name {:?}",
-                asset.name
-            )));
-        }
-    }
-    let mut source = match package {
-        Some(package) => open_package(package)?,
-        None => None,
-    };
-    let tmp = temp_path(path);
-    let written = write_baez_file(&tmp, manifest, stage, assets, source.as_mut(), skipped)
-        .and_then(|()| fault_point());
-    // Closed before the rename: Windows does not replace a file that is open,
-    // and `path` may be the package itself.
-    drop(source);
-    if let Err(e) = written {
-        let _ = fs::remove_file(&tmp);
-        return Err(e);
-    }
-    fs::rename(&tmp, path).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        io_err(path)(e)
-    })?;
-    fault_point()?;
-    sync_parent(path);
-    Ok(())
-}
-
-fn write_baez_file(
-    tmp: &Path,
-    manifest: &ProjectManifest,
-    stage: &Stage,
-    assets: &[BaezAsset],
-    source: Option<&mut Package>,
-    skipped: &[SublayerId],
-) -> Result<(), ProjectError> {
-    let file = fs::File::create(tmp).map_err(io_err(tmp))?;
-    let mut zip = ZipWriter::new(io::BufWriter::new(file));
-    let data = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let media = SimpleFileOptions::default()
-        .compression_method(CompressionMethod::Stored)
-        .large_file(true);
-
-    zip.start_file(MANIFEST, data)?;
-    zip.write_all(&serde_json::to_vec_pretty(manifest).expect("manifest serializes"))
-        .map_err(io_err(tmp))?;
-    for layer in stage.sublayers() {
-        zip.start_file(sublayer_file(layer.id()), data)?;
-        zip.write_all(&layer.export_snapshot()?)
-            .map_err(io_err(tmp))?;
-    }
-    if let Some(source) = source {
-        for i in 0..source.len() {
-            let entry = source.by_index_raw(i)?;
-            let name = entry.name_raw();
-            // A skipped sublayer's snapshot is an entry of its own here:
-            // kept as it is ([`Project::skipped_sublayers`]), unless it was
-            // the same ID listed twice (written above).
-            let skipped_layer = skipped
-                .iter()
-                .any(|id| stage.sublayer(id).is_none() && sublayer_file(id).as_bytes() == name);
-            if (is_project_data(name) && !skipped_layer)
-                || assets.iter().any(|a| a.name.as_bytes() == name)
-            {
-                continue;
-            }
-            zip.raw_copy_file(entry)?;
-        }
-    }
-    for asset in assets {
-        zip.start_file(asset.name.as_str(), media)?;
-        let mut src = fs::File::open(&asset.source).map_err(io_err(&asset.source))?;
-        io::copy(&mut src, &mut zip).map_err(io_err(&asset.source))?;
-    }
-    let file = zip
-        .finish()?
-        .into_inner()
-        .map_err(|e| io_err(tmp)(e.into_error()))?;
-    // On disk before the rename makes it the project: after a power cut the
-    // package is the old one or the new one, never a truncated one.
-    crate::durable::sync_file(&file).map_err(io_err(tmp))
-}
-
 /// Extracts the entries of the `.baez` at `package` other than project data
 /// into the folder `dir` (a save as `.bae`), each through a synced temporary
 /// file, before the project data is written there.
 fn extract_embedded(package: &Path, dir: &Path) -> Result<(), ProjectError> {
-    let Some(mut zip) = open_package(package)? else {
+    let Some(mut zip) = container::open_package(package)? else {
         return Ok(());
     };
     let new_folder = !dir.is_dir();
@@ -1055,6 +1164,7 @@ fn find_tree(
 
 #[cfg(test)]
 mod tests {
+    use super::container::read_entry;
     use super::*;
     use crate::{AuthorId, CommandRegistry, Value};
 
@@ -1076,6 +1186,17 @@ mod tests {
             parse_manifest(newer.to_string().as_bytes()),
             Err(ProjectError::NewerFormat {
                 found: 7,
+                supported: 2
+            })
+        ));
+        // BAE 0.1.1, which has no migrations, with a file that has named
+        // versions in it.
+        let with_versions = PROJECT_VERSION_WITH_SIDE_DOCS;
+        let newer = serde_json::json!({"format": PROJECT_FORMAT, "version": with_versions});
+        assert!(matches!(
+            migrate(newer, &[]),
+            Err(ProjectError::NewerFormat {
+                found: 2,
                 supported: 1
             })
         ));
@@ -1206,7 +1327,7 @@ mod tests {
             let tmp = tempfile::tempdir().unwrap();
             let dir = tmp.path().join("Film.bae");
             let mut project = old_project();
-            project.save_as(&dir).unwrap();
+            project.save_as_folder(&dir).unwrap();
             edit_to_new(&mut project.stage);
 
             fault::stop_at(Some(stop));
@@ -1315,7 +1436,7 @@ mod tests {
                 serde_json::json!({"path": "/x", "prim_type": "Layer"}),
             )
             .unwrap();
-        first.save_as(&dir).unwrap();
+        first.save_as_folder(&dir).unwrap();
         fs::create_dir_all(dir.join(UPDATES)).unwrap();
         let mut alice = Project::open(&dir).unwrap();
         let mut bob = Project::open(&dir).unwrap();
@@ -1358,7 +1479,7 @@ mod tests {
         let mut project = old_project();
         let before = fallbacks();
         set_full_sync(Some(SyncFault::Unsupported));
-        let first = project.save_as(&dir);
+        let first = project.save_as_folder(&dir);
         edit_to_new(&mut project.stage);
         let second = project.save();
         let packed = project.write_baez(&package, &[]);
@@ -1421,7 +1542,7 @@ mod tests {
 
         let dir = tmp.path().join("Film.bae");
         let mut project = old_project();
-        project.save_as(&dir).unwrap();
+        project.save_as_folder(&dir).unwrap();
         edit_to_new(&mut project.stage);
         fault::fail_dir_sync(true);
         let saved = project.save();

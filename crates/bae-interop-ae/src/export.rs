@@ -382,6 +382,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "locked",
         "guide",
         "three_d",
+        "text:per_char_3d",
         "adjustment_layer",
         "collapse_transformation",
         "motion_blur",
@@ -415,6 +416,42 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "label",
         "protected_region",
     ];
+    // All of a tracker's settings: `aep::trackers` writes the ones AE has.
+    const TRACKER: &[&str] = &[
+        "name",
+        "match_name",
+        "track_type",
+        "position",
+        "rotation",
+        "scale",
+        "channel",
+        "enhance",
+        "enhance_radius",
+        "track_fields",
+        "subpixel",
+        "adapt",
+        "low_confidence",
+        "threshold",
+        "target",
+        "target_property",
+        "origin",
+    ];
+    // The rest of a stroke is AE's properties; these are the writer's to lay
+    // out (`aep::paint`).
+    const STROKE: &[&str] = &[
+        "name",
+        "tool",
+        "erase",
+        "in_point",
+        "out_point",
+        "clone:lock_time",
+        "timing",
+        "pressure:diameter",
+        "pressure:opacity",
+        "pressure:flow",
+        "pressure:angle",
+        "pressure:roundness",
+    ];
     const ITEM: &[&str] = &["match_name", "name", "enabled", "operator"];
     let list = match prim_type {
         "Project" => PROJECT,
@@ -424,6 +461,8 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "Layer" => LAYER,
         "Mask" => MASK,
         "Marker" => MARKER,
+        "MotionTracker" => TRACKER,
+        "PaintStroke" => STROKE,
         _ => ITEM,
     };
     list.contains(&attr)
@@ -443,6 +482,19 @@ fn property_of_attr(
     }
 }
 
+/// What a Clone Stamp stroke of an earlier version of BAE samples, relative
+/// to its path: it kept where its first point does.
+fn clone_offset(stroke: &PrimTree) -> Option<[f64; 2]> {
+    let (Some(Value::Vec2(at)), Some(Value::Bezier(path))) = (
+        static_value(stroke, "clone:position"),
+        static_value(stroke, "path"),
+    ) else {
+        return None;
+    };
+    let first = path.vertices.first()?;
+    Some([at[0] - first[0], at[1] - first[1]])
+}
+
 /// AE's matchName for a BAE prim that has none of its own (made in BAE).
 fn match_name_of(prim_type: &str, tree: &PrimTree) -> Option<String> {
     ae_match_name(prim_type, |a| {
@@ -458,6 +510,9 @@ pub fn ae_match_name(prim_type: &str, token: impl Fn(&str) -> Option<String>) ->
     Some(
         match prim_type {
             "Mask" => "ADBE Mask Atom",
+            "MotionTracker" => "ADBE MTracker",
+            "TrackPoint" => "ADBE MTracker Pt",
+            "PaintStroke" => "ADBE Paint Atom",
             "ShapeGroup" => "ADBE Vector Group",
             "Path" => "ADBE Vector Shape - Group",
             "Rect" => "ADBE Vector Shape - Rect",
@@ -496,10 +551,9 @@ const OPERATORS: &[(&str, &str)] = &[
     ("RC", "round_corners"),
     ("Trim", "trim"),
     ("Twist", "twist"),
-    ("Roughen", "roughen"),
-    ("Wiggler", "wiggle_paths"),
+    ("Roughen", "wiggle_paths"),
+    ("Wiggler", "wiggle_transform"),
     ("Zigzag", "zig_zag"),
-    ("Wiggle Transform", "wiggle_transform"),
 ];
 
 /// Prim types the file has (interchange §5); others stay in BAE.
@@ -522,6 +576,9 @@ fn exportable(prim_type: &str) -> bool {
             | "ShapeOperator"
             | "TextAnimator"
             | "TextSelector"
+            | "MotionTracker"
+            | "TrackPoint"
+            | "PaintStroke"
             | "EssentialProperty"
             | "EssentialGroup"
             | "EssentialComment"
@@ -723,6 +780,12 @@ impl Exporter {
                 AttrSpec::with_value(Value::String(tree.name.replace('_', " "))),
             );
         }
+        if prim_type == "PaintStroke"
+            && let Some(offset) = clone_offset(tree)
+        {
+            let key = names::encode_names(&["ADBE Paint Properties", "ADBE Paint Clone Position"]);
+            attrs.insert(key, AttrSpec::with_value(Value::Vec2(offset)));
+        }
         if !attrs.contains_key("match_name")
             && let Some(mn) = match_name_of(prim_type, tree)
         {
@@ -865,6 +928,11 @@ impl Exporter {
         if name == bae_model::AE_ID {
             return Some(("ae:id".to_owned(), spec.clone()));
         }
+        // Where a Clone Stamp stroke of an earlier version samples: AE's is
+        // relative to the path (`clone_offset`).
+        if prim_type == "PaintStroke" && name == "clone:position" {
+            return None;
+        }
         if kept_out_of_ae(prim_type, name) {
             return None;
         }
@@ -912,7 +980,7 @@ impl Exporter {
         if let Some(m) = property_of_attr(prim_type, name, layout) {
             let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
             let mut out = self.property(spec, m.conv, ctx);
-            if !m.conv.keeps_keyframes() && !out.keyframes.is_empty() {
+            if !crate::import::keeps_keyframes(m) && !out.keyframes.is_empty() {
                 // A discrete BAE attribute keeps one value in AE.
                 out.keyframes.clear();
             }
@@ -1020,7 +1088,7 @@ impl Exporter {
                 let stretch = ctx.layer.map_or(100.0, |(_, s)| s).abs();
                 Value::Time(Time((t.0 as f64 * stretch / 100.0).round() as i64))
             }
-            Value::Time(t) if prim_type == "Comp" || prim_type == "Layer" => {
+            Value::Time(t) if matches!(prim_type, "Comp" | "Layer" | "PaintStroke") => {
                 Value::Time(ctx.comp_time(*t))
             }
             other => other.clone(),
@@ -1038,11 +1106,24 @@ impl Exporter {
         if kind != "footage" && kind != "sequence" {
             return;
         }
-        let absolute = attr("file:original").map(PathBuf::from).or_else(|| {
-            let rel = attr("file:relative")?;
-            Some(self.options.project_dir.as_ref()?.join(rel))
-        });
-        let Some(absolute) = absolute else {
+        // The project may only name it, or say where it is from itself.
+        let original = attr("file:original").map(|o| bae_model::asset::shown(&o).into_owned());
+        let known = original
+            .clone()
+            .filter(|o| bae_model::asset::is_absolute(o));
+        let beside = || {
+            let base = self.options.project_dir.as_ref()?;
+            let path = bae_model::asset::join_relative(base, &attr("file:relative")?);
+            path.is_file().then(|| slashes(&path))
+        };
+        let file = known.or_else(beside).or(original);
+        if let Some(file) = &file {
+            asset.spec.attrs.insert(
+                "file:original".into(),
+                AttrSpec::with_value(Value::String(file.clone())),
+            );
+        }
+        let Some(absolute) = file.map(PathBuf::from) else {
             self.warnings.push(ReportItem {
                 code: "missing_footage".into(),
                 path: Some(path.into()),
@@ -1056,11 +1137,15 @@ impl Exporter {
             .output_dir
             .as_deref()
             .and_then(|dir| relative_path(dir, &absolute));
-        if let Some(rel) = &relative {
-            asset.spec.attrs.insert(
-                "file:relative".into(),
-                AttrSpec::with_value(Value::String(rel.clone())),
-            );
+        match &relative {
+            Some(rel) => {
+                let rel = AttrSpec::with_value(Value::String(rel.clone()));
+                asset.spec.attrs.insert("file:relative".into(), rel);
+            }
+            // Not the one from the project.
+            None => {
+                asset.spec.attrs.remove("file:relative");
+            }
         }
         self.manifest.push(AssetEntry {
             prim: path.into(),

@@ -10,6 +10,7 @@ use crate::{
     kv_store::KvStore,
     op::Op,
     parent::register_container_and_parent_link,
+    utils::{kv_wrapper::KvExport, shared_kv::SharedKvStore},
     version::{Frontiers, ImVersionVector},
     InternalString, VersionVector,
 };
@@ -19,7 +20,7 @@ use loro_common::{
     ContainerID, Counter, HasCounterSpan, HasId, HasIdSpan, HasLamportSpan, IdLp, IdSpan, Lamport,
     LoroError, LoroResult, PeerID, ID,
 };
-use loro_kv_store::{mem_store::MemKvConfig, MemKvStore};
+use loro_kv_store::mem_store::MemKvConfig;
 use once_cell::sync::OnceCell;
 use rle::{HasLength, Mergable, RlePush, RleVec, Sliceable};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -354,7 +355,7 @@ impl ChangeStore {
             })),
             arena: a.clone(),
             external_vv: Arc::new(Mutex::new(VersionVector::new())),
-            external_kv: Arc::new(Mutex::new(MemKvStore::new(MemKvConfig::default()))),
+            external_kv: Arc::new(Mutex::new(SharedKvStore::new(MemKvConfig::default()))),
             // external_kv: Arc::new(Mutex::new(BTreeMap::default())),
             merge_interval,
             root_history_names: Arc::new(Mutex::new(RootHistoryNamesState::Uninitialized)),
@@ -373,6 +374,16 @@ impl ChangeStore {
         self.flush_and_compact(vv, frontiers);
         let mut kv = self.external_kv.lock();
         kv.export_all()
+    }
+
+    /// BAE patch: [`Self::encode_all`] with the tables left to [`KvExport::write`].
+    pub(super) fn share_all(&self, vv: &VersionVector, frontiers: &Frontiers) -> Option<KvExport> {
+        self.flush_and_compact(vv, frontiers);
+        let shared = self.external_kv.lock().share()?;
+        Some(KvExport {
+            kv: self.external_kv.clone(),
+            shared,
+        })
     }
 
     #[tracing::instrument(skip(self), level = "debug")]
@@ -1288,6 +1299,74 @@ impl ChangeStore {
 
         Ok(new_store.encode_all(vv, frontiers))
     }
+}
+
+/// BAE patch: writes the changes of `block` as blocks of at most `max_ops`
+/// operations each ([`crate::encoding::update_in_small_blocks`]). `arena`: any,
+/// as no document is involved.
+pub(crate) fn write_small_blocks<W: std::io::Write>(
+    block: Bytes,
+    max_ops: usize,
+    arena: &SharedArena,
+    w: &mut W,
+) -> LoroResult<()> {
+    let changes = ChangeStore::decode_block_bytes(block.clone(), arena)?;
+    if changes.iter().map(|c| c.atom_len()).sum::<usize>() <= max_ops {
+        leb128::write::unsigned(w, block.len() as u64).unwrap();
+        w.write_all(&block).unwrap();
+        return Ok(());
+    }
+    // (Within an interval of -1 nothing is merged: the changes stay as they are.)
+    let store = || ChangeStore::new_mem(arena, Arc::new(AtomicI64::new(-1)));
+    let mut next = store();
+    let mut ops = 0;
+    for change in changes {
+        let mut from = 0;
+        while from < change.atom_len() {
+            if ops == max_ops {
+                encode_blocks_in_store(std::mem::replace(&mut next, store()), arena, w);
+                ops = 0;
+            }
+            let to = change.atom_len().min(from + max_ops - ops);
+            next.insert_change(change.slice(from, to), false, false);
+            ops += to - from;
+            from = to;
+        }
+    }
+    encode_blocks_in_store(next, arena, w);
+    Ok(())
+}
+
+/// BAE patch: writes the blocks of a snapshot's history (its key-value store),
+/// those with something `known` lacks as [`write_small_blocks`] does
+/// ([`crate::encoding::update_of_snapshot`]). In the order of their first
+/// changes: one made after another's then seldom comes before it.
+pub(crate) fn write_blocks_of_snapshot<W: std::io::Write>(
+    history: Bytes,
+    known: &VersionVector,
+    max_ops: usize,
+    arena: &SharedArena,
+    w: &mut W,
+) -> LoroResult<()> {
+    let mut store = SharedKvStore::new(MemKvConfig::default());
+    store
+        .import_all(history)
+        .map_err(|e| LoroError::DecodeError(e.into_boxed_str()))?;
+    let mut blocks = Vec::new();
+    for (key, block) in store.scan(Bound::Unbounded, Bound::Unbounded) {
+        // (The other keys are its version and frontiers.)
+        if key.len() == 12 {
+            let ((_, end), (lamport, _)) = decode_block_range(&block)?;
+            let has = known.get(&ID::from_bytes(&key).peer).copied();
+            blocks.push((lamport, end <= has.unwrap_or(0), block));
+        }
+    }
+    blocks.sort_by_key(|(lamport, ..)| *lamport);
+    for (_, known, block) in blocks {
+        let max_ops = if known { usize::MAX } else { max_ops };
+        write_small_blocks(block, max_ops, arena, w)?;
+    }
+    Ok(())
 }
 
 fn encode_blocks_in_store<W: std::io::Write>(

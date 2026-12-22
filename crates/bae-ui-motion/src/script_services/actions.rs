@@ -33,6 +33,24 @@ impl Requests {
     pub fn finish(&self, id: u64, result: Result<Value>) {
         self.0.lock().unwrap().insert(id, Phase::Ready(result));
     }
+    /// [`Self::finish`] for `w`'s request with what `work` gives, on a thread
+    /// of its own. The windows go on meanwhile.
+    fn finish_later(
+        &self,
+        id: u64,
+        work: impl FnOnce() -> Result<Value> + Send + 'static,
+    ) -> Result<()> {
+        let requests = self.clone();
+        std::thread::Builder::new()
+            .name("bae-script-wait".into())
+            .spawn(move || {
+                let result = work();
+                requests.finish(id, result);
+                bae_gpu::warm_up::request_redraw();
+            })
+            .map(drop)
+            .map_err(|e| e.to_string())
+    }
     /// Moves `w`'s request on; returns whether it still waits for a render.
     pub(crate) fn draw(&self, cx: &mut PanelContext<'_>, w: &ScriptWindow) -> bool {
         use std::collections::btree_map::Entry;
@@ -138,6 +156,14 @@ impl Actions {
     fn perform(&self, cx: &mut PanelContext<'_>, w: &ScriptWindow) -> Result<Option<Value>> {
         let args = &w.tree["args"];
         match w.tree["op"].as_str() {
+            // What it could not do at once (`sockets::Clients::call`).
+            Some(op @ ("socketOpen" | "socketRead" | "socketWrite")) => {
+                let (sockets, op) = (self.desktop.0.sockets.clone(), op.to_owned());
+                let args = args.clone();
+                self.reqs
+                    .finish_later(w.id, move || sockets.call(None, &op, &args))?;
+                Ok(None)
+            }
             Some("folder") => {
                 let picker = cx
                     .resources

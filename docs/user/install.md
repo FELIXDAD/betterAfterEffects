@@ -1,11 +1,11 @@
 # 下载和第一次打开
 
-到项目的 [GitHub Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/latest) 下载和你的系统对应的文件。请只从这个发布页下载。
+到项目的 [GitHub Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0) 下载和你的系统对应的文件。请只从这个发布页下载。
 
 | 系统 | 下载这个文件 | 要求 |
 | --- | --- | --- |
-| Mac | `BAE-<版本>-aarch64-macos.dmg` | Apple 芯片（Apple Silicon），macOS 12 或更新版本 |
-| Windows | `BAE-<版本>-x86_64-windows.zip` | Windows 10 21H2 或更新版本、Windows 11，64 位（x64），支持 Direct3D 12 的显卡 |
+| Mac | `BAE-0.2.0-aarch64-macos.dmg` | Apple 芯片（Apple Silicon），macOS 12 或更新版本 |
+| Windows | `BAE-0.2.0-x86_64-windows.zip` | Windows 10 21H2 或更新版本、Windows 11，64 位（x64），支持 Direct3D 12 的显卡 |
 
 ## Mac
 

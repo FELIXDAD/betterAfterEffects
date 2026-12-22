@@ -86,6 +86,20 @@ pub enum Icon {
     CloneStamp,
     Eraser,
     RotoBrush,
+    /// The Roto tools' Quick Selection: a brush in a dashed circle.
+    QuickSelection,
+    /// The Roto tools' Selection Brush: a brush over a dashed line.
+    SelectionBrush,
+    /// The Object Matte's views in the Layer panel: the alpha, its boundary,
+    /// a red overlay.
+    MatteAlpha,
+    MatteBoundary,
+    MatteOverlay,
+    /// Its propagation: to both sides, stopped, a new base frame, frozen.
+    PlayBoth,
+    Stop,
+    KeyframeAdd,
+    Freeze,
     Puppet,
     // Members of tool groups (toolbar flyouts)
     RoundedRectangle,
@@ -141,6 +155,12 @@ pub enum Icon {
     FirstFrame,
     PrevFrame,
     Play,
+    /// The Tracker's Analyze Backward: Play mirrored.
+    PlayBackward,
+    /// Play again and again (the Preview panel).
+    Loop,
+    /// Back to the default value or settings.
+    ResetValue,
     Pause,
     NextFrame,
     LastFrame,
@@ -276,6 +296,15 @@ impl Icon {
         Icon::CloneStamp,
         Icon::Eraser,
         Icon::RotoBrush,
+        Icon::QuickSelection,
+        Icon::SelectionBrush,
+        Icon::MatteAlpha,
+        Icon::MatteBoundary,
+        Icon::MatteOverlay,
+        Icon::PlayBoth,
+        Icon::Stop,
+        Icon::KeyframeAdd,
+        Icon::Freeze,
         Icon::Puppet,
         Icon::RoundedRectangle,
         Icon::Ellipse,
@@ -326,6 +355,9 @@ impl Icon {
         Icon::FirstFrame,
         Icon::PrevFrame,
         Icon::Play,
+        Icon::PlayBackward,
+        Icon::Loop,
+        Icon::ResetValue,
         Icon::Pause,
         Icon::NextFrame,
         Icon::LastFrame,

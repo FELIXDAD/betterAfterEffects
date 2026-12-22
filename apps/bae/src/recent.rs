@@ -3,7 +3,8 @@
 //! NSDocumentController, for the Dock menu).
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{OnceLock, mpsc};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +28,10 @@ fn file(dirs: &bae_platform::AppDirs) -> PathBuf {
 pub fn load(dirs: &bae_platform::AppDirs) -> Vec<RecentProject> {
     read(&file(dirs))
         .into_iter()
-        .filter(|r| r.path.exists())
+        // One BAE was turning from a folder into a file when it ended is there
+        // under another, hidden name: back first (nobody else would do it, as
+        // it is nowhere to be seen).
+        .filter(|r| r.path.exists() || bae_model::project::recover_upgrade(&r.path))
         .collect()
 }
 
@@ -64,6 +68,44 @@ pub fn note(dirs: &bae_platform::AppDirs, path: &Path) {
     }
 }
 
+/// [`note`] of `path`, then `listed` gets [`paths`], both on a thread of
+/// their own, in the order asked for: a project of the list may be on a
+/// share that takes its time to answer.
+pub fn note_aside(
+    dirs: &bae_platform::AppDirs,
+    path: Option<&Path>,
+    listed: impl FnOnce(Vec<PathBuf>) + Send + 'static,
+) {
+    let (dirs, path) = (dirs.clone(), path.map(Path::to_owned));
+    aside(move || {
+        if let Some(path) = path {
+            note(&dirs, &path);
+        }
+        listed(paths(&dirs));
+    });
+}
+
+/// Waits until what [`note_aside`] was asked for is written, but not for a
+/// share that does not answer: before BAE ends.
+pub fn finish() {
+    let (tx, rx) = mpsc::channel::<()>();
+    aside(move || drop(tx));
+    let _ = rx.recv_timeout(Duration::from_secs(1));
+}
+
+fn aside(job: impl FnOnce() + Send + 'static) {
+    type Job = Box<dyn FnOnce() + Send>;
+    static JOBS: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+    let jobs = JOBS.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let _ = std::thread::Builder::new()
+            .name("bae-recent".into())
+            .spawn(move || rx.into_iter().for_each(|job| job()));
+        tx
+    });
+    let _ = jobs.send(Box::new(job));
+}
+
 fn noted(mut list: Vec<RecentProject>, path: &Path, opened: u64) -> Vec<RecentProject> {
     list.retain(|r| r.path != path);
     list.insert(
@@ -95,6 +137,21 @@ mod tests {
             list.iter().filter(|r| r.path.ends_with("10.bae")).count(),
             1
         );
+    }
+
+    /// A project folder that was being turned into a file when BAE ended
+    /// stays in the list, and is back in its place.
+    #[test]
+    fn a_project_cut_off_in_its_upgrade_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(dir.path().join("state"));
+        let path = dir.path().join("Film.bae");
+        bae_model::Project::new().save_as_folder(&path).unwrap();
+        note(&dirs, &path);
+        let hidden = bae_model::project::team_folder(&path);
+        std::fs::rename(&path, &hidden).unwrap();
+        assert_eq!(paths(&dirs), std::slice::from_ref(&path));
+        assert!(path.is_dir() && !hidden.exists());
     }
 
     /// Open Most Recent Project opens the newest project that still exists.

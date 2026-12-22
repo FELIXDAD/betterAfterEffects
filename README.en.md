@@ -18,7 +18,7 @@
 </p>
 
 <!-- Point "See how it works" at the film once it is out. -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/latest"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
@@ -48,7 +48,7 @@ Open your AE project in BAE with its layers, keyframes, expressions, masks and e
 
 Third-party effect plug-ins in the AE plug-ins folder just work, and so do .jsx scripts, ScriptUI and CEP extension panels. Here a script colours 30 layers.
 
-[Docs →](docs/releases/0.2.0.md#ae-插件和脚本)
+[Docs →](docs/user/ae-plugins.md)
 
 </td>
 <td width="50%">
@@ -132,7 +132,7 @@ Save named versions and restore one with a click; start a branch to try another 
 
 Collect the project and its footage into one .baez; with trimming on, long clips keep only the seconds used. A 344 MB video using 4 seconds packed to 23 MB.
 
-[Docs →](docs/releases/0.2.0.md#界面与工作区)
+[Docs →](docs/user/project-files.md)
 
 </td>
 <td width="50%">
@@ -159,10 +159,10 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 
 ### And also
 
-- **AE animation presets**: the 621 `.ffx` presets that come with AE are read and applied, with the same expression values as in AE.
-- **Expressions**: common code is compiled; error messages and `wiggle` / `noise` values match AE.
-- **3D**: 3D model layers (glTF, GLB, OBJ), shadows, extruded and bevelled text and shapes, environment lighting.
-- **Tracking and roto**: 3D Camera Tracker, Warp Stabilizer, Roto Brush and Refine Edge, Content-Aware Fill.
+- **AE animation presets**: with AE installed, its 621 `.ffx` presets are listed automatically; double-click to apply one.
+- **Expressions**: common code is compiled, so projects full of expressions stay fast; error messages match AE.
+- **3D**: 3D model layers with materials and textures, shadows, extruded and bevelled text and shapes, environment lighting.
+- **Tracking and roto**: 3D Camera Tracker, Warp Stabilizer, Roto Brush and Refine Edge, Content-Aware Fill, Puppet pins.
 - **Text**: vertical text, per-character 3D, text animators and selectors; newly installed fonts work right away.
 - **Render Queue**: AE 26's layout, H.264, HEVC and image sequences; `bae render` on the command line for batches.
 - **MCP tools**: assistants can read the project, create comps and layers, add effects, set keyframes, save versions and undo.
@@ -173,7 +173,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 - Projects　`.aep` `.bae` `.baez`
 - Scripts and extensions　`.jsx` `.jsxbin`　CEP panels
 - Plug-ins　`.aex` (Windows)　`.plugin` (Mac)
-- Video　`.mov` `.mp4` `.m4v` (ProRes, H.264, HEVC, QuickTime Animation)
+- Video　`.mov` `.mp4` `.m4v` (ProRes, H.264, HEVC, QuickTime Animation); with the optional decoder component also AV1, VP9, CineForm, DNxHD, MXF, WMV and GIF
 - Images　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
 - Vector　`.ai` `.pdf`
 - 3D models　`.gltf` `.glb` `.obj`
@@ -184,7 +184,7 @@ Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / TIFF / EXR sequ
 
 ## Install
 
-Download from [Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/latest). This is a development release (0.2.0) and it has bugs.
+Download the file for your system from the [0.2.0 release page](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0).
 
 - **Mac**: `aarch64-macos.dmg`, Apple silicon, macOS 12 or later. Drag BAE into Applications.
 - **Windows**: `x86_64-windows.zip`, Windows 10 / 11, 64-bit. Unzip everything and run `bae.exe`.
@@ -204,9 +204,9 @@ On Windows, if you see "Windows protected your PC", click More info, then Run an
 
 ## Not there yet
 
-- Saving `.aep` has only been checked with AE 26.2.1 on the Mac; mesh warp data, pseudo effects, Essential Graphics, disabled expressions and a few more cannot be written yet, and BAE lists them before saving.
-- Third-party plug-ins are being checked one by one; a few do not work on Windows yet.
-- Windows cannot decode H.264 4:2:2 10-bit footage yet; convert it to ProRes or H.264 4:2:0.
+- Saving `.aep` has only been checked with AE 26.2.1 on the Mac; Puppet pins, mesh warp data, pseudo effects, Essential Graphics and a few more cannot be written yet, and BAE lists them before saving.
+- Cineware and mocha shape are not supported; other third-party plug-ins are being checked one by one.
+- `wiggle()` and `random()` move by the same amount and at the same pace as in AE, but the exact value on a given frame differs.
 - Floating panels on Windows are still drawn inside the main window.
 - No Intel Mac or Linux builds yet.
 

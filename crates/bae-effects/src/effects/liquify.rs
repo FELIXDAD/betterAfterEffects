@@ -438,7 +438,7 @@ fn upload_belt(rt: &gpu::Runtime) -> &parking_lot::Mutex<wgpu::util::StagingBelt
         );
         let warmup = rt.device.create_command_encoder(&Default::default());
         belt.finish_and_recall_on_submit(&warmup);
-        rt.queue.submit([warmup.finish()]);
+        rt.submit(warmup.finish());
         parking_lot::Mutex::new(belt)
     })
 }

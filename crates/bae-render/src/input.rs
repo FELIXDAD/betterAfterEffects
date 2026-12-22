@@ -65,6 +65,12 @@ pub struct RenderComp {
     /// decoded into them, effects get [`crate::EffectParams::linear`]); with
     /// Blend Colors Using 1.0 Gamma only layer blending is linear.
     pub working_space: bae_color::WorkingSpace,
+    /// Its layers are placed in the comp around it: a collapsed pre-comp drawn
+    /// on its own (`collapse`). `path` is still the pre-comp's.
+    pub placed: bool,
+    /// The collapsed pre-comp layers whose layers are among `layers` instead of
+    /// them, and their comps.
+    pub merged: Vec<Dependency>,
 }
 
 /// The project's colour settings (AE Project Settings ▸ Color: Working Space,
@@ -101,6 +107,8 @@ impl RenderComp {
             lights: Vec::new(),
             motion_blur: None,
             working_space: bae_color::WorkingSpace::unmanaged(),
+            placed: false,
+            merged: Vec::new(),
         }
     }
 
@@ -227,6 +235,7 @@ impl RenderComp {
             path: self.path.clone(),
             time: self.time,
         });
+        out.extend_from_slice(&self.merged);
         for layer in &self.layers {
             if layer.inert {
                 out.push(Dependency {
@@ -605,23 +614,7 @@ impl RenderLayer {
         self.adjustment.hash(h);
         if let Some(m) = &self.matrix_3d {
             hash_mat4(m, h);
-            let mat = &self.material;
-            (
-                mat.casts_shadows,
-                mat.accepts_shadows,
-                mat.accepts_lights,
-                [
-                    mat.light_transmission,
-                    mat.ambient,
-                    mat.diffuse,
-                    mat.specular_intensity,
-                    mat.specular_shininess,
-                    mat.metal,
-                ]
-                .map(f32::to_bits),
-                mat.shadow_color.map(f32::to_bits),
-            )
-                .hash(h);
+            self.material.hash_into(h);
         }
         self.motion_samples.len().hash(h);
         for s in self.motion_samples.iter() {

@@ -11,12 +11,19 @@
 //! them (§4.7, [`DirTransport`]'s cleanup section below).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[cfg(not(feature = "test-nas"))]
 use std::fs::{self, File, OpenOptions};
+#[cfg(feature = "test-nas")]
+mod test_fs;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+#[cfg(feature = "test-nas")]
+pub use test_fs::test_file_operations;
+#[cfg(feature = "test-nas")]
+use test_fs::{self as fs, File, OpenOptions};
 
 use bae_model::loro::{EncodedBlobMode, LoroDoc, VersionVector};
 use serde::{Deserialize, Serialize};
@@ -26,9 +33,14 @@ use crate::error::SyncError;
 use crate::protocol::{DocKey, Message};
 use crate::transport::{LinkNotes, NotWritten, Transport};
 
+pub(crate) mod live;
 mod read;
+mod single;
 
 pub use read::{LogsRead, read_logs};
+pub(crate) use single::file_error;
+use single::{FileBase, Place, place};
+pub use single::{Folded, Kept, discard, document_of, fold, fold_with, is_open};
 
 /// `format` of a log header.
 pub const LOG_FORMAT: &str = "bae.sync.log";
@@ -41,6 +53,13 @@ const PRESENCE_EXT: &str = "presence";
 /// Presence files untouched this long (on the file server's clock) are deleted
 /// by anyone (crashed clients).
 const PRESENCE_GC: Duration = Duration::from_secs(24 * 3600);
+/// Between scans of the folder while we drag something. (Those who have the
+/// project open are followed without them.)
+const WHILE_DRAGGING: Duration = Duration::from_secs(10);
+/// Whoever wrote no heartbeat for this long does not have the project open.
+const GONE_AFTER: Duration = Duration::from_secs(60);
+/// Logs started before anything is written to them, at most.
+const STARTED_LOGS: usize = 4;
 /// How long a reading of the file server's clock is reused (plus the time
 /// since) before the probe file is written again.
 const SERVER_CLOCK_REUSE: Duration = Duration::from_secs(60);
@@ -72,6 +91,9 @@ const FOLDER_CLIENT: &str = "shared-folder";
 /// Settings of a [`DirTransport`].
 #[derive(Clone, Debug)]
 pub struct DirConfig {
+    /// Desktop connections: follow active logs and publish ephemeral
+    /// presence separately from the durable writer.
+    pub live: bool,
     /// How often to look for changes. File-system notifications (feature `watch`)
     /// only make polls happen sooner; they are unreliable on SMB.
     pub poll_interval: Duration,
@@ -239,6 +261,7 @@ impl DirConfig {
 impl Default for DirConfig {
     fn default() -> Self {
         DirConfig {
+            live: false,
             poll_interval: Duration::from_secs(1),
             compact_min_bytes: 1 << 20,
             compact_ratio: 4,
@@ -510,7 +533,18 @@ enum OwnerLock {
 /// The shared-folder [`Transport`]. Its I/O is synchronous and may be slow on a
 /// NAS: run it on a background thread with [`crate::ThreadedTransport`].
 pub struct DirTransport {
+    /// Documents to start a log of once nothing else is to do
+    /// ([`start_log`](Self::start_log)).
+    to_start: Vec<DocKey>,
+    live: Option<live::Live>,
+    /// The folder with `updates/` and `presence/`: the project's own folder,
+    /// or the team folder of one that is a single file.
     root: PathBuf,
+    /// The project's file, if it is one.
+    file: Option<FileBase>,
+    /// What the logs of the others claim to hold, by document: compared with
+    /// what the project's file has.
+    others: BTreeMap<DocKey, VersionVector>,
     client: ClientId,
     config: DirConfig,
     /// Held while attached (one session per client ID). `None`: read-only.
@@ -566,7 +600,14 @@ pub struct DirTransport {
     scanned: bool,
     poll_now: bool,
     last_poll: Option<Instant>,
+    /// When the heartbeats were last looked at, with or without a scan.
+    last_look: Option<Instant>,
     wake: Arc<AtomicBool>,
+    /// The file system told of a log or a heartbeat somebody wrote.
+    heard: Arc<AtomicBool>,
+    /// Who has the project open, by their heartbeats, and whether their edits
+    /// come with their live file ([`live`]).
+    here: BTreeMap<PathBuf, bool>,
     last_error: Option<String>,
     /// Bumped whenever `last_error` changes or a document enters or leaves
     /// `newer`, `behind`, `too_large` or `unsplittable`
@@ -640,8 +681,26 @@ impl std::fmt::Debug for DirTransport {
     }
 }
 
+impl Drop for DirTransport {
+    fn drop(&mut self) {
+        // A file moved away takes the link offline before the session can
+        // announce that it left. Stop its publisher while we still hold the
+        // client lock, or our last heartbeat keeps the saved file open.
+        if !self.is_read_only() && self.file.as_ref().is_some_and(FileBase::is_gone) {
+            drop(self.live.take());
+            let path = self
+                .root
+                .join(PRESENCE)
+                .join(format!("{}.{PRESENCE_EXT}", self.client));
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 impl DirTransport {
-    /// Attach to the `.bae` project directory `project` as `client`.
+    /// Attach to the project at `project` as `client`: its file, with the
+    /// logs in the team folder next to it (made here, spec 4.10), or a
+    /// `.bae` directory.
     ///
     /// Takes an advisory lock on `updates/<client>.lock` so two sessions on one
     /// machine cannot share a client ID ([`SyncError::ClientIdInUse`]). File
@@ -664,19 +723,26 @@ impl DirTransport {
         client: ClientId,
         config: DirConfig,
     ) -> Result<Self, SyncError> {
-        let root = project.as_ref().to_owned();
-        if !root.is_dir() {
-            return Err(SyncError::NotADirectory(root));
-        }
+        let mut place = place(project.as_ref());
+        // A project that is one file: the file says whether the project is
+        // there, its team folder is made whenever somebody opens it.
+        let file = match place.file {
+            Some(_) => Some(FileBase::open(&mut place, true)?),
+            None if !place.root.is_dir() => return Err(SyncError::NotADirectory(place.root)),
+            None => None,
+        };
+        let root = place.root;
         let updates = root.join(UPDATES);
-        if config.rejoin {
+        if config.rejoin && file.is_none() {
             require_dir(&updates)?;
         } else {
             make_dir(&updates)?;
         }
         make_dir(&root.join(PRESENCE))?;
         let (lock, locked) = lock_client(&updates.join(format!("{client}.{LOCK_EXT}")), &client)?;
-        Ok(Self::new(root, client, config, Some(lock), locked))
+        let mut t = Self::new(root, client, config, Some(lock), locked);
+        t.file = file;
+        Ok(t)
     }
 
     /// Attach to `project` without writing anything, for a folder whose
@@ -701,12 +767,15 @@ impl DirTransport {
         client: ClientId,
         config: DirConfig,
     ) -> Result<Self, SyncError> {
-        let root = project.as_ref().to_owned();
-        if !root.is_dir() {
-            return Err(SyncError::NotADirectory(root));
-        }
+        let mut place = place(project.as_ref());
+        let file = match place.file {
+            Some(_) => Some(FileBase::open(&mut place, false)?),
+            None if !place.root.is_dir() => return Err(SyncError::NotADirectory(place.root)),
+            None => None,
+        };
+        let root = place.root;
         let updates = root.join(UPDATES);
-        let has_updates = if config.rejoin {
+        let has_updates = if config.rejoin && file.is_none() {
             require_dir(&updates)?;
             true
         } else {
@@ -714,6 +783,7 @@ impl DirTransport {
         };
         let mut t = Self::new(root, client, config, None, false);
         t.has_updates = has_updates;
+        t.file = file;
         Ok(t)
     }
 
@@ -733,7 +803,30 @@ impl DirTransport {
     /// gives that error until the deletion completes, after any wait. Blocks
     /// like `open` (a few round trips to the file server).
     pub(crate) fn probe_writable(project: &Path, client: &ClientId) -> io::Result<bool> {
-        let probe = write_probe_path(project, client);
+        let Place { root, file, .. } = place(project);
+        if file.as_deref().is_some_and(single::is_read_only) {
+            return Ok(false);
+        }
+        if file.is_some() && !root.join(UPDATES).is_dir() {
+            // Nobody has it open: whether the folder can be made.
+            return Ok(
+                match make_dir(&root).and_then(|()| make_dir(&root.join(UPDATES))) {
+                    Ok(()) => true,
+                    Err(SyncError::Io { source, .. })
+                        if !matches!(
+                            source.kind(),
+                            io::ErrorKind::PermissionDenied
+                                | io::ErrorKind::ReadOnlyFilesystem
+                                | io::ErrorKind::NotFound
+                        ) =>
+                    {
+                        return Err(source);
+                    }
+                    Err(_) => false,
+                },
+            );
+        }
+        let probe = write_probe_path(&root, client);
         match OpenOptions::new().write(true).create_new(true).open(&probe) {
             Ok(f) => {
                 drop(f);
@@ -761,7 +854,8 @@ impl DirTransport {
     /// `ReadOnlyFilesystem`: a read-only file, another user's, or on Windows
     /// one being deleted). Opens it without locking or changing it. Blocks.
     pub(crate) fn probe_lock(project: &Path, client: &ClientId) -> io::Result<bool> {
-        let path = project.join(UPDATES).join(format!("{client}.{LOCK_EXT}"));
+        let Place { root, .. } = place(project);
+        let path = root.join(UPDATES).join(format!("{client}.{LOCK_EXT}"));
         match OpenOptions::new().write(true).open(&path) {
             Ok(_) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
@@ -788,7 +882,11 @@ impl DirTransport {
         leftovers: bool,
     ) -> Self {
         let mut t = DirTransport {
+            to_start: Vec::new(),
+            live: None,
             root,
+            file: None,
+            others: BTreeMap::new(),
             client,
             config,
             has_updates: lock.is_some(),
@@ -806,7 +904,10 @@ impl DirTransport {
             scanned: false,
             poll_now: true,
             last_poll: None,
+            last_look: None,
             wake: Arc::new(AtomicBool::new(false)),
+            heard: Arc::default(),
+            here: BTreeMap::new(),
             last_error: None,
             notes_seq: 0,
             stats: DirStats::default(),
@@ -1017,16 +1118,39 @@ impl DirTransport {
     #[cfg(feature = "watch")]
     fn start_watcher(&mut self) {
         use notify::{RecursiveMode, Watcher};
-        let wake = self.wake.clone();
+        let (wake, heard) = (self.wake.clone(), self.heard.clone());
+        let ours = format!("{}.", self.client);
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if res.is_ok() {
-                wake.store(true, Ordering::Relaxed);
+            let Ok(event) = res else {
+                return;
+            };
+            // The live files are followed by their own readers, and what we
+            // write is no news. (One of ours that goes is.)
+            let gone = matches!(event.kind, notify::EventKind::Remove(_));
+            let ext = |p: &Path| p.extension().and_then(|e| e.to_str()).map(str::to_owned);
+            let news = |p: &&PathBuf| {
+                let name = p.file_name().unwrap_or_default().to_string_lossy();
+                ext(p).as_deref() != Some(live::LIVE_EXT) && (gone || !name.starts_with(&ours))
+            };
+            let mut news = event.paths.iter().filter(news).peekable();
+            if news.peek().is_none() && !event.paths.is_empty() {
+                return;
             }
+            let written = !gone
+                && !event.paths.is_empty()
+                && news.all(|p| {
+                    let ext = ext(p).unwrap_or_default();
+                    ext == LOG_EXT || ext == PRESENCE_EXT || ext.starts_with("tmp-")
+                });
+            let flag = if written { &heard } else { &wake };
+            flag.store(true, Ordering::Relaxed);
         });
         match watcher {
             Ok(mut w) => {
                 // The project folder itself, for the folders made in it later.
-                if let Err(e) = w.watch(&self.root, RecursiveMode::NonRecursive) {
+                if self.root.is_dir()
+                    && let Err(e) = w.watch(&self.root, RecursiveMode::NonRecursive)
+                {
                     self.set_error(format!("watch {}: {e}", self.root.display()));
                 }
                 self._watcher = Some(w);
@@ -1077,13 +1201,35 @@ impl DirTransport {
     /// is `updates/` (the project directory only for a folder opened
     /// read-only before anyone wrote to it): an empty directory left in the
     /// folder's place (the mount point of an unmounted share) is not the
-    /// folder.
+    /// folder. Nor is one that somebody deleted and somebody else made again
+    /// since we last looked: our lock file is not the one we hold, and what we
+    /// write to the files we have open reaches nobody.
     fn check_folder(&self) -> Result<(), SyncError> {
-        if self.has_updates {
-            require_dir(&self.root.join(UPDATES))
-        } else {
+        if let Some(file) = self.file.as_ref().filter(|f| f.is_gone()) {
+            // Moved away or deleted, and not found under another name: edits
+            // from now on would never get into it.
+            return Err(SyncError::io(&file.path)(io::ErrorKind::NotFound.into()));
+        }
+        if let (Some(file), false) = (&self.file, self.has_updates) {
+            // Opened read-only while nobody had the project open.
+            return match fs::metadata(&file.path) {
+                Ok(_) => Ok(()),
+                Err(e) => Err(SyncError::io(&file.path)(e)),
+            };
+        }
+        if !self.has_updates {
             // Opened read-only before anyone wrote to it: no `updates/` yet.
-            require_dir(&self.root)
+            return require_dir(&self.root);
+        }
+        let updates = self.root.join(UPDATES);
+        require_dir(&updates)?;
+        let path = updates.join(format!("{}.{LOCK_EXT}", self.client));
+        match &self.lock {
+            Some(lock) if !is_still_at(lock, &path) => Err(SyncError::io(&path)(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the shared folder was deleted and made again",
+            ))),
+            _ => Ok(()),
         }
     }
 
@@ -1097,8 +1243,16 @@ impl DirTransport {
                 .polls
                 .is_multiple_of(u64::from(self.config.full_check_every));
         let found = walk(&self.root.join(UPDATES), LOG_EXT);
-        let bases = walk(&self.root.join(SUBLAYERS), SNAPSHOT_EXT);
-        let branch_bases = walk(&self.root.join(crate::lines::BRANCHES_DIR), SNAPSHOT_EXT);
+        // A single file has the base snapshots in it. (A team folder that was
+        // the project's own folder may still have old ones: not read.)
+        let (bases, branch_bases) = if self.file.is_some() {
+            (Vec::new(), Vec::new())
+        } else {
+            (
+                walk(&self.root.join(SUBLAYERS), SNAPSHOT_EXT),
+                walk(&self.root.join(crate::lines::BRANCHES_DIR), SNAPSHOT_EXT),
+            )
+        };
         for (dir_rel, stem, path) in found {
             let Ok(doc) = DocKey::parse(&dir_rel) else {
                 continue;
@@ -1142,8 +1296,11 @@ impl DirTransport {
             }
         }
         self.poll_presence();
+        let r = self.poll_file();
+        self.note(r);
+        self.note_others();
         let history = self.root.join(crate::history::HISTORY_FILE);
-        if history.is_file() {
+        if self.file.is_none() && history.is_file() {
             self.sources
                 .entry(history.clone())
                 .or_insert_with(|| Source {
@@ -1157,11 +1314,58 @@ impl DirTransport {
             self.note(r);
         }
         if !self.scanned {
+            if let Some(live) = &self.live {
+                live.announce(self.own.keys().cloned());
+            }
             self.scanned = true;
             self.last_cleanup = Some(Instant::now());
             self.inbox.push_back(self.hello());
         } else {
             self.maybe_cleanup();
+        }
+    }
+
+    /// The base snapshots of a project that is one file, whenever somebody
+    /// saved it.
+    fn poll_file(&mut self) -> Result<(), SyncError> {
+        let Some(file) = &mut self.file else {
+            return Ok(());
+        };
+        let before = file.notes.clone();
+        let stamp = file.look()?;
+        // Followed to its new name.
+        let moved = file.notes != before;
+        let docs = if stamp.is_none() || file.seen == stamp {
+            Vec::new()
+        } else {
+            let docs = file.read()?;
+            file.seen = stamp;
+            docs
+        };
+        if moved {
+            self.notes_changed();
+        }
+        for (doc, version, data) in docs {
+            if !self.forgotten.contains(&doc) {
+                self.deliver(Message::Snapshot { doc, version, data });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether somebody else's edits wait in the folder to get into the
+    /// project's file ([`FileNotes::others_unsaved`]).
+    fn note_others(&mut self) {
+        let Some(file) = &mut self.file else {
+            return;
+        };
+        let unsaved = self.others.iter().any(|(doc, claim)| {
+            !self.forgotten.contains(doc)
+                && !file.versions.get(doc).is_some_and(|v| v.includes_vv(claim))
+        });
+        if file.notes.others_unsaved != unsaved {
+            file.notes.others_unsaved = unsaved;
+            self.notes_changed();
         }
     }
 
@@ -1188,16 +1392,20 @@ impl DirTransport {
         let Ok(entries) = fs::read_dir(&dir) else {
             return;
         };
-        let own = format!("{}.{PRESENCE_EXT}", self.client);
         let now = local_now();
         let mut named = Vec::new();
+        let mut beating = BTreeSet::new();
         for entry in entries.flatten() {
             let path = entry.path();
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
+            let Some(owner) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if name == own || path.extension().and_then(|e| e.to_str()) != Some(PRESENCE_EXT) {
+            let motion = match path.extension().and_then(|e| e.to_str()) {
+                Some(PRESENCE_EXT) => false,
+                Some(live::LIVE_EXT) if !self.is_read_only() => true,
+                _ => continue,
+            };
+            if owner.eq_ignore_ascii_case(self.client.as_str()) || ClientId::new(owner).is_err() {
                 continue;
             }
             let Ok(meta) = entry.metadata() else {
@@ -1205,9 +1413,6 @@ impl DirTransport {
             };
             let mtime = meta.modified().ok();
             let stamp = (meta.len(), mtime);
-            if self.presence_seen.get(&path) == Some(&stamp) {
-                continue;
-            }
             let age = mtime
                 .and_then(|m| now.duration_since(m).ok())
                 .unwrap_or_default();
@@ -1224,9 +1429,29 @@ impl DirTransport {
                         .is_some_and(|age| age > PRESENCE_GC)
                 });
                 if old {
-                    let _ = fs::remove_file(&path);
+                    // A reconnect creates its slots before the first heartbeat.
+                    // Never unlink them while their writer holds the client lock.
+                    let guard = self.lock_owner(owner);
+                    if !matches!(guard, OwnerLock::Busy) {
+                        if motion {
+                            if fs::metadata(path.with_extension(PRESENCE_EXT))
+                                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                            {
+                                let _ = fs::remove_file(&path);
+                            }
+                        } else if fs::remove_file(&path).is_ok() {
+                            self.presence_seen.remove(&path);
+                            let _ = fs::remove_file(path.with_extension(live::LIVE_EXT));
+                        }
+                    }
                     continue;
                 }
+            }
+            if !motion && age < GONE_AFTER {
+                beating.insert(path.clone());
+            }
+            if motion || self.presence_seen.get(&path) == Some(&stamp) {
+                continue;
             }
             let Ok(bytes) = fs::read(&path) else {
                 continue;
@@ -1236,7 +1461,7 @@ impl DirTransport {
                 // Half-visible rewrite: try again on the next poll.
                 continue;
             };
-            self.presence_seen.insert(path, stamp);
+            self.presence_seen.insert(path.clone(), stamp);
             if let Message::Presence { client, ttl_ms, .. } = &msg {
                 if age > Duration::from_millis(u64::from(*ttl_ms)) * 2 {
                     continue;
@@ -1250,9 +1475,24 @@ impl DirTransport {
                 {
                     named.extend(versions.into_iter().map(|(doc, _)| (doc, owner.clone())));
                 }
+                let ready = records.last() == Some(&live::READY);
+                if let Message::Presence {
+                    seq,
+                    state: Some(_),
+                    ..
+                } = &msg
+                {
+                    self.here.insert(path.clone(), ready);
+                    if let Some(live) = self.live.as_ref().filter(|_| ready) {
+                        live.peer(&path, client.clone(), *seq);
+                    }
+                } else {
+                    self.here.remove(&path);
+                }
                 self.inbox.push_back(msg);
             }
         }
+        self.here.retain(|path, _| beating.contains(path));
         for (doc, owner) in named {
             self.read_named_log(doc, &owner);
         }
@@ -1382,6 +1622,7 @@ impl DirTransport {
             return Ok(());
         }
         let mut out = Vec::new();
+        let is_log = src.kind == SourceKind::Log;
         match src.kind {
             SourceKind::Base => {
                 let bytes = fs::read(path).map_err(SyncError::io(path))?;
@@ -1430,13 +1671,51 @@ impl DirTransport {
                 if consumed == buf.len() {
                     src.seen = Some(stamp);
                 }
+                if let Some(live) = &self.live
+                    && consumed != 0
+                {
+                    live.log(path, f, src.offset);
+                }
                 out.extend(payloads.into_iter().filter_map(|p| Message::decode(p).ok()));
             }
         }
         for msg in out {
+            if is_log
+                && let Message::Updates { doc, version, .. }
+                | Message::Snapshot { doc, version, .. } = &msg
+            {
+                self.others.entry(doc.clone()).or_default().merge(version);
+            }
             self.deliver(msg);
         }
         Ok(())
+    }
+
+    /// Watch the logs `owner` wrote to last without waiting for the next scan:
+    /// they are dragging something, and where they let go of it is one record
+    /// after a while without any.
+    fn follow_logs(&self, owner: &ClientId) {
+        let Some(live) = &self.live else {
+            return;
+        };
+        let name = format!("{owner}.{LOG_EXT}");
+        let mut logs: Vec<_> = self
+            .sources
+            .iter()
+            .filter(|(path, s)| {
+                matches!(s.kind, SourceKind::Log)
+                    && s.generation.is_some()
+                    && path
+                        .file_name()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&name))
+            })
+            .collect();
+        logs.sort_by_key(|(_, s)| std::cmp::Reverse(s.seen.and_then(|(_, written)| written)));
+        for (path, s) in logs.into_iter().take(4) {
+            if let Ok(file) = open_log_to_read(path) {
+                live.log(path, file, s.offset);
+            }
+        }
     }
 
     /// Read this client's existing log for `doc` (left by an earlier session):
@@ -1553,6 +1832,9 @@ impl DirTransport {
             .filter(|(doc, v)| !theirs.get(*doc).is_some_and(|t| t.includes_vv(v)))
             .map(|(doc, _)| doc.clone())
             .collect();
+        if let Some(file) = self.file.as_mut().filter(|_| !missing.is_empty()) {
+            file.seen = None;
+        }
         for doc in &missing {
             for src in self.sources.values_mut().filter(|s| &s.doc == doc) {
                 src.generation = None;
@@ -2069,12 +2351,29 @@ impl DirTransport {
         Ok(())
     }
 
+    /// Start our log of `doc` before there is anything to write: that takes
+    /// a second on a slow share, which the first edit would wait for. No
+    /// error: that edit starts it then.
+    fn start_log(&mut self, doc: &DocKey) {
+        if self.folder.contains_key(doc)
+            && !self.same_files.contains_key(doc)
+            && !self.behind.contains_key(doc)
+            && self.read_back_own(doc).is_ok()
+            && !self.has_own_log(doc)
+        {
+            let _ = self.write_fresh(doc, &VersionVector::new(), &[]);
+        }
+    }
+
     /// We started a log: write our presence again at once, now naming it
     /// ([`write_presence`](Self::write_presence)), so the others read it
     /// without waiting for a directory listing to show it (#1222). Not
     /// before we wrote a presence (none to repeat), and no error: the next
     /// heartbeat writes it anyway.
     fn announce_logs(&mut self) {
+        if let Some(live) = &self.live {
+            live.announce(self.own.keys().cloned());
+        }
         if let Some(msg) = self.presence_written.clone() {
             let _ = self.write_presence(&msg);
         }
@@ -2740,6 +3039,11 @@ impl Transport for DirTransport {
             last_error: self.last_error.clone(),
             not_written: self.not_written(),
             not_compacted: self.not_compacted(),
+            file: self
+                .file
+                .as_ref()
+                .map(|f| f.notes.clone())
+                .unwrap_or_default(),
         }
     }
 
@@ -2808,7 +3112,14 @@ impl Transport for DirTransport {
             };
         }
         match &msg {
-            Message::Hello { versions, .. } => self.on_hello(versions.clone()),
+            Message::Hello { versions, .. } => {
+                if self.live.is_some() {
+                    let docs = versions.iter().map(|(doc, _)| doc);
+                    let layers = docs.filter(|d| matches!(d, DocKey::Sublayer(_)));
+                    self.to_start = layers.take(STARTED_LOGS).cloned().collect();
+                }
+                self.on_hello(versions.clone())
+            }
             Message::Updates { doc, version, .. } => {
                 let doc = doc.clone();
                 if self.behind.contains_key(&doc) || self.too_large.contains_key(&doc) {
@@ -2841,6 +3152,12 @@ impl Transport for DirTransport {
                     }
                 };
                 let r = self.append(&doc, &version.clone(), &record);
+                if r.is_ok()
+                    && !self.behind.contains_key(&doc)
+                    && let Some(live) = &mut self.live
+                {
+                    live.wrote(record);
+                }
                 if r.is_err() {
                     if self.newer.contains_key(&doc) {
                         // See the same below.
@@ -2887,20 +3204,64 @@ impl Transport for DirTransport {
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+        for owner in self.live.iter().flat_map(live::Live::dragging) {
+            self.follow_logs(&owner);
+        }
         if self.inbox.is_empty() {
             let now = Instant::now();
-            let due = std::mem::take(&mut self.poll_now)
-                | self.wake.swap(false, Ordering::Relaxed)
-                | self
-                    .last_poll
-                    .is_none_or(|t| now.saturating_duration_since(t) >= self.config.poll_interval);
+            // During continuous writes, give priority to the next append.
+            // Existing peers are followed independently. Still run a full
+            // discovery/repair scan at least every few seconds.
+            let writing = self.live.as_ref().is_some_and(|l| l.busy(now));
+            // Nor often while the edits of everyone here come with their
+            // live files: a scan then only repairs. Who comes is seen by
+            // their heartbeat, looked at as often as ever.
+            let every = self.config.poll_interval;
+            let followed = self.live.is_some()
+                && !self.here.is_empty()
+                && self.here.values().all(|live| *live);
+            let interval = if writing {
+                every.max(Duration::from_secs(4))
+            } else if followed {
+                every * 4
+            } else {
+                every
+            };
+            // A scan takes a second and more on a slow share, and what is sent
+            // meanwhile waits for it. While we drag, scan rarely, so that the
+            // value we let go of goes out at once; what woke us is read then.
+            let since = |t| now.saturating_duration_since(t);
+            let hold = self.live.as_ref().is_some_and(|l| l.drags(now))
+                && self.last_poll.is_some_and(|t| since(t) < WHILE_DRAGGING);
+            let look = !hold && !writing && self.last_look.is_none_or(|t| since(t) >= every);
+            // What somebody wrote is with their live file already.
+            let heard =
+                self.heard.load(Ordering::Relaxed) && (self.live.is_none() || look && !followed);
+            let due = !hold
+                && (std::mem::take(&mut self.poll_now)
+                    | self.wake.swap(false, Ordering::Relaxed)
+                    | heard
+                    | self.last_poll.is_none_or(|t| since(t) >= interval));
             if due {
+                self.heard.store(false, Ordering::Relaxed);
                 self.last_poll = Some(now);
+                self.last_look = Some(now);
                 self.check_folder()?;
                 self.poll();
+            } else if look && self.live.is_some() {
+                self.heard.store(false, Ordering::Relaxed);
+                self.last_look = Some(now);
+                self.check_folder()?;
+                self.poll_presence();
             }
             self.rerequest_behind();
             self.release_deferred();
+            if !due
+                && self.scanned
+                && let Some(doc) = self.to_start.pop()
+            {
+                self.start_log(&doc);
+            }
         }
         Ok(self.inbox.pop_front())
     }
@@ -3185,6 +3546,32 @@ fn lock_client(path: &Path, client: &ClientId) -> Result<(File, bool), SyncError
         }
         std::thread::sleep(LOCK_RETRY);
     }
+}
+
+/// Whether the lock file we hold as `lock` is the one at `path`. Only what is
+/// certain counts as another one: no file there, or one that is not ours. A
+/// file that cannot be looked at just now is taken for ours.
+fn is_still_at(lock: &File, path: &Path) -> bool {
+    #[cfg(unix)]
+    let same = {
+        use std::os::unix::fs::MetadataExt as _;
+        let id = |m: fs::Metadata| (m.dev(), m.ino());
+        fs::metadata(path).and_then(|there| Ok(id(there) == id(lock.metadata()?)))
+    };
+    // Files have no number here, but a lock is held against every other handle,
+    // this process's too. (Not on Unix: over NFS, closing the second handle
+    // gives up the lock of the first.)
+    #[cfg(not(unix))]
+    let same = {
+        let _ = lock;
+        File::open(path).map(|there| there.try_lock_shared().is_err())
+    };
+    same.unwrap_or_else(|e| {
+        !matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::StaleNetworkFileHandle
+        )
+    })
 }
 
 /// A new file name for [`DirTransport::probe_writable`]: a temporary file of
@@ -3945,6 +4332,278 @@ mod tests {
         std::iter::from_fn(|| t.recv().unwrap()).collect()
     }
 
+    /// The first edit of someone who just opened the project: the others have
+    /// it without scanning the folder for the new log.
+    #[test]
+    fn an_edit_reaches_the_others_without_a_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut a);
+        let presence = Message::Presence {
+            client: ClientId::new("a").unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        sent.send(presence).unwrap();
+        let until = |what: &str, ready: &mut dyn FnMut() -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !ready() {
+                assert!(Instant::now() < limit, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let heartbeat = tmp.path().join(PRESENCE).join("a.presence");
+        until("no heartbeat", &mut || heartbeat.exists());
+        // Scans once, when it opens.
+        let once = DirConfig {
+            poll_interval: Duration::from_secs(3600),
+            ..quick()
+        };
+        let mut r = transport(tmp.path(), "r", once);
+        let got = r.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut r);
+        until("not followed", &mut || got.recv().is_some());
+        drain(&mut r);
+        let polls = r.stats().polls;
+        a.send(updates(&b.v1, &b.snap1)).unwrap();
+        a.send(updates(&b.v2, &b.update)).unwrap();
+        let mut data = Vec::new();
+        until("the edits wait for a scan", &mut || {
+            if let Some(Ok(Message::Updates { data: d, .. })) = got.recv() {
+                data.push(d);
+            }
+            data.len() == 2
+        });
+        assert_eq!(data, [b.snap1.clone(), b.update.clone()]);
+        assert_eq!(r.stats().polls, polls);
+    }
+
+    /// Our log is there before the first edit, holds nothing and claims
+    /// nothing, and goes on with that edit.
+    #[test]
+    fn a_log_is_started_when_the_project_opens() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut other = transport(tmp.path(), "other", quick());
+        drain(&mut other);
+        other.send(updates(&b.v1, &b.snap1)).unwrap();
+        let mut a = transport(tmp.path(), "a", quick());
+        let _front = a.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut a);
+        let me = ClientId::new("a").unwrap();
+        a.send(Message::hello(me.clone(), vec![(root(), b.v1.clone())]))
+            .unwrap();
+        a.config.poll_interval = Duration::from_secs(3600);
+        a.poll_now = false;
+        let path = a.log_path(&root());
+        for _ in 0..4 {
+            drain(&mut a);
+        }
+        let (records, _) = {
+            let mut f = File::open(&path).unwrap();
+            read_header(&mut f).unwrap().unwrap();
+            let mut rest = Vec::new();
+            f.read_to_end(&mut rest).unwrap();
+            (parse_records(&rest).0.len(), ())
+        };
+        assert_eq!(records, 0);
+        assert!(
+            read::claims(tmp.path(), Some(&ClientId::new("other").unwrap()))
+                .unwrap()
+                .claimed
+                .is_empty()
+        );
+        a.send(updates(&b.v2, &b.update)).unwrap();
+        assert_eq!(summary_of(&path).records, 1);
+        assert_eq!(drain(&mut other).len(), 1);
+    }
+
+    /// The folder is scanned less often while the edits of everyone who has
+    /// the project open come without: a scan holds up what we write.
+    #[test]
+    fn those_who_are_followed_need_few_scans() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = DirConfig {
+            poll_interval: Duration::from_millis(200),
+            watch: false,
+            ..DirConfig::default()
+        };
+        let presence = |id: &str| Message::Presence {
+            client: ClientId::new(id).unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        let mut t = transport(tmp.path(), "t", config);
+        let _front = t.start_live(Arc::new(|| {})).unwrap();
+        let polls_in = |t: &mut DirTransport, time: u64| {
+            let (before, end) = (
+                t.stats().polls,
+                Instant::now() + Duration::from_millis(time),
+            );
+            while Instant::now() < end {
+                drain(t);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            t.stats().polls - before
+        };
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("a")).unwrap();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while t.here.values().copied().collect::<Vec<_>>() != [true] {
+            drain(&mut t);
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(polls_in(&mut t, 1700) <= 3);
+        // Somebody without a live file: as often as before.
+        let mut old = transport(tmp.path(), "old", quick());
+        old.send(presence("old")).unwrap();
+        polls_in(&mut t, 900);
+        assert_eq!(t.here.len(), 2);
+        assert!(polls_in(&mut t, 1700) >= 5);
+    }
+
+    /// Between the scans, who comes is seen as soon as with one.
+    #[test]
+    fn a_newcomer_is_seen_without_a_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = DirConfig {
+            poll_interval: Duration::from_secs(1),
+            watch: false,
+            ..DirConfig::default()
+        };
+        let presence = |id: &str| Message::Presence {
+            client: ClientId::new(id).unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("a")).unwrap();
+        let mut t = transport(tmp.path(), "t", config);
+        let _front = t.start_live(Arc::new(|| {})).unwrap();
+        let until = |t: &mut DirTransport, done: &dyn Fn(&DirTransport) -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !done(t) {
+                drain(t);
+                assert!(Instant::now() < limit);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // Followed, and the scan done that whoever is new asks for.
+        until(&mut t, &|t| t.here.values().eq([&true]));
+        let end = Instant::now() + Duration::from_millis(600);
+        until(&mut t, &|_| Instant::now() > end);
+        t.last_poll = Some(Instant::now());
+        let polls = t.stats().polls;
+        let mut b = transport(tmp.path(), "b", quick());
+        let sent = b.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("b")).unwrap();
+        // (Their first heartbeat may come before their live file: then a scan
+        // follows.)
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !t.recv().unwrap().is_some_and(
+            |m| matches!(m, Message::Presence { client, .. } if client.as_str() == "b"),
+        ) {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(t.stats().polls, polls);
+    }
+
+    /// A scan would hold up the value a drag ends with.
+    #[test]
+    fn the_folder_is_not_scanned_while_we_drag() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut t = transport(tmp.path(), "a", quick());
+        let sent = t.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut t);
+        let mut state = crate::PresenceState::default();
+        state.extra.insert("preview".into(), 1.into());
+        let drag = |seq| Message::Presence {
+            client: ClientId::new("a").unwrap(),
+            seq,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&state).ok(),
+        };
+        sent.send(drag(2)).unwrap();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !t.live.as_ref().unwrap().drags(Instant::now()) {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let polls = t.stats().polls;
+        for _ in 0..5 {
+            drain(&mut t);
+        }
+        assert_eq!(t.stats().polls, polls);
+        // Let go: as before.
+        std::thread::sleep(Duration::from_millis(550));
+        drain(&mut t);
+        assert!(t.stats().polls > polls);
+    }
+
+    /// What a drag ends with is one record in a log that was silent all the
+    /// while: it must not wait for the next scan of the folder.
+    #[test]
+    fn a_log_is_followed_again_once_its_owner_drags() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        let presence = |seq: u64, preview: bool| {
+            let mut state = crate::PresenceState::default();
+            if preview {
+                state.extra.insert("preview".into(), seq.into());
+            }
+            Message::Presence {
+                client: ClientId::new("a").unwrap(),
+                seq,
+                ttl_ms: 60_000,
+                state: serde_json::to_vec(&state).ok(),
+            }
+        };
+        a.send(updates(&b.v1, &b.snap1)).unwrap();
+        sent.send(presence(2, false)).unwrap();
+        let heartbeat = tmp.path().join(PRESENCE).join("a.presence");
+        let until = |what: &str, ready: &mut dyn FnMut() -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !ready() {
+                assert!(Instant::now() < limit, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until("no heartbeat", &mut || heartbeat.exists());
+
+        // Scans once, when it opens.
+        let once = DirConfig {
+            poll_interval: Duration::from_secs(3600),
+            ..quick()
+        };
+        let mut r = transport(tmp.path(), "r", once);
+        let got = r.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut r);
+        std::thread::sleep(Duration::from_millis(5300));
+        while got.recv().is_some() {}
+
+        sent.send(presence(4, true)).unwrap();
+        until("no preview", &mut || {
+            matches!(got.recv(), Some(Ok(Message::Presence { seq: 4, .. })))
+        });
+        drain(&mut r);
+        a.send(updates(&b.v2, &b.update)).unwrap();
+        until("the edit waits for a scan", &mut || {
+            assert!(drain(&mut r).is_empty(), "not by a scan");
+            matches!(got.recv(), Some(Ok(Message::Updates { .. })))
+        });
+    }
+
     fn summary_of(path: &Path) -> LogSummary {
         summarize(&fs::read(path).unwrap(), &root(), (0, None))
     }
@@ -4299,7 +4958,7 @@ mod tests {
         const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
         // Open like that program, and close again after a moment.
         fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
-            let f = OpenOptions::new()
+            let f = std::fs::OpenOptions::new()
                 .read(true)
                 .share_mode(share)
                 .open(path)
@@ -4362,7 +5021,7 @@ mod tests {
         drain(&mut t);
         t.send(updates(&b.v1, &b.snap1)).unwrap();
         let path = t.log_path(&root());
-        let held = OpenOptions::new()
+        let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0x1)
             .open(&path)
@@ -4696,20 +5355,39 @@ mod tests {
         let mut t = transport(tmp.path(), "a", quick());
         drain(&mut t);
         let heartbeat = tmp.path().join(PRESENCE).join("r.presence");
+        let motion = heartbeat.with_extension("live");
+        let orphan = heartbeat.with_file_name("orphan.live");
+        let fresh = heartbeat.with_file_name("fresh.live");
+        let active = heartbeat.with_file_name("active.live");
+        let active_link = transport(tmp.path(), "active", quick());
+        for path in [&motion, &orphan, &fresh, &active] {
+            fs::write(path, b"slots").unwrap();
+        }
         fs::write(&heartbeat, b"written just now").unwrap();
         seam::set_clock_ahead(Duration::from_secs(2 * 24 * 3600));
         drain(&mut t);
-        assert!(heartbeat.exists());
+        assert!(heartbeat.exists() && motion.exists() && orphan.exists());
         // One that is a day old on the server's clock too goes.
-        File::options()
-            .write(true)
-            .open(&heartbeat)
-            .unwrap()
-            .set_modified(SystemTime::now() - Duration::from_secs(25 * 3600))
-            .unwrap();
+        for path in [&heartbeat, &orphan, &active] {
+            File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(25 * 3600))
+                .unwrap();
+        }
+        let mut reader =
+            DirTransport::open_read_only(tmp.path(), ClientId::new("reader").unwrap(), quick())
+                .unwrap();
+        drain(&mut reader);
+        assert!(heartbeat.exists() && motion.exists() && orphan.exists());
         drain(&mut t);
         seam::set_clock_ahead(Duration::ZERO);
-        assert!(!heartbeat.exists());
+        assert!(!heartbeat.exists() && !motion.exists() && !orphan.exists());
+        assert!(fresh.exists() && active.exists());
+        drop(active_link);
+        drain(&mut t);
+        assert!(!active.exists());
     }
 
     /// Two cleaners in one pass each, interleaved: b's whole pass runs while a
@@ -6728,6 +7406,16 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    fn presence_of(client: &str) -> Message {
+        Message::Presence {
+            client: ClientId::new(client).unwrap(),
+            seq: 1,
+            ttl_ms: 15_000,
+            state: Some(b"here".to_vec()),
+        }
+    }
+
     fn not_found(r: Result<(), SyncError>) -> bool {
         matches!(r, Err(SyncError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound)
     }
@@ -6812,20 +7500,64 @@ mod tests {
     fn presence_after_the_folder_went_away_creates_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let (mut t, dir, away) = gone_after_a_write(tmp.path());
-        let presence = || Message::Presence {
-            client: ClientId::new("a").unwrap(),
-            seq: 1,
-            ttl_ms: 15_000,
-            state: Some(b"here".to_vec()),
-        };
-        assert!(not_found(t.send(presence())));
+        assert!(not_found(t.send(presence_of("a"))));
         assert!(!dir.exists());
 
         fs::create_dir(&dir).unwrap();
-        assert!(not_found(t.send(presence())));
+        assert!(not_found(t.send(presence_of("a"))));
         assert!(fs::read_dir(&dir).unwrap().next().is_none());
         fs::remove_dir(&dir).unwrap();
         fs::rename(&away, &dir).unwrap();
+    }
+
+    /// The folder deleted, and made again by somebody else before we looked:
+    /// everything a link looks for by name is there but our own files. The
+    /// next look at who is here fails the link, as does a heartbeat, which is
+    /// not left in the new folder; so does a copy of the folder put in its
+    /// place, with a lock file that is not the one we hold. A new link on it
+    /// is fine.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_made_again_is_not_the_one_we_had() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Film.bae");
+        fs::create_dir(&dir).unwrap();
+        // Scans only every 4 intervals, once everyone's edits come live; the
+        // heartbeats are looked at every interval.
+        let config = || DirConfig {
+            poll_interval: Duration::from_millis(100),
+            ..no_polls()
+        };
+        for copied in [false, true] {
+            let mut t = transport(&dir, "a", config());
+            let _front = t.start_live(Arc::new(|| {})).unwrap();
+            drain(&mut t);
+            t.send(presence_of("a")).unwrap();
+            fs::rename(&dir, tmp.path().join("Away.bae")).unwrap();
+            fs::create_dir_all(dir.join(UPDATES)).unwrap();
+            fs::create_dir(dir.join(PRESENCE)).unwrap();
+            if copied {
+                fs::write(dir.join(UPDATES).join("a.lock"), b"").unwrap();
+            }
+            assert!(not_found(t.send(presence_of("a"))));
+            assert!(!dir.join(PRESENCE).join("a.presence").exists());
+
+            // Not due for a scan, only for a look.
+            t.last_poll = Some(Instant::now());
+            t.last_look = None;
+            t.here = BTreeMap::from([(PathBuf::from("b"), true)]);
+            t.poll_now = false;
+            let polls = t.stats().polls;
+            assert!(not_found(t.recv().map(|_| ())));
+            assert_eq!(t.stats().polls, polls);
+            drop(t);
+
+            let mut again = transport(&dir, "a", config());
+            drain(&mut again);
+            again.send(presence_of("a")).unwrap();
+            drop(again);
+            fs::remove_dir_all(tmp.path().join("Away.bae")).unwrap();
+        }
     }
 
     /// An empty directory where the folder was (the mount point of an

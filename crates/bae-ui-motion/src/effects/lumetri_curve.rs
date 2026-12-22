@@ -187,8 +187,8 @@ pub(super) fn graph(
 /// The axis behind a curve, dimmed: the hue spectrum for the hue curves, a
 /// gray-to-color ramp for saturation, black to white for luma.
 fn background(painter: &egui::Painter, plot: egui::Rect, curve: LumetriCurve) {
-    use egui::epaint::{Mesh, Vertex, WHITE_UV};
-    let mut mesh = Mesh::default();
+    use egui::epaint::{Vertex, WHITE_UV};
+    let mut mesh = bae_ui::theme::true_color_mesh(painter.ctx());
     let steps = 48;
     for i in 0..=steps {
         let t = i as f32 / steps as f32;

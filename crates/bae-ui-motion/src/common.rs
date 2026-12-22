@@ -37,6 +37,13 @@ fn sync_prefs(resources: &Resources) {
     }
 }
 
+/// Where the open project is saved: a worker that draws it finds its footage
+/// from there ([`bae_render::AssetFiles::open`], also what is inside a
+/// `.baez`).
+pub(crate) fn project_place(resources: &Resources) -> Option<std::path::PathBuf> {
+    resources.get::<bae_ui::files::ProjectFile>()?.get()
+}
+
 /// Expression fields (timeline rows, Graph Editor): font size and colours from
 /// Preferences > Scripting & Expressions > Expression Editor (AE defaults without a
 /// preferences store). Returns (font, text colour, background).
@@ -287,6 +294,9 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "text:first_margin" => "First Margin",
         "text:last_margin" => "Last Margin",
         "text:fill_and_stroke" => "Fill & Stroke",
+        "text:character_blend" => "Inter-Character Blending",
+        "text:anchor_grouping" => "Anchor Point Grouping",
+        "text:grouping_alignment" => "Grouping Alignment",
         // Text animators (AE: Animator N > Range Selector N, properties).
         "animator:anchor_point" => "Anchor Point",
         "animator:position" => "Position",
@@ -309,9 +319,11 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:stroke_brightness" => "Stroke Brightness",
         "animator:stroke_opacity" => "Stroke Opacity",
         "animator:stroke_width" => "Stroke Width",
+        "animator:tracking_type" => "Tracking Type",
         "animator:tracking" => "Tracking Amount",
         "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",
+        "animator:character_alignment" => "Character Alignment",
         "animator:character_range" => "Character Range",
         "animator:character_value" => "Character Value",
         "animator:character_offset" => "Character Offset",
@@ -342,6 +354,25 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "temporal_phase" => "Temporal Phase",
         "spatial_phase" => "Spatial Phase",
         "lock_dimensions" => "Lock Dimensions",
+        // Wiggle Paths and Wiggle Transform.
+        "wiggle_paths:size" => "Size",
+        "wiggle_paths:detail" => "Detail",
+        "wiggle_paths:points" => "Points",
+        "wiggle_paths:frequency" | "wiggle_transform:frequency" => "Wiggles/Second",
+        "wiggle_paths:correlation" | "wiggle_transform:correlation" => "Correlation",
+        "wiggle_paths:temporal_phase" | "wiggle_transform:temporal_phase" => "Temporal Phase",
+        "wiggle_paths:spatial_phase" | "wiggle_transform:spatial_phase" => "Spatial Phase",
+        "wiggle_paths:seed" | "wiggle_transform:seed" => "Random Seed",
+        "wiggle_transform:anchor_point" => "Anchor Point",
+        "wiggle_transform:position" => "Position",
+        "wiggle_transform:rotation" => "Rotation",
+        // AE's Chinese UI says 比例 here, not 缩放.
+        "wiggle_transform:scale" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "比例".into(),
+                _ => "Scale".into(),
+            };
+        }
         "size" => "Size",
         "position" => "Position",
         "roundness" => "Roundness",
@@ -356,6 +387,45 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "gradient_type" => "Type",
         "start_point" => "Start Point",
         "end_point" => "End Point",
+        // AE's Chinese UI says 比例 here, not 缩放.
+        "gradient_scale" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "比例".into(),
+                _ => "Scale".into(),
+            };
+        }
+        "gradient_rotation" => "Rotation",
+        "composite" => "Composite",
+        "fill_rule" => "Fill Rule",
+        "line_cap" => "Line Cap",
+        "line_join" => "Line Join",
+        "miter_limit" => "Miter Limit",
+        // A stroke's Dashes, Taper and Wave.
+        "dash_1" => "Dash",
+        "gap_1" => "Gap",
+        "dash_2" => "Dash 2",
+        "gap_2" => "Gap 2",
+        "dash_3" => "Dash 3",
+        "gap_3" => "Gap 3",
+        "dash_offset" => "Offset",
+        "taper:units" => "Length Units",
+        "taper:start_length" | "taper:start_length_px" => "Start Length",
+        "taper:end_length" | "taper:end_length_px" => "End Length",
+        "taper:start_width" => "Start Width",
+        "taper:end_width" => "End Width",
+        "taper:start_ease" => "Start Ease",
+        "taper:end_ease" => "End Ease",
+        "wave:amount" => "Amount",
+        "wave:units" => "Units",
+        "wave:wavelength" => "Wavelength",
+        // AE's Chinese UI: 环形 for the property, 周期 in the Units menu.
+        "wave:cycles" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "环形".into(),
+                _ => "Cycles".into(),
+            };
+        }
+        "wave:phase" => "Phase",
         "highlight_length" => "Highlight Length",
         "highlight_angle" => "Highlight Angle",
         "colors" => "Colors",
@@ -470,15 +540,32 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
 /// Unit drawn after a value.
 fn suffix(attr: &str) -> &'static str {
     match attr {
-        "transform:scale" | "transform:opacity" | "opacity" | "roundness" | "inner_roundness"
-        | "outer_roundness" => "%",
+        "transform:scale"
+        | "transform:opacity"
+        | "opacity"
+        | "roundness"
+        | "inner_roundness"
+        | "outer_roundness"
+        | "text:grouping_alignment"
+        | "gradient_scale"
+        | "wiggle_transform:scale"
+        | "taper:start_length"
+        | "taper:end_length"
+        | "taper:start_width"
+        | "taper:end_width"
+        | "taper:start_ease"
+        | "taper:end_ease"
+        | "wave:amount" => "%",
         "transform:rotation"
         | "transform:rotation_x"
         | "transform:rotation_y"
         | "transform:orientation"
         | "rotation"
         | "transform:skew"
-        | "transform:skew_axis" => "°",
+        | "transform:skew_axis"
+        | "gradient_rotation"
+        | "wiggle_transform:rotation"
+        | "wave:phase" => "°",
         _ => "",
     }
 }

@@ -15,6 +15,7 @@ use crate::host::{
 /// What a layer render options handle holds.
 #[derive(Clone, Copy)]
 struct Options {
+    upstream: bool,
     layer: u32,
     effects: u32,
     time: ae::A_Time,
@@ -54,6 +55,7 @@ fn format_of(ty: ae::AEGP_WorldType) -> Option<u32> {
 fn options(when: &When, input: &ae::PF_EffectWorld, layer: u32, effects: u32) -> Options {
     let factor = (1.0 / when.scale).round() as ae::A_short;
     Options {
+        upstream: false,
         layer,
         effects,
         time: when.time(when.comp_seconds()),
@@ -120,6 +122,16 @@ unsafe extern "C" fn new_from_effect<const DOWN: bool>(
     let (Some(call), Some(out)) = (unsafe { running() }, unsafe { out.as_mut() }) else {
         return bad();
     };
+    if !DOWN
+        && call.dialog.is_some()
+        && std::ptr::eq(call, effect.cast())
+        && let Some(f) = call.frame.as_ref()
+    {
+        let mut upstream = options(&f.when, &f.input, f.when.layer.id, 0);
+        upstream.upstream = true;
+        new_options(upstream, out);
+        return ok();
+    }
     let made = call.frame.as_ref().map(|f| {
         f.other_effects
             .iter()
@@ -251,6 +263,19 @@ fn world_from(pixels: &ae::PF_EffectWorld, format: u32, straight: bool) -> ae::A
     Box::into_raw(world).cast()
 }
 
+/// Suite 4 has one more argument before the cancellation callback. Reading
+/// its receipt from the v5 slot would dereference the cancel refcon.
+unsafe extern "C" fn render_layer_v4(
+    options: ae::AEGP_LayerRenderOptionsH,
+    _plain: ae::A_Boolean,
+    cancel: ae::AEGP_RenderSuiteCheckForCancel,
+    context: ae::AEGP_CancelRefcon,
+    receipt: *mut ae::AEGP_FrameReceiptH,
+) -> ae::A_Err {
+    // SAFETY: same handles and output contract as v5.
+    unsafe { render_layer(options, cancel, context, receipt) }
+}
+
 /// AEGP_RenderAndCheckoutLayerFrame: the render BAE sent; while BAE only
 /// asks the bounds, a receipt without a world (the render is noted).
 unsafe extern "C" fn render_layer(
@@ -271,6 +296,38 @@ unsafe extern "C" fn render_layer(
     let Some(format) = format_of(o.world) else {
         return bad();
     };
+    if o.upstream {
+        let Some(frames) = &call.dialog else {
+            return bad();
+        };
+        let time = LayerTime {
+            time: o.time.value,
+            scale: o.time.scale,
+        };
+        let scale = o.downsample[0].max(1) as u32;
+        let Some(([width, height], mut pixels)) = frames.pixels(time, scale) else {
+            return bad();
+        };
+        let mut world = crate::host::World {
+            width,
+            height,
+            depth: bae_aex_host::ipc::Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut pixels,
+        };
+        let straight = o.matte == ae::AEGP_MatteMode_STRAIGHT as ae::AEGP_MatteMode;
+        *out = Box::into_raw(Box::new(Receipt {
+            world: world_from(&world.layer(), format, straight),
+            region: ae::A_LRect {
+                left: 0,
+                top: 0,
+                right: width as _,
+                bottom: height as _,
+            },
+        }))
+        .cast();
+        return ok();
+    }
     let Some(frame) = call.frame.as_mut() else {
         return bad();
     };
@@ -560,7 +617,23 @@ fn render_table(async_slots: usize) -> [Stub; STUB_SLOTS] {
     table(
         stubs_of(ae::kAEGPRenderSuite),
         &[
-            (1, slot!(render_layer, RenderLayer)),
+            (
+                1,
+                if async_slots == 0 {
+                    slot!(
+                        render_layer_v4,
+                        unsafe extern "C" fn(
+                            ae::AEGP_LayerRenderOptionsH,
+                            ae::A_Boolean,
+                            ae::AEGP_RenderSuiteCheckForCancel,
+                            ae::AEGP_CancelRefcon,
+                            *mut ae::AEGP_FrameReceiptH,
+                        ) -> ae::A_Err
+                    )
+                } else {
+                    slot!(render_layer, RenderLayer)
+                },
+            ),
             (2 + async_slots, slot!(checkin, Checkin)),
             (3 + async_slots, slot!(receipt_world, ReceiptWorld)),
             (4 + async_slots, slot!(rendered_region, Region)),
@@ -713,6 +786,93 @@ mod tests {
             checkin(receipt);
             (pixel, region)
         }
+    }
+
+    #[test]
+    fn dialog_stream_edits_are_limited_to_interactions_and_mark_changes() {
+        let mut input = World {
+            width: 2,
+            height: 1,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut [],
+        };
+        Call::running_frame(WHEN, &mut input, &mut [], &[], false, |call| {
+            use crate::host::dialog::{Session, set_stream};
+            // SAFETY: zeroed definition, initialized as a color below.
+            let mut color: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
+            color.param_type = ae::PF_Param_COLOR;
+            call.frame.as_mut().unwrap().defs.push(color);
+            let v = ae::AEGP_StreamVal2 {
+                color: ae::AEGP_ColorVal {
+                    alphaF: 1.,
+                    redF: 0.25,
+                    greenF: 0.5,
+                    blueF: 0.75,
+                },
+            };
+            assert!(set_stream(call, 0, &v).is_none());
+            call.dialog = Some(Box::new(Session::new(Box::new(|_, _| None))));
+            assert!(set_stream(call, 0, &v).is_some());
+            let def = &call.frame.as_ref().unwrap().defs[0];
+            // SAFETY: interactive definitions store change flags.
+            let change_flags = unsafe { def.uu.change_flags };
+            assert_eq!(change_flags, ae::PF_ChangeFlag_CHANGED_VALUE as i32);
+            assert_eq!(crate::host::float_color(def).blue, 0.75);
+        });
+    }
+
+    #[test]
+    fn dialog_checks_out_upstream_pixels_by_comp_time_in_both_suites() {
+        let mut when = WHEN;
+        when.layer.start = 1.0;
+        when.layer.stretch = 2.0;
+        let mut input = World {
+            width: 2,
+            height: 1,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels: &mut [],
+        };
+        Call::running_frame(when, &mut input, &mut [], &[], false, |call| {
+            let frame = call.frame.as_mut().unwrap();
+            // SAFETY: a zeroed definition is the input layer.
+            frame.defs.push(unsafe { std::mem::zeroed() });
+            call.dialog = Some(Box::new(crate::host::dialog::Session::new(Box::new(
+                |at, scale| {
+                    assert_eq!(scale, 1);
+                    Some(([2, 1], vec![255, at.time as u8, 10, 20, 255, 0, 0, 0]))
+                },
+            ))));
+            let mut options = std::ptr::null_mut();
+            let mut receipt = std::ptr::null_mut();
+            let mut world = std::ptr::null_mut();
+            // SAFETY: the call is current throughout. The v4 plain-layer
+            // argument precedes the cancellation callback.
+            unsafe {
+                let effect = &raw mut *call;
+                assert_eq!(
+                    new_from_effect::<false>(0, effect.cast(), &mut options),
+                    ok()
+                );
+                assert_eq!(
+                    render_layer_v4(options, 0, None, std::ptr::null_mut(), &mut receipt),
+                    ok()
+                );
+                assert_eq!(receipt_world(receipt, &mut world), ok());
+                let rgba = load_pixel(world_ref(world).unwrap(), 0, 0);
+                assert!((rgba[1] - 30.0 / 255.0).abs() < 1e-5);
+                assert_eq!(checkin(receipt), ok());
+                dispose(options);
+                let mut layer = std::mem::zeroed();
+                assert_eq!(
+                    crate::host::checkout_param(effect.cast(), 0, 15, 1, 30, &mut layer),
+                    0
+                );
+                assert_eq!(*layer.u.ld.data.cast::<u8>().add(1), 60);
+                assert_eq!(crate::host::checkin_param(effect.cast(), &mut layer), 0);
+            }
+        });
     }
 
     /// Asked for its bounds, the render is noted and has no world; rendered,

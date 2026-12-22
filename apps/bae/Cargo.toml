@@ -9,6 +9,9 @@ repository.workspace = true
 publish.workspace = true
 default-run = "bae"
 
+[features]
+profile-sync = ["bae-sync/test-nas", "bae-ui/profile-panels"]
+
 [[bin]]
 name = "bae"
 path = "src/main.rs"
@@ -45,6 +48,8 @@ bae-text = { workspace = true, features = ["render"] }
 bae-interop-ai = { workspace = true, features = ["render"] }
 egui.workspace = true
 egui-wgpu.workspace = true
+# Screenshots of an HDR window (already in the tree via bae-render).
+half.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).
 egui-winit = { workspace = true, features = ["accesskit"] }
 muda.workspace = true
@@ -93,6 +98,8 @@ flate2.workspace = true
 # egui's epaint, so no new code.
 skrifa.workspace = true
 tempfile.workspace = true
+# Damages a project file for a test (bae-model writes them with it).
+zip.workspace = true
 # Acceptance tests drive the real workbench through accesskit (labels, not coordinates).
 egui_kittest.workspace = true
 # The responsiveness benchmark reads the UI thread's CPU time (already linked).

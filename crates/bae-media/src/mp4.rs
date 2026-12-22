@@ -283,6 +283,21 @@ fn video_track(moov: &[u8]) -> Option<&[u8]> {
         .map(|(_, trak)| trak)
 }
 
+/// The size of the coded pictures of a QuickTime / MPEG-4 movie, from its
+/// header alone (no decoder is opened).
+pub fn picture_size(path: &Path) -> Option<[u32; 2]> {
+    let moov = read_moov(path)?;
+    let stsd = find_path(video_track(&moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    // Version and flags, the entry count, then the first sample entry: its
+    // length and format, 24 bytes, the width and the height.
+    let side = |at: usize| {
+        Some(u32::from(u16::from_be_bytes(
+            stsd.get(at..at + 2)?.try_into().ok()?,
+        )))
+    };
+    Some([side(40)?, side(42)?]).filter(|size| size.iter().all(|v| *v > 0))
+}
+
 fn track_matrix(moov: &[u8]) -> Option<&[u8]> {
     let tkhd = find(video_track(moov)?, b"tkhd")?;
     let start = match tkhd.first()? {
@@ -339,17 +354,85 @@ pub(crate) fn preserve_matrix(source: &Path, output: &Path) -> Result<(), crate:
         .map_err(|e| MediaError::write(output, e))
 }
 
+pub(crate) fn raw_codec(moov: &[u8]) -> Option<&'static str> {
+    let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    match stsd.get(12..16)? {
+        b"aprn" => Some("Apple ProRes RAW"),
+        b"aprh" => Some("Apple ProRes RAW HQ"),
+        _ => None,
+    }
+}
+
+/// H.264 section 7.3.2.1.1. Read the chroma format and actual sample
+/// depth from an SPS NAL unit, with neither a length nor a start code.
+#[cfg(any(windows, target_vendor = "apple", test))]
+pub(crate) fn h264_sps(nal: &[u8]) -> Option<(u8, u8)> {
+    use symphonia::core::io::{BitReaderLtr, ReadBitsLtr};
+
+    fn ue(bits: &mut BitReaderLtr<'_>) -> Option<u32> {
+        let zeros = bits.read_unary_zeros_capped(6).ok()?;
+        if zeros > 5 {
+            return None;
+        }
+        Some((1 << zeros) - 1 + bits.read_bits_leq32(zeros).ok()?)
+    }
+
+    let [header, profile, _, _, data @ ..] = nal else {
+        return None;
+    };
+    if header & 0x9f != 7 {
+        return None;
+    }
+    // None of the bounded codes in this prefix can contain a run of
+    // sixteen zero bits, so we can read it before removing EPBs.
+    let mut bits = BitReaderLtr::new(data);
+    if ue(&mut bits)? > 31 {
+        return None;
+    }
+    match *profile {
+        66 | 77 | 88 => return Some((1, 8)),
+        44 | 83 | 86 | 100 | 110 | 118 | 122 | 128 | 134 | 135 | 138 | 139 | 144 | 244 => {}
+        _ => return None,
+    }
+    let chroma = ue(&mut bits)?;
+    if chroma > 3 {
+        return None;
+    }
+    if chroma == 3 {
+        bits.read_bits_leq32(1).ok()?; // separate_colour_plane_flag
+    }
+    let luma = ue(&mut bits)?;
+    let chroma_depth = ue(&mut bits)?;
+    (luma <= 6 && luma == chroma_depth).then_some((chroma as u8, 8 + luma as u8))
+}
+
+/// The first AVC sequence parameter set in a video sample description.
+#[cfg(any(windows, target_vendor = "apple", test))]
+pub(crate) fn avc_layout(moov: &[u8]) -> Option<(u8, u8)> {
+    let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    let (kind, entry) = children(stsd.get(8..)?).next()?;
+    if !matches!(&kind, b"avc1" | b"avc3") {
+        return None;
+    }
+    let config = find(entry.get(78..)?, b"avcC")?;
+    if *config.first()? != 1 || config.get(5)? & 31 == 0 {
+        return None;
+    }
+    let len = u16::from_be_bytes(config.get(6..8)?.try_into().ok()?);
+    h264_sps(config.get(8..8 + usize::from(len))?)
+}
+
 /// Range Extensions is a family of HEVC profiles, not a bit depth.
-/// Read bitDepthLumaMinus8 from the configuration record in the visual sample entry.
-#[cfg(windows)]
-pub(crate) fn hevc_depth(moov: &[u8]) -> Option<u8> {
+/// Read chromaFormat and bitDepthLumaMinus8 from the configuration record in the visual sample entry.
+#[cfg(any(windows, target_vendor = "apple", test))]
+pub(crate) fn hevc_layout(moov: &[u8]) -> Option<(u8, u8)> {
     let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
     let entry = stsd.get(8..)?;
     if !matches!(entry.get(4..8)?, b"hvc1" | b"hev1") {
         return None;
     }
     let config = find(entry.get(86..be_u32(entry, 0)? as usize)?, b"hvcC")?;
-    Some(8 + (*config.get(17)? & 7))
+    Some((*config.get(16)? & 3, 8 + (*config.get(17)? & 7)))
 }
 
 /// The media time shown first: that of the track's only non-empty edit (0
@@ -658,6 +741,19 @@ fn itunsmpb(moov: &[u8]) -> Option<AudioTrim> {
 mod tests {
     use super::*;
 
+    /// The size comes from the header, without a decoder.
+    #[test]
+    fn a_movies_picture_size_is_in_its_header() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (file, size) in [
+            ("h264-192x128.mp4", Some([192, 128])),
+            ("hevc-192x128.mp4", Some([192, 128])),
+            ("generate_mf.py", None),
+        ] {
+            assert_eq!(picture_size(&fixtures.join(file)), size, "{file}");
+        }
+    }
+
     #[test]
     fn orientation_uses_video_matrix_in_both_track_header_versions() {
         let mut hdlr = [0u8; 24];
@@ -911,6 +1007,45 @@ mod tests {
         // Fragmented movie.
         let fragmented = [moov(&[video_trak(&[], false, None)]), boxed(b"mvex", &[])].concat();
         assert!(video_samples(&fragmented).is_none());
+    }
+
+    #[test]
+    fn h264_sps_depth_and_chroma() {
+        let read = |file: &str| {
+            let body = read_moov(
+                &Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures")
+                    .join(file),
+            )
+            .unwrap();
+            avc_layout(&body)
+        };
+        assert_eq!(read("h264-192x128.mp4"), Some((1, 8)));
+        assert_eq!(read("h264-422-10.mp4"), Some((2, 10)));
+        assert_eq!(h264_sps(&[0x67, 110, 0, 51, 0xa6, 0xc0]), Some((1, 10)));
+        // chroma_format_idc 3 adds a bit before the two depth fields.
+        assert_eq!(h264_sps(&[0x67, 244, 0, 51, 0x90, 0xd8]), Some((3, 10)));
+        assert_eq!(h264_sps(&[0x67, 244, 0, 51, 0x92, 0xd8]), Some((3, 10)));
+        assert_eq!(h264_sps(&[0x67, 122, 0, 51, 0xb6]), None);
+        assert_eq!(h264_sps(&[0x67, 122, 0, 51, 0xb7, 0x00]), None);
+        assert_eq!(h264_sps(&[0x68, 122, 0, 51, 0xb6, 0xc0]), None);
+    }
+
+    #[test]
+    fn raw_codec_checks_the_video_entry_not_the_file_name() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+        let mut body = read_moov(&path).unwrap();
+        let stsd = find_path(
+            video_track(&body).unwrap(),
+            &[b"mdia", b"minf", b"stbl", b"stsd"],
+        )
+        .unwrap();
+        let at = stsd.as_ptr() as usize - body.as_ptr() as usize + 12;
+        assert_eq!(raw_codec(&body), None);
+        body[at..at + 4].copy_from_slice(b"aprn");
+        assert_eq!(raw_codec(&body), Some("Apple ProRes RAW"));
+        body[at..at + 4].copy_from_slice(b"aprh");
+        assert_eq!(raw_codec(&body), Some("Apple ProRes RAW HQ"));
     }
 
     #[test]

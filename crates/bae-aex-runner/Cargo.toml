@@ -25,6 +25,7 @@ serde_json.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Graphics_GdiPlus",
     "Win32_System_LibraryLoader",
     "Win32_UI_WindowsAndMessaging",
 ] }
@@ -39,6 +40,9 @@ objc2-metal = { workspace = true, features = [
     "MTLDevice",
     "MTLResource",
 ] }
+
+[dev-dependencies]
+bae-aex-host = { workspace = true, features = ["testing"] }
 
 [lints]
 workspace = true

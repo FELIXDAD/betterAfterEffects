@@ -9,6 +9,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+mod sound;
+use sound::Sound;
+
 use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange, Value};
 use bae_motion::KeyRef;
 use bae_motion::query::{self, CompInfo};
@@ -115,10 +118,22 @@ pub struct Playback {
     /// Frames per second of the clock: Preview ▸ Frame Rate (the comp's on Auto).
     fps: f64,
     ordinal: u64,
-    /// A deadline passed before its requested video frame reached the surface.
-    waiting_for_picture: bool,
-    /// The FIFO surface refreshes at the preview rate.
+    /// The display's refresh rate in millihertz while the surface presents
+    /// every picture it gets, and whether that is the rate of the pictures
+    /// ([`Self::frames_per_refresh`]).
+    refresh: Option<u32>,
     display_clock: bool,
+    /// The first picture is not there yet ([`Session::hold_first_frame`]).
+    holding: bool,
+    /// A picture is due and the one before has not reached the surface yet.
+    waiting_for_picture: bool,
+    /// The clock stands still here, and the sound with it, until the picture
+    /// has caught up.
+    frozen: Option<Duration>,
+    /// Ticks since a viewer drew the comp: without one nothing is waited for.
+    unseen: u32,
+    /// The mix playing along, if any.
+    sound: Option<Sound>,
     /// The work area this run was started for: editing it restarts playback.
     work_area: TimeRange,
     revision: Option<u64>,
@@ -138,8 +153,43 @@ pub struct Playback {
 const PREROLL_MAX: Duration = Duration::from_millis(250);
 
 impl Playback {
+    /// How long the preview has been playing, by its clock.
+    fn clock(&self, now: Instant) -> Duration {
+        self.frozen
+            .unwrap_or_else(|| now.saturating_duration_since(self.started))
+    }
+
+    /// Stops the clock where it is.
+    fn freeze(&mut self, now: Instant) {
+        self.frozen = Some(self.clock(now));
+    }
+
+    /// The clock is at `at` and runs on.
+    fn run_from(&mut self, at: Duration, now: Instant) {
+        self.frozen = None;
+        self.started = now.checked_sub(at).unwrap_or(now);
+    }
+
+    /// The frame due by the clock, counted from the start (across loops).
     fn ordinal_at(&self, now: Instant) -> u64 {
-        (now.saturating_duration_since(self.started).as_secs_f64() * self.fps) as u64
+        (self.clock(now).as_secs_f64() * self.fps) as u64
+    }
+
+    /// The comp time at `clock`, exactly (not a frame's): where the sound is.
+    /// `None` after the end of a range that does not repeat.
+    fn position(&self, clock: Duration, repeat: bool) -> Option<Time> {
+        let span = self.range.duration().0.max(1);
+        let from = self.rate.frame_to_time(self.start).0 - self.range.start.0;
+        let at = from + Time::from_seconds(clock.as_secs_f64()).0;
+        (repeat || at < span).then(|| self.range.start + Time(at.rem_euclid(span)))
+    }
+
+    /// The frames due in one refresh of the display (of 60 Hz when it does
+    /// not say): it can show one of them, and the others are no drops.
+    pub(crate) fn frames_per_refresh(&self) -> u64 {
+        let ratio = self.fps * 1000.0 / f64::from(self.refresh.unwrap_or(60_000).max(1));
+        // 59.94 and 60 are the same.
+        ((ratio - 0.05).ceil() as u64).max(1)
     }
 
     fn frame_range(&self) -> (i64, i64) {
@@ -619,7 +669,8 @@ pub struct Session {
     audio_clock: bool,
     mute_slow_preview: bool,
     last_scrub: Option<Time>,
-    mix_revision: Option<(PrimPath, u64)>,
+    /// The composition, the edit and the scan of the footage it was made of.
+    mix_revision: Option<(PrimPath, u64, u64)>,
     mix_has_audio: bool,
     /// The Footage panel's preview owns the device (its own sound).
     footage_sound: bool,
@@ -682,6 +733,10 @@ pub struct Session {
     validated: Option<(u64, [usize; 7])>,
     pub(crate) reveal_style_groups: Vec<String>,
     pub scrub: Option<Scrub>,
+    /// The layers being dragged in a viewer, by the viewers drawn in this UI
+    /// pass ([`Session::animate_peers`] empties it before).
+    pub(crate) moving_layers: Vec<crate::DragSample>,
+    pub(crate) remote_drags: crate::remote_drag::RemoteDrags,
     /// The properties this user dragged, typed into or changed, and when
     /// (newest last): what a shared project's others see them editing
     /// ([`Session::editing_props`]).
@@ -1112,6 +1167,7 @@ impl Session {
                 out.push(o);
             }
         }
+        self.add_peer_overrides(stage, &mut out);
         out
     }
 
@@ -1179,40 +1235,37 @@ impl Session {
         match playing {
             Some(range) if range.contains(at) => {
                 self.restart_clock(at);
-                if self.audio_clock {
-                    self.audio_clock = self.sound(at, range, self.preview_options().repeat);
-                }
+                self.audio_clock = self.audio_clock && self.cue_sound(Duration::ZERO);
             }
             Some(_) => self.stop(),
             None => {}
         }
     }
 
-    /// Restart the frame clock at `t`: playback continues from there.
     /// Pre-roll: while playback has not left its first frame and the viewer
-    /// cannot show that frame yet (a cold start right after a seek), the
-    /// clock waits for it ([`PREROLL_MAX`] at most) instead of skipping it.
-    /// Sound drives its own clock and is not held.
+    /// cannot show that frame yet (a cold start), the clock and the sound
+    /// wait for it ([`PREROLL_MAX`] at most) instead of skipping it.
     pub(crate) fn hold_first_frame(&mut self, ready: bool) {
-        if self.audio_clock || self.preview_options().skip == 0 {
-            return;
-        }
-        if let Some(pb) = &mut self.playback
-            && !ready
-            && pb.ordinal == 0
-            && pb.requested.elapsed() < PREROLL_MAX
-        {
-            pb.started = Instant::now();
+        if let Some(pb) = &mut self.playback {
+            pb.unseen = 0;
+            pb.holding = !ready && pb.ordinal == 0 && pb.requested.elapsed() < PREROLL_MAX;
+            if pb.holding {
+                pb.started = Instant::now();
+            }
         }
     }
 
+    /// Restart the frame clock at `t`: playback continues from there.
     fn restart_clock(&mut self, t: Time) {
         if let Some(pb) = &mut self.playback {
             pb.frame = pb.rate.time_to_frame(t);
             pb.start = pb.frame;
             pb.started = Instant::now();
             pb.ordinal = 0;
+            pb.holding = false;
             pb.waiting_for_picture = false;
+            pb.frozen = None;
+            pb.sound = None;
             self.playback_stats = PlaybackStats {
                 sample: Some(pb.started),
                 ..Default::default()
@@ -1586,7 +1639,7 @@ impl Session {
             if !use_audio && let Some(output) = &self.output {
                 output.stop();
             }
-            self.audio_clock = use_audio && self.sound(at, range, options.repeat);
+            self.audio_clock = use_audio && self.cue_sound(Duration::ZERO);
         }
     }
 
@@ -1673,8 +1726,13 @@ impl Session {
             rate: info.frame_rate,
             fps,
             ordinal: 0,
-            waiting_for_picture: false,
+            refresh: None,
             display_clock: false,
+            holding: false,
+            waiting_for_picture: false,
+            frozen: None,
+            unseen: 0,
+            sound: None,
             work_area: info.work_area,
             revision: None,
             range,
@@ -1704,30 +1762,55 @@ impl Session {
         let Some(output) = &self.output else {
             return false;
         };
-        let revision = cx
-            .resources
-            .get::<Arc<bae_ui::history::HistoryLog>>()
-            .map_or(0, |h| h.last_seq());
-        if self
-            .mix_revision
-            .as_ref()
-            .is_some_and(|(comp, seq)| comp == &info.path && *seq == revision)
+        let revision = cx.stage.revision();
+        // The journal of edits starts with the first read.
+        let _ = cx.stage.changes_since(revision);
+        let files = crate::footage_status::found(cx.resources);
+        if let Some((comp, seen, found)) = self.mix_revision.as_mut()
+            && comp == &info.path
+            && *found == files.generation
         {
-            return false;
+            // Most edits change nothing one hears: the sound plays on.
+            if !bae_media::mix::may_differ(cx.stage, *seen) {
+                *seen = revision;
+                return false;
+            }
         }
-        let mix = bae_media::mix::AudioMix::from_stage(cx.stage, &info.path).with_cache(
-            cx.resources
-                .get::<Arc<bae_media::conform::ConformedAudio>>()
-                .cloned(),
-        );
+        let mix =
+            bae_media::mix::AudioMix::with_files(cx.stage, &info.path, &|asset| files.file(asset))
+                .with_cache(
+                    cx.resources
+                        .get::<Arc<bae_media::conform::ConformedAudio>>()
+                        .cloned(),
+                );
         self.mix_has_audio = !mix.is_empty();
         output.prepare(mix);
-        self.mix_revision = Some((info.path.clone(), revision));
+        self.mix_revision = Some((info.path.clone(), revision, files.generation));
         true
     }
 
-    /// Play the prepared mix from `at`; without sound in it, silence whatever
-    /// the device still plays from an earlier seek.
+    /// Gets the prepared mix ready for the playing preview's clock at `due`;
+    /// [`Session::tick`] plays it when it is. `false` without sound in it.
+    fn cue_sound(&mut self, due: Duration) -> bool {
+        let repeat = self.preview_options().repeat;
+        let (Some(output), Some(pb)) = (&self.output, self.playback.as_mut()) else {
+            return false;
+        };
+        let at = pb.position(due, repeat).filter(|_| self.mix_has_audio);
+        let Some(at) = at else {
+            pb.sound = None;
+            output.stop();
+            return false;
+        };
+        output.set_muted(false);
+        output.cue(at, pb.range, repeat);
+        pb.sound = Some(Sound::cued(due, Instant::now()));
+        true
+    }
+
+    /// Play the prepared mix from `at` at once (audio scrubbing); without
+    /// sound in it, silence whatever the device still plays from an earlier
+    /// seek.
     fn sound(&self, at: Time, range: TimeRange, repeat: bool) -> bool {
         let Some(output) = &self.output else {
             return false;
@@ -1803,10 +1886,7 @@ impl Session {
             self.audio_clock = false;
             return;
         }
-        let pb = self.playback.as_ref().unwrap();
-        let at = pb.rate.frame_to_time(pb.frame);
-        self.audio_clock =
-            self.sound_clocks(info) && self.sound(at, pb.range, self.preview_options().repeat);
+        self.audio_clock = self.sound_clocks(info) && self.cue_sound(Duration::ZERO);
     }
 
     pub(crate) fn scrub_to(
@@ -1855,11 +1935,14 @@ impl Session {
         let Some(output) = &self.output else {
             return;
         };
-        let mix = bae_media::mix::AudioMix::from_footage(cx.stage, asset).with_cache(
-            cx.resources
-                .get::<Arc<bae_media::conform::ConformedAudio>>()
-                .cloned(),
-        );
+        let files = crate::footage_status::found(cx.resources);
+        let mix =
+            bae_media::mix::AudioMix::from_footage(cx.stage, asset, &|asset| files.file(asset))
+                .with_cache(
+                    cx.resources
+                        .get::<Arc<bae_media::conform::ConformedAudio>>()
+                        .cloned(),
+                );
         self.mix_revision = None;
         if mix.is_empty() {
             output.stop();
@@ -1881,8 +1964,8 @@ impl Session {
     }
 
     /// Keep the audio mix current while playing (once per composition edit):
-    /// a new mix restarts the device and the clock at the current frame (a
-    /// late device or a live layer edit). The shell ticks the clock. Stopped,
+    /// a new mix comes in where the clock is (a late device or a live layer
+    /// edit). The shell ticks the clock. Stopped,
     /// edits do not rebuild the mix on the UI thread: starting playback and
     /// audio scrubbing prepare it when they need it.
     pub(crate) fn update_preview(&mut self, cx: &bae_ui::PanelContext<'_>, info: &CompInfo) {
@@ -1907,10 +1990,9 @@ impl Session {
             && let Some(pb) = &self.playback
             && pb.caching.is_none()
         {
-            let (from, range) = (pb.rate.frame_to_time(pb.frame), pb.range);
-            self.restart_clock(from);
-            self.audio_clock =
-                self.sound_clocks(info) && self.sound(from, range, self.preview_options().repeat);
+            let clock = pb.clock(Instant::now());
+            let due = pb.sound.as_ref().map_or(clock, |s| s.next_due(clock));
+            self.audio_clock = self.sound_clocks(info) && self.cue_sound(due);
         }
     }
 
@@ -1940,7 +2022,6 @@ impl Session {
     }
 
     pub(crate) fn finish_cache(&mut self, info: &CompInfo, limit_to_cached: bool) {
-        let repeat = self.preview_options().repeat;
         let Some(pb) = self.playback.as_mut() else {
             return;
         };
@@ -1958,7 +2039,7 @@ impl Session {
         let at = if range.contains(at) { at } else { range.start };
         self.times.insert(info.path.clone(), at);
         self.restart_clock(at);
-        self.audio_clock = self.sound_clocks(info) && self.sound(at, range, repeat);
+        self.audio_clock = self.sound_clocks(info) && self.cue_sound(Duration::ZERO);
     }
 
     /// Edits to the work area or frame rate take effect without restarting the
@@ -1992,10 +2073,7 @@ impl Session {
             self.preview.selected = editing;
             if let Some(pb) = self.playback.as_mut() {
                 pb.revision = Some(stage.revision());
-                let (at, range) = (pb.rate.frame_to_time(pb.frame), pb.range);
-                if self.audio_clock {
-                    self.audio_clock = self.sound(at, range, self.preview_options().repeat);
-                }
+                self.audio_clock = self.audio_clock && self.cue_sound(Duration::ZERO);
             }
         }
     }
@@ -2012,13 +2090,10 @@ impl Session {
     /// already the clock. A second sleep until the next vblank can miss it.
     pub fn set_preview_refresh(&mut self, millihertz: Option<u32>) {
         if let Some(pb) = self.playback.as_mut() {
-            let matched = millihertz.is_some_and(|hz| (f64::from(hz) - pb.fps * 1000.).abs() <= 2.);
-            if pb.display_clock && !matched {
-                let elapsed = Duration::from_secs_f64(pb.ordinal as f64 / pb.fps);
-                let now = Instant::now();
-                pb.started = now.checked_sub(elapsed).unwrap_or(now);
-            }
-            pb.display_clock = matched;
+            pb.refresh = millihertz;
+            let step = pb.frames_per_refresh() as f64;
+            pb.display_clock =
+                millihertz.is_some_and(|hz| (f64::from(hz) - pb.fps * 1000. / step).abs() <= 2.);
         }
     }
 
@@ -2035,55 +2110,118 @@ impl Session {
             })
     }
 
-    /// Advance once before building the workspace. Ordinals count scheduled
-    /// frames across loops, even when the event loop wakes several frames late.
-    /// While the device plays the mix it is the clock: the wall clock start is
-    /// re-anchored to its elapsed time, so deadlines follow the audio too.
-    pub fn tick(&mut self, now: Instant) {
+    /// Keeps the clock and the device's sound together ([`sound`]); whether
+    /// the device played the range to its end.
+    fn follow_sound(&mut self, now: Instant) -> bool {
         let repeat = self.preview_options().repeat;
-        let skip = self.preview_options().skip;
-        let each_picture = self.preview_options().video && skip == 0;
+        let (Some(output), Some(pb)) = (&self.output, self.playback.as_mut()) else {
+            return false;
+        };
+        let clock = pb.clock(now);
+        let Some(sound) = pb.sound.as_mut() else {
+            return false;
+        };
+        output.set_loop(repeat);
+        let device = sound::Device {
+            ready: output.ready(),
+            heard: Duration::from_secs_f64(output.elapsed().as_seconds().max(0.)),
+        };
+        match sound.step(clock, now, device) {
+            sound::Step::Run => {}
+            sound::Step::Play => output.release(),
+            sound::Step::Clock(at) => pb.started = now.checked_sub(at).unwrap_or(now),
+            sound::Step::Cue(due) => match pb.position(due, repeat) {
+                Some(at) => output.cue(at, pb.range, repeat),
+                None => {
+                    // Nothing of the range is left to hear.
+                    pb.sound = None;
+                    output.stop();
+                    return false;
+                }
+            },
+        }
+        output.finished()
+    }
+
+    /// Advance once before building the workspace. A second of the comp takes
+    /// a second at any frame rate: playback follows its clock, the device's
+    /// while it plays the mix, and steps over the frames that are more than
+    /// the display shows. A picture that is not there when it is due is
+    /// waited for, the clock and the sound standing still: every frame plays,
+    /// and is in the cache for the next time (AE). With Skip or without
+    /// video, late frames are left out instead. Ordinals count scheduled
+    /// frames across loops, even when the event loop wakes several frames late.
+    pub fn tick(&mut self, now: Instant) {
+        let options = self.preview_options();
+        let (repeat, skip, video) = (options.repeat, options.skip, options.video);
         let Some(pb) = self.playback.as_mut() else {
             return;
         };
         if pb.caching.is_some() {
             return;
         }
-        let stats = &mut self.playback_stats;
-        stats.drawn = None;
-        let mut finished = false;
-        let output = self.output.as_ref().filter(|_| self.audio_clock);
-        if let Some(output) = output {
-            output.set_loop(repeat);
+        self.playback_stats.drawn = None;
+        if pb.holding && pb.requested.elapsed() < PREROLL_MAX {
+            pb.started = now;
+            return;
         }
-        let ordinal = if each_picture {
-            let due = pb.deadline();
-            if now < due && !pb.display_clock {
-                return;
-            }
-            if stats.next_source <= pb.ordinal {
-                pb.waiting_for_picture = true;
-                if let Some(output) = output {
-                    output.hold_for_video(true);
-                }
-                return;
-            }
-            // Once late, start a fresh cadence at this picture. Keep the
-            // fractional deadline on ordinary refresh jitter.
-            let period = Duration::from_secs_f64(1.0 / pb.fps);
-            let late = now.saturating_duration_since(due);
-            if late >= period {
-                pb.started += late;
-            }
-            pb.ordinal + 1
-        } else {
-            if let Some(output) = output {
-                finished = output.finished();
-                let elapsed = Duration::from_secs_f64(output.elapsed().as_seconds().max(0.));
-                pb.started = now.checked_sub(elapsed).unwrap_or(now);
-            }
-            pb.ordinal_at(now).max(pb.ordinal)
+        pb.unseen += 1;
+        // A viewer draws the comp after each tick, if one shows it.
+        let each_picture = video && skip == 0 && pb.unseen <= 10;
+        let frozen = pb.frozen.is_some();
+        let finished = self.audio_clock && !frozen && self.follow_sound(now);
+        let Some(pb) = self.playback.as_mut() else {
+            return;
         };
+        let shown = self.playback_stats.next_source > pb.ordinal;
+        let due = pb.ordinal_at(now);
+        let (ordinal, freeze) = if each_picture {
+            // As many frames on for each picture, whatever the clock rounds
+            // to: the viewer has those ready. A display that does not say its
+            // rate may be faster than 60 Hz.
+            let step = pb.frames_per_refresh();
+            let next = match pb.refresh {
+                Some(_) => pb.ordinal + step,
+                None => due.clamp(pb.ordinal + 1, pb.ordinal + step),
+            };
+            // One refresh, one picture when their rates match: the clock's own
+            // rounding would show some twice.
+            let early = pb.display_clock && shown && due >= pb.ordinal;
+            if due < next && !early {
+                return;
+            }
+            if shown {
+                // Still behind the sound: it waits. Without sound the clock
+                // goes on from here.
+                let behind = due >= next + step;
+                let heard = self.audio_clock && pb.sound.is_some();
+                if behind && !heard {
+                    pb.run_from(Duration::from_secs_f64(next as f64 / pb.fps), now);
+                }
+                (next, behind && heard)
+            } else {
+                pb.waiting_for_picture = true;
+                (pb.ordinal, true)
+            }
+        } else {
+            pb.waiting_for_picture = false;
+            (due.max(pb.ordinal), false)
+        };
+        if freeze != frozen {
+            if let Some(output) = &self.output {
+                output.hold_for_video(freeze);
+            }
+            if freeze {
+                pb.freeze(now);
+            } else if let Some(at) = pb.frozen {
+                pb.run_from(at, now);
+                if let Some(sound) = &mut pb.sound {
+                    sound.resumed(now);
+                }
+            }
+        }
+        let finished = finished && !each_picture;
+        let stats = &mut self.playback_stats;
         if ordinal == pb.ordinal && !finished {
             return;
         }
@@ -2112,6 +2250,9 @@ impl Session {
 
     /// Called by the viewer for the actual texture used in this UI pass.
     pub(crate) fn drew_preview(&mut self, actual: Time) {
+        if let Some(pb) = &mut self.playback {
+            pb.unseen = 0;
+        }
         // Multiple viewers can paint the same comp in one UI pass.
         // A late viewer must not overwrite an exact presentation.
         if self
@@ -2129,6 +2270,8 @@ impl Session {
         let Some(pb) = self.playback.as_mut() else {
             return;
         };
+        // Pictures nobody could have seen, or asked to skip, are no drops.
+        let every = pb.frames_per_refresh().max(u64::from(skip) + 1);
         let stats = &mut self.playback_stats;
         if let Some(time) = stats.drawn.take() {
             let (first, last) = pb.frame_range();
@@ -2138,22 +2281,17 @@ impl Session {
             if let Some(source) = pb.ordinal.checked_sub(behind as u64)
                 && source >= stats.next_source
             {
-                stats.dropped += source - stats.next_source;
+                stats.dropped += (source - stats.next_source).saturating_sub(every - 1);
                 stats.next_source = source + 1;
                 stats.frames += 1;
-                if pb.waiting_for_picture && source == pb.ordinal {
-                    pb.waiting_for_picture = false;
-                    if let Some(output) = &self.output {
-                        output.hold_for_video(false);
-                    }
-                }
+                pb.waiting_for_picture &= source != pb.ordinal;
             }
         }
         let elapsed = now.duration_since(*stats.sample.get_or_insert(now));
         if elapsed >= Duration::from_millis(500) {
             // Deliberately skipped frames still play in real time. Allow one
             // presentation boundary per sample window before declaring a drop.
-            let requested = pb.fps / f64::from(skip.saturating_add(1));
+            let requested = pb.fps / every as f64;
             stats.slow = f64::from(stats.frames + 1) < requested * elapsed.as_secs_f64();
             if self.mute_slow_preview
                 && self.audio_clock
@@ -2356,6 +2494,120 @@ mod tests {
         assert!(!s.is_playing());
         assert_eq!(s.time(&i.path), time(2));
         assert_eq!(s.playback_stats.dropped, 0);
+    }
+
+    /// Plays 3 s of wall time of a comp at `fps` on a display that presents
+    /// every `present`, with a new picture ready every `draw`; the frames
+    /// shown and the preview's statistics.
+    fn played(
+        fps: FrameRate,
+        present: f64,
+        draw: f64,
+        refresh: Option<u32>,
+    ) -> (Vec<i64>, u64, bool) {
+        let mut i = info();
+        i.frame_rate = fps;
+        i.duration = Time::from_seconds(60.0);
+        i.work_area = TimeRange::new(Time::ZERO, i.duration);
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        let (mut wall, mut done, mut shown) = (0.0, 0.0, vec![0]);
+        while wall < 3.0 {
+            let now = start + Duration::from_secs_f64(wall) + Duration::from_micros(1);
+            s.set_preview_refresh(refresh);
+            s.tick(now);
+            // The picture asked for, once the last one is done.
+            let asked = fps.time_to_frame(s.time(&i.path));
+            if wall >= done && shown.last() != Some(&asked) {
+                shown.push(asked);
+                done = wall + draw;
+            }
+            s.drew_preview(fps.frame_to_time(*shown.last().unwrap()));
+            s.frame_presented(now);
+            wall += present;
+        }
+        let stats = &s.playback_stats;
+        (shown, stats.dropped, stats.slow)
+    }
+
+    const RATES: [FrameRate; 8] = [
+        FrameRate::FPS_23_976,
+        FrameRate::FPS_24,
+        FrameRate::FPS_25,
+        FrameRate::FPS_29_97,
+        FrameRate::FPS_30,
+        FrameRate::FPS_59_94,
+        FrameRate::FPS_60,
+        FrameRate::FPS_120,
+    ];
+
+    /// User feedback 6: a comp of 120 fps played in slow motion on a display
+    /// of 60 Hz, which shows every other frame: each was waited for.
+    #[test]
+    fn a_second_of_the_comp_takes_a_second_at_any_frame_rate() {
+        for fps in RATES {
+            for hz in [60.0, 144.0] {
+                for refresh in [None, Some((hz * 1000.0) as u32)] {
+                    let (shown, dropped, slow) = played(fps, 1.0 / hz, 0.0, refresh);
+                    let at = *shown.last().unwrap() as f64 / fps.as_f64();
+                    let slack = 1.0 / hz + 2.0 / fps.as_f64();
+                    let what = format!("{fps:?} at {hz} Hz ({refresh:?})");
+                    assert!((at - 3.0).abs() <= slack, "{what}: {at} s in 3 s");
+                    // What the display cannot show is no drop, and not slow.
+                    assert_eq!((dropped, slow), (0, false), "{what}");
+                    // The same step every time: the viewer has those ready.
+                    let step = shown[1] - shown[0];
+                    let even = shown.windows(2).all(|w| w[1] - w[0] == step);
+                    assert!(even || refresh.is_none(), "{what}: {shown:?}");
+                }
+            }
+        }
+        // One refresh, one picture when they match.
+        for (fps, refresh) in [
+            (FrameRate::FPS_60, 60_000),
+            (FrameRate::FPS_120, 120_000),
+            (FrameRate::FPS_24, 24_000),
+        ] {
+            let (shown, dropped, _) = played(fps, 1.0 / fps.as_f64(), 0.0, Some(refresh));
+            assert!(shown.windows(2).all(|w| w[1] == w[0] + 1), "{fps:?}");
+            assert_eq!(dropped, 0, "{fps:?}");
+        }
+    }
+
+    /// Pictures that take longer than playing them: the preview is slower,
+    /// and none is left out but those the display could not have shown.
+    #[test]
+    fn a_picture_that_is_not_ready_is_waited_for() {
+        for fps in RATES {
+            for draw in [0.05, 0.4] {
+                let (shown, dropped, slow) = played(fps, 1.0 / 60.0, draw, Some(60_000));
+                let over = if fps == FrameRate::FPS_120 { 2 } else { 1 };
+                let what = format!("{fps:?}, {draw} s a picture: {shown:?}");
+                assert!(shown.windows(2).all(|w| w[1] - w[0] <= over), "{what}");
+                assert_eq!(dropped, 0, "{what}");
+                // As many as could be drawn.
+                let most = (3.0 / draw).min(3.0 * fps.as_f64());
+                assert!(shown.len() as f64 >= most * 0.7, "{what}");
+                assert!(slow || draw < 1.0 / fps.as_f64() * 1.3, "{what}");
+            }
+        }
+    }
+
+    /// The comp's viewer is not on screen: nothing would ever be drawn, and
+    /// the preview goes on without it.
+    #[test]
+    fn a_preview_nobody_draws_follows_the_clock() {
+        let i = info();
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        for n in 1..=60 {
+            s.tick(start + Duration::from_millis(n * 16));
+        }
+        let at = s.time(&i.path).as_seconds();
+        // It takes a few frames of the interface to tell.
+        assert!((at - 0.96).abs() < 0.25, "{at}");
     }
 
     /// Waits for a device open started by `retry_audio` (no device in CI).

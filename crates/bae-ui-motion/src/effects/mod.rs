@@ -264,7 +264,7 @@ pub(crate) fn open_controls(cx: &mut PanelContext<'_>, layer: &PrimPath) {
 }
 
 /// Whether the applied effect `effect` has no definition: its plug-in is not
-/// loaded (AE shows it as missing).
+/// loaded (AE shows it as missing). Not one BAE leaves out on purpose.
 pub(crate) fn is_missing(stage: &bae_model::Stage, effect: &bae_model::PrimPath) -> bool {
     let Some(match_name) = stage
         .prim(effect)
@@ -275,7 +275,8 @@ pub(crate) fn is_missing(stage: &bae_model::Stage, effect: &bae_model::PrimPath)
     let Some(match_name) = match_name.as_str() else {
         return false;
     };
-    global().is_some_and(|r| r.def(match_name).is_none())
+    bae_model::effect::left_out(match_name).is_none()
+        && global().is_some_and(|r| r.def(match_name).is_none())
 }
 
 /// The name Effect Controls and the Timeline show: [`instance_name`], after
@@ -377,12 +378,48 @@ pub(crate) fn popup_items(
     option_labels(&def.match_name, param)
 }
 
+/// Large plug-ins can rename over a thousand controls in one operation.
+/// The timeline and Effect Controls share one parse per document revision.
+pub(crate) fn instance_controls(
+    stage: &Stage,
+    effect: &PrimPath,
+) -> Option<std::rc::Rc<bae_aex::effect::dialog::ParamControls>> {
+    use bae_aex::effect::dialog::{self, ParamControls};
+    use std::{cell::RefCell, collections::HashMap, rc::Rc};
+    let prim = stage.prim(effect)?;
+    prim.attr(bae_model::effect::AEX_CONTROLS_ATTR)?;
+    #[derive(Default)]
+    struct Cache {
+        revision: u64,
+        entries: HashMap<PrimPath, Rc<ParamControls>>,
+    }
+    thread_local! {
+        static CACHE: RefCell<Cache> = RefCell::default();
+    }
+    Some(CACHE.with_borrow_mut(|cache| {
+        if cache.revision != stage.revision() {
+            cache.entries.clear();
+            cache.revision = stage.revision();
+        }
+        cache
+            .entries
+            .entry(effect.clone())
+            .or_insert_with(|| Rc::new(dialog::controls(stage, effect)))
+            .clone()
+    }))
+}
+
 /// The items of `attr` when it is a popup of the effect `effect` (the
 /// Timeline's dropdown).
 pub(crate) fn popup_of(stage: &Stage, effect: &PrimPath, attr: &str) -> Option<Vec<String>> {
     let match_name = bae_motion::query::static_value(&stage.prim(effect)?, "match_name")?;
     let def = global()?.def(match_name.as_str()?)?;
     let param = def.param(bae_model::effect::param_id(attr)?)?;
+    if let Some(items) =
+        instance_controls(stage, effect).and_then(|c| c.get(&param.id)?.choices.clone())
+    {
+        return Some(items);
+    }
     matches!(param.kind, bae_model::effect::ParamKind::Popup { .. })
         .then(|| popup_items(stage, effect, &def, param))
 }

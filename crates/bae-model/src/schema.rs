@@ -96,6 +96,11 @@ impl AttrDef {
         self.kinds = kinds;
         self
     }
+    /// A switch, menu or whole number AE animates too, with keys that hold.
+    const fn animated(mut self) -> Self {
+        self.animatable = true;
+        self
+    }
     const fn fixed(mut self) -> Self {
         self.animatable = false;
         self
@@ -143,6 +148,10 @@ const fn prim_ref(n: &'static str) -> AttrDef {
 const fn bezier(n: &'static str) -> AttrDef {
     AttrDef::new(n, ValueType::Bezier, DefaultValue::EmptyPath, true)
 }
+/// A list of number pairs, not animated.
+const fn pairs(n: &'static str) -> AttrDef {
+    AttrDef::new(n, ValueType::FloatList, DefaultValue::None, false)
+}
 const fn choice(
     n: &'static str,
     default: &'static str,
@@ -154,6 +163,33 @@ const fn choice(
 }
 
 const SECOND: i64 = Time::FLICKS_PER_SECOND;
+/// Text > More Options > Inter-Character Blending, in AE's order.
+const CHARACTER_BLEND: &[&str] = &[
+    "normal",
+    "dissolve",
+    "darken",
+    "multiply",
+    "linear_burn",
+    "color_burn",
+    "add",
+    "lighten",
+    "screen",
+    "linear_dodge",
+    "color_dodge",
+    "overlay",
+    "soft_light",
+    "hard_light",
+    "linear_light",
+    "vivid_light",
+    "pin_light",
+    "hard_mix",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+];
 const WHITE: [f64; 4] = [1.0, 1.0, 1.0, 1.0];
 const BLACK: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 
@@ -223,6 +259,45 @@ const VISUAL: &[&str] = &[
 const DIRECTION: &[&str] = &["normal", "reversed"];
 const SHAPE_BLEND: &[&str] = BLEND_MODES;
 const COMPOSITE: &[&str] = &["above", "below"];
+
+/// The attributes of a stroke (solid or gradient): `$own`, then its dashes,
+/// taper and wave, then `$last`.
+macro_rules! stroke_attrs {
+    ([$($own:expr),* $(,)?], [$($last:expr),* $(,)?]) => {
+        &[
+            $($own,)*
+            dash("dash_1", "Dash"),
+            dash("gap_1", "Gap"),
+            dash("dash_2", "Dash 2"),
+            dash("gap_2", "Gap 2"),
+            dash("dash_3", "Dash 3"),
+            dash("gap_3", "Gap 3"),
+            float("dash_offset", 0.0),
+            choice("taper:units", "percent", &["percent", "pixels"])
+                .doc("Which start and end lengths the taper has: percent of the path, or pixels."),
+            float("taper:start_length", 0.0),
+            float("taper:end_length", 0.0),
+            float("taper:start_length_px", 0.0),
+            float("taper:end_length_px", 0.0),
+            float("taper:start_width", 0.0).doc("Percent of the stroke's width at the start."),
+            float("taper:end_width", 0.0).doc("Percent of the stroke's width at the end."),
+            float("taper:start_ease", 0.0).doc("-100 to 100: pointier to rounder."),
+            float("taper:end_ease", 0.0).doc("-100 to 100: pointier to rounder."),
+            float("wave:amount", 0.0).doc("Percent of the width the wave takes off."),
+            choice("wave:units", "pixels", &["pixels", "cycles"])
+                .doc("Whether the wave has a length (wavelength) or a number (cycles)."),
+            float("wave:wavelength", 100.0),
+            float("wave:cycles", 10.0).doc("Waves along the path."),
+            float("wave:phase", 0.0).doc("Degrees; 360 moves the wave by the whole path."),
+            $($last,)*
+        ]
+    };
+}
+
+/// One entry of a stroke's dash pattern: absent until it is added.
+const fn dash(n: &'static str, doc: &'static str) -> AttrDef {
+    AttrDef::new(n, ValueType::Float, DefaultValue::None, true).doc(doc)
+}
 
 /// Attributes of a built-in prim type.
 #[derive(Debug)]
@@ -333,9 +408,9 @@ const LAYER: &[AttrDef] = &[
         .kinds(&["text"])
         .doc("Mask used as the text path."),
     // AE's Path Options (Text > Path Options) of text on a path.
-    boolean("text:reverse_path", false).kinds(&["text"]),
-    boolean("text:perpendicular_to_path", true).kinds(&["text"]),
-    boolean("text:force_alignment", false).kinds(&["text"]),
+    boolean("text:reverse_path", false).kinds(&["text"]).animated(),
+    boolean("text:perpendicular_to_path", true).kinds(&["text"]).animated(),
+    boolean("text:force_alignment", false).kinds(&["text"]).animated(),
     float("text:first_margin", 0.0)
         .kinds(&["text"])
         .doc("Pixels along the path before the text."),
@@ -343,22 +418,36 @@ const LAYER: &[AttrDef] = &[
         .kinds(&["text"])
         .doc("Pixels along the path after the text."),
     choice(
+        "text:anchor_grouping",
+        "character",
+        crate::AnchorGrouping::TOKENS,
+    )
+    .kinds(&["text"])
+    .doc("Text > More Options > Anchor Point Grouping: what an animator's rotation, scale and skew turn around."),
+    vec2("text:grouping_alignment", [0.0; 2])
+        .kinds(&["text"])
+        .doc("Text > More Options > Grouping Alignment, in percent: 100 is the group's right edge, and as far below the baseline as half the font size and half its capitals' height (All: the edges of the drawn text)."),
+    choice(
         "text:fill_and_stroke",
         "per_character",
         crate::FillAndStroke::TOKENS,
     )
     .kinds(&["text"])
     .doc("Text > More Options > Fill & Stroke: each character's own order, or every fill over every stroke (or under)."),
+    choice("text:character_blend", "normal", CHARACTER_BLEND)
+        .kinds(&["text"])
+        .doc("Text > More Options > Inter-Character Blending: how each character blends with those drawn before it (Fill & Stroke per character, not in per-character 3D)."),
     choice("camera:type", "two_node", &["one_node", "two_node"]).kinds(&["camera"]),
     float("camera:zoom", 1777.8)
         .kinds(&["camera"])
         .doc("Pixels."),
-    boolean("camera:depth_of_field", false).kinds(&["camera"]),
+    boolean("camera:depth_of_field", false).kinds(&["camera"]).animated(),
     float("camera:focus_distance", 1777.8).kinds(&["camera"]),
     float("camera:aperture", 25.3).kinds(&["camera"]),
     float("camera:blur_level", 100.0).kinds(&["camera"]),
     int("camera:iris_shape", 1)
         .kinds(&["camera"])
+        .animated()
         .doc("AE's Iris Shape: 1 Fast Rectangle, 3–10 the polygon's blade count."),
     float("camera:iris_rotation", 0.0)
         .kinds(&["camera"])
@@ -388,7 +477,8 @@ const LAYER: &[AttrDef] = &[
         "none",
         &["none", "smooth", "inverse_square_clamped"],
     )
-    .kinds(&["light"]),
+    .kinds(&["light"])
+    .animated(),
     float("light:radius", 500.0).kinds(&["light"]),
     float("light:falloff_distance", 500.0).kinds(&["light"]),
     boolean("light:casts_shadows", false).kinds(&["light"]),
@@ -662,19 +752,24 @@ pub static SCHEMAS: &[PrimSchema] = &[
     PrimSchema {
         prim_type: PrimType::STROKE,
         doc: "Stroke of the paths above it in the group.",
-        attrs: &[
-            color("color", WHITE),
-            float("opacity", 100.0),
-            float("width", 2.0),
-            choice("line_cap", "butt", &["butt", "round", "projecting"]),
-            choice("line_join", "miter", &["miter", "round", "bevel"]),
-            float("miter_limit", 4.0),
-            AttrDef::new("dashes", ValueType::FloatList, DefaultValue::None, true)
-                .doc("dash, gap, dash, gap …"),
-            float("dash_offset", 0.0),
-            choice("blend_mode", "normal", SHAPE_BLEND),
-            choice("composite", "below", COMPOSITE),
-        ],
+        attrs: stroke_attrs!(
+            [
+                color("color", WHITE),
+                float("opacity", 100.0),
+                float("width", 2.0),
+                choice("line_cap", "butt", &["butt", "round", "projecting"]),
+                choice("line_join", "miter", &["miter", "round", "bevel"]),
+                float("miter_limit", 4.0),
+                AttrDef::new("dashes", ValueType::FloatList, DefaultValue::None, true).doc(
+                    "dash, gap, dash, gap …: a pattern longer than dash_1 to gap_3 hold; those \
+                     win when set."
+                ),
+            ],
+            [
+                choice("blend_mode", "normal", SHAPE_BLEND),
+                choice("composite", "below", COMPOSITE),
+            ]
+        ),
     },
     PrimSchema {
         prim_type: PrimType::GRADIENT_FILL,
@@ -685,6 +780,9 @@ pub static SCHEMAS: &[PrimSchema] = &[
             vec2("end_point", [100.0, 0.0]),
             float("highlight_length", 0.0),
             float("highlight_angle", 0.0),
+            vec2("gradient_scale", [100.0, 100.0])
+                .doc("Percent, about the group's origin; after it the rotation."),
+            float("gradient_rotation", 0.0).doc("Degrees, about the group's origin."),
             AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true).doc(
                 "AE layout: [pos, r, g, b] per color stop, then [pos, alpha] per opacity stop; \
                  with opacity_stops set, then the midpoint (0–1 of the gap, 0.5 even) of each \
@@ -697,27 +795,35 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("opacity", 100.0),
             choice("fill_rule", "non_zero", &["non_zero", "even_odd"]),
             choice("blend_mode", "normal", SHAPE_BLEND),
+            choice("composite", "below", COMPOSITE),
         ],
     },
     PrimSchema {
         prim_type: PrimType::GRADIENT_STROKE,
         doc: "Gradient stroke.",
-        attrs: &[
-            choice("gradient_type", "linear", &["linear", "radial"]),
-            vec2("start_point", [0.0, 0.0]),
-            vec2("end_point", [100.0, 0.0]),
-            float("highlight_length", 0.0),
-            float("highlight_angle", 0.0),
-            AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true),
-            int("color_stops", 2),
-            int("opacity_stops", 0),
-            float("opacity", 100.0),
-            float("width", 2.0),
-            choice("line_cap", "butt", &["butt", "round", "projecting"]),
-            choice("line_join", "miter", &["miter", "round", "bevel"]),
-            float("miter_limit", 4.0),
-            choice("blend_mode", "normal", SHAPE_BLEND),
-        ],
+        attrs: stroke_attrs!(
+            [
+                choice("gradient_type", "linear", &["linear", "radial"]),
+                vec2("start_point", [0.0, 0.0]),
+                vec2("end_point", [100.0, 0.0]),
+                float("highlight_length", 0.0),
+                float("highlight_angle", 0.0),
+                vec2("gradient_scale", [100.0, 100.0]),
+                float("gradient_rotation", 0.0),
+                AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true),
+                int("color_stops", 2),
+                int("opacity_stops", 0),
+                float("opacity", 100.0),
+                float("width", 2.0),
+                choice("line_cap", "butt", &["butt", "round", "projecting"]),
+                choice("line_join", "miter", &["miter", "round", "bevel"]),
+                float("miter_limit", 4.0),
+            ],
+            [
+                choice("blend_mode", "normal", SHAPE_BLEND),
+                choice("composite", "below", COMPOSITE),
+            ]
+        ),
     },
     PrimSchema {
         prim_type: PrimType::SHAPE_OPERATOR,
@@ -777,6 +883,16 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("wiggle_paths:temporal_phase", 0.0),
             float("wiggle_paths:spatial_phase", 0.0),
             float("wiggle_paths:seed", 0.0),
+            float("wiggle_transform:frequency", 2.0),
+            float("wiggle_transform:correlation", 50.0),
+            float("wiggle_transform:temporal_phase", 0.0),
+            float("wiggle_transform:spatial_phase", 0.0),
+            float("wiggle_transform:seed", 0.0),
+            // How far each goes at the noise's 1 (AE-SHP-039).
+            vec2("wiggle_transform:anchor_point", [0.0; 2]),
+            vec2("wiggle_transform:position", [0.0; 2]),
+            vec2("wiggle_transform:scale", [0.0; 2]),
+            float("wiggle_transform:rotation", 0.0),
             float("zig_zag:size", 5.0),
             float("zig_zag:detail", 10.0),
             float("zig_zag:points", 1.0),
@@ -847,7 +963,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice(
                 "track_type",
                 "transform",
-                &["transform", "stabilize", "parallel", "perspective"],
+                &["transform", "stabilize", "parallel", "perspective", "raw"],
             ),
             boolean("position", true).fixed(),
             boolean("rotation", false).fixed(),
@@ -910,7 +1026,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             )
             .fixed(),
             prim_ref("clone:source").doc("Clone Stamp: the source layer (none = this layer)."),
-            vec2("clone:position", [0.0, 0.0]).doc("Clone Stamp: where the source is sampled."),
+            vec2("clone:offset", [0.0, 0.0]).doc("Clone Stamp: where the source is sampled, relative to the path (AE's Clone Position)."),
             time("clone:time", 0).doc("Clone Stamp: the source time (Lock Source Time)."),
             time("clone:time_shift", 0).doc("Clone Stamp: source time offset."),
             boolean("clone:lock_time", false).fixed(),
@@ -920,6 +1036,12 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("transform:rotation", 0.0),
             time("in_point", 0).fixed(),
             time("out_point", 0).fixed(),
+            pairs("timing").doc("When the brush passed each vertex of the path: pairs of the time (0 to 1 over the drawing) and the vertex's number (none: at an even speed). Start and End are percent of this time."),
+            pairs("pressure:diameter").doc("What the pen made of the diameter: pairs of the time (as `timing`) and a factor (none: 1)."),
+            pairs("pressure:opacity").doc("What the pen made of the opacity, as `pressure:diameter`."),
+            pairs("pressure:flow").doc("What the pen made of the flow, as `pressure:diameter`."),
+            pairs("pressure:angle").doc("What the pen made of the angle, as `pressure:diameter`."),
+            pairs("pressure:roundness").doc("What the pen made of the roundness, as `pressure:diameter`."),
         ],
     },
     PrimSchema {
@@ -1010,8 +1132,16 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("animator:stroke_brightness", 0.0),
             float("animator:stroke_opacity", 100.0),
             float("animator:stroke_width", 0.0),
+            // On which sides of a character its tracking goes (AE-TXT-064).
+            choice(
+                "animator:tracking_type",
+                "before_and_after",
+                &["before_and_after", "before", "after"],
+            )
+            .animated(),
             float("animator:tracking", 0.0),
             // Percent of the line kept in place as tracking grows (AE-TXT-064).
+            // Unset, the side the text is aligned to stays.
             float("animator:line_anchor", 0.0),
             // Pixels in x and y (AE-TXT-065).
             vec2("animator:line_spacing", [0.0, 0.0]),
@@ -1020,6 +1150,13 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "animator:character_range",
                 "preserve_case_digits",
                 &["preserve_case_digits", "full_unicode"],
+            ),
+            // AE-TXT-066: where a replaced character sits in the room of the
+            // one it stands for; `adjust_kerning` gives it its own.
+            choice(
+                "animator:character_alignment",
+                "left_or_top",
+                &["left_or_top", "center", "right_or_bottom", "adjust_kerning"],
             ),
             float("animator:character_value", 0.0),
             float("animator:character_offset", 0.0),
@@ -1050,7 +1187,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "mode",
                 "add",
                 &["add", "subtract", "intersect", "min", "max", "difference"],
-            ),
+            )
+            .animated(),
             float("amount", 100.0),
             // Expression Selector: the Amount its expression drives, per axis
             // (AE's three values; `amount` holds it in older projects).
@@ -1071,15 +1209,15 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("ease_high", 0.0),
             float("ease_low", 0.0),
             boolean("randomize_order", false),
-            int("random_seed", 0),
+            int("random_seed", 0).animated(),
             // Wiggly Selector (AE-TXT-075); percent, Hz, degrees.
-            float("max_amount", 50.0),
-            float("min_amount", -50.0),
+            float("max_amount", 100.0),
+            float("min_amount", -100.0),
             float("wiggles_per_second", 2.0),
             float("correlation", 50.0),
             float("temporal_phase", 0.0),
             float("spatial_phase", 0.0),
-            boolean("lock_dimensions", false),
+            boolean("lock_dimensions", false).animated(),
         ],
     },
     PrimSchema {

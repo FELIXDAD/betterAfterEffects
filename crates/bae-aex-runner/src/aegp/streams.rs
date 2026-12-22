@@ -1118,6 +1118,13 @@ unsafe extern "C" fn set_stream_value(
 ) -> ae::A_Err {
     // SAFETY: the plug-in's handle and value.
     let (s, v) = unsafe { (stream(h), value.as_ref()) };
+    if let (Some(StreamRef::Param(index)),Some(value)) = (s,v)
+        // SAFETY: running() is scoped to this selector.
+        && let Some(call) = unsafe {running()}
+        && crate::host::dialog::set_stream(call,index,&value.val).is_some()
+    {
+        return ok();
+    }
     let (Some(StreamRef::Layer { which, .. }), Some(v)) = (s, v) else {
         // SAFETY: called in a command or idle hook.
         return unsafe { change(s, "") };
@@ -1477,7 +1484,8 @@ mod tests {
             let mut slider: ae::PF_ParamDef = unsafe { std::mem::zeroed() };
             slider.param_type = ae::PF_Param_FLOAT_SLIDER;
             // SAFETY: as above.
-            frame.defs = vec![unsafe { std::mem::zeroed() }, slider];
+            let layer = unsafe { std::mem::zeroed() };
+            frame.defs = vec![layer, slider];
             frame.defs[0].param_type = ae::PF_Param_LAYER;
             frame.animation = Animation {
                 document: 1,
@@ -1496,6 +1504,7 @@ mod tests {
                         },
                     ],
                     expression: None,
+                    samples: Vec::new(),
                     curve: Some(crate::host::float_curve(&[
                         (0.0, 1.0, true),
                         (1.0, 2.0, false),
@@ -1609,13 +1618,32 @@ mod tests {
                 let mut on = 1;
                 assert_eq!(expression_state(0, h, &mut on), ok());
                 assert_eq!(on, 0);
-                // With an expression the value elsewhere is not known.
+                // With an expression: the nearest value BAE sent, and it is
+                // asked for next time.
                 frame.animation.params[0].expression = Some("value * 2".into());
                 assert_eq!(expression_state(0, h, &mut on), ok());
                 assert_eq!(on, 1);
-                assert_ne!(new_value(0, h, layer_time, &at(60), 0, &mut v), ok());
+                frame.animation.params[0].samples = vec![(1.0, ParamValue::Float(5.0))];
+                assert_eq!(new_value(0, h, layer_time, &at(60), 0, &mut v), ok());
+                assert_eq!(v.val.one_d, 5.0);
+                assert_eq!(frame.take_asked_values(), [2.0]);
                 dispose_stream(h);
             }
+        });
+    }
+
+    /// A layer that is not animated is in the same place at all times.
+    #[test]
+    fn a_layer_moves_with_its_transform_animated() {
+        with_frame(|frame| {
+            let moves = |frame: &FrameCall| super::super::may_move(frame, 1);
+            assert!(moves(frame));
+            assert!(super::super::may_move(frame, 2), "not known");
+            let [position, opacity] = &mut frame.comp[0].streams[..] else {
+                panic!();
+            };
+            (position.animated, opacity.animated) = (false, true);
+            assert!(!moves(frame));
         });
     }
 

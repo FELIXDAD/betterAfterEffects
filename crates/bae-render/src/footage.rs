@@ -151,8 +151,8 @@ mod imp {
         source: bae_media::SourceInfo,
         size: [u32; 2],
         rate: Option<FrameRate>,
-        /// A movie: decoded smaller when drawn smaller ([`downscale_for`]).
-        movie: bool,
+        /// Movies and image sequences can deliver smaller preview textures.
+        scalable: bool,
         /// Drawn for frames the decoder cannot read (AE's colour bars).
         bars: std::sync::OnceLock<crate::bars::ColorBars>,
         /// How frames enter the buffers, and its hash (part of the content).
@@ -209,7 +209,10 @@ mod imp {
                 rate: video
                     .frame_rate
                     .filter(|_| info.kind != bae_media::MediaKind::Still),
-                movie: info.kind == bae_media::MediaKind::Movie,
+                scalable: matches!(
+                    info.kind,
+                    bae_media::MediaKind::Movie | bae_media::MediaKind::ImageSequence
+                ),
                 source,
                 library,
                 gpu,
@@ -270,6 +273,23 @@ mod imp {
         }
     }
 
+    struct Deliveries {
+        library: Arc<MediaLibrary>,
+        gpu: Arc<MediaGpu>,
+        requests: Vec<(PathBuf, OpenOptions, FrameRequest, Time)>,
+    }
+
+    #[derive(Default)]
+    struct FootageBatch(Vec<Deliveries>);
+
+    impl crate::source::FrameBatch for FootageBatch {
+        fn flush(&mut self, _: &mut crate::source::BatchTarget<'_>) {
+            for group in self.0.drain(..) {
+                group.library.prepare_frame(&group.gpu, group.requests);
+            }
+        }
+    }
+
     impl LayerSource for FootageSource {
         fn size(&self) -> [u32; 2] {
             self.size
@@ -283,14 +303,25 @@ mod imp {
             self.rate
         }
 
-        fn prefetch(&self, request: &SourceRequest) {
-            self.library.prefetch(
-                &self.path,
-                &self.open,
-                &self.frame_request(request),
+        fn batch(&self, batches: &mut crate::source::FrameBatches, request: &SourceRequest) {
+            let groups = &mut batches.get::<FootageBatch>().0;
+            let index = groups
+                .iter()
+                .position(|g| Arc::ptr_eq(&g.library, &self.library))
+                .unwrap_or_else(|| {
+                    groups.push(Deliveries {
+                        library: self.library.clone(),
+                        gpu: self.gpu.clone(),
+                        requests: Vec::new(),
+                    });
+                    groups.len() - 1
+                });
+            groups[index].requests.push((
+                self.path.clone(),
+                self.open,
+                self.frame_request(request),
                 request.time,
-                &self.gpu,
-            );
+            ));
         }
 
         fn render(
@@ -349,11 +380,11 @@ mod imp {
     }
 
     impl FootageSource {
-        /// The frame request for drawing at `request.scale`: movies come
+        /// The frame request for drawing at `request.scale`: moving images come
         /// downscaled when drawn at half density or less.
         fn frame_request(&self, request: &SourceRequest) -> FrameRequest {
             FrameRequest {
-                downscale: if self.movie {
+                downscale: if self.scalable {
                     downscale_for(request.scale)
                 } else {
                     1

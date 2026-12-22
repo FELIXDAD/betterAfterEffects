@@ -5,8 +5,8 @@
 use bae_anim::Evaluator;
 use bae_model::{Stage, Time};
 use bae_motion::{KeyRef, query};
-use bae_ui::theme::color;
-use bae_ui::widgets;
+use bae_ui::form::{self, Form, Spec};
+use bae_ui::widgets::{self, HotNumber};
 use bae_ui::{Invocation, Panel, PanelContext, TabInfo, tr};
 use egui::Ui;
 use serde_json::json;
@@ -115,11 +115,13 @@ pub(crate) fn wiggle_edits(
 pub struct WigglerPanel {
     settings: Settings,
     message: Option<&'static str>,
+    /// The panel's width that shows the whole form.
+    width: f32,
 }
 
 impl Panel for WigglerPanel {
     fn tab(&self, _cx: &PanelContext<'_>) -> TabInfo {
-        TabInfo::new(tr("Wiggler"))
+        TabInfo::new(tr("Wiggler")).min_size(egui::vec2(self.width, 0.0))
     }
 
     fn on_action(&mut self, action: &Invocation, cx: &mut PanelContext<'_>) -> bool {
@@ -128,81 +130,89 @@ impl Panel for WigglerPanel {
     }
 
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let s = &mut self.settings;
-        let row = |ui: &mut Ui, label: &str, id: &str, sel: &mut usize, items: &[&str]| {
-            ui.horizontal(|ui| {
-                ui.label(tr(label));
-                widgets::dropdown(ui, ui.id().with(id), sel, items, 140.0);
-            });
+        let keys = common::session(cx.resources).lock().selected_keys.clone();
+        // AE greys what needs two selected keyframes of a property.
+        let enough = !properties(&keys).is_empty();
+        let labels = [
+            tr("Apply To:"),
+            tr("Noise Type:"),
+            tr("Dimension:"),
+            tr("Frequency:"),
+            tr("Magnitude:"),
+        ];
+        let dimensions = [
+            tr("One Dimension"),
+            tr("All Dimensions Independently"),
+            tr("All Dimensions the Same"),
+        ];
+        let spec = Spec {
+            labels: &labels,
+            control_width: form::dropdown_width(ui, &dimensions).max(124.0),
+            ..Spec::default()
         };
-        row(
-            ui,
-            "Apply To:",
-            "apply",
-            &mut s.apply_to,
-            &[tr("Spatial Path"), tr("Temporal Graph")],
-        );
-        row(
-            ui,
-            "Noise Type:",
-            "noise",
-            &mut s.noise,
-            &[tr("Smooth"), tr("Jagged")],
-        );
-        row(
-            ui,
-            "Dimension:",
-            "dim",
-            &mut s.dimension,
-            &[
-                tr("One Dimension"),
-                tr("All Dimensions Independently"),
-                tr("All Dimensions the Same"),
-            ],
-        );
-        if s.dimension == 0 {
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                widgets::dropdown(
-                    ui,
-                    ui.id().with("axis"),
-                    &mut s.axis,
-                    &["X", "Y", "Z"],
-                    60.0,
-                );
-            });
-        }
-        ui.horizontal(|ui| {
-            ui.label(tr("Frequency:"));
-            ui.add(
-                egui::DragValue::new(&mut s.frequency)
-                    .range(0.01..=1000.0)
-                    .speed(0.1),
+        self.width = Form::panel_width(ui, spec);
+        Form::show(ui, spec, |ui, form| {
+            let s = &mut self.settings;
+            let choose =
+                |ui: &mut Ui, on, label: &str, id: &str, sel: &mut usize, items: &[&str]| {
+                    bae_ui::dialog::enabled_ui(ui, on, |ui| {
+                        form.row(ui, tr(label), |ui| {
+                            widgets::dropdown(ui, id, sel, items, form.control);
+                        });
+                    });
+                };
+            let items = [tr("Spatial Path"), tr("Temporal Graph")];
+            choose(ui, enough, "Apply To:", "apply", &mut s.apply_to, &items);
+            let items = [tr("Smooth"), tr("Jagged")];
+            choose(ui, true, "Noise Type:", "noise", &mut s.noise, &items);
+            choose(
+                ui,
+                enough,
+                "Dimension:",
+                "dim",
+                &mut s.dimension,
+                &dimensions,
             );
-            ui.label(tr("per second"));
-        });
-        ui.horizontal(|ui| {
-            ui.label(tr("Magnitude:"));
-            ui.add(egui::DragValue::new(&mut s.magnitude).speed(0.1));
-        });
-        ui.separator();
-        ui.horizontal(|ui| {
-            if let Some(m) = self.message {
-                ui.colored_label(color::TEXT_DIM, tr(m));
+            if s.dimension == 0 {
+                choose(ui, enough, "", "axis", &mut s.axis, &["X", "Y", "Z"]);
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button(tr("Apply")).clicked() {
-                    let keys = common::session(cx.resources).lock().selected_keys.clone();
-                    let mut eval = Evaluator::new();
-                    match wiggle_edits(cx.stage, &mut eval, &keys, &self.settings) {
-                        Ok(edits) => {
-                            self.message = None;
-                            cx.invoke_with("attr.set_many", json!({ "edits": edits }));
-                        }
-                        Err(m) => self.message = Some(m),
-                    }
-                }
+            form.row(ui, tr("Frequency:"), |ui| {
+                ui.add(
+                    HotNumber::new(&mut s.frequency)
+                        .label(tr("Frequency:"))
+                        .range(0.01..=1000.0)
+                        .speed(0.1)
+                        .decimals(1),
+                );
+                ui.label(tr("per second"));
             });
+            bae_ui::dialog::enabled_ui(ui, enough, |ui| {
+                form.row(ui, tr("Magnitude:"), |ui| {
+                    ui.add(
+                        HotNumber::new(&mut s.magnitude)
+                            .label(tr("Magnitude:"))
+                            .speed(0.1)
+                            .decimals(1),
+                    );
+                });
+            });
+            let apply = bae_ui::dialog::enabled_ui(ui, enough, |ui| {
+                form.end_button(ui, tr("Apply"))
+                    .on_disabled_hover_text(tr("Select at least two keyframes of a property."))
+            });
+            if apply.clicked() {
+                let mut eval = Evaluator::new();
+                match wiggle_edits(cx.stage, &mut eval, &keys, &self.settings) {
+                    Ok(edits) => {
+                        self.message = None;
+                        cx.invoke_with("attr.set_many", json!({ "edits": edits }));
+                    }
+                    Err(m) => self.message = Some(m),
+                }
+            }
+            if let Some(m) = self.message.filter(|_| enough) {
+                form.note(ui, tr(m));
+            }
         });
     }
 }

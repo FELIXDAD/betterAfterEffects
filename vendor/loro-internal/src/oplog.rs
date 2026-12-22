@@ -30,6 +30,7 @@ use crate::id::{Counter, PeerID, ID};
 use crate::op::{FutureInnerContent, InnerContent, ListSlice, RawOpContent, RemoteOp, RichOp};
 use crate::span::{HasCounterSpan, HasLamportSpan};
 use crate::state::DocState;
+use crate::utils::kv_wrapper::KvExport;
 use crate::version::{Frontiers, ImVersionVector, VersionVector};
 use crate::LoroError;
 use change_store::{BlockOpRef, ChangeStoreRollback};
@@ -39,7 +40,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
 pub use self::loro_dag::{AppDag, AppDagNode, FrontiersNotIncluded};
-pub(crate) use change_store::encode_change_block;
+pub(crate) use change_store::{encode_change_block, write_blocks_of_snapshot, write_small_blocks};
 pub use change_store::{BlockChangeRef, ChangeStore};
 
 /// [OpLog] store all the ops i.e. the history.
@@ -1774,6 +1775,12 @@ impl OpLog {
     #[inline]
     pub fn change_store_kv_size(&self) -> usize {
         self.change_store.kv_size()
+    }
+
+    /// BAE patch: see `ChangeStore::share_all`.
+    pub(crate) fn share_change_store(&self) -> Option<KvExport> {
+        self.change_store
+            .share_all(self.dag.vv(), self.dag.frontiers())
     }
 
     pub fn encode_change_store(&self) -> bytes::Bytes {

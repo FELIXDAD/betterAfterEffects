@@ -58,7 +58,7 @@ fn names(dir: &Path) -> Vec<String> {
 fn an_unreadable_history_is_not_saved_over_and_comes_back() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
-    Project::new().save_as(&dir).unwrap();
+    Project::new().save_as_folder(&dir).unwrap();
     let file = dir.join("history.loro");
 
     // A named version, saved as usual.
@@ -127,7 +127,7 @@ fn an_unreadable_history_is_not_saved_over_and_comes_back() {
 fn a_missing_history_is_empty() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
-    Project::new().save_as(&dir).unwrap();
+    Project::new().save_as_folder(&dir).unwrap();
     let project = Project::open(&dir).unwrap();
     let history = load_named_versions(&project).unwrap();
     assert!(history.checkpoints(&Line::Main).is_empty());

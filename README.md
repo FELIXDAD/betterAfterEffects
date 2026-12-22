@@ -18,7 +18,7 @@
 </p>
 
 <!-- 宣传片上线后，“看看它怎么工作”换成视频链接。 -->
-<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/latest"><ins>下载 BAE</ins></a> &nbsp;·&nbsp; <a href="#能做什么"><ins>看看它怎么工作 →</ins></a></h3>
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0"><ins>下载 BAE</ins></a> &nbsp;·&nbsp; <a href="#能做什么"><ins>看看它怎么工作 →</ins></a></h3>
 
 <p align="center">
   <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
@@ -48,7 +48,7 @@
 
 AE 插件文件夹里的第三方效果插件直接能用；.jsx 脚本、ScriptUI 和 CEP 扩展面板也能跑。动图里一个脚本给 30 个图层上了色。
 
-[文档 →](docs/releases/0.2.0.md#ae-插件和脚本)
+[文档 →](docs/user/ae-plugins.md)
 
 </td>
 <td width="50%">
@@ -132,7 +132,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 
 “打包项目”把工程和素材收成一个 .baez；勾上“整合并修剪”，长素材只留用到的几秒。例如 344 MB 的视频只用了 4 秒，打包后 23 MB。
 
-[文档 →](docs/releases/0.2.0.md#界面与工作区)
+[文档 →](docs/user/project-files.md)
 
 </td>
 <td width="50%">
@@ -159,10 +159,10 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 
 ### 还有这些
 
-- **AE 动画预设**：AE 自带的 621 个 `.ffx` 预设能读出并应用，表达式的值和 AE 一样。
-- **表达式**：常见写法编译执行，报错文字和 `wiggle`、`noise` 的取值和 AE 一样。
-- **三维**：3D 模型图层（glTF、GLB、OBJ）、阴影、文字和形状的挤出与斜面、环境光照明。
-- **跟踪和抠像**：3D 摄像机跟踪器、变形稳定器、Roto 笔刷和调整边缘、内容识别填充。
+- **AE 动画预设**：装了 AE，它自带的 621 个 `.ffx` 预设会自动列出来，双击就能用。
+- **表达式**：常见写法编译执行，表达式多的工程也快；报错文字和 AE 一样。
+- **三维**：3D 模型图层带材质和贴图，还有阴影、文字和形状的挤出与斜面、环境光照明。
+- **跟踪和抠像**：3D 摄像机跟踪器、变形稳定器、Roto 笔刷和调整边缘、内容识别填充、操控点工具。
 - **文字**：直排文字、逐字 3D、文字动画器和选择器，新装的字体马上能用。
 - **渲染队列**：AE 26 的布局，导出 H.264、HEVC 和图片序列；命令行 `bae render` 能批量渲染。
 - **MCP 工具**：AI 助手能读工程、建合成和图层、加效果、设关键帧、存版本、撤回。
@@ -173,7 +173,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 - 工程　`.aep` `.bae` `.baez`
 - 脚本和扩展　`.jsx` `.jsxbin`　CEP 扩展面板
 - 插件　`.aex`（Windows）　`.plugin`（Mac）
-- 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）
+- 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）；装上解码组件还能读 AV1、VP9、CineForm、DNxHD、MXF、WMV、GIF
 - 图片　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
 - 矢量　`.ai` `.pdf`
 - 三维模型　`.gltf` `.glb` `.obj`
@@ -184,7 +184,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 
 ## 安装
 
-到 [Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/latest) 下载。现在是开发版（0.2.0），会有 bug。
+到 [0.2.0 发布页](https://github.com/FELIXDAD/betterAfterEffects/releases/tag/v0.2.0) 下载和你的系统对应的文件。
 
 - **Mac**：`aarch64-macos.dmg`，Apple 芯片，macOS 12 及以上。打开后把 BAE 拖进“应用程序”。
 - **Windows**：`x86_64-windows.zip`，Windows 10 / 11，64 位。完整解压后双击 `bae.exe`。
@@ -206,9 +206,9 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 
 ## 还不行的
 
-- 存回 `.aep` 只在 Mac 版 AE 26.2.1 上验证过；网格变形的数据、伪效果、基本图形、停用的表达式等还写不进去，保存前会列出来。
-- 第三方插件还在一款一款地验证，Windows 上有几款还不能用。
-- Windows 上还解不了 H.264 4:2:2 10 位的素材，要先转成 ProRes 或 H.264 4:2:0。
+- 存回 `.aep` 只在 Mac 版 AE 26.2.1 上验证过；操控点、网格变形的数据、伪效果、基本图形等还写不进去，保存前会列出来。
+- 不支持 Cineware 和 mocha shape，其他第三方插件还在一款一款地试。
+- `wiggle()` 和 `random()` 晃动的幅度、快慢和 AE 一样，但同一帧的具体数值不同。
 - 浮动面板在 Windows 上还画在主窗口里，独立窗口目前只有 Mac 版。
 - 还没有 Intel Mac 和 Linux 的安装包。
 

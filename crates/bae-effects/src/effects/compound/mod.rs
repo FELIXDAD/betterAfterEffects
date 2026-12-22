@@ -73,6 +73,35 @@ impl Effect for Compound {
         &self.def
     }
 
+    /// A Fill of the whole layer only sets colours: the outlines stay sharp
+    /// at any scale, as AE rasterizes them after their transform.
+    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
+        let number = |id: u32| match instance.param(id) {
+            Some(Value::Float(v)) => *v,
+            Some(Value::Int(v)) => *v as f64,
+            Some(Value::Bool(b)) => f64::from(u8::from(*b)),
+            Some(Value::PrimRef(_)) => 1.0,
+            _ => 0.0,
+        };
+        // Fill Mask, All Masks, Invert and the feathers follow the layer.
+        self.mode == Mode::Fill && [1, 7, 6, 3, 4].into_iter().all(|id| number(id) == 0.0)
+    }
+
+    fn ink_output(&self, p: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        let v = Params::new(&self.def, p);
+        match self.mode {
+            // Wrapped pixels come from the far side, and a map of more than
+            // white (32 bpc) displaces further than the controls say.
+            Mode::Displacement if !v.b(7) && !p.float => {
+                Some(bounds_padding(ink, [v.f(3) * p.scale, v.f(5) * p.scale]).inflate(1))
+            }
+            Mode::Fill if self.filters_transformed_vectors(p.effect) => {
+                Some(self.output_bounds(p, ink))
+            }
+            _ => None,
+        }
+    }
+
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         if self.mode == Mode::Gradient && Params::new(&self.def, p).f(1) == 0. {
             return Vec::new();

@@ -1,25 +1,80 @@
 //! Stereo composition mix, shared by the preview device and file encoders.
+//! A pre-comp layer's sound is its composition's mix; Time Remap and Time
+//! Stretch change a layer's speed and pitch together, as in AE.
+mod nested;
+mod remap;
 mod sinc;
+use nested::Nested;
+use remap::Remap;
 use sinc::Sinc;
 
 use crate::conform::ConformedAudio;
 use bae_anim::{Curve, CurveKind, LayerTiming};
-use bae_model::{PrimPath, Stage, Time, Value};
+use bae_model::{PrimPath, PrimView, Stage, Time, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::audio::{layer_file, sample_to_time};
+use crate::audio::{imported_from, layer_footage, sample_to_time};
 use crate::{AudioSource, FileAudio, MediaError};
 
 struct Track {
-    file: Option<PathBuf>,
-    source: Option<FileAudio>,
+    input: Input,
     kernel: Option<Sinc>,
     timing: LayerTiming,
+    /// Time Remap; a kernel of its own for each speed.
+    remap: Option<Remap>,
     levels: [f64; 2],
     automation: Option<Curve>,
     effects: crate::audio_fx::Rack,
 }
+
+/// Where a layer's sound comes from.
+enum Input {
+    /// A file, opened when it is first needed.
+    File(PathBuf, Option<FileAudio>),
+    /// A pre-comp layer: its composition's mix.
+    Comp(Nested),
+    /// Nothing: an effect makes the sound (Tone).
+    Silence,
+}
+
+impl Input {
+    fn open(&mut self, cache: Option<&ConformedAudio>) -> Result<(), MediaError> {
+        if let Input::File(path, file @ None) = self {
+            *file = Some(ConformedAudio::open_source(cache, path)?);
+        }
+        Ok(())
+    }
+
+    /// Sample frames per second, of a mix rendered at `rate`.
+    fn rate(&self, rate: u32) -> f64 {
+        match self {
+            Input::File(_, Some(file)) => f64::from(file.info().sample_rate),
+            _ => f64::from(rate),
+        }
+    }
+
+    fn channels(&self) -> usize {
+        match self {
+            Input::File(_, Some(file)) => usize::from(file.info().channels),
+            _ => 2,
+        }
+    }
+
+    /// Interleaved samples from frame `start` on, fewer at the end.
+    fn read(&mut self, start: u64, count: u64, rate: u32) -> Result<&[f32], MediaError> {
+        match self {
+            Input::File(_, Some(file)) if file.info().frame_count.is_none_or(|n| start < n) => {
+                file.read_window(start, count)
+            }
+            Input::Comp(mix) => mix.read(start, count, rate),
+            _ => Ok(&[]),
+        }
+    }
+}
+
+/// Where the file of a footage item is ([`AudioMix::with_files`]).
+type Place<'a> = &'a dyn Fn(&PrimView<'_>) -> Option<PathBuf>;
 
 /// A snapshot of layer switches, trims, stretch and stereo dB automation.
 /// Each instance owns independent streaming decoders.
@@ -29,15 +84,74 @@ pub struct AudioMix {
     tracks: Vec<Track>,
 }
 
+/// Whether an edit since the project version `since` may change what one
+/// hears: anything but values that are only seen (a layer's transform, its
+/// name, its text, a visual effect's parameters).
+pub fn may_differ(stage: &Stage, since: u64) -> bool {
+    const SEEN: [&str; 8] = [
+        "name",
+        "comment",
+        "label",
+        "shy",
+        "locked",
+        "blend_mode",
+        "quality",
+        "bg_color",
+    ];
+    let Some(mut events) = stage.changes_since(since) else {
+        return true;
+    };
+    events.any(|event| {
+        event.changes.iter().any(|change| {
+            let bae_model::Change::AttrChanged { path, attr, .. } = change else {
+                return true;
+            };
+            let seen = attr.starts_with("transform:")
+                || attr.starts_with("text:")
+                || SEEN.contains(&attr.as_str())
+                || attr.starts_with("param:")
+                    && stage
+                        .prim(path)
+                        .and_then(|v| v.value("match_name").and_then(Value::as_str))
+                        .is_some_and(|name| !crate::audio_fx::is_audio(name));
+            !seen
+        })
+    })
+}
+
 impl AudioMix {
-    /// Capture the active audio layers without doing disk I/O on the caller's thread.
+    /// [`AudioMix::with_files`] of footage that is where it was imported from.
     pub fn from_stage(stage: &Stage, comp: &PrimPath) -> Self {
+        Self::with_files(stage, comp, &|_| None)
+    }
+
+    /// Capture the active audio layers without doing disk I/O on the caller's
+    /// thread. `place`: where a footage item's file is (one in the project
+    /// itself, taken out); `None`: where it was imported from.
+    pub fn with_files(stage: &Stage, comp: &PrimPath, place: Place<'_>) -> Self {
+        Self::nested(stage, comp, place, &mut Vec::new())
+    }
+
+    /// [`AudioMix::with_files`] of a comp inside those of `outer`.
+    fn nested(stage: &Stage, comp: &PrimPath, place: Place<'_>, outer: &mut Vec<PrimPath>) -> Self {
+        // A comp in itself (a broken project) is silent there.
+        if outer.contains(comp) {
+            return Self::default();
+        }
+        outer.push(comp.clone());
+        let mix = Self::layers_of(stage, comp, place, outer);
+        outer.pop();
+        mix
+    }
+
+    fn layers_of(
+        stage: &Stage,
+        comp: &PrimPath,
+        place: Place<'_>,
+        outer: &mut Vec<PrimPath>,
+    ) -> Self {
         let layers = stage.children(&comp.child("layers").expect("valid name"));
-        let duration = stage
-            .prim(comp)
-            .and_then(|v| v.value("duration"))
-            .and_then(Value::as_time)
-            .unwrap_or(Time::MAX);
+        let duration = duration_of(stage, comp);
         let flag = |layer: &PrimPath, key, default| {
             stage
                 .prim(layer)
@@ -52,14 +166,19 @@ impl AudioMix {
                     return None;
                 }
                 let effects = crate::audio_fx::Rack::read(stage, l);
-                let file = if effects.generates {
-                    None
+                let input = if effects.generates {
+                    Input::Silence
+                } else if let Some(asset) = layer_footage(stage, l) {
+                    let file = place(&asset).or_else(|| imported_from(&asset))?;
+                    Input::File(file, None)
                 } else {
-                    layer_file(stage, l).map(std::path::Path::to_owned)
+                    let source = precomp(stage, l)?;
+                    let mix = Self::nested(stage, &source, place, outer);
+                    if mix.is_empty() {
+                        return None;
+                    }
+                    Input::Comp(Nested::new(mix, duration_of(stage, &source)))
                 };
-                if file.is_none() && !effects.generates {
-                    return None;
-                }
                 let view = stage.prim(l)?;
                 let levels = match view.value("audio:levels") {
                     Some(Value::Vec2(db)) => *db,
@@ -71,10 +190,10 @@ impl AudioMix {
                 Some((
                     flag(l, "solo", false),
                     Track {
-                        file,
-                        source: None,
+                        input,
                         kernel: None,
                         timing: bae_anim::layer_timing(&view, duration),
+                        remap: Remap::read(&view),
                         levels,
                         automation,
                         effects,
@@ -92,20 +211,21 @@ impl AudioMix {
     }
 
     /// One footage item's own sound at its own time (the Footage panel's
-    /// preview): source time 0 at mix time 0, full level.
-    pub fn from_footage(stage: &Stage, asset: &PrimPath) -> Self {
+    /// preview): source time 0 at mix time 0, full level. `place` as for
+    /// [`AudioMix::with_files`].
+    pub fn from_footage(stage: &Stage, asset: &PrimPath, place: Place<'_>) -> Self {
         let file = stage
             .prim(asset)
             .filter(|v| v.value("has_audio").and_then(Value::as_bool) == Some(true))
-            .and_then(|v| v.value("file:original")?.as_str().map(PathBuf::from));
+            .and_then(|v| place(&v).or_else(|| imported_from(&v)));
         Self {
             cache: None,
             tracks: file
                 .map(|file| Track {
-                    file: Some(file),
-                    source: None,
+                    input: Input::File(file, None),
                     kernel: None,
                     timing: LayerTiming::default(),
+                    remap: None,
                     levels: [0.0; 2],
                     automation: None,
                     effects: crate::audio_fx::Rack::default(),
@@ -116,28 +236,40 @@ impl AudioMix {
     }
 
     pub fn with_cache(mut self, cache: Option<Arc<ConformedAudio>>) -> Self {
-        self.cache = cache;
+        self.set_cache(cache);
         self
+    }
+
+    fn set_cache(&mut self, cache: Option<Arc<ConformedAudio>>) {
+        for track in &mut self.tracks {
+            if let Input::Comp(nested) = &mut track.input {
+                nested.mix.set_cache(cache.clone());
+            }
+        }
+        self.cache = cache;
     }
 
     /// Probe enabled sources on the preview producer, before the first seek.
     pub(crate) fn prepare_sources(&mut self, rate: u32) {
         for track in &mut self.tracks {
             track.effects.prepare(rate);
-            if let Some(path) = &track.file
-                && let Ok(mut decoder) = ConformedAudio::open_source(self.cache.as_deref(), path)
-            {
-                let source_rate = f64::from(decoder.info().sample_rate);
+            if let Input::Comp(nested) = &mut track.input {
+                nested.mix.prepare_sources(rate);
+            }
+            if track.input.open(self.cache.as_deref()).is_err() {
+                continue;
+            }
+            let source_rate = track.input.rate(rate);
+            if track.remap.is_none() {
                 let step = source_step(track.timing, source_rate, rate);
                 if (step.abs() - 1.0).abs() > 1e-9 {
                     track.kernel = Some(Sinc::new((1.0 / step.abs()).min(1.0)));
                 }
-                let at = track
-                    .timing
-                    .layer_time(track.timing.in_point.min(track.timing.out_point));
-                let first = (at.as_seconds() * source_rate).max(0.0) as u64;
-                let _ = decoder.read_window(first, 1);
-                track.source = Some(decoder);
+            }
+            let at = track.timing.in_point.min(track.timing.out_point);
+            let first = track.source_seconds(at) * source_rate;
+            if let Input::File(_, Some(file)) = &mut track.input {
+                let _ = file.read_window(first.max(0.0) as u64, 1);
             }
         }
     }
@@ -181,15 +313,11 @@ impl Track {
         if a >= b {
             return Ok(());
         }
-        if self.source.is_none()
-            && let Some(path) = &self.file
-        {
-            self.source = Some(ConformedAudio::open_source(cache, path)?);
+        self.input.open(cache)?;
+        if self.remap.is_some() {
+            return self.add_remapped(start, rate, out, (a, b));
         }
-        let source = self.source.as_mut();
-        let src_rate = source
-            .as_ref()
-            .map_or(f64::from(rate), |s| f64::from(s.info().sample_rate));
+        let src_rate = self.input.rate(rate);
         let layer_time = |i| {
             self.timing
                 .layer_time(sample_to_time(start + i as i64, rate))
@@ -210,7 +338,7 @@ impl Track {
         );
         let tail = head + (b - a - 1) as f64 * step;
         let aligned = (step.abs() - 1.0).abs() < 1e-9 && (head - head.round()).abs() < 1e-5;
-        let kernel = if source.is_none() || aligned {
+        let kernel = if matches!(self.input, Input::Silence) || aligned {
             None
         } else {
             let cutoff = (1.0 / step.abs()).min(1.0);
@@ -222,16 +350,11 @@ impl Track {
         let radius = kernel.map_or(0, |k| k.radius as u64);
         let base = (head.min(tail).max(0.0).floor() as u64).saturating_sub(radius);
         let last = head.max(tail).ceil() as u64 + radius + 1;
-        let channels = source
-            .as_ref()
-            .map_or(2, |s| usize::from(s.info().channels));
-        let data = match source {
-            Some(source)
-                if head.max(tail) >= 0. && source.info().frame_count.is_none_or(|n| base < n) =>
-            {
-                source.read_window(base, last - base)?
-            }
-            _ => &[][..],
+        let channels = self.input.channels();
+        let data = if head.max(tail) >= 0. {
+            self.input.read(base, last - base, rate)?
+        } else {
+            &[][..]
         };
         let frames = data.len() / channels;
         let static_gain = self.levels.map(db_gain);
@@ -273,6 +396,25 @@ impl Track {
         }
         Ok(())
     }
+}
+
+fn duration_of(stage: &Stage, comp: &PrimPath) -> Time {
+    stage
+        .prim(comp)
+        .and_then(|v| v.value("duration"))
+        .and_then(Value::as_time)
+        .unwrap_or(Time::MAX)
+}
+
+/// The composition a pre-comp layer shows.
+fn precomp(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
+    let view = stage.prim(layer)?;
+    if view.value("kind")?.as_str()? != "pre_comp" {
+        return None;
+    }
+    let source = view.value("source")?.as_prim_ref()?;
+    let is_comp = stage.prim(source)?.is_a(&bae_model::PrimType::COMP);
+    is_comp.then(|| source.clone())
 }
 
 fn source_step(timing: LayerTiming, source_rate: f64, output_rate: u32) -> f64 {

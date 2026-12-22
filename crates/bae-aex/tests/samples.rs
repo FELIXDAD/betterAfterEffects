@@ -87,6 +87,7 @@ fn register(
         &bae_aex::catalog::CacheFile::new(folder.join("cache.json")),
         &[folder.to_owned()],
         bae_app::PendingRegistrations::start().1,
+        false,
     )
 }
 

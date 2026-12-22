@@ -669,6 +669,143 @@ fn comp_by_name_and_source() {
     );
 }
 
+/// In a comp of 4:3 pixels, where AE 26.2.1 puts a layer's origin and the
+/// points 100 px right of and below it (`toComp`): text and shapes have
+/// square pixels of their own, alone, parented and in 3D; a null has the
+/// comp's.
+#[test]
+fn text_and_shapes_have_square_pixels_in_any_comp() {
+    let position = |x: f64, y: f64, z: f64| Value::Vec3([x, y, z]);
+    let s = stage(|b| {
+        b.set(MAIN, "width", Value::Int(360))
+            .set(MAIN, "height", Value::Int(270))
+            .set(MAIN, "pixel_aspect", 1.3333333);
+        b.prim("/assets", PrimType::FOLDER)
+            .prim("/assets/square", PrimType::ASSET)
+            .set("/assets/square", "kind", Value::Enum("solid".into()))
+            .set("/assets/square", "width", Value::Int(100))
+            .set("/assets/square", "height", Value::Int(100))
+            .set("/assets/square", "pixel_aspect", 1.0);
+        for (name, kind) in [
+            ("null", "null"),
+            ("shape", "shape"),
+            ("text", "text"),
+            ("solid", "solid"),
+        ] {
+            let l = b.layer(MAIN, name, kind);
+            b.set(&l, "transform:position", position(100.0, 100.0, 0.0));
+            if kind == "solid" {
+                b.set(&l, "source", Value::AssetRef(p("/assets/square")));
+            }
+        }
+        for (name, kind, parent) in [
+            ("shape in shape", "shape", "shape"),
+            ("text in solid", "text", "solid"),
+        ] {
+            let l = b.layer(MAIN, &name.replace(' ', "_"), kind);
+            b.set(
+                &l,
+                "parent",
+                Value::PrimRef(p(&format!("{MAIN}/layers/{parent}"))),
+            )
+            .set(&l, "transform:position", position(50.0, 20.0, 0.0))
+            .set(&l, "transform:rotation", 30.0);
+        }
+        let l = b.layer(MAIN, "deep", "shape");
+        b.set(&l, "three_d", true)
+            .set(&l, "transform:position", position(180.0, 135.0, 30.0))
+            .set(&l, "transform:rotation_y", 40.0)
+            .set(&l, "transform:rotation", 20.0);
+        let probe = b.layer(MAIN, "probe", "text");
+        b.expr(
+            &probe,
+            "text:source",
+            doc(""),
+            r#"var out = [];
+               ["null", "shape", "text", "solid", "shape_in_shape", "text_in_solid", "deep"].forEach(function (n) {
+                 var l = thisComp.layer(n);
+                 [[0, 0, 0], [100, 0, 0], [0, 100, 0]].forEach(function (q) { var c = l.toComp(q); out.push(c[0], c[1]); });
+               });
+               out.map(function (v) { return v.toFixed(3); }).join(" ")"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let text = &ec.layers.last().unwrap().text.as_ref().unwrap().text;
+    let got: Vec<f64> = text.split(' ').map(|v| v.parse().unwrap()).collect();
+    let square = [100.0, 100.0, 175.0, 100.0, 100.0, 200.0];
+    let child = [137.5, 120.0, 202.452, 170.0, 100.0, 206.603];
+    let want = [
+        [100.0, 100.0, 200.0, 100.0, 100.0, 200.0],
+        square,
+        square,
+        square,
+        child,
+        child,
+        [180.0, 135.0, 236.568, 170.836, 161.771, 222.172],
+    ];
+    for (i, want) in want.iter().enumerate() {
+        let got = &got[i * 6..i * 6 + 6];
+        let close = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01);
+        assert!(close, "layer {i}: {got:?}, AE has {want:?}");
+    }
+}
+
+/// A pre-comp layer is as large as its comp, not as the comp it is in (AE), to
+/// `width`, `height` and `sourceRectAtTime`, compiled or in JavaScript, and
+/// after the inner comp's size changes.
+#[test]
+fn a_pre_comp_layer_has_the_size_of_its_comp() {
+    let mut s = stage(|b| {
+        b.comp("/comps/small", "Small")
+            .set("/comps/small", "width", Value::Int(320))
+            .set("/comps/small", "height", Value::Int(180));
+        let pre = b.layer(MAIN, "pre", "pre_comp");
+        b.set(&pre, "source", Value::PrimRef(p("/comps/small")));
+        for (name, source) in [
+            (
+                "fast",
+                "[thisComp.layer('pre').width / 2, thisComp.layer('pre').height / 2]",
+            ),
+            (
+                "js",
+                "var l = eval(\"thisComp.layer('pre')\"); [l.width / 2, l.height / 2]",
+            ),
+            (
+                "rect",
+                "var r = thisComp.layer('pre').sourceRectAtTime(); [r.width / 2, r.height / 2]",
+            ),
+        ] {
+            let l = b.layer(MAIN, name, "null");
+            b.expr(&l, "transform:anchor_point", [0.0, 0.0, 0.0], source);
+        }
+    });
+    let mut e = Evaluator::new();
+    let check = |s: &Stage, e: &mut Evaluator, want: [f64; 2]| {
+        let ec = e.evaluate_comp(s, &p(MAIN), Time::ZERO).unwrap();
+        assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+        for l in &ec.layers[1..] {
+            let a = l.transform.anchor_point;
+            assert_eq!([a.x, a.y], want, "{}", l.name);
+        }
+        let rect = bae_anim::layer_source_rect(&ec, &ec.layers[0], false);
+        assert_eq!(rect, [0.0, 0.0, want[0] * 2.0, want[1] * 2.0]);
+    };
+    check(&s, &mut e, [160.0, 90.0]);
+    let event = s
+        .transact(&AuthorId::system(), "resize", |tx| {
+            tx.apply(Op::SetValue {
+                path: p("/comps/small"),
+                attr: "width".into(),
+                value: Some(Value::Int(500)),
+            })
+        })
+        .unwrap()
+        .1;
+    e.invalidate(&event);
+    check(&s, &mut e, [250.0, 90.0]);
+}
+
 #[test]
 fn time_conversions_follow_the_display_settings_and_rounding_mode() {
     let s = stage(|b| {
@@ -1247,14 +1384,9 @@ fn source_text_ranges_read_utf16_offsets_and_preserve_ordered_changes() {
 fn source_rect_at_time() {
     struct Fixed;
     impl bae_anim::SourceBounds for Fixed {
-        fn text(&self, doc: &TextDocument, extents: bool) -> Option<bae_anim::SourceRect> {
-            let pad = if extents { 1.0 } else { 0.0 };
-            Some([
-                -10.0 - pad,
-                -20.0 - pad,
-                doc.text.len() as f64 * 10.0 + 2.0 * pad,
-                30.0,
-            ])
+        fn text(&self, text: &bae_anim::SourceText<'_>) -> Option<bae_anim::SourceRect> {
+            let width = text.doc.text.len() as f64 * 10.0;
+            Some([-10.0, -20.0, width, 30.0])
         }
         fn shapes(&self, _: &[bae_anim::EvaluatedPrim], _: bool) -> Option<bae_anim::SourceRect> {
             None
@@ -1276,7 +1408,7 @@ fn source_rect_at_time() {
     let ec = eval(&s, 0.0);
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
     let p = ec.layers[1].transform.position;
-    assert_eq!([p.x, p.y], [-11.0 + 52.0, -21.0 + 30.0]);
+    assert_eq!([p.x, p.y], [-10.0 + 50.0, -20.0 + 30.0]);
     assert_eq!(
         ec.layers[1].transform.rotation.z, 100.0,
         "a null is 100 × 100"
@@ -1431,6 +1563,79 @@ fn shape_contents_in_expressions() {
     let ec = eval(&s, 0.0);
     assert!(ec.errors.is_empty(), "{:?}", ec.errors);
     assert_eq!(ec.layers[0].transform.rotation.z, 300.0 + 500.0 + 1.0 + 1.0);
+}
+
+/// A stroke's dashes by AE's names (26.2.1): `dash.offset`, the Dashes group
+/// by name, match name and number.
+#[test]
+fn stroke_dashes_in_expressions() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "S", "shape");
+        let k = format!("{l}/contents/k");
+        let mut offset = AttrSpec::default();
+        offset.keyframes.insert(secs(0.0), Keyframe::linear(0.0));
+        offset.keyframes.insert(secs(1.0), Keyframe::linear(100.0));
+        b.prim(&format!("{l}/contents"), PrimType::FOLDER)
+            .prim(&k, PrimType::GRADIENT_STROKE)
+            .set(&k, "name", "Stroke 1")
+            .set(&k, "dash_1", 7.0)
+            .set(&k, "gap_1", 3.0)
+            .spec(&k, "dash_offset", offset)
+            .expr(
+                &l,
+                "transform:rotation",
+                0.0,
+                r#"var k = content("Stroke 1");
+                   k.dash.offset + k.dash.dash * 1000 + k("Dashes")("Gap") * 10000
+                   + k("ADBE Vector Stroke Dashes")("ADBE Vector Stroke Dash 1") * 100000
+                   + k("虚线")(2) * 1000000"#,
+            );
+    });
+    let ec = eval(&s, 0.5);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 3_737_050.0);
+}
+
+/// Motion trackers by AE's names (26.2.1): a tracker's track points by name
+/// and number (only the ones its type tracks, then the user's), a point's
+/// properties by expression name, name, match name and number.
+#[test]
+fn motion_trackers_in_expressions() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "S", "solid");
+        let folder = format!("{l}/motion_trackers");
+        let t = format!("{folder}/tracker_1");
+        b.prim(&folder, PrimType::FOLDER)
+            .prim(&t, PrimType::MOTION_TRACKER)
+            .set(&t, "name", "Tracker 1");
+        for (point, name, x) in [
+            ("point_1", "Track Point 1", 100.0),
+            ("point_2", "Track Point 2", 200.0),
+            ("custom_point_1", "Mine", 300.0),
+        ] {
+            let p = format!("{t}/{point}");
+            let mut center = AttrSpec::default();
+            let at = |x: f64| Keyframe::linear(Value::Vec2([x, 1.0]));
+            center.keyframes.insert(secs(0.0), at(x));
+            center.keyframes.insert(secs(1.0), at(x + 10.0));
+            b.prim(&p, PrimType::TRACK_POINT)
+                .set(&p, "name", name)
+                .spec(&p, "feature_center", center)
+                .set(&p, "attach_point", Value::Vec2([7.0, 8.0]));
+        }
+        b.expr(
+            &l,
+            "transform:rotation",
+            0.0,
+            r#"var t = motionTracker("Tracker 1"), p = t("Track Point 1");
+               p.featureCenter[0] + thisLayer("ADBE MTrackers")(1)("Mine")(1)[0] * 1000
+               + p("Attach Point")[1] * 1000000 + p("ADBE MTracker Pt Confidence") * 10000000
+               + t.numProperties * 10000000000"#,
+        );
+    });
+    let ec = eval(&s, 0.5);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 21_008_305_105.0);
 }
 
 /// Shape contents as AE's pick whip writes them in projects: groups called
@@ -1741,7 +1946,8 @@ fn sample_image_through_the_sample_cache() {
     let key = &taken.keys[0];
     assert_eq!(key.layer, p(&format!("{MAIN}/layers/Plate")));
     assert_eq!((key.time, key.post_effect), (secs(1.0), false));
-    assert_eq!(key.area(), [8.0, 19.0, 12.0, 21.0]);
+    // [10, 20] is the middle of a pixel (AE 26.2.1), not its corner.
+    assert_eq!(key.area(), [8.5, 19.5, 12.5, 21.5]);
     samples.fulfil(taken.generation, key.clone(), [1.0, 0.5, 0.25, 0.75]);
     let ec = ev.evaluate_comp(&s, &p(MAIN), secs(0.0)).unwrap();
     assert_eq!(ec.layers[1].text.as_ref().unwrap().text, "1,0.5,0.25,0.75");
@@ -3460,4 +3666,172 @@ fn master_properties_and_their_expressions() {
     assert_eq!(inner("A"), 30.0);
     assert_eq!(inner("B"), 31.0, "run in the main comp");
     assert_eq!(inner("D"), 10.0);
+}
+
+#[test]
+fn frame_reads_follow_branches_and_property_time() {
+    use bae_model::{Change, TimeRange};
+    let s = stage(|b| {
+        b.comp("/comps/other", "Other");
+        let a = b.layer("/comps/other", "A", "null");
+        let fx = format!("{a}/effects/slider");
+        b.set(&a, "start_time", Value::Time(secs(1.)))
+            .set(&a, "stretch", 200.)
+            .prim(&format!("{a}/effects"), PrimType::FOLDER)
+            .prim(&fx, PrimType::EFFECT)
+            .set(&fx, "match_name", "ADBE Slider Control")
+            .set(&fx, "name", "Amount")
+            .set(&fx, "param:0001", 30.);
+        let l = b.layer(MAIN, "B", "solid");
+        b.expr(
+            &l,
+            "transform:opacity",
+            100.,
+            "time < 1 ? 20 : comp('Other').layer('A').effect('Amount')(1).valueAtTime(3)",
+        );
+    });
+    let edit = |at: f64| Change::AttrChanged {
+        path: p("/comps/other/layers/A/effects/slider"),
+        attr: "param:0001".into(),
+        range: TimeRange::new(secs(at), secs(at + 0.1)),
+    };
+    let mut evaluator = Evaluator::new();
+    for t in [0., 1., 2., 0.] {
+        let (out, reads) = evaluator
+            .evaluate_comp_traced(&s, &p(MAIN), secs(t))
+            .unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert_eq!(reads.touched_by(&edit(1.)), t >= 1., "{reads:?}");
+        assert!(!reads.touched_by(&edit(3.)), "{reads:?}");
+    }
+}
+
+#[test]
+fn frame_reads_distinguish_seeded_values_and_opaque_inputs() {
+    let unrelated = bae_model::Change::AttrChanged {
+        path: p("/comps/other/layers/A"),
+        attr: "transform:opacity".into(),
+        range: bae_model::TimeRange::ALL,
+    };
+    for (source, unknown) in [
+        ("wiggle(2, 4)", false),
+        ("seedRandom(42, true); random(10,20)", false),
+        ("clamp(ease(time,0,1,0,90), 0, 80)", false),
+        ("valueAtTime(time-0.25)", false),
+        ("Math.random() * 100", true),
+        ("sampleImage([1,2])[0]", true),
+        (
+            "try { thisComp.layer('missing').opacity } catch (e) { 25 }",
+            true,
+        ),
+        ("footage('data.json').sourceText.length", true),
+    ] {
+        let s = stage(|b| {
+            let l = b.layer(MAIN, "A", "solid");
+            b.expr(&l, "transform:opacity", 60., source);
+        });
+        let (out, reads) = Evaluator::new()
+            .evaluate_comp_traced(&s, &p(MAIN), secs(1.))
+            .unwrap();
+        assert_eq!(
+            reads.touched_by(&unrelated),
+            unknown,
+            "{source} {reads:?} {:?}",
+            out.errors
+        );
+    }
+}
+
+#[test]
+#[ignore = "timing probe for cached and traced playback"]
+fn playback_expression_cost() {
+    use std::time::Instant;
+    let s = stage(|b| {
+        for i in 0..300 {
+            let l = b.layer(MAIN, &format!("L{i}"), "solid");
+            if i == 0 {
+                let fx = format!("{l}/effects/slider");
+                b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+                    .prim(&fx, PrimType::EFFECT)
+                    .set(&fx, "match_name", "ADBE Slider Control")
+                    .set(&fx, "name", "Amount")
+                    .set(&fx, "param:0001", 24.);
+            }
+            let src = match i % 4 {
+                0 => "thisComp.width / 2",
+                1 => "thisComp.layer('L0').effect('Amount')(1).value * 2",
+                2 => "Math.sin(time) * 10",
+                _ => "linear(time, 0, 4, 0, 90)",
+            };
+            b.expr(&l, "transform:rotation", 0., src);
+        }
+    });
+    let root = p(MAIN);
+    let mut untraced = Evaluator::new();
+    let mut traced = Evaluator::new();
+    let mut base = Vec::new();
+    let mut samples = Vec::new();
+    for n in 0..550 {
+        let time = secs(n as f64 / 60.);
+        let a = Instant::now();
+        let out = untraced.evaluate_comp(&s, &root, time).unwrap();
+        let elapsed = a.elapsed();
+        assert!(out.errors.is_empty());
+        let a = Instant::now();
+        let result = traced.evaluate_comp_traced(&s, &root, time).unwrap();
+        let tracing = a.elapsed();
+        assert!(result.0.errors.is_empty());
+        if n >= 50 {
+            base.push(elapsed.as_nanos());
+            samples.push(tracing.as_nanos());
+        }
+    }
+    base.sort();
+    samples.sort();
+    eprintln!(
+        "evaluation us: baseline {:.2}/{:.2}, traced {:.2}/{:.2} (median/p95)",
+        base[249] as f64 / 1000.,
+        base[474] as f64 / 1000.,
+        samples[249] as f64 / 1000.,
+        samples[474] as f64 / 1000.
+    );
+}
+
+#[test]
+fn settled_calls_replay_transitive_reads_after_an_untraced_warmup() {
+    let s = stage(|b| {
+        let a = b.layer(MAIN, "A", "null");
+        let b_layer = b.layer(MAIN, "B", "solid");
+        let c = b.layer(MAIN, "C", "solid");
+        b.set(&a, "transform:rotation", 25.)
+            .expr(
+                &b_layer,
+                "transform:rotation",
+                0.,
+                "thisComp.layer('A').rotation.value + 1",
+            )
+            .expr(
+                &c,
+                "transform:opacity",
+                0.,
+                "thisComp.layer('B').rotation.value + 1",
+            );
+    });
+    let mut eval = Evaluator::new();
+    let root = p(MAIN);
+    eval.evaluate_comp(&s, &root, Time::ZERO).unwrap();
+    for t in 1..5 {
+        let (_, reads) = eval
+            .evaluate_attribute_traced(
+                &s,
+                &p("/comps/main/layers/C"),
+                "transform:opacity",
+                secs(f64::from(t)),
+            )
+            .unwrap();
+        assert!(
+            reads.iter().any(|r| r.prim == p("/comps/main/layers/A")),
+            "{reads:?}"
+        );
+    }
 }

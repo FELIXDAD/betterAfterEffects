@@ -27,6 +27,8 @@ pub(super) struct Job {
     pub updates: Receiver<Update>,
     pub revision: u64,
     pub tracker: PrimPath,
+    /// The Analyze button it started from: direction, one frame.
+    pub button: Option<(i32, bool)>,
     pub stop: Arc<AtomicBool>,
 }
 impl Drop for Job {
@@ -89,11 +91,18 @@ pub(super) fn launch(
         updates,
         revision: cx.stage.revision(),
         tracker: tracker.clone(),
+        button: match mode {
+            Mode::Point { step, single, .. } | Mode::Mask { step, single, .. } => {
+                Some((step, single))
+            }
+            Mode::Stabilize(_) => None,
+        },
         stop: Arc::default(),
     };
     let stop = job.stop.clone();
     let sources = cx.resources.get::<PreviewSources>().cloned();
     let effects = cx.resources.get::<PreviewEffects>().cloned();
+    let project = crate::common::project_place(cx.resources);
     let tracker = tracker.clone();
     let ui = ui.clone();
     std::thread::Builder::new()
@@ -124,6 +133,7 @@ pub(super) fn launch(
                         source: &source,
                         duration,
                         fields,
+                        project: project.as_deref(),
                         stop: &stop,
                     },
                 );
@@ -188,6 +198,8 @@ pub(super) struct FrameInput<'a> {
     pub source: &'a PrimPath,
     pub duration: i64,
     pub fields: bool,
+    /// Where the project is ([`crate::common::project_place`]).
+    pub project: Option<&'a std::path::Path>,
     pub stop: &'a AtomicBool,
 }
 
@@ -201,10 +213,13 @@ pub(super) fn pictures<'a>(
         source,
         duration,
         fields,
+        project,
         stop,
     } = input;
     let mut eval = Evaluator::new();
-    let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
+    let mut anim = AnimEvaluator::new(None)
+        .with_assets(bae_render::AssetFiles::open(project))
+        .with_purpose(RenderPurpose::Preview);
     // The frames' 8-bit targets: one no image holds any more is
     // rendered into again instead of allocating a whole layer.
     let mut targets: Vec<Arc<OutputTarget>> = Vec::new();

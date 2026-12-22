@@ -33,6 +33,7 @@ mod last_line;
 mod mcp_cli;
 mod model_cli;
 mod pack_cli;
+mod plugin_failures;
 mod recent;
 #[cfg(test)]
 mod save_roundtrip;
@@ -81,6 +82,8 @@ fn main() -> ExitCode {
     };
     // Opening a project this machine opened before reuses its mirror.
     bae_model::set_mirror_cache(Some(dirs.cache.join("mirrors")));
+    // Where footage is on this computer, which projects do not say.
+    bae_model::asset::keep_in(&dirs.state.join("footage-places"));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
     startup::run(assemble_modules(builder).build(), dirs)
@@ -100,6 +103,7 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
         bae_effects::prepare_distribution(&gpu)?;
+        bae_ui_motion::prepare_distribution(&gpu);
         Ok(())
     };
     match build() {

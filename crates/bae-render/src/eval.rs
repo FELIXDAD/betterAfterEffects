@@ -241,6 +241,12 @@ pub trait CompEvaluator {
         })
     }
 
+    /// The file of the footage item `asset`, for its sound; `None`: where it
+    /// was imported from.
+    fn footage_file(&self, _asset: &bae_model::PrimView<'_>) -> Option<std::path::PathBuf> {
+        None
+    }
+
     /// Drops whatever `event` makes stale. Default: nothing is cached.
     fn invalidate(&mut self, _event: &StageEvent) {}
 
@@ -351,6 +357,8 @@ impl<'a> MockPass<'a> {
             lights: Vec::new(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
+            placed: false,
+            merged: Vec::new(),
         };
 
         let layer_paths = layer_paths(stage, path);

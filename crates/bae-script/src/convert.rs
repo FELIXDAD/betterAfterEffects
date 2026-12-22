@@ -34,6 +34,11 @@ pub fn to_js(v: &Value) -> Json {
             "fillColor": &d.style.fill_color[..3],
             "strokeColor": d.style.stroke_color.map(|c| [c[0], c[1], c[2]]),
             "strokeWidth": d.style.stroke_width,
+            "justification": JUSTIFICATIONS.iter().find(|(v, _)| *v == d.paragraph.justification).map(|(_, n)| *n),
+            "boxText": d.box_size.is_some(),
+            "pointText": d.box_size.is_none(),
+            "boxTextSize": d.box_size,
+            "boxTextPos": d.box_size.map(|_| d.box_position.unwrap_or_default()),
             "applyFill": true,
             "applyStroke": d.style.stroke_color.is_some(),
             "baselineDirection": BASELINE_DIRECTIONS.iter().find(|(v, _)| *v == d.style.baseline_direction).map(|(_, n)| *n),
@@ -49,6 +54,16 @@ const BASELINE_DIRECTIONS: [(BaselineDirection, u32); 3] = [
     (BaselineDirection::Default, 11612),
     (BaselineDirection::UprightRoman, 11613),
     (BaselineDirection::TateChuYoko, 11614),
+];
+/// `ParagraphJustification` (AE 26.2), as `ParagraphStyle::justification`.
+const JUSTIFICATIONS: [(&str, u32); 7] = [
+    ("left", 7413),
+    ("right", 7414),
+    ("center", 7415),
+    ("justify_last_left", 7416),
+    ("justify_last_right", 7417),
+    ("justify_last_center", 7418),
+    ("justify_all", 7419),
 ];
 const AUTO_KERNS: [(AutoKern, u32); 3] = [
     (AutoKern::None, 11412),
@@ -142,6 +157,25 @@ pub fn from_js(template: Option<&Value>, js: &Json) -> Result<Value, String> {
                 Json::Object(o) => {
                     if let Some(t) = o.get("text").and_then(Json::as_str) {
                         doc.set_text(t);
+                    }
+                    let pair = |key: &str| match o.get(key).and_then(numbers).as_deref() {
+                        Some([x, y]) => Some([*x, *y]),
+                        _ => None,
+                    };
+                    if o.get("boxText") == Some(&Json::Bool(true))
+                        && let Some(size) = pair("boxTextSize")
+                    {
+                        doc.box_size = Some(size);
+                        if let Some(position) = pair("boxTextPos") {
+                            doc.box_position = Some(position);
+                        }
+                    }
+                    if let Some((v, _)) = o
+                        .get("justification")
+                        .and_then(Json::as_f64)
+                        .and_then(|n| JUSTIFICATIONS.iter().find(|(_, x)| f64::from(*x) == n))
+                    {
+                        doc.edit_paragraphs(0..usize::MAX, |p| p.justification = (*v).to_owned());
                     }
                     doc.edit_styles(0..usize::MAX, |style| {
                         if let Some(f) = o.get("font").and_then(Json::as_str) {

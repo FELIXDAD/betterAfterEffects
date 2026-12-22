@@ -21,6 +21,7 @@ use std::time::Duration;
 use bae_platform::crash;
 use bae_prefs::Preferences;
 
+use crate::autosave::CopyName;
 use crate::document::{CrashSnapshot, Document};
 
 /// How long the panic hook waits for the recovery copy.
@@ -54,7 +55,10 @@ pub const DEBUG_PANIC: &str = "BAE_DEBUG_PANIC";
 
 struct Pending {
     snapshot: CrashSnapshot,
-    target: PathBuf,
+    dir: PathBuf,
+    /// Resolved by the hook: asking the disk after every edit would hold the
+    /// UI thread.
+    name: CopyName,
 }
 
 /// The open project's emergency save (one per process).
@@ -94,15 +98,11 @@ impl Emergency {
         if self.seen.as_ref() == Some(&key) {
             return;
         }
-        let target = target(
-            doc.location(),
-            &doc.display_name(),
-            prefs,
-            &self.untitled_dir,
-        );
+        let dir = crate::autosave::folder(doc.location(), prefs);
         let pending = Pending {
             snapshot: doc.crash_snapshot(),
-            target,
+            dir: dir.unwrap_or_else(|| self.untitled_dir.clone()),
+            name: crate::autosave::copy_name(doc.location(), &doc.display_name(), prefs),
         };
         if let Ok(mut slot) = self.slot.lock() {
             *slot = Some(pending);
@@ -113,20 +113,16 @@ impl Emergency {
     }
 }
 
-/// Where the recovery copy of the project at `location` goes.
-fn target(location: Option<&Path>, name: &str, prefs: &Preferences, untitled: &Path) -> PathBuf {
-    let dir = crate::autosave::folder(location, prefs).unwrap_or_else(|| untitled.to_owned());
-    let name = crate::autosave::copy_name(location, name, prefs);
-    dir.join(format!("{name} crash recovery.bae"))
-}
-
 fn save_off_thread(pending: Pending) -> Result<String, String> {
     let (tx, rx) = mpsc::channel();
     std::thread::Builder::new()
         .name("bae-emergency-save".into())
         .spawn(move || {
-            let Pending { snapshot, target } = pending;
-            let result = snapshot
+            let target = pending
+                .dir
+                .join(format!("{} crash recovery.bae", *pending.name));
+            let result = pending
+                .snapshot
                 .save(&target)
                 .map(|()| target)
                 .map_err(|e| format!("{e:#}"));
@@ -218,7 +214,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(recovery_copy(&report), Some(PathBuf::from(&path)));
-        std::fs::remove_dir_all(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
         assert_eq!(recovery_copy(&report), None);
     }
 

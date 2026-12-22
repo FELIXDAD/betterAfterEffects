@@ -12,9 +12,11 @@ use crate::session::SharedSession;
 use crate::{CompositionViewer, ProjectPanel, TimelinePanel};
 
 mod effects_in_use;
+mod frame_rates;
 mod layer_cache;
 mod layer_panel;
 mod playback_4k;
+mod playback_expressions;
 mod playback_survey;
 mod playback_worker;
 
@@ -90,8 +92,7 @@ impl Harness {
 
     fn exec(&mut self, inv: &Invocation) {
         if inv.id == bae_ui::action::ids::REVERT_PREVIEW {
-            let group = bae_model::take_undo_group(&mut inv.params.clone());
-            self.stage.revert_group(&self.author, group.unwrap());
+            self.stage.end_preview();
             return;
         }
         let params = if inv.params.is_null() {
@@ -212,11 +213,12 @@ impl Harness {
     }
 
     /// Composition Settings is open: press `k` (Enter = OK, Escape = Cancel)
-    /// and return what OK asked for.
+    /// and return what OK asked for. Before that it may only preview.
     fn answer_dialog(&self, k: egui::Key) -> PanelRequests {
         assert!(self.dialogs().is_open(), "no dialog open");
         let first = self.dialog_frame(Vec::new());
-        assert!(first.invocations.is_empty());
+        let preview = |i: &Invocation| i.params[bae_model::PREVIEW] == true;
+        assert!(first.invocations.iter().all(preview), "{first:?}");
         self.dialog_frame(vec![key(k)])
     }
 
@@ -1689,13 +1691,14 @@ fn render_items_select_delete_and_queued_menu() {
         out.textures_delta.clear();
         out.platform_output.accesskit_update.unwrap()
     };
+    // Where to click a row: right of its columns, clear of their controls.
     let labels = |update: &egui::accesskit::TreeUpdate| -> Vec<(String, Pos2)> {
         update
             .nodes
             .iter()
             .filter_map(|(_, n)| {
                 let b = n.bounds()?;
-                let c = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+                let c = pos2(b.x1 as f32 - 20.0, ((b.y0 + b.y1) / 2.0) as f32);
                 Some((n.label()?.to_owned(), c))
             })
             .collect()
@@ -2487,6 +2490,129 @@ fn composition_settings_edit_is_one_undo_step() {
     assert_eq!(before(&h, &shape), shape_pos);
 }
 
+/// Composition Settings with Preview checked shows what is edited at once;
+/// unchecking it or Cancel shows the project as it is, and OK is one step.
+#[test]
+fn composition_settings_preview_leaves_no_trace_until_ok() {
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    let position =
+        |h: &Harness| query::static_value(&h.stage.prim(&solid).unwrap(), "transform:position");
+    let size = |h: &Harness| {
+        let info = query::comp_info(&h.stage, &comp).unwrap();
+        (info.width, info.height)
+    };
+    let edit = |h: &Harness, f: &dyn Fn(&mut crate::dialogs::CompSettings)| {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(crate::dialogs::Dialog::CompSettings(cs)) = d.open.as_mut() else {
+            panic!("Composition Settings is not open");
+        };
+        f(cs);
+    };
+    let settle = |h: &mut Harness, events: Vec<Event>| {
+        for events in [events, Vec::new()] {
+            let r = h.dialog_frame(events);
+            h.apply(r);
+        }
+    };
+    let (was, at) = (size(&h), position(&h));
+    let undo = h.stage.undo_label(&h.author).map(str::to_owned);
+    let open = Invocation::new(crate::actions::ids::COMP_SETTINGS);
+    h.action(&mut viewer, open.clone());
+    settle(&mut h, Vec::new());
+    assert!(!h.stage.has_preview(), "nothing edited yet");
+    edit(&h, &|cs| cs.values.width = 800);
+    settle(&mut h, Vec::new());
+    assert_eq!(size(&h), (800, was.1));
+    assert_ne!(position(&h), at, "the layers move with the anchor");
+    assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo);
+    // A frame with nothing new asks for nothing.
+    assert!(h.dialog_frame(Vec::new()).invocations.is_empty());
+
+    // An agent's edit meanwhile stays, and the preview comes back.
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "name", "value": {"type": "string", "value": "Agent"}}),
+    );
+    assert_eq!(size(&h), was);
+    settle(&mut h, Vec::new());
+    assert_eq!(size(&h), (800, was.1));
+
+    // Preview off and on.
+    edit(&h, &|cs| cs.set_preview(false));
+    settle(&mut h, Vec::new());
+    assert_eq!((size(&h), position(&h)), (was, at.clone()));
+    edit(&h, &|cs| cs.set_preview(true));
+    settle(&mut h, Vec::new());
+    assert_eq!(size(&h), (800, was.1));
+    // Back to the old width: nothing to show.
+    edit(&h, &|cs| cs.values.width = was.0);
+    settle(&mut h, Vec::new());
+    assert!(!h.stage.has_preview());
+
+    // Cancel.
+    edit(&h, &|cs| cs.values.width = 700);
+    settle(&mut h, Vec::new());
+    settle(&mut h, vec![key(egui::Key::Escape)]);
+    assert!(!h.dialogs().is_open());
+    assert_eq!((size(&h), position(&h)), (was, at.clone()));
+    assert_eq!(query::display_name_of(&h.stage, &solid), "Agent");
+
+    // OK: one step, and undoing it brings everything back.
+    h.action(&mut viewer, open);
+    edit(&h, &|cs| {
+        cs.values.width = 900;
+        cs.name = "Wide".into();
+    });
+    settle(&mut h, Vec::new());
+    edit(&h, &|cs| cs.values.height = 500);
+    settle(&mut h, Vec::new());
+    settle(&mut h, vec![key(egui::Key::Enter)]);
+    assert!(!h.dialogs().is_open() && !h.stage.has_preview());
+    assert_eq!(size(&h), (900, 500));
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!((size(&h), position(&h)), (was, at));
+    assert_eq!(query::display_name_of(&h.stage, &solid), "Agent");
+}
+
+/// Solid Settings of a layer's solid previews too: the new size shows at
+/// once, Cancel shows the old one and leaves nothing to undo.
+#[test]
+fn solid_settings_preview_and_cancel() {
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    let size = |h: &Harness| {
+        let item = bae_motion::solid::layer_solid(&h.stage, &solid).unwrap();
+        let info = bae_motion::solid::solid_info(&h.stage, &item).unwrap();
+        (info.width, info.height)
+    };
+    let (was, undo) = (size(&h), h.stage.undo_label(&h.author).map(str::to_owned));
+    h.session().lock().selected_layers = vec![solid.clone()];
+    h.action(
+        &mut viewer,
+        Invocation::new(crate::actions::ids::LAYER_SETTINGS),
+    );
+    {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(crate::dialogs::Dialog::SolidSettings(s)) = d.open.as_mut() else {
+            panic!("Solid Settings is not open");
+        };
+        s.values.width = was.0 + 40;
+    }
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    assert!(h.stage.has_preview());
+    assert_eq!(size(&h), (was.0 + 40, was.1));
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(size(&h), was);
+    assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo);
+}
+
 #[test]
 fn composition_settings_follows_the_project_panel_selection() {
     let mut h = Harness::new();
@@ -2852,8 +2978,8 @@ fn camera_and_light_settings_dialogs() {
 }
 
 /// Camera Settings with Preview (on when it opens, AE): the project shows a
-/// changed value at once; Cancel takes it back with nothing to redo; OK keeps
-/// what the preview applied as the dialog's one undo step.
+/// changed value at once; Cancel takes it back with nothing to redo; OK makes
+/// it the dialog's one undo step.
 #[test]
 fn camera_settings_preview_live() {
     use crate::dialogs::Dialog;
@@ -2897,7 +3023,7 @@ fn camera_settings_preview_live() {
     assert_eq!(zoom(&h), before, "Cancel takes the preview back");
     assert!(!h.stage.can_redo(&h.author));
     assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo_label);
-    // OK after a preview: nothing more to run; one step to undo.
+    // OK after a preview: one command, one step to undo.
     h.action(&mut viewer, settings());
     set_zoom(&h, 900.0);
     let r = h.dialog_frame(Vec::new());
@@ -2906,7 +3032,8 @@ fn camera_settings_preview_live() {
     let r = h.dialog_frame(Vec::new());
     h.apply(r);
     let r = h.answer_dialog(egui::Key::Enter);
-    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert_eq!(r.invocations.len(), 1, "{:?}", r.invocations);
+    h.apply(r);
     assert_eq!(zoom(&h), Some(Value::Float(950.0)));
     h.stage.undo(&h.author).unwrap();
     assert_eq!(zoom(&h), before, "one undo step");
@@ -3312,7 +3439,8 @@ fn double_l_reveals_the_imported_audio_layer_waveform() {
     )
     .unwrap();
     assert_eq!(
-        bae_media::audio::layer_file(&h.stage, &layer)
+        bae_media::audio::layer_footage(&h.stage, &layer)
+            .and_then(|asset| bae_media::audio::imported_from(&asset))
             .unwrap()
             .canonicalize()
             .unwrap(),
@@ -4832,7 +4960,11 @@ fn paint_and_brushes_panels_show_for_each_paint_tool() {
         crate::tools::Tool::Eraser,
     ] {
         tools.lock().set(tool);
-        h.frame("paint", &mut crate::paint_panels::PaintPanel, Vec::new());
+        h.frame(
+            "paint",
+            &mut crate::paint_panels::PaintPanel::default(),
+            Vec::new(),
+        );
         h.frame(
             "brushes",
             &mut crate::paint_panels::BrushesPanel::default(),
@@ -4868,8 +5000,8 @@ fn brush_drag_in_the_layer_panel_paints_one_stroke() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    // The 640 × 360 solid at 100 %, centred in the 1280 × 750 picture area.
-    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    // The 640 × 360 solid at 100 %, centred in the 1280 × 730 picture area.
+    let at = |x: f32, y: f32| pos2(320.0 + x, 185.0 + y);
     let mut r = PanelRequests::default();
     for (i, (x, y)) in [
         (10.0, 10.0),
@@ -4942,8 +5074,8 @@ fn puppet_pins_go_on_in_the_layer_panel() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    // The 640 × 360 solid at 100 %, centred in the 1280 × 750 picture area.
-    let at = pos2(320.0 + 100.0, 195.0 + 50.0);
+    // The 640 × 360 solid at 100 %, centred in the 1280 × 730 picture area.
+    let at = pos2(320.0 + 100.0, 185.0 + 50.0);
     let mut r = PanelRequests::default();
     for press in [None, Some(true), Some(false)] {
         let mut evs = Vec::new();
@@ -4983,8 +5115,8 @@ fn shift_continues_the_last_stroke_and_command_sizes_the_brush() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    // The 640 × 360 solid at 100 %, centred in the 1280 × 750 picture area.
-    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    // The 640 × 360 solid at 100 %, centred in the 1280 × 730 picture area.
+    let at = |x: f32, y: f32| pos2(320.0 + x, 185.0 + y);
     let drag = |h: &mut Harness, panel: &mut crate::layer_panel::LayerPanel, from, to, m| {
         let mut r = PanelRequests::default();
         for (i, p) in [from, from, to, to].into_iter().enumerate() {
@@ -5054,7 +5186,7 @@ fn paint_tool_modifiers_erase_sample_and_move_the_clone_source() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    let at = |x: f32, y: f32| pos2(320.0 + x, 185.0 + y);
     let drag = |h: &mut Harness, panel: &mut crate::layer_panel::LayerPanel, from, to, m| {
         let mut r = PanelRequests::default();
         for (i, p) in [from, from, to, to].into_iter().enumerate() {
@@ -5215,6 +5347,43 @@ fn new_folder_and_open_layer() {
     h.session().lock().selected_layers = vec![solid.clone()];
     h.action(&mut viewer, Invocation::new(ids::OPEN_LAYER_SOURCE));
     assert_eq!(h.session().lock().layer_panel, Some(solid));
+}
+
+/// A stroke's Dashes in the Timeline: the group is there on a solid stroke
+/// too (its + adds the first), then lists what was added and the Offset.
+#[test]
+fn a_stroke_lists_its_dashes() {
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let made = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [200.0, 100.0],
+               "stroke": {"color": [1.0, 1.0, 1.0, 1.0], "width": 4.0}}),
+    );
+    let layer = PrimPath::new(made["layer"].as_str().unwrap()).unwrap();
+    fn dashes(nodes: &[crate::props::Node]) -> Option<(String, Vec<String>)> {
+        nodes.iter().find_map(|n| match n {
+            crate::props::Node::Group { id, children, .. } if id.ends_with("#dashes") => {
+                let labels = children.iter().map(|c| match c {
+                    crate::props::Node::Prop { label, .. } => label.clone(),
+                    crate::props::Node::Group { label, .. } => label.clone(),
+                });
+                Some((id.clone(), labels.collect()))
+            }
+            crate::props::Node::Group { children, .. } => dashes(children),
+            crate::props::Node::Prop { .. } => None,
+        })
+    }
+    let listed = |h: &Harness| dashes(&crate::props::layer_tree(&h.stage, &layer)).unwrap();
+    let (id, none) = listed(&h);
+    assert!(none.is_empty(), "{none:?}");
+    let stroke = crate::session::group_prim(id.strip_suffix("#dashes").unwrap()).unwrap();
+    for _ in 0..3 {
+        h.run("shape.add_dash", json!({ "strokes": [stroke] }));
+    }
+    assert_eq!(listed(&h).1, ["Dash", "Gap", "Dash 2", "Offset"]);
+    h.run("shape.remove_dash", json!({ "strokes": [stroke] }));
+    assert_eq!(listed(&h).1, ["Dash", "Gap", "Offset"]);
 }
 
 /// Camera Options, Light Options (by light type) and a 3D layer's Material

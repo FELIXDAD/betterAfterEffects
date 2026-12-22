@@ -204,33 +204,104 @@ fn shape_item_attrs(ty: &PrimType) -> &'static [&'static str] {
     } else if *ty == PrimType::PATH {
         &["path"]
     } else if *ty == PrimType::FILL {
-        &["color", "opacity"]
+        &["composite", "fill_rule", "color", "opacity"]
     } else if *ty == PrimType::STROKE {
-        &["color", "opacity", "width"]
+        &[
+            "composite",
+            "color",
+            "opacity",
+            "width",
+            "line_cap",
+            "line_join",
+            "miter_limit",
+        ]
     } else if *ty == PrimType::GRADIENT_FILL {
         &[
+            "composite",
+            "fill_rule",
             "gradient_type",
             "start_point",
             "end_point",
             "highlight_length",
             "highlight_angle",
+            "gradient_scale",
+            "gradient_rotation",
             "colors",
             "opacity",
         ]
     } else if *ty == PrimType::GRADIENT_STROKE {
         &[
+            "composite",
             "gradient_type",
             "start_point",
             "end_point",
             "highlight_length",
             "highlight_angle",
+            "gradient_scale",
+            "gradient_rotation",
             "colors",
             "opacity",
             "width",
+            "line_cap",
+            "line_join",
+            "miter_limit",
         ]
     } else {
         &[]
     }
+}
+
+/// A stroke's Dashes (the ones added, then the Offset), Taper and Wave
+/// groups; `id` is the stroke's own row.
+fn stroke_groups(stage: &Stage, stroke: &PrimPath, id: &str) -> Vec<Node> {
+    let token = |attr: &str| {
+        stage
+            .prim(stroke)
+            .and_then(|v| query::static_value(&v, attr))
+            .and_then(|v| v.as_str().map(str::to_owned))
+    };
+    let mut dashes = bae_motion::shape_dash::dashes(stage, stroke);
+    if !dashes.is_empty() {
+        dashes.push("dash_offset");
+    }
+    let taper: &[&str] = if token("taper:units").as_deref() == Some("pixels") {
+        &[
+            "taper:units",
+            "taper:start_length_px",
+            "taper:end_length_px",
+        ]
+    } else {
+        &["taper:units", "taper:start_length", "taper:end_length"]
+    };
+    let widths = [
+        "taper:start_width",
+        "taper:end_width",
+        "taper:start_ease",
+        "taper:end_ease",
+    ];
+    let wave = [
+        "wave:amount",
+        "wave:units",
+        if token("wave:units").as_deref() == Some("cycles") {
+            "wave:cycles"
+        } else {
+            "wave:wavelength"
+        },
+        "wave:phase",
+    ];
+    let group = |key: &str, label: &str, attrs: Vec<&str>| Node::Group {
+        id: format!("{id}#{key}"),
+        label: tr(label).to_owned(),
+        children: attrs
+            .into_iter()
+            .map(|a| prop(stage, stroke, a, false))
+            .collect(),
+    };
+    vec![
+        group("dashes", "Dashes", dashes),
+        group("taper", "Taper", [taper, &widths].concat()),
+        group("wave", "Wave", wave.to_vec()),
+    ]
 }
 
 const SHAPE_TRANSFORM: &[&str] = &[
@@ -287,11 +358,17 @@ fn shape_nodes(stage: &Stage, parent: &PrimPath, layer: &PrimPath, out: &mut Vec
             // radial.
             let linear = query::static_value(&view, "gradient_type")
                 .is_some_and(|v| v.as_str() == Some("linear"));
+            // And a stroke's Miter Limit only with miter joins.
+            let mitred =
+                query::static_value(&view, "line_join").is_none_or(|v| v.as_str() == Some("miter"));
             for a in shape_item_attrs(&ty) {
-                if linear && a.starts_with("highlight_") {
+                if linear && a.starts_with("highlight_") || !mitred && *a == "miter_limit" {
                     continue;
                 }
                 children.push(prop(stage, &c, a, false));
+            }
+            if ty == PrimType::STROKE || ty == PrimType::GRADIENT_STROKE {
+                children.extend(stroke_groups(stage, &c, &id));
             }
         }
         out.push(Node::Group {
@@ -314,7 +391,14 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             Node::Group {
                 id: format!("{layer}#more_options"),
                 label: tr("More Options").to_owned(),
-                children: vec![prop(stage, layer, "text:fill_and_stroke", three_d)],
+                children: [
+                    "text:anchor_grouping",
+                    "text:grouping_alignment",
+                    "text:fill_and_stroke",
+                    "text:character_blend",
+                ]
+                .map(|attr| prop(stage, layer, attr, three_d))
+                .into(),
             },
         ];
         for (i, a) in bae_motion::text_animators::animators_of(stage, layer)
@@ -423,7 +507,7 @@ pub(crate) fn layer_tree(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             children: essential,
         });
     }
-    if bae_media::audio::layer_file(stage, layer).is_some() {
+    if bae_media::audio::layer_footage(stage, layer).is_some() {
         out.push(Node::Group {
             id: format!("{layer}#audio"),
             label: tr("Audio").to_owned(),
@@ -655,7 +739,7 @@ pub(crate) fn light_options(stage: &Stage, layer: &PrimPath) -> Vec<&'static str
 }
 
 /// Animator properties in AE's order.
-const ANIMATOR_ATTRS: [&str; 27] = [
+const ANIMATOR_ATTRS: [&str; 29] = [
     "animator:anchor_point",
     "animator:position",
     "animator:scale",
@@ -676,9 +760,11 @@ const ANIMATOR_ATTRS: [&str; 27] = [
     "animator:stroke_brightness",
     "animator:stroke_opacity",
     "animator:stroke_width",
+    "animator:tracking_type",
     "animator:tracking",
     "animator:line_anchor",
     "animator:line_spacing",
+    "animator:character_alignment",
     "animator:character_range",
     "animator:character_value",
     "animator:character_offset",
@@ -817,13 +903,24 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             let match_name = query::static_value(&v, "match_name")
                 .and_then(|m| m.as_str().map(str::to_owned))
                 .unwrap_or_default();
+            let controls = crate::effects::instance_controls(stage, &e);
+            let control = |id: u32| controls.as_ref()?.get(&id);
             let mut children: Vec<Node> = params
                 .into_iter()
+                .filter(|a| {
+                    !bae_model::effect::param_id(a)
+                        .and_then(control)
+                        .is_some_and(|u| u.hidden)
+                })
                 .map(|a| Node::Prop {
                     path: e.clone(),
                     attr: a.to_owned(),
                     label: bae_model::effect::param_id(a)
-                        .and_then(|id| crate::effects::param_label_of(&match_name, id))
+                        .and_then(|id| {
+                            control(id)
+                                .map(|u| u.name.clone())
+                                .or_else(|| crate::effects::param_label_of(&match_name, id))
+                        })
                         .unwrap_or_else(|| {
                             format!("{} {}", tr("Param"), a.trim_start_matches("param:"))
                         }),

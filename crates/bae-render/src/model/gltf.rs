@@ -1,6 +1,6 @@
 //! glTF 2.0 (`.gltf` with external, embedded or data-URI buffers, and binary
 //! `.glb`): the default scene's meshes through the node hierarchy, their
-//! metallic-roughness materials and base colour textures. Animation, skins and
+//! metallic-roughness materials and per-slot texture coordinates. Animation, skins and
 //! morph targets are not read (the model is drawn at rest).
 
 use std::path::Path;
@@ -8,7 +8,7 @@ use std::path::Path;
 use glam::{Mat3, Mat4, Quat, Vec3};
 use serde_json::Value as Json;
 
-use super::{Material, Model, ModelCamera, ModelLight, Part, Texture};
+use super::{AlphaMode, Material, Model, ModelCamera, ModelLight, Part, Texture, TextureMap};
 
 const GLB_MAGIC: u32 = 0x4654_6C67; // "glTF"
 const CHUNK_JSON: u32 = 0x4E4F_534A;
@@ -23,44 +23,95 @@ pub(super) fn load(path: &Path) -> Result<Model, String> {
         (bytes.as_slice(), None)
     };
     let doc: Json = serde_json::from_slice(json).map_err(|e| format!("glTF: {e}"))?;
+    compression(&doc).map_err(|codec| format!("glTF: unsupported compression: {codec}"))?;
     let reader = Reader::new(&doc, dir, bin)?;
     reader.model()
 }
 
-/// The model's box in file space from the JSON alone: each mesh's POSITION
-/// accessor `min` / `max` (required by glTF) through its node's matrix.
-pub(super) fn quick_bounds(path: &Path) -> Option<[[f32; 3]; 2]> {
-    let bytes = std::fs::read(path).ok()?;
-    let json = if bytes.len() >= 12 && u32_at(&bytes, 0) == GLB_MAGIC {
-        glb_chunks(&bytes).ok()?.0
-    } else {
-        bytes.as_slice()
+/// Optional extensions with complete fallback data can still be displayed.
+fn compression(doc: &Json) -> Result<(), &'static str> {
+    let required = |key| {
+        arr(doc, "extensionsRequired")
+            .iter()
+            .any(|n| n.as_str() == Some(key))
     };
-    let doc: Json = serde_json::from_slice(json).ok()?;
-    let scene = index(&doc, "scene").unwrap_or(0);
-    let roots: Vec<usize> = match arr(&doc, "scenes").get(scene) {
+    let draco = "KHR_draco_mesh_compression";
+    if required(draco)
+        || arr(doc, "meshes")
+            .iter()
+            .flat_map(|m| arr(m, "primitives"))
+            .any(|p| {
+                p["extensions"].get(draco).is_some()
+                    && p["attributes"]["POSITION"]
+                        .as_u64()
+                        .and_then(|i| arr(doc, "accessors").get(i as usize))
+                        .is_none_or(|a| index(a, "bufferView").is_none())
+            })
+    {
+        return Err("Draco (KHR_draco_mesh_compression)");
+    }
+    let basis = "KHR_texture_basisu";
+    if required(basis)
+        || arr(doc, "textures").iter().any(|t| {
+            let Some(img) = index(t, "source").and_then(|i| arr(doc, "images").get(i)) else {
+                return t["extensions"].get(basis).is_some();
+            };
+            img["mimeType"] == "image/ktx2"
+                || img["uri"].as_str().is_some_and(|u| {
+                    u.starts_with("data:image/ktx2") || u.ends_with(".ktx2") || u.ends_with(".KTX2")
+                })
+        })
+    {
+        return Err("KTX2 (KHR_texture_basisu)");
+    }
+    Ok(())
+}
+
+pub(super) fn probe(path: &Path) -> Result<Option<[[f32; 3]; 2]>, &'static str> {
+    let Ok(bytes) = std::fs::read(path) else {
+        return Ok(None);
+    };
+    let json = if bytes.len() >= 12 && u32_at(&bytes, 0) == GLB_MAGIC {
+        let Ok((json, _)) = glb_chunks(&bytes) else {
+            return Ok(None);
+        };
+        json
+    } else {
+        &bytes
+    };
+    let Ok(doc) = serde_json::from_slice(json) else {
+        return Ok(None);
+    };
+    compression(&doc)?;
+    Ok(quick_bounds(&doc))
+}
+
+/// The model's box from the POSITION accessors through the node hierarchy.
+fn quick_bounds(doc: &Json) -> Option<[[f32; 3]; 2]> {
+    let scene = index(doc, "scene").unwrap_or(0);
+    let roots: Vec<usize> = match arr(doc, "scenes").get(scene) {
         Some(s) => arr(s, "nodes")
             .iter()
             .filter_map(|n| n.as_u64().map(|v| v as usize))
             .collect(),
-        None => (0..arr(&doc, "nodes").len()).collect(),
+        None => (0..arr(doc, "nodes").len()).collect(),
     };
     let mut lo = [f32::MAX; 3];
     let mut hi = [f32::MIN; 3];
     let mut stack: Vec<(usize, Mat4, usize)> =
         roots.into_iter().map(|n| (n, Mat4::IDENTITY, 0)).collect();
     while let Some((n, parent, depth)) = stack.pop() {
-        let node = arr(&doc, "nodes").get(n)?;
+        let node = arr(doc, "nodes").get(n)?;
         if depth > 64 {
             return None;
         }
         let world = parent * local_matrix(node);
-        if let Some(mesh) = index(node, "mesh").and_then(|m| arr(&doc, "meshes").get(m)) {
+        if let Some(mesh) = index(node, "mesh").and_then(|m| arr(doc, "meshes").get(m)) {
             for prim in arr(mesh, "primitives") {
                 let Some(acc) = prim
                     .pointer("/attributes/POSITION")
                     .and_then(Json::as_u64)
-                    .and_then(|a| arr(&doc, "accessors").get(a as usize))
+                    .and_then(|a| arr(doc, "accessors").get(a as usize))
                 else {
                     continue;
                 };
@@ -166,6 +217,23 @@ fn index(j: &Json, key: &str) -> Option<usize> {
     j.get(key).and_then(Json::as_u64).map(|v| v as usize)
 }
 
+/// Validate before allocating (including interleaved vertex attributes).
+fn validate_range(
+    len: usize,
+    offset: usize,
+    stride: usize,
+    width: usize,
+    count: usize,
+) -> Result<(), String> {
+    if stride < width
+        || offset > len
+        || (count != 0 && (width > len - offset || count - 1 > (len - offset - width) / stride))
+    {
+        return Err("glTF: accessor past its view".into());
+    }
+    Ok(())
+}
+
 impl<'a> Reader<'a> {
     fn new(doc: &'a Json, dir: &'a Path, bin: Option<&[u8]>) -> Result<Self, String> {
         let mut buffers = Vec::new();
@@ -203,7 +271,7 @@ impl<'a> Reader<'a> {
         let at = num(v, "byteOffset", 0.0) as usize;
         let len = num(v, "byteLength", 0.0) as usize;
         let data = buffer
-            .get(at..at + len)
+            .get(at..at.saturating_add(len))
             .ok_or("glTF: buffer view past its buffer")?;
         Ok((data, index(v, "byteStride")))
     }
@@ -231,13 +299,12 @@ impl<'a> Reader<'a> {
             5125 | 5126 => 4,
             _ => return Err(format!("glTF: component type {kind}")),
         };
-        let mut out = vec![0.0f32; count * n];
-        let Some(view) = index(a, "bufferView") else {
-            return Ok((out, n));
-        };
+        let view = index(a, "bufferView").ok_or("glTF: accessor without data")?;
         let (data, stride) = self.view(view)?;
         let offset = num(a, "byteOffset", 0.0) as usize;
         let stride = stride.unwrap_or(size * n);
+        validate_range(data.len(), offset, stride, size * n, count)?;
+        let mut out = vec![0.0f32; count * n];
         for e in 0..count {
             for c in 0..n {
                 let at = offset + e * stride + c * size;
@@ -284,6 +351,7 @@ impl<'a> Reader<'a> {
             let (data, stride) = self.view(view)?;
             let offset = num(a, "byteOffset", 0.0) as usize;
             let stride = stride.unwrap_or(4);
+            validate_range(data.len(), offset, stride, 4, count)?;
             return (0..count)
                 .map(|e| {
                     let at = offset + e * stride;
@@ -296,34 +364,9 @@ impl<'a> Reader<'a> {
     }
 
     fn materials(&self) -> Vec<Material> {
-        arr(self.doc, "materials")
-            .iter()
-            .map(|m| {
-                let pbr = m.get("pbrMetallicRoughness").cloned().unwrap_or(Json::Null);
-                let base = arr(&pbr, "baseColorFactor");
-                let base_color = if base.len() == 4 {
-                    [0, 1, 2, 3].map(|k| base[k].as_f64().unwrap_or(1.0) as f32)
-                } else {
-                    [1.0; 4]
-                };
-                let emissive = arr(m, "emissiveFactor");
-                Material {
-                    base_color,
-                    base_texture: pbr.get("baseColorTexture").and_then(|t| index(t, "index")),
-                    metallic: num(&pbr, "metallicFactor", 1.0) as f32,
-                    roughness: num(&pbr, "roughnessFactor", 1.0) as f32,
-                    emissive: if emissive.len() == 3 {
-                        [0, 1, 2].map(|k| emissive[k].as_f64().unwrap_or(0.0) as f32)
-                    } else {
-                        [0.0; 3]
-                    },
-                    double_sided: m
-                        .get("doubleSided")
-                        .and_then(Json::as_bool)
-                        .unwrap_or(false),
-                }
-            })
-            .collect()
+        let mut materials: Vec<_> = arr(self.doc, "materials").iter().map(material).collect();
+        materials.push(material(&Json::Null));
+        materials
     }
 
     /// Textures by glTF texture index (unreadable images become white).
@@ -352,9 +395,8 @@ impl<'a> Reader<'a> {
     }
 
     fn model(&self) -> Result<Model, String> {
-        let mut materials = self.materials();
-        let default_material = materials.len();
-        materials.push(Material::default());
+        let materials = self.materials();
+        let default_material = materials.len() - 1;
         let mut parts: Vec<Part> = Vec::new();
         let scene = index(self.doc, "scene").unwrap_or(0);
         let roots: Vec<usize> = match arr(self.doc, "scenes").get(scene) {
@@ -448,10 +490,15 @@ impl<'a> Reader<'a> {
     }
 
     fn primitive(&self, prim: &Json, world: &Mat4, material: usize) -> Result<Part, String> {
-        let attrs = prim.get("attributes").cloned().unwrap_or(Json::Null);
-        let position = index(&attrs, "POSITION").ok_or("glTF: a primitive without positions")?;
-        let (p, _) = self.floats(position)?;
-        let normal_matrix = Mat3::from_mat4(*world).inverse().transpose();
+        let attrs = &prim["attributes"];
+        let position = index(attrs, "POSITION").ok_or("glTF: a primitive without positions")?;
+        let (p, width) = self.floats(position)?;
+        if width != 3 {
+            return Err("glTF: POSITION must be VEC3".into());
+        }
+        let linear = Mat3::from_mat4(*world);
+        let mirrored = linear.determinant() < 0.;
+        let normal_matrix = linear.inverse().transpose();
         let positions: Vec<[f32; 3]> = p
             .as_chunks::<3>()
             .0
@@ -462,36 +509,55 @@ impl<'a> Reader<'a> {
                     .to_array()
             })
             .collect();
-        let normals = match index(&attrs, "NORMAL") {
-            Some(i) => self
-                .floats(i)?
-                .0
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .map(|v| {
-                    (normal_matrix * Vec3::new(v[0], v[1], v[2]))
-                        .normalize_or_zero()
-                        .to_array()
-                })
-                .collect(),
-            None => Vec::new(),
+        let attribute = |name: &str, sizes: &[usize]| -> Result<(Vec<f32>, usize), String> {
+            let Some(accessor) = index(attrs, name) else {
+                return Ok((vec![], sizes[0]));
+            };
+            let (data, n) = self.floats(accessor)?;
+            if !sizes.contains(&n) || data.len() / n != positions.len() {
+                return Err(format!("glTF: invalid {name} accessor"));
+            }
+            Ok((data, n))
         };
-        let uvs = match index(&attrs, "TEXCOORD_0") {
-            Some(i) => self
-                .floats(i)?
-                .0
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|v| [v[0], v[1]])
-                .collect(),
-            None => Vec::new(),
-        };
-        let indices = match index(prim, "indices") {
+        let normals = attribute("NORMAL", &[3])?
+            .0
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|n| {
+                (normal_matrix * Vec3::from(*n))
+                    .normalize_or_zero()
+                    .to_array()
+            })
+            .collect();
+        let uvs = attribute("TEXCOORD_0", &[2])?.0.as_chunks::<2>().0.to_vec();
+        let uvs1 = attribute("TEXCOORD_1", &[2])?.0.as_chunks::<2>().0.to_vec();
+        let tangents = attribute("TANGENT", &[4])?
+            .0
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|&[x, y, z, w]| {
+                (linear * Vec3::new(x, y, z))
+                    .normalize_or_zero()
+                    .extend(if mirrored { -w } else { w })
+                    .to_array()
+            })
+            .collect();
+        let (colors, components) = attribute("COLOR_0", &[3, 4])?;
+        let colors = colors
+            .chunks_exact(components)
+            .map(|c| [c[0], c[1], c[2], c.get(3).copied().unwrap_or(1.)])
+            .collect();
+        let mut indices = match index(prim, "indices") {
             Some(i) => self.indices(i)?,
             None => (0..positions.len() as u32).collect(),
         };
+        if mirrored {
+            for t in indices.as_chunks_mut::<3>().0 {
+                t.swap(1, 2);
+            }
+        }
         if indices.iter().any(|&i| i as usize >= positions.len()) {
             return Err("glTF: an index past the vertices".into());
         }
@@ -499,10 +565,105 @@ impl<'a> Reader<'a> {
             positions,
             normals,
             uvs,
+            uvs1,
+            tangents,
+            colors,
             indices,
             material,
         })
     }
+}
+
+fn texture_map(info: &Json) -> Option<TextureMap> {
+    let idx = index(info, "index")?;
+    let transform = &info["extensions"]["KHR_texture_transform"];
+    let uv1 = index(transform, "texCoord").or_else(|| index(info, "texCoord")) == Some(1);
+    let v = |name: &str, i: usize, default| transform[name][i].as_f64().unwrap_or(default) as f32;
+    let (sin, cos) = (num(transform, "rotation", 0.) as f32).sin_cos();
+    let (x, y) = (v("scale", 0, 1.), v("scale", 1, 1.));
+    Some(TextureMap {
+        index: idx,
+        uv1,
+        transform: [
+            [cos * x, -sin * y, v("offset", 0, 0.)],
+            [sin * x, cos * y, v("offset", 1, 0.)],
+        ],
+    })
+}
+
+fn material(m: &Json) -> Material {
+    let pbr = &m["pbrMetallicRoughness"];
+    let ext = &m["extensions"];
+    let transmission = &ext["KHR_materials_transmission"];
+    let strength = num(
+        &ext["KHR_materials_emissive_strength"],
+        "emissiveStrength",
+        1.,
+    ) as f32;
+    Material {
+        base_color: [0, 1, 2, 3].map(|i| pbr["baseColorFactor"][i].as_f64().unwrap_or(1.) as f32),
+        base_texture: texture_map(&pbr["baseColorTexture"]),
+        metallic: num(pbr, "metallicFactor", 1.) as f32,
+        roughness: num(pbr, "roughnessFactor", 1.) as f32,
+        metallic_roughness_texture: texture_map(&pbr["metallicRoughnessTexture"]),
+        normal_texture: texture_map(&m["normalTexture"]),
+        normal_scale: num(&m["normalTexture"], "scale", 1.) as f32,
+        occlusion_texture: texture_map(&m["occlusionTexture"]),
+        occlusion_strength: num(&m["occlusionTexture"], "strength", 1.) as f32,
+        emissive: [0, 1, 2]
+            .map(|i| m["emissiveFactor"][i].as_f64().unwrap_or(0.) as f32 * strength),
+        emissive_texture: texture_map(&m["emissiveTexture"]),
+        ior: num(&ext["KHR_materials_ior"], "ior", 1.5) as f32,
+        transmission: num(transmission, "transmissionFactor", 0.) as f32,
+        transmission_texture: texture_map(&transmission["transmissionTexture"]),
+        double_sided: m["doubleSided"].as_bool().unwrap_or(false),
+        alpha_mode: match m["alphaMode"].as_str() {
+            Some("MASK") => AlphaMode::Mask(num(m, "alphaCutoff", 0.5) as f32),
+            Some("BLEND") => AlphaMode::Blend,
+            _ => AlphaMode::Opaque,
+        },
+    }
+}
+
+/// Accumulate tangent frames in the normal map's UV set, then orthogonalize.
+/// A collapsed UV triangle contributes nothing, never NaNs.
+pub(super) fn tangents(part: &Part, map: TextureMap) -> Vec<[f32; 4]> {
+    let coords = if map.uv1 && !part.uvs1.is_empty() {
+        &part.uvs1
+    } else {
+        &part.uvs
+    };
+    let mut frames = vec![(Vec3::ZERO, Vec3::ZERO); part.positions.len()];
+    for tri in part.indices.as_chunks::<3>().0 {
+        let [a, b, c] = tri.map(|i| Vec3::from(part.positions[i as usize]));
+        let [u, v, w] = tri.map(|i| {
+            let [x, y] = coords[i as usize];
+            glam::Vec2::from(map.transform.map(|[s, t, _]| s * x + t * y))
+        });
+        let (du, dv) = (v - u, w - u);
+        let det = du.perp_dot(dv);
+        if det.abs() < 1e-12 {
+            continue;
+        }
+        let t = ((b - a) * dv.y - (c - a) * du.y) / det;
+        let bt = ((c - a) * du.x - (b - a) * dv.x) / det;
+        for &i in tri {
+            frames[i as usize].0 += t;
+            frames[i as usize].1 += bt;
+        }
+    }
+    frames
+        .into_iter()
+        .zip(&part.normals)
+        .map(|((t, b), n)| {
+            let n = Vec3::from(*n);
+            let t = (t - n * t.dot(n))
+                .try_normalize()
+                .unwrap_or_else(|| n.any_orthonormal_vector());
+            t.extend(if n.cross(t).dot(b) < 0. { -1. } else { 1. })
+                .to_array()
+        })
+        .collect()
 }
 
 /// A node's own transform: `matrix`, or translation · rotation · scale.
@@ -535,6 +696,32 @@ fn local_matrix(node: &Json) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compression_requires_a_readable_fallback() {
+        use serde_json::json;
+        let mut doc = json!({
+            "accessors":[{}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},
+                "extensions":{"KHR_draco_mesh_compression":{}}}]}],
+            "images":[{"uri":"base.png"},{"mimeType":"image/ktx2"}],
+            "textures":[{"extensions":{"KHR_texture_basisu":{"source":1}}}]
+        });
+        assert!(compression(&doc).unwrap_err().contains("Draco"));
+        doc["accessors"][0]["bufferView"] = json!(0);
+        assert!(compression(&doc).unwrap_err().contains("KTX2"));
+        doc["textures"][0]["source"] = json!(0);
+        assert!(compression(&doc).is_ok());
+        doc["extensionsRequired"] = json!(["KHR_texture_basisu"]);
+        assert!(compression(&doc).unwrap_err().contains("KTX2"));
+    }
+
+    #[test]
+    fn strided_attributes_must_fit_before_allocation() {
+        assert!(validate_range(36, 8, 16, 12, 2).is_ok());
+        assert!(validate_range(35, 8, 16, 12, 2).is_err());
+        assert!(validate_range(36, 0, 16, 12, usize::MAX).is_err());
+    }
 
     #[test]
     fn reads_a_triangle_through_its_node() {

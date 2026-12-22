@@ -233,6 +233,9 @@ fn call_system(command: &str) -> Result<Value> {
     Ok(json!(String::from_utf8_lossy(&out.stdout)))
 }
 
+/// Length and time of a file, if it is there.
+type FileStamp = Option<(u64, Option<std::time::SystemTime>)>;
+
 #[derive(Clone)]
 pub struct Desktop(Arc<State>);
 
@@ -243,9 +246,15 @@ struct Sampler {
     engine: crate::gpu_preview::RenderEngine,
     sources: Option<u64>,
     project: Option<(u64, u64, usize)>,
+    /// The project's file the engine finds footage from, as it was then: a
+    /// save may put other footage into it.
+    footage: Option<(PathBuf, FileStamp)>,
 }
 
 /// Runs an app action after the current script run ([`Desktop::use_actions`]).
+/// See [`Desktop::use_gpu_source`].
+type GpuSource = Arc<dyn Fn() -> Result<Arc<bae_gpu::GpuContext>> + Send + Sync>;
+
 type RunAction = Arc<dyn Fn(bae_ui::Invocation) + Send + Sync>;
 
 struct State {
@@ -256,7 +265,7 @@ struct State {
     prefs: Mutex<Weak<bae_prefs::PrefsStore>>,
     /// `Folder.current`, once a script sets it.
     current: Mutex<Option<PathBuf>>,
-    sockets: Mutex<sockets::Clients>,
+    sockets: sockets::Clients,
     events: Mutex<Vec<(String, String)>>,
     settings: Mutex<Settings>,
     settings_file: Option<PathBuf>,
@@ -268,6 +277,8 @@ struct State {
     /// The app's GPU, once it has one (`use_gpu`), and the renderer that
     /// draws what scripts' `sampleImage` reads.
     gpu: Mutex<Option<Arc<bae_gpu::GpuContext>>>,
+    /// Makes one when a script first draws, without a window (`bae mcp`).
+    gpu_source: Mutex<Option<GpuSource>>,
     /// The renderer scripts draw with.
     sampler: Mutex<Option<Sampler>>,
     /// Layer sources (shape layers …) and effects other modules registered,
@@ -312,7 +323,7 @@ impl Desktop {
         Self(Arc::new(State {
             prefs: Mutex::default(),
             current: Mutex::default(),
-            sockets: Mutex::default(),
+            sockets: Default::default(),
             events: Mutex::default(),
             settings: Mutex::new(settings),
             settings_file: file,
@@ -320,6 +331,7 @@ impl Desktop {
             project,
             picker: Mutex::default(),
             gpu: Mutex::default(),
+            gpu_source: Mutex::default(),
             sampler: Mutex::default(),
             sources: Mutex::default(),
             effects: Mutex::default(),
@@ -339,15 +351,25 @@ impl Desktop {
             &mut crate::gpu_preview::RenderEngine,
         ) -> std::result::Result<(), bae_render::RenderError>,
     ) -> Result<()> {
-        let gpu = self.0.gpu.lock().unwrap().clone();
-        let gpu = gpu.ok_or("rendering needs the GPU")?;
+        let gpu = self.gpu()?;
         let mut slot = self.0.sampler.lock().unwrap();
         let sampler = slot.get_or_insert_with(|| Sampler {
             engine: crate::gpu_preview::RenderEngine::new(gpu, 0),
             sources: None,
             project: None,
+            footage: None,
         });
         let engine = &mut sampler.engine;
+        let place = self.0.project.get().map(|path| {
+            let meta = std::fs::metadata(&path).ok();
+            let stamp = meta.map(|m| (m.len(), m.modified().ok()));
+            (path, stamp)
+        });
+        if sampler.footage != place {
+            let path = place.as_ref().map(|(path, _)| path.as_path());
+            engine.anim.set_assets(bae_render::AssetFiles::open(path));
+            sampler.footage = place;
+        }
         if let Some(sources) = self.0.sources.lock().unwrap().as_ref()
             && sampler.sources != Some(sources.generation())
         {
@@ -403,7 +425,7 @@ impl Desktop {
             use bae_render::CompEvaluator;
             engine.anim.set_image_samples(Some(samples.clone()));
             let mut rc = engine.anim.evaluate(stage, &comp, time)?;
-            for _ in 0..4 {
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
                     break;
                 }
@@ -441,6 +463,26 @@ impl Desktop {
         let run = self.0.actions.lock().unwrap().clone();
         run.ok_or("the app's commands are unavailable without its window")?(invocation);
         Ok(Value::Null)
+    }
+
+    /// The GPU made by `make` when a script first draws: for `bae mcp`, whose
+    /// scripts have no window's GPU.
+    pub fn use_gpu_source(
+        &self,
+        make: impl Fn() -> Result<Arc<bae_gpu::GpuContext>> + Send + Sync + 'static,
+    ) {
+        *self.0.gpu_source.lock().unwrap() = Some(Arc::new(make));
+    }
+
+    fn gpu(&self) -> Result<Arc<bae_gpu::GpuContext>> {
+        let mut gpu = self.0.gpu.lock().unwrap();
+        if gpu.is_none()
+            && let Some(make) = self.0.gpu_source.lock().unwrap().clone()
+        {
+            *gpu = Some(make()?);
+        }
+        gpu.clone()
+            .ok_or_else(|| "rendering needs the GPU".to_owned())
     }
 
     /// The app's GPU: scripts' `sampleImage` draws with it.
@@ -531,12 +573,6 @@ impl Desktop {
                 }
                 *self.0.current.lock().unwrap() = Some(path);
                 Ok(json!(true))
-            }
-            "socketOpen" | "socketRead" | "socketWrite" | "socketClose" => {
-                if op != "socketClose" {
-                    self.check_write()?;
-                }
-                self.0.sockets.lock().unwrap().call(op, args)
             }
             "mayWrite" => Ok(json!(self.may_write())),
             #[cfg(windows)]
@@ -810,8 +846,20 @@ impl bae_script::ScriptApplication for Desktop {
         })
     }
 
-    fn call(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
+    fn call(
+        &self,
+        scope: &bae_script::RunScope,
+        stage: &Stage,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value> {
         match op {
+            "socketOpen" | "socketRead" | "socketWrite" | "socketClose" => {
+                if op != "socketClose" {
+                    self.check_write()?;
+                }
+                self.0.sockets.call(Some(scope), op, args)
+            }
             "dispatchEvent" => {
                 let kind = args["type"].as_str().filter(|s| !s.is_empty()).ok_or("missing event type")?;
                 let data = args["data"].as_str().ok_or("missing event data")?;

@@ -5,6 +5,13 @@ use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
 use bae_model::gradient::GradientColors;
 use bae_model::{Keyframe, Time};
 
+/// A stroke's Dashes group, and the ends of its properties' match names in
+/// AE's order.
+const DASHES: &str = "ADBE Vector Stroke Dashes";
+const DASH_ORDER: [&str; 7] = [
+    "Dash 1", "Gap 1", "Dash 2", "Gap 2", "Dash 3", "Gap 3", "Offset",
+];
+
 /// The id of `t`'s mask at `path` (its place among the masks, as `masks`
 /// writes them).
 pub(super) fn mask_id(t: &PrimTree, path: &str) -> Option<u32> {
@@ -476,15 +483,37 @@ impl Chunks {
         units: [f64; 2],
         roto: bool,
     ) -> Result<()> {
+        self.path_of(mn, a, timing, units, roto, None)
+    }
+    /// The path of paint stroke `t`: with how it was drawn.
+    pub(super) fn stroke_path(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 2],
+        t: &PrimTree,
+    ) -> Result<()> {
+        self.path_of(mn, a, timing, units, false, Some(t))
+    }
+    fn path_of(
+        &mut self,
+        mn: &str,
+        a: &AttrSpec,
+        timing: Timing,
+        units: [f64; 2],
+        roto: bool,
+        stroke: Option<&PrimTree>,
+    ) -> Result<()> {
         let mut shapes = Self::default();
         let aspect = units[0] / units[1];
         let keys = timing.in_layer_order(&a.keyframes);
         let mut tdbs = if keys.is_empty() {
-            shapes.list(b"shap", shape(a.value.as_ref(), units, roto)?);
+            shapes.list(b"shap", shape(a.value.as_ref(), units, roto, stroke)?);
             Self::split(timing, &[], Some(aspect))
         } else {
             for (_, k) in &keys {
-                shapes.list(b"shap", shape(Some(&k.value), units, roto)?);
+                shapes.list(b"shap", shape(Some(&k.value), units, roto, stroke)?);
             }
             Self::path_keys(timing, &keys, aspect)?
         };
@@ -493,6 +522,7 @@ impl Chunks {
             debug_assert_eq!(&tdbs.0[..4], b"tdsb");
             tdbs.0[8] |= 1;
         }
+        tdbs.expression(a);
         let mut stream = Self::default();
         stream.list(b"tdbs", tdbs);
         stream.list(b"omks", shapes);
@@ -556,6 +586,48 @@ impl Chunks {
         Ok(())
     }
 
+    /// The motion trackers of layer `t` (its id: `layer`). `target` finds
+    /// what a tracker's motion goes to: a layer's id, and the number of an
+    /// effect of it.
+    pub(super) fn trackers(
+        &mut self,
+        t: &PrimTree,
+        timing: Timing,
+        layer: u32,
+        target: &dyn Fn(&str) -> Option<trackers::Target>,
+    ) -> Result<()> {
+        let trackers = children(&t.children, trackers::FOLDER);
+        if trackers.is_empty() {
+            return Ok(());
+        }
+        let mut group = Self::group("-_0_/-");
+        for t in trackers {
+            let to = reference(t, "target").and_then(target);
+            let param = string(t, "target_property").and_then(bae_model::effect::param_id);
+            let to = to.map(|(layer, effect)| (layer, effect.zip(param)));
+            let (info, to, options) = trackers::settings(t, layer, to);
+            group.match_name("ADBE MTracker");
+            group.leaf(b"tver", &[0, 3, 0, 0]);
+            group.leaf(b"mtif", &info);
+            group.leaf(b"mtpr", &to);
+            group.number(b"tpds", options.len() as u32);
+            group.leaf(b"mtpd", &options);
+            let mut points = Self::named(t);
+            for p in trackers::points(t) {
+                let mut props = Self::named(&p);
+                for (mn, _) in trackers::POINT {
+                    if let Some(a) = p.spec.attrs.get(&names::encode_names(&[mn])) {
+                        props.property(mn, a, timing, [1.; 3])?;
+                    }
+                }
+                points.subgroup("ADBE MTracker Pt", props);
+            }
+            group.list(b"tdgp", points.end());
+        }
+        self.subgroup("ADBE MTrackers", group);
+        Ok(())
+    }
+
     pub(super) fn vectors(&mut self, t: &PrimTree, timing: Timing, root: bool) -> Result<()> {
         let mut group = Self::group("-_0_/-");
         group.0[10] = 4;
@@ -587,7 +659,16 @@ impl Chunks {
         prefix: &[&str],
     ) -> Result<()> {
         let mut groups = std::collections::BTreeSet::new();
-        for (k, a) in &t.spec.attrs {
+        let mut attrs: Vec<_> = t.spec.attrs.iter().collect();
+        // A stroke's dashes in the order AE adds them (Dash, Gap, Dash 2 …).
+        if prefix == [DASHES] {
+            attrs.sort_by_key(|(k, _)| {
+                let path = names::decode(k).unwrap_or_default();
+                let mn = path.last().map_or("", |s| s.match_name.as_str());
+                DASH_ORDER.iter().position(|d| mn.ends_with(d))
+            });
+        }
+        for (k, a) in attrs {
             let Some(path) = names::decode(k) else {
                 continue;
             };
@@ -629,8 +710,14 @@ impl Chunks {
 }
 
 /// One path value; a RotoBezier path also gets its vertices' tensions
-/// (AE writes 1 for each, then works the tangents out from them).
-fn shape(v: Option<&Value>, units: [f64; 2], roto: bool) -> Result<Chunks> {
+/// (AE writes 1 for each, then works the tangents out from them), a paint
+/// `stroke`'s how it was drawn.
+fn shape(
+    v: Option<&Value>,
+    units: [f64; 2],
+    roto: bool,
+    stroke: Option<&PrimTree>,
+) -> Result<Chunks> {
     let Some(Value::Bezier(p)) = v else {
         return Err(format_error("expected Bezier path"));
     };
@@ -686,6 +773,9 @@ fn shape(v: Option<&Value>, units: [f64; 2], roto: bool) -> Result<Chunks> {
     let mut shape = Chunks::default();
     shape.leaf(b"shph", &header);
     shape.grouped_records(8, 4, 3, &data);
+    if let Some(t) = stroke {
+        shape.list(b"pnts", super::paint::drawing(t, p));
+    }
     let tensions: Vec<u8> = if roto {
         (0..n).flat_map(|_| 1f32.to_be_bytes()).collect()
     } else {

@@ -220,7 +220,12 @@ fn store_traces(ui: &Ui, cx: &mut PanelContext<'_>, comp: &EvaluatedComp) {
         .flat_map(|l| &l.effects)
         .filter(|e| e.match_name == bae_render::puppet::PUPPET_EFFECT)
     {
-        let stored = matches!(e.param(OUTLINES), Some(Value::FloatList(f)) if !f.is_empty());
+        // A project from AE brings its own.
+        let stored = match e.param(OUTLINES) {
+            Some(Value::FloatList(f)) => !f.is_empty(),
+            Some(Value::Bytes(b)) => !b.is_empty(),
+            _ => false,
+        };
         if !stored && let Some(outlines) = take_trace(&e.path) {
             cx.invoke_with(
                 "puppet.set_mesh",
@@ -242,7 +247,7 @@ pub(crate) struct PuppetFrame {
 
 /// Mesh ▸ Show: the `selected` layers' Puppet meshes, deformed by their pins.
 fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painter: &Painter) {
-    use bae_effects::effects::puppet::{DENSITY, EXPANSION, OUTLINES, REFINEMENT, deform, mesh_of};
+    use bae_effects::effects::puppet::{DENSITY, ENGINE, EXPANSION, REFINEMENT, pins_of, rig};
     let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(250, 215, 40, 150));
     for layer in crate::common::layers_in(comp, selected) {
         let Some((min, max)) = crate::render::effect_bounds(comp, layer) else {
@@ -260,22 +265,23 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
                 max.x.ceil() as i32,
                 max.y.ceil() as i32,
             );
-            let mesh = mesh_of(
-                e.param(OUTLINES),
+            let pins = pins_of(&e.children, e.param(ENGINE).and_then(Value::as_f64));
+            let rig = rig(
+                &pins,
                 bounds,
-                num(EXPANSION, 3.0),
+                |id| e.param(id),
                 num(DENSITY, 10.0),
+                num(EXPANSION, 3.0),
             );
-            let pins = bae_render::puppet::pins(&e.children);
-            let rounds = num(REFINEMENT, 20.0).round().clamp(1.0, 20.0) as usize;
-            let at: Vec<Pos2> = deform(&mesh, &pins, rounds)
+            let at: Vec<Pos2> = rig
+                .pose(&pins, num(REFINEMENT, 20.0))
                 .into_iter()
                 .map(|p| {
                     let w = layer.effect_to_comp().transform_point3(p.extend(0.0));
                     view.to_screen(DVec2::new(w.x, w.y))
                 })
                 .collect();
-            for t in &mesh.tris {
+            for t in &rig.mesh.tris {
                 let [a, b, c] = t.map(|i| at[i as usize]);
                 painter.line_segment([a, b], stroke);
                 painter.line_segment([b, c], stroke);

@@ -1,0 +1,363 @@
+//! Effects that need no more of a shape or text than its own pixels: the
+//! render graph draws them there instead of on the whole composition
+//! ([`Effect::ink_output`]).
+
+use std::sync::Arc;
+
+use glam::DVec2;
+
+use bae_model::{EffectDef, PrimPath, Time};
+use bae_render::effect::{LayerDependency, MaskSelect};
+use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
+
+use crate::categories::distort;
+use crate::effects::color::levels;
+use crate::params::Params;
+
+/// Effects that leave transparent pixels transparent and read no further than
+/// their margins (or the whole picture, for its colours only). The ones that
+/// blur or move the picture say so themselves
+/// ([`Effect::filters_transformed_vectors`]). `tests/ink.rs` checks each.
+const FROM_INK: &[&str] = &[
+    // Blur & Sharpen
+    "ADBE Bilateral",
+    "ADBE Reduce Interlace Flicker",
+    "ADBE Sharpen",
+    "ADBE Smart Blur",
+    // Channel
+    "ADBE Arithmetic",
+    "ADBE Invert",
+    "ADBE Minimax",
+    "ADBE Remove Color Matting",
+    "ADBE Shift Channels",
+    // Color Correction
+    "ADBE Black&White",
+    "ADBE Brightness & Contrast 2",
+    "ADBE Broadcast Colors",
+    "ADBE CHANNEL MIXER",
+    "ADBE Change Color",
+    "ADBE Change To Color",
+    "ADBE Color Balance (HLS)",
+    "ADBE Color Balance 2",
+    "ADBE CurvesCustom",
+    "ADBE DigitalVideoLimiter",
+    "ADBE Easy Levels2",
+    "ADBE Exposure2",
+    "ADBE Gamma/Pedestal/Gain2",
+    "ADBE HUE SATURATION",
+    "ADBE Leave Color",
+    "ADBE Lumetri",
+    "ADBE OCIO CDL Transform",
+    "ADBE OCIO Color Space Transform",
+    "ADBE OCIO Display Transform",
+    "ADBE OCIO FILE Transform",
+    "ADBE OCIO Look Transform",
+    "ADBE PhotoFilterPS",
+    "ADBE Pro Levels2",
+    "ADBE SelectiveColor",
+    "ADBE Tint",
+    "ADBE Tritone",
+    "ADBE Vibrance",
+    "CC Color Offset",
+    "CC Toner",
+    // Distort: `cc::reach` has their bounds.
+    "CC Bender",
+    "CC Ripple Pulse",
+    "CC Slant",
+    "CC Smear",
+    "CC Split",
+    "CC Split 2",
+    // Generate
+    "ADBE 4ColorGradient",
+    "ADBE Ramp",
+    "CC Light Sweep",
+    // Keying
+    "ADBE Color Range",
+    "ADBE Extract",
+    "ADBE Spill2",
+    "ADBE Unmult",
+    // Matte
+    "ADBE Simple Choker",
+    // Noise & Grain
+    "ADBE AIF Perlin Noise 3D",
+    "ADBE Fractal Noise",
+    "ADBE Noise HLS Auto2",
+    "ADBE Noise HLS2",
+    "ADBE Noise2",
+    "ADBE PS Median",
+    // Perspective
+    "ADBE Bevel Alpha",
+    "ADBE Bevel Edges",
+    // Stylize
+    "ADBE Cartoonify",
+    "ADBE Color Emboss",
+    "ADBE Emboss",
+    "ADBE Find Edges",
+    "ADBE Posterize",
+    "ADBE Roughen Edges",
+    "ADBE Threshold2",
+    "CC Burn Film",
+    "CC Threshold",
+    "CC Threshold RGB",
+    "CS Vignette",
+    // Transition
+    "ADBE Block Dissolve",
+    "ADBE IRIS_WIPE",
+    "ADBE Linear Wipe",
+    "ADBE Radial Wipe",
+    "ADBE Venetian Blinds",
+    "CC Grid Wipe",
+    "CC Jaws",
+    "CC Light Wipe",
+    "CS LineSweep",
+    // Utility
+    "ADBE Apply Color LUT2",
+    "ADBE Cineon Converter2",
+    "CC Overbrights",
+];
+
+/// A picture's extent while an effect moves it (render pixels, `f64`).
+#[derive(Clone, Copy)]
+pub(crate) struct Area {
+    lo: DVec2,
+    hi: DVec2,
+}
+
+impl Area {
+    pub fn of(r: IRect) -> Self {
+        Self {
+            lo: DVec2::new(r.x0.into(), r.y0.into()),
+            hi: DVec2::new(r.x1.into(), r.y1.into()),
+        }
+    }
+
+    pub fn around(center: DVec2, radii: DVec2) -> Self {
+        Self {
+            lo: center - radii,
+            hi: center + radii,
+        }
+    }
+
+    pub fn corners(self) -> [DVec2; 4] {
+        let Self { lo, hi } = self;
+        [lo, DVec2::new(hi.x, lo.y), DVec2::new(lo.x, hi.y), hi]
+    }
+
+    fn bounds(points: impl IntoIterator<Item = DVec2>) -> Self {
+        let none = Self {
+            lo: DVec2::INFINITY,
+            hi: DVec2::NEG_INFINITY,
+        };
+        points.into_iter().fold(none, |a, q| Self {
+            lo: a.lo.min(q),
+            hi: a.hi.max(q),
+        })
+    }
+
+    /// The bounds after `map`, which keeps lines straight.
+    pub fn mapped(self, map: impl Fn(DVec2) -> DVec2) -> Self {
+        Self::bounds(self.corners().map(map))
+    }
+
+    pub fn grown(self, by: DVec2) -> Self {
+        Self {
+            lo: self.lo - by,
+            hi: self.hi + by,
+        }
+    }
+
+    /// Scaled about `center` by any amount between `by[0]` and `by[1]`.
+    pub fn scaled(self, center: DVec2, by: [f64; 2]) -> Self {
+        let corners = self.corners();
+        Self::bounds(
+            by.iter()
+                .flat_map(|s| corners.map(|q| center + (q - center) * *s)),
+        )
+    }
+
+    /// Turned about `center` by any angle from none to `angle` (radians).
+    pub fn swept(self, center: DVec2, angle: f64) -> Self {
+        use std::f64::consts::{FRAC_PI_2, TAU};
+        let angle = angle.clamp(-TAU, TAU);
+        let (from, to) = (angle.min(0.), angle.max(0.));
+        Self::bounds(self.corners().into_iter().flat_map(|q| {
+            let v = q - center;
+            let start = v.to_angle();
+            // The ends of the arc and where it crosses the axes.
+            let axes = ((start + from) / FRAC_PI_2).ceil() as i32
+                ..=((start + to) / FRAC_PI_2).floor() as i32;
+            [from, to]
+                .into_iter()
+                .map(move |a| start + a)
+                .chain(axes.map(|k| f64::from(k) * FRAC_PI_2))
+                .map(move |a| center + DVec2::from_angle(a) * v.length())
+        }))
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        Self::bounds([self.lo, self.hi, other.lo, other.hi])
+    }
+
+    /// With what `other` covers of `within`.
+    pub fn joined(self, other: Self, within: Self) -> Self {
+        let (lo, hi) = (other.lo.max(within.lo), other.hi.min(within.hi));
+        if lo.cmplt(hi).all() {
+            self.union(Self { lo, hi })
+        } else {
+            self
+        }
+    }
+
+    /// The pixels it touches, with some room for the shaders' rounding.
+    pub fn pixels(self) -> IRect {
+        let whole = |v: f64| v.clamp(-f64::from(1 << 26), f64::from(1 << 26)) as i32;
+        let (lo, hi) = ((self.lo - 0.05).floor(), (self.hi + 0.05).ceil());
+        IRect::new(whole(lo.x), whole(lo.y), whole(hi.x), whole(hi.y))
+    }
+}
+
+pub(crate) fn draws_from_ink(match_name: &str) -> bool {
+    FROM_INK.contains(&match_name)
+}
+
+/// Whether transparent pixels stay so with the controls at `params`.
+fn keeps_transparency(def: &EffectDef, params: &EffectParams<'_>) -> bool {
+    let p = Params::new(def, params);
+    match def.match_name.as_str() {
+        "ADBE Easy Levels2" => levels::at(&p)[4] == levels::DEFAULT,
+        "ADBE Pro Levels2" => [32, 33, 34, 35, 36].map(|id| p.f(id)) == levels::DEFAULT,
+        // The channel is Alpha.
+        "ADBE Invert" => p.popup(1) != 16,
+        "CC Threshold" => p.popup(2) != 4,
+        // It draws the bump map.
+        "CC Ripple Pulse" => !p.b(5),
+        _ => true,
+    }
+}
+
+/// An effect of [`FROM_INK`].
+pub(crate) struct FromInk(pub(crate) Arc<dyn Effect>);
+
+impl Effect for FromInk {
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        keeps_transparency(self.0.def(), params).then(|| {
+            distort::cc::reach(Params::new(self.0.def(), params), ink)
+                .unwrap_or_else(|| self.0.output_bounds(params, ink))
+        })
+    }
+
+    fn filters_transformed_vectors(&self, instance: &RenderEffect) -> bool {
+        self.0.filters_transformed_vectors(instance)
+    }
+
+    fn repeats_edges(&self, instance: &RenderEffect) -> bool {
+        self.0.repeats_edges(instance)
+    }
+
+    fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
+        self.0.scene_lights(p)
+    }
+
+    fn def(&self) -> &EffectDef {
+        self.0.def()
+    }
+
+    fn renders_pixels(&self) -> bool {
+        self.0.renders_pixels()
+    }
+
+    fn resolve_alias(&self, instance: &RenderEffect) -> Option<(Arc<dyn Effect>, RenderEffect)> {
+        self.0.resolve_alias(instance)
+    }
+
+    fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
+        self.0.output_bounds(params, input)
+    }
+
+    fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
+        self.0.input_roi(params, output_roi)
+    }
+
+    fn required_input(&self, params: &EffectParams<'_>, output: IRect, available: IRect) -> IRect {
+        self.0.required_input(params, output, available)
+    }
+
+    fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
+        self.0.uses_scene(p)
+    }
+
+    fn uses_comp_layers(&self) -> bool {
+        self.0.uses_comp_layers()
+    }
+
+    fn uses_layer_trees(&self) -> bool {
+        self.0.uses_layer_trees()
+    }
+
+    fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<Time> {
+        self.0.parameter_times(p)
+    }
+
+    fn parameter_keys(&self) -> bool {
+        self.0.parameter_keys()
+    }
+    fn parameter_ids(&self) -> &'static [u32] {
+        self.0.parameter_ids()
+    }
+    fn integrated_parameters(&self) -> &'static [u32] {
+        self.0.integrated_parameters()
+    }
+    fn feedback_source(&self, p: &EffectParams<'_>, stack: &[RenderEffect]) -> Option<PrimPath> {
+        self.0.feedback_source(p, stack)
+    }
+
+    fn full_surface(&self) -> bool {
+        self.0.full_surface()
+    }
+
+    fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
+        self.0.varies_with_time(params)
+    }
+
+    fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        self.0.layer_dependencies(params)
+    }
+
+    fn accepts_aligned_layer_roi(&self) -> bool {
+        self.0.accepts_aligned_layer_roi()
+    }
+
+    fn mask_dependencies(&self, params: &EffectParams<'_>) -> Vec<MaskSelect> {
+        self.0.mask_dependencies(params)
+    }
+
+    fn path_dependencies(&self, params: &EffectParams<'_>) -> Option<MaskSelect> {
+        self.0.path_dependencies(params)
+    }
+
+    fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
+        self.0.premultiplies_input(params, input)
+    }
+
+    fn parameter_sample_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
+        self.0.parameter_sample_times(params)
+    }
+
+    fn prepare(&self) {
+        self.0.prepare();
+    }
+
+    fn may_wait(&self) -> bool {
+        self.0.may_wait()
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        params: &EffectParams<'_>,
+        input: &GpuImage,
+        output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.0.render(ctx, params, input, output_roi)
+    }
+}

@@ -105,24 +105,71 @@ pub fn read_logs(
     history: Option<&mut History>,
     lines: Option<&mut Lines>,
 ) -> Result<LogsRead, SyncError> {
+    let Place { root, file, .. } = place(folder.as_ref());
     let mut targets = Targets {
         stage,
         history,
         lines,
     };
-    read_logs_with(folder.as_ref(), &mut targets, PATIENCE)
+    read_logs_with(Reader::new(&root, file.as_deref()), &mut targets, PATIENCE)
+}
+
+/// [`read_logs`] of the logs in `root`, a team folder nobody works in: a log
+/// of a newer version of BAE is left out ([`LogsRead::skipped`]) instead of
+/// failing the read.
+pub(super) fn read_all_of(
+    root: &Path,
+    stage: &mut Stage,
+    history: Option<&mut History>,
+    lines: Option<&mut Lines>,
+) -> Result<LogsRead, SyncError> {
+    let mut targets = Targets {
+        stage,
+        history,
+        lines,
+    };
+    let mut reader = Reader::new(root, None);
+    reader.skip_newer = true;
+    read_logs_with(reader, &mut targets, PATIENCE)
+}
+
+/// What the logs in a team folder claim to hold together ([`claims`]).
+pub(super) struct Claims {
+    /// The version of each document.
+    pub claimed: BTreeMap<DocKey, VersionVector>,
+    /// Some of what is in them cannot be read: a damaged log, a record in the
+    /// middle of one that is not intact (what follows it is not read), a log
+    /// or a record of a newer version of BAE. Not the last record of a log cut
+    /// off while it was written: there was never more of it.
+    pub unreadable: bool,
+}
+
+/// What the logs in the team folder `root` claim, but those of `except`.
+pub(super) fn claims(root: &Path, except: Option<&ClientId>) -> Result<Claims, SyncError> {
+    let mut reader = Reader::new(root, None);
+    reader.except = except.map(|c| c.as_str().to_owned());
+    if reader.pass()?.unsettled {
+        // Once more: then a damaged one is known as such.
+        reader.pass()?;
+    }
+    Ok(Claims {
+        unreadable: !(reader.newer.is_empty()
+            && reader.skipped.is_empty()
+            && reader.not_understood.is_empty()),
+        claimed: reader.claimed,
+    })
 }
 
 pub(crate) fn read_logs_with(
-    folder: &Path,
+    mut reader: Reader,
     targets: &mut Targets<'_>,
     patience: Patience,
 ) -> Result<LogsRead, SyncError> {
+    let folder = reader.root.clone();
     let mut out = LogsRead::default();
     if !folder.join(UPDATES).is_dir() {
         return Ok(out);
     }
-    let mut reader = Reader::new(folder);
     // Records of documents not held (yet): a branch the history read so far
     // does not list, a deleted one.
     let mut waiting = Vec::new();
@@ -134,11 +181,12 @@ pub(crate) fn read_logs_with(
         let pass = reader.pass()?;
         waiting.extend(pass.records);
         waiting = targets.merge(waiting, &mut out)?;
-        if let Some((path, version)) = reader
-            .newer
-            .iter()
-            .find(|(doc, _)| targets.version(doc).is_some())
-            .map(|(_, found)| found.clone())
+        if !reader.skip_newer
+            && let Some((path, version)) = reader
+                .newer
+                .iter()
+                .find(|(doc, _)| targets.version(doc).is_some())
+                .map(|(_, found)| found.clone())
         {
             return Err(SyncError::NewerLog { path, version });
         }
@@ -158,10 +206,12 @@ pub(crate) fn read_logs_with(
         if !pass.unsettled && (unmet.is_empty() || (passes > 1 && !pass.grew)) {
             out.incomplete = unmet;
             out.skipped = reader.skipped.into_iter().collect();
+            let newer = reader.newer.into_values().map(|(path, _)| path);
+            out.skipped.extend(newer.filter(|_| reader.skip_newer));
             return Ok(out);
         }
         if passes >= patience.passes || started.elapsed() >= patience.time {
-            return Err(SyncError::FolderBusy(folder.to_owned()));
+            return Err(SyncError::FolderBusy(folder));
         }
         std::thread::sleep(wait);
         wait = (wait * 2).min(MAX_WAIT);
@@ -328,8 +378,16 @@ struct BaseSource {
     unreadable: Option<Stamp>,
 }
 
-struct Reader {
+pub(crate) struct Reader {
     root: PathBuf,
+    /// Not the logs of this client.
+    except: Option<String>,
+    /// Logs of a newer version of BAE do not fail the read.
+    skip_newer: bool,
+    /// The project's file, whose documents are the base snapshots then, and
+    /// its length and time when read.
+    file: Option<PathBuf>,
+    file_seen: Option<Stamp>,
     logs: BTreeMap<PathBuf, LogSource>,
     bases: BTreeMap<PathBuf, BaseSource>,
     /// Per document, the union of the versions the records read claim.
@@ -337,17 +395,24 @@ struct Reader {
     /// Logs of a newer format, by document: the first found, its version.
     newer: BTreeMap<DocKey, (PathBuf, u64)>,
     skipped: BTreeSet<PathBuf>,
+    /// Logs with something in them that is not read ([`Claims::unreadable`]).
+    not_understood: BTreeSet<PathBuf>,
 }
 
 impl Reader {
-    fn new(root: &Path) -> Self {
+    pub(crate) fn new(root: &Path, file: Option<&Path>) -> Self {
         Reader {
             root: root.to_owned(),
+            except: None,
+            skip_newer: false,
+            file: file.map(Path::to_owned),
+            file_seen: None,
             logs: BTreeMap::new(),
             bases: BTreeMap::new(),
             claimed: BTreeMap::new(),
             newer: BTreeMap::new(),
             skipped: BTreeSet::new(),
+            not_understood: BTreeSet::new(),
         }
     }
 
@@ -358,12 +423,23 @@ impl Reader {
         // In path order: the same from one read to the next (and in tests).
         let mut logs = walk(&self.root.join(UPDATES), LOG_EXT);
         logs.sort_by(|a, b| a.2.cmp(&b.2));
-        for (dir_rel, _, path) in logs {
-            if let Ok(doc) = DocKey::parse(&dir_rel) {
+        for (dir_rel, owner, path) in logs {
+            if self.except.as_ref() == Some(&owner) {
+                continue;
+            }
+            let Ok(doc) = DocKey::parse(&dir_rel) else {
+                self.not_understood.insert(path);
+                continue;
+            };
+            {
                 self.read_log(doc, &path, &mut pass)?;
                 #[cfg(test)]
                 seam::after_log(&path);
             }
+        }
+        if self.file.is_some() {
+            self.read_file(&mut pass)?;
+            return Ok(pass);
         }
         for (dir_rel, stem, path) in walk(&self.root.join(SUBLAYERS), SNAPSHOT_EXT) {
             let id = if dir_rel.is_empty() {
@@ -386,6 +462,28 @@ impl Reader {
             self.read_base(DocKey::History, &history, &mut pass)?;
         }
         Ok(pass)
+    }
+
+    /// The documents in the project's file, once per save of it.
+    fn read_file(&mut self, pass: &mut Pass) -> Result<(), SyncError> {
+        let Some(file) = self.file.clone() else {
+            return Ok(());
+        };
+        let stamp = fs::metadata(&file)
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()));
+        if stamp.is_none() || stamp == self.file_seen {
+            return Ok(());
+        }
+        let mut docs = bae_model::project::ProjectDocs::open(&file)
+            .map_err(|e| super::file_error(&file, e))?;
+        for (doc, version, data) in super::single::read_docs(&file, &mut docs)? {
+            self.claim(&doc, &version);
+            pass.records.push((doc, version, data));
+        }
+        pass.grew = true;
+        self.file_seen = stamp;
+        Ok(())
     }
 
     fn claim(&mut self, doc: &DocKey, version: &VersionVector) {
@@ -432,6 +530,7 @@ impl Reader {
         // Another spelling of the document's folder is fine (spec 4.1): the
         // records name their document, as links read them.
         if header.doc != doc.as_str() && file_key_of(&header.doc) != file_key(&doc) {
+            self.not_understood.insert(path.to_owned());
             return Ok(());
         }
         if src.generation.as_deref() != Some(header.generation.as_str()) {
@@ -446,14 +545,26 @@ impl Reader {
         let (payloads, consumed) = parse_records(&buf);
         src.offset += consumed as u64;
         pass.grew |= consumed > 0;
+        // What a record cut off left, or zeros: the length grew, the data never
+        // came (an SMB client, #1242; a power cut).
+        let rest = &buf[consumed..];
+        let mut understood = super::cut_off(rest) || rest.iter().all(|b| *b == 0);
         for payload in payloads {
-            if let Ok(
-                Message::Updates { doc, version, data } | Message::Snapshot { doc, version, data },
-            ) = Message::decode(payload)
-            {
-                self.claim(&doc, &version);
-                pass.records.push((doc, version, data));
+            match Message::decode(payload) {
+                Ok(
+                    Message::Updates { doc, version, data }
+                    | Message::Snapshot { doc, version, data },
+                ) => {
+                    self.claim(&doc, &version);
+                    pass.records.push((doc, version, data));
+                }
+                // Nothing in it to keep.
+                Ok(_) => {}
+                Err(_) => understood = false,
             }
+        }
+        if !understood {
+            self.not_understood.insert(path.to_owned());
         }
         Ok(())
     }
@@ -566,7 +677,7 @@ mod tests {
                 Ok::<_, bae_model::ModelError>(())
             })
             .unwrap();
-        project.save_as(&dir).unwrap();
+        project.save_as_folder(&dir).unwrap();
         fs::create_dir_all(dir.join(UPDATES).join("root")).unwrap();
         dir
     }
@@ -821,7 +932,7 @@ mod tests {
             history: None,
             lines: None,
         };
-        let read = read_logs_with(&dir, &mut targets, patience);
+        let read = read_logs_with(Reader::new(&dir, None), &mut targets, patience);
         seam::clear();
         assert!(
             matches!(read, Err(SyncError::FolderBusy(ref p)) if *p == dir),

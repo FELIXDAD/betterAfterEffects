@@ -287,7 +287,7 @@ fn projects_with_the_same_name_keep_their_own_copies() {
     }
     // Next to the project, the file name tells a package from a folder.
     let next_to = Preferences::default();
-    let named = |file: &str| copy_name(Some(&dir.path().join(file)), "", &next_to);
+    let named = |file: &str| copy_name(Some(&dir.path().join(file)), "", &next_to).clone();
     assert_eq!(named("Spot.bae"), "Spot");
     assert_eq!(named("Spot.baez"), "Spot.baez");
     assert_eq!(named("Spot.aep"), "Spot.aep");

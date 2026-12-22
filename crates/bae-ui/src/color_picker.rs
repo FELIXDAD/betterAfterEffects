@@ -20,9 +20,7 @@
 //! the `Event::Screenshot` reply. Backends without screenshots leave the
 //! color unchanged.
 
-use egui::{
-    Color32, CursorIcon, Id, Key, Mesh, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2,
-};
+use egui::{Color32, CursorIcon, Id, Key, Order, Pos2, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
 use crate::a11y::Accessible as _;
 use crate::dialog::{self, Outcome};
@@ -723,7 +721,7 @@ const GRID: usize = 24;
 
 fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
     // Content colors: as they are, whatever the skin.
-    let mut mesh = Mesh::with_texture(crate::theme::true_color_texture(ui.ctx()));
+    let mut mesh = crate::theme::true_color_mesh(ui.ctx());
     for j in 0..=GRID {
         for i in 0..=GRID {
             let x = i as f64 / GRID as f64;
@@ -733,7 +731,8 @@ fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
                 rect.left() + x as f32 * rect.width(),
                 rect.bottom() - y as f32 * rect.height(),
             );
-            mesh.colored_vertex(pos, color32(rgb));
+            mesh.vertices
+                .push(crate::theme::true_color_vertex(pos, color32(rgb)));
         }
     }
     let row = (GRID + 1) as u32;
@@ -766,14 +765,16 @@ fn paint_field(ui: &Ui, rect: Rect, c: &PickerColor, channel: Channel) {
 }
 
 fn paint_slider(ui: &Ui, bar: Rect, c: &PickerColor, channel: Channel) {
-    let mut mesh = Mesh::with_texture(crate::theme::true_color_texture(ui.ctx()));
+    let mut mesh = crate::theme::true_color_mesh(ui.ctx());
     let steps = if channel == Channel::Hue { 36 } else { 12 };
     for k in 0..=steps {
         let t = k as f64 / steps as f64;
         let y = bar.bottom() - t as f32 * bar.height();
         let col = color32(c.slider_color(channel, t));
-        mesh.colored_vertex(pos2(bar.left(), y), col);
-        mesh.colored_vertex(pos2(bar.right(), y), col);
+        mesh.vertices
+            .push(crate::theme::true_color_vertex(pos2(bar.left(), y), col));
+        mesh.vertices
+            .push(crate::theme::true_color_vertex(pos2(bar.right(), y), col));
     }
     for k in 0..steps as u32 {
         let a = k * 2;

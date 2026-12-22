@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+bae-platform.workspace = true
+libloading.workspace = true
 bae-interop-psd.workspace = true
 tempfile.workspace = true
 bae-app.workspace = true
@@ -20,9 +22,10 @@ bae-gpu.workspace = true
 bae-model.workspace = true
 bytemuck.workspace = true
 exr.workspace = true
+flate2.workspace = true
 half.workspace = true
-# WebP only (image-webp); PNG / JPEG / EXR use png / zune-jpeg / exr directly.
-image = { workspace = true, features = ["webp"] }
+# Radiance HDR and WebP (image-webp); PNG / JPEG / EXR use png / zune-jpeg / exr directly.
+image = { workspace = true, features = ["webp", "hdr"] }
 parking_lot.workspace = true
 png.workspace = true
 serde.workspace = true
@@ -36,9 +39,8 @@ tracing.workspace = true
 zune-jpeg.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# Classifies Media Foundation's file errors (a full disk, a file in use) as
-# bae-platform does for other writes (already linked through bae-gpu).
-bae-platform.workspace = true
+zip.workspace = true
+sha2 = { version = "0.11.1", default-features = false }
 windows = { workspace = true, features = [
     "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",

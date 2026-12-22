@@ -1,6 +1,6 @@
 //! AE 26 RIFX encoding. All offsets are relative to the chunk payload.
 //! Layouts measured from our own AE 26 projects, not a project template.
-use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error};
+use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error, trackers};
 use crate::{Error, Interchange, names};
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -9,6 +9,7 @@ mod ae_params;
 mod check;
 mod effects;
 mod layer_styles;
+mod paint;
 mod property;
 mod streams;
 mod text;
@@ -73,6 +74,25 @@ impl Chunks {
     }
     fn text(&mut self, s: &str) {
         self.leaf(b"Utf8", s.as_bytes());
+    }
+    /// The expression of the property whose `tdbs` this is, its `tdb4`
+    /// already in it: byte 120 there says it has one, 119 that it is
+    /// turned off.
+    fn expression(&mut self, a: &AttrSpec) {
+        let Some(e) = &a.expression else {
+            return;
+        };
+        let mut at = 0;
+        while let Some(&[t, d, b, n, a, x, y, z]) = self.0[at..].first_chunk() {
+            let size = u32::from_be_bytes([a, x, y, z]) as usize;
+            if [t, d, b, n] == *b"tdb4" {
+                self.0[at + 8 + 119] = u8::from(!e.enabled);
+                self.0[at + 8 + 120] = 1;
+                break;
+            }
+            at += 8 + size.next_multiple_of(2);
+        }
+        self.text(&e.source);
     }
     fn view(&mut self) {
         self.number(b"fvdv", 3);
@@ -317,6 +337,23 @@ impl<'a> Index<'a> {
                 .ok_or_else(|| format_error(format!("unresolved {key}: {p}"))),
             None => Ok(0),
         }
+    }
+    /// What a tracker's motion goes to: a layer (its id), or an effect of it
+    /// (its number in the layer's effects).
+    fn tracker_target(&self, path: &str) -> Option<trackers::Target> {
+        if let Some(id) = self.ids.get(path) {
+            return Some((*id, None));
+        }
+        let (layer, effect) = path.rsplit_once("/effects/")?;
+        let (comp, name) = layer.rsplit_once("/layers/")?;
+        let comp = self.trees.get(comp)?;
+        let tree = children(&comp.children, "layers")
+            .iter()
+            .find(|l| l.name == name)?;
+        let n = children(&tree.children, "effects")
+            .iter()
+            .position(|e| e.name == effect)?;
+        Some((*self.ids.get(layer)?, Some(n as u32)))
     }
     fn folder(&mut self, path: &str, out: &mut Chunks, depth: u32) -> Result<()> {
         if depth > 48 {
@@ -640,6 +677,7 @@ impl<'a> Index<'a> {
                     (37, 1, "guide", false),
                     (38, 1, "adjustment_layer", kind == "adjustment"),
                     (38, 2, "three_d", false),
+                    (37, 3, "text:per_char_3d", false),
                     (38, 3, "solo", false),
                     (39, 0, "enabled", true),
                     (39, 1, "audio_enabled", true),
@@ -763,10 +801,19 @@ impl<'a> Index<'a> {
         if changed("masks") {
             root.masks(t, timing, [w.into(), h.into()])?;
         }
+        if changed(trackers::FOLDER) {
+            root.trackers(t, timing, id, &|p| self.tracker_target(p))?;
+        }
         // Effects' points are a fraction of the source's size (the comp's
-        // for text and shape layers).
+        // for text, shapes and collapsed layers).
+        let collapsed = flag(t, "collapse_transformation", false);
         let fx_size = match reference(t, "source") {
-            Some(p) if kind != "audio" => size(self.trees[p])?,
+            Some(p)
+                if kind != "audio"
+                    && !bae_model::effect::effects_in_comp_space(kind, collapsed) =>
+            {
+                size(self.trees[p])?
+            }
             _ => comp_size,
         };
         if changed("effects") {
@@ -1397,6 +1444,10 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         s[73] = importer.alpha;
         s[79] = 1;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
+        // When the file was modified: AE reads one of another time again.
+        if let Some(Value::Int(ms)) = value(t, "file:mtime") {
+            word(&mut s, 118, (ms.div_euclid(1000) + super::MAC_EPOCH) as u32);
+        }
         // Whether the file (a sequence: its folder) is there as the project
         // is saved, as AE records it. AE looks every file up again when it
         // opens the project and does not go by this (AE 26.2.1).

@@ -22,7 +22,7 @@ use crate::tools::cursor::{self, Hover};
 use crate::tools::{Tool, ViewRequest};
 
 mod adaptive;
-mod bar;
+pub(crate) mod bar;
 mod camera_tool;
 mod camera_tracks;
 pub(crate) use camera_tracks::ZH as TRACKER_ZH;
@@ -30,6 +30,8 @@ pub(crate) mod display;
 mod effect_points;
 pub(crate) mod errors;
 mod feather_tool;
+mod follow;
+pub(crate) use follow::merged;
 mod free_transform;
 mod gizmo3d;
 mod group_edit;
@@ -361,6 +363,10 @@ pub(crate) const WHEEL_ZOOM_STEP: f32 = 1.0 / 8.0;
 #[derive(Default)]
 pub struct CompositionViewer {
     eval: EvalCache,
+    /// Whether expressions follow what is dragged here.
+    followers: follow::Followers,
+    #[cfg(test)]
+    pub(crate) last_comp: Option<std::sync::Arc<EvaluatedComp>>,
     /// CC Particle World producer paths (expressions evaluated once per time).
     particle_paths: particle_guides::PathCache,
     preview_3d: Option<(PrimPath, u64, bool)>,
@@ -894,7 +900,8 @@ fn apply_overrides(comp: &mut EvaluatedComp, d: &transform::TransformDrag) {
         }
         if touched {
             layer.transform = t;
-            layer.local_matrix = if matches!(layer.kind, LayerKind::Camera | LayerKind::Light) {
+            let camera = matches!(layer.kind, LayerKind::Camera | LayerKind::Light);
+            layer.local_matrix = if camera {
                 t.camera_matrix()
             } else {
                 t.matrix(three_d)
@@ -910,12 +917,25 @@ fn apply_overrides(comp: &mut EvaluatedComp, d: &transform::TransformDrag) {
             if done[i] || depth > 64 {
                 return comp.layers[i].world_matrix;
             }
-            let local = comp.layers[i].local_matrix;
-            let w = match comp.layers[i].parent {
-                Some(p) if p != i => world(comp, p, done, depth + 1) * local,
-                _ => local,
+            let l = &comp.layers[i];
+            let camera = matches!(l.kind, LayerKind::Camera | LayerKind::Light);
+            let (local, three_d) = (l.local_matrix, l.switches.three_d || camera);
+            // As the evaluator: a 2D layer sees its parents as 2D ones.
+            let own = if three_d {
+                l.transform.matrix(false)
+            } else {
+                local
+            };
+            let (w, flat) = match l.parent {
+                Some(p) if p != i => {
+                    let w = world(comp, p, done, depth + 1);
+                    let flat = comp.layers[p].flat_matrix * own;
+                    (if three_d { w * local } else { flat }, flat)
+                }
+                _ => (local, own),
             };
             comp.layers[i].world_matrix = w;
+            comp.layers[i].flat_matrix = flat;
             done[i] = true;
             w
         }
@@ -1554,6 +1574,7 @@ impl Panel for CompositionViewer {
         }
         let scrub = session.lock().scrub.clone();
         let editing = scrub.is_some()
+            || session.lock().remote_editing()
             || self.nudge.is_some()
             || self.select.drag.is_some()
             || self.type_tool.edited_layer().is_some();
@@ -1616,6 +1637,9 @@ impl Panel for CompositionViewer {
                 };
                 let looping = playback.is_some() && caching.is_none() && repeat;
                 let mut shown_now = false;
+                let per_refresh = playback.as_ref().filter(|_| skip == 0);
+                let per_refresh = per_refresh.map_or(1, |pb| pb.frames_per_refresh());
+                gpu.playback.set_per_refresh(per_refresh);
                 if let Some((image, actual, errors)) = gpu.playback.poll(
                     cx.stage,
                     cx.resources,
@@ -1770,7 +1794,48 @@ impl Panel for CompositionViewer {
 
         // Evaluate, with the value a panel drag has reached (live, uncommitted);
         // sampleImage reads the pixels the GPU preview reads back.
-        let eval = live_evaluator(&mut self.eval, cx, &session);
+        // What is dragged here is among those values where expressions follow it.
+        let nudged = match &self.nudge {
+            Some(Nudge::Layers(d, _)) => Some(d),
+            _ => None,
+        };
+        let drag = self
+            .select
+            .drag
+            .as_ref()
+            .or(nudged)
+            .or(self.type_tool.move_drag())
+            .filter(|drag| !drag.edits.is_empty());
+        let mut previews = self.select.path_previews();
+        if previews.is_empty() {
+            previews.extend(self.pen.path_preview().or(self.feather.path_preview()));
+        }
+        if previews.is_empty()
+            && let Some(Nudge::Vertices(d, _)) = &self.nudge
+        {
+            previews = d.previews();
+        }
+        let edits = {
+            let mut commits: Vec<_> = drag.map_or_else(Vec::new, |d| d.commit(cx.stage, time));
+            // (An Alt-drag leaves the groups and moves copies of them.)
+            if !self.select.group_copy {
+                let groups = &self.select.group_drags;
+                commits.extend(groups.iter().flat_map(|d| d.commit(cx.stage, time)));
+            }
+            let auto_key = session.lock().auto_key;
+            follow::overrides(cx.stage, time, auto_key, commits, previews.clone())
+        };
+        if edits.is_empty() {
+            self.followers.clear();
+        }
+        let live = session.lock().live_overrides(cx.stage);
+        let with_edits = follow::merged(&live, &edits);
+        let mut follow = self.followers.follow();
+        let eval = self.eval.get(cx.stage);
+        eval.set_overrides(match follow {
+            true => with_edits.clone(),
+            false => live,
+        });
         if let Some(g) = &self.gpu
             && !eval
                 .image_samples()
@@ -1801,22 +1866,18 @@ impl Panel for CompositionViewer {
                 s.expr_errors = comp.errors.clone();
             }
         }
-        let nudged = match &self.nudge {
-            Some(Nudge::Layers(d, _)) => Some(d),
-            _ => None,
-        };
-        if let Some(drag) = self
-            .select
-            .drag
-            .as_ref()
-            .or(nudged)
-            .or(self.type_tool.move_drag())
-            && !drag.edits.is_empty()
-        {
-            apply_overrides(std::sync::Arc::make_mut(&mut comp), drag);
+        if !follow {
+            if let Some(drag) = drag {
+                apply_overrides(std::sync::Arc::make_mut(&mut comp), drag);
+            }
+            // A mask or shape path being edited shows in the picture, not only
+            // as its outline (#593).
+            for (prim, path) in &previews {
+                overlay::apply_path_preview(std::sync::Arc::make_mut(&mut comp), prim, path);
+            }
         }
         // Shape groups being dragged.
-        if !self.select.group_drags.is_empty() {
+        if !self.select.group_drags.is_empty() && (!follow || self.select.group_copy) {
             let comp = std::sync::Arc::make_mut(&mut comp);
             for d in &self.select.group_drags {
                 if let Some(l) = comp.layers.iter_mut().find(|l| l.path == d.layer) {
@@ -1824,19 +1885,17 @@ impl Panel for CompositionViewer {
                 }
             }
         }
-        // A mask or shape path being edited shows in the picture, not only as
-        // its outline (#593).
-        let mut previews = self.select.path_previews();
-        if previews.is_empty() {
-            previews.extend(self.pen.path_preview().or(self.feather.path_preview()));
+        let now = std::time::Instant::now();
+        if !edits.is_empty() && self.followers.due(now) {
+            eval.set_overrides(with_edits);
+            if let Ok(evaluated) = eval.evaluate_comp_shared(cx.stage, &info.path, time) {
+                follow::look(&mut self.followers, evaluated, &mut comp, now);
+                follow = self.followers.follow();
+            }
         }
-        if previews.is_empty()
-            && let Some(Nudge::Vertices(d, _)) = &self.nudge
+        #[cfg(test)]
         {
-            previews = d.previews();
-        }
-        for (prim, path) in &previews {
-            overlay::apply_path_preview(std::sync::Arc::make_mut(&mut comp), prim, path);
+            self.last_comp = Some(comp.clone());
         }
         // The 3D view: 3D layers are seen through its camera.
         let size = DVec2::new(f64::from(info.width), f64::from(info.height));
@@ -1890,6 +1949,7 @@ impl Panel for CompositionViewer {
             g.roi = self.display.roi();
             // Edits render on the live thread, never on this one.
             g.live_edit = editing.then(|| ui.input(|i| !i.raw.events.is_empty()));
+            g.edit_overrides = if follow { edits } else { Vec::new() };
         }
         // Display colour management for every preview (stills, playback,
         // value drags).
@@ -2256,7 +2316,7 @@ impl Panel for CompositionViewer {
                 .prefs
                 .handle_color(layer_label_color(cx.stage, &l.path));
             if self.prefs.show_precomp_bounds {
-                overlay::precomp_bounds(&painter, l, &view, &outer, false, c);
+                overlay::precomp_bounds(&painter, l, &view, &outer, &outer, c);
             }
             // A selected shape group shows its own box and anchor instead.
             let group_shown = self

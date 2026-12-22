@@ -57,6 +57,7 @@ use crate::session::SharedSession;
 /// The dialog that is open.
 #[derive(Clone, Debug)]
 pub enum Dialog {
+    Decoder(Box<crate::import::DecoderDialog>),
     Photoshop(Box<photoshop::PhotoshopDialog>),
     /// Analysis of the composition work area for the Keyframe Assistant.
     AudioAnalysis(crate::audio_analysis::Analysis),
@@ -147,6 +148,7 @@ pub struct Dialogs {
     pub open: Option<Dialog>,
     pending_fonts: Vec<String>,
     recent_fonts: Vec<String>,
+    pub(crate) decoder_queue: std::collections::VecDeque<crate::import::DecoderDialog>,
     pub(crate) photoshop_queue: std::collections::VecDeque<photoshop::PhotoshopDialog>,
     /// Files File ▸ Import asks about (unlabeled alpha, Ask User).
     pub(crate) unlabeled_queue: std::collections::VecDeque<unlabeled_alpha::UnlabeledAlpha>,
@@ -196,7 +198,10 @@ impl SharedDialogs {
     /// Whether a motion dialog is open.
     pub fn is_open(&self) -> bool {
         let d = self.lock();
-        d.open.is_some() || !d.photoshop_queue.is_empty() || !d.unlabeled_queue.is_empty()
+        d.open.is_some()
+            || !d.decoder_queue.is_empty()
+            || !d.photoshop_queue.is_empty()
+            || !d.unlabeled_queue.is_empty()
     }
 }
 
@@ -342,6 +347,19 @@ pub(crate) fn open(resources: &Resources, dialog: Dialog) {
     if d.open.is_none() {
         d.open = Some(dialog);
     }
+}
+
+/// Packing for somebody else ([`bae_model::Stage::without_history`]).
+pub(crate) const NO_HISTORY: &str =
+    "Without the edit history, and without the folder paths of this computer.";
+
+/// [`NO_HISTORY`], in a dialog that packs the project.
+pub(crate) fn no_history_note(ui: &mut egui::Ui) {
+    ui.label(
+        egui::RichText::new(bae_ui::tr(NO_HISTORY))
+            .small()
+            .color(bae_ui::theme::color::TEXT_DIM),
+    );
 }
 
 /// Show an alert (AE's error dialogs): `message` and OK. Waits for the open
@@ -744,6 +762,11 @@ impl bae_ui::DialogHost for MotionDialogs {
                 .or_else(|| project_fonts::warning(&mut d.pending_fonts))
                 .or_else(|| ae_import::ready(&mut d.ae_report))
                 .or_else(|| {
+                    d.decoder_queue
+                        .pop_front()
+                        .map(|d| Dialog::Decoder(Box::new(d)))
+                })
+                .or_else(|| {
                     d.photoshop_queue
                         .pop_front()
                         .map(|job| Dialog::Photoshop(Box::new(job)))
@@ -757,6 +780,7 @@ impl bae_ui::DialogHost for MotionDialogs {
         let Some(mut open) = open else { return };
         let session = crate::common::session(cx.resources);
         let keep = match &mut open {
+            Dialog::Decoder(d) => d.ui(ctx, cx),
             Dialog::Photoshop(d) => d.ui(ctx, cx),
             Dialog::AudioAnalysis(d) => d.ui(ctx, cx),
             Dialog::AudioOptions(d) => d.ui(ctx),

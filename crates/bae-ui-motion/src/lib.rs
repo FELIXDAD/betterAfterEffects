@@ -74,6 +74,7 @@ mod preview_snapshot;
 pub mod progress_metadata;
 mod project;
 mod props;
+mod remote_drag;
 mod render;
 pub mod render_queue;
 pub mod scopes;
@@ -81,11 +82,14 @@ pub mod script_services;
 pub mod scripts;
 mod scriptui;
 pub mod session;
+pub use remote_drag::DragSample;
 mod source_view_menu;
 mod text_outlines;
 mod timeline;
 pub mod tools;
 mod tracker;
+#[cfg(windows)]
+pub use tracker::prepare_distribution;
 mod viewer;
 mod vr_editor;
 mod workspaces;
@@ -98,6 +102,7 @@ pub use dialogs::ae_import::ae_effect_lookup;
 pub use dialogs::{MotionDialogs, SharedDialogs};
 pub use display_color::{ExtendedDisplay, set_extended_display};
 pub use gpu_preview::{PreviewEffects, PreviewSources};
+pub use import::auto_reload::check_opened as check_opened_footage;
 pub use panels::{EffectControlsPanel, PreviewPanel, PropertiesPanel};
 pub use project::ProjectPanel;
 pub use render_queue::{RenderQueuePanel, SharedRenderQueue};
@@ -217,6 +222,12 @@ impl AppModule for MotionUiModule {
         layer_styles::register_i18n();
         if app.resource::<SharedSession>().is_none() {
             app.insert_resource(SharedSession::default());
+        }
+        if app
+            .resource::<std::sync::Arc<footage_status::Found>>()
+            .is_none()
+        {
+            app.insert_resource(std::sync::Arc::new(footage_status::Found::default()));
         }
         if app.resource::<common::ActionEval>().is_none() {
             app.insert_resource(common::ActionEval::default());

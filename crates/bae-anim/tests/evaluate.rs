@@ -852,3 +852,41 @@ fn essential_keys_are_in_the_precomp_time() {
         assert!((o - opacity).abs() < 1e-9, "{t} s: {o}");
     }
 }
+
+/// What wiggles by itself runs on the layer's time, and its rate and
+/// Correlation hold each key's value until the next (AE 26.2.1). A layer
+/// knows its place in the comp.
+#[test]
+fn wiggles_run_on_the_layers_time_and_hold_their_rate() {
+    let s = stage(|b| {
+        b.layer("/comps/main", "above", "null");
+        let l = b.layer("/comps/main", "t", "text");
+        b.set(&l, "start_time", Value::Time(secs(1.0)))
+            .set(&l, "stretch", 200.0);
+        let animator = format!("{l}/animators/a");
+        let selector = format!("{animator}/wiggly");
+        let keys = |a: f64, b: f64| vec![(0.0, Keyframe::linear(a)), (1.0, Keyframe::linear(b))];
+        b.folder(&format!("{l}/animators"))
+            .prim(&animator, PrimType::TEXT_ANIMATOR)
+            .prim(&selector, PrimType::TEXT_SELECTOR)
+            .set(&selector, "selector_type", Value::Enum("wiggly".into()))
+            .keys(&selector, "wiggles_per_second", keys(1.0, 5.0))
+            .keys(&selector, "correlation", keys(60.0, 90.0))
+            .keys(&selector, "temporal_phase", keys(0.0, 100.0));
+    });
+    for (t, time, rate, correlation, phase) in
+        [(2.0, 0.5, 1.0, 60.0, 50.0), (4.0, 1.5, 5.0, 90.0, 100.0)]
+    {
+        let ec = evaluate_comp(&s, &p("/comps/main"), secs(t)).unwrap();
+        assert_eq!(ec.layers[1].index, 1);
+        let wiggly = &ec.layers[1].text_animators[0].children[0];
+        let got = [
+            "time",
+            "wiggles_per_second",
+            "correlation",
+            "temporal_phase",
+        ]
+        .map(|a| wiggly.f64(a).unwrap());
+        assert_eq!(got, [time, rate, correlation, phase], "{t} s");
+    }
+}

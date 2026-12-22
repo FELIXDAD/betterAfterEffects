@@ -38,10 +38,6 @@ use crate::request::BitDepth;
 use crate::request::RenderRequest;
 use crate::source::GpuImage;
 
-/// Rounds of `sampleImage` read-backs per exported frame (samples of layers
-/// whose own pixels come from samples need one more each).
-const MAX_SAMPLE_ROUNDS: usize = 4;
-
 #[cfg(feature = "media")]
 mod audio_blocks;
 mod prepare;
@@ -50,13 +46,14 @@ use audio_blocks::ExportAudio;
 
 #[cfg(feature = "media")]
 fn export_wav(
+    evaluator: &dyn CompEvaluator,
     job: &ExportJob<'_>,
     cancel: Option<&AtomicBool>,
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     let started = Instant::now();
     let mut report = ExportReport::default();
-    let mut audio = ExportAudio::new(job);
+    let mut audio = ExportAudio::new(job, evaluator);
     let io_error = |source: std::io::Error| RenderError::Write {
         path: job.settings.path.clone(),
         source,
@@ -1646,6 +1643,7 @@ impl Sink {
     /// The sink for frames of `size` (texels) whose first file is numbered
     /// `first`.
     fn create(
+        evaluator: &dyn CompEvaluator,
         job: &ExportJob<'_>,
         sequence: bool,
         size: [u32; 2],
@@ -1708,7 +1706,7 @@ impl Sink {
                 None
             } else {
                 // On: a silent track when the comp has no audio.
-                let track = ExportAudio::new(job);
+                let track = ExportAudio::new(job, evaluator);
                 (output == AudioOutput::On || !track.is_empty()).then_some(track)
             };
             if audio.is_some() {
@@ -2358,7 +2356,7 @@ fn export_continuous(
     #[cfg(feature = "media")]
     if job.settings.format == ExportFormat::Wav {
         job.settings.validate(job.rate, job.request)?;
-        return export_wav(job, cancel, on_frame);
+        return export_wav(&*evaluator, job, cancel, on_frame);
     }
     // More than one frame, or one comp frame whose image file name has a `#`
     // run (AE numbers it too, #207); otherwise a single still image.
@@ -2427,7 +2425,7 @@ fn export_continuous(
             };
             // Layers sampled by expressions: drawn, read back, evaluated again (a
             // few rounds for samples of layers whose own pixels use samples).
-            for _ in 0..MAX_SAMPLE_ROUNDS {
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
                     break;
                 }
@@ -2516,6 +2514,7 @@ fn export_continuous(
                         RenderError::Other("the output module's crop leaves no pixels".into())
                     })?;
                 run.sink = Some(Sink::create(
+                    &*evaluator,
                     job,
                     sequence,
                     size,

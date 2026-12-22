@@ -11,6 +11,25 @@ use bae_ui::i18n::{self, Lang};
 pub const LANG_ENV: &str = "BAE_LANG";
 
 const ZH: &[(&str, &str)] = &[
+    (
+        "The effect or its layer was deleted. Plug-in changes were not applied.",
+        "效果或所在图层已删除，未写入插件窗口里的修改。",
+    ),
+    (
+        "Someone else also changed “{parameter}”. The plug-in value was applied.",
+        "“{parameter}”同时被别人改过，已用插件窗口里的值。",
+    ),
+    ("Plug-in dialog failed.", "插件对话框调用失败。"),
+    ("Opening plug-in dialog…", "正在打开插件窗口…"),
+    (
+        "A plug-in dialog is already open.",
+        "已有插件窗口打开，请先关闭它。",
+    ),
+    (
+        "Could not get the parent window for the plug-in.",
+        "无法获取插件对话框的父窗口。",
+    ),
+    ("The plug-in returned no changes.", "插件未返回修改。"),
     // A user's edit of what an agent proposed (`EditNote`, status bar).
     (
         "Took over {agent}’s proposal for “{property}”",
@@ -179,8 +198,8 @@ const ZH: &[(&str, &str)] = &[
     ("Open in BAE", "用 BAE 打开"),
     ("BAE Package", "BAE 打包项目"),
     (
-        "BAE Project (.baez, project.json)",
-        "BAE 项目（.baez、project.json）",
+        "BAE Project (.bae, .baez, project.json)",
+        "BAE 项目（.bae、.baez、project.json）",
     ),
     ("Format:", "格式："),
     // AE 2026 zh_CN: SaveAlert.
@@ -223,6 +242,37 @@ const ZH: &[(&str, &str)] = &[
         "清除所有版本的 3D 缓存。",
     ),
     ("Could not open the project.", "无法打开项目。"),
+    ("Saving project...", "正在保存项目…"),
+    (
+        "Saving project: {percent}% of {size}...",
+        "正在保存项目：已完成 {percent}%，共 {size}…",
+    ),
+    ("Saving project ({size})...", "正在保存项目（{size}）…"),
+    (
+        "“{file}” is saved, but these are not in it. It may look different on another computer.",
+        "“{file}”已保存，但下面这些没能放进去，在别的电脑上打开可能不一样。",
+    ),
+    ("and {n} more", "另外还有 {n} 个"),
+    ("Footage that is missing:", "找不到的素材："),
+    (
+        "Fonts that are not installed on this computer:",
+        "这台电脑上没有的字体：",
+    ),
+    (
+        "Fonts of the system, or whose license does not allow it:",
+        "系统自带，或许可证不允许打包的字体：",
+    ),
+    ("Other projects it refers to:", "引用的其他项目："),
+    ("Save canceled.", "已取消保存。"),
+    (
+        crate::files::FILES_GONE,
+        "“{file}”被移走或删除了，里面有这个项目的素材。请把它放回原处再保存，或者用“另存为”保存一份没有这些素材的项目。",
+    ),
+    ("Project saved.", "项目已保存。"),
+    (
+        crate::files::REPLACED_MEANWHILE,
+        "“{file}”打开以后被换成了另一个项目。请把当前项目另存为别的名字。",
+    ),
     ("RAM Available for BAE:", "BAE 可用内存："),
     ("Memory Usage Details", "内存使用情况详细信息"),
     ("Resident Memory:", "驻留内存："),
@@ -242,12 +292,12 @@ const ZH: &[(&str, &str)] = &[
         "“{file}”是一个文件夹，但不是 BAE 项目：里面没有 project.json。",
     ),
     (
-        "“{file}” is not a BAE project. Open a .bae project folder or a .baez file.",
-        "“{file}”不是 BAE 项目。请打开 .bae 项目文件夹或 .baez 文件。",
+        "“{file}” is not a BAE project. Open a .bae or .baez file.",
+        "“{file}”不是 BAE 项目。请打开 .bae 或 .baez 文件。",
     ),
     (
-        "“{file}” is damaged or is not a .baez project package.",
-        "“{file}”已损坏，或者不是 .baez 项目包。",
+        "“{file}” is damaged or was not saved by BAE.",
+        "“{file}”已损坏，或者不是 BAE 保存的。",
     ),
     (
         "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
@@ -300,10 +350,18 @@ const ZH: &[(&str, &str)] = &[
         "“{file}”正被别的程序占用。请在那个程序里关掉它，再保存一次。",
     ),
     (
+        "The name “{name}” is too long. Save the project under a shorter name.",
+        "“{name}”这个名字太长，请换一个短一些的名字再保存。",
+    ),
+    (
         "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
         "路径“{file}”太长。请存到短一些的文件夹里，或者换一个短一些的名字。",
     ),
     ("“{file}” could not be opened.", "无法打开“{file}”。"),
+    (
+        "The latest auto-saved copy of it is “{copy}”.",
+        "最近一次自动保存的副本在“{copy}”。",
+    ),
     // bae pack
     ("packed", "已打包"),
     ("asset file(s)", "个素材文件"),
@@ -352,6 +410,31 @@ const ZH: &[(&str, &str)] = &[
         "The last action failed: {reason}",
         "上一个操作失败：{reason}",
     ),
+    // Plug-ins that could not be loaded: the line and the box behind it
+    (crate::plugin_failures::ONE, "1 个插件没能载入"),
+    (crate::plugin_failures::MANY, "{n} 个插件没能载入"),
+    (crate::plugin_failures::DETAILS, "查看原因"),
+    (
+        crate::plugin_failures::INTRO,
+        "BAE 会照常运行，只是用不了下面这些插件；用到它们的图层会显示成没有加这个效果的样子。",
+    ),
+    (
+        crate::plugin_failures::BLOCKED,
+        "它是下载来的，被 macOS 拦住了。请到“系统设置 > 隐私与安全性”里允许它，然后重新启动 BAE。",
+    ),
+    (
+        crate::plugin_failures::CRASHED,
+        "BAE 读取它的效果时它崩溃了。下次启动时会再试一次。",
+    ),
+    (
+        crate::plugin_failures::GAVE_UP,
+        "BAE 每次读取它的效果时它都崩溃，所以不再载入。更新这个插件或更新 BAE 后会再试。",
+    ),
+    (
+        crate::plugin_failures::LACKS,
+        "它没能启动。它要用 After Effects 的这些接口，BAE 还没有：{suites}。更新这个插件或更新 BAE 后会再试。",
+    ),
+    (crate::plugin_failures::MORE, "另外还有 {n} 个。"),
     // Status bar: plugin problems (bae-plugin notices)
     (
         "Plugin {plugin} could not be loaded and is disabled: {detail}",
@@ -391,10 +474,6 @@ const ZH: &[(&str, &str)] = &[
     (
         "a parameter of the effect “{effect}”",
         "效果“{effect}”的一个参数",
-    ),
-    (
-        "the disabled expression on {property}",
-        "{property} 上已停用的表达式",
     ),
     (
         "the variable-width feather of the mask “{mask}”",
@@ -516,7 +595,7 @@ mod tests {
                 "Save As",
                 "BAE Project",
                 "BAE Package",
-                "BAE Project (.baez, project.json)",
+                "BAE Project (.bae, .baez, project.json)",
                 "All Acceptable Files",
                 "After Effects Project (.aep)",
                 "Opening project...",
@@ -574,6 +653,21 @@ mod tests {
             ]
             .map(|kind| crate::ui::plugin_notice_template(kind).to_owned()),
         );
+        {
+            use crate::plugin_failures as p;
+            let texts = [
+                p::ONE,
+                p::MANY,
+                p::DETAILS,
+                p::INTRO,
+                p::BLOCKED,
+                p::CRASHED,
+                p::GAVE_UP,
+                p::LACKS,
+                p::MORE,
+            ];
+            strings.extend(texts.map(String::from));
+        }
         let missing: Vec<_> = strings
             .iter()
             .filter(|s| !i18n::has_translation(s))

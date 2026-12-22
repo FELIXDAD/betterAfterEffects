@@ -24,12 +24,13 @@ use kurbo::{Affine, BezPath, Rect, Shape};
 use rustc_hash::FxHasher;
 
 use crate::content::{Operator, ShapeGroup, ShapeItem};
-use crate::operators;
+use crate::operators::{self, Clock};
 use crate::ops::trim_shapes;
 use crate::paint::{
     BlendMode, Brush, Composite, FillRule, Paint, PaintKind, StrokeStyle, hash_f64,
 };
 use crate::path::{append_bezier, from_bez_path, point};
+use crate::variable_stroke;
 
 /// A filled compound path.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +55,10 @@ pub struct StrokeDraw {
     pub style: StrokeStyle,
     pub brush: Brush,
     pub opacity: f32,
+    /// What to fill (non-zero) instead of stroking `path`: a stroke whose
+    /// width changes along it ([`crate::variable_stroke`]). Follows from
+    /// `path` and `style`.
+    pub outline: Option<BezPath>,
 }
 
 /// Items drawn into an isolated transparent layer that is then composited with
@@ -105,6 +110,27 @@ impl DrawItem {
                 }
             }
             DrawItem::Layer(l) => union_bounds(l.items.iter(), with_stroke),
+        }
+    }
+
+    /// AE's `sourceRectAtTime(t, true)`: a stroke's box in its own space, grown
+    /// by [`crate::StrokeStyle::ae_extent`], then transformed.
+    fn extents(&self) -> Option<Rect> {
+        match self {
+            DrawItem::Fill(_) => self.bounds(false),
+            DrawItem::Stroke(s) => {
+                if s.path.is_empty() {
+                    return None;
+                }
+                let extent = s.style.ae_extent();
+                let r = s.path.bounding_box().inflate(extent, extent);
+                Some(s.transform.transform_rect_bbox(r))
+            }
+            DrawItem::Layer(l) => l
+                .items
+                .iter()
+                .filter_map(DrawItem::extents)
+                .reduce(|a, b| a.union(b)),
         }
     }
 
@@ -208,16 +234,16 @@ impl VectorScene {
     /// Evaluates a shape layer's contents (the root group; its own transform,
     /// opacity and blend mode are applied like any group's).
     pub fn from_group(root: &ShapeGroup) -> Self {
-        Self::at_time(root, 0.0)
+        Self::at(root, Clock::default())
     }
 
-    /// Evaluate auto-animated operators at the specified layer time in seconds.
-    pub fn at_time(root: &ShapeGroup, seconds: f64) -> Self {
+    /// [`Self::from_group`] with what wiggles by itself at `clock`.
+    pub fn at(root: &ShapeGroup, clock: Clock) -> Self {
         let mut b = Builder {
-            seconds,
-            slots: Vec::new(),
+            clock,
+            ..Default::default()
         };
-        let plan = b.plan_group(&root.items, false);
+        let plan = b.plan_group(root, root.items.len(), false);
         let items = b.emit(&plan, root.transform.matrix());
         Self {
             items: wrap_group(items, root.transform.opacity, root.blend),
@@ -235,8 +261,20 @@ impl VectorScene {
         needs_passes(&self.items)
     }
 
-    /// Layer-space bounds of everything drawn (`sourceRectAtTime`, AE-SHP-009):
-    /// exact curve bounds; `with_stroke` adds stroke extents (half the width,
+    /// AE's `sourceRectAtTime` (AE-SHP-009): the paths' bounds, with
+    /// `includeExtents` grown by AE's allowance for the strokes.
+    pub fn source_rect(&self, include_extents: bool) -> Option<Rect> {
+        if include_extents {
+            self.items
+                .iter()
+                .filter_map(DrawItem::extents)
+                .reduce(|a, b| a.union(b))
+        } else {
+            self.bounds(false)
+        }
+    }
+
+    /// Layer-space bounds of everything drawn: exact curve bounds; `with_stroke` adds stroke extents (half the width,
     /// times the miter limit for miter joins). `None` when nothing is drawn.
     pub fn bounds(&self, with_stroke: bool) -> Option<Rect> {
         union_bounds(self.items.iter(), with_stroke)
@@ -306,6 +344,12 @@ fn wrap_group(mut items: Vec<DrawItem>, opacity_percent: f64, blend: BlendMode) 
 #[derive(Debug)]
 struct Slot {
     path: BezPath,
+    /// The groups it is in and its place among their items
+    /// ([`bae_anim::wiggle::Operator`]); a merged path has its Merge Paths'.
+    groups: Box<[usize]>,
+    index: usize,
+    /// Which copy it is by each Repeater above it, the first one first.
+    copies: Vec<usize>,
 }
 
 /// A path slot visible in a group: slot index and slot space → group space.
@@ -322,7 +366,7 @@ struct GroupPlan {
 #[derive(Debug)]
 enum PlanEntry {
     Paint {
-        paint: Paint,
+        paint: Box<Paint>,
         slots: Vec<OpenSlot>,
     },
     Group {
@@ -338,7 +382,9 @@ enum PlanEntry {
 
 #[derive(Default)]
 struct Builder {
-    seconds: f64,
+    clock: Clock,
+    /// The way to the group being planned ([`Slot::groups`]).
+    groups: Vec<usize>,
     slots: Vec<Slot>,
 }
 
@@ -346,8 +392,12 @@ impl Builder {
     /// Pass 1: geometry. Generates slots, runs operators in place, records which
     /// slots each paint draws. `suppressed` comes from a Merge Paths below an
     /// enclosing group. Operators of enclosing groups run later on the same
-    /// slots, so nested paints see their result too.
-    fn plan_group(&mut self, items: &[ShapeItem], suppressed: bool) -> GroupPlan {
+    /// slots, so nested paints see their result too. As in AE they work in
+    /// the path's own space, before the groups and Repeaters around it place
+    /// it: a scaled group scales an Offset below it as well.
+    /// Only the first `count` items of `group` take part.
+    fn plan_group(&mut self, group: &ShapeGroup, count: usize, suppressed: bool) -> GroupPlan {
+        let items = &group.items[..count];
         // Paints above a Merge Paths (in this group and nested groups) draw nothing.
         let mut suppress_at = vec![suppressed; items.len()];
         let mut s = suppressed;
@@ -360,7 +410,7 @@ impl Builder {
 
         let mut plan = GroupPlan::default();
         // A repeater instances both the accumulated draws and their open geometry.
-        // Copies own separate slots so later operators can edit them in parent space.
+        // Copies own separate slots: later operators edit each one by itself.
         let mut start = 0;
         if let Some(i) = items
             .iter()
@@ -369,9 +419,11 @@ impl Builder {
             let ShapeItem::Operator(Operator::Repeater(r)) = &items[i] else {
                 unreachable!()
             };
-            let count = r.copies.ceil() as usize;
-            for copy in 0..count {
-                let sub = self.plan_group(&items[..i], suppress_at[i]);
+            for copy in 0..r.copies.ceil() as usize {
+                let sub = self.plan_group(group, i, suppress_at[i]);
+                for &(id, _) in &sub.open {
+                    self.slots[id].copies.push(copy);
+                }
                 let matrix = r.transform(copy);
                 plan.open
                     .extend(sub.open.iter().map(|&(id, a)| (id, matrix * a)));
@@ -393,11 +445,16 @@ impl Builder {
                 ShapeItem::Path(p) => {
                     self.slots.push(Slot {
                         path: p.to_bez_path(),
+                        groups: self.groups.as_slice().into(),
+                        index: group.place(i),
+                        copies: Vec::new(),
                     });
                     plan.open.push((self.slots.len() - 1, Affine::IDENTITY));
                 }
                 ShapeItem::Group(g) => {
-                    let sub = self.plan_group(&g.items, suppress_at[i]);
+                    self.groups.push(group.place(i));
+                    let sub = self.plan_group(g, g.items.len(), suppress_at[i]);
+                    self.groups.pop();
                     let m = g.transform.matrix();
                     plan.open
                         .extend(sub.open.iter().map(|&(id, a)| (id, m * a)));
@@ -409,13 +466,13 @@ impl Builder {
                         composite: Composite::Below,
                     });
                 }
-                ShapeItem::Operator(op) => self.apply(op, &mut plan.open),
+                ShapeItem::Operator(op) => self.apply(op, group.place(i), &mut plan.open),
                 ShapeItem::Paint(paint) => {
                     plan.entries.push(if suppress_at[i] {
                         PlanEntry::Nothing
                     } else {
                         PlanEntry::Paint {
-                            paint: paint.clone(),
+                            paint: Box::new(paint.clone()),
                             slots: plan.open.clone(),
                         }
                     });
@@ -425,7 +482,8 @@ impl Builder {
         plan
     }
 
-    fn apply(&mut self, op: &Operator, open: &mut Vec<OpenSlot>) {
+    /// `index`: the operator's place in its group.
+    fn apply(&mut self, op: &Operator, index: usize, open: &mut Vec<OpenSlot>) {
         match op {
             Operator::Trim(trim) => {
                 let shapes: Vec<BezPath> = open
@@ -446,21 +504,27 @@ impl Builder {
                 }
                 self.slots.push(Slot {
                     path: operators::merge(&shapes, *mode),
+                    groups: self.groups.as_slice().into(),
+                    index,
+                    copies: Vec::new(),
                 });
                 *open = vec![(self.slots.len() - 1, Affine::IDENTITY)];
             }
+            Operator::WiggleTransform(w) => {
+                for &(id, _) in open.iter() {
+                    let s = &mut self.slots[id];
+                    s.path = w.matrix(&s.groups, s.index, &s.copies, self.clock) * &s.path;
+                }
+            }
             Operator::Unsupported(_) | Operator::Repeater(_) => {}
             op => {
-                for &(id, transform) in open.iter() {
-                    if transform.determinant() == 0.0 {
-                        continue;
-                    }
-                    let input = transform * &self.slots[id].path;
+                for &(id, _) in open.iter() {
+                    let input = &self.slots[id].path;
                     let result = if let Operator::Offset(offset) = op {
-                        offset.apply(&input)
+                        offset.apply(input)
                     } else {
                         let mut out = BezPath::new();
-                        for mut p in from_bez_path(&input) {
+                        for mut p in from_bez_path(input) {
                             match op {
                                 Operator::Pucker(k) => operators::pucker(&mut p, *k),
                                 Operator::Round(r) => p = operators::round(&p, *r),
@@ -472,14 +536,16 @@ impl Builder {
                                     detail,
                                     smooth,
                                 } => p = operators::zigzag(&p, *size, *detail, *smooth),
-                                Operator::Wiggle(w) => p = w.apply(&p, self.seconds),
+                                Operator::Wiggle(w) => {
+                                    p = w.apply(&p, self.clock, &self.slots[id].copies)
+                                }
                                 _ => unreachable!(),
                             }
                             append_bezier(&p, &mut out);
                         }
                         out
                     };
-                    self.slots[id].path = transform.inverse() * result;
+                    self.slots[id].path = result;
                 }
             }
         }
@@ -541,12 +607,17 @@ impl Builder {
                 if style.width <= 0.0 {
                     return Vec::new();
                 }
+                let outline = (!style.profile.is_uniform()).then(|| {
+                    let tolerance = 0.01 / max_scale(&to_layer).max(1e-3);
+                    variable_stroke::outline(&path, style, tolerance)
+                });
                 DrawItem::Stroke(StrokeDraw {
                     path,
                     transform: to_layer,
                     style: style.clone(),
                     brush: paint.brush.clone(),
                     opacity,
+                    outline,
                 })
             }
         };
@@ -569,6 +640,7 @@ mod tests {
     use super::*;
     use crate::content::{GroupTransform, MergeMode, PathItem, PathSource, TrimPaths};
     use crate::primitive::{Direction, EllipseShape, RectShape};
+    use crate::{LineCap, LineJoin};
 
     fn rect(size: f64, x: f64) -> ShapeItem {
         ShapeItem::Path(PathItem {
@@ -790,5 +862,61 @@ mod tests {
         moved.transform(Affine::translate((1.0, 0.0)));
         assert_ne!(moved.content_hash(), hash);
         assert_eq!(scene.clone().content_hash(), hash);
+    }
+
+    /// `sourceRectAtTime` of a 200 × 100 rectangle with a 20 px stroke, as
+    /// AE 26.2.1 reports it.
+    #[test]
+    fn source_rect_extents_are_aes() {
+        let item = |style: StrokeStyle, transform: Affine| {
+            DrawItem::Stroke(StrokeDraw {
+                path: Rect::new(-100.0, -50.0, 100.0, 50.0).to_path(0.1),
+                transform,
+                style,
+                outline: None,
+                brush: Brush::Solid([1.0; 4]),
+                opacity: 1.0,
+            })
+        };
+        let style = |join, cap, miter_limit| StrokeStyle {
+            width: 20.0,
+            join,
+            cap,
+            miter_limit,
+            ..Default::default()
+        };
+        for (join, cap, miter, extent) in [
+            (LineJoin::Miter, LineCap::Butt, 4.0, 50.0),
+            (LineJoin::Miter, LineCap::Butt, 1.0, 20.0),
+            (LineJoin::Miter, LineCap::Butt, 8.0, 90.0),
+            (LineJoin::Round, LineCap::Butt, 4.0, 10.0),
+            (LineJoin::Bevel, LineCap::Butt, 4.0, 10.0),
+            (LineJoin::Miter, LineCap::Projecting, 4.0, 70.710_678),
+        ] {
+            let scene = VectorScene {
+                items: vec![item(style(join, cap, miter), Affine::IDENTITY)],
+            };
+            assert_eq!(
+                scene.source_rect(false),
+                Some(Rect::new(-100.0, -50.0, 100.0, 50.0))
+            );
+            let r = scene.source_rect(true).unwrap();
+            let want = Rect::new(-100.0, -50.0, 100.0, 50.0).inflate(extent, extent);
+            assert!(
+                (r.x0 - want.x0).abs() < 1e-4 && (r.y1 - want.y1).abs() < 1e-4,
+                "{join:?} {cap:?} {miter}: {r:?}, AE has {want:?}"
+            );
+        }
+        // In a group scaled 150 % × 50 % the allowance is scaled with it.
+        let scene = VectorScene {
+            items: vec![item(
+                style(LineJoin::Miter, LineCap::Butt, 4.0),
+                Affine::scale_non_uniform(1.5, 0.5),
+            )],
+        };
+        assert_eq!(
+            scene.source_rect(true),
+            Some(Rect::new(-225.0, -50.0, 225.0, 50.0))
+        );
     }
 }

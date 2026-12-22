@@ -1152,8 +1152,29 @@ fn is_now(when: &When, mode: ae::AEGP_LTimeMode, t: &ae::A_Time) -> bool {
             <= 0.5 / f64::from(t.scale)
 }
 
-/// AEGP_GetLayerToWorldXform: the layer's matrix at the frame's time (BAE
-/// sends no other).
+/// Whether layer `id` may be elsewhere in the comp at other times: its transform
+/// or a parent's is animated.
+fn may_move(frame: &crate::host::FrameCall, mut id: u32) -> bool {
+    for _ in 0..frame.comp.len() {
+        let Some(slot) = frame.comp.iter().find(|s| s.when.layer.id == id) else {
+            return true;
+        };
+        // Anchor point, position, scale, rotation; rotation X, Y, orientation.
+        if slot.streams.iter().any(|s| s.animated && s.which != 4) {
+            return true;
+        }
+        match slot.facts.as_ref().and_then(|f| f.parent) {
+            Some(parent) => id = parent,
+            None => return false,
+        }
+    }
+    true
+}
+
+/// AEGP_GetLayerToWorldXform: the layer's matrix. BAE sends the one at the
+/// frame's time: a layer that moves is there at other times too, so what the
+/// plug-in works out from the difference stands still (a moving collider pushes
+/// nothing), and the log says so once.
 unsafe extern "C" fn layer_to_world(
     layer: ae::AEGP_LayerH,
     comp_time: *const ae::A_Time,
@@ -1170,8 +1191,14 @@ unsafe extern "C" fn layer_to_world(
     } {
         (Some(when), Some(t), Some(out)) => {
             if !is_now(when, ae::AEGP_LTimeMode_CompTime as ae::AEGP_LTimeMode, t) {
-                eprintln!("bae-aex-runner: the layer's transform at another time is not provided");
-                return bad();
+                // SAFETY: the plug-in is in a command, on its thread.
+                let frame = unsafe { running() }.and_then(|c| c.frame.as_ref());
+                if frame.is_none_or(|f| may_move(f, when.layer.id)) {
+                    crate::gaps::once(
+                        crate::gaps::Key::Text("transform at another time".into()),
+                        || "a moving layer's transform at another time: it got the one now".into(),
+                    );
+                }
             }
             let Some(m) = when.layer.to_world else {
                 if idle::layer(layer).is_some() {
@@ -2166,6 +2193,14 @@ fn utility_suite(version: i32) -> Option<*const c_void> {
         version,
         &[
             ("AEGP_ReportInfo", slot!(report_info, Report)),
+            #[cfg(windows)]
+            (
+                "AEGP_GetMainHWND",
+                slot!(
+                    crate::host::dialog::main_hwnd,
+                    unsafe extern "C" fn(*mut c_void) -> ae::A_Err
+                ),
+            ),
             (
                 "AEGP_StartQuietErrors",
                 slot!(start_quiet_errors, StartQuiet),
@@ -2592,7 +2627,8 @@ mod tests {
     }
 
     /// The layer's matrix is given at the frame's comp time (layer time 0
-    /// is comp time 1 s), and refused at other times.
+    /// is comp time 1 s); at other times it is the same one: BAE has no other,
+    /// and a frame of a plug-in that is refused it fails.
     #[test]
     fn layer_matrix_answers_at_the_frame_time() {
         let mut to_world = IDENTITY;
@@ -2626,7 +2662,9 @@ mod tests {
         unsafe {
             assert_eq!(layer_to_world(layer, &at(30), &mut m), ok());
             assert_eq!(m.mat, to_world);
-            assert_eq!(layer_to_world(layer, &at(45), &mut m), bad());
+            m.mat = [[0.0; 4]; 4];
+            assert_eq!(layer_to_world(layer, &at(45), &mut m), ok());
+            assert_eq!(m.mat, to_world);
         }
     }
 

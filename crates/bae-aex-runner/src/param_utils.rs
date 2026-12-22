@@ -126,16 +126,18 @@ fn state(
     })
 }
 
-/// PF_UpdateParamUI: cosmetic (name, UI flags, slider range); BAE's Effect
-/// Controls do not take plug-ins' changes yet, so nothing changes.
+/// Copy strings while the caller's temporary definition is still live.
 unsafe extern "C" fn update_param_ui(
-    _: ae::PF_ProgPtr,
+    effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     def: *const ae::PF_ParamDef,
 ) -> ae::PF_Err {
-    if index < 1 || def.is_null() {
+    if index < 1 || def.is_null() || effect_ref.is_null() {
         return bad();
     }
+    // SAFETY: the plug-in supplies its call and a complete parameter definition.
+    let (call, def) = unsafe { (call(effect_ref), *def) };
+    crate::host::dialog::update(call, index as u32, &def);
     ok()
 }
 
@@ -675,6 +677,7 @@ mod tests {
                         },
                     ],
                     expression: None,
+                    samples: Vec::new(),
                     curve: Some(crate::host::float_curve(&[
                         (0.0, 1.0, true),
                         (1.0, 2.0, false),
@@ -699,7 +702,8 @@ mod tests {
     /// layers, and the instance.
     /// A parameter checked out at another time: a static one as it is now,
     /// an animated one as its keyframes give it; a layer parameter's pixels
-    /// and an expression's value are reported.
+    /// are reported. One with an expression as BAE evaluated it there, or at
+    /// the nearest time it did, and the time is noted for the next frame.
     #[test]
     fn parameters_checked_out_at_other_times() {
         with_frame(1, 1, 2, |effect| {
@@ -722,11 +726,13 @@ mod tests {
             let (err, popup) = at(3, 3);
             assert_eq!(err, 0);
             // SAFETY: a popup's member.
-            assert_eq!(unsafe { popup.u.pd.value }, 2);
+            let choice = unsafe { popup.u.pd.value };
+            assert_eq!(choice, 2);
             let (err, slider) = at(1, 12);
             assert_eq!(err, 0);
             // SAFETY: a float slider's member.
-            assert_eq!(unsafe { slider.u.fs_d.value }, 1.0);
+            let value = unsafe { slider.u.fs_d.value };
+            assert_eq!(value, 1.0);
             assert_eq!(at(2, 3).0, bad);
             {
                 // SAFETY: as above.
@@ -742,13 +748,46 @@ mod tests {
             let (err, slider) = at(1, 12);
             assert_eq!(err, 0);
             // SAFETY: a float slider's member.
-            assert!((unsafe { slider.u.fs_d.value } - 1.4).abs() < 1e-9);
+            let value = unsafe { slider.u.fs_d.value };
+            assert!((value - 1.4).abs() < 1e-9);
             {
                 // SAFETY: as above.
                 let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
                 frame.animation.params[0].expression = Some("time".into());
             }
-            assert_eq!(at(1, 12).0, bad);
+            let slider_at = |time: i32| {
+                let (err, slider) = at(1, time);
+                assert_eq!(err, 0);
+                // SAFETY: a float slider's member.
+                unsafe { slider.u.fs_d.value }
+            };
+            let asked = || {
+                // SAFETY: as above.
+                let frame = unsafe { call(effect) }.frame.as_ref().unwrap();
+                frame.take_asked_values()
+            };
+            // The value at the frame, 0.5 s.
+            assert_eq!((slider_at(12), slider_at(12)), (1.5, 1.5));
+            assert_eq!(asked(), [0.4]);
+            {
+                // SAFETY: as above.
+                let frame = unsafe { call(effect) }.frame.as_mut().unwrap();
+                let sample = |time, value| (time, ParamValue::Float(value));
+                frame.animation.params[0].samples = vec![sample(0.2, 7.0), sample(0.4, 9.0)];
+            }
+            assert_eq!([6, 12, 15].map(slider_at), [7.0, 9.0, 1.5]);
+            assert_eq!(asked(), [0.0; 0]);
+            assert_eq!([0, 7, 11, 14, 60].map(slider_at), [7.0, 7.0, 9.0, 1.5, 1.5]);
+            let times = [0, 7, 11, 14, 60].map(|time| f64::from(time) / 30.0);
+            assert_eq!(asked(), times);
+            // The others, which it asks for at the steps of a simulation, only
+            // before it renders.
+            assert_eq!(at(3, 3).0, 0);
+            assert_eq!(asked(), [0.0; 0]);
+            // SAFETY: as above.
+            unsafe { call(effect) }.frame.as_mut().unwrap().rendering = false;
+            assert_eq!(at(3, 3).0, 0);
+            assert_eq!(asked(), [0.1]);
         })
     }
 

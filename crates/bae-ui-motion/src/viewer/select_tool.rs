@@ -1445,6 +1445,27 @@ pub(super) fn frame(
         // What others on a shared project see this user editing.
         let props = d.props(stage);
         session.lock().note_editing(props);
+        if primary_down {
+            let mut s = session.lock();
+            let time = s.time(&info.path);
+            let auto_key = s.auto_key;
+            for e in d
+                .edits
+                .iter()
+                .take(64)
+                .filter(|e| e.now.position != e.start.position)
+            {
+                transform::position_edits(stage, &e.path, e.now.position, &mut |attr, value| {
+                    s.moving_layers.push(crate::DragSample {
+                        path: e.path.clone(),
+                        attr: attr.into(),
+                        value,
+                        time,
+                        auto_key,
+                    });
+                });
+            }
+        }
         // AE's Info panel: the moved layer's position and how far it moved.
         if matches!(d.kind, Kind::Move { .. })
             && let Some(e) = d.edits.first()
@@ -1892,9 +1913,81 @@ fn primary_first(mut d: TransformDrag, primary: &PrimPath) -> TransformDrag {
     d
 }
 
+/// The box `masks` leave of their layer (left, top, right, bottom), without
+/// feather and expansion; `None` when they can leave any of it.
+fn shown_by_masks(masks: &[bae_anim::EvaluatedMask]) -> Option<[f64; 4]> {
+    let mut shown: Option<Option<[f64; 4]>> = None;
+    for mask in masks.iter().filter(|m| m.mode != "none") {
+        let own = (!mask.inverted)
+            .then(|| {
+                let path = bae_vector::path::to_bez_path(&mask.shape);
+                let r = bae_vector::kurbo::Shape::bounding_box(&path);
+                (!path.is_empty()).then_some([r.x0, r.y0, r.x1, r.y1])
+            })
+            .flatten();
+        let combine =
+            |a: [f64; 4], b: [f64; 4], lo: fn(f64, f64) -> f64, hi: fn(f64, f64) -> f64| {
+                [
+                    lo(a[0], b[0]),
+                    lo(a[1], b[1]),
+                    hi(a[2], b[2]),
+                    hi(a[3], b[3]),
+                ]
+            };
+        shown = Some(match (mask.mode.as_str(), shown) {
+            // A first mask that takes away starts from the whole layer.
+            ("subtract", None) => None,
+            ("subtract", Some(before)) => before,
+            (_, None) => own,
+            ("intersect" | "darken", Some(before)) => match (before, own) {
+                (Some(a), Some(b)) => Some(combine(a, b, f64::max, f64::min)),
+                (before, own) => before.or(own),
+            },
+            (_, Some(before)) => before
+                .zip(own)
+                .map(|(a, b)| combine(a, b, f64::min, f64::max)),
+        });
+    }
+    shown.flatten()
+}
+
+/// The middle of a layer's content, in its own pixels.
+fn content_center(comp: &EvaluatedComp, layer: &EvaluatedLayer) -> Option<DVec2> {
+    use bae_model::LayerKind;
+    if matches!(
+        layer.kind,
+        LayerKind::Camera | LayerKind::Light | LayerKind::Audio
+    ) {
+        return None;
+    }
+    let [left, top, width, height] = bae_anim::layer_source_rect(comp, layer, false);
+    let (min, max) = (
+        DVec2::new(left, top),
+        DVec2::new(left + width, top + height),
+    );
+    if width <= 0.0 && height <= 0.0 {
+        return None;
+    }
+    let (a, b) = match shown_by_masks(&layer.masks) {
+        Some([x0, y0, x1, y1]) => {
+            let (a, b) = (min.max(DVec2::new(x0, y0)), max.min(DVec2::new(x1, y1)));
+            // Masks beside the content hide it: its own middle.
+            if a.x < b.x && a.y < b.y {
+                (a, b)
+            } else {
+                (min, max)
+            }
+        }
+        None => (min, max),
+    };
+    Some((a + b) / 2.0)
+}
+
 /// Cmd/Ctrl double-click on the Pan Behind tool button (AE): the anchor point of
 /// each selected layer moves to the center of its content, the layer stays in
-/// place (Layer > Transform > Center Anchor Point in Layer Content).
+/// place (Layer > Transform > Center Anchor Point in Layer Content). The content
+/// is what `sourceRectAtTime` measures (a text's ink, not its box), within the
+/// layer's masks (AE 26.2.1).
 pub(super) fn center_anchors(
     cx: &mut PanelContext<'_>,
     session: &SharedSession,
@@ -1907,10 +2000,10 @@ pub(super) fn center_anchors(
     };
     let mut edits = Vec::new();
     for l in crate::common::layers_in(comp, &selected) {
-        let Some((a, b)) = render::layer_bounds(l) else {
+        let Some(center) = content_center(comp, l) else {
             continue;
         };
-        let c = Affine::new(l.world_matrix).apply((a + b) / 2.0);
+        let c = Affine::new(l.world_matrix).apply(center);
         let anchor = l.world_matrix.transform_point3(l.transform.anchor_point);
         let start = DVec2::new(anchor.x, anchor.y);
         let mut d = TransformDrag::new(

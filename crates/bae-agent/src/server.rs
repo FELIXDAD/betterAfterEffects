@@ -678,7 +678,7 @@ impl BaeMcpServer {
                 )?;
                 let saved = match ws.save_history() {
                     Ok(true) => json!(true),
-                    Ok(false) => json!("in memory only (the project is not a saved .bae folder)"),
+                    Ok(false) => json!("in memory only (the project is not saved yet)"),
                     // In the app, the app saves its named versions itself
                     // (after this call too): no promise about the file there.
                     Err(e @ HistoryError::Unreadable { .. }) if ws.user.is_some() => {
@@ -920,8 +920,15 @@ impl BaeMcpServer {
         if !self.options.autosave || ws.project.location().is_none() {
             return None;
         }
-        Some(match ws.project.save() {
-            Ok(()) => json!(true),
+        Some(match bae_package::embed::save(ws.project) {
+            Ok(left_out) if left_out.missing.is_empty() => json!(true),
+            Ok(left_out) => {
+                let names: Vec<&str> = left_out.missing.iter().map(|(n, _)| &**n).collect();
+                json!(format!(
+                    "saved; not in the project, because the file is missing: {}",
+                    names.join(", ")
+                ))
+            }
             Err(e) => {
                 let message = match (&self.save_error_text, ws.project.location()) {
                     (Some(text), Some(path)) => text(path, &e),

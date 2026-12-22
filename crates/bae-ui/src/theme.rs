@@ -23,6 +23,8 @@ pub mod color {
     pub const TITLE_BAR: Color32 = rgb(0x22, 0x28, 0x2b);
     /// The line under AE's title bar.
     pub const TITLE_LINE: Color32 = rgb(0x23, 0x23, 0x23);
+    /// A floating panel window's title bar (AE 26.2.1 on macOS).
+    pub const FLOATING_BAR: Color32 = rgb(0x2c, 0x2a, 0x2b);
     pub const TITLE_TEXT: Color32 = rgb(0x9e, 0xa4, 0xa7);
     /// 1px highlight along the top edge of the title bar.
     pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4d, 0x54, 0x57);
@@ -414,6 +416,21 @@ pub fn true_color_texture(ctx: &Context) -> egui::TextureId {
     let tid = texture.id();
     ctx.data_mut(|d| d.insert_temp(id, texture));
     tid
+}
+
+/// An empty mesh for content colors ([`true_color_texture`]); its vertices are
+/// [`true_color_vertex`]s (`Mesh::colored_vertex` is for egui's own texture).
+pub fn true_color_mesh(ctx: &Context) -> egui::Mesh {
+    egui::Mesh::with_texture(true_color_texture(ctx))
+}
+
+/// A vertex of a [`true_color_mesh`].
+pub fn true_color_vertex(pos: egui::Pos2, color: Color32) -> egui::epaint::Vertex {
+    egui::epaint::Vertex {
+        pos,
+        uv: egui::pos2(0.5, 0.5),
+        color,
+    }
 }
 
 /// Fills `rect` with `color` as it is, unchanged by the skin

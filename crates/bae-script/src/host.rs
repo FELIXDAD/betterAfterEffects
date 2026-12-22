@@ -22,6 +22,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub sessions: Option<&'a crate::ScriptSessions>,
     pub engine_name: Option<&'a str>,
     pub application: Option<&'a dyn crate::ScriptApplication>,
+    /// The engine's; that of the window or session the run goes on in.
+    pub scope: std::sync::Arc<crate::RunScope>,
     pub tx: &'a mut Transaction<'t>,
     pub env: &'a ScriptEnv<'e>,
     pub access: crate::ProjectAccess,
@@ -340,6 +342,10 @@ fn layer(stage: &Stage, path: &PrimPath) -> R {
         "threeD": bool_attr(&v, "three_d", false),
         "adjustment": bool_attr(&v, "adjustment_layer", false),
         "motionBlur": bool_attr(&v, "motion_blur", false),
+        "collapseTransformation": bool_attr(&v, "collapse_transformation", false),
+        "effectsActive": bool_attr(&v, "effects_enabled", true),
+        "preserveTransparency": bool_attr(&v, "preserve_transparency", false),
+        "guideLayer": bool_attr(&v, "guide", false),
         "label": query::static_value(&v, "label").and_then(|x| x.as_f64()).unwrap_or(0.0),
         "blendingMode": enum_attr("blend_mode"),
         "autoOrient": enum_attr("auto_orient"),
@@ -516,6 +522,9 @@ impl RunState<'_, '_, '_> {
     }
 
     fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
+        if attr == "light:source" {
+            return query::layer_kind(self.stage(), path).as_deref() == Some("light");
+        }
         self.effect_param(path, attr, |p| {
             matches!(p.kind, bae_model::ParamKind::Layer)
         })
@@ -553,12 +562,7 @@ impl RunState<'_, '_, '_> {
         // A shape group's or layer's Contents: Paste goes inside it.
         let is_contents = |p: &PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::FOLDER));
         let items: Vec<PrimPath> = groups.iter().filter(|g| !is_contents(g)).cloned().collect();
-        let layers: Vec<PrimPath> = self
-            .selected
-            .iter()
-            .filter(|l| stage.has_prim(l))
-            .cloned()
-            .collect();
+        let layers = self.selection(self.active_comp());
         match action {
             "edit.copy" | "edit.cut" => {
                 let clipboard = if !items.is_empty() {
@@ -617,10 +621,9 @@ impl RunState<'_, '_, '_> {
                         .ok_or("Paste needs an active composition")?;
                     let out =
                         self.invoke("layer.paste", json!({"comp": comp, "layers": copied}))?;
-                    self.selected =
-                        serde_json::from_value(out["paths"].clone()).map_err(|e| e.to_string())?;
-                    self.selection_changed = true;
-                    self.generation += 1;
+                    self.select_in_comp(
+                        serde_json::from_value(out["paths"].clone()).map_err(|e| e.to_string())?,
+                    );
                 }
                 crate::ScriptClipboard::Empty => {}
             },
@@ -647,7 +650,7 @@ impl RunState<'_, '_, '_> {
         let mut value = self
             .evaluator
             .evaluate_attribute(self.tx.stage(), path, attr, flicks(t));
-        for _ in 0..SAMPLE_ROUNDS {
+        for _ in 0..bae_anim::SAMPLE_ROUNDS {
             let (Some(app), Some(comp)) = (self.application, &comp) else {
                 break;
             };
@@ -927,6 +930,14 @@ impl RunState<'_, '_, '_> {
             "threeD" => self.invoke("layer.set_attr", switch("three_d")),
             "adjustment" => self.invoke("layer.set_attr", switch("adjustment_layer")),
             "motionBlur" => self.invoke("layer.set_attr", switch("motion_blur")),
+            "collapseTransformation" => {
+                self.invoke("layer.set_attr", switch("collapse_transformation"))
+            }
+            "effectsActive" => self.invoke("layer.set_attr", switch("effects_enabled")),
+            "preserveTransparency" => {
+                self.invoke("layer.set_attr", switch("preserve_transparency"))
+            }
+            "guideLayer" => self.invoke("layer.set_attr", switch("guide")),
             "label" => self.invoke(
                 "layer.set_attr",
                 json!({ "layers": [&path], "attr": "label", "value": {"type": "int", "value": value.as_f64().unwrap_or(0.0) as i64} }),
@@ -975,6 +986,7 @@ impl RunState<'_, '_, '_> {
             ("name", "name"),
             ("text", "text"),
             ("pixelAspect", "pixel_aspect"),
+            ("position", "position"),
             ("source", "source"),
         ] {
             if let Some(v) = args.get(from).filter(|v| !v.is_null()) {
@@ -1014,9 +1026,38 @@ impl RunState<'_, '_, '_> {
     /// AE 26.2.1 selects a layer a script adds (`layers.add*`, the pre-comp
     /// layer of `precompose`, the solid `applyPreset` makes), and only it.
     fn select_only(&mut self, layer: PrimPath) {
-        self.selected = vec![layer];
+        self.select_in_comp(vec![layer]);
+    }
+
+    /// Selects `layers` (of one comp) and nothing else in their comp. Every
+    /// comp has a selection of its own (AE 26.2.1): a layer added to another
+    /// comp leaves the active comp's as it is.
+    fn select_in_comp(&mut self, layers: Vec<PrimPath>) {
+        let stage = self.tx.stage();
+        let comp = layers.first().and_then(|l| query::owning_comp(stage, l));
+        self.selected
+            .retain(|l| stage.has_prim(l) && query::owning_comp(stage, l) != comp);
+        self.selected.extend(layers);
         self.selection_changed = true;
         self.generation += 1;
+    }
+
+    /// The selected layers still there; `comp`: only its.
+    pub(crate) fn selection(&self, comp: Option<&PrimPath>) -> Vec<PrimPath> {
+        let stage = self.tx.stage();
+        self.selected
+            .iter()
+            .filter(|l| {
+                stage.has_prim(l)
+                    && comp.is_none_or(|c| query::owning_comp(stage, l).as_ref() == Some(c))
+            })
+            .cloned()
+            .collect()
+    }
+
+    /// The comp `app.project.activeItem` returns.
+    pub(crate) fn active_comp(&self) -> Option<&PrimPath> {
+        self.opened.as_ref().or(self.env.active_comp.as_ref())
     }
 
     fn set_comp(&mut self, args: &Json) -> R {
@@ -1026,8 +1067,10 @@ impl RunState<'_, '_, '_> {
         let mut params = json!({ "comp": comp });
         match field.as_str() {
             "name" => params["name"] = value.clone(),
+            // Unlike Composition Settings, AE leaves the layers where they are.
             "width" | "height" => {
-                params[field.as_str()] = json!(value.as_f64().unwrap_or(1.0).round() as u32)
+                params[field.as_str()] = json!(value.as_f64().unwrap_or(1.0).round() as u32);
+                params["anchor"] = json!("top_left");
             }
             "pixelAspect" => params["pixel_aspect"] = value.clone(),
             "frameRate" => params["fps"] = value.clone(),
@@ -1150,9 +1193,6 @@ impl RunState<'_, '_, '_> {
         }))
     }
 }
-
-/// Rounds of drawing sampled layers per evaluation, as an export does.
-const SAMPLE_ROUNDS: usize = 4;
 
 /// A run's changes as its evaluators see them ([`RunState::catch_up`]).
 #[derive(Default)]
@@ -1339,10 +1379,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
             match op.as_str() {
-                "folder" | "pickFile" => desktop.call(s.stage(), &op, &args["args"]),
+                "folder" | "pickFile" => desktop.call(&s.scope, s.stage(), &op, &args["args"]),
                 // Menu commands, Save and Render need the app's window: they
                 // run right after this run of the session.
                 "menu" | "save" | "render" => desktop.call(
+                    &s.scope,
                     s.stage(),
                     "post",
                     &json!({"op": op, "args": args["args"].clone()}),
@@ -1364,7 +1405,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
-            let value = desktop.call(s.stage(), &op, &args["args"])?;
+            let value = desktop.call(&s.scope, s.stage(), &op, &args["args"])?;
             if op != "import" {
                 return Ok(value);
             }
@@ -1382,8 +1423,8 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         })),
         "locale" => Ok(json!(s.application.map_or("en_US", |app| app.locale()))),
         "context" => Ok(json!({
-            "activeComp": s.opened.as_ref().or(s.env.active_comp.as_ref()).map(PrimPath::as_str),
-            "selected": s.selected.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+            "activeComp": s.active_comp().map(PrimPath::as_str),
+            "selected": s.selection(None).iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "selectedProps": s.selected_props.iter().map(|(p, a)| json!([p, a])).collect::<Vec<_>>(),
             "selectedGroups": s.selected_groups.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
             "version": env!("CARGO_PKG_VERSION"),
@@ -1560,7 +1601,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let Some(desktop) = s.application else {
                 return Ok(json!(false));
             };
-            let item = desktop.call(s.stage(), "menuItem", args)?;
+            let item = desktop.call(&s.scope, s.stage(), "menuItem", args)?;
             s.edit_command(item["action"].as_str().unwrap_or_default())
         }
         "selectKey" => {

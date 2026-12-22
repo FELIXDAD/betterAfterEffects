@@ -576,6 +576,7 @@ dependencies = [
  "egui-winit",
  "egui_kittest",
  "flate2",
+ "half",
  "libc",
  "muda",
  "objc2 0.6.5",
@@ -591,6 +592,7 @@ dependencies = [
  "windows-core 0.62.2",
  "winit",
  "wry",
+ "zip",
 ]
 
 [[package]]
@@ -829,6 +831,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 
@@ -890,8 +893,10 @@ dependencies = [
  "bytemuck",
  "cpal",
  "exr",
+ "flate2",
  "half",
  "image",
+ "libloading",
  "objc2 0.6.5",
  "objc2-av-foundation",
  "objc2-avf-audio",
@@ -907,12 +912,14 @@ dependencies = [
  "rtrb",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "symphonia",
  "tempfile",
  "thiserror 2.0.21",
  "tiff",
  "tracing",
  "windows",
+ "zip",
  "zune-jpeg",
 ]
 
@@ -1166,6 +1173,7 @@ name = "bae-ui-motion"
 version = "0.2.0"
 dependencies = [
  "arboard",
+ "bae-aex",
  "bae-anim",
  "bae-app",
  "bae-color",

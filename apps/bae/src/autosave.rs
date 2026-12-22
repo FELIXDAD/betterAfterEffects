@@ -1,12 +1,14 @@
 //! Preferences > Auto-Save, like AE: every N minutes a project with unsaved
 //! changes is copied to an "Auto-Save" folder next to it (or to the custom
 //! folder) as `<name> auto-save <k>.bae`, keeping the configured number of
-//! copies. The open project's location and saved state do not change.
+//! copies. The open project's location and saved state do not change. The
+//! copy is written on a thread of its own ([`AutoSave::on_worker`]): editing
+//! goes on.
 //!
 //! - A copy always goes to a free name (one of `max + 1`), and the oldest
 //!   copy is removed only once the new one is in place: at every moment the
 //!   folder holds the last `max` complete copies, and no copy's name is ever
-//!   missing or half written (folders cannot be renamed over full ones).
+//!   missing or half written.
 //! - In a custom folder, where projects from anywhere meet, the name carries
 //!   a tag of the project's path (`<name> <tag> auto-save <k>.bae`), so two
 //!   projects with the same name keep their own copies. Next to the project
@@ -30,11 +32,12 @@
 //! and the last auto-save copy is what is left.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 use bae_prefs::{Preferences, keys};
 
-use crate::document::{Document, ProjectState};
+use crate::document::{CopyJob, Document, ProjectState};
 
 /// Folder created next to the project (AE: "Adobe After Effects Auto-Save").
 pub const FOLDER: &str = "BAE Auto-Save";
@@ -45,8 +48,10 @@ pub const UNTITLED_FOLDER: &str = "Auto-Save";
 /// How soon a copy that failed is tried again (at most the interval).
 pub const RETRY: Duration = Duration::from_secs(60);
 
+/// A copy being written on another thread, and the state it holds.
+type Running = (mpsc::Receiver<anyhow::Result<PathBuf>>, ProjectState);
+
 /// Auto-save timer.
-#[derive(Debug)]
 pub struct AutoSave {
     since: Instant,
     /// Where untitled projects' copies go without a custom folder.
@@ -55,6 +60,9 @@ pub struct AutoSave {
     copied: Option<ProjectState>,
     /// Copies that failed in a row.
     failures: u32,
+    /// Copies are written on another thread, which calls this when done.
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
+    running: Option<Running>,
 }
 
 impl Default for AutoSave {
@@ -71,7 +79,17 @@ impl AutoSave {
             untitled,
             copied: None,
             failures: 0,
+            wake: None,
+            running: None,
         }
+    }
+
+    /// Write copies on another thread, which calls `wake` when one is done
+    /// ([`AutoSave::tick`] then tells how it went).
+    #[must_use]
+    pub fn on_worker(mut self, wake: Arc<dyn Fn() + Send + Sync>) -> Self {
+        self.wake = Some(wake);
+        self
     }
 
     /// When the next auto-save is due (`None`: auto-save is off); sooner
@@ -98,7 +116,7 @@ impl AutoSave {
     }
 
     /// Saves a copy when due and the project changed since it was saved
-    /// and since the last copy; returns where.
+    /// and since the last copy; returns where, once it is written.
     pub fn tick(
         &mut self,
         now: Instant,
@@ -106,6 +124,17 @@ impl AutoSave {
         doc: &Document,
         queue: Option<&bae_ui_motion::SharedRenderQueue>,
     ) -> Option<anyhow::Result<PathBuf>> {
+        if let Some((rx, _)) = &self.running {
+            let result = match rx.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty) => return None,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Err(anyhow::anyhow!("the copy stopped unexpectedly"))
+                }
+            };
+            let (_, state) = self.running.take().expect("just looked at");
+            return Some(self.done(result, state));
+        }
         let started = queue.is_some_and(|q| q.lock().take_render_start());
         let on_render = started && prefs.bool("project.auto_save_on_render_queue");
         if !on_render && self.deadline(prefs).is_none_or(|d| now < d) {
@@ -125,17 +154,39 @@ impl AutoSave {
             prefs,
             self.untitled.as_deref(),
         )?;
-        match slots.save(doc) {
-            Ok(path) => {
-                self.copied = Some(state);
-                self.failures = 0;
-                Some(Ok(path))
+        let job = doc.copy_job();
+        let Some(wake) = self.wake.clone() else {
+            let result = slots.write(job);
+            return Some(self.done(result, state));
+        };
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("bae-auto-save".into())
+            .spawn(move || {
+                let _ = tx.send(slots.write(job));
+                wake();
+            });
+        match spawned {
+            Ok(_) => {
+                self.running = Some((rx, state));
+                None
             }
-            Err(error) => {
-                self.failures += 1;
-                Some(Err(error))
-            }
+            Err(error) => Some(self.done(Err(error.into()), state)),
         }
+    }
+
+    fn done(
+        &mut self,
+        result: anyhow::Result<PathBuf>,
+        state: ProjectState,
+    ) -> anyhow::Result<PathBuf> {
+        if result.is_ok() {
+            self.copied = Some(state);
+            self.failures = 0;
+        } else {
+            self.failures += 1;
+        }
+        result
     }
 }
 
@@ -194,11 +245,13 @@ fn custom_folder(prefs: &Preferences) -> Option<PathBuf> {
 }
 
 /// How a project's copies are named in `folder(location)`: the file name
-/// (a `.bae` folder without its extension), with a tag of the full path in
-/// a custom folder; `name` for an untitled project.
-pub fn copy_name(location: Option<&Path>, name: &str, prefs: &Preferences) -> String {
+/// (a `.bae` without its extension), with a tag of the full path in
+/// a custom folder; `name` for an untitled project. The first look at it
+/// resolves the path on disk: not on the UI thread.
+pub fn copy_name(location: Option<&Path>, name: &str, prefs: &Preferences) -> CopyName {
     let Some(path) = location else {
-        return name.to_owned();
+        let name = name.to_owned();
+        return CopyName::new(Box::new(|| name));
     };
     let base = if path.extension().is_some_and(|e| e == "bae") {
         path.file_stem()
@@ -206,12 +259,17 @@ pub fn copy_name(location: Option<&Path>, name: &str, prefs: &Preferences) -> St
         path.file_name()
     }
     .map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned());
-    if custom_folder(prefs).is_some() {
-        format!("{base} {}", path_tag(path))
-    } else {
-        base
-    }
+    // The copies' names are longer than the project's.
+    let base = bae_model::project::shortened(&base, 120).unwrap_or(base);
+    let tagged = custom_folder(prefs).is_some().then(|| path.to_owned());
+    CopyName::new(Box::new(move || match tagged {
+        Some(path) => format!("{base} {}", path_tag(&path)),
+        None => base,
+    }))
 }
+
+/// See [`copy_name`].
+pub type CopyName = LazyLock<String, Box<dyn FnOnce() -> String + Send>>;
 
 /// Eight hex digits of the project's absolute path (FNV-1a: the same in
 /// every build and on every machine).
@@ -229,7 +287,7 @@ fn path_tag(path: &Path) -> String {
 #[derive(Debug)]
 pub struct Slots {
     dir: PathBuf,
-    name: String,
+    name: CopyName,
     max: usize,
 }
 
@@ -251,15 +309,15 @@ impl Slots {
     }
 
     fn path(&self, k: usize) -> PathBuf {
-        self.dir.join(format!("{} auto-save {k}.bae", self.name))
+        self.dir.join(format!("{} auto-save {k}.bae", *self.name))
     }
 
     /// The copies there now, oldest first: every `<name> auto-save <k>.bae`
     /// in the folder, whatever `k` (a higher maximum may have used more
-    /// names). A name taken by anything but a project folder is not one of
-    /// them and is left alone.
+    /// names); an earlier version wrote them as folders. A name taken by
+    /// anything that is not a project is not one of them and is left alone.
     pub fn copies(&self) -> Vec<PathBuf> {
-        let prefix = format!("{} auto-save ", self.name);
+        let prefix = format!("{} auto-save ", *self.name);
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Vec::new();
         };
@@ -273,10 +331,14 @@ impl Slots {
             })
             .filter_map(|e| {
                 let p = e.path();
-                let written = std::fs::metadata(p.join("project.json"))
-                    .and_then(|m| m.modified())
-                    .ok()?;
-                Some((written, p))
+                let written = if e.file_type().ok()?.is_dir() {
+                    std::fs::metadata(p.join("project.json"))
+                } else if bae_model::project::file_id(&p).is_some() {
+                    e.metadata()
+                } else {
+                    return None;
+                };
+                Some((written.and_then(|m| m.modified()).ok()?, p))
             })
             .collect();
         found.sort();
@@ -290,9 +352,15 @@ impl Slots {
             .find(|p| std::fs::symlink_metadata(p).is_err())
     }
 
-    /// Writes a copy of `doc` to a free name, then removes the oldest copies
-    /// beyond the maximum.
+    /// [`Slots::write`] of `doc` as it is now.
+    #[cfg(test)]
     pub fn save(&self, doc: &Document) -> anyhow::Result<PathBuf> {
+        self.write(doc.copy_job())
+    }
+
+    /// Writes a copy to a free name, then removes the oldest copies beyond
+    /// the maximum.
+    fn write(&self, job: CopyJob) -> anyhow::Result<PathBuf> {
         // Left over from an earlier run (a lower maximum, or stopped before
         // it removed the oldest): down to `max`, so one name is free.
         self.prune(None);
@@ -302,7 +370,7 @@ impl Slots {
                 crate::i18n::tr(IN_USE).replace("{path}", &self.path(1).display().to_string())
             )
         })?;
-        doc.save_copy(&target)?;
+        job.write(&target)?;
         self.prune(Some(&target));
         Ok(target)
     }
@@ -316,7 +384,12 @@ impl Slots {
             .filter(|p| Some(p.as_path()) != keep)
             .take(extra)
         {
-            if let Err(error) = std::fs::remove_dir_all(old) {
+            let removed = if old.is_dir() {
+                std::fs::remove_dir_all(old)
+            } else {
+                std::fs::remove_file(old)
+            };
+            if let Err(error) = removed {
                 tracing::warn!("could not remove {}: {error}", old.display());
             }
             crate::document::fault::point();

@@ -6,7 +6,9 @@
 use std::hash::{Hash, Hasher};
 
 use bae_model::gradient::GradientColors;
-use kurbo::Point;
+use kurbo::{Affine, Point, Vec2};
+
+use crate::variable_stroke::WidthProfile;
 
 /// Straight RGBA, each channel in `[0, 1]`.
 pub type Rgba = [f32; 4];
@@ -95,6 +97,8 @@ pub struct StrokeStyle {
     pub dashes: Vec<f64>,
     /// Dash offset in pixels (SVG `stroke-dashoffset` semantics).
     pub dash_offset: f64,
+    /// Taper and Wave (AE-SHP-021, AE-SHP-022).
+    pub profile: WidthProfile,
 }
 
 impl Default for StrokeStyle {
@@ -106,6 +110,7 @@ impl Default for StrokeStyle {
             miter_limit: 4.0,
             dashes: Vec::new(),
             dash_offset: 0.0,
+            profile: WidthProfile::default(),
         }
     }
 }
@@ -129,6 +134,23 @@ impl StrokeStyle {
         }
     }
 
+    /// The dash offset and pattern as strokers draw them: they drop a dash of
+    /// no length, which AE draws as its caps (dots with Round Cap), so it
+    /// gets a hundredth of a pixel of the gap after it, around where it is
+    /// (a dot on the path's very end shows too).
+    pub(crate) fn drawn_dashes(&self) -> (f64, Vec<f64>) {
+        const DOT: f64 = 0.01;
+        let mut dashes = self.effective_dashes();
+        let mut offset = self.dash_offset;
+        for pair in dashes.as_chunks_mut::<2>().0 {
+            if pair[0] == 0.0 && pair[1] > DOT {
+                *pair = [DOT, pair[1] - DOT];
+                offset = self.dash_offset + DOT / 2.0;
+            }
+        }
+        (offset, dashes)
+    }
+
     /// Half the width of the stroke outline beyond the path in the worst case
     /// (miter joins and projecting caps), for bounds.
     pub fn outset(&self) -> f64 {
@@ -144,6 +166,21 @@ impl StrokeStyle {
         half * join.max(cap)
     }
 
+    /// How far AE's `sourceRectAtTime(t, true)` reaches beyond the path (AE
+    /// 26.2.1): half the width, for miter joins once more for every unit of
+    /// the miter limit; projecting caps √2 times that.
+    pub fn ae_extent(&self) -> f64 {
+        let half = self.width.max(0.0) / 2.0;
+        let join = match self.join {
+            LineJoin::Miter => half * (self.miter_limit.max(1.0) + 1.0),
+            _ => half,
+        };
+        match self.cap {
+            LineCap::Projecting => join * std::f64::consts::SQRT_2,
+            _ => join,
+        }
+    }
+
     /// kurbo stroke settings (used for outline generation, hit testing and by the
     /// Vello encoder).
     pub fn to_kurbo(&self) -> kurbo::Stroke {
@@ -157,11 +194,12 @@ impl StrokeStyle {
             LineJoin::Round => kurbo::Join::Round,
             LineJoin::Bevel => kurbo::Join::Bevel,
         };
+        let (dash_offset, dashes) = self.drawn_dashes();
         kurbo::Stroke::new(self.width.max(0.0))
             .with_caps(cap)
             .with_join(join)
             .with_miter_limit(self.miter_limit.max(1.0))
-            .with_dashes(self.dash_offset, self.effective_dashes())
+            .with_dashes(dash_offset, dashes)
     }
 }
 
@@ -193,9 +231,29 @@ pub struct Gradient {
     pub end: Point,
     /// Sorted by offset; colours beyond the ends extend (pad).
     pub stops: Vec<GradientStop>,
+    /// Its Scale and Rotation (AE 26, AE-SHP-063): the whole gradient,
+    /// points included, about the group's origin.
+    pub transform: Affine,
 }
 
 impl Gradient {
+    /// A linear gradient's ends with its Scale and Rotation. The lines of one
+    /// colour turn with an uneven Scale, so the end is where the last of them
+    /// is nearest to the start, not where the End Point itself goes.
+    pub fn linear_ends(&self) -> (Point, Point) {
+        let start = self.transform * self.start;
+        let along = self.end - self.start;
+        let [a, b, c, d, ..] = self.transform.as_coeffs();
+        let det = a * d - b * c;
+        // How fast the gradient runs, as a vector across its lines.
+        let speed =
+            Vec2::new(d * along.x - b * along.y, a * along.y - c * along.x) / det / along.hypot2();
+        if !speed.is_finite() || speed.hypot2() == 0.0 {
+            return (start, self.transform * self.end);
+        }
+        (start, start + speed / speed.hypot2())
+    }
+
     /// Combines AE's flat gradient data — `[pos, r, g, b]` × `color_stops`, then
     /// `[pos, alpha]` per opacity stop (AE-SHP-025, the `colors` attribute) — into
     /// one ramp with a stop at every colour and opacity stop position. Without
@@ -303,7 +361,7 @@ impl BlendMode {
             "luminosity" => BlendMode::Luminosity,
             "linear_burn" => BlendMode::LinearBurn,
             "darker_color" => BlendMode::DarkerColor,
-            "add" => BlendMode::Add,
+            "add" | "linear_dodge" => BlendMode::Add,
             "lighter_color" => BlendMode::LighterColor,
             "linear_light" => BlendMode::LinearLight,
             "vivid_light" => BlendMode::VividLight,
@@ -380,6 +438,9 @@ impl Brush {
                     hash_f64(p.x, h);
                     hash_f64(p.y, h);
                 }
+                for c in g.transform.as_coeffs() {
+                    hash_f64(c, h);
+                }
                 for s in &g.stops {
                     s.offset.to_bits().hash(h);
                     s.color.map(f32::to_bits).hash(h);
@@ -400,6 +461,7 @@ impl StrokeStyle {
             hash_f64(*d, h);
         }
         hash_f64(self.dash_offset, h);
+        self.profile.hash_into(h);
     }
 }
 
@@ -428,6 +490,10 @@ mod tests {
         assert!(s.effective_dashes().is_empty());
         s.dashes = vec![0.0, 4.0];
         assert_eq!(s.effective_dashes(), vec![0.0, 4.0]);
+        // A dash of no length still shows its caps.
+        let drawn = s.to_kurbo();
+        assert_eq!(drawn.dash_pattern.as_slice(), [0.01, 3.99]);
+        assert_eq!(drawn.dash_offset, 0.005);
     }
 
     #[test]
@@ -471,5 +537,29 @@ mod tests {
         assert_eq!(LineJoin::from_token("bevel"), LineJoin::Bevel);
         assert_eq!(FillRule::from_token("even_odd"), FillRule::EvenOdd);
         assert_eq!(Composite::from_token("above"), Composite::Above);
+    }
+
+    /// AE 26.2.1's greys (255 at the start) of a white to black gradient from
+    /// 120, 90 to 200, 110 with a Scale of 50, 200 %.
+    #[test]
+    fn an_uneven_scale_slants_a_linear_gradient() {
+        let g = Gradient {
+            kind: GradientKind::Linear,
+            start: Point::new(120.0, 90.0),
+            end: Point::new(200.0, 110.0),
+            stops: Vec::new(),
+            transform: Affine::scale_non_uniform(0.5, 2.0),
+        };
+        let (start, end) = g.linear_ends();
+        for (x, grey) in [(80.0, 165.0), (100.0, 45.0)] {
+            let t = (Point::new(x, 100.0) - start).dot(end - start) / (end - start).hypot2();
+            assert!((255.0 * (1.0 - t) - grey).abs() < 1.0, "{x}: {t}");
+        }
+        let plain = Gradient {
+            transform: Affine::IDENTITY,
+            ..g
+        };
+        let (start, end) = plain.linear_ends();
+        assert!((start - plain.start).hypot() < 1e-9 && (end - plain.end).hypot() < 1e-9);
     }
 }

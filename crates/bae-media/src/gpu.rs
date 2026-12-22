@@ -11,7 +11,7 @@
 //! textures, D3D shared textures) to [`MediaGpu::convert_texture`], so a frame
 //! goes from the decoder to the working texture without touching the CPU.
 //! 4:2:0 decoder output (NV12 / P010) converts to R'G'B' in the same kind of
-//! pass ([`MediaGpu::convert_yuv`], [`MediaGpu::upload_yuv`]).
+//! pass ([`MediaGpu::upload_yuv`]).
 //!
 //! Every conversion honours [`FrameRequest::downscale`]: each output texel is
 //! the mean of `downscale × downscale` source pixels, so reduced-resolution
@@ -143,6 +143,9 @@ struct Yuv {
     width: u32,
     height: u32,
     orientation: u32,
+    packing: u32,
+    sub_x: u32,
+    sub_y: u32,
 };
 
 @group(0) @binding(0) var luma_tex: texture_2d<TEXEL>;
@@ -150,12 +153,23 @@ struct Yuv {
 @group(0) @binding(2) var<uniform> p: Yuv;
 @group(0) @binding(3) var chroma_tex: texture_2d<TEXEL>;
 
+@group(0) @binding(4) var cr_tex: texture_2d<TEXEL>;
+
 fn luma(q: vec2<u32>) -> f32 {
+    if (p.packing == 2u) {
+        let pair = textureLoad(luma_tex, vec2<u32>(q.x / 2u, q.y), 0);
+        return f32(select(pair.r, pair.b, q.x % 2u == 1u)) * p.to_code;
+    }
     return f32(textureLoad(luma_tex, q, 0).r) * p.to_code;
 }
 
 fn chroma(q: vec2<i32>) -> vec2<f32> {
-    return vec2<f32>(textureLoad(chroma_tex, q, 0).rg) * p.to_code;
+    let uv = textureLoad(chroma_tex, q, 0);
+    if (p.packing == 2u) { return vec2<f32>(uv.ga) * p.to_code; }
+    if (p.packing == 1u) {
+        return vec2<f32>(f32(uv.r), f32(textureLoad(cr_tex, q, 0).r)) * p.to_code;
+    }
+    return vec2<f32>(uv.rg) * p.to_code;
 }
 
 @compute @workgroup_size(8, 8)
@@ -179,8 +193,9 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let centre = vec2<f32>(id.xy * d) + vec2<f32>(f32(d - 1u) * 0.5);
     // Chroma column i at luma column 2i, chroma row j at luma row 2j + 1/4:
     // where After Effects reads 4:2:0 (measured, #1138).
-    let pos = vec2<f32>(centre.x * 0.5, centre.y * 0.5 - 0.125);
-    let last = vec2<i32>((vec2<u32>(p.width, p.height) + 1u) / 2u) - 1;
+    let step = vec2<u32>(p.sub_x, p.sub_y);
+    let pos = centre / vec2<f32>(step) - vec2<f32>(0.0, select(0.0, 0.125, p.sub_y == 2u));
+    let last = vec2<i32>((vec2<u32>(p.width, p.height) + step - 1u) / step) - 1;
     let base = floor(pos);
     let f = pos - base;
     let c0 = clamp(vec2<i32>(base), vec2<i32>(0), last);
@@ -285,7 +300,9 @@ struct YuvParams {
     width: u32,
     height: u32,
     orientation: u32,
-    _pad: [u32; 3],
+    packing: u32,
+    sub_x: u32,
+    sub_y: u32,
 }
 
 /// The downscale factor of `request` (1 = full size).
@@ -299,16 +316,15 @@ struct YuvPipeline {
     pipeline: wgpu::ComputePipeline,
 }
 
-/// A 4:2:0 frame on the GPU, a hardware decoder's NV12 / P010 output as two
-/// plane views, for [`MediaGpu::convert_yuv`].
+/// A frame on the GPU, a hardware decoder's output (NV12, P010) as two plane
+/// views, for [`MediaGpu::convert_planes`].
 #[derive(Clone, Debug)]
 pub struct YuvTextures<'a> {
     /// Transform after unpacking the coded picture.
     pub orientation: Orientation,
     /// The luma plane: `R8Unorm` / `R16Unorm`, or `R8Uint` / `R16Uint`.
     pub luma: &'a wgpu::TextureView,
-    /// The Cb Cr plane (half the size): `Rg8Unorm` / `Rg16Unorm`, or `Rg8Uint`
-    /// / `Rg16Uint`.
+    /// The Cb Cr plane: `Rg8Unorm` / `Rg16Unorm`, or `Rg8Uint` / `Rg16Uint`.
     pub chroma: &'a wgpu::TextureView,
     /// Format of the luma view; says how texels are read.
     pub format: wgpu::TextureFormat,
@@ -500,6 +516,7 @@ impl MediaGpu {
                         count: None,
                     },
                     plane(3),
+                    plane(4),
                 ],
             });
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -665,6 +682,90 @@ impl MediaGpu {
         })
     }
 
+    /// Preserve native strides. Y210 pairs become RGBA16Uint texels,
+    /// planar streams keep Y, U and V separate. No RGB staging buffer.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn upload_planes(
+        &self,
+        planes: &[(&[u8], u32)],
+        video: &crate::VideoInfo,
+        bits: u8,
+        shift: u8,
+        sub: [u32; 2],
+        orientation: Orientation,
+        request: &FrameRequest,
+    ) -> Result<GpuFrame, MediaError> {
+        use wgpu::TextureFormat::*;
+        let deep = bits > 8;
+        let packed = planes.len() == 1;
+        let single = if deep { R16Uint } else { R8Uint };
+        let fmt = if packed { Rgba16Uint } else { single };
+        let cw = video.width.div_ceil(sub[0]);
+        let ch = video.height.div_ceil(sub[1]);
+        let upload = |index: usize, format: wgpu::TextureFormat, width, height| {
+            let (data, stride) = planes[index];
+            let row = width * format.block_copy_size(None).unwrap();
+            if stride < row || data.len() < (height - 1) as usize * stride as usize + row as usize {
+                return Err(MediaError::Unsupported("short video plane".into()));
+            }
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            let tex = self.ctx.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("bae.media.native-plane"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            self.ctx.queue().write_texture(
+                tex.as_image_copy(),
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(stride),
+                    rows_per_image: None,
+                },
+                size,
+            );
+            Ok(tex.create_view(&Default::default()))
+        };
+        let y = upload(0, fmt, if packed { cw } else { video.width }, video.height)?;
+        let uv = match planes.len() {
+            1 => None,
+            2 => Some(upload(1, if deep { Rg16Uint } else { Rg8Uint }, cw, ch)?),
+            _ => Some(upload(1, single, cw, ch)?),
+        };
+        let cr = if planes.len() == 3 {
+            Some(upload(2, single, cw, ch)?)
+        } else {
+            None
+        };
+        self.convert_planes(
+            &YuvTextures {
+                orientation,
+                luma: &y,
+                chroma: uv.as_ref().unwrap_or(&y),
+                format: fmt,
+                bits,
+                width: video.width,
+                height: video.height,
+                color: video.color.clone(),
+                pixel_aspect: video.pixel_aspect,
+            },
+            request,
+            cr.as_ref(),
+            sub,
+            Some(1.0 / (1u32 << shift) as f32),
+        )
+        .map(|(frame, _)| frame)
+    }
+
     /// Uploads a 4:2:0 frame (`data`, laid out as `layout`; its top-left
     /// `width × height` is the picture) and converts it to the working
     /// format (the CPU-readback path of hardware video decoders).
@@ -732,7 +833,7 @@ impl MediaGpu {
             Ok::<_, GpuError>((luma, chroma))
         })?;
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
-        self.convert_yuv(
+        let converted = self.convert_planes(
             &YuvTextures {
                 orientation,
                 luma: &view(&luma),
@@ -745,27 +846,34 @@ impl MediaGpu {
                 pixel_aspect,
             },
             request,
-        )
+            None,
+            layout.sub.map(u32::from),
+            None,
+        );
+        converted.map(|(frame, _)| frame)
     }
 
-    /// Converts a 4:2:0 frame on the GPU into a new working-format frame
-    /// (R'G'B' in the source's transfer curve, full range, opaque). Submits
-    /// its own command buffer.
-    pub fn convert_yuv(
-        &self,
-        source: &YuvTextures<'_>,
-        request: &FrameRequest,
-    ) -> Result<GpuFrame, MediaError> {
-        self.convert_yuv_submitted(source, request)
-            .map(|(frame, _)| frame)
-    }
-
-    /// [`Self::convert_yuv`], and the submission to wait for before `source`
-    /// may change.
+    /// [`Self::convert_planes`] of a 4:2:0 frame.
+    #[cfg(windows)]
     pub(crate) fn convert_yuv_submitted(
         &self,
         source: &YuvTextures<'_>,
         request: &FrameRequest,
+    ) -> Result<(GpuFrame, wgpu::SubmissionIndex), MediaError> {
+        self.convert_planes(source, request, None, [2, 2], None)
+    }
+
+    /// Converts a frame on the GPU into a new working-format frame (R'G'B' in
+    /// the source's transfer curve, full range, opaque). Submits its own
+    /// command buffer: the submission is the one to wait for before `source`
+    /// may change. `sub`: luma columns and rows per chroma sample.
+    pub(crate) fn convert_planes(
+        &self,
+        source: &YuvTextures<'_>,
+        request: &FrameRequest,
+        cr: Option<&wgpu::TextureView>,
+        sub: [u32; 2],
+        scale: Option<f32>,
     ) -> Result<(GpuFrame, wgpu::SubmissionIndex), MediaError> {
         let _timed = timing::Timed::new(Stage::Convert);
         let container =
@@ -774,7 +882,9 @@ impl MediaGpu {
             wgpu::TextureFormat::R8Unorm => (false, 255.0),
             wgpu::TextureFormat::R16Unorm => (false, 65535.0 / container(16)),
             wgpu::TextureFormat::R8Uint => (true, 1.0),
-            wgpu::TextureFormat::R16Uint => (true, 1.0 / container(16)),
+            wgpu::TextureFormat::R16Uint | wgpu::TextureFormat::Rgba16Uint => {
+                (true, 1.0 / container(16))
+            }
             format => {
                 return Err(MediaError::Unsupported(format!(
                     "4:2:0 conversion from {format:?}"
@@ -792,7 +902,7 @@ impl MediaGpu {
         let row = |r: [f32; 3]| [r[0], r[1], r[2], 0.0];
         let params = YuvParams {
             rows: transform.rows.map(row),
-            to_code,
+            to_code: scale.unwrap_or(to_code),
             y_offset: transform.y_offset,
             y_scale: transform.y_scale,
             c_offset: transform.c_offset,
@@ -801,7 +911,13 @@ impl MediaGpu {
             width: source.width,
             height: source.height,
             orientation: source.orientation.0,
-            _pad: [0; 3],
+            packing: if source.format == wgpu::TextureFormat::Rgba16Uint {
+                2
+            } else {
+                u32::from(cr.is_some())
+            },
+            sub_x: sub[0],
+            sub_y: sub[1],
         };
         let YuvPipeline { layout, pipeline } = self.yuv_pipeline(uint);
         let device = self.ctx.device();
@@ -830,6 +946,10 @@ impl MediaGpu {
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::TextureView(source.chroma),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(cr.unwrap_or(source.chroma)),
                 },
             ],
         });
@@ -999,12 +1119,14 @@ mod tests {
             range: ColorRange::Limited,
             ..ColorInfo::default()
         };
-        for bits in [8u8, 10] {
+        let subs = [crate::yuv::HALF, [2, 1], [1, 1]];
+        for (bits, sub) in [8u8, 10].into_iter().flat_map(|b| subs.map(|s| (b, s))) {
             // 8×6 coded, a 7×5 picture; codes spread over the legal range.
             let layout = YuvLayout {
                 width: 8,
                 height: 6,
                 bits,
+                sub,
             };
             let mut data = Vec::new();
             let mut push = |code: u32| {
@@ -1015,7 +1137,8 @@ mod tests {
                 }
             };
             (0..48).for_each(|i| push(16 + i * 37 % 219));
-            (0..12).for_each(|i| {
+            let (columns, rows) = layout.chroma_size();
+            (0..columns * rows).for_each(|i| {
                 push(16 + i * 53 % 224);
                 push(16 + i * 91 % 224);
             });

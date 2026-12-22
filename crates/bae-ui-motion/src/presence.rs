@@ -530,10 +530,7 @@ impl Panel for CollaboratorsPanel {
             .show(ui, |ui| {
                 if people.is_empty() {
                     ui.label(
-                        egui::RichText::new(tr(
-                            "Nobody else is working on this project. Share it with File > Collaborate.",
-                        ))
-                        .color(color::TEXT_DIM),
+                        egui::RichText::new(tr("Only you are editing.")).color(color::TEXT_DIM),
                     );
                     return;
                 }
@@ -557,13 +554,14 @@ impl Panel for CollaboratorsPanel {
                     );
                     let place = location(cx.stage, c);
                     let follow_w = 84.0;
-                    p.with_clip_rect(rect.with_max_x(rect.right() - follow_w)).text(
-                        pos2(rect.left() + 20.0, rect.top() + 28.0),
-                        Align2::LEFT_CENTER,
-                        &place,
-                        theme::small(),
-                        color::TEXT,
-                    );
+                    p.with_clip_rect(rect.with_max_x(rect.right() - follow_w))
+                        .text(
+                            pos2(rect.left() + 20.0, rect.top() + 28.0),
+                            Align2::LEFT_CENTER,
+                            &place,
+                            theme::small(),
+                            color::TEXT,
+                        );
                     let text = format!("{} {place}", c.name);
                     let resp = bae_ui::Accessible::labeled(resp, egui::WidgetType::Button, &text);
                     let button = Rect::from_min_max(
@@ -646,10 +644,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Effect Controls: {name}", "效果控件：{name}"),
     ("On “{name}”", "在“{name}”上"),
     ("Click to go where they are.", "点按以转到对方所在的位置。"),
-    (
-        "Nobody else is working on this project. Share it with File > Collaborate.",
-        "没有其他人在编辑此项目。可以用“文件 > 协作”共享它。",
-    ),
+    ("Only you are editing.", "只有你在编辑。"),
 ];
 
 /// The property rows a panel drew this frame ([`property_row`]).

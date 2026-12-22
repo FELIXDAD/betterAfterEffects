@@ -37,8 +37,6 @@ pub enum Unwritable {
     /// One of AE's own effects BAE has no definition of (its parameters'
     /// defaults and ranges are not known).
     UnknownEffect(String),
-    /// An expression that is turned off.
-    DisabledExpression(String),
     /// A mask with variable-width feather.
     MaskFeather(String),
     /// A working gamma other than 2.2 and 2.4.
@@ -79,7 +77,6 @@ impl std::fmt::Display for NotWritable {
             Unwritable::PseudoEffect(e) => format!("the effect {e}, defined in the project"),
             Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
             Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
-            Unwritable::DisabledExpression(p) => format!("the disabled expression on {p}"),
             Unwritable::MaskFeather(m) => format!("the variable-width feather of {m}"),
             Unwritable::WorkingGamma => "the working gamma".to_owned(),
             Unwritable::EssentialGraphics => "its Essential Graphics".to_owned(),
@@ -108,7 +105,14 @@ pub fn unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Vec<NotWritable> 
 /// The group of a layer's layer styles.
 const LAYER_STYLES: &str = "ADBE Layer Styles";
 /// What a layer holds that the writer knows (`Index::layer`).
-pub(super) const LAYER_GROUPS: [&str; 5] = ["masks", "effects", "markers", "contents", "animators"];
+pub(super) const LAYER_GROUPS: [&str; 6] = [
+    "masks",
+    "effects",
+    "markers",
+    "contents",
+    "animators",
+    crate::aep::trackers::FOLDER,
+];
 
 /// A prim under a layer the writer does not write: not one of
 /// `LAYER_GROUPS` nor the layer's styles, holding something (an empty
@@ -312,11 +316,6 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
             }
         }
         _ => {}
-    }
-    for (k, a) in &t.spec.attrs {
-        if a.expression.as_ref().is_some_and(|e| !e.enabled) {
-            push(&here, Unwritable::DisabledExpression(k.clone()));
-        }
     }
     for c in &t.children {
         walk(c, &here, out, defs);

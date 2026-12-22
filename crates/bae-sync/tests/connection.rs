@@ -23,7 +23,7 @@ fn project_dir() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     Project::from_stage(client_stage(&base_snapshots()))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     (tmp, dir)
 }
@@ -359,6 +359,22 @@ fn closing_writes_the_last_edits_to_the_folder() {
         b.pump();
         b.opacity() == Some(Value::Float(2.0)) && b.conn.presence().is_empty()
     });
+}
+
+/// Closed while it still connects (a project opened and closed right away),
+/// the link is done only once it let go of the folder: nobody has the project
+/// open then, and whoever puts it away finds it so.
+#[test]
+fn closed_while_connecting_it_lets_go_of_the_folder_first() {
+    let (_tmp, dir) = project_dir();
+    for i in 0..20 {
+        let mut a = App::join(&dir, config("alice"));
+        std::thread::sleep(Duration::from_micros(200 * i));
+        let result = a.conn.close(&mut a.stage).wait(LONG).map(|r| r.is_ok());
+        assert_eq!(result, Some(true));
+        assert!(!bae_sync::is_open(&dir), "{i}");
+        assert!(dir.join("updates/alice.lock").exists(), "it had connected");
+    }
 }
 
 /// Our log of a document is of a newer format version (a newer BAE ran as
@@ -782,7 +798,7 @@ fn a_folder_that_is_not_there_yet_is_retried_with_backoff() {
 
     // The share comes back: the connection joins it and writes what it has.
     Project::from_stage(client_stage(&base))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     a.conn.retry();
     wait("online and synced", LONG, || {
@@ -825,7 +841,7 @@ fn an_app_that_pumps_only_when_woken_retries_and_sends_held_back_edits() {
         a.conn.connect_attempts() >= 3
     });
     Project::from_stage(client_stage(&base))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     wait("online once it is there", LONG, || {
         pump_if_woken(&mut a);
@@ -1485,4 +1501,62 @@ fn a_silent_hub_wakes_the_app_once() {
     assert!((1..=4).contains(&wakes), "{wakes} wakes");
     let error = wait_offline(&mut a);
     assert!(error.contains("nothing received"), "{error}");
+}
+
+#[test]
+fn live_folder_converges_during_pointer_motion_and_publishes_the_final_state() {
+    let (_tmp, dir) = project_dir();
+    let live = |name| {
+        let mut c = config(name);
+        c.folder.live = true;
+        let mut s = Target::Folder(dir.clone()).session_config(c.client.clone());
+        s.min_send_interval = Duration::from_millis(15);
+        s.max_backlog = Some(0);
+        c.session = Some(s);
+        App::join(&dir, c)
+    };
+    let mut a = live("one");
+    let mut b = live("two");
+    let mut cursor = state("one");
+    a.conn.set_presence(cursor.clone());
+    b.conn.set_presence(state("two"));
+    wait("connected", LONG, || {
+        a.pump();
+        b.pump();
+        !a.conn.presence().is_empty() && !b.conn.presence().is_empty()
+    });
+    a.set_opacity(10.);
+    wait("first append", LONG, || {
+        a.pump();
+        b.pump();
+        b.opacity() == Some(Value::Float(10.))
+    });
+    for i in 0..80 {
+        cursor.pointer = Some(bae_sync::PointerPos {
+            at: Some([i as f64, 1.]),
+            ..Default::default()
+        });
+        a.conn.set_presence(cursor.clone());
+        a.set_opacity(11. + i as f64);
+        a.pump();
+        b.pump();
+    }
+    cursor.name = "finished".into();
+    cursor.pointer = None;
+    a.conn.set_presence(cursor.clone());
+    b.create_layer("concurrent");
+    wait("edits and final status", LONG, || {
+        a.pump();
+        b.pump();
+        a.has_layer("concurrent")
+            && b.opacity() == Some(Value::Float(90.))
+            && b.conn.presence().iter().any(|p| p.state == cursor)
+    });
+    assert_eq!(fingerprint(&a.stage), fingerprint(&b.stage));
+    a.conn.clear_presence();
+    wait("leave", LONG, || {
+        a.pump();
+        b.pump();
+        b.conn.presence().is_empty()
+    });
 }

@@ -22,6 +22,23 @@ pub(crate) fn once(key: Key, line: impl FnOnce() -> String) {
     }
 }
 
+/// The suites the plug-in asked for and did not get, since the last
+/// [`take_missed`].
+static MISSED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The plug-in asked for `suite` (`PF Foo Suite v2`), which there is not.
+pub(crate) fn missed(suite: &str) {
+    let mut missed = MISSED.lock().unwrap_or_else(|e| e.into_inner());
+    if !missed.iter().any(|m| m == suite) {
+        missed.push(suite.to_owned());
+    }
+}
+
+/// The suites [`missed`] since the last call, each once.
+pub(crate) fn take_missed() -> Vec<String> {
+    std::mem::take(&mut MISSED.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
 /// What a line is said once for.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Key {

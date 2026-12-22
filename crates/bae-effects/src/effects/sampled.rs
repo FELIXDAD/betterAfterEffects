@@ -193,6 +193,9 @@ impl Effect for Sampled {
             .filter_map(|&(id, own)| layer_input::dependency(p, id, own))
             .collect()
     }
+    fn accepts_aligned_layer_roi(&self) -> bool {
+        self.def.match_name == "ADBE Set Matte3"
+    }
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -231,7 +234,7 @@ impl TargetEffect for Sampled {
             roi,
             input,
             aux,
-            [self.mode, 0],
+            [self.mode, u32::from(p.aligned_layer_roi)],
         )
     }
 }

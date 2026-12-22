@@ -813,17 +813,22 @@ impl Planner<'_, '_> {
                 if s.miter_limit != 4.0 {
                     self.set(&path, "miter_limit", Value::Float(s.miter_limit));
                 }
-                if !s.dashes.is_empty() {
-                    if matches!(paint.brush, Brush::Gradient(_)) {
-                        self.warn(format!(
-                            "{path}: dashes on a gradient stroke are not imported"
-                        ));
-                    } else {
-                        self.set(&path, "dashes", Value::FloatList(s.dashes.clone()));
-                        if s.dash_offset != 0.0 {
-                            self.set(&path, "dash_offset", Value::Float(s.dash_offset));
-                        }
+                // Three dashes and gaps, as AE has them; a longer pattern (a
+                // PDF's) as one list.
+                let names = ["dash_1", "gap_1", "dash_2", "gap_2", "dash_3", "gap_3"];
+                if s.dashes.len() <= names.len() {
+                    for (name, v) in names.iter().zip(&s.dashes) {
+                        self.set(&path, name, Value::Float(*v));
                     }
+                } else if matches!(paint.brush, Brush::Gradient(_)) {
+                    self.warn(format!(
+                        "{path}: a gradient stroke has more than three dashes: drawn solid"
+                    ));
+                } else {
+                    self.set(&path, "dashes", Value::FloatList(s.dashes.clone()));
+                }
+                if s.dash_offset != 0.0 {
+                    self.set(&path, "dash_offset", Value::Float(s.dash_offset));
                 }
             }
         }
@@ -1035,6 +1040,7 @@ mod tests {
             kind: GradientKind::Linear,
             start: kurbo::Point::ZERO,
             end: kurbo::Point::new(10.0, 0.0),
+            transform: kurbo::Affine::IDENTITY,
             stops: vec![
                 bae_vector::GradientStop {
                     offset: 0.0,

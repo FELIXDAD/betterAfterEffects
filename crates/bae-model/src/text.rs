@@ -89,6 +89,33 @@ impl FillAndStroke {
     }
 }
 
+/// What of a text layer an animator's rotation, scale and skew turn around
+/// (AE: Text > More Options > Anchor Point Grouping); the layer attribute
+/// `text:anchor_grouping`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorGrouping {
+    #[default]
+    Character,
+    Word,
+    Line,
+    All,
+}
+
+impl AnchorGrouping {
+    /// The attribute's tokens, in AE's menu order.
+    pub const TOKENS: &[&str] = &["character", "word", "line", "all"];
+
+    pub fn from_token(token: &str) -> Self {
+        match token {
+            "word" => AnchorGrouping::Word,
+            "line" => AnchorGrouping::Line,
+            "all" => AnchorGrouping::All,
+            _ => AnchorGrouping::Character,
+        }
+    }
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
@@ -109,6 +136,10 @@ pub struct TextStyle {
     pub fill_color: [f64; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke_color: Option<[f64; 4]>,
+    /// The color of a stroke that is off (`stroke_color` is `None`), as AE
+    /// keeps it: an animator's Stroke Opacity can bring the stroke out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_off_color: Option<[f64; 4]>,
     #[serde(default, skip_serializing_if = "is_zero_f64")]
     pub stroke_width: f64,
     #[serde(default)]
@@ -293,6 +324,7 @@ impl TextDocument {
                 font_size,
                 fill_color: white(),
                 stroke_color: None,
+                stroke_off_color: None,
                 stroke_width: 0.,
                 stroke_over_fill: false,
                 tracking: 0.,

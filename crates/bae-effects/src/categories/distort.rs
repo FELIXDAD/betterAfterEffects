@@ -1,4 +1,4 @@
-mod cc;
+pub(crate) mod cc;
 mod rolling;
 mod warp;
 

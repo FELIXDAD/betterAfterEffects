@@ -100,12 +100,8 @@ pub(crate) fn poll(ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         Ok(result) => result,
         Err(mpsc::TryRecvError::Empty) => {
             drop(state);
-            egui::Modal::new(egui::Id::new(BROWSE)).show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr("Loading LUT…"));
-                });
-            });
+            let id = egui::Id::new(BROWSE);
+            bae_ui::dialog::busy(ctx, id, "Lumetri", tr("Loading LUT…"), false);
             ctx.request_repaint_after(Duration::from_millis(33));
             return true;
         }

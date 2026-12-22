@@ -2748,17 +2748,20 @@ impl Dock {
         let title = first_tab(&fl.root)
             .map(|p| tr(host.tab(&p).spoken()).to_owned())
             .unwrap_or_default();
+        // The window holds its title bar where the app draws it (macOS).
+        let bar = vec2(0.0, crate::titlebar::height());
         let mut builder = ViewportBuilder::default()
-            .with_title(title)
+            .with_title(title.clone())
             // AE's floating panel windows show no title, only the buttons.
             .with_title_shown(false)
-            .with_inner_size(fl.size)
-            .with_min_inner_size([120.0, 80.0]);
+            .with_inner_size(Vec2::from(fl.size) + bar)
+            .with_min_inner_size(vec2(120.0, 80.0) + bar);
+        builder = crate::titlebar::without_system_bar(builder);
         if let Some(i) = self.grow.iter().position(|(w, _)| *w == window) {
             let (_, delta) = self.grow.remove(i);
             // The OS window takes the new size (and stays resizable).
             let size = (vec2(fl.size[0], fl.size[1]) + delta).max(vec2(120.0, 80.0));
-            builder = builder.with_inner_size(size);
+            builder = builder.with_inner_size(size + bar);
         }
         if let Some(pos) = fl.pos {
             builder = builder.with_position(pos);
@@ -2785,7 +2788,7 @@ impl Dock {
                 && let Some(f) = self.layout.floating.iter_mut().find(|f| f.window == window)
             {
                 if let Some(r) = inner {
-                    f.size = [r.width(), r.height()];
+                    f.size = [r.width(), (r.height() - bar.y).max(0.0)];
                 }
                 if let Some(r) = outer
                     && !moving
@@ -2793,6 +2796,7 @@ impl Dock {
                     f.pos = Some([r.min.x, r.min.y]);
                 }
             }
+            let rect = crate::titlebar::show_floating(ui, rect, &title);
             self.show_tree(ui, Tree::Floating(window), rect, host);
             self.windows.push(DrawnWindow {
                 window,
@@ -4793,7 +4797,7 @@ mod native_tests {
         let vid = dock.viewport_id(window_of(&dock, "info"));
         let built = BUILT.with(|b| b.borrow().get(&vid).cloned()).unwrap();
         assert_eq!(built.position, Some(pos2(200.0, 120.0)));
-        assert_eq!(built.inner_size, Some(vec2(240.0, 160.0)));
+        assert_eq!(built.inner_size, Some(vec2(240.0, 160.0) + bar()));
         assert_eq!(built.title_shown, Some(false));
     }
 
@@ -4807,7 +4811,7 @@ mod native_tests {
         dock.open_floating("info".into(), vec2(240.0, 160.0));
         pass(&ctx, &mut dock, &mut host, Vec::new());
         let vid = dock.viewport_id(window_of(&dock, "info"));
-        let moved = Rect::from_min_size(pos2(1600.0, 700.0), vec2(300.0, 250.0));
+        let moved = Rect::from_min_size(pos2(1600.0, 700.0), vec2(300.0, 250.0) + bar());
         WINDOWS.with(|w| w.borrow_mut().insert(vid, (moved, false)));
         pass(&ctx, &mut dock, &mut host, Vec::new());
         let fl = &dock.layout.floating[0];
@@ -4834,10 +4838,58 @@ mod native_tests {
         let built = BUILT.with(|b| b.borrow().get(&vid).cloned()).unwrap();
         assert_eq!(
             built.inner_size,
-            Some(vec2(before[0] + 100.0, before[1] + 50.0))
+            Some(vec2(before[0] + 100.0, before[1] + 50.0) + bar())
         );
         assert_eq!(built.max_inner_size, None);
-        assert_eq!(built.min_inner_size, Some(vec2(120.0, 80.0)));
+        assert_eq!(built.min_inner_size, Some(vec2(120.0, 80.0) + bar()));
+    }
+
+    /// The title bar the app draws at the top of a floating window (macOS).
+    fn bar() -> Vec2 {
+        vec2(0.0, crate::titlebar::height())
+    }
+
+    /// On macOS the window's title bar is AE's: the strip is above the
+    /// panels, its close button closes the window, and dragged beside the
+    /// buttons it moves the window as a system title bar does.
+    #[test]
+    fn a_floating_windows_title_bar_closes_and_moves_it() {
+        if bar().y == 0.0 {
+            return;
+        }
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let mut asked = |events: Vec<Event>| {
+            EVENTS.with(|e| e.borrow_mut().insert(vid, events));
+            let main = info(MAIN, false);
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, MAIN.size())),
+                viewports: [(ViewportId::ROOT, main)].into_iter().collect(),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| dock.show(ui, &mut host));
+            out.textures_delta.clear();
+            assert_eq!(dock.windows[0].area.min.y, bar().y);
+            out.viewport_output.remove(&vid).unwrap().commands
+        };
+        let close = pos2(13.0, 13.0);
+        asked(vec![Event::PointerMoved(close)]);
+        asked(vec![button(close, true)]);
+        assert_eq!(
+            asked(vec![button(close, false)]),
+            [egui::ViewportCommand::Close]
+        );
+        let beside = pos2(150.0, 12.0);
+        asked(vec![Event::PointerMoved(beside)]);
+        asked(vec![button(beside, true)]);
+        assert_eq!(
+            asked(vec![Event::PointerMoved(beside + vec2(20.0, 5.0))]),
+            [egui::ViewportCommand::StartDrag]
+        );
     }
 
     /// Closing a floating window closes its panels (AE).

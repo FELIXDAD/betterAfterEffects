@@ -218,6 +218,9 @@ pub struct EncodeContext<'a> {
     pub(crate) effect_masks: &'a [(MaskSelect, GpuImage)],
     /// The compute pass open on `encoder` ([`Self::compute_pass`]).
     pub(crate) compute: Option<wgpu::ComputePass<'static>>,
+    /// Parts of the frame recorded before `encoder` that may still be on their
+    /// way to the queue.
+    pub(crate) before: Option<&'a crate::exec::submitter::Submitter>,
 }
 
 impl EncodeContext<'_> {
@@ -254,9 +257,16 @@ impl EncodeContext<'_> {
     }
 
     /// Puts `fresh` in place of the frame's encoder and returns the one with
-    /// the work so far (to submit it mid-frame), the open compute pass ended.
+    /// the work so far (to submit it mid-frame: everything recorded before it
+    /// is on the queue then), the open compute pass ended.
     pub fn replace_encoder(&mut self, fresh: wgpu::CommandEncoder) -> wgpu::CommandEncoder {
         self.end_compute_pass();
+        if let Some(before) = self.before
+            && let Err(lost) = before.wait()
+        {
+            tracing::warn!("a part of the frame was not drawn: {lost}");
+        }
+        self.gpu.flush_writes();
         std::mem::replace(self.encoder, fresh)
     }
 
@@ -278,6 +288,7 @@ impl EncodeContext<'_> {
             writable_inputs: &[],
             effect_masks,
             compute: None,
+            before: self.before,
         }
     }
 
@@ -386,10 +397,14 @@ pub trait LayerSource: Send + Sync {
         IRect::from_size(w, h)
     }
 
-    /// Content before any transparent antialiasing guard band. A filter
-    /// repeating the edge must not extend that extra transparent texel.
-    fn ink_bounds(&self) -> IRect {
-        self.bounds()
+    /// The box the layer's effects get once it is placed by `matrix`
+    /// (`[a, b, c, d, e, f]`, as [`Self::placed`]). A filter repeating the edge
+    /// repeats what is there and draws nothing beyond. For text and shapes it
+    /// is what AE's `sourceRectAtTime` with extents measures (AE 26.2.1),
+    /// without the guard band of [`Self::bounds`].
+    fn effect_box(&self, matrix: [f64; 6]) -> crate::Rect {
+        let matrix = glam::DAffine2::from_cols_array(&matrix);
+        self.bounds().to_rect().transformed_bounds(&matrix)
     }
 
     /// Hash of everything that affects the pixels at `time` (cache key part).

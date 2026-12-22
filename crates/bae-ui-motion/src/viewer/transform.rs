@@ -219,7 +219,7 @@ fn features(l: &EvaluatedLayer, anchor: bool, inner: bool, out: &mut Vec<DVec2>)
             ..
         } = &l.source
     {
-        let m = Affine::new(l.world_matrix);
+        let (m, flat) = (Affine::new(l.world_matrix), Affine::new(l.flat_matrix));
         for n in nested
             .layers
             .iter()
@@ -227,6 +227,8 @@ fn features(l: &EvaluatedLayer, anchor: bool, inner: bool, out: &mut Vec<DVec2>)
         {
             let mut own = Vec::new();
             features(n, true, true, &mut own);
+            // 2D layers stay 2D, also in a 3D pre-comp.
+            let m = if render::is_3d(n) { &m } else { &flat };
             out.extend(own.into_iter().map(|p| m.apply(p)));
         }
     }
@@ -875,7 +877,12 @@ fn mask_edits(stage: &Stage, layer: &PrimPath, d: DVec2, out: &mut Vec<serde_jso
 
 /// Position edits of a layer: `transform:position`, or X / Y / Z Position when
 /// its dimensions are separated.
-fn position_edits(stage: &Stage, layer: &PrimPath, p: DVec3, push: &mut impl FnMut(&str, Value)) {
+pub(super) fn position_edits(
+    stage: &Stage,
+    layer: &PrimPath,
+    p: DVec3,
+    push: &mut impl FnMut(&str, Value),
+) {
     let separate = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "transform:separate_dimensions"))

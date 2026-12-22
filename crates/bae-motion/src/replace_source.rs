@@ -110,7 +110,9 @@ fn replace_sources(
         }
         let named_after_source =
             query::display_name_of(tx.stage(), layer) == query::display_name_of(tx.stage(), &old);
+        let old_size = crate::source_size::size_of(tx.stage(), &old);
         set(tx, layer, "source", Value::PrimRef(source.clone()))?;
+        crate::source_size::replaced(tx, layer, old_size)?;
         // An adjustment layer stays one (AE keeps the switch).
         if query::layer_kind(tx.stage(), layer).as_deref() != Some("adjustment") {
             set(tx, layer, "kind", Value::Enum(kind.as_str().to_owned()))?;

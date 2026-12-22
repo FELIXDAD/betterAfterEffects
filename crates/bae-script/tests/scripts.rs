@@ -384,6 +384,30 @@ fn keyframe_options_value_types_and_separated_dimensions() {
     );
 }
 
+/// A stroke's Dashes as scripts add them: `addProperty` gives 10 px and keeps
+/// a dash the stroke has.
+#[test]
+fn stroke_dashes_are_added_by_scripts() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var root = c.layers.addShape().property("ADBE Root Vectors Group");
+        var stroke = root.addProperty("ADBE Vector Graphic - Stroke");
+        var dashes = stroke.property("ADBE Vector Stroke Dashes");
+        var added = dashes.addProperty("ADBE Vector Stroke Dash 1").value;
+        dashes.property("ADBE Vector Stroke Dash 1").setValue(40);
+        var kept = dashes.addProperty("ADBE Vector Stroke Dash 1").value;
+        dashes.addProperty("ADBE Vector Stroke Gap 1").setValue(20);
+        var offset = dashes.addProperty("ADBE Vector Stroke Offset");
+        offset.setValueAtTime(0, 0);
+        offset.setValueAtTime(1, 60);
+        [added, kept, dashes.property("ADBE Vector Stroke Gap 1").value, offset.numKeys,
+         offset.valueAtTime(0.5, false), dashes.canAddProperty("ADBE Vector Stroke Gap 3"),
+         dashes.property("ADBE Vector Stroke Dash 1").name]
+    "#);
+    assert_eq!(out, norm(json!([10, 40, 20, 2, 30, true, "Dash"])));
+}
+
 /// AE's property trees for shape contents and text animators, added and
 /// edited through `addProperty`, with AE's values (menu numbers); items and
 /// layers are the same objects each time.
@@ -1527,5 +1551,186 @@ fn temporal_ease_of_keys_without_their_own() {
             ],
             [0, 11.25, 22.5, 33.75, 45, 56.25, 67.5, 78.75, 90]
         ]))
+    );
+}
+
+#[test]
+fn light_options_use_ae_names_and_animate() {
+    let mut fx = Fx::new();
+    let got = fx.ok(r#"
+        var c = app.project.items.addComp("Lights", 320, 180, 1, 4, 24);
+        var map = c.layers.addSolid([1,1,1], "Sky", 320, 180, 1);
+        var l = c.layers.addLight("Key", [64, 50]);
+        var opts = l.property("ADBE Light Options Group");
+        var start = l.lightType === LightType.SPOT;
+        l.lightType = LightType.POINT;
+        opts("ADBE Light Intensity").setValueAtTime(0, 40);
+        l.intensity.setValueAtTime(2, 140);
+        opts.color.setValue([0.25,0.5,1]);
+        l.coneAngle.setValue(27);
+        l.coneFeather.setValue(30);
+        l.falloff.setValue(2);
+        l.radius.setValue(29);
+        l.falloffDistance.setValue(77);
+        l.castsShadows.setValue(true);
+        l.shadowDarkness.setValue(65);
+        l.shadowDiffusion.setValue(13);
+        var point = l.lightType === LightType.POINT;
+        l.lightType = LightType.ENVIRONMENT;
+        l.lightSource = map;
+        l.backgroundVisible.setValue(1);
+        l.backgroundOpacity.setValue(75);
+        l.backgroundBlur.setValue(15);
+        var src = l.lightSource.name;
+        l.lightSource = null;
+        [start,point,l.lightType === LightType.ENVIRONMENT,src,l.lightSource === null,
+         l.position.value.slice(0,2), l.property("Light Options").property("Intensity").valueAtTime(1,true),
+         l.color.value,opts("Cone Angle").value,opts("ADBE Light Cone Feather 2").value,
+         l.falloff.value,l.radius.value,l.falloffDistance.value,l.castsShadows.value,
+         l.shadowDarkness.value,l.shadowDiffusion.value,l.backgroundVisible.value,
+         l.backgroundOpacity.value,l.backgroundBlur.value]
+    "#);
+    assert_eq!(
+        got,
+        norm(json!([
+            true,
+            true,
+            true,
+            "Sky",
+            true,
+            [64, 50],
+            90,
+            [0.25, 0.5, 1, 1],
+            27,
+            30,
+            2,
+            29,
+            77,
+            1,
+            65,
+            13,
+            1,
+            75,
+            15
+        ]))
+    );
+}
+
+/// Separate Dimensions as AE's scripts see it: Position leads X, Y and Z
+/// Position (FMT's anchor buttons write through them).
+#[test]
+fn separated_position_has_followers() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 200, 100, 1, 4, 25);
+        var t = c.layers.addSolid([1, 0, 0], "s", 50, 50, 1).property("ADBE Transform Group");
+        var p = t.property("ADBE Position");
+        p.setValue([30, 40]);
+        p.dimensionsSeparated = true;
+        var x = p.getSeparationFollower(0), y = p.getSeparationFollower(1);
+        x.setValue(x.value + 5);
+        var bad;
+        try { x.getSeparationFollower(0); } catch (e) { bad = "not a leader"; }
+        [x.matchName, y.value, t.xPosition.value, p.isSeparationLeader, x.isSeparationFollower,
+         y.separationDimension, x.separationLeader.matchName, t.property("ADBE Scale").isSeparationLeader, bad]
+    "#);
+    assert_eq!(
+        out,
+        json!([
+            "ADBE Position_0",
+            40.0,
+            35.0,
+            true,
+            true,
+            1.0,
+            "ADBE Position",
+            false,
+            "not a leader"
+        ])
+    );
+}
+
+/// Every comp has its own selection (AE 26.2.1): a layer added to another
+/// comp, and that comp's removal, leave the active comp's selection. Scripts
+/// that measure in a duplicate comp (FMT) run again and again without the
+/// user selecting the layer anew.
+#[test]
+fn each_comp_keeps_its_selection() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        function names(comp) {
+            var out = [];
+            for (var i = 0; i < comp.selectedLayers.length; i += 1) out.push(comp.selectedLayers[i].name);
+            return out.join(",");
+        }
+        var a = app.project.items.addComp("A", 100, 100, 1, 4, 25);
+        var s = a.layers.addSolid([1, 0, 0], "s", 50, 50, 1), t = a.layers.addSolid([1, 0, 0], "t", 50, 50, 1);
+        a.openInViewer();
+        s.selected = true; t.selected = false;
+        var out = [];
+        for (var i = 0; i < 2; i += 1) {
+            var other = a.duplicate();
+            other.layers.addText("x");
+            out.push(names(a) + "/" + names(other));
+            other.remove();
+            out.push(names(a));
+        }
+        t.selected = true;
+        t.remove();
+        out.push(names(a));
+        out
+    "#);
+    assert_eq!(out, json!(["s/x", "s", "s/x", "s", "s"]));
+}
+
+/// `comp.width` and `comp.height` leave the comp's layers where they are,
+/// unlike Composition Settings, and the layers showing the comp keep their
+/// anchor point at the same place of it (AE 26.2.1).
+#[test]
+fn a_comps_new_size_leaves_its_layers() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var inner = app.project.items.addComp("Inner", 300, 200, 1, 4, 25);
+        var s = inner.layers.addSolid([1, 0, 0], "s", 50, 50, 1);
+        s.position.setValue([100, 80]);
+        var l = app.project.items.addComp("C", 960, 540, 1, 4, 25).layers.add(inner);
+        inner.width = 600;
+        [s.position.value, l.anchorPoint.value]
+    "#);
+    assert_eq!(out, json!([[100.0, 80.0, 0.0], [300.0, 100.0, 0.0]]));
+}
+
+/// What scripts read and set to place anchor points: a pre-comp layer's own
+/// size, the switches that change where its pixels are, and a text's
+/// justification and box.
+#[test]
+fn layer_geometry_as_ae_reports_it() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var inner = app.project.items.addComp("Inner", 320, 180, 1, 4, 25);
+        var c = app.project.items.addComp("C", 960, 540, 1, 4, 25);
+        var l = c.layers.add(inner), r = l.sourceRectAtTime(0, false);
+        var switches = [l.collapseTransformation, l.effectsActive, l.preserveTransparency, l.guideLayer];
+        l.collapseTransformation = true; l.effectsActive = false;
+        var box = c.layers.addBoxText([400, 200], "Hello").sourceText, d = box.value;
+        d.justification = ParagraphJustification.CENTER_JUSTIFY;
+        box.setValue(d);
+        d = box.value;
+        [[r.left, r.top, r.width, r.height], switches, [l.collapseTransformation, l.effectsActive],
+         d.boxText, d.boxTextSize, d.boxTextPos, d.justification === ParagraphJustification.CENTER_JUSTIFY,
+         c.layers.addText("x").sourceText.value.pointText]
+    "#);
+    assert_eq!(
+        out,
+        json!([
+            [0.0, 0.0, 320.0, 180.0],
+            [false, true, false, false],
+            [true, false],
+            true,
+            [400.0, 200.0],
+            [-200.0, -100.0],
+            true,
+            true
+        ])
     );
 }

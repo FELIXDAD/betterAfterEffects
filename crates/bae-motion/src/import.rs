@@ -419,9 +419,11 @@ impl Command for NewItem {
                         == Some(Value::PrimRef(old.clone()))
                 })
                 .collect();
+            let old_size = crate::source_size::size_of(tx.stage(), &old);
             tx.allow_locked(|tx| -> Result<(), CommandError> {
                 for layer in &users {
                     set(tx, layer, "source", Value::PrimRef(item.clone()))?;
+                    crate::source_size::replaced(tx, layer, old_size)?;
                 }
                 Ok(())
             })?;
@@ -518,6 +520,7 @@ impl Command for ReplaceFile {
         if !view.is_a(&PrimType::ASSET) || kind == "solid" {
             return Err(fail(format!("{} is not a footage item", p.item)));
         }
+        let old_size = crate::source_size::size_of(tx.stage(), &p.item);
         let path = Path::new(&p.file.path);
         let mut file = AssetFile::from_path(path, None, false)
             .map_err(|e| fail(format!("cannot use {}: {e}", p.file.path)))?;
@@ -525,7 +528,9 @@ impl Command for ReplaceFile {
             && let Some(old) = AssetFile::from_prim(&view)
             && old.file_name() == file.file_name()
         {
-            file.relative = old.relative;
+            // Not the copy in the project (`.baez`): that is of the file as it
+            // was. The next save takes this one in.
+            file.relative = old.relative.filter(|r| !r.starts_with("assets/"));
         }
         if let Some(bad) = p.file.attrs.keys().find(|k| !ATTRS.contains(&k.as_str())) {
             return Err(fail(format!("{bad} is not a footage attribute")));
@@ -599,6 +604,6 @@ impl Command for ReplaceFile {
         for op in file.to_ops(&p.item) {
             tx.apply(op)?;
         }
-        Ok(())
+        crate::source_size::resized(tx, &p.item, old_size)
     }
 }

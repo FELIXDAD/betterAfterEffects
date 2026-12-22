@@ -708,6 +708,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 miter_limit: gs.miter,
                 dashes: gs.dash.iter().map(|d| d * scale).collect(),
                 dash_offset: gs.dash_phase * scale,
+                ..StrokeStyle::default()
             };
             outset = style.outset();
             paints.push(Paint {
@@ -867,6 +868,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 start: m * Point::new(x0, y0),
                 end: m * Point::new(x1, y1),
                 stops,
+                transform: Affine::IDENTITY,
             }));
         }
         let (x0, y0, r0, x1, y1, r1) = match coords.as_slice() {
@@ -932,6 +934,7 @@ impl<'a, 'f> Interp<'a, 'f> {
             start,
             end,
             stops,
+            transform: Affine::IDENTITY,
         }))
     }
 

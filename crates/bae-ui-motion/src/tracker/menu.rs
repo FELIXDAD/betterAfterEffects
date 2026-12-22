@@ -1,4 +1,5 @@
 use super::*;
+use bae_ui::dialog::{self, Outcome};
 
 pub(super) struct DisplayOptions {
     pub magnify: bool,
@@ -37,23 +38,35 @@ impl SourceDialog {
                 .or(layers.first())
                 .cloned();
         }
-        let mut keep = true;
-        let modal = egui::Modal::new(egui::Id::new("tracker_property_source")).show(ctx, |ui| {
-            ui.heading(tr("Motion Source"));
-            choose_path(ui, cx.stage, "Motion Source:", &mut self.source, &layers);
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() {
-                    keep = false
-                }
-                if ui.button(tr("OK")).clicked()
-                    && let Some(source) = &self.source
-                {
-                    create_for(cx, source, false, Some(self.target.clone()));
-                    keep = false;
-                }
+        let id = egui::Id::new("tracker_property_source");
+        let shown = dialog::window(ctx, id, tr("Motion Source"), |ui| {
+            ui.set_width(300.);
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                ui.label(tr("Motion Source:"));
+                ui.add_space(8.);
+                let width = ui.available_width();
+                choose_path(
+                    ui,
+                    cx.stage,
+                    "Motion Source:",
+                    &mut self.source,
+                    &layers,
+                    width,
+                );
             });
+            dialog::buttons(ui, self.source.is_some())
         });
-        keep && !modal.should_close()
+        match shown {
+            Some(Outcome::Ok) => {
+                if let Some(source) = &self.source {
+                    create_for(cx, source, false, Some(self.target.clone()));
+                }
+                false
+            }
+            Some(Outcome::Cancel) => false,
+            Some(Outcome::None) => true,
+            None => !dialog::closed_by_title_bar(ctx, id),
+        }
     }
 }
 

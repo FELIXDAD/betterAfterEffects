@@ -23,6 +23,9 @@ use crate::path::PrimPath;
 use crate::time::Time;
 use crate::value::Value;
 
+mod places;
+pub use places::{Place, keep_in, known, named, project_is_at, shown};
+
 /// Attribute names on `Asset` prims.
 pub mod attrs {
     pub const RELATIVE: &str = "file:relative";
@@ -50,7 +53,10 @@ pub struct AssetFile {
     /// the same volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relative: Option<String>,
-    /// Absolute path when the asset was imported (`/`-separated).
+    /// Absolute path when the asset was imported (`/`-separated). The project
+    /// may not say it ([`known`]): then what stands for it there
+    /// (`local:<key>/<name>`), on a computer that does not know it. Only the
+    /// file's name in a project packed for somebody else.
     pub original: String,
     /// File size in bytes.
     pub size: u64,
@@ -78,21 +84,28 @@ impl AssetFile {
     ) -> std::io::Result<Self> {
         let abs = fs::canonicalize(file)?;
         let meta = fs::metadata(&abs)?;
-        let relative = base_dir
-            .and_then(|b| fs::canonicalize(b).ok())
-            .and_then(|b| relative_path(&b, &abs));
+        let base = base_dir.and_then(|b| fs::canonicalize(b).ok());
         Ok(AssetFile {
-            relative,
-            original: to_slash(&abs),
-            size: meta.len(),
-            mtime_ms: mtime_ms(&meta),
             hash: if with_hash {
                 Some(hash_file(&abs)?)
             } else {
                 None
             },
-            trim_start: None,
+            ..Self::from_metadata(&abs, base.as_deref(), &meta)
         })
+    }
+
+    /// The file `file` as the disk described it already; `file` and `base_dir`
+    /// are real paths ([`fs::canonicalize`]).
+    pub fn from_metadata(file: &Path, base_dir: Option<&Path>, meta: &fs::Metadata) -> Self {
+        AssetFile {
+            relative: base_dir.and_then(|b| relative_path(b, file)),
+            original: to_slash(file),
+            size: meta.len(),
+            mtime_ms: mtime_ms(meta),
+            hash: None,
+            trim_start: None,
+        }
     }
 
     /// Read from an `Asset` prim's attributes.
@@ -104,7 +117,7 @@ impl AssetFile {
         };
         Some(AssetFile {
             relative: s(attrs::RELATIVE),
-            original: s(attrs::ORIGINAL)?,
+            original: known(prim.value(attrs::ORIGINAL)?.as_str()?).into_owned(),
             size: i(attrs::SIZE).unwrap_or(0).max(0) as u64,
             mtime_ms: i(attrs::MTIME),
             hash: s(attrs::HASH),
@@ -112,8 +125,22 @@ impl AssetFile {
         })
     }
 
-    /// Ops that write this reference onto the asset prim at `path`.
+    /// The file is one of those embedded in the project.
+    pub fn is_embedded(&self) -> bool {
+        self.relative
+            .as_deref()
+            .is_some_and(|r| r.starts_with("assets/"))
+    }
+
+    /// Ops that write this reference onto the asset prim at `path`, saying no
+    /// more about this computer than the open project needs ([`known`]).
     pub fn to_ops(&self, path: &PrimPath) -> Vec<Op> {
+        self.stored().to_ops_as_is(path)
+    }
+
+    /// [`AssetFile::to_ops`] for a reference that is as it is to be stored
+    /// ([`AssetFile::stored_at`]).
+    pub fn to_ops_as_is(&self, path: &PrimPath) -> Vec<Op> {
         let set = |attr: &str, value: Option<Value>| Op::SetValue {
             path: path.clone(),
             attr: attr.to_owned(),
@@ -234,7 +261,7 @@ impl AssetResolver {
     /// Check the recorded reference and team mappings without walking a directory.
     pub fn resolve_recorded(&self, file: &AssetFile) -> Resolution {
         if let (Some(base), Some(rel)) = (&self.base_dir, &file.relative) {
-            let p = base.join(from_slash(rel));
+            let p = join_relative(base, rel);
             if p.is_file() {
                 return Resolution::Relative(p);
             }
@@ -242,7 +269,7 @@ impl AssetResolver {
         // A trimmed copy's `original` is the untrimmed source: its times differ,
         // so only the copy itself (relative path, or its name and size) will do.
         let original = original_path(&file.original);
-        if file.trim_start.is_none() && original.is_file() {
+        if file.trim_start.is_none() && is_absolute(&file.original) && original.is_file() {
             return Resolution::Original(original);
         }
         for m in self.mappings.iter().filter(|_| file.trim_start.is_none()) {
@@ -381,6 +408,23 @@ fn mtime_ms(meta: &fs::Metadata) -> Option<i64> {
     i64::try_from(d.as_millis()).ok()
 }
 
+/// Whether `path`, as stored (of whatever system), says where a file is: a
+/// packed project only keeps names ([`AssetFile::original`]), which are not
+/// to be looked for in whatever folder the program happens to run in.
+pub fn is_absolute(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let drive = bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    drive || path.starts_with('/') || path.starts_with(r"\\")
+}
+
+/// The last part of `path`, as stored on whatever system.
+pub fn name_of(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
 /// BLAKE3 of a file, hex.
 pub fn hash_file(path: &Path) -> std::io::Result<String> {
     hash_file_cancellable(path, || false)
@@ -434,6 +478,29 @@ fn from_slash(s: &str) -> String {
     } else {
         s.to_owned()
     }
+}
+
+/// `relative` (`/`-separated) from the project's base ([`crate::project::base_dir`]).
+/// `..` is taken off by name: the base may be the project file itself, which
+/// no file system looks into.
+pub fn join_relative(base: &Path, relative: &str) -> PathBuf {
+    let mut path = base.to_owned();
+    let relative = PathBuf::from(from_slash(relative));
+    for part in relative.components() {
+        match part {
+            std::path::Component::ParentDir
+                if !matches!(
+                    path.components().next_back(),
+                    None | Some(std::path::Component::ParentDir)
+                ) =>
+            {
+                path.pop();
+            }
+            std::path::Component::CurDir => {}
+            part => path.push(part),
+        }
+    }
+    path
 }
 
 fn relative_path(base: &Path, path: &Path) -> Option<String> {

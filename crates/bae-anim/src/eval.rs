@@ -61,7 +61,16 @@ pub(crate) struct ExprProp {
 /// found in (a comp compiled again has another), behind its own lock:
 /// threads evaluating different properties never wait for each other.
 #[derive(Debug, Default)]
-pub(crate) struct Settled(std::sync::RwLock<Option<(u64, Value)>>);
+pub(crate) struct Settled(std::sync::RwLock<Option<SettledValue>>);
+
+#[derive(Debug)]
+struct SettledValue {
+    epoch: u64,
+    value: Value,
+    // None means first evaluated by an untraced caller. Some(empty) is a
+    // complete trace of a constant with no project inputs.
+    reads: Option<Arc<[crate::ExprRead]>>,
+}
 
 impl Clone for Settled {
     fn clone(&self) -> Self {
@@ -70,15 +79,22 @@ impl Clone for Settled {
 }
 
 impl Settled {
-    pub(crate) fn get(&self, epoch: u64) -> Option<Value> {
-        match &*self.0.read().unwrap() {
-            Some((e, v)) if *e == epoch => Some(v.clone()),
-            _ => None,
-        }
+    pub(crate) fn get(
+        &self,
+        epoch: u64,
+        replay: impl FnOnce(Option<&Arc<[crate::ExprRead]>>) -> bool,
+    ) -> Option<Value> {
+        let cached = self.0.read().unwrap();
+        let cached = cached.as_ref()?;
+        (cached.epoch == epoch && replay(cached.reads.as_ref())).then(|| cached.value.clone())
     }
 
-    pub(crate) fn set(&self, epoch: u64, value: Value) {
-        *self.0.write().unwrap() = Some((epoch, value));
+    pub(crate) fn set(&self, epoch: u64, value: Value, reads: Option<Arc<[crate::ExprRead]>>) {
+        *self.0.write().unwrap() = Some(SettledValue {
+            epoch,
+            value,
+            reads,
+        });
     }
 }
 
@@ -210,12 +226,16 @@ impl Prop {
         }
     }
 
-    fn has_expression(&self) -> bool {
-        matches!(self, Prop::Expr(_))
-    }
-
     fn f64(&self, cx: &Cx<'_, '_>) -> f64 {
         num(&self.sample(cx))
+    }
+
+    /// A switch: a checkbox, or an expression's number.
+    fn on(&self, cx: &Cx<'_, '_>) -> bool {
+        match self.sample(cx) {
+            Value::Bool(on) => on,
+            other => num(&other) != 0.0,
+        }
     }
 
     fn vec3(&self, cx: &Cx<'_, '_>) -> DVec3 {
@@ -335,6 +355,16 @@ fn setting_time(view: &PrimView<'_>, prim_type: &PrimType, attr: &str) -> Option
     }
 }
 
+/// A comp's width and height.
+fn comp_size(comp: &PrimView<'_>) -> (u32, u32) {
+    let int = |attr, default| {
+        setting_f64(comp, &PrimType::COMP, attr)
+            .unwrap_or(default)
+            .max(0.0) as u32
+    };
+    (int(c::WIDTH, 1920.0), int(c::HEIGHT, 1080.0))
+}
+
 fn setting_f64(view: &PrimView<'_>, prim_type: &PrimType, attr: &str) -> Option<f64> {
     setting(view, prim_type, attr).and_then(|v| v.as_f64())
 }
@@ -415,6 +445,8 @@ pub(crate) enum CompiledSource {
         path: PrimPath,
         rate: FrameRate,
         preserve: bool,
+        /// The comp's width and height.
+        size: (u32, u32),
     },
 }
 
@@ -475,6 +507,8 @@ pub(crate) struct CompiledEffect {
     pub(crate) match_name: String,
     pub(crate) enabled: bool,
     pub(crate) params: Vec<(String, Prop)>,
+    /// What expressions call them ([`crate::expr::ParamNames`]).
+    pub(crate) names: crate::expr::ParamNames,
     /// The evaluated parameters when none animates: every frame shares them
     /// (1000 layers' effects used to rebuild every parameter map each frame).
     pub(crate) fixed_params: Option<Arc<BTreeMap<String, Value>>>,
@@ -550,9 +584,9 @@ fn compile_markers(stage: &Stage, owner: &PrimPath) -> Arc<[CompiledMarker]> {
 #[derive(Debug)]
 pub(crate) struct CompiledTextPath {
     pub(crate) mask: PrimPath,
-    pub(crate) reverse: bool,
-    pub(crate) perpendicular: bool,
-    pub(crate) force_alignment: bool,
+    pub(crate) reverse: Prop,
+    pub(crate) perpendicular: Prop,
+    pub(crate) force_alignment: Prop,
     pub(crate) first_margin: Prop,
     pub(crate) last_margin: Prop,
 }
@@ -560,7 +594,7 @@ pub(crate) struct CompiledTextPath {
 #[derive(Debug)]
 pub(crate) struct CompiledCamera {
     pub(crate) zoom: Prop,
-    pub(crate) depth_of_field: bool,
+    pub(crate) depth_of_field: Prop,
     pub(crate) focus_distance: Prop,
     pub(crate) aperture: Prop,
     pub(crate) blur_level: Prop,
@@ -576,9 +610,10 @@ pub(crate) struct CompiledCamera {
 
 impl CompiledCamera {
     /// Every animatable option.
-    fn props(&self) -> [&Prop; 12] {
+    fn props(&self) -> [&Prop; 13] {
         [
             &self.zoom,
+            &self.depth_of_field,
             &self.focus_distance,
             &self.aperture,
             &self.blur_level,
@@ -601,7 +636,7 @@ pub(crate) struct CompiledLight {
     pub(crate) color: Prop,
     pub(crate) cone_angle: Prop,
     pub(crate) cone_feather: Prop,
-    pub(crate) falloff: LightFalloff,
+    pub(crate) falloff: Prop,
     pub(crate) radius: Prop,
     pub(crate) falloff_distance: Prop,
     pub(crate) casts_shadows: bool,
@@ -640,6 +675,8 @@ pub(crate) struct CompiledLayer {
     layer_styles: Option<CompiledEffect>,
     /// Layer markers, by layer time (expressions' `thisLayer.marker`).
     pub(crate) markers: Arc<[CompiledMarker]>,
+    /// Motion trackers with their points, for expressions (`motionTracker`).
+    pub(crate) trackers: Vec<CompiledPrim>,
     pub(crate) contents: Vec<CompiledPrim>,
     /// `contents` evaluated, when nothing in them animates.
     pub(crate) fixed_contents: Option<Arc<[EvaluatedPrim]>>,
@@ -652,6 +689,10 @@ pub(crate) struct CompiledLayer {
     pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
     pub(crate) text_fill_and_stroke: bae_model::FillAndStroke,
+    pub(crate) text_character_blend: Option<Arc<str>>,
+    pub(crate) text_anchor_grouping: bae_model::AnchorGrouping,
+    /// Grouping Alignment of a text layer.
+    pub(crate) text_alignment: Option<Prop>,
     pub(crate) camera: Option<CompiledCamera>,
     pub(crate) light: Option<CompiledLight>,
     /// Material Options and the camera / light switches expressions read
@@ -758,6 +799,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         adaptive_limit: int(c::MOTION_BLUR_ADAPTIVE_LIMIT, 128.0).clamp(16.0, 256.0) as u32,
     };
 
+    let (width, height) = comp_size(&view);
     let paths = comp_layers(stage, path);
     let mut layers = Vec::with_capacity(paths.len());
     for i in 0..paths.len() {
@@ -776,8 +818,8 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         layer_names: Default::default(),
         epoch: next_epoch(),
         path: path.clone(),
-        width: int(c::WIDTH, 1920.0).max(0.0) as u32,
-        height: int(c::HEIGHT, 1080.0).max(0.0) as u32,
+        width,
+        height,
         pixel_aspect: int(c::PIXEL_ASPECT, 1.0),
         frame_rate,
         display_start: setting_time(&view, ct, "display_start_time").unwrap_or(Time::ZERO),
@@ -985,6 +1027,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                     })
                     .unwrap_or(FrameRate::FPS_30),
                 preserve: setting_bool(&sv, &PrimType::COMP, c::PRESERVE_FRAME_RATE),
+                size: comp_size(&sv),
                 path: p,
             },
             Some(av) => {
@@ -1017,6 +1060,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 .and_then(|sv| setting_f64(&sv, &PrimType::COMP, c::PIXEL_ASPECT))
                 .unwrap_or(1.0),
         ),
+        // Text and shapes are drawn in square pixels whatever the comp's; a
+        // null or another layer without a source has the comp's (AE 26.2.1).
+        CompiledSource::None if matches!(kind, LayerKind::Text | LayerKind::Shape) => Some(1.0),
         CompiledSource::None => None,
     };
     let time_remap = setting_bool(v, lt, l::TIME_REMAP_ENABLED)
@@ -1076,7 +1122,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
 
     let camera = (kind == LayerKind::Camera).then(|| CompiledCamera {
         zoom: p(cam::ZOOM, Value::Float(1777.8)),
-        depth_of_field: setting_bool(v, lt, cam::DEPTH_OF_FIELD),
+        depth_of_field: p(cam::DEPTH_OF_FIELD, Value::Bool(false)),
         focus_distance: p(cam::FOCUS_DISTANCE, Value::Float(1777.8)),
         aperture: p(cam::APERTURE, Value::Float(25.3)),
         blur_level: p(cam::BLUR_LEVEL, Value::Float(100.0)),
@@ -1162,15 +1208,8 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             options.push((a, p(a, d)));
         }
     }
-    match kind {
-        LayerKind::Camera => options.push((
-            cam::DEPTH_OF_FIELD,
-            p(cam::DEPTH_OF_FIELD, Value::Bool(false)),
-        )),
-        LayerKind::Light => {
-            options.push((li::CASTS_SHADOWS, p(li::CASTS_SHADOWS, Value::Bool(false))))
-        }
-        _ => {}
+    if kind == LayerKind::Light {
+        options.push((li::CASTS_SHADOWS, p(li::CASTS_SHADOWS, Value::Bool(false))));
     }
     let light = (kind == LayerKind::Light).then(|| CompiledLight {
         light_type: match setting_str(v, lt, li::TYPE).as_deref() {
@@ -1184,11 +1223,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         color: p(li::COLOR, Value::Color([1.0; 4])),
         cone_angle: p(li::CONE_ANGLE, Value::Float(90.0)),
         cone_feather: p(li::CONE_FEATHER, Value::Float(50.0)),
-        falloff: match setting_str(v, lt, li::FALLOFF).as_deref() {
-            Some("smooth") => LightFalloff::Smooth,
-            Some("inverse_square_clamped") => LightFalloff::InverseSquareClamped,
-            _ => LightFalloff::None,
-        },
+        falloff: p(li::FALLOFF, Value::Enum("none".into())),
         radius: p(li::RADIUS, Value::Float(500.0)),
         falloff_distance: p(li::FALLOFF_DISTANCE, Value::Float(500.0)),
         casts_shadows: setting_bool(v, lt, li::CASTS_SHADOWS),
@@ -1280,6 +1315,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .map(Arc::new);
         Some(CompiledEffect {
             fixed_params,
+            names: Default::default(),
             name: ev
                 .value(fx::NAME)
                 .and_then(Value::as_str)
@@ -1305,6 +1341,10 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         .collect();
     let layer_styles =
         bae_model::layer_styles::effective_styles(stage, v.path()).and_then(compile_effect);
+    let trackers = child_prims(l::TRACKERS)
+        .into_iter()
+        .filter_map(|cp| compile_generic(stage, &cp, 0))
+        .collect();
     let contents: Vec<CompiledPrim> = child_prims(l::CONTENTS)
         .into_iter()
         .filter_map(|cp| compile_generic(stage, &cp, 0))
@@ -1325,11 +1365,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         .flatten()
         .map(|mask| CompiledTextPath {
             mask,
-            reverse: setting_bool(v, lt, l::TEXT_REVERSE_PATH),
-            perpendicular: setting(v, lt, l::TEXT_PERPENDICULAR_TO_PATH)
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true),
-            force_alignment: setting_bool(v, lt, l::TEXT_FORCE_ALIGNMENT),
+            reverse: p(l::TEXT_REVERSE_PATH, Value::Bool(false)),
+            perpendicular: p(l::TEXT_PERPENDICULAR_TO_PATH, Value::Bool(true)),
+            force_alignment: p(l::TEXT_FORCE_ALIGNMENT, Value::Bool(false)),
             first_margin: p(l::TEXT_FIRST_MARGIN, Value::Float(0.0)),
             last_margin: p(l::TEXT_LAST_MARGIN, Value::Float(0.0)),
         });
@@ -1375,6 +1413,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         effects,
         layer_styles,
         markers: compile_markers(stage, v.path()),
+        trackers,
         fixed_contents: fixed_list(&contents),
         contents,
         text,
@@ -1382,11 +1421,22 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         text_animators,
         live_selectors,
         text_path,
+        text_anchor_grouping: bae_model::AnchorGrouping::from_token(
+            setting_str(v, lt, l::TEXT_ANCHOR_GROUPING)
+                .as_deref()
+                .unwrap_or_default(),
+        ),
+        text_alignment: spec_of(v, l::TEXT_GROUPING_ALIGNMENT)
+            .filter(|_| kind == LayerKind::Text)
+            .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_GROUPING_ALIGNMENT)),
         text_fill_and_stroke: bae_model::FillAndStroke::from_token(
             setting_str(v, lt, l::TEXT_FILL_AND_STROKE)
                 .as_deref()
                 .unwrap_or_default(),
         ),
+        text_character_blend: setting_str(v, lt, l::TEXT_CHARACTER_BLEND)
+            .filter(|mode| kind == LayerKind::Text && mode != "normal")
+            .map(Into::into),
         camera,
         options,
         essential: v
@@ -1464,6 +1514,21 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
     }
 }
 
+/// The settings of what wiggles that hold each keyframe's value until the
+/// next one, whatever its interpolation (measured in AE 26.2.1 on the Wiggly
+/// Selector and Wiggle Paths; the phases and amounts move).
+fn holds(attr: &str) -> bool {
+    matches!(
+        attr,
+        "wiggles_per_second"
+            | "correlation"
+            | "wiggle_paths:frequency"
+            | "wiggle_paths:correlation"
+            | "wiggle_transform:frequency"
+            | "wiggle_transform:correlation"
+    )
+}
+
 /// Shape contents (and any other prim tree under a layer): every attribute compiled,
 /// children recursively (prim folders such as a group's `contents` are flattened in).
 fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<CompiledPrim> {
@@ -1492,6 +1557,10 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
             let prop = match spec_of(&v, name) {
                 Some(spec) => Prop::from_spec(&spec, prim_type.as_ref(), path, name)?,
                 None => Prop::Static(default_of(prim_type.as_ref(), name)?),
+            };
+            let prop = match prop {
+                Prop::Curve(c) if holds(name) => Prop::Curve(Box::new(c.held())),
+                prop => prop,
             };
             Some((name.to_owned(), prop))
         })
@@ -1582,14 +1651,15 @@ fn finish_selectors(
     animators
         .iter()
         .zip(compiled)
-        .map(|(animator, compiled)| {
+        .enumerate()
+        .map(|(index, (animator, compiled))| {
             let mut selectors: Vec<EvaluatedPrim> = Vec::new();
             for (s, c) in animator.children.iter().zip(&compiled.children) {
                 let mut s = s.clone();
                 match ts::selector_type(&s) {
                     "wiggly" => {
                         let mut attrs = (*s.attrs).clone();
-                        attrs.insert("time".into(), Value::Float(cx.ct.as_seconds()));
+                        attrs.insert("time".into(), Value::Float(cx.lt.as_seconds()));
                         s.attrs = Arc::new(attrs);
                     }
                     "expression" => {
@@ -1598,16 +1668,20 @@ fn finish_selectors(
                         // The selectors above this one, as AE hands them in.
                         let above: Vec<(&str, Vec<[f64; 3]>)> = selectors
                             .iter()
-                            .filter_map(|a| Some((ts::mode(a), ts::unit_values(a, count)?)))
+                            .enumerate()
+                            .filter_map(|(selector, a)| {
+                                let place = ts::Place {
+                                    animator: index,
+                                    selector,
+                                };
+                                Some((ts::mode(a), ts::unit_values(a, place, count)?))
+                            })
                             .collect();
                         for i in 0..count {
-                            let mut v = match selectors.first() {
-                                Some(first) => [ts::initial(ts::mode(first)); 3],
-                                None => [1.0; 3],
-                            };
-                            for (mode, sv) in &above {
-                                v = ts::combine(mode, v, sv[i]);
-                            }
+                            let v = above
+                                .iter()
+                                .fold(None, |v, (mode, sv)| Some(ts::combine(mode, v, sv[i])))
+                                .unwrap_or([1.0; 3]);
                             let value = match (&c.selector_expr, cx.js) {
                                 (Some(e), Some(ctx)) => crate::expr::evaluate_selector(
                                     ctx,
@@ -1754,6 +1828,7 @@ impl CompiledComp {
                     l.transform.auto_orient = AutoOrientRotation::None;
                     l.local_matrix = DMat4::IDENTITY;
                     l.world_matrix = DMat4::IDENTITY;
+                    l.flat_matrix = DMat4::IDENTITY;
                     l.camera = None;
                     l.light = None;
                     l.material = None;
@@ -1777,6 +1852,7 @@ impl CompiledComp {
                     path: layer.path.clone(),
                     name: layer.name.clone(),
                     kind: layer.kind,
+                    index: i,
                     timing: layer.timing,
                     layer_time: lt,
                     active,
@@ -1801,6 +1877,7 @@ impl CompiledComp {
                     opacity: (tf.opacity / 100.0).clamp(0.0, 1.0),
                     local_matrix: DMat4::IDENTITY,
                     world_matrix: DMat4::IDENTITY,
+                    flat_matrix: DMat4::IDENTITY,
                     transform: tf,
                     blend_mode: layer.blend_mode.clone(),
                     track_matte: layer.track_matte,
@@ -1822,15 +1899,10 @@ impl CompiledComp {
                         layer.fixed_animators.as_ref(),
                         &cx,
                     ),
-                    text_path: layer.text_path.as_ref().map(|t| crate::TextPathOptions {
-                        mask: t.mask.clone(),
-                        reverse: t.reverse,
-                        perpendicular: t.perpendicular,
-                        force_alignment: t.force_alignment,
-                        first_margin: t.first_margin.sample(&cx).as_f64().unwrap_or(0.0),
-                        last_margin: t.last_margin.sample(&cx).as_f64().unwrap_or(0.0),
-                    }),
+                    text_path: layer.text_path_at(&cx),
                     text_fill_and_stroke: layer.text_fill_and_stroke,
+                    text_character_blend: layer.text_character_blend.clone(),
+                    text_anchor: layer.text_anchor_at(&cx),
                     camera: None,
                     light: None,
                     material: None,
@@ -2002,7 +2074,7 @@ impl CompiledComp {
                 out[i].camera = Some(CameraState {
                     two_node: layer.auto_orient == AutoOrient::Towards,
                     zoom: cm.zoom.f64(&cx),
-                    depth_of_field: cm.depth_of_field,
+                    depth_of_field: cm.depth_of_field.on(&cx),
                     focus_distance: cm.focus_distance.f64(&cx),
                     aperture: cm.aperture.f64(&cx),
                     blur_level: cm.blur_level.f64(&cx),
@@ -2030,7 +2102,11 @@ impl CompiledComp {
                     },
                     cone_angle: lg.cone_angle.f64(&cx),
                     cone_feather: lg.cone_feather.f64(&cx),
-                    falloff: lg.falloff,
+                    falloff: match lg.falloff.sample(&cx).as_str() {
+                        Some("smooth") => LightFalloff::Smooth,
+                        Some("inverse_square_clamped") => LightFalloff::InverseSquareClamped,
+                        _ => LightFalloff::None,
+                    },
                     radius: lg.radius.f64(&cx),
                     falloff_distance: lg.falloff_distance.f64(&cx),
                     casts_shadows: lg.casts_shadows,
@@ -2139,33 +2215,27 @@ impl CompiledComp {
             },
             camera,
         );
+        // A 2D layer sees every ancestor as a 2D transform (position xy, Z rotation,
+        // scale xy, anchor xy), 3D ones included: orientation, X/Y rotation and z
+        // are ignored (measured in AE 26; AE-ANI-016 guessed an orthographic flatten).
+        let own = if three_d || camera {
+            square.matrix(&tf, tf.matrix(false), false)
+        } else {
+            local
+        };
+        let flat = match (layer.parent, parent_world) {
+            (Some(p), Some(_)) => out[p].flat_matrix * own,
+            _ => own,
+        };
         let m = match parent_world {
             Some(p) if three_d => p * local,
-            // A 2D layer sees every ancestor as a 2D transform (position xy, Z rotation,
-            // scale xy, anchor xy), 3D ones included: orientation, X/Y rotation and z
-            // are ignored (measured in AE 26; AE-ANI-016 guessed an orthographic flatten).
-            Some(_) => {
-                let mut chain = Vec::new();
-                let mut j = layer.parent;
-                while let Some(k) = j {
-                    if k == i || chain.contains(&k) {
-                        break;
-                    }
-                    chain.push(k);
-                    j = self.layers[k].parent;
-                }
-                let mut m2 = DMat4::IDENTITY;
-                for &k in chain.iter().rev() {
-                    let t = &out[k].transform;
-                    m2 *= self.square_pixels(k).matrix(t, t.matrix(false), false);
-                }
-                m2 * local
-            }
+            Some(_) => flat,
             None => local,
         };
         out[i].transform = tf;
         out[i].local_matrix = local;
         out[i].world_matrix = m;
+        out[i].flat_matrix = flat;
         world[i] = Some(m);
         visiting.pop();
         m
@@ -2317,6 +2387,7 @@ fn sample_source(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> LayerSource {
             path,
             rate,
             preserve,
+            ..
         } => LayerSource::Comp {
             comp: path.clone(),
             time: nested_comp_time(source_time, *rate, *preserve),
@@ -2410,6 +2481,9 @@ const MAX_NESTING: usize = 64;
 /// [`crate::evaluate_attribute`] use a throwaway evaluator.
 #[derive(Debug, Default)]
 pub struct Evaluator {
+    /// Only populated during evaluate_comp_traced. Unlike shared evaluations
+    /// this pass actually visits every expression on the requested frame.
+    frame_reads: Option<crate::FrameReads>,
     comps: HashMap<PrimPath, Arc<CompiledComp>>,
     /// Compiled comps of which only some layers changed since (those
     /// layers): on next use only they are compiled again.
@@ -2562,6 +2636,36 @@ impl Evaluator {
         self.evaluate_nested(stage, comp, time, &mut Vec::new(), &[])
     }
 
+    /// Like [Self::evaluate_comp], with the inputs actually read this frame.
+    /// A conditional can take a different branch at the very next time.
+    pub fn evaluate_comp_traced(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<(EvaluatedComp, crate::FrameReads), EvalError> {
+        self.frame_reads = Some(crate::FrameReads::default());
+        let result = self.evaluate_comp(stage, comp, time);
+        let reads = self.frame_reads.take().expect("trace installed");
+        result.map(|out| (out, reads))
+    }
+
+    /// Append one shutter sample to a frame's expression trace. Its time
+    /// and overrides belong to this instance of the nested composition.
+    pub fn evaluate_local_traced(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        instance: &[(&PrimPath, Time)],
+        reads: &mut crate::FrameReads,
+    ) -> Result<EvaluatedComp, EvalError> {
+        self.frame_reads = Some(std::mem::take(reads));
+        let result = self.evaluate_local(stage, comp, time, instance);
+        *reads = self.frame_reads.take().expect("trace installed");
+        result
+    }
+
     /// Evaluate this composition's layers, cameras, lights and masks at a
     /// shutter sample. Expressions and instance overrides still apply. The
     /// renderer samples the child layers' motion in their own compositions,
@@ -2582,7 +2686,40 @@ impl Evaluator {
         } else {
             self.instance(stage, comp, instance)?
         };
-        Ok(self.evaluate_compiled(stage, &compiled, time, None))
+        let begin = self.frame_reads.as_ref().map_or(0, |r| r.samples.len());
+        let out = self.evaluate_compiled(stage, &compiled, time, None);
+        if !instance.is_empty()
+            && let Some(frame) = &mut self.frame_reads
+        {
+            // An override's curve lives on its outer layer. Without time
+            // remapping its keys are in the inner comp's time. With a
+            // remap the outer layer holds its own sample for this instance.
+            for prop in bae_model::essential::properties(stage, comp) {
+                let attr = prop.override_attr();
+                let Some((layer, t, view)) = instance.iter().rev().find_map(|&(layer, t)| {
+                    let view = stage.prim(layer)?;
+                    view.attr(&attr)?;
+                    Some((layer, t, view))
+                }) else {
+                    continue;
+                };
+                let fixed = view.value("time_remap_enabled").and_then(Value::as_bool) == Some(true);
+                frame.sample_layer(layer, if fixed { t } else { time });
+                let end = frame.samples.len();
+                for i in begin..end {
+                    let read = &frame.samples[i].0;
+                    if read.prim == prop.target
+                        && matches!(&read.kind, crate::ReadKind::Attr(a) if a == &prop.attr)
+                    {
+                        let local = if fixed { Some(t) } else { read.time };
+                        frame
+                            .samples
+                            .push((crate::ExprRead::attr(layer.clone(), &attr, None), local));
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Evaluate `comp` and, recursively, the pre-comps its layers show (each at its
@@ -2831,6 +2968,7 @@ impl Evaluator {
         );
         let times: Vec<Time> = layers.iter().map(|(_, t)| *t).collect();
         if let Some(i) = self.instances.get(&key)
+            && !(self.frame_reads.is_some() && i.held.is_some())
             && i.held.as_ref().is_none_or(|t| *t == times)
         {
             return Ok(i.compiled.clone());
@@ -2944,7 +3082,19 @@ impl Evaluator {
             .prim(&comp)
             .map_or(Time::from_seconds(10.0), |c| comp_duration(&c));
         let time = layer_timing(&view, duration).comp_time(layer_time);
-        self.evaluate_attribute(stage, layer, attr, time).ok()
+        if self.frame_reads.is_none() {
+            return self.evaluate_attribute(stage, layer, attr, time).ok();
+        }
+        let (value, reads) = self
+            .evaluate_attribute_traced(stage, layer, attr, time)
+            .ok()?;
+        if let Some(frame) = &mut self.frame_reads {
+            frame.evaluated = true;
+            for read in reads {
+                frame.record(stage, read);
+            }
+        }
+        Some(value)
     }
 
     fn compiled(&mut self, stage: &Stage, comp: &PrimPath) -> Result<Arc<CompiledComp>, EvalError> {
@@ -3014,10 +3164,22 @@ impl Evaluator {
         reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         let (scope, id) = self.expression_scope(stage, compiled);
+        let scope = if self.frame_reads.is_some() {
+            scope.traced()
+        } else {
+            scope
+        };
         let (mut out, result) = expr::with_scope(scope, || {
             expr::with_js(|ctx| compiled.evaluate(time, id, Some(ctx), reuse))
         });
         if let Some(r) = result {
+            if let Some(frame) = &mut self.frame_reads {
+                frame.evaluated = true;
+                frame.unknown |= r.untracked || !r.errors.is_empty();
+                for read in r.reads {
+                    frame.record(stage, read);
+                }
+            }
             out.errors.extend(
                 r.errors
                     .into_iter()
@@ -3169,6 +3331,11 @@ impl Evaluator {
     ) -> (Value, Vec<crate::ExprRead>) {
         let (v, result) =
             self.run_expression_attribute(stage, comp, layer, prim, attr, time, fallback, trace);
+        if let Some(frame) = &mut self.frame_reads {
+            frame.unknown |= result
+                .as_ref()
+                .is_none_or(|r| r.untracked || !r.errors.is_empty());
+        }
         (v, result.map(|r| r.reads).unwrap_or_default())
     }
 
@@ -3274,6 +3441,17 @@ fn enclosing_layer(stage: &Stage, prim: &PrimPath) -> Option<(PrimPath, PrimPath
     None
 }
 
+impl crate::FrameReads {
+    fn record(&mut self, stage: &Stage, read: crate::ExprRead) {
+        let local = read.time.map(|t| {
+            enclosing_layer(stage, &read.prim)
+                .and_then(|(p, _)| stage.prim(&p))
+                .map_or(t, |layer| layer_timing(&layer, Time::MAX).layer_time(t))
+        });
+        self.samples.push((read, local));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Property lookup and transforms for expressions
 // ---------------------------------------------------------------------------
@@ -3303,12 +3481,6 @@ impl CompiledPrim {
             return self.attrs.iter().find(|(n, _)| n == attr).map(|(_, p)| p);
         }
         self.children.iter().find_map(|c| c.find(prim, attr))
-    }
-
-    fn has_expressions(&self) -> bool {
-        self.selector_expr.is_some()
-            || self.attrs.iter().any(|(_, p)| p.has_expression())
-            || self.children.iter().any(CompiledPrim::has_expressions)
     }
 
     /// An Expression Selector's Amount expression here or below (they always
@@ -3371,9 +3543,14 @@ impl CompiledLayer {
                 l::TIME_REMAP => self.time_remap.as_ref(),
                 l::AUDIO_LEVELS => self.audio_levels.as_ref(),
                 l::TEXT_SOURCE => self.text.as_ref(),
+                l::TEXT_REVERSE_PATH => self.text_path.as_ref().map(|t| &t.reverse),
+                l::TEXT_PERPENDICULAR_TO_PATH => self.text_path.as_ref().map(|t| &t.perpendicular),
+                l::TEXT_FORCE_ALIGNMENT => self.text_path.as_ref().map(|t| &t.force_alignment),
                 l::TEXT_FIRST_MARGIN => self.text_path.as_ref().map(|t| &t.first_margin),
+                l::TEXT_GROUPING_ALIGNMENT => self.text_alignment.as_ref(),
                 l::TEXT_LAST_MARGIN => self.text_path.as_ref().map(|t| &t.last_margin),
                 cam::ZOOM => self.camera.as_ref().map(|c| &c.zoom),
+                cam::DEPTH_OF_FIELD => self.camera.as_ref().map(|c| &c.depth_of_field),
                 cam::FOCUS_DISTANCE => self.camera.as_ref().map(|c| &c.focus_distance),
                 cam::APERTURE => self.camera.as_ref().map(|c| &c.aperture),
                 cam::BLUR_LEVEL => self.camera.as_ref().map(|c| &c.blur_level),
@@ -3391,6 +3568,7 @@ impl CompiledLayer {
                 li::COLOR => self.light.as_ref().map(|c| &c.color),
                 li::CONE_ANGLE => self.light.as_ref().map(|c| &c.cone_angle),
                 li::CONE_FEATHER => self.light.as_ref().map(|c| &c.cone_feather),
+                li::FALLOFF => self.light.as_ref().map(|c| &c.falloff),
                 li::RADIUS => self.light.as_ref().map(|c| &c.radius),
                 li::FALLOFF_DISTANCE => self.light.as_ref().map(|c| &c.falloff_distance),
                 li::SHADOW_DARKNESS => self.light.as_ref().map(|c| &c.shadow_darkness),
@@ -3431,6 +3609,7 @@ impl CompiledLayer {
         self.contents
             .iter()
             .chain(&self.text_animators)
+            .chain(&self.trackers)
             .find_map(|c| c.find(prim, attr))
     }
 
@@ -3495,7 +3674,8 @@ impl CompiledLayer {
                 walk(c, visit);
             }
         }
-        for c in self.contents.iter().chain(&self.text_animators) {
+        let below = self.contents.iter().chain(&self.text_animators);
+        for c in below.chain(&self.trackers) {
             walk(c, &mut visit);
         }
         if let Some(c) = &self.camera {
@@ -3503,15 +3683,20 @@ impl CompiledLayer {
         }
         self.options.iter().for_each(|(_, p)| visit(p));
         if let Some(t) = &self.text_path {
+            visit(&t.reverse);
+            visit(&t.perpendicular);
+            visit(&t.force_alignment);
             visit(&t.first_margin);
             visit(&t.last_margin);
         }
+        self.text_alignment.iter().for_each(&mut visit);
         if let Some(l) = &self.light {
             for p in [
                 &l.intensity,
                 &l.color,
                 &l.cone_angle,
                 &l.cone_feather,
+                &l.falloff,
                 &l.radius,
                 &l.falloff_distance,
                 &l.shadow_darkness,
@@ -3524,70 +3709,68 @@ impl CompiledLayer {
         }
     }
 
+    /// Whether anything of the layer has an expression: a comp without any is
+    /// evaluated without the expression engine.
     fn has_expressions(&self) -> bool {
-        let t = &self.transform;
-        let position = match &t.position {
-            Position::Combined(p) => p.has_expression(),
-            Position::Separate(xyz) => xyz.iter().any(Prop::has_expression),
-        };
-        position
-            || [
-                &t.anchor,
-                &t.scale,
-                &t.orientation,
-                &t.rotation_x,
-                &t.rotation_y,
-                &t.rotation,
-                &t.opacity,
-                &t.point_of_interest,
-            ]
-            .iter()
-            .any(|p| p.has_expression())
-            || self.time_remap.as_ref().is_some_and(Prop::has_expression)
-            || self.text.as_ref().is_some_and(Prop::has_expression)
-            || self.masks.iter().any(|m| {
-                [&m.shape, &m.feather, &m.opacity, &m.expansion]
-                    .iter()
-                    .any(|p| p.has_expression())
-            })
-            || self
-                .effects
-                .iter()
-                .chain(&self.layer_styles)
-                .any(|e| e.params.iter().any(|(_, p)| p.has_expression()))
-            || self.contents.iter().any(CompiledPrim::has_expressions)
-            || self
-                .text_animators
-                .iter()
-                .any(CompiledPrim::has_expressions)
-            || self
-                .camera
-                .as_ref()
-                .is_some_and(|c| c.props().iter().any(|p| p.has_expression()))
-            || self.light.as_ref().is_some_and(|l| {
-                [
-                    &l.intensity,
-                    &l.color,
-                    &l.cone_angle,
-                    &l.cone_feather,
-                    &l.radius,
-                    &l.falloff_distance,
-                    &l.shadow_darkness,
-                    &l.shadow_diffusion,
-                    &l.background_opacity,
-                    &l.background_blur,
-                ]
-                .iter()
-                .any(|p| p.has_expression())
-            })
-            || self.options.iter().any(|(_, p)| p.has_expression())
+        let mut any = false;
+        self.for_each_expr(|_| any = true);
+        let below = self.contents.iter().chain(&self.text_animators);
+        any || below
+            .chain(&self.trackers)
+            .any(CompiledPrim::has_selector_expressions)
     }
 
-    /// Source size (footage, solid or pre-comp), for `width` / `height` in expressions.
+    /// Text layers: the animators at `cx`, their selectors' values for `text`
+    /// included.
+    pub(crate) fn evaluated_animators(&self, cx: &Cx<'_, '_>, text: &str) -> Arc<[EvaluatedPrim]> {
+        let animators = sample_prims(&self.text_animators, self.fixed_animators.as_ref(), cx);
+        if self.live_selectors {
+            finish_selectors(&self.text_animators, &animators, cx, text)
+        } else {
+            animators
+        }
+    }
+
+    /// Text layers: what the animators turn characters around at `cx`.
+    pub(crate) fn text_anchor_at(&self, cx: &Cx<'_, '_>) -> crate::TextAnchor {
+        crate::TextAnchor {
+            grouping: self.text_anchor_grouping,
+            alignment: match self.text_alignment.as_ref().map(|p| p.sample(cx)) {
+                Some(Value::Vec2(v)) => v,
+                _ => [0.0; 2],
+            },
+        }
+    }
+
+    /// Text layers: Path Options at `cx`, with a mask chosen.
+    pub(crate) fn text_path_at(&self, cx: &Cx<'_, '_>) -> Option<crate::TextPathOptions> {
+        self.text_path.as_ref().map(|t| crate::TextPathOptions {
+            mask: t.mask.clone(),
+            reverse: t.reverse.on(cx),
+            perpendicular: t.perpendicular.on(cx),
+            force_alignment: t.force_alignment.on(cx),
+            first_margin: t.first_margin.sample(cx).as_f64().unwrap_or(0.0),
+            last_margin: t.last_margin.sample(cx).as_f64().unwrap_or(0.0),
+        })
+    }
+
+    /// The path of the layer's mask at `path`.
+    pub(crate) fn mask_shape(
+        &self,
+        path: &PrimPath,
+        cx: &Cx<'_, '_>,
+    ) -> Option<bae_model::BezierPath> {
+        let mask = self.masks.iter().find(|m| m.path == *path)?;
+        Some(sample_mask(mask, cx).shape)
+    }
+
+    /// The size of the layer's source (footage, solid or pre-comp), else of
+    /// its `comp`: `width` / `height` in expressions.
     pub(crate) fn source_size(&self, comp: &CompiledComp) -> (u32, u32) {
         match &self.source {
             CompiledSource::Asset(_, info) => (info.width, info.height),
-            CompiledSource::Comp { .. } | CompiledSource::None => (comp.width, comp.height),
+            CompiledSource::Comp { size, .. } => *size,
+            CompiledSource::None => (comp.width, comp.height),
         }
     }
 

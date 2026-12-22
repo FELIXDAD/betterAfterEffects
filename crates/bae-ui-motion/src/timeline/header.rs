@@ -568,13 +568,19 @@ impl TimelinePanel {
             && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
         {
             let d = Time(((pos.x - origin) as f64 * axis.per_point()) as i64);
-            let snap = |t: Time| info.frame_rate.snap(t + Time(info.frame_duration().0 / 2));
-            if *start {
-                ws = snap(ws + d);
-            }
-            if *end {
-                we = snap(we + d);
-            }
+            let frame = info.frame_duration();
+            let snap = |t: Time| info.frame_rate.snap(t + Time(frame.0 / 2));
+            // One end stops a frame before the other; the whole area keeps its
+            // length and stays in the comp.
+            (ws, we) = match (*start, *end) {
+                (true, false) => (snap(ws + d).min(we - frame).max(Time::ZERO), we),
+                (false, true) => (ws, snap(we + d).max(ws + frame).min(info.duration)),
+                _ => {
+                    let from = snap(ws + d).min(info.duration - (we - ws));
+                    let from = from.max(Time::ZERO);
+                    (from, from + (we - ws))
+                }
+            };
         }
         p.rect_filled(
             Rect::from_min_max(
@@ -688,11 +694,21 @@ impl TimelinePanel {
         if wa_resp.hovered() {
             ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
         }
+        // What was pressed, not where the pointer is once it moved far enough to
+        // drag: off the end by then, which moved both.
         if wa_resp.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = wa_resp.interact_pointer_pos()
+            && let Some(pos) = ui
+                .input(|i| i.pointer.press_origin())
+                .or(wa_resp.interact_pointer_pos())
         {
             let near_start = (pos.x - wa.left()).abs() <= handle_w;
             let near_end = (pos.x - wa.right()).abs() <= handle_w;
+            // Both, on a short one: the nearer.
+            let to_start = (pos.x - wa.left()).abs() < (pos.x - wa.right()).abs();
+            let (near_start, near_end) = match (near_start, near_end) {
+                (true, true) => (to_start, !to_start),
+                near => near,
+            };
             self.drag = Some(Drag::WorkArea {
                 origin: pos.x,
                 start: near_start || !near_end,

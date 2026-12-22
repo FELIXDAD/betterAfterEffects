@@ -432,7 +432,11 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     if l.flag("56") == Some(false) {
         s.fill_color[3] = 0.0;
     }
-    s.stroke_color = flag("57").then(|| paint("54")).flatten();
+    match (flag("57"), paint("54")) {
+        (true, color) => s.stroke_color = color,
+        // Black is what a stroke that never was on has.
+        (false, color) => s.stroke_off_color = color.filter(|c| *c != [0.0, 0.0, 0.0, 1.0]),
+    }
     s.stroke_width = num("63").unwrap_or(0.0);
     s.stroke_over_fill = flag("58");
     s.line_join = match num("62") {

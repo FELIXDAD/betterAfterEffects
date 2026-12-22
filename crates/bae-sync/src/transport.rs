@@ -1,10 +1,13 @@
 //! [`Transport`]: how protocol messages reach the other side.
 
+use std::path::PathBuf;
+
 use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
 use crate::error::SyncError;
 use crate::protocol::{DocKey, Message};
+use bae_model::loro::LoroDoc;
 
 /// What this client may do with the project, as the remote grants it (a hub
 /// token's rights, a shared folder's permissions).
@@ -115,6 +118,24 @@ pub struct LinkNotes {
     /// `not_written`, as [`NotWritten::TooLarge`]. Found to be of a newer
     /// format, it is only in `not_written`, as [`NotWritten::NewerFormat`].
     pub not_compacted: Vec<DocKey>,
+    /// About the file of a project that is one.
+    pub file: FileNotes,
+}
+
+/// What a link knows of the file of a project that is one (spec 4.10).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileNotes {
+    /// The logs of others hold edits that are not in the file yet: nobody
+    /// saved since. Then the file has to get them when the last one closes
+    /// the project, whoever that is.
+    pub others_unsaved: bool,
+    /// The file was renamed since the link was made for the path it had: the
+    /// link goes on with it there, and so should whoever shows the project.
+    pub moved_to: Option<PathBuf>,
+    /// The folder next to the file held edits of another project that was
+    /// there before (BAE ended without closing it). They are in this folder
+    /// now, for when that project is back.
+    pub set_aside: Option<PathBuf>,
 }
 
 impl LinkNotes {
@@ -134,6 +155,21 @@ impl LinkNotes {
 /// link is unusable until the caller reconnects.
 pub trait Transport {
     fn send(&mut self, msg: Message) -> Result<(), SyncError>;
+    /// Send a snapshot of `source`, the document `doc`, that this transport
+    /// exports on its own thread when its turn comes, after what was sent
+    /// before: it holds all `source` holds now, and maybe later edits. A whole
+    /// document takes tens of milliseconds to export, which the thread that
+    /// owns the stage does not have. One that cannot be exported is not sent
+    /// and shows in the [`notes`](Self::notes).
+    ///
+    /// `false`: not taken; export it and [`send`](Self::send) it. That is the
+    /// default, and right for a transport without a thread, or with a
+    /// [`max_message_size`](Self::max_message_size) (too large a message is
+    /// refused at once).
+    fn send_snapshot_of(&mut self, doc: &DocKey, source: &LoroDoc) -> bool {
+        let _ = (doc, source);
+        false
+    }
     /// The next received message, or `None` if nothing is waiting.
     fn recv(&mut self) -> Result<Option<Message>, SyncError>;
     /// Finish delivering what was sent, then close the link: the place to see
@@ -238,6 +274,9 @@ pub(crate) fn check_size(msg: &Message, max: Option<usize>) -> Result<(), SyncEr
 impl<T: Transport + ?Sized> Transport for Box<T> {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
         (**self).send(msg)
+    }
+    fn send_snapshot_of(&mut self, doc: &DocKey, source: &LoroDoc) -> bool {
+        (**self).send_snapshot_of(doc, source)
     }
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
         (**self).recv()

@@ -729,7 +729,7 @@ fn project_dir() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     let mut project = Project::from_stage(client_stage(&base_snapshots()));
-    project.save_as(&dir).unwrap();
+    project.save_as_folder(&dir).unwrap();
     (tmp, dir)
 }
 

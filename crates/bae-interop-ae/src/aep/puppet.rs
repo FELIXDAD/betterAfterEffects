@@ -1,0 +1,235 @@
+//! The Puppet effect (`ADBE FreePin3`): its `arap` group with the traced
+//! outlines (`fpol`), and per mesh the mesh (`fpms`), its pins and, after it,
+//! what the Advanced engine worked out for them (`PEdt`). BAE keeps the
+//! outlines and meshes as they are (`docs/spec/ae/puppet.md` has the
+//! formats), so that the layer deforms exactly as in AE and goes back
+//! unchanged. A pin's Position is a share of the layer's size, the mesh's
+//! vertices are shares of its longer side.
+
+use super::*;
+
+pub(super) const EFFECT: &str = "ADBE FreePin3";
+pub(super) const GROUP: &str = "ADBE FreePin3 ARAP Group";
+/// The effect's own parameters, which AE names instead of numbering them.
+pub(super) const PARAMS: [(&str, i32); 3] = [
+    ("ADBE FreePin3 Puppet Engine", 1),
+    ("ADBE FreePin3 Auto Rotate Pins", 2),
+    ("ADBE FreePin3 On Transparent", 3),
+];
+const EXPANSION: &str = "param:0004";
+const DENSITY: &str = "param:0005";
+const OUTLINES: &str = "param:0006";
+const MESHES: &str = "param:0007";
+/// Density and Expansion as AE has them when a file leaves them out.
+const UNSET: [f64; 2] = [10.0, 3.0];
+/// Pin Type, from 1.
+const KINDS: [&str; 4] = ["position", "starch", "bend", "advanced"];
+/// The groups of a mesh's pins, and what BAE names them after (as
+/// `puppet.add_pin` does).
+const PINS: [(&str, &str, &str); 3] = [
+    ("ADBE FreePin3 PosPins", "pin", "Puppet Pin"),
+    ("ADBE FreePin3 HghtPins", "overlap", "Overlap"),
+    ("ADBE FreePin3 StarchPins", "starch", "Starch"),
+];
+
+/// Reads `group`, the effect's [`GROUP`], into its `spec`; the pins.
+/// `size`: the layer's.
+pub(super) fn read(
+    group: &Chunk<'_>,
+    spec: &mut PrimSpec,
+    size: [f64; 3],
+    cx: &PropContext<'_>,
+    report: &mut Vec<ReportItem>,
+) -> Vec<PrimTree> {
+    if let Some(outlines) = group.child(b"fpol").filter(|o| o.data.len() > 4) {
+        set(spec, OUTLINES, Value::Bytes(outlines.data.to_vec()));
+    }
+    let mut pins = Vec::new();
+    let mut meshes = Vec::new();
+    let mut made = None;
+    let list = items(group)
+        .into_iter()
+        .find(|(mn, _)| mn == "ADBE FreePin3 Mesh Group");
+    // Each mesh, then what the engine made of it.
+    let mut parts = list
+        .iter()
+        .flat_map(|(_, list)| &list.children)
+        .filter(|c| c.is_list(b"tdgp") || c.is(b"PEdt"))
+        .peekable();
+    while let Some(c) = parts.next() {
+        let Some(mesh) = c.child(b"fpms") else {
+            continue;
+        };
+        let solved = parts.next_if(|c| c.is(b"PEdt"));
+        let number = |mn: &str, unset: f64| {
+            items(c)
+                .into_iter()
+                .find(|(name, _)| name == mn)
+                .and_then(|(_, p)| Fields(p.child(b"cdat")?.data).f64(0))
+                .unwrap_or(unset)
+        };
+        made.get_or_insert([
+            number("ADBE FreePin3 Mesh Tri Density", UNSET[0]),
+            number("ADBE FreePin3 Mesh Expansion", UNSET[1]),
+        ]);
+        keep(&mut meshes, b"fpms", mesh.data);
+        if let Some(solved) = solved {
+            keep(&mut meshes, b"PEdt", solved.data);
+        }
+        let on = Places {
+            solved: solved.and_then(|s| pin_places(s.data)),
+            vertices: vertices(mesh.data, size[0].max(size[1])),
+        };
+        read_pins(c, &on, size, cx, &mut pins, report);
+    }
+    if let Some([density, expansion]) = made {
+        set(spec, DENSITY, Value::Float(density));
+        set(spec, EXPANSION, Value::Float(expansion));
+        let made = [density, expansion].map(f64::to_be_bytes).concat();
+        keep(&mut meshes, b"made", &made);
+        set(spec, MESHES, Value::Bytes(meshes));
+    }
+    pins
+}
+
+/// A chunk as [`MESHES`] keeps them, one after the other.
+fn keep(out: &mut Vec<u8>, id: &[u8; 4], data: &[u8]) {
+    out.extend(id);
+    out.extend((data.len() as u32).to_be_bytes());
+    out.extend(data);
+}
+
+/// The vertices of an `fpms`, in layer pixels.
+fn vertices(data: &[u8], side: f64) -> Vec<[f64; 2]> {
+    let at = data
+        .windows(4)
+        .position(|w| w == [0xad, 0x0b, 0xeb, 0x0a])
+        .map_or(data.len(), |i| i + 9);
+    let f = Fields(&data[at.min(data.len())..]);
+    let count = f.u32(0).unwrap_or(0) as usize;
+    (0..count)
+        .map_while(|i| Some([f.f64(4 + 16 * i)? * side, f.f64(12 + 16 * i)? * side]))
+        .collect()
+}
+
+/// Where a mesh's pins are on it.
+struct Places {
+    /// One after the other, from the solver's data.
+    solved: Option<Vec<[f64; 2]>>,
+    /// Or by vertex number.
+    vertices: Vec<[f64; 2]>,
+}
+
+/// The pins' places in a `PEdt`, in layer pixels (after the vertices and
+/// their weights).
+fn pin_places(data: &[u8]) -> Option<Vec<[f64; 2]>> {
+    let f = Fields(data);
+    if data.len() <= 30 || f.u8(8)? != 1 {
+        return None;
+    }
+    let (vertices, pins) = (f.u32(13)? as usize, f.u32(21)? as usize);
+    let at = 29 + 16 * vertices + 8 * vertices * pins;
+    (0..pins)
+        .map(|i| Some([f.f64(at + 16 * i)?, f.f64(at + 16 * i + 8)?]))
+        .collect()
+}
+
+fn read_pins(
+    mesh: &Chunk<'_>,
+    on: &Places,
+    size: [f64; 3],
+    cx: &PropContext<'_>,
+    pins: &mut Vec<PrimTree>,
+    report: &mut Vec<ReportItem>,
+) {
+    let mut placed = 0;
+    for (mn, group) in items(mesh) {
+        let Some((_, base, title)) = PINS.iter().find(|(name, ..)| *name == mn) else {
+            continue;
+        };
+        for (_, atom) in items(group) {
+            if !atom.is_list(b"tdgp") {
+                continue;
+            }
+            let n = 1 + pins
+                .iter()
+                .filter(|p| p.name.starts_with(&format!("{base}_")))
+                .count();
+            let name = format!("{base}_{n}");
+            let path = format!("{}/{name}", cx.path);
+            let mut spec = PrimSpec::def(PrimType::PUPPET_PIN);
+            let s = &mut spec;
+            let own = trackers::given_name(atom, title, &n.to_string());
+            set(s, "name", Value::String(own));
+            let mut vertex = None;
+            let mut kind = match *base {
+                "pin" => KINDS[0],
+                other => other,
+            };
+            // What AE leaves out is at its default.
+            if *base == "overlap" {
+                set(s, "in_front", Value::Float(50.0));
+                set(s, "extent", Value::Float(25.0));
+            }
+            for (mn, c) in items(atom) {
+                let Some(what) = mn.rsplit(' ').next().filter(|_| c.is_list(b"tdbs")) else {
+                    continue;
+                };
+                let still = || Fields(c.child(b"cdat")?.data).f64(0);
+                let (key, units, ty) = match what {
+                    // None: on no mesh.
+                    "Index" => {
+                        vertex = still().filter(|i| (0.0..1e6).contains(i));
+                        continue;
+                    }
+                    "Type" => {
+                        let index = (still().unwrap_or(1.0) as usize).wrapping_sub(1);
+                        kind = KINDS.get(index).copied().unwrap_or(kind);
+                        continue;
+                    }
+                    "Position" => ("position", size, PARAM_POINT),
+                    "Scale" => ("scale", [1.0; 3], 0),
+                    "Rotation" => ("rotation", [1.0; 3], 0),
+                    "Amount" => ("amount", [1.0; 3], 0),
+                    "Extent" => ("extent", [1.0; 3], 0),
+                    "InFront" => ("in_front", [1.0; 3], 0),
+                    // Offset: how far a pin is from its vertex (never, in the
+                    // meshes AE makes).
+                    _ => continue,
+                };
+                let a = raw_prop(c).into_attr(&mn, units, cx.clock, cx.layer, report, &path);
+                if let Some(a) = a {
+                    s.attrs.insert(key.to_owned(), reshape(a, ty));
+                }
+            }
+            set(s, "pin_type", Value::Enum(kind.into()));
+            let first = s.attrs.get("position").and_then(|a| {
+                let key = || a.keyframes.values().next().map(|k| k.value.clone());
+                a.value.clone().or_else(key)
+            });
+            let place = vertex.and_then(|vertex| {
+                placed += 1;
+                match &on.solved {
+                    Some(places) => places.get(placed - 1),
+                    None => on.vertices.get(vertex as usize),
+                }
+            });
+            let rest = match (place, first) {
+                (Some(v), _) => Value::Vec2(*v),
+                // AE does not use a pin that is on no mesh (made by a script).
+                (None, _) if *base == "pin" => {
+                    unsupported(report, &path, Some(&mn), "a pin on no mesh: AE ignores it");
+                    continue;
+                }
+                (None, Some(first)) => first,
+                (None, None) => continue,
+            };
+            set(s, "rest", rest);
+            pins.push(PrimTree {
+                name,
+                spec,
+                children: Vec::new(),
+            });
+        }
+    }
+}

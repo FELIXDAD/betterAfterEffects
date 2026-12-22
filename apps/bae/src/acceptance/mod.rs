@@ -64,6 +64,7 @@ mod preference_controls;
 mod preview_preferences;
 mod preview_properties;
 mod preview_switches;
+mod project_playback;
 mod project_preferences;
 #[cfg(target_os = "macos")]
 mod release_001;
@@ -76,6 +77,8 @@ mod responsiveness;
 mod script_services;
 mod settings;
 mod shape_anchor;
+#[cfg(feature = "profile-sync")]
+mod shared_playback;
 mod shortcut_sweep;
 #[cfg(any(target_os = "macos", windows))]
 mod shortcuts_dialog;
@@ -382,7 +385,7 @@ impl Gui {
                 } else {
                     crate::view_state::confirm_quit(app, doc, workspace, dialogs)
                 };
-                self.quit |= quit;
+                self.quit |= quit == files::Discard::Go;
             }
             ids::ABOUT => self.workspace.show_about(),
             bae_ui::settings::ACTION => self

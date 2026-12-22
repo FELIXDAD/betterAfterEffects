@@ -747,7 +747,8 @@ impl GradientEditor {
             (ramp.width() / CHECK).ceil() as usize,
             (ramp.height() / CHECK).ceil() as usize,
         );
-        p.rect_filled(ramp, 0.0, Color32::WHITE);
+        // The gradient's own colors, whatever the skin.
+        theme::paint_true_color(p, ramp, Color32::WHITE);
         for r in 0..rows {
             for c in (r % 2..cols).step_by(2) {
                 let cell = Rect::from_min_size(
@@ -755,20 +756,21 @@ impl GradientEditor {
                     vec2(CHECK, CHECK),
                 )
                 .intersect(ramp);
-                p.rect_filled(cell, 0.0, Color32::from_gray(0xcc));
+                theme::paint_true_color(p, cell, Color32::from_gray(0xcc));
             }
         }
         let mut ts = self.g.ramp_positions(31);
         ts.insert(0, 0.0);
         ts.push(1.0);
         ts.dedup();
-        let mut mesh = egui::Mesh::default();
+        let mut mesh = theme::true_color_mesh(p.ctx());
         for t in ts {
             let c = rgba(self.g.color_at(t), self.g.alpha_at(t));
             let x = ramp.left() + t as f32 * ramp.width();
             let base = mesh.vertices.len() as u32;
-            mesh.colored_vertex(pos2(x, ramp.top()), c);
-            mesh.colored_vertex(pos2(x, ramp.bottom()), c);
+            for y in [ramp.top(), ramp.bottom()] {
+                mesh.vertices.push(theme::true_color_vertex(pos2(x, y), c));
+            }
             if base > 0 {
                 mesh.add_triangle(base - 2, base - 1, base);
                 mesh.add_triangle(base - 1, base, base + 1);
@@ -820,7 +822,7 @@ fn stop_marker(p: &egui::Painter, x: f32, edge: f32, below: bool, fill: Color32,
         pos2(body.left(), neck),
     ];
     p.add(egui::Shape::convex_polygon(shape, outline, Stroke::NONE));
-    p.rect_filled(body.shrink(2.0), 0.0, fill);
+    theme::paint_true_color(p, body.shrink(2.0), fill);
 }
 
 /// A midpoint: AE's hollow diamond, filled when selected.

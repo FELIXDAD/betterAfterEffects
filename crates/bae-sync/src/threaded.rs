@@ -1,11 +1,13 @@
 //! [`ThreadedTransport`]: runs a blocking transport on its own thread.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+use bae_model::loro::{LoroDoc, VersionVector};
 
 use crate::error::SyncError;
 use crate::protocol::{DocKey, Message};
@@ -33,6 +35,9 @@ struct Stall {
 enum Out {
     /// A message and its size as counted in [`Backlog::queued`].
     Msg(Message, usize),
+    /// [`Transport::send_snapshot_of`]: a message the worker makes. Counted as
+    /// one of a byte.
+    Snapshot(DocKey, LoroDoc),
     /// [`Transport::set_held_docs`] for the inner transport, after what was
     /// sent before it and before what comes after (a [`Out::Close`] too).
     /// No message: not counted in [`Backlog::queued`] nor in a [`Stall`].
@@ -167,6 +172,7 @@ impl NotesCopier {
 /// backlog), instead of queuing it for the worker, whose failed send would
 /// come back through `recv` as if the link had failed.
 pub struct ThreadedTransport {
+    live: Option<crate::dir::live::Front>,
     tx: Option<Sender<Out>>,
     rx: Receiver<Result<Message, SyncError>>,
     worker: Option<JoinHandle<()>>,
@@ -181,6 +187,16 @@ impl std::fmt::Debug for ThreadedTransport {
 }
 
 impl ThreadedTransport {
+    pub(crate) fn folder(
+        mut dir: crate::DirTransport,
+        tick: Duration,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> std::io::Result<Self> {
+        let live = dir.start_live(wake.clone())?;
+        let mut transport = Self::try_spawn(dir, tick, move || wake())?;
+        transport.live = Some(live);
+        Ok(transport)
+    }
     /// [`Self::try_spawn`], panicking when the thread cannot be started.
     pub fn spawn<T>(inner: T, tick: Duration, on_receive: impl Fn() + Send + 'static) -> Self
     where
@@ -209,6 +225,7 @@ impl ThreadedTransport {
             .name("bae-sync-io".into())
             .spawn(move || run(inner, tick, out_rx, in_tx, on_receive, &shared))?;
         Ok(ThreadedTransport {
+            live: None,
             tx: Some(out_tx),
             rx: in_rx,
             worker: Some(worker),
@@ -247,6 +264,28 @@ impl ThreadedTransport {
         stuck
     }
 
+    /// Hand the worker `out`, a message counted as `len` bytes.
+    fn queue(&self, out: Out, len: usize) -> Result<(), SyncError> {
+        let tx = self.tx.as_ref().ok_or(SyncError::Closed)?;
+        self.backlog.queued.fetch_add(len, Ordering::AcqRel);
+        {
+            let mut b = self.backlog.stall();
+            if b.handed >= b.queued {
+                b.since = Some(Instant::now());
+            }
+            b.queued += 1;
+        }
+        tx.send(out).map_err(|_| {
+            self.backlog.queued.fetch_sub(len, Ordering::AcqRel);
+            let mut b = self.backlog.stall();
+            b.queued -= 1;
+            if b.handed >= b.queued {
+                b.since = None;
+            }
+            SyncError::Closed
+        })
+    }
+
     /// Stop the worker once it handled everything queued (`close`: and closed
     /// the inner transport); the first error it reported that `recv` has not
     /// returned yet.
@@ -262,6 +301,13 @@ impl ThreadedTransport {
         };
         let panicked = worker.join().is_err();
         let mut first = None;
+        if let Some(live) = self.live.take() {
+            while let Some(r) = live.recv() {
+                if let Err(e) = r {
+                    first.get_or_insert(e);
+                }
+            }
+        }
         while let Ok(r) = self.rx.try_recv() {
             if let Err(e) = r {
                 first.get_or_insert(e);
@@ -285,6 +331,8 @@ fn run<T: Transport>(
 ) {
     let mut notes = NotesCopier { seen: 0 };
     notes.sync(&inner, backlog);
+    // What the documents were last said to have.
+    let mut held: BTreeMap<DocKey, VersionVector> = BTreeMap::new();
     loop {
         let mut noted = false;
         let mut unstuck = false;
@@ -297,23 +345,34 @@ fn run<T: Transport>(
         }
         outgoing.extend(out_rx.try_iter());
         for m in outgoing {
-            let r = match m {
-                Out::Msg(m, len) => {
-                    let r = inner.send(m);
-                    noted |= notes.sync(&inner, backlog);
-                    backlog.queued.fetch_sub(len, Ordering::AcqRel);
-                    let mut b = backlog.stall();
-                    b.handed += 1;
-                    b.since = (b.handed < b.queued).then(Instant::now);
-                    // The stall `stuck` reported ended, also when more was
-                    // queued during it (a presence heartbeat at least, on a
-                    // stall long enough to be shown): what waits now has
-                    // waited only since. The woken pump does not show the
-                    // link as stuck, and sets its alarm for when this wait
-                    // would be.
-                    unstuck |= std::mem::take(&mut b.watched);
-                    r
+            let len = match &m {
+                Out::Msg(_, len) => Some(*len),
+                Out::Snapshot(..) => Some(1),
+                _ => None,
+            };
+            match &m {
+                Out::Msg(Message::Hello { versions, .. }, _) => {
+                    held = versions.iter().cloned().collect();
                 }
+                Out::Msg(Message::Updates { doc, version, .. }, _) => {
+                    held.insert(doc.clone(), version.clone());
+                }
+                Out::Forget(doc) => {
+                    held.remove(doc);
+                }
+                _ => {}
+            }
+            let r = match m {
+                Out::Msg(m, _) => inner.send(m),
+                Out::Snapshot(doc, source) => match bae_model::export_in_steps(&source) {
+                    Ok((data, version)) => inner.send(Message::Snapshot { doc, version, data }),
+                    Err(e) => {
+                        backlog.notes().last_error = Some(format!("{doc}: {e}"));
+                        backlog.notes_seq.fetch_add(1, Ordering::AcqRel);
+                        noted = true;
+                        Ok(())
+                    }
+                },
                 Out::HeldDocs(docs) => {
                     inner.set_held_docs(&docs);
                     Ok(())
@@ -329,6 +388,20 @@ fn run<T: Transport>(
                     return;
                 }
             };
+            if let Some(len) = len {
+                noted |= notes.sync(&inner, backlog);
+                backlog.queued.fetch_sub(len, Ordering::AcqRel);
+                let mut b = backlog.stall();
+                b.handed += 1;
+                b.since = (b.handed < b.queued).then(Instant::now);
+                // The stall `stuck` reported ended, also when more was
+                // queued during it (a presence heartbeat at least, on a
+                // stall long enough to be shown): what waits now has
+                // waited only since. The woken pump does not show the
+                // link as stuck, and sets its alarm for when this wait
+                // would be.
+                unstuck |= std::mem::take(&mut b.watched);
+            }
             if let Err(e) = r {
                 if in_tx.send(Err(e)).is_err() {
                     return;
@@ -351,7 +424,10 @@ fn run<T: Transport>(
             match r {
                 Ok(Some(m)) => {
                     got = true;
-                    if in_tx.send(Ok(m)).is_err() {
+                    if in_tx
+                        .send(Ok(m.in_small_blocks(|doc| held.get(doc).cloned())))
+                        .is_err()
+                    {
                         return;
                     }
                 }
@@ -382,32 +458,30 @@ fn run<T: Transport>(
 
 impl Transport for ThreadedTransport {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
-        let tx = self.tx.as_ref().ok_or(SyncError::Closed)?;
-        check_size(&msg, self.max_message)?;
-        let len = msg.approx_len();
-        self.backlog.queued.fetch_add(len, Ordering::AcqRel);
-        {
-            let mut b = self.backlog.stall();
-            if b.handed >= b.queued {
-                b.since = Some(Instant::now());
-            }
-            b.queued += 1;
+        if self.tx.is_none() {
+            return Err(SyncError::Closed);
         }
-        tx.send(Out::Msg(msg, len)).map_err(|_| {
-            self.backlog.queued.fetch_sub(len, Ordering::AcqRel);
-            let mut b = self.backlog.stall();
-            b.queued -= 1;
-            if b.handed >= b.queued {
-                b.since = None;
-            }
-            SyncError::Closed
-        })
+        check_size(&msg, self.max_message)?;
+        if let Some(live) = &self.live
+            && matches!(&msg, Message::Presence { .. })
+        {
+            return live.send(msg);
+        }
+        let len = msg.approx_len();
+        self.queue(Out::Msg(msg, len), len)
+    }
+
+    fn send_snapshot_of(&mut self, doc: &DocKey, source: &LoroDoc) -> bool {
+        self.max_message.is_none()
+            && self
+                .queue(Out::Snapshot(doc.clone(), source.clone()), 1)
+                .is_ok()
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
         match self.rx.try_recv() {
             Ok(r) => r.map(Some),
-            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Empty) => self.live.as_ref().and_then(|l| l.recv()).transpose(),
             Err(TryRecvError::Disconnected) => Err(SyncError::Closed),
         }
     }
@@ -484,6 +558,69 @@ mod tests {
         fn backlog(&self) -> usize {
             self.backlog.load(Ordering::Acquire)
         }
+    }
+
+    /// Hands over what the test put there.
+    struct Inbox(Receiver<Message>);
+
+    impl Transport for Inbox {
+        fn send(&mut self, _: Message) -> Result<(), SyncError> {
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(self.0.try_recv().ok())
+        }
+    }
+
+    #[test]
+    fn a_snapshot_of_a_document_that_has_something_comes_as_an_update() {
+        use bae_model::loro::ExportMode;
+        let from = LoroDoc::new();
+        let insert = |key: &str| {
+            from.get_map("m").insert(key, 1).unwrap();
+            from.commit();
+            from.oplog_vv()
+        };
+        let old = insert("old");
+        let version = insert("new");
+        let data = from.export(ExportMode::Snapshot).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut t = ThreadedTransport::spawn(Inbox(rx), Duration::from_millis(1), || {});
+        let doc = DocKey::parse("root").unwrap();
+        let mut receive = |has: VersionVector| {
+            let hello = Message::Hello {
+                protocol: 1,
+                client: crate::ClientId::new("a").unwrap(),
+                versions: vec![(doc.clone(), has)],
+                seq: 1,
+                ack: None,
+            };
+            t.send(hello).unwrap();
+            wait_until("the hello to be sent", || t.backlog() == 0);
+            let (doc, version, data) = (doc.clone(), version.clone(), data.clone());
+            tx.send(Message::Snapshot { doc, version, data }).unwrap();
+            let mut got = None;
+            wait_until("the snapshot", || {
+                got = t.recv().unwrap();
+                got.is_some()
+            });
+            got.unwrap()
+        };
+        let Message::Snapshot { data: same, .. } = receive(VersionVector::new()) else {
+            panic!("a snapshot is faster for an empty document");
+        };
+        assert_eq!(same, data);
+        let Message::Updates {
+            data, version: of, ..
+        } = receive(old)
+        else {
+            panic!("imported at once");
+        };
+        assert_eq!(of, version);
+        let to = LoroDoc::new();
+        to.import(&data).unwrap();
+        assert_eq!(to.get_deep_value(), from.get_deep_value());
     }
 
     fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
@@ -902,6 +1039,82 @@ mod tests {
         assert!(t.recv().unwrap().is_none());
         t.close().unwrap();
         assert_eq!(got.lock().unwrap().len(), 1);
+    }
+
+    /// Holds its first message until `go`, and keeps all it was sent.
+    struct Gated {
+        go: Option<Receiver<()>>,
+        got: Arc<Mutex<Vec<Message>>>,
+    }
+
+    impl Transport for Gated {
+        fn send(&mut self, msg: Message) -> Result<(), SyncError> {
+            if let Some(go) = self.go.take() {
+                go.recv().unwrap();
+            }
+            self.got.lock().unwrap().push(msg);
+            Ok(())
+        }
+
+        fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+            Ok(None)
+        }
+    }
+
+    /// A snapshot is exported by the worker when its turn comes: it counts as
+    /// waiting until then, holds the edits made meanwhile (so never less than
+    /// what was sent before it), and `close` waits for it. A link with a
+    /// message limit takes none.
+    #[test]
+    fn a_snapshot_is_exported_on_the_worker_in_its_turn() {
+        let (go, wait) = mpsc::channel();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let gated = Gated {
+            go: Some(wait),
+            got: got.clone(),
+        };
+        let mut t = ThreadedTransport::spawn(gated, Duration::from_millis(1), || {});
+        let (key, doc) = (DocKey::parse("root").unwrap(), LoroDoc::new());
+        let edit = |value: i64| {
+            doc.get_map("m").insert("v", value).unwrap();
+            doc.commit();
+            doc.oplog_vv()
+        };
+        let version = edit(1);
+        t.send(Message::Updates {
+            doc: key.clone(),
+            version,
+            data: Vec::new(),
+        })
+        .unwrap();
+        assert!(t.send_snapshot_of(&key, &doc));
+        let version = edit(2);
+        assert!(t.backlog() > 0 && t.stalled() > Duration::ZERO);
+        go.send(()).unwrap();
+        t.close().unwrap();
+        let got = got.lock().unwrap();
+        let [
+            Message::Updates { .. },
+            Message::Snapshot {
+                version: v, data, ..
+            },
+        ] = &got[..]
+        else {
+            panic!("{got:?}")
+        };
+        assert_eq!(*v, version);
+        let read = LoroDoc::new();
+        read.import(data).unwrap();
+        assert_eq!(read.get_deep_value(), doc.get_deep_value());
+
+        let mut capped = ThreadedTransport::spawn(
+            Capped {
+                got: Default::default(),
+            },
+            Duration::from_millis(1),
+            || {},
+        );
+        assert!(!capped.send_snapshot_of(&key, &doc));
     }
 
     /// Logs what reaches it, in order. The first `set_held_docs` tells

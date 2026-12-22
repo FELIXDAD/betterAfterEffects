@@ -45,6 +45,26 @@ fn ascii(json: &str) -> String {
     out
 }
 
+/// The effects of `doc` holding prims of their own (paint strokes): AE's
+/// scripts cannot make those, so the script leaves them out. Their paths.
+pub fn left_out(doc: &Interchange) -> Vec<String> {
+    fn walk(trees: &[bae_model::PrimTree], path: &str, out: &mut Vec<String>) {
+        for t in trees {
+            let path = format!("{path}/{}", t.name);
+            if t.spec.prim_type.as_ref() == Some(&bae_model::PrimType::EFFECT) {
+                if !t.children.is_empty() {
+                    out.push(path);
+                }
+            } else {
+                walk(&t.children, &path, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&doc.prims, "", &mut out);
+    out
+}
+
 /// The .jsx text for `doc`.
 pub fn to_jsx(doc: &Interchange) -> String {
     let json = ascii(&doc.to_json(false));

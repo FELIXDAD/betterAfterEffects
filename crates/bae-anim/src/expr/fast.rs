@@ -849,6 +849,7 @@ impl PropRef {
 }
 
 /// A layer or effect parameter named or numbered (1-based) in the source.
+#[derive(Clone, Copy)]
 pub(crate) enum Which<'a> {
     Name(&'a str),
     Index(usize),

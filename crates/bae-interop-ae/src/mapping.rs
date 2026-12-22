@@ -26,6 +26,8 @@ pub enum Conv {
     Menu(&'static [(i64, &'static str)]),
     /// Seconds (AE) → time (BAE): Time Remap.
     Seconds,
+    /// A 2D value of an older AE → 3D, with this Z.
+    Flat(f64),
 }
 
 impl Conv {
@@ -42,6 +44,10 @@ impl Conv {
                     .map(|(_, t)| Value::Enum((*t).into()))
             }
             Conv::Seconds => number(v).map(|f| Value::Time(Time::from_seconds(f))),
+            Conv::Flat(z) => match v {
+                Value::Vec2([x, y]) | Value::Vec3([x, y, _]) => Some(Value::Vec3([*x, *y, z])),
+                _ => None,
+            },
         }
     }
 
@@ -67,13 +73,17 @@ impl Conv {
                 Value::Time(t) => Some(Value::Float(t.as_seconds())),
                 _ => None,
             },
+            Conv::Flat(_) => match v {
+                Value::Vec3([x, y, _]) => Some(Value::Vec2([*x, *y])),
+                _ => None,
+            },
         }
     }
 
     /// Whether keyframes survive the conversion (discrete BAE attributes
     /// cannot be animated).
     pub fn keeps_keyframes(self) -> bool {
-        matches!(self, Conv::Same | Conv::Seconds)
+        matches!(self, Conv::Same | Conv::Seconds | Conv::Flat(_))
     }
 }
 
@@ -124,6 +134,12 @@ const SHAPE_TRANSFORM: &str = "ADBE Vector Transform Group";
 const ANIMATOR: &str = "ADBE Text Animator Properties";
 const SELECTOR_ADVANCED: &str = "ADBE Text Range Advanced";
 const REPEATER: &str = "ADBE Vector Repeater Transform";
+const WIGGLER: &str = "ADBE Vector Wiggler Transform";
+const DASHES: &str = "ADBE Vector Stroke Dashes";
+const TAPER: &str = "ADBE Vector Stroke Taper";
+const WAVE: &str = "ADBE Vector Stroke Wave";
+const PAINT: &str = "ADBE Paint Properties";
+const PAINT_TRANSFORM: &str = "ADBE Paint Transform";
 
 // AE popup menus (1-based menu values).
 const LIGHT_FALLOFF: &[(i64, &str)] = &[(1, "none"), (2, "smooth"), (3, "inverse_square_clamped")];
@@ -163,11 +179,55 @@ const SHAPE_BLEND: &[(i64, &str)] = &[
 const COMPOSITE: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const LINE_CAP: &[(i64, &str)] = &[(1, "butt"), (2, "round"), (3, "projecting")];
 const LINE_JOIN: &[(i64, &str)] = &[(1, "miter"), (2, "round"), (3, "bevel")];
+/// Inter-Character Blending: AE's old menu, not the shapes' (measured from
+/// two overlapping characters in every mode; 3, 8, 14, 22 and 25 are
+/// separators).
+const CHARACTER_BLEND: &[(i64, &str)] = &[
+    (1, "normal"),
+    (2, "dissolve"),
+    (4, "darken"),
+    (5, "multiply"),
+    (6, "linear_burn"),
+    (7, "color_burn"),
+    (9, "add"),
+    (10, "lighten"),
+    (11, "screen"),
+    (12, "linear_dodge"),
+    (13, "color_dodge"),
+    (15, "overlay"),
+    (16, "soft_light"),
+    (17, "hard_light"),
+    (18, "linear_light"),
+    (19, "vivid_light"),
+    (20, "pin_light"),
+    (21, "hard_mix"),
+    (23, "difference"),
+    (24, "exclusion"),
+    (26, "hue"),
+    (27, "saturation"),
+    (28, "color"),
+    (29, "luminosity"),
+];
+/// Blend Mode of paint strokes (AE 26.2.1, measured in every mode): the same
+/// old menu, and 31, which takes the layer away where the stroke is bright.
+const PAINT_BLEND: &[(i64, &str)] = &{
+    let mut menu = [(31, "silhouette_luma"); CHARACTER_BLEND.len() + 1];
+    let mut i = 0;
+    while i < CHARACTER_BLEND.len() {
+        menu[i] = CHARACTER_BLEND[i];
+        i += 1;
+    }
+    menu
+};
+const PAINT_CHANNELS: &[(i64, &str)] = &[(1, "rgba"), (2, "rgb"), (3, "alpha")];
 const FILL_AND_STROKE: &[(i64, &str)] = &[
     (1, "per_character"),
     (2, "all_fills_over_all_strokes"),
     (3, "all_strokes_over_all_fills"),
 ];
+const ANCHOR_GROUPING: &[(i64, &str)] = &[(1, "character"), (2, "word"), (3, "line"), (4, "all")];
+const TAPER_UNITS: &[(i64, &str)] = &[(1, "percent"), (2, "pixels")];
+const WAVE_UNITS: &[(i64, &str)] = &[(1, "pixels"), (2, "cycles")];
 const GRADIENT: &[(i64, &str)] = &[(1, "linear"), (2, "radial")];
 const STAR: &[(i64, &str)] = &[(1, "star"), (2, "polygon")];
 const TRIM: &[(i64, &str)] = &[(1, "simultaneously"), (2, "individually")];
@@ -181,6 +241,13 @@ const MERGE: &[(i64, &str)] = &[
 const REPEATER_ORDER: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const UNITS: &[(i64, &str)] = &[(1, "percentage"), (2, "index")];
 const CHARACTER_RANGE: &[(i64, &str)] = &[(1, "preserve_case_digits"), (2, "full_unicode")];
+const TRACKING_TYPE: &[(i64, &str)] = &[(1, "before_and_after"), (2, "before"), (3, "after")];
+const CHARACTER_ALIGNMENT: &[(i64, &str)] = &[
+    (1, "left_or_top"),
+    (2, "center"),
+    (3, "right_or_bottom"),
+    (4, "adjust_kerning"),
+];
 const BASED_ON: &[(i64, &str)] = &[
     (1, "characters"),
     (2, "characters_excluding_spaces"),
@@ -316,9 +383,39 @@ pub static PROPERTIES: &[PropertyMap] = &[
     ),
     p(
         "Layer",
+        &[
+            TEXT,
+            "ADBE Text More Options",
+            "ADBE Text Anchor Point Option",
+        ],
+        "text:anchor_grouping",
+        Menu(ANCHOR_GROUPING),
+    ),
+    p(
+        "Layer",
+        &[
+            TEXT,
+            "ADBE Text More Options",
+            "ADBE Text Anchor Point Align",
+        ],
+        "text:grouping_alignment",
+        Same,
+    ),
+    p(
+        "Layer",
         &[TEXT, "ADBE Text More Options", "ADBE Text Render Order"],
         "text:fill_and_stroke",
         Menu(FILL_AND_STROKE),
+    ),
+    p(
+        "Layer",
+        &[
+            TEXT,
+            "ADBE Text More Options",
+            "ADBE Text Character Blend Mode",
+        ],
+        "text:character_blend",
+        Menu(CHARACTER_BLEND),
     ),
     // Layer: Camera Options.
     p("Layer", &[CAMERA, "ADBE Camera Zoom"], "camera:zoom", Same),
@@ -608,6 +705,145 @@ pub static PROPERTIES: &[PropertyMap] = &[
     p("Mask", &["ADBE Mask Feather"], "feather", Same),
     p("Mask", &["ADBE Mask Opacity"], "opacity", Same),
     p("Mask", &["ADBE Mask Offset"], "expansion", Same),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Feature Center"],
+        "feature_center",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Feature Size"],
+        "feature_size",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Search Ofst"],
+        "search_offset",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Search Size"],
+        "search_size",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Confidence"],
+        "confidence",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Attach Pt"],
+        "attach_point",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Attach Pt Ofst"],
+        "attach_offset",
+        Same,
+    ),
+    // Paint strokes.
+    p(
+        "PaintStroke",
+        &["ADBE Paint Transfer Mode"],
+        "mode",
+        Menu(PAINT_BLEND),
+    ),
+    p("PaintStroke", &["ADBE Paint Shape"], "path", Same),
+    p("PaintStroke", &[PAINT, "ADBE Paint Begin"], "start", Same),
+    p("PaintStroke", &[PAINT, "ADBE Paint End"], "end", Same),
+    p("PaintStroke", &[PAINT, "ADBE Paint Color"], "color", Same),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Diameter"],
+        "diameter",
+        Same,
+    ),
+    p("PaintStroke", &[PAINT, "ADBE Paint Angle"], "angle", Same),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Hardness"],
+        "hardness",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Roundness"],
+        "roundness",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Tip Spacing"],
+        "spacing",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Target Channels"],
+        "channels",
+        Menu(PAINT_CHANNELS),
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Opacity"],
+        "opacity",
+        Same,
+    ),
+    p("PaintStroke", &[PAINT, "ADBE Paint Flow"], "flow", Same),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Layer"],
+        "clone:source",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Position"],
+        "clone:offset",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Time"],
+        "clone:time",
+        Seconds,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Time Shift"],
+        "clone:time_shift",
+        Seconds,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Anchor Point"],
+        "transform:anchor_point",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Position"],
+        "transform:position",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Scale"],
+        "transform:scale",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Rotation"],
+        "transform:rotation",
+        Same,
+    ),
     // Shape group transform.
     p(
         "ShapeGroup",
@@ -900,6 +1136,296 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "miter_limit",
         Same,
     ),
+    // A stroke's dashes (absent until added), taper and wave. AE's own
+    // spelling: "StartWidthPx" is the Start Length in pixels.
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Dash 1"],
+        "dash_1",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Gap 1"],
+        "gap_1",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Dash 2"],
+        "dash_2",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Gap 2"],
+        "gap_2",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Dash 3"],
+        "dash_3",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Gap 3"],
+        "gap_3",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Offset"],
+        "dash_offset",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Length Units"],
+        "taper:units",
+        Menu(TAPER_UNITS),
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Start Length"],
+        "taper:start_length",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper End Length"],
+        "taper:end_length",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper StartWidthPx"],
+        "taper:start_length_px",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper EndWidthPx"],
+        "taper:end_length_px",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Start Width"],
+        "taper:start_width",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper End Width"],
+        "taper:end_width",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Start Ease"],
+        "taper:start_ease",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper End Ease"],
+        "taper:end_ease",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Amount"],
+        "wave:amount",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Units"],
+        "wave:units",
+        Menu(WAVE_UNITS),
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wavelength"],
+        "wave:wavelength",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Cycles"],
+        "wave:cycles",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Phase"],
+        "wave:phase",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Dash 1"],
+        "dash_1",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Gap 1"],
+        "gap_1",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Dash 2"],
+        "dash_2",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Gap 2"],
+        "gap_2",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Dash 3"],
+        "dash_3",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Gap 3"],
+        "gap_3",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Offset"],
+        "dash_offset",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Length Units"],
+        "taper:units",
+        Menu(TAPER_UNITS),
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Start Length"],
+        "taper:start_length",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper End Length"],
+        "taper:end_length",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper StartWidthPx"],
+        "taper:start_length_px",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper EndWidthPx"],
+        "taper:end_length_px",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Start Width"],
+        "taper:start_width",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper End Width"],
+        "taper:end_width",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Start Ease"],
+        "taper:start_ease",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper End Ease"],
+        "taper:end_ease",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Amount"],
+        "wave:amount",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Units"],
+        "wave:units",
+        Menu(WAVE_UNITS),
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wavelength"],
+        "wave:wavelength",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Cycles"],
+        "wave:cycles",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Phase"],
+        "wave:phase",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad Scale"],
+        "gradient_scale",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad Rotation"],
+        "gradient_rotation",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Composite Order"],
+        "composite",
+        Menu(COMPOSITE),
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad Scale"],
+        "gradient_scale",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad Rotation"],
+        "gradient_rotation",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Composite Order"],
+        "composite",
+        Menu(COMPOSITE),
+    ),
     // Path operators.
     p(
         "ShapeOperator",
@@ -1082,6 +1608,62 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "wiggle_paths:seed",
         Same,
     ),
+    // Wiggle Transform; the names it shares with Wiggle Paths come in as
+    // that one's (`wiggle_transform`).
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Xform Temporal Freq"],
+        "wiggle_transform:frequency",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Correlation"],
+        "wiggle_transform:correlation",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Temporal Phase"],
+        "wiggle_transform:temporal_phase",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Spatial Phase"],
+        "wiggle_transform:spatial_phase",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Random Seed"],
+        "wiggle_transform:seed",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Anchor"],
+        "wiggle_transform:anchor_point",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Position"],
+        "wiggle_transform:position",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Scale"],
+        "wiggle_transform:scale",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Rotation"],
+        "wiggle_transform:rotation",
+        Same,
+    ),
     p(
         "ShapeOperator",
         &["ADBE Vector Zigzag Size"],
@@ -1154,6 +1736,12 @@ pub static PROPERTIES: &[PropertyMap] = &[
         &[ANIMATOR, "ADBE Text Stroke Width"],
         "animator:stroke_width",
         Same,
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Track Type"],
+        "animator:tracking_type",
+        Menu(TRACKING_TYPE),
     ),
     p(
         "TextAnimator",
@@ -1244,6 +1832,12 @@ pub static PROPERTIES: &[PropertyMap] = &[
         &[ANIMATOR, "ADBE Text Character Range"],
         "animator:character_range",
         Menu(CHARACTER_RANGE),
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Character Change Type"],
+        "animator:character_alignment",
+        Menu(CHARACTER_ALIGNMENT),
     ),
     p(
         "TextAnimator",
@@ -1411,6 +2005,38 @@ const INDEX_RANGE: [PropertyMap; 3] = [
     p("TextSelector", &["ADBE Text Index Offset"], "offset", Same),
 ];
 
+/// Whether an AE property of a text selector is one of Index Start, End and
+/// Offset: [`index_range`] takes them (AE keeps them in Units: Percentage too,
+/// where they do nothing).
+pub(crate) fn is_index_range(prim_type: &str, path: &[crate::names::Segment]) -> bool {
+    prim_type == "TextSelector"
+        && matches!(path, [only] if INDEX_RANGE.iter().any(|m| m.ae == [only.match_name.as_str()]))
+}
+
+/// A shape operator's attributes and token by its AE matchName. Wiggle Paths
+/// (AE: Roughen) and Wiggle Transform (Wiggler) share the names of their
+/// Correlation, phases and seed; interchange files of older export scripts
+/// name both otherwise.
+pub(crate) fn shape_operator(attrs: &mut BTreeMap<String, AttrSpec>) {
+    let name = attrs.get("match_name").and_then(|a| a.value.as_ref());
+    let token = match name.and_then(Value::as_str) {
+        Some("ADBE Vector Filter - Roughen") => "wiggle_paths",
+        Some("ADBE Vector Filter - Wiggler") => "wiggle_transform",
+        _ => return,
+    };
+    attrs.insert(
+        "operator".into(),
+        AttrSpec::with_value(Value::Enum(token.into())),
+    );
+    if token == "wiggle_transform" {
+        for shared in ["correlation", "temporal_phase", "spatial_phase", "seed"] {
+            if let Some(a) = attrs.remove(&format!("wiggle_paths:{shared}")) {
+                attrs.insert(format!("wiggle_transform:{shared}"), a);
+            }
+        }
+    }
+}
+
 /// How a text selector lays out its properties in AE.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectorLayout {
@@ -1458,6 +2084,30 @@ pub fn selector_type(attrs: &BTreeMap<String, AttrSpec>) -> Option<AttrSpec> {
     Some(AttrSpec::with_value(Value::Enum(kind.into())))
 }
 
+/// Text animator properties under the names they had before per-character
+/// 3D, in older projects and presets: AE 26.2.1 reads them as the 3D ones.
+/// Never written.
+static BEFORE_3D: &[PropertyMap] = &[
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Anchor Point"],
+        "animator:anchor_point",
+        Conv::Flat(0.0),
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Position"],
+        "animator:position",
+        Conv::Flat(0.0),
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Scale"],
+        "animator:scale",
+        Conv::Flat(100.0),
+    ),
+];
+
 /// The BAE attribute of an AE property of a `prim_type` prim, by matchName path
 /// (first occurrences only: repeats stay `ae:` attributes).
 pub fn property(prim_type: &str, path: &[crate::names::Segment]) -> Option<&'static PropertyMap> {
@@ -1470,7 +2120,7 @@ pub fn property(prim_type: &str, path: &[crate::names::Segment]) -> Option<&'sta
         std::collections::HashMap<(&'static str, &'static str), Vec<&'static PropertyMap>>,
     > = std::sync::LazyLock::new(|| {
         let mut map: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
-        for m in PROPERTIES {
+        for m in PROPERTIES.iter().chain(BEFORE_3D) {
             if let Some(last) = m.ae.last() {
                 map.entry((m.prim, *last)).or_default().push(m);
             }

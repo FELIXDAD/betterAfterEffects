@@ -20,7 +20,7 @@ use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderErr
 
 pub(super) const UNIFORM_BYTES: usize = 16 + 10 * 16;
 
-const DEFAULT: [f64; 5] = [0.0, 1.0, 1.0, 0.0, 1.0];
+pub(crate) const DEFAULT: [f64; 5] = [0.0, 1.0, 1.0, 0.0, 1.0];
 /// Where the channels' settings start in the Histogram data.
 const FIRST: usize = 8;
 
@@ -150,8 +150,33 @@ impl Effect for Levels {
     }
 }
 
+/// Every channel's settings: the Histogram data's, with the shown channel's
+/// controls on top unless the data is keyframed.
+pub(crate) fn at(p: &Params<'_>) -> [[f64; 5]; 5] {
+    let mut c = channels_in(p.raw(2));
+    if !p.p.parameter_keys.iter().any(|k| k.id == 2) {
+        c[(p.popup(1).clamp(1, 5) - 1) as usize] = [p.f(3), p.f(4), p.f(5), p.f(6), p.f(7)];
+    }
+    c
+}
+
 impl TargetEffect for Levels {
     fn encode(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        // Written for full resolution: run on the input's texels.
+        crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
+            self.encode_texels(target, p, input, roi)
+        })
+    }
+}
+
+impl Levels {
+    fn encode_texels(
         &self,
         target: &mut dyn EffectTarget,
         p: &EffectParams<'_>,
@@ -161,10 +186,7 @@ impl TargetEffect for Levels {
         let roi = roi.intersect(&input.rect);
         let float = p.float;
         let p = Params::new(&self.0, p);
-        let mut c = channels_in(p.raw(2));
-        if !p.p.parameter_keys.iter().any(|k| k.id == 2) {
-            c[(p.popup(1).clamp(1, 5) - 1) as usize] = [p.f(3), p.f(4), p.f(5), p.f(6), p.f(7)];
-        }
+        let c = at(&p);
         if roi.is_empty() || c.iter().all(|v| *v == DEFAULT) {
             return Ok(input.clone());
         }

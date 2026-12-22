@@ -1,6 +1,7 @@
 //! Inverse-mapped, single-layer distortions. Coordinates refer to pixel edges
-//! in layer space; only the output dispatch is restricted to the requested tile.
+//! in layer space. Most maps need the full input even for an output tile.
 mod catalog;
+mod reach;
 pub(crate) mod warps;
 
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu, params::Params, rust_builtin};
@@ -206,6 +207,13 @@ impl Effect for Distortion {
         &[1, 2, 3, 4, 5, 6, 7, 8, 11]
     }
 
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        match self.kind {
+            Kind::Transform => Some(self.output_bounds(params, ink)),
+            _ => self.reach(Params::new(&self.def, params), ink),
+        }
+    }
+
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {
             return input;
@@ -279,14 +287,43 @@ impl Effect for Distortion {
             _ => input,
         }
     }
-    fn input_roi(&self, _: &EffectParams<'_>, roi: IRect) -> IRect {
+    fn input_roi(&self, params: &EffectParams<'_>, roi: IRect) -> IRect {
         // Wrapping and projective maps can reach the opposite side of the
         // previous effect. The render graph intersects this with its extent.
+        const FULL: IRect = IRect::new(-1 << 26, -1 << 26, 1 << 26, 1 << 26);
         if roi.is_empty() {
-            roi
-        } else {
-            IRect::new(-1 << 26, -1 << 26, 1 << 26, 1 << 26)
+            return roi;
         }
+        if self.kind != Kind::Mirror || params.scale != 1. || params.layer_bounds.is_empty() {
+            return FULL;
+        }
+        let p = Params::new(&self.def, params);
+        let (origin, size) = layer(p, roi);
+        let center = point(p, 1, origin, size) + 0.5;
+        let angle = p.f(2);
+        // Keep shader roundoff below the extra pixel allowed for it below.
+        if !center.is_finite()
+            || center.abs().max_element() > 65536.
+            || !(-360.0..=360.0).contains(&angle)
+            || !IRect::new(-65536, -65536, 65536, 65536).contains(&roi)
+        {
+            return FULL;
+        }
+        // The fold line is inside the ROI. On either side the map is affine,
+        // so only reflected corners can extend its bounds. Keep the layer
+        // itself intact to share its source with other readers of the comp.
+        let mut input = roi.union(&params.layer_bounds);
+        let n = DVec2::from_angle(angle.to_radians());
+        for x in [roi.x0, roi.x1] {
+            for y in [roi.y0, roi.y1] {
+                let v = DVec2::new(x as f64, y as f64);
+                let q = v - n * (2. * (v - center).dot(n).max(0.));
+                let [x, y] = q.floor().as_ivec2().to_array();
+                // Bilinear neighbors and f32 roundoff near the fold.
+                input = input.union(&IRect::new(x - 2, y - 2, x + 2, y + 2));
+            }
+        }
+        input
     }
     fn render(
         &self,

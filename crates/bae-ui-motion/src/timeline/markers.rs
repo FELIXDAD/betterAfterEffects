@@ -6,6 +6,7 @@
 use bae_motion::markers::{marker_time, markers_of};
 
 use super::*;
+use bae_ui::dialog;
 
 /// Half width of a marker glyph.
 const MARK_W: f32 = 5.0;
@@ -509,64 +510,72 @@ impl MarkerDialog {
     }
 }
 
-/// A time field in frames, shown and typed as timecode (or a frame number).
-fn time_field(ui: &mut Ui, info: &CompInfo, t: &mut Time, label: &str) {
-    let frame = info.frame_duration().0.max(1);
-    let mut frames = (t.0 as f64 / frame as f64).round() as i64;
-    let fmt_info = info.clone();
-    let parse_info = info.clone();
-    let resp = ui
-        .add(
-            egui::DragValue::new(&mut frames)
-                .range(0..=i64::MAX / frame)
-                .custom_formatter(move |v, _| {
-                    common::timecode(&fmt_info, Time(v as i64 * fmt_info.frame_duration().0))
-                })
-                .custom_parser(move |s| {
-                    bae_ui::widgets::TimeFormat::timecode(parse_info.frame_rate.as_f64())
-                        .parse(s)
-                        .map(|f| f as f64)
-                }),
-        )
-        .labeled(egui::WidgetType::DragValue, tr(label));
-    if resp.changed() {
-        *t = Time(frames * frame);
+/// A time typed as timecode (or a frame number), and what it comes to ("is
+/// 0:00:01:00  Base 30"). `start`: the timecode the comp starts at (none for
+/// a duration).
+fn time_field(ui: &mut Ui, info: &CompInfo, t: &mut Time, start: Time, label: &'static str) {
+    let rate = info.frame_rate;
+    let start = rate.time_to_frame(start);
+    let mut frames = rate.time_to_frame(*t) + start;
+    let fps = rate.as_f64();
+    let changed = crate::dialogs::fields::timecode_edit(
+        ui,
+        egui::Id::new(("marker-time", label)),
+        &mut frames,
+        fps,
+        false,
+        (start, i64::MAX / info.frame_duration().0.max(1)),
+        tr(label),
+    )
+    .changed();
+    if changed {
+        *t = rate.frame_to_time(frames - start);
     }
+    let read = tr("is {time}  Base {base}")
+        .replace("{time}", &widgets::timecode(frames, fps))
+        .replace("{base}", &widgets::timecode_base(fps).to_string());
+    ui.label(read);
 }
 
 pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog, prefs: &bae_prefs::Preferences) {
     let info = d.info.clone();
-    let label_w = vec2(90.0, 18.0);
-    ui.horizontal(|ui| {
-        ui.add_sized(label_w, egui::Label::new(tr("Time:")));
-        time_field(ui, &info, &mut d.time, "Time:");
-        ui.add_space(12.0);
-        ui.label(tr("Duration:"));
-        time_field(ui, &info, &mut d.duration, "Duration:");
+    let on_comp = d.owner == d.info.path;
+    ui.set_width(if on_comp { 409.0 } else { 386.0 });
+    let labels = [tr("Time:"), tr("Duration:"), tr("Comment:"), tr("Label:")];
+    let column = dialog::widest(ui, &labels);
+    dialog::row(ui, column, labels[0], |ui| {
+        time_field(ui, &info, &mut d.time, info.display_start, "Time:");
     });
-    ui.add_space(4.0);
-    ui.label(tr("Comment:"));
-    ui.add(
-        egui::TextEdit::multiline(&mut d.comment)
-            .desired_rows(3)
-            .desired_width(f32::INFINITY),
-    )
-    .labeled(egui::WidgetType::TextEdit, tr("Comment:"));
-    ui.horizontal(|ui| {
-        ui.add_sized(label_w, egui::Label::new(tr("Label:")));
+    dialog::row(ui, column, labels[1], |ui| {
+        time_field(ui, &info, &mut d.duration, Time::ZERO, "Duration:");
+    });
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui(vec2(column, dialog::CONTROL_H), |ui| {
+            dialog::row(ui, column, labels[2], |_| {});
+        });
+        ui.add(
+            egui::TextEdit::multiline(&mut d.comment)
+                .desired_rows(6)
+                .margin(vec2(8.0, 5.0))
+                .desired_width(ui.available_width()),
+        )
+        .labeled(egui::WidgetType::TextEdit, tr("Comment:"));
+    });
+    dialog::row(ui, column, labels[3], |ui| {
         let names: Vec<_> = (0..theme::LABELS.len())
             .map(|i| bae_ui::settings::label_name(prefs, i))
             .collect();
         let names: Vec<_> = names.iter().map(String::as_str).collect();
-        widgets::dropdown(ui, "marker_label", &mut d.label, &names, 140.0);
+        widgets::dropdown(ui, "marker_label", &mut d.label, &names, 160.0);
     });
-    if d.owner == d.info.path {
+    if on_comp {
         widgets::checkbox(ui, &mut d.protected_region, tr("Protected Region"));
     } else {
         // Layer markers: Comment Marker / Segmentation Marker (AE 26).
         ui.horizontal(|ui| {
             let before = d.segment;
             bae_ui::widgets::radio_value(ui, &mut d.segment, false, tr("Comment Marker"));
+            ui.add_space(12.0);
             bae_ui::widgets::radio_value(ui, &mut d.segment, true, tr("Segment Marker"));
             if before != d.segment && d.label == crate::prefs::marker_label(prefs, before) {
                 d.label = crate::prefs::marker_label(prefs, d.segment);

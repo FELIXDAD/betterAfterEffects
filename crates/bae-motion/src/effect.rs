@@ -551,11 +551,13 @@ pub fn instance_default(
     }
 }
 
-/// A layer's effect input is comp-sized for shapes and text, even when
-/// an imported layer also carries a source reference.
+/// A layer's effect input is comp-sized for shapes, text, collapsed pre-comps
+/// and continuously rasterized vector footage, even when an imported layer
+/// also carries a source reference.
 pub fn effects_in_comp_space(stage: &Stage, layer: &PrimPath) -> bool {
-    query::layer_kind(stage, layer)
-        .is_some_and(|kind| bae_model::effect::effects_in_comp_space(&kind))
+    stage
+        .prim(layer)
+        .is_some_and(|v| bae_model::effect::layer_effects_in_comp_space(stage, &v))
 }
 
 /// Dimensions used to resolve relative effect point defaults.
@@ -801,6 +803,19 @@ impl bae_model::Command for ResetEffects {
                 .unwrap_or_default();
             let def = find_def(&self.defs, &match_name)
                 .ok_or_else(|| fail(format!("unknown effect `{match_name}`")))?;
+            let controls = bae_model::effect::AEX_CONTROLS_ATTR;
+            if tx
+                .stage()
+                .prim(e)
+                .is_some_and(|p| p.attr(controls).is_some())
+            {
+                write_attr(
+                    tx,
+                    e,
+                    controls,
+                    AttrSpec::with_value(Value::String("{}".into())),
+                )?;
+            }
             for param in &def.params {
                 let Some(default) = instance_default(tx.stage(), &layer, param) else {
                     continue;

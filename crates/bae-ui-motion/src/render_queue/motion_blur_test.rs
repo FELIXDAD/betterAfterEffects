@@ -38,13 +38,15 @@ fn export_with_switches(
         (item.start, item.end) = (frame, frame);
         assert!(q.begin());
     }
+    let mut evaluator = bae_render::AnimEvaluator::new(None);
+    evaluator.set_nested_switches(nested_switches);
     run_worker(
         &queue,
         &crate::preview_snapshot::PreviewSnapshot::take(stage),
         gpu.clone(),
         &[],
         None,
-        nested_switches,
+        evaluator,
         None,
     );
     let (w, h, rgba) = bae_render::png_out::read_rgba8(&file).unwrap();

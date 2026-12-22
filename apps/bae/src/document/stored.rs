@@ -236,7 +236,9 @@ mod tests {
         let path = dir.join("Film.bae");
         let mut doc = Document::new(None);
         create(&mut doc, "/Comp1");
-        doc.save_as(&path).unwrap();
+        doc.save_as_folder(&path).unwrap();
+        // Not the project's: it stays a folder.
+        fs::write(path.join("notes.txt"), b"mine").unwrap();
         doc.create_version("v1", "").unwrap();
         let line = doc.create_branch("B", "", None).unwrap();
         create(&mut doc, "/OnBranch");
@@ -278,7 +280,7 @@ mod tests {
         // Version History: a new version (written with the next save),
         // rename, delete; a branch made, renamed and deleted.
         doc.create_version("v2", "").unwrap();
-        doc.save_versions().unwrap();
+        doc.save_versions(true).unwrap();
         unchanged(doc, "save_versions");
         doc.create_version("gone", "").unwrap();
         let gone = doc.versions().lock().history.named_checkpoints(&Line::Main);
@@ -455,7 +457,7 @@ mod tests {
         let path = tmp.path().join("Film.bae");
         let mut doc = Document::new(None);
         create(&mut doc, "/Comp1");
-        doc.save_as(&path).unwrap();
+        doc.save_as_folder(&path).unwrap();
         // Projects from before named versions, or another app's.
         fs::remove_file(path.join("history.loro")).unwrap();
         let mut doc = Document::new(None);

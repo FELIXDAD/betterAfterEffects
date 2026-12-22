@@ -3,6 +3,8 @@ pub(crate) mod camera;
 mod dialogs;
 mod features;
 mod gpu;
+#[cfg(windows)]
+pub use gpu::prepare_distribution;
 mod menu;
 pub(crate) use menu::{track_this_property, trackable_selection};
 pub(crate) mod overlay;
@@ -19,7 +21,8 @@ use bae_motion::{
     query,
     tracker::{self as model, Frame},
 };
-use bae_ui::{Panel, PanelContext, PanelKind, tr};
+use bae_ui::form::{self, Form, Spec};
+use bae_ui::{Icon, Panel, PanelContext, PanelKind, TabInfo, tr, widgets};
 use dialogs::Dialog;
 use egui::Ui;
 use serde_json::json;
@@ -59,7 +62,11 @@ pub(crate) fn show_for_test(resources: &mut Resources, track: PrimPath) {
     resources.insert::<Shared>(Arc::new(Mutex::new(state)));
 }
 
-struct TrackerPanel;
+/// The panel and the width its form took last (the dock keeps it that wide).
+#[derive(Default)]
+struct TrackerPanel {
+    width: f32,
+}
 pub(crate) fn register(app: &mut AppBuilder) {
     app.insert_resource(stabilizer::Shared::default());
     bae_ui::i18n::register(&[
@@ -96,7 +103,7 @@ pub(crate) fn register(app: &mut AppBuilder) {
     crate::register_panel(
         app,
         "tracker",
-        PanelKind::new("Tracker", |_| Box::new(TrackerPanel)),
+        PanelKind::new("Tracker", |_| Box::new(TrackerPanel::default())),
     );
     bae_ui::i18n::register(dialogs::ZH);
     bae_ui::i18n::register(menu::ZH);
@@ -118,45 +125,57 @@ fn token(stage: &Stage, path: &PrimPath, key: &str) -> String {
 fn flag(stage: &Stage, path: &PrimPath, key: &str) -> bool {
     model::setting(stage, path, key) == Some(Value::Bool(true))
 }
-fn combo(ui: &mut Ui, label: &str, selected: &mut String, items: &[(&str, &str)]) -> bool {
-    let before = selected.clone();
-    egui::ComboBox::from_id_salt(label)
-        .selected_text(
-            items
-                .iter()
-                .find(|(k, _)| *k == *selected)
-                .map_or(tr("None"), |(_, s)| tr(s)),
-        )
-        .show_ui(ui, |ui| {
-            for (key, name) in items {
-                ui.selectable_value(selected, (*key).to_owned(), tr(name));
-            }
-        });
-    before != *selected
+/// A dropdown of tokens; `selected` becomes the one chosen.
+fn combo(
+    ui: &mut Ui,
+    id: &str,
+    label: &str,
+    selected: &mut String,
+    items: &[(&str, &str)],
+    width: f32,
+) -> bool {
+    let names: Vec<Option<&str>> = items.iter().map(|(_, name)| Some(tr(name))).collect();
+    let index = items.iter().position(|(key, _)| *key == *selected);
+    let current = index.and_then(|i| names[i]).unwrap_or(tr("None"));
+    let id = ui.id().with(id);
+    let picked = widgets::list_dropdown(ui, id, current, index, &names, width, tr(label));
+    match picked.map(|i| items[i].0) {
+        Some(key) if key != *selected => {
+            *selected = key.to_owned();
+            true
+        }
+        _ => false,
+    }
 }
+/// A dropdown of layers or trackers, "None" while none is chosen.
 fn choose_path(
     ui: &mut Ui,
     stage: &Stage,
     label: &str,
     current: &mut Option<PrimPath>,
     paths: &[PrimPath],
+    width: f32,
 ) -> bool {
-    let before = current.clone();
-    ui.horizontal_wrapped(|ui| {
-        ui.label(tr(label));
-        let name = current
-            .as_ref()
-            .map(|p| query::display_name_of(stage, p))
-            .unwrap_or_else(|| tr("None").into());
-        egui::ComboBox::from_id_salt(label)
-            .selected_text(name)
-            .show_ui(ui, |ui| {
-                for p in paths {
-                    ui.selectable_value(current, Some(p.clone()), query::display_name_of(stage, p));
-                }
-            });
-    });
-    *current != before
+    let name = current
+        .as_ref()
+        .map(|p| query::display_name_of(stage, p))
+        .unwrap_or_else(|| tr("None").into());
+    let names: Vec<Option<String>> = paths
+        .iter()
+        .map(|p| Some(query::display_name_of(stage, p)))
+        .collect();
+    let id = ui.id().with(label);
+    let index = current
+        .as_ref()
+        .and_then(|c| paths.iter().position(|p| p == c));
+    let picked = widgets::list_dropdown(ui, id, &name, index, &names, width, tr(label));
+    match picked.and_then(|i| paths.get(i)) {
+        Some(path) if current.as_ref() != Some(path) => {
+            *current = Some(path.clone());
+            true
+        }
+        _ => false,
+    }
 }
 fn source_layers(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
     query::comp_layers(stage, comp)
@@ -303,297 +322,339 @@ fn create_for(
     cx.open_panel("layer");
     cx.open_panel("tracker");
 }
+
+/// The Tracker panel's labels and side-by-side buttons (AE 26: labels end 86 pt
+/// from the panel's edge, dropdowns are 113 wide).
+fn form_spec<'a>(labels: &'a [&'a str], buttons: &'a [&'a str]) -> Spec<'a> {
+    Spec {
+        labels,
+        label_width: 76.0,
+        control_width: 113.0,
+        buttons,
+    }
+}
+
+/// The Analyze buttons of the panel's two modes: icon, direction, one frame.
+const ANALYZE: [(Icon, i32, bool); 4] = [
+    (Icon::PrevFrame, -1, true),
+    (Icon::PlayBackward, -1, false),
+    (Icon::Play, 1, false),
+    (Icon::NextFrame, 1, true),
+];
+
+/// The Analyze row: the four buttons; the one an analysis runs from stops it
+/// (AE). Returns the button clicked.
+fn analyze_row(
+    ui: &mut Ui,
+    form: &Form,
+    job: Option<&worker::Job>,
+    enabled: bool,
+    names: [&str; 4],
+) -> Option<(i32, bool)> {
+    let mut clicked = None;
+    bae_ui::dialog::enabled_ui(ui, enabled || job.is_some(), |ui| {
+        form.row(ui, tr("Analyze:"), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            // AE: 26 pt apart; closer where the panel is narrower.
+            let width = (form.control / ANALYZE.len() as f32).min(26.0);
+            for ((icon, dir, single), name) in ANALYZE.into_iter().zip(names) {
+                let running = job.filter(|j| j.button == Some((dir, single)));
+                let (icon, name) = running.map_or((icon, name), |_| (Icon::Stop, "Stop"));
+                if form::icon_button(ui, icon, width, tr(name)).clicked() {
+                    match running {
+                        Some(job) => job.stop.store(true, Ordering::Relaxed),
+                        None if job.is_none() => clicked = Some((dir, single)),
+                        None => {}
+                    }
+                }
+            }
+        });
+    });
+    clicked
+}
+
 impl Panel for TrackerPanel {
+    fn tab(&self, _: &PanelContext<'_>) -> TabInfo {
+        TabInfo::new(tr("Tracker")).min_size(egui::vec2(self.width, 0.0))
+    }
     fn menu(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         menu::show(ui, cx);
     }
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
-        let session = common::session(cx.resources);
-        let info = common::active_comp(cx.stage, &session);
-        let layers = info
-            .as_ref()
-            .map(|c| source_layers(cx.stage, &c.path))
-            .unwrap_or_default();
-        let shared = shared(cx.resources);
-        let (mut src, mut tracker, busy) = {
-            let s = shared.lock().unwrap();
-            (s.source.clone(), s.current.clone(), s.job.is_some())
-        };
-        src = src.filter(|l| layers.contains(l)).or_else(|| {
-            session
-                .lock()
-                .selected_layers
-                .iter()
-                .find(|l| layers.contains(l))
-                .cloned()
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(
-                    src.as_ref().is_some_and(|l| !query::is_locked(cx.stage, l)),
-                    egui::Button::new(tr("Track Camera")),
-                )
-                .clicked()
-                && let Some(l) = &src
-            {
-                crate::effects::apply(
-                    cx,
-                    std::slice::from_ref(l),
-                    bae_motion::camera_track::MATCH_NAME,
-                );
-            }
-            if ui
-                .add_enabled(
-                    src.as_ref().is_some_and(|l| !query::is_locked(cx.stage, l)),
-                    egui::Button::new(tr("Warp Stabilizer")),
-                )
-                .clicked()
-                && let Some(layer) = &src
-            {
-                crate::effects::apply(
-                    cx,
-                    std::slice::from_ref(layer),
-                    bae_model::effect::stabilizer::MATCH_NAME,
-                );
-            }
-        });
-        let created = ui
-            .horizontal_wrapped(|ui| {
-                for (label, stable) in [("Track Motion", false), ("Stabilize Motion", true)] {
-                    if ui
-                        .add_enabled(
-                            !busy && src.as_ref().is_some_and(|l| !query::is_locked(cx.stage, l)),
-                            egui::Button::new(tr(label)),
-                        )
-                        .clicked()
-                        && let Some(l) = &src
-                    {
-                        create(cx, l, stable);
-                        return true;
-                    }
-                }
-                false
-            })
-            .inner;
-        if created {
-            return;
-        }
-        // A selected mask turns the panel to mask tracking (AE).
-        let masks = selected_masks(cx.stage, &session.lock());
-        if !masks.is_empty() {
-            let mut s = shared.lock().unwrap();
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr("Method:"));
-                let current = worker::mask::MaskMethod::ALL
-                    .iter()
-                    .find(|(m, _)| *m == s.mask_method)
-                    .map_or("", |(_, t)| t);
-                ui.add_enabled_ui(!busy, |ui| {
-                    egui::ComboBox::from_id_salt("mask_method")
-                        .selected_text(tr(current))
-                        .show_ui(ui, |ui| {
-                            for (m, title) in worker::mask::MaskMethod::ALL {
-                                ui.selectable_value(&mut s.mask_method, m, tr(title));
-                            }
-                            // AE's face tracking needs a face landmark model
-                            // BAE does not ship: listed, greyed.
-                            for title in worker::mask::FACE_METHODS {
-                                ui.add_enabled(false, egui::Button::selectable(false, tr(title)))
-                                    .on_disabled_hover_text(tr("Not available in BAE yet"));
-                            }
-                        });
-                });
-            });
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr("Analyze:"));
-                if busy {
-                    if ui.button(tr("Stop")).clicked()
-                        && let Some(j) = &s.job
-                    {
-                        j.stop.store(true, Ordering::Relaxed);
-                    }
-                    return;
-                }
-                for (glyph, label, dir, single) in [
-                    ("|◀", "Track selected masks backward 1 frame", -1, true),
-                    ("◀", "Track selected masks backward", -1, false),
-                    ("▶", "Track selected masks forward", 1, false),
-                    ("▶|", "Track selected masks forward 1 frame", 1, true),
-                ] {
-                    if ui.button(glyph).on_hover_text(tr(label)).clicked() {
-                        s.message.clear();
-                        s.live_masks.clear();
-                        session.lock().stop();
-                        let method = s.mask_method;
-                        match start_mask_track(cx, ui.ctx(), &masks, method, dir, single) {
-                            Ok(job) => s.job = Some(job),
-                            Err(e) => s.message = e,
-                        }
-                    }
-                }
-            });
-            if !s.message.is_empty() {
-                ui.label(tr(&s.message));
-            }
-            return;
-        }
-        let changed = ui
-            .add_enabled_ui(!busy, |ui| {
-                choose_path(ui, cx.stage, "Motion Source:", &mut src, &layers)
-            })
-            .inner;
-        if changed {
-            tracker = None;
-            session.lock().layer_panel = src.clone();
-            cx.open_panel("layer");
-        }
-        let tracks = src
-            .as_ref()
-            .map(|p| model::trackers(cx.stage, p))
-            .unwrap_or_default();
-        tracker = tracker
-            .filter(|p| tracks.contains(p))
-            .or_else(|| tracks.last().cloned());
-        ui.add_enabled_ui(!busy, |ui| {
-            choose_path(ui, cx.stage, "Current Track:", &mut tracker, &tracks)
-        });
+        let labels = [
+            tr("Motion Source:"),
+            tr("Current Track:"),
+            tr("Track Type:"),
+            tr("Motion Target:"),
+            tr("Analyze:"),
+            tr("Method:"),
+        ];
+        let buttons = [
+            tr("Track Camera"),
+            tr("Warp Stabilizer"),
+            tr("Track Motion"),
+            tr("Stabilize Motion"),
+            tr("Edit Target..."),
+            tr("Options..."),
+            tr("Reset"),
+            tr("Apply"),
+        ];
+        let spec = form_spec(&labels, &buttons);
+        self.width = Form::panel_width(ui, spec);
+        Form::show(ui, spec, |ui, form| controls(ui, cx, form));
+    }
+}
+/// The panel's rows.
+fn controls(ui: &mut Ui, cx: &mut PanelContext<'_>, form: &Form) {
+    let session = common::session(cx.resources);
+    let info = common::active_comp(cx.stage, &session);
+    let layers = info
+        .as_ref()
+        .map(|c| source_layers(cx.stage, &c.path))
+        .unwrap_or_default();
+    let shared = shared(cx.resources);
+    let (mut src, mut tracker, busy) = {
+        let s = shared.lock().unwrap();
+        (s.source.clone(), s.current.clone(), s.job.is_some())
+    };
+    src = src.filter(|l| layers.contains(l)).or_else(|| {
+        session
+            .lock()
+            .selected_layers
+            .iter()
+            .find(|l| layers.contains(l))
+            .cloned()
+    });
+    let editable = src.as_ref().is_some_and(|l| !query::is_locked(cx.stage, l));
+    let effect = form.buttons(
+        ui,
+        &[
+            (tr("Track Camera"), editable),
+            (tr("Warp Stabilizer"), editable),
+        ],
+    );
+    if let (Some(i), Some(l)) = (effect, &src) {
+        let name = [
+            bae_motion::camera_track::MATCH_NAME,
+            bae_model::effect::stabilizer::MATCH_NAME,
+        ][i];
+        crate::effects::apply(cx, std::slice::from_ref(l), name);
+    }
+    let create_track = form.buttons(
+        ui,
+        &[
+            (tr("Track Motion"), editable && !busy),
+            (tr("Stabilize Motion"), editable && !busy),
+        ],
+    );
+    if let (Some(i), Some(l)) = (create_track, &src) {
+        create(cx, l, i == 1);
+        return;
+    }
+    // A selected mask turns the panel to mask tracking (AE).
+    let masks = selected_masks(cx.stage, &session.lock());
+    if !masks.is_empty() {
         let mut s = shared.lock().unwrap();
-        s.source = src.clone();
-        s.current = tracker.clone();
-        let has_track = tracker.is_some();
-        let track = tracker.unwrap_or_else(PrimPath::root);
-        let locked = !has_track || query::locked_layer_of(cx.stage, &track).is_some();
-        ui.add_enabled_ui(!busy && !locked, |ui| {
-            let mut mode = model::mode(cx.stage, &track);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(tr("Track Type:"));
-                if combo(
-                    ui,
-                    "track_type",
-                    &mut mode,
-                    &[
-                        ("stabilize", "Stabilize"),
-                        ("transform", "Transform"),
-                        ("parallel", "Parallel Corner Pin"),
-                        ("perspective", "Perspective Corner Pin"),
-                    ],
-                ) {
-                    set(cx, &track, "track_type", Value::Enum(mode.clone()));
-                }
-            });
-            let corner = matches!(mode.as_str(), "parallel" | "perspective");
-            ui.add_enabled_ui(!corner, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    for (key, label) in [
-                        ("position", "Position"),
-                        ("rotation", "Rotation"),
-                        ("scale", "Scale"),
-                    ] {
-                        let mut on = flag(cx.stage, &track, key);
-                        if bae_ui::widgets::checkbox(ui, &mut on, tr(label)).changed() {
-                            set(cx, &track, key, Value::Bool(on));
-                        }
-                    }
-                });
-            });
-            let target = if mode == "stabilize" {
-                src.clone()
-            } else {
-                model::setting(cx.stage, &track, "target").and_then(|v| v.as_prim_ref().cloned())
-            };
-            ui.label(format!(
-                "{} {}",
-                tr("Motion Target:"),
-                target
-                    .as_ref()
-                    .map(|p| query::display_name_of(cx.stage, p))
-                    .unwrap_or_else(|| tr("None").into())
-            ));
-            ui.horizontal_wrapped(|ui| {
-                if ui
-                    .add_enabled(mode != "stabilize", egui::Button::new(tr("Edit Target...")))
-                    .clicked()
-                {
-                    s.dialog = Some((track.clone(), Dialog::target(cx, &track)));
-                }
-                if ui.button(tr("Options...")).clicked() {
-                    s.dialog = Some((track.clone(), Dialog::options(cx.stage, &track)));
-                }
+        form.row(ui, tr("Method:"), |ui| {
+            bae_ui::dialog::enabled_ui(ui, !busy, |ui| {
+                mask_method(ui, &mut s.mask_method, form.control);
             });
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr("Analyze:"));
-            if busy {
-                if ui.button(tr("Stop")).clicked()
-                    && let Some(j) = &s.job
-                {
-                    j.stop.store(true, Ordering::Relaxed);
-                }
-                return;
+        let start = analyze_row(
+            ui,
+            form,
+            s.job.as_ref(),
+            true,
+            [
+                "Track selected masks backward 1 frame",
+                "Track selected masks backward",
+                "Track selected masks forward",
+                "Track selected masks forward 1 frame",
+            ],
+        );
+        if let Some((dir, single)) = start {
+            s.message.clear();
+            s.live_masks.clear();
+            session.lock().stop();
+            let method = s.mask_method;
+            match start_mask_track(cx, ui.ctx(), &masks, method, dir, single) {
+                Ok(job) => s.job = Some(job),
+                Err(e) => s.message = e,
             }
-            let ready = cx
-                .resources
-                .get::<Arc<bae_gpu::GpuContext>>()
-                .is_some_and(|g| {
-                    cx.resources
-                        .get::<Arc<gpu::TrackingGpu>>()
-                        .and_then(|cache| cache.ready(g))
-                        .is_some()
-                });
-            for (glyph, label, dir, single) in [
-                ("|◀", "Analyze One Frame Backward", -1, true),
-                ("◀", "Analyze Backward", -1, false),
-                ("▶", "Analyze Forward", 1, false),
-                ("▶|", "Analyze One Frame Forward", 1, true),
-            ] {
-                let resp = ui
-                    .add_enabled(ready && !locked, egui::Button::new(glyph))
-                    .on_hover_text(tr(if ready {
-                        label
-                    } else {
-                        "Tracker is warming up"
-                    }));
-                if resp.clicked() {
-                    s.message.clear();
-                    s.live.clear();
-                    session.lock().stop();
-                    session.lock().layer_panel = src.clone();
-                    cx.open_panel("layer");
-                    match worker::start(
-                        cx,
-                        ui.ctx(),
-                        &track,
-                        session.lock().active_time(),
-                        dir,
-                        single,
-                    ) {
-                        Ok(job) => s.job = Some(job),
-                        Err(e) => s.message = e,
-                    }
-                }
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add_enabled(!busy && !locked, egui::Button::new(tr("Reset")))
-                .clicked()
-            {
-                cx.invoke_with("tracker.reset", json!({"tracker":track}));
-            }
-            let has_keys = model::points(cx.stage, &track)
-                .first()
-                .and_then(|p| query::attr_spec(cx.stage, p, "attach_point"))
-                .is_some_and(|a| !a.keyframes.is_empty());
-            if ui
-                .add_enabled(!busy && !locked && has_keys, egui::Button::new(tr("Apply")))
-                .clicked()
-            {
-                s.dialog = Some((track.clone(), Dialog::Apply("xy".into())));
-            }
-        });
-        if !s.message.is_empty() {
-            ui.label(tr(&s.message));
         }
+        if !s.message.is_empty() {
+            form.note(ui, tr(&s.message));
+        }
+        return;
+    }
+    let dropdown = |ui: &mut Ui, label: &str, enabled, current: &mut _, paths: &[_]| {
+        bae_ui::dialog::enabled_ui(ui, enabled, |ui| {
+            form.row(ui, tr(label), |ui| {
+                choose_path(ui, cx.stage, label, current, paths, form.control)
+            })
+        })
+    };
+    let changed = dropdown(ui, "Motion Source:", !busy, &mut src, &layers);
+    let tracks = src
+        .as_ref()
+        .map(|p| model::trackers(cx.stage, p))
+        .unwrap_or_default();
+    if changed {
+        tracker = None;
+    }
+    tracker = tracker
+        .filter(|p| tracks.contains(p))
+        .or_else(|| tracks.last().cloned());
+    let choosable = !busy && !tracks.is_empty();
+    dropdown(ui, "Current Track:", choosable, &mut tracker, &tracks);
+    if changed {
+        session.lock().layer_panel = src.clone();
+        cx.open_panel("layer");
+    }
+    let mut s = shared.lock().unwrap();
+    s.source = src.clone();
+    s.current = tracker.clone();
+    let has_track = tracker.is_some();
+    let track = tracker.unwrap_or_else(PrimPath::root);
+    let locked = !has_track || query::locked_layer_of(cx.stage, &track).is_some();
+    bae_ui::dialog::enabled_ui(ui, !busy && !locked, |ui| {
+        let mut mode = if has_track {
+            model::mode(cx.stage, &track)
+        } else {
+            // AE shows the type a new track starts with.
+            "stabilize".to_owned()
+        };
+        form.row(ui, tr("Track Type:"), |ui| {
+            if combo(
+                ui,
+                "track_type",
+                "Track Type:",
+                &mut mode,
+                &[
+                    ("stabilize", "Stabilize"),
+                    ("transform", "Transform"),
+                    ("parallel", "Parallel corner pin"),
+                    ("perspective", "Perspective corner pin"),
+                    ("raw", "Raw"),
+                ],
+                form.control,
+            ) {
+                set(cx, &track, "track_type", Value::Enum(mode.clone()));
+            }
+        });
+        // Raw tracks a point for expressions: no motion target (AE).
+        let raw = mode == "raw";
+        let corner = matches!(mode.as_str(), "parallel" | "perspective");
+        bae_ui::dialog::enabled_ui(ui, !corner && !raw, |ui| {
+            let keys = ["position", "rotation", "scale"];
+            let on = |key| flag(cx.stage, &track, key);
+            let mut checks = [
+                (tr("Position"), !has_track || on(keys[0])),
+                (tr("Rotation"), has_track && on(keys[1])),
+                (tr("Scale"), has_track && on(keys[2])),
+            ];
+            if let Some(i) = form.checks(ui, &mut checks) {
+                set(cx, &track, keys[i], Value::Bool(checks[i].1));
+            }
+        });
+        let target = if mode == "stabilize" {
+            src.clone()
+        } else {
+            model::setting(cx.stage, &track, "target").and_then(|v| v.as_prim_ref().cloned())
+        };
+        // AE leaves the target empty until there is a track.
+        let target = match target.filter(|_| has_track && !raw) {
+            Some(p) => query::display_name_of(cx.stage, &p),
+            None if has_track && !raw => tr("None").into(),
+            None => String::new(),
+        };
+        form.row(ui, tr("Motion Target:"), |ui| {
+            form::text(ui, form.control, &target).on_hover_text(&target);
+        });
+        let dialog = form.buttons(
+            ui,
+            &[
+                (tr("Edit Target..."), mode != "stabilize" && !raw),
+                (tr("Options..."), true),
+            ],
+        );
+        match dialog {
+            Some(0) => s.dialog = Some((track.clone(), Dialog::target(cx, &track))),
+            Some(_) => s.dialog = Some((track.clone(), Dialog::options(cx.stage, &track))),
+            None => {}
+        }
+    });
+    let ready = cx
+        .resources
+        .get::<Arc<bae_gpu::GpuContext>>()
+        .is_some_and(|g| {
+            cx.resources
+                .get::<Arc<gpu::TrackingGpu>>()
+                .and_then(|cache| cache.ready(g))
+                .is_some()
+        });
+    let names = if ready || !has_track {
+        [
+            "Analyze One Frame Backward",
+            "Analyze Backward",
+            "Analyze Forward",
+            "Analyze One Frame Forward",
+        ]
+    } else {
+        ["Tracker is warming up"; 4]
+    };
+    if let Some((dir, single)) = analyze_row(ui, form, s.job.as_ref(), ready && !locked, names) {
+        s.message.clear();
+        s.live.clear();
+        session.lock().stop();
+        session.lock().layer_panel = src.clone();
+        cx.open_panel("layer");
+        match worker::start(
+            cx,
+            ui.ctx(),
+            &track,
+            session.lock().active_time(),
+            dir,
+            single,
+        ) {
+            Ok(job) => s.job = Some(job),
+            Err(e) => s.message = e,
+        }
+    }
+    let has_keys = model::points(cx.stage, &track)
+        .first()
+        .and_then(|p| query::attr_spec(cx.stage, p, "attach_point"))
+        .is_some_and(|a| !a.keyframes.is_empty())
+        && model::mode(cx.stage, &track) != "raw";
+    let free = !busy && !locked;
+    match form.buttons(ui, &[(tr("Reset"), free), (tr("Apply"), free && has_keys)]) {
+        Some(0) => cx.invoke_with("tracker.reset", json!({"tracker":track})),
+        Some(_) => s.dialog = Some((track.clone(), Dialog::Apply("xy".into()))),
+        None => {}
+    }
+    if !s.message.is_empty() {
+        form.note(ui, tr(&s.message));
+    }
+}
+
+/// Track Mask's Method dropdown. AE's face tracking needs a face landmark
+/// model BAE does not ship: listed, greyed.
+fn mask_method(ui: &mut Ui, method: &mut worker::mask::MaskMethod, width: f32) {
+    use bae_ui::dialog::Choice;
+    let titles = worker::mask::MaskMethod::ALL.iter().map(|(_, t)| tr(t));
+    let faces = worker::mask::FACE_METHODS.iter().map(|t| tr(t));
+    let items: Vec<Choice<'_>> = titles
+        .map(Choice::Item)
+        .chain(faces.map(Choice::Disabled))
+        .collect();
+    let mut index = worker::mask::MaskMethod::ALL
+        .iter()
+        .position(|(m, _)| m == method)
+        .unwrap_or(0);
+    let size = egui::vec2(width, form::ROW_H);
+    bae_ui::dialog::dropdown_sized(ui, "mask_method", &mut index, &items, size);
+    if let Some((m, _)) = worker::mask::MaskMethod::ALL.get(index) {
+        *method = *m;
     }
 }
 struct Host;

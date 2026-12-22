@@ -11,13 +11,13 @@
 //!   calling back into JavaScript.
 
 pub(crate) mod fast;
-mod noise;
+pub(crate) mod noise;
 mod path;
 pub(crate) mod rewrite;
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use bae_model::{PrimPath, Time, Value};
 use rquickjs::context::EvalOptions;
@@ -194,7 +194,11 @@ pub(crate) struct Scope {
     /// (comp id, layer) → layers it read through expressions.
     deps: BTreeSet<((usize, usize), (usize, usize))>,
     /// Every read, when tracing ([`crate::Evaluator::evaluate_attribute_traced`]).
-    reads: Option<BTreeSet<ExprRead>>,
+    reads: Option<Vec<ExprRead>>,
+    // Top-level settled expressions often all read the same slider.
+    // Merge identical slices before copying the individual reads.
+    replayed: BTreeSet<Arc<[ExprRead]>>,
+    untracked: bool,
     /// Set when an evaluation hit [`MAX_DEPTH`]: everything above it on the stack is
     /// incomplete (not memoised, errors not recorded) and is retried by the caller's
     /// warm-up passes ([`warm_up`]).
@@ -237,6 +241,8 @@ impl Scope {
             errors: Vec::new(),
             deps: BTreeSet::new(),
             reads: None,
+            replayed: BTreeSet::new(),
+            untracked: false,
             deferred: false,
             generation: GENERATION.with(|g| {
                 g.set(g.get().wrapping_add(1));
@@ -247,7 +253,7 @@ impl Scope {
 
     /// Records every read for [`ScopeResult::reads`].
     pub(crate) fn traced(mut self) -> Scope {
-        self.reads = Some(BTreeSet::new());
+        self.reads = Some(Vec::new());
         self
     }
 
@@ -273,6 +279,7 @@ pub(crate) struct ScopeResult {
     pub comps: Vec<Arc<CompiledComp>>,
     /// Sorted reads of a traced scope.
     pub reads: Vec<ExprRead>,
+    pub untracked: bool,
 }
 
 /// Install `scope` for the duration of `f` (no-op nesting: an active scope is reused).
@@ -307,7 +314,18 @@ pub(crate) fn with_scope<R>(scope: Scope, f: impl FnOnce() -> R) -> (R, Option<S
                 errors: s.errors,
                 deps: s.deps,
                 comps: s.comps,
-                reads: s.reads.map(|r| r.into_iter().collect()).unwrap_or_default(),
+                reads: s
+                    .reads
+                    .map(|mut reads| {
+                        for replay in s.replayed {
+                            reads.extend_from_slice(&replay);
+                        }
+                        reads.sort_unstable();
+                        reads.dedup();
+                        reads
+                    })
+                    .unwrap_or_default(),
+                untracked: s.untracked,
             }
         });
     drop(reset);
@@ -360,6 +378,7 @@ fn footage_to_js<'js>(
 
 /// The data of the footage item called `name` (data footage only).
 fn scope_data(name: &str) -> Option<crate::evaluated::DataRef> {
+    note_untracked();
     let p = scope_project();
     let (_, path, a) = p.assets.iter().find(|(n, ..)| n == name)?;
     note_read(|| ExprRead::prim(path.clone(), ReadKind::Prim, None));
@@ -404,7 +423,24 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
             .then_some(None)
     });
     match state {
-        Some(Some(v)) => return v,
+        Some(Some(v)) => {
+            // A steady caller can itself be cached. Its trace must include
+            // a callee evaluated earlier in this scope, even on a memo hit.
+            SCOPE.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut()
+                    && !s.stack.is_empty()
+                    && let Some(reads) = &mut s.reads
+                {
+                    e.settled.get(s.comps[cx.comp].epoch, |cached| {
+                        if let Some(cached) = cached {
+                            reads.extend_from_slice(cached);
+                        }
+                        false
+                    });
+                }
+            });
+            return v;
+        }
         Some(None) => return e.base.sample(cx),
         None if SCOPE.with(|s| s.borrow().is_none()) => return e.base.sample(cx),
         None => {}
@@ -421,7 +457,25 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     // (cycles, the depth limit). Anything unusual falls back to JS.
     let fast = e.fast.as_ref().filter(|_| fast_enabled());
     let comp = fast.and_then(|_| scope_comp(cx.comp));
-    if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
+    if let Some(v) = comp.as_deref().and_then(|c| {
+        e.settled.get(c.epoch, |cached| {
+            SCOPE.with(|s| {
+                let mut s = s.borrow_mut();
+                let Some(s) = s.as_mut() else { return true };
+                let Some(reads) = &mut s.reads else {
+                    return true;
+                };
+                let Some(cached) = cached else { return false };
+                if s.stack.is_empty() {
+                    s.replayed.insert(cached.clone());
+                } else {
+                    // Include transitive reads in an enclosing steady call.
+                    reads.extend_from_slice(cached);
+                }
+                true
+            })
+        })
+    }) {
         count(&e.source, Run::Compiled);
         SCOPE.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
@@ -436,6 +490,11 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         if stacked && !push(cx, e) {
             return pre;
         }
+        let mark = SCOPE.with(|s| {
+            s.borrow()
+                .as_ref()
+                .and_then(|s| s.reads.as_ref().map(Vec::len))
+        });
         let value = eval_fast(f, cx, e, &pre);
         if stacked {
             pop();
@@ -449,7 +508,14 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
             #[cfg(test)]
             FAST_HITS.with(|h| h.set(h.get() + 1));
             if steady && let Some(c) = &comp {
-                e.settled.set(c.epoch, value.clone());
+                let reads = mark.and_then(|i| {
+                    SCOPE.with(|s| {
+                        let s = s.borrow();
+                        let reads = s.as_ref()?.reads.as_ref()?;
+                        Some(Arc::from(&reads[i..]))
+                    })
+                });
+                e.settled.set(c.epoch, value.clone(), reads);
             }
             SCOPE.with(|s| {
                 if let Some(s) = s.borrow_mut().as_mut() {
@@ -883,7 +949,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             .effects
             .iter()
             .find(|e| e.path == *effect)?;
-        param_attr(e, which).map(|a| fast::Attr::Shared(Arc::from(a)))
+        e.names.attr(which, || param_attr(e, which))
     }
 
     fn seed_of(&self, p: &fast::PropRef) -> u32 {
@@ -1361,6 +1427,7 @@ const LOCALS: &[(&str, &str)] = &[
     ("sampleImage", "thisLayer.sampleImage.bind(thisLayer)"),
     ("effect", "thisLayer.effect.bind(thisLayer)"),
     ("mask", "thisLayer.mask.bind(thisLayer)"),
+    ("motionTracker", "thisLayer.motionTracker.bind(thisLayer)"),
     ("toComp", "thisLayer.toComp.bind(thisLayer)"),
     ("fromComp", "thisLayer.fromComp.bind(thisLayer)"),
     ("toWorld", "thisLayer.toWorld.bind(thisLayer)"),
@@ -2301,13 +2368,22 @@ fn note_dependency(c: usize, l: usize) {
     });
 }
 
+/// A host input whose value cannot be reconstructed from project changes.
+fn note_untracked() {
+    SCOPE.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.untracked = true;
+        }
+    });
+}
+
 /// Record a read of a traced scope (no-op otherwise).
 pub(crate) fn note_read(read: impl FnOnce() -> ExprRead) {
     SCOPE.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut()
             && let Some(reads) = &mut s.reads
         {
-            reads.insert(read());
+            reads.push(read());
         }
     });
 }
@@ -2343,6 +2419,12 @@ pub(crate) fn source_rect(
     note_dependency(c, li);
     let ct = Time::from_seconds(t);
     note_read(|| ExprRead::prim(layer.path.clone(), ReadKind::Subtree, Some(ct)));
+    // A sourced layer is as large as its source.
+    if let crate::eval::CompiledSource::Asset(p, _)
+    | crate::eval::CompiledSource::Comp { path: p, .. } = &layer.source
+    {
+        note_read(|| ExprRead::prim(p.clone(), ReadKind::Prim, None));
+    }
     let cx = Cx {
         comp: c,
         layer: li,
@@ -2353,7 +2435,20 @@ pub(crate) fn source_rect(
     use bae_model::LayerKind as K;
     let measured = match layer.kind {
         K::Text => layer.text.as_ref().and_then(|p| match p.sample(&cx) {
-            Value::TextDocument(doc) => crate::bounds::source_bounds()?.text(&doc, extents),
+            Value::TextDocument(doc) => {
+                let bounds = crate::bounds::source_bounds()?;
+                let animators = layer.evaluated_animators(&cx, &doc.text);
+                let options = layer.text_path_at(&cx);
+                let mask = options
+                    .as_ref()
+                    .and_then(|o| layer.mask_shape(&o.mask, &cx));
+                bounds.text(&crate::SourceText {
+                    doc: &doc,
+                    animators: &animators,
+                    anchor: layer.text_anchor_at(&cx),
+                    path: mask.as_ref().zip(options.as_ref()),
+                })
+            }
             _ => None,
         }),
         K::Shape => {
@@ -2503,15 +2598,9 @@ fn read_prop_settled(
         crate::eval::Prop::Static(_) => true,
         crate::eval::Prop::Curve(_) => false,
         crate::eval::Prop::Expr(e) if pre => e.base.curve().is_none(),
-        crate::eval::Prop::Expr(e) => settled(comp, e).is_some(),
+        crate::eval::Prop::Expr(e) => e.settled.get(comp.epoch, |_| true).is_some(),
     };
     Some((v, settled))
-}
-
-/// The value of `e` at every time, when an evaluation found it reads
-/// nothing changing with time.
-fn settled(comp: &CompiledComp, e: &ExprProp) -> Option<Value> {
-    e.settled.get(comp.epoch)
 }
 
 /// A text selector's menu (Units, Based On, Mode, Shape) as AE numbers it:
@@ -2567,41 +2656,130 @@ fn find_effect<'a>(
     }
 }
 
-/// The attribute of an effect's parameter by name, match name or index.
-fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<String> {
-    let id = match which {
+/// How the expressions of a comp call an effect's parameters
+/// (`effect("Speed")("Slider")`, `effect(1)(3)`), and the attribute each is.
+/// Looked up once: the names are in the app's effect definitions, and an
+/// expression control is read by hundreds of expressions every frame.
+#[derive(Debug, Default)]
+pub(crate) struct ParamNames(std::sync::RwLock<Vec<(ParamName, fast::Attr)>>);
+
+#[derive(Debug)]
+enum ParamName {
+    Name(Box<str>),
+    Index(usize),
+}
+
+impl ParamName {
+    fn is(&self, which: fast::Which<'_>) -> bool {
+        match (self, which) {
+            (ParamName::Name(a), fast::Which::Name(b)) => **a == *b,
+            (ParamName::Index(a), fast::Which::Index(b)) => *a == b,
+            _ => false,
+        }
+    }
+}
+
+impl ParamNames {
+    fn attr(
+        &self,
+        which: fast::Which<'_>,
+        find: impl FnOnce() -> Option<(String, bool)>,
+    ) -> Option<fast::Attr> {
+        let known = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, attr)) = known.iter().find(|(name, _)| name.is(which)) {
+            return Some(attr.clone());
+        }
+        drop(known);
+        let (attr, sure) = find()?;
+        let attr = fast::Attr::Shared(Arc::from(attr));
+        if sure {
+            let name = match which {
+                fast::Which::Name(name) => ParamName::Name(name.into()),
+                fast::Which::Index(i) => ParamName::Index(i),
+            };
+            let mut known = self.0.write().unwrap_or_else(PoisonError::into_inner);
+            known.push((name, attr.clone()));
+        }
+        Some(attr)
+    }
+}
+
+#[cfg(test)]
+mod param_name_tests {
+    use super::*;
+
+    /// A name is looked up once, but one of an effect the app does not know is
+    /// asked for again: its plug-in may have loaded since.
+    #[test]
+    fn names_are_kept_once_they_are_sure() {
+        let names = ParamNames::default();
+        let asked = std::cell::Cell::new(0);
+        let get = |which, found: Option<(&str, bool)>| {
+            let attr = names.attr(which, || {
+                asked.set(asked.get() + 1);
+                found.map(|(attr, sure)| (attr.to_owned(), sure))
+            });
+            attr.map(|a| a.as_str().to_owned())
+        };
+        let (name, index) = (fast::Which::Name("Speed"), fast::Which::Index(1));
+        assert_eq!(get(name, None), None);
+        assert_eq!(
+            get(name, Some(("param:0001", false))).as_deref(),
+            Some("param:0001")
+        );
+        assert_eq!(
+            get(name, Some(("param:0002", true))).as_deref(),
+            Some("param:0002")
+        );
+        assert_eq!(get(name, None).as_deref(), Some("param:0002"));
+        assert_eq!(asked.get(), 3);
+        // By number it is another question.
+        assert_eq!(
+            get(index, Some(("param:0003", true))).as_deref(),
+            Some("param:0003")
+        );
+        assert_eq!(get(index, None).as_deref(), Some("param:0003"));
+        assert_eq!(get(fast::Which::Index(2), None), None);
+        assert_eq!(asked.get(), 5);
+    }
+}
+
+/// The attribute of an effect's parameter by name, match name or index, and
+/// whether that stays so: not for an effect the app has no definition of (its
+/// plug-in may still be loading).
+fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<(String, bool)> {
+    let defined = crate::effect_params::effect_params();
+    let (id, sure) = match which {
         // AE's n-th parameter (Effect Controls order, group ends counted);
         // an effect the app has no definition of reads parameter id n.
-        fast::Which::Index(i) => match crate::effect_params::effect_params() {
+        fast::Which::Index(i) => match defined {
             Some(p) => match p.id_at(&e.match_name, i) {
-                Some(id) => format!("{id:04}"),
+                Some(id) => (format!("{id:04}"), true),
                 None if p.count(&e.match_name).is_some() => return None,
-                None => format!("{i:04}"),
+                None => (format!("{i:04}"), false),
             },
-            None => format!("{i:04}"),
+            None => (format!("{i:04}"), false),
         },
         // The model stores parameter IDs only: names come from the
         // expression controls and the effect definitions; matchName
         // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.
         fast::Which::Name(s) => {
             if control_param_name(&e.match_name, s) {
-                "0001".into()
-            } else if let Some(id) =
-                crate::effect_params::effect_params().and_then(|p| p.id(&e.match_name, s))
-            {
-                format!("{id:04}")
+                ("0001".into(), true)
+            } else if let Some(id) = defined.and_then(|p| p.id(&e.match_name, s)) {
+                (format!("{id:04}"), true)
             } else {
-                s.rsplit('-').next().unwrap_or(s).to_owned()
+                (s.rsplit('-').next().unwrap_or(s).to_owned(), false)
             }
         }
     };
     if e.match_name == "ADBE Layer Control" && id == "0001" {
-        return Some("param:0001".to_owned());
+        return Some(("param:0001".to_owned(), sure));
     }
     e.params
         .iter()
         .find(|(i, _)| *i == id)
-        .map(|(i, _)| format!("param:{i}"))
+        .map(|(i, _)| (format!("param:{i}"), sure))
 }
 
 /// An item of the layer's Contents (`parent` empty) or of a group's
@@ -2633,6 +2811,36 @@ fn find_content<'a>(
     Some((items.get(index)?, index + 1))
 }
 
+/// A tracker's points: the ones its type tracks (the others are kept for when
+/// the type changes back), then the user's own.
+fn track_points(t: &crate::eval::CompiledPrim) -> Vec<&crate::eval::CompiledPrim> {
+    use crate::eval::Prop;
+    let on = |k: &str| {
+        let is = |p: &Prop| matches!(p, Prop::Static(Value::Bool(true)));
+        t.attrs.iter().any(|(n, p)| n == k && is(p))
+    };
+    let own = match t.static_str("track_type") {
+        Some("parallel" | "perspective") => 4,
+        Some("raw") => 1,
+        _ if on("rotation") || on("scale") => 2,
+        _ => 1,
+    };
+    let mut points: Vec<_> = t
+        .children
+        .iter()
+        .filter_map(|p| {
+            let name = p.path.name();
+            let (kind, n) = match name.strip_prefix("custom_point_") {
+                Some(n) => (1, n.parse::<u32>().ok()?),
+                None => (0, name.strip_prefix("point_")?.parse().ok()?),
+            };
+            (kind == 1 || n <= own).then_some(((kind, n), p))
+        })
+        .collect();
+    points.sort_by_key(|(at, _)| *at);
+    points.into_iter().map(|(_, p)| p).collect()
+}
+
 fn content_name(p: &crate::eval::CompiledPrim) -> String {
     p.static_str("name").unwrap_or(p.path.name()).to_owned()
 }
@@ -2657,10 +2865,9 @@ fn shape_match_name(p: &crate::eval::CompiledPrim) -> Option<&'static str> {
             "round_corners" => "ADBE Vector Filter - RC",
             "trim" => "ADBE Vector Filter - Trim",
             "twist" => "ADBE Vector Filter - Twist",
-            "roughen" => "ADBE Vector Filter - Roughen",
-            "wiggle_paths" => "ADBE Vector Filter - Wiggler",
+            "wiggle_paths" | "roughen" => "ADBE Vector Filter - Roughen",
+            "wiggle_transform" => "ADBE Vector Filter - Wiggler",
             "zig_zag" => "ADBE Vector Filter - Zigzag",
-            "wiggle_transform" => "ADBE Vector Filter - Wiggle Transform",
             _ => return None,
         },
         _ => return None,
@@ -2786,6 +2993,7 @@ fn layer_xform(
 
 fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
     let h = Object::new(ctx.clone())?;
+    h.set("untracked", Function::new(ctx.clone(), note_untracked)?)?;
 
     h.set(
         "prop",
@@ -2829,6 +3037,39 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 o.set("groups", list)?;
                 Ok::<_, rquickjs::Error>(o)
+            },
+        )?,
+    )?;
+
+    // Motion trackers and their points: `motionTracker(…)(…)`.
+    h.set(
+        "tracker",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((t, index)) = find_named(&comp.layers[li].trackers, which) else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                note_read(|| ExprRead::prim(t.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("name", content_name(t))?;
+                o.set("index", index)?;
+                let points = Array::new(ctx.clone())?;
+                for (i, p) in track_points(t).into_iter().enumerate() {
+                    let e = Object::new(ctx.clone())?;
+                    e.set("path", p.path.as_str())?;
+                    e.set("name", content_name(p))?;
+                    points.set(i, e)?;
+                }
+                o.set("points", points)?;
+                Ok(Some(o))
             },
         )?,
     )?;
@@ -3363,8 +3604,8 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 };
                 let mut name = String::new();
                 Ok::<_, rquickjs::Error>(match which_of(&which, &mut name) {
-                    Some(i) => param_attr(e, fast::Which::Index(i)),
-                    None => param_attr(e, fast::Which::Name(&name)),
+                    Some(i) => param_attr(e, fast::Which::Index(i)).map(|(a, _)| a),
+                    None => param_attr(e, fast::Which::Name(&name)).map(|(a, _)| a),
                 })
             },
         )?,
@@ -3451,22 +3692,17 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             let arg = |i: usize, d: f64| a.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
             let tick = comp.frame_rate.frame_duration().as_seconds() / 1024.0;
             let t = Time::from_seconds((arg(5, 0.0) / tick).round() * tick);
-            // AE samples shape and text layers in a comp-sized image with the
-            // layer's origin at its centre (AE 26.2).
-            let origin = match comp.layers[li].kind {
-                bae_model::LayerKind::Shape | bae_model::LayerKind::Text => {
-                    [f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0]
-                }
-                _ => [0.0, 0.0],
-            };
+            // AE's coordinates have pixel centres at whole numbers: [0, 0] is
+            // the middle of the first pixel.
             let key = crate::SampleKey::new(
                 comp.path.clone(),
                 comp.layers[li].path.clone(),
                 t,
-                [arg(0, 0.0) - origin[0], arg(1, 0.0) - origin[1]],
+                [arg(0, 0.0) + 0.5, arg(1, 0.0) + 0.5],
                 [arg(2, 0.5), arg(3, 0.5)],
                 arg(4, 1.0) != 0.0,
             );
+            note_untracked();
             note_read(|| ExprRead::prim(key.layer.clone(), ReadKind::Subtree, Some(key.time)));
             let rgba = scope_samples()
                 .and_then(|s| s.get(&key))

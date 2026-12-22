@@ -146,3 +146,29 @@ fn going_back_asks_first_and_is_listed() {
         "Went back to before “Changed Opacity on Intro ▸ Title”"
     );
 }
+
+#[test]
+fn incremental_activity_matches_a_fresh_read_after_each_group() {
+    let mut stage = stage();
+    let mut log = Activity::new();
+    let mut shown = Vec::new();
+    for i in 0..36 {
+        edit(
+            &mut stage,
+            if i % 7 < 3 { "user:alice" } else { "user:bob" },
+            vec![Op::SetValue {
+                path: p("/Intro/layers/Title"),
+                attr: "opacity".into(),
+                value: Some(Value::Float(i as f64)),
+            }],
+        );
+        log.refresh(&stage, &mut shown);
+        let mut full = Activity::new();
+        full.update(&stage);
+        let expected = full.entries();
+        assert_eq!(shown.len(), expected.len());
+        for (a, b) in shown.iter().zip(expected) {
+            assert_eq!((&a.spans, &a.what, &a.label), (&b.spans, &b.what, &b.label));
+        }
+    }
+}

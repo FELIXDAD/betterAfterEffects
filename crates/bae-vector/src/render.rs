@@ -58,17 +58,16 @@ pub(crate) fn encode_item(
                 FillRule::EvenOdd => peniko::Fill::EvenOdd,
             };
             let brush = to_brush(&f.brush, f.opacity);
-            scene.fill(style, transform * f.transform, &brush, None, &f.path);
+            let at = transform * f.transform;
+            scene.fill(style, at, &brush, brush_transform(&f.brush), &f.path);
         }
         DrawItem::Stroke(s) => {
             let brush = to_brush(&s.brush, s.opacity);
-            scene.stroke(
-                &s.style.to_kurbo(),
-                transform * s.transform,
-                &brush,
-                None,
-                &s.path,
-            );
+            let (at, own) = (transform * s.transform, brush_transform(&s.brush));
+            match &s.outline {
+                Some(outline) => scene.fill(peniko::Fill::NonZero, at, &brush, own, outline),
+                None => scene.stroke(&s.style.to_kurbo(), at, &brush, own, &s.path),
+            }
         }
         DrawItem::Layer(l) => {
             scene.push_layer(
@@ -86,6 +85,17 @@ pub(crate) fn encode_item(
     }
 }
 
+/// A gradient's own Scale and Rotation; a linear one has them in its ends
+/// ([`Gradient::linear_ends`]).
+pub fn brush_transform(brush: &Brush) -> Option<Affine> {
+    match brush {
+        Brush::Gradient(g) if g.kind != GradientKind::Linear => {
+            (g.transform != Affine::IDENTITY).then_some(g.transform)
+        }
+        _ => None,
+    }
+}
+
 /// A paint brush as a peniko brush with `opacity` folded in.
 pub fn to_brush(brush: &Brush, opacity: f32) -> peniko::Brush {
     match brush {
@@ -96,7 +106,10 @@ pub fn to_brush(brush: &Brush, opacity: f32) -> peniko::Brush {
 
 fn to_gradient(g: &Gradient, opacity: f32) -> peniko::Gradient {
     let mut out = match g.kind {
-        GradientKind::Linear => peniko::Gradient::new_linear(g.start, g.end),
+        GradientKind::Linear => {
+            let (start, end) = g.linear_ends();
+            peniko::Gradient::new_linear(start, end)
+        }
         GradientKind::Radial {
             highlight_length,
             highlight_angle,
@@ -221,6 +234,7 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
         DrawItem::Fill(f) => {
             ctx.set_transform(transform * f.transform);
             ctx.set_paint(cpu_paint(to_brush(&f.brush, f.opacity)));
+            ctx.set_paint_transform(brush_transform(&f.brush).unwrap_or(Affine::IDENTITY));
             ctx.set_fill_rule(match f.rule {
                 FillRule::NonZero => peniko::Fill::NonZero,
                 FillRule::EvenOdd => peniko::Fill::EvenOdd,
@@ -230,8 +244,14 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
         DrawItem::Stroke(s) => {
             ctx.set_transform(transform * s.transform);
             ctx.set_paint(cpu_paint(to_brush(&s.brush, s.opacity)));
-            ctx.set_stroke(s.style.to_kurbo());
-            ctx.stroke_path(&s.path);
+            ctx.set_paint_transform(brush_transform(&s.brush).unwrap_or(Affine::IDENTITY));
+            if let Some(outline) = &s.outline {
+                ctx.set_fill_rule(peniko::Fill::NonZero);
+                ctx.fill_path(outline);
+            } else {
+                ctx.set_stroke(s.style.to_kurbo());
+                ctx.stroke_path(&s.path);
+            }
         }
         DrawItem::Layer(l) => {
             ctx.set_transform(Affine::IDENTITY);
@@ -581,6 +601,8 @@ impl VelloRenderer {
         let height = (f64::from(roi.height()) * scale).ceil() as u32;
         let transform =
             Affine::scale(scale) * Affine::translate((-f64::from(roi.x0), -f64::from(roi.y0)));
+        #[cfg(test)]
+        crate::batch::tests::ALONE.with(|n| n.set(n.get() + 1));
         let (texture, alpha) = match self.backend {
             VectorBackend::Gpu if let Some((vs, own, clip)) = draw.passes() => (
                 crate::passes::render(self, gpu, vs, transform * own, clip, width, height)?,
@@ -888,15 +910,6 @@ impl RenderMemo {
         self.kept(gpu, roi, scale)
     }
 
-    /// Whether [`RenderMemo::get`] has an image for `roi` at `scale`.
-    pub fn has(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> bool {
-        self.once
-            .lock()
-            .as_ref()
-            .is_some_and(|(r, s, _, _)| *r == roi && *s == scale.to_bits())
-            || self.kept(gpu, roi, scale).is_some()
-    }
-
     /// Hands `image` out for `roi` at `scale` to the next `uses`
     /// [`RenderMemo::get`]s, without keeping it.
     pub fn give_once(&self, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
@@ -908,7 +921,8 @@ impl RenderMemo {
         self.drawn.swap(true, std::sync::atomic::Ordering::Relaxed)
     }
 
-    fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
+    /// The remembered image for `roi` at `scale` on `gpu`.
+    pub(crate) fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
         use bae_render::cache::RetainedGpuBytes;
         let gpu = Arc::downgrade(gpu);
         let e = self.entry.lock().upgrade()?;
@@ -924,7 +938,8 @@ impl RenderMemo {
         use bae_render::cache::RetainedGpuBytes;
         let gpu = Arc::downgrade(gpu);
         let bytes = image.byte_size();
-        const RASTER_LIMIT: u64 = 128 << 20;
+        // Small in tests: a frame of small rasters is more than it holds.
+        const RASTER_LIMIT: u64 = if cfg!(test) { 256 << 10 } else { 128 << 20 };
         if bytes <= RASTER_LIMIT {
             let mut rasters = RASTERS.lock();
             let mut remembered = self.entry.lock();
@@ -1007,9 +1022,14 @@ impl ShapeSource {
 }
 
 impl LayerSource for ShapeSource {
-    fn ink_bounds(&self) -> IRect {
-        // Undo the one-pixel guard band added by pixel_bounds.
-        self.bounds.inflate(-1)
+    fn effect_box(&self, matrix: [f64; 6]) -> bae_render::Rect {
+        let own = self.scene.source_rect(true).map_or_else(
+            || self.bounds.to_rect(),
+            |r| bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1),
+        );
+        let r = kurbo::Affine::new(matrix)
+            .transform_rect_bbox(kurbo::Rect::new(own.x0, own.y0, own.x1, own.y1));
+        bae_render::Rect::new(r.x0, r.y0, r.x1, r.y1)
     }
 
     fn size(&self) -> [u32; 2] {

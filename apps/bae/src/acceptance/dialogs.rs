@@ -138,6 +138,54 @@ fn composition_settings_edits_the_open_comp_in_one_undo_step() {
     key(&mut h, Modifiers::NONE, Key::Escape);
 }
 
+/// Preview in Composition Settings: a typed size shows at once and is no
+/// unsaved change; unchecking and Esc show the project as it is; OK is one
+/// undo step.
+#[test]
+fn composition_settings_preview() {
+    let mut h = gui();
+    comp_with(&mut h, &["motion.layer.new.null"]);
+    let comp = h.state().active_comp().unwrap();
+    let width = |h: &Ui| {
+        let info = bae_motion::query::comp_info(h.state().stage(), &comp).unwrap();
+        info.width
+    };
+    let steps = |h: &Ui| h.state().doc.undo_state().0;
+    let (was, before) = (width(&h), steps(&h));
+    let revision = |h: &Ui| h.state().doc.state();
+    let saved = revision(&h);
+    key(&mut h, Modifiers::COMMAND, Key::K);
+    type_into(&mut h, "Width", "1000");
+    assert_eq!(width(&h), 1000, "shown before OK");
+    assert_eq!(steps(&h), before);
+    assert!(revision(&h) == saved, "a preview is nothing to save");
+    // Not the Preview panel's tab.
+    let toggle = |h: &mut Ui| {
+        h.get_by_role_and_label(egui::accesskit::Role::CheckBox, "Preview")
+            .click();
+        settle(h);
+    };
+    toggle(&mut h);
+    assert_eq!(width(&h), was, "Preview unchecked");
+    toggle(&mut h);
+    assert_eq!(width(&h), 1000);
+    click_label(&mut h, "Cancel");
+    assert!(!dialog_open(&h));
+    assert_eq!(width(&h), was);
+    assert_eq!(steps(&h), before);
+    assert!(revision(&h) == saved);
+
+    key(&mut h, Modifiers::COMMAND, Key::K);
+    type_into(&mut h, "Width", "1200");
+    type_into(&mut h, "Height", "600");
+    click_label(&mut h, "OK");
+    assert_eq!(width(&h), 1200);
+    assert_eq!(steps(&h).as_deref(), Some("Composition Settings"));
+    key(&mut h, Modifiers::COMMAND, Key::Z);
+    assert_eq!(width(&h), was);
+    assert_eq!(steps(&h), before);
+}
+
 #[test]
 fn composition_settings_in_chinese() {
     if !in_child(

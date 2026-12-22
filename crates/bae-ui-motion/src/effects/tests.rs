@@ -1141,7 +1141,7 @@ fn panel_menus_match_chinese_and_selection() {
     ] {
         assert!(brush.contains(&(label.into(), enabled, false)), "{label}");
     }
-    assert!(menu_states(&fx, &mut crate::paint_panels::PaintPanel).is_empty());
+    assert!(menu_states(&fx, &mut crate::paint_panels::PaintPanel::default()).is_empty());
     assert!(
         menu_states(&fx, &mut crate::EffectControlsPanel::default())
             .iter()
@@ -1305,6 +1305,86 @@ fn browse_presets_opens_the_animation_presets() {
     ));
     assert_eq!(requests.open, vec![PanelId::new("effects")]);
     assert!(user_presets(&fx, &mut panel));
+}
+
+/// The presets that come with the After Effects installed here are listed in
+/// its folders, before anything is read; without After Effects there is no
+/// such group. The user's own folders are listed too. Double-clicked, a
+/// preset goes on the selected layer.
+#[test]
+fn after_effects_presets_are_listed_in_their_folders() {
+    use crate::presets::PresetIndex;
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let blur = fx.apply(&layer, "ADBE Gaussian Blur 2");
+    let preset = crate::presets::preset_of(&fx.stage, &[blur], bae_model::Time::ZERO);
+    let preset = serde_json::to_vec(&preset).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (ae, user) = (dir.path().join("ae"), dir.path().join("user"));
+    for (file, bytes) in [
+        (ae.join("Text/Animate In/Blur In.baepreset"), &preset[..]),
+        (ae.join("Text/Text Loose.ffx"), b"not read yet"),
+        (ae.join("(Off)/Hidden.ffx"), b""),
+        (user.join("Mine/Deep.baepreset"), &preset[..]),
+        (user.join("Top.baepreset"), &preset[..]),
+    ] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, bytes).unwrap();
+    }
+    let index = |ae: Option<std::path::PathBuf>| {
+        let find = move || Some(("After Effects 2026".to_owned(), ae.clone()?));
+        let index = std::sync::Arc::new(PresetIndex::new(user.clone(), Box::new(find)));
+        index.scan();
+        index
+    };
+    let session = fx.resources.get::<SharedSession>().unwrap().clone();
+
+    // Without After Effects.
+    fx.resources.insert(index(None));
+    let mut panel = browser::EffectsPanel::default();
+    session.lock().browse_presets = true;
+    let texts = drawn_texts(&fx, &mut panel);
+    assert!(!texts.iter().any(|t| t.starts_with("After Effects")));
+
+    fx.resources.insert(index(Some(ae)));
+    let find = |fx: &Fx, panel: &mut browser::EffectsPanel, label: &str| -> Option<Pos2> {
+        let (_, out) = fx.frame_with_input("effects", panel, Vec::new());
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => {
+                Some(t.visual_bounding_rect().center())
+            }
+            _ => None,
+        })
+    };
+    let click = |fx: &mut Fx, panel: &mut browser::EffectsPanel, label: &str| {
+        let pos = find(fx, panel, label).unwrap_or_else(|| panic!("{label} is not shown"));
+        for pressed in [true, false] {
+            let event = egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let events = vec![egui::Event::PointerMoved(pos), event];
+            let (requests, _) = fx.frame_with_input("effects", panel, events);
+            fx.exec_all(requests);
+        }
+    };
+    click(&mut fx, &mut panel, "After Effects 2026");
+    assert!(find(&fx, &mut panel, "(Off)").is_none());
+    click(&mut fx, &mut panel, "Text");
+    assert!(find(&fx, &mut panel, "Text Loose").is_some());
+    assert!(find(&fx, &mut panel, "Blur In").is_none());
+    click(&mut fx, &mut panel, "Animate In");
+    for _ in 0..2 {
+        click(&mut fx, &mut panel, "Blur In");
+    }
+    assert_eq!(bae_motion::effect::effects_of(&fx.stage, &layer).len(), 2);
+
+    click(&mut fx, &mut panel, "User Presets");
+    assert!(find(&fx, &mut panel, "Top").is_some());
+    click(&mut fx, &mut panel, "Mine");
+    assert!(find(&fx, &mut panel, "Deep").is_some());
 }
 
 impl Fx {
@@ -1985,6 +2065,32 @@ fn missing_effects_are_named_and_revealed_by_ff() {
     );
     let blur = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
     assert!(!is_missing(&fx.stage, &blur));
+    // Cineware and mocha shape are not missing: BAE does not support them, and
+    // says so only here.
+    for (match_name, name) in [
+        ("CINEMA 4D Effect", "Cineware"),
+        ("ISL MochaShapeImporter", "mocha shape"),
+    ] {
+        fx.run(
+            "attr.set",
+            json!({"path": missing, "attr": "match_name",
+                "value": {"type": "string", "value": match_name}}),
+        );
+        assert!(!is_missing(&fx.stage, &missing));
+        assert_eq!(shown_name(&fx.stage, &missing), "Unknown Glow");
+        let mut panel = crate::EffectControlsPanel::default();
+        let texts = drawn_texts(&fx, &mut panel);
+        assert!(
+            texts.contains(&format!("BAE does not support {name}"))
+                || texts.contains(&format!("BAE 不支持 {name}")),
+            "{texts:?}"
+        );
+    }
+    fx.run(
+        "attr.set",
+        json!({"path": missing, "attr": "match_name",
+            "value": {"type": "string", "value": "VENDOR Unknown Glow"}}),
+    );
     // F, then F again at once: the missing effects.
     let reveal =
         Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": "mask_feather"}));

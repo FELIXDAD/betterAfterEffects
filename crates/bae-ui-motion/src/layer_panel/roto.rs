@@ -2,8 +2,13 @@ use super::*;
 use crate::tools::Tool;
 use crate::vision_bake::{self, Status};
 use bae_anim::{EvaluatedEffect, EvaluatedLayer};
+use bae_ui::widgets::HotNumber;
+use bae_ui::{Icon, color_picker, dialog};
 use bae_vision::{FROZEN, ROTO, SPAN, STROKES};
 use serde_json::json;
+
+/// Height of the propagation span under the time ruler (AE 26: 13 pt).
+pub(super) const TRACK_H: f32 = 15.0;
 
 struct StrokeInput {
     layer: PrimPath,
@@ -345,48 +350,59 @@ impl Brush {
                 format!("(Alt+{k})")
             }
         };
-        for (mode, label, tip, k) in [
-            (MatteMode::Alpha, "α", "Toggle Alpha @0", '4'),
-            (MatteMode::Boundary, "α│", "Toggle Alpha Boundary @0", '5'),
-            (MatteMode::Overlay, "α+", "Toggle Alpha Overlay @0", '6'),
+        for (mode, icon, tip, k) in [
+            (MatteMode::Alpha, Icon::MatteAlpha, "Toggle Alpha @0", '4'),
+            (
+                MatteMode::Boundary,
+                Icon::MatteBoundary,
+                "Toggle Alpha Boundary @0",
+                '5',
+            ),
+            (
+                MatteMode::Overlay,
+                Icon::MatteOverlay,
+                "Toggle Alpha Overlay @0",
+                '6',
+            ),
         ] {
             let tip = tr(tip).replace("@0", &key(k));
-            if ui
-                .selectable_label(self.view.mode == mode, label)
-                .on_hover_text(&tip)
-                .labeled(egui::WidgetType::Button, &tip)
-                .clicked()
-            {
+            if super::bar::icon(ui, icon, &tip, true, self.view.mode == mode) {
                 self.view.toggle(mode);
             }
         }
         let tip = tr("Toggle Refine Edge X-ray @0").replace("@0", &key('X'));
-        if ui
-            .selectable_label(self.view.xray, "X")
-            .on_hover_text(&tip)
-            .labeled(egui::WidgetType::Button, &tip)
-            .clicked()
-        {
+        if super::bar::icon(ui, Icon::RefineEdge, &tip, true, self.view.xray) {
             self.view.xray = !self.view.xray;
         }
+        let shown = matches!(self.view.mode, MatteMode::Boundary | MatteMode::Overlay);
         let (color, opacity) = if self.view.mode == MatteMode::Overlay {
             (&mut self.view.overlay, &mut self.view.opacity)
         } else {
             (&mut self.view.color, &mut self.view.boundary_opacity)
         };
-        ui.add_enabled_ui(
-            matches!(self.view.mode, MatteMode::Boundary | MatteMode::Overlay),
-            |ui| {
-                egui::color_picker::color_edit_button_rgb(ui, color)
-                    .on_hover_text(tr("Alpha Boundary/Overlay Color"));
-                ui.add(
-                    egui::DragValue::new(opacity)
-                        .range(0.0..=100.0)
-                        .suffix(" %"),
-                )
-                .on_hover_text(tr("Alpha Boundary/Overlay Opacity"));
-            },
-        );
+        ui.add_space(6.0);
+        dialog::enabled_ui(ui, shown, |ui| {
+            let name = tr("Alpha Boundary/Overlay Color");
+            let [r, g, b] = *color;
+            let mut rgba = [r, g, b, 1.0].map(f64::from);
+            let id = ui.id().with("matte_color");
+            let size = vec2(14.0, 14.0);
+            let picked = color_picker::color_button(ui, id, &mut rgba, size, name, name);
+            if let color_picker::ColorEdit::Commit([r, g, b, _]) = picked {
+                *color = [r, g, b].map(|v| v as f32);
+            }
+            ui.add_space(6.0);
+            let name = tr("Alpha Boundary/Overlay Opacity");
+            let mut percent = f64::from(*opacity);
+            ui.add(
+                HotNumber::new(&mut percent)
+                    .label(name)
+                    .range(0.0..=100.0)
+                    .suffix(" %"),
+            )
+            .on_hover_text(name);
+            *opacity = percent as _;
+        });
     }
 }
 

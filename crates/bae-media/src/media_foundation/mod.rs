@@ -7,7 +7,7 @@
 //! after the decoder, and when that pair cannot agree on a hardware format
 //! the reader takes the D3D device away and decodes on the CPU (10-bit HEVC
 //! did). YUV → RGB happens in BAE's own GPU pass
-//! ([`MediaGpu::convert_yuv`](crate::MediaGpu::convert_yuv)), or on the CPU for
+//! (`MediaGpu::convert_yuv_submitted`), or on the CPU for
 //! [`MediaSource::decode_cpu`]. Hardware-decoded frames reach that pass
 //! without leaving the GPU (`share`: a texture shared with wgpu's D3D12
 //! device); software-decoded ones are uploaded.
@@ -45,6 +45,10 @@ use crate::{
 };
 
 static HARDWARE_DECODE: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn hardware_enabled() -> bool {
+    HARDWARE_DECODE.load(Ordering::Relaxed)
+}
 
 /// The import preference takes effect at the next app launch.
 pub fn set_hardware_decoding(enabled: bool) {
@@ -187,33 +191,11 @@ fn h264_422_10(native: &IMFMediaType) -> bool {
 }
 
 fn h264_422_10_sps(header: &[u8]) -> bool {
-    use symphonia::core::io::{BitReaderLtr, ReadBitsLtr};
-
-    let Some(offset) = header
+    header
         .windows(4)
         .position(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 7)
-    else {
-        return false;
-    };
-    let [profile, _constraints, _level, data @ ..] = &header[offset + 4..] else {
-        return false;
-    };
-    if *profile != eAVEncH264VProfile_422.0 as u8 {
-        return false;
-    }
-
-    // H.264 7.3.2.1.1: SPS id, chroma_format_idc and both bit_depth_minus8
-    // fields are unsigned Exp-Golomb codes. The largest valid value here
-    // is 31, so no emulation prevention byte can occur in this prefix.
-    let mut bits = BitReaderLtr::new(data);
-    let mut ue = || {
-        let zeros = bits.read_unary_zeros_capped(6).ok()?;
-        if zeros > 5 {
-            return None;
-        }
-        Some((1 << zeros) - 1 + bits.read_bits_leq32(zeros).ok()?)
-    };
-    matches!(ue(), Some(0..=31)) && ue() == Some(2) && ue() == Some(2) && ue() == Some(2)
+        .and_then(|i| crate::mp4::h264_sps(&header[i + 3..]))
+        == Some((2, 10))
 }
 
 impl Source {
@@ -255,9 +237,18 @@ impl Source {
             reader.SetStreamSelection(VIDEO, true)?;
             let native = reader.GetNativeMediaType(VIDEO, 0)?;
             let subtype = native.GetGUID(&MF_MT_SUBTYPE)?;
+            let moov = crate::mp4::read_moov(path);
             let codec = if subtype == MFVideoFormat_H264 {
-                if h264_422_10(&native) {
+                let layout = moov.as_deref().and_then(crate::mp4::avc_layout);
+                if layout == Some((2, 10)) || (layout.is_none() && h264_422_10(&native)) {
                     return Err(MediaError::UnsupportedH264422TenBit);
+                }
+                // The Windows decoder advertises NV12 even for High 10,
+                // High 4:2:2 and High 4:4:4, then fails at the first sample.
+                if layout.is_some_and(|(_, depth)| depth > 8)
+                    || matches!(native.GetUINT32(&MF_MT_MPEG2_PROFILE), Ok(110 | 122 | 244))
+                {
+                    return Err(MediaError::DecoderComponentRequired);
                 }
                 "h264"
             } else if subtype == MFVideoFormat_HEVC {
@@ -284,7 +275,6 @@ impl Source {
             if !crate::time::is_valid_rate(rate) {
                 return Err(MediaError::decode(path, "missing video frame rate"));
             }
-            let moov = crate::mp4::read_moov(path);
             let orientation = moov
                 .as_deref()
                 .and_then(crate::mp4::orientation)
@@ -305,10 +295,15 @@ impl Source {
             };
             let count = frame_index(duration, rate);
             let (x, y) = pair(native.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO).unwrap_or(0));
+            let hevc = moov.as_deref().and_then(crate::mp4::hevc_layout);
+            // Avoid interpreting YUY2, AYUV or Y410 buffers as NV12.
+            if subtype == MFVideoFormat_HEVC && matches!(hevc, Some((3, 10) | (2, 8))) {
+                return Err(MediaError::DecoderComponentRequired);
+            }
             let ten_bit = subtype == MFVideoFormat_HEVC
                 && (native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
                     == Some(eAVEncH265VProfile_Main_420_10.0 as u32)
-                    || moov.as_deref().and_then(crate::mp4::hevc_depth) == Some(10));
+                    || matches!(hevc, Some((_, 10))));
             let video = VideoInfo {
                 width,
                 height,
@@ -346,6 +341,7 @@ impl Source {
                     width,
                     height,
                     bits: if ten_bit { 10 } else { 8 },
+                    sub: crate::yuv::HALF,
                 },
                 packed_422: false,
                 configured: false,
@@ -730,6 +726,7 @@ fn output_layout(reader: &IMFSourceReader) -> windows::core::Result<(YuvLayout, 
                 width,
                 height,
                 bits,
+                sub: crate::yuv::HALF,
             },
             subtype == MFVideoFormat_Y210,
         ))
@@ -942,9 +939,16 @@ impl MediaSource for Source {
         let sample = self.read_picture(request.index, self.can_retain_preroll(gpu))?;
         self.report(&sample);
         if self.packed_422 {
-            // The two-plane shared texture path only accepts NV12 or P010.
-            // decode_cpu reuses the sample retained by read_picture.
-            return gpu.upload(&self.decode_cpu(request)?, request);
+            let bytes = self.pixels(&sample)?;
+            return gpu.upload_planes(
+                &[(&bytes, self.layout.width.div_ceil(2) * 8)],
+                self.info.video.as_ref().unwrap(),
+                10,
+                6,
+                [2, 1],
+                self.display.orientation,
+                request,
+            );
         }
         if !self.share_failed {
             match self.convert_shared(&sample, request, gpu) {

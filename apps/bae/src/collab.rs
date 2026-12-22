@@ -1,15 +1,15 @@
-//! Editing a project together through its folder (workstream 09's
-//! `bae_sync::Connection` on the project's `.bae` folder, usually on a NAS
-//! share): opening a project folder links it ([`join_team`]), nothing to
-//! share, join or stop; the connection's state in the toolbar, and its
-//! texts in the UI language (the engine's own error texts only under
-//! Details). A `.baez` is edited together through a hidden folder next to
-//! it ([`team_folder`]); an AE project by one person at a time
-//! ([`SoloView`]).
+//! Editing a project together through where it is (workstream 09's
+//! `bae_sync::Connection`, usually on a NAS share): opening a project links
+//! it ([`join_team`]), nothing to share, join or stop; the connection's
+//! state in the toolbar, and its texts in the UI language (the engine's own
+//! error texts only under Details). An AE project is edited by one person at
+//! a time ([`SoloView`]).
 //!
-//! Everyone who opens the same `.bae` folder edits the same project: each
-//! BAE appends its edits to its own log in the folder and reads the others'
-//! (spec §4), so edits show up on the other machines within about a second.
+//! Everyone who opens the same project edits it: each BAE appends its edits
+//! to its own log in the project's team folder, a hidden folder next to the
+//! file while somebody has it open, and reads the others' (spec §4), so
+//! edits show up on the other machines within about a second. A `.bae`
+//! folder of an earlier version has the logs in itself.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -36,6 +36,8 @@ pub mod ids {
     pub const STOP: &str = "collab.stop";
     /// The status popup's Retry.
     pub const RETRY: &str = "collab.retry";
+    /// What the last reconnect merged (the link of its notice).
+    pub const SHOW_MERGED: &str = "collab.show_merged";
     /// Work offline (a toggle; no longer offered): the link closes until
     /// it is chosen again; then what merged meanwhile is summarized.
     pub const OFFLINE: &str = "collab.offline";
@@ -45,7 +47,14 @@ pub fn is_command(id: &str) -> bool {
     use bae_ui_collab::ids::{JOIN_HUB, SHARE_HUB};
     matches!(
         id,
-        ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY | ids::OFFLINE | SHARE_HUB | JOIN_HUB
+        ids::SHARE
+            | ids::JOIN
+            | ids::STOP
+            | ids::RETRY
+            | ids::SHOW_MERGED
+            | ids::OFFLINE
+            | SHARE_HUB
+            | JOIN_HUB
     )
 }
 
@@ -55,54 +64,28 @@ pub fn was_shared(project: &Path) -> bool {
     project.join("updates").is_dir()
 }
 
-/// Whoever opens a project folder (`.bae`) or a `.baez` package edits it
-/// together with the others who have it open: there is nothing to share or
-/// join. A folder saved before (no `updates/`) becomes one the first time
-/// it is opened. An After Effects project is edited by one person at a
-/// time. By name: no disk access (the folder may be on a NAS that stopped
-/// answering, #1056).
+/// Whoever opens a BAE project edits it together with the others who have
+/// it open: there is nothing to share or join (a `.bae` folder saved before
+/// that, without `updates/`, becomes one the first time it is opened). An
+/// After Effects project is edited by one person at a time. By name: no disk
+/// access (it may be on a NAS that stopped answering, #1056).
 pub fn is_team_project(location: &Path) -> bool {
-    team_folder(location).is_some()
+    !location
+        .extension()
+        .is_some_and(|x| x.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
 }
 
-/// Where the edits of those who have the project at `location` open go
-/// (`updates/`, `presence/`): a `.bae` folder itself; for a `.baez`, a
-/// hidden folder next to it, `.<file name>-team` (`Film.baez`:
-/// `.Film.baez-team`), as a package is one file. A copy of the `.baez`
-/// alone is the project as last saved. `None`: an After Effects project.
-/// By name: no disk access.
-pub fn team_folder(location: &Path) -> Option<std::path::PathBuf> {
-    let ext = |e: &str| {
-        location
-            .extension()
-            .is_some_and(|x| x.eq_ignore_ascii_case(e))
-    };
-    if ext(bae_interop_ae::AEP_EXTENSION) {
-        return None;
-    }
-    if crate::document::is_baez(location) {
-        let mut hidden = std::ffi::OsString::from(".");
-        hidden.push(location.file_name()?);
-        hidden.push(TEAM_SUFFIX);
-        return Some(location.with_file_name(hidden));
-    }
-    Some(location.to_owned())
-}
-
-/// The end of the name of a `.baez`'s [`team_folder`].
-pub const TEAM_SUFFIX: &str = "-team";
-
-/// Others edit the project at `location` (or did, and their edits since
-/// its last save are in its [`team_folder`]): it may not be replaced by
+/// Somebody has the project at `location` open, or it is a `.bae` folder
+/// with edits of others since its last save: it may not be replaced by
 /// another project. Touches the disk.
 pub fn others_edit(location: &Path) -> bool {
-    team_folder(location).is_some_and(|folder| was_shared(&folder))
+    was_shared(location) || bae_sync::is_open(location)
 }
 
-/// The open project joins the others editing it (a `.bae` folder or a
-/// `.baez`, [`is_team_project`]) unless it is already linked: what the shell does
-/// whenever a project becomes the one open (opened, saved as a folder,
-/// given on the command line). `Ok(false)`: not a team project.
+/// The open project joins the others editing it ([`is_team_project`])
+/// unless it is already linked: what the shell does whenever a project
+/// becomes the one open (opened, saved, given on the command line).
+/// `Ok(false)`: not a team project.
 pub fn join_team(
     doc: &mut crate::document::Document,
     client: ClientId,
@@ -167,9 +150,8 @@ pub fn on_network_volume(path: &Path) -> bool {
 }
 
 /// Merge into `stage` (and `history`) the edits of everyone sharing the
-/// project at `path` since its last save: a shared folder's saved state is
-/// the project as it was when sharing started, the edits since are in the
-/// logs of `updates/` (`bae_sync::read_logs`, sync spec 4.9). For reading a
+/// project at `path` since its last save: they are in the logs next to it
+/// (`bae_sync::read_logs`, sync spec 4.9). For reading a
 /// project without joining its sharing: `bae render`, `bae export-json`,
 /// `bae mcp`, `bae pack`, `bae --headless`. The folder is only read, so
 /// whoever shares it does not notice. Nothing to do for a project that is
@@ -185,7 +167,7 @@ pub fn read_shared(
     let mut own = None;
     let history = match history {
         Some(history) => Some(history),
-        None if was_shared(&folder) => Some(own.insert(
+        None if was_shared(&folder) || folder.is_file() => Some(own.insert(
             bae_sync::History::load(&folder).unwrap_or_else(|error| {
                 tracing::warn!("{}: {error}", folder.display());
                 bae_sync::History::new()
@@ -542,6 +524,12 @@ pub fn local_presence(
     if let Some(session) = session {
         let s = session.lock();
         state.selection = s.selected_layers.clone();
+        let samples = s.drag_samples();
+        if !samples.is_empty() {
+            state
+                .extra
+                .insert("preview".into(), serde_json::json!(samples));
+        }
         state.open = s.open_comps.clone();
         state.playhead = s.active_comp.clone().map(|comp| Playhead {
             time: s.time(&comp),
@@ -674,6 +662,16 @@ pub fn presence_step_with_pointer(
     };
     if sent == state {
         return PresenceStep::Keep;
+    }
+    // An actual release (including cancel) is never delayed. The final
+    // command travels over the durable channel independently.
+    if sent.extra.contains_key("preview") && state.extra.contains_key("preview") {
+        let due = *at + std::time::Duration::from_millis(90).min(pointer_step);
+        return if now < due {
+            PresenceStep::Hold(due)
+        } else {
+            PresenceStep::Send
+        };
     }
     let pointer_moved = match (&sent.pointer, &state.pointer) {
         (Some(a), Some(b)) => a.comp == b.comp && a != b,
@@ -1609,9 +1607,29 @@ pub const SAME_FILES_LAYER: &str = "A collaborator’s sublayer “{layer}” is
 /// has the files of one listed before it.
 pub const NOT_LOADED_LAYERS: &str = "Sublayers {layers} were not opened: an earlier version saved them under names that differ from another sublayer’s only in letter case or character encoding, so they share its file.";
 
+/// The last edits of a closed project did not get into its file (`{place}`).
+pub const NOT_PUT_AWAY: &str = "The last changes to “{place}” are still in a hidden folder next to it, not in the file: do not copy it away yet. BAE tries again the next time it starts, or open the project and save it.";
+pub const NOT_PUT_AWAY_NO_FILE: &str = "“{place}” is not in its place any more. The last changes to it stay in a hidden folder there, and are back when you put the file back and open it.";
+pub const NOT_PUT_AWAY_UNREADABLE: &str = "Some of the changes to “{place}” cannot be read by this version of BAE and stay in a hidden folder next to it. The file has all the others.";
+
+/// Opened after BAE ended without closing the project.
+pub const RECOVERED: &str = "Changes that were not saved last time are back.";
+
+/// The project's file was renamed while it was open.
+pub const RENAMED: &str = "The project’s file is called “{file}” now; you go on working in it.";
+
+/// Another project was at this place before.
+pub const SET_ASIDE: &str = "Unsaved changes of another project that was here before are in the hidden folder “{folder}” now. They are back when that project is.";
+
+/// Save As, after the file with the footage was moved away.
+pub const FOOTAGE_LEFT_BEHIND: &str = "The footage that was inside the old project file is not in this one: the old file is not in its place any more.";
+
+/// Saved after the project's file was moved to another folder.
+pub const MADE_AGAIN: &str = "“{file}” was not in its place any more: it is saved there again. The file you moved stays as it was.";
+
 /// What the shell tells about `notice` (`file`: the open project's name).
 pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> String {
-    use crate::document::SharingNotice;
+    use crate::document::{NotPutAway, SharingNotice};
     match notice {
         SharingNotice::CloseFailed { place } => tr(CLOSE_FAILED).replace("{place}", place),
         SharingNotice::LeftFolder { place, unsent } => tr(if *unsent {
@@ -1628,12 +1646,50 @@ pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> Strin
             let names: Vec<String> = layers.iter().map(|l| format!("“{l}”")).collect();
             tr(NOT_LOADED_LAYERS).replace("{layers}", &names.join(", "))
         }
+        SharingNotice::NotPutAway { place, why } => tr(match why {
+            NotPutAway::Failed => NOT_PUT_AWAY,
+            NotPutAway::NoFile => NOT_PUT_AWAY_NO_FILE,
+            NotPutAway::Unreadable => NOT_PUT_AWAY_UNREADABLE,
+        })
+        .replace("{place}", place),
+        SharingNotice::Recovered => tr(RECOVERED).to_owned(),
+        SharingNotice::Renamed { to } => tr(RENAMED).replace("{file}", to),
+        SharingNotice::SetAside { aside } => tr(SET_ASIDE).replace("{folder}", aside),
+        SharingNotice::FootageLeftBehind => tr(FOOTAGE_LEFT_BEHIND).to_owned(),
+        SharingNotice::MadeAgain => tr(MADE_AGAIN).replace("{file}", file),
     }
 }
 
 /// Chinese strings.
 pub const ZH: &[(&str, &str)] = &[
     ("Collaborate", "协作"),
+    ("Show Changes", "查看修改"),
+    (
+        NOT_PUT_AWAY,
+        "“{place}”最后的修改还在旁边的隐藏文件夹里，没有写进文件，先别把文件拷走。BAE 下次启动时会再写一次；也可以打开项目保存一下。",
+    ),
+    (
+        NOT_PUT_AWAY_NO_FILE,
+        "“{place}”已经不在原处。最后的修改留在那里的隐藏文件夹里，把文件放回去再打开就会恢复。",
+    ),
+    (
+        NOT_PUT_AWAY_UNREADABLE,
+        "“{place}”有一部分修改这个版本的 BAE 读不懂，留在旁边的隐藏文件夹里。其他修改都在文件里。",
+    ),
+    (
+        MADE_AGAIN,
+        "“{file}”已经不在原处，现在在原来的位置重新存了一份。被移走的那一份还是移走时的样子。",
+    ),
+    (RECOVERED, "上次没保存的修改已经恢复。"),
+    (RENAMED, "项目文件现在叫“{file}”，您继续编辑的就是它。"),
+    (
+        SET_ASIDE,
+        "这里以前的另一个项目有没保存的修改，已移到隐藏文件夹“{folder}”。把那个项目放回来打开就会恢复。",
+    ),
+    (
+        FOOTAGE_LEFT_BEHIND,
+        "原来的项目文件不在原处，它里面的素材没有带到这个文件里。",
+    ),
     // Window ▸ Collaborators (the panel is the motion workspace's).
     ("Collaborators", "协作者"),
     ("Share Project to Folder...", "共享项目到文件夹..."),
@@ -2100,22 +2156,13 @@ mod tests {
         assert!(pointers_of(&[peer], &other).is_empty());
     }
 
-    /// A project folder and a .baez are edited together (a .baez through
-    /// a hidden folder next to it), an AE project alone; the line is
+    /// A BAE project is edited together, an AE project alone; the line is
     /// connected, reconnecting or read-only.
     #[test]
     fn a_project_folder_is_a_team_project_and_says_how_it_is_connected() {
         assert!(is_team_project(Path::new("/Volumes/NAS/Film.bae")));
         assert!(is_team_project(Path::new("/Volumes/NAS/Film.baez")));
         assert!(!is_team_project(Path::new("/Volumes/NAS/Film.aep")));
-        assert_eq!(
-            team_folder(Path::new("/Volumes/NAS/Film.baez")).unwrap(),
-            Path::new("/Volumes/NAS/.Film.baez-team")
-        );
-        assert_eq!(
-            team_folder(Path::new("/Volumes/NAS/Film.bae")).unwrap(),
-            Path::new("/Volumes/NAS/Film.bae")
-        );
         let line = |state, access| folder_line(&status(state, access), true).0;
         assert_eq!(line(online(), Access::Write), "Online");
         assert_eq!(line(online(), Access::Read), "Read-only");
@@ -2161,7 +2208,7 @@ mod tests {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
         let mut first = Document::new(None);
         create(&mut first, "/Comp1");
-        first.save_as(&path).unwrap();
+        first.save_as_folder(&path).unwrap();
         assert!(!was_shared(&path), "an old project folder");
         let mut alice = Document::new(None);
         alice.open(&path).unwrap();
@@ -2198,9 +2245,9 @@ mod tests {
     /// Two people open the same .baez: they edit it together through the
     /// hidden folder next to it. One saves, then the other: the package has
     /// both sides. Another project may not take its place. Its team folder
-    /// deleted while it is open: the edits since stay unsaved changes (the
-    /// close asks about them); deleted while closed: it opens as last saved
-    /// and is edited together again.
+    /// deleted while it is open: it comes back, with the edits since;
+    /// deleted while closed: it opens as last saved and is edited together
+    /// again.
     #[test]
     fn opening_the_same_baez_is_editing_it_together() {
         let dir = tempfile::tempdir().unwrap();
@@ -2214,11 +2261,11 @@ mod tests {
         let mut alice = Document::new(None);
         alice.open(&path).unwrap();
         assert!(join_team(&mut alice, id("alice"), wake.clone()).unwrap());
-        assert!(team.join("updates").is_dir() && path.is_file());
         let mut bob = Document::new(None);
         bob.open(&path).unwrap();
         assert!(join_team(&mut bob, id("bob"), wake.clone()).unwrap());
         pump_both(&mut alice, &mut bob, |a, b| online_doc(a) && online_doc(b));
+        assert!(team.join("updates").is_dir() && path.is_file());
         create(&mut alice, "/FromAlice");
         create(&mut bob, "/FromBob");
         pump_both(&mut alice, &mut bob, |a, b| {
@@ -2244,7 +2291,10 @@ mod tests {
             }
             pump_both(&mut alice, &mut bob, |a, _| !online_doc(a));
             create(&mut alice, "/AfterTheFolder");
-            assert!(alice.is_dirty(), "the close asks about it");
+            assert!(alice.is_dirty(), "nobody has it yet");
+            pump_both(&mut alice, &mut bob, |a, b| {
+                has(b, "/AfterTheFolder") && !a.is_dirty()
+            });
         }
         alice.stop_sharing();
         bob.stop_sharing();
@@ -2254,13 +2304,13 @@ mod tests {
         carol.open(&path).unwrap();
         assert!(has(&carol, "/FromAlice") && has(&carol, "/FromBob"));
         assert!(join_team(&mut carol, id("carol"), wake).unwrap());
-        assert!(team.join("updates").is_dir());
         let deadline = Instant::now() + Duration::from_secs(60);
         while !online_doc(&carol) {
             assert!(Instant::now() < deadline, "carol never got online");
             carol.pump_sync();
             std::thread::sleep(Duration::from_millis(10));
         }
+        assert!(team.join("updates").is_dir());
         carol.stop_sharing();
     }
 

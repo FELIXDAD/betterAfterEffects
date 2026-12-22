@@ -7,6 +7,7 @@
 //! * The same match name twice: the higher effect version wins.
 //! * Adobe's own effects (match names `ADBE …` inside an After Effects
 //!   application folder) are left to BAE's native effects.
+//! * Cineware and mocha shape are passed over ([`bae_model::effect::left_out`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -61,12 +62,21 @@ fn program_files() -> PathBuf {
 
 /// The newest After Effects' application folder.
 pub fn newest_ae() -> Option<PathBuf> {
-    let apps = if cfg!(windows) {
+    ae_apps(&apps()).pop()
+}
+
+/// Where applications are installed.
+fn apps() -> PathBuf {
+    if cfg!(windows) {
         program_files().join("Adobe")
     } else {
         PathBuf::from("/Applications")
-    };
-    std::fs::read_dir(apps)
+    }
+}
+
+/// The After Effects application folders in `apps`, oldest first.
+fn ae_apps(apps: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(apps)
         .into_iter()
         .flatten()
         .flatten()
@@ -76,7 +86,30 @@ pub fn newest_ae() -> Option<PathBuf> {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("Adobe After Effects 20"))
         })
-        .max()
+        .collect();
+    found.sort();
+    found
+}
+
+/// The animation presets that come with the newest After Effects that has
+/// any (an uninstalled one can leave its folder behind): its name ("After
+/// Effects 2026") and its Presets folder.
+pub fn ae_presets() -> Option<(String, PathBuf)> {
+    ae_presets_in(&apps())
+}
+
+fn ae_presets_in(apps: &Path) -> Option<(String, PathBuf)> {
+    let inner = if cfg!(windows) {
+        r"Support Files\Presets"
+    } else {
+        "Presets"
+    };
+    ae_apps(apps).into_iter().rev().find_map(|app| {
+        let name = app.file_name()?.to_str()?;
+        let name = name.strip_prefix("Adobe ").unwrap_or(name).to_owned();
+        let folder = app.join(inner);
+        folder.is_dir().then_some((name, folder))
+    })
 }
 
 fn is_plugin(path: &Path) -> bool {
@@ -110,6 +143,14 @@ fn walk(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Whether the plug-in file is one of Cineware's (`Cineware_AE_Effect.aex`,
+/// next to its exporter and others), by its name.
+fn is_cineware(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.to_ascii_lowercase().starts_with("cineware_ae_"))
+}
+
 /// Every effect in `folders` that BAE can offer, and why others are not
 /// (for the log).
 pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
@@ -127,6 +168,10 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
     let mut skipped = Vec::new();
     let mut by_name: BTreeMap<String, Installed> = BTreeMap::new();
     for path in files {
+        if is_cineware(&path) {
+            tracing::debug!("{}: BAE does not support Cineware", path.display());
+            continue;
+        }
         let file = match read_plugin(&path) {
             Ok(f) if f.effects.is_empty() && !adobe(&path) => {
                 skipped.push(format!("{}: no PiPL", path.display()));
@@ -140,7 +185,10 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
         };
         for (i, d) in file.effects.into_iter().enumerate() {
             let name = d.match_name.as_str().to_owned();
-            if d.kind != PluginKind::Effect || (name.starts_with("ADBE ") && adobe(&path)) {
+            if d.kind != PluginKind::Effect
+                || (name.starts_with("ADBE ") && adobe(&path))
+                || bae_model::effect::left_out(&name).is_some()
+            {
                 continue;
             }
             if !d.entry_points.iter().any(|e| e.arch == ARCH) {
@@ -162,6 +210,55 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
         }
     }
     (by_name.into_values().collect(), skipped)
+}
+
+#[cfg(test)]
+mod preset_tests {
+    use super::*;
+
+    /// The newest After Effects with a Presets folder; one that was removed
+    /// but left its folder is passed over.
+    #[test]
+    fn presets_come_from_the_newest_after_effects_that_has_them() {
+        let root = std::env::temp_dir().join(format!("bae-ae-presets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(ae_presets_in(&root), None);
+        let inner = if cfg!(windows) {
+            r"Support Files\Presets"
+        } else {
+            "Presets"
+        };
+        for (app, presets) in [("2025", true), ("2026", true), ("2027", false)] {
+            let app = root.join(format!("Adobe After Effects {app}"));
+            std::fs::create_dir_all(if presets { app.join(inner) } else { app }).unwrap();
+        }
+        assert_eq!(
+            ae_presets_in(&root),
+            Some((
+                "After Effects 2026".to_owned(),
+                root.join("Adobe After Effects 2026").join(inner)
+            ))
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod cineware_tests {
+    use super::*;
+
+    #[test]
+    fn cinewares_files_are_known_by_their_name() {
+        for (file, is) in [
+            ("Cineware_AE_Effect.aex", true),
+            ("CINEWARE_AE_LiveLink.plugin", true),
+            ("Cineware Look.aex", false),
+            ("Look_Cineware_AE_.aex", false),
+        ] {
+            assert_eq!(is_cineware(Path::new(file)), is, "{file}");
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]
@@ -195,6 +292,24 @@ mod tests {
             &root.join("Deep/a/b/Blur.bundle"),
             &effect("Vendor Blur", 1),
         );
+        // Cineware, by the file's name or the effect's; not another plug-in
+        // that has the word in its name.
+        bundle(
+            &root.join("Cineware by Maxon/Cineware_AE_Effect.plugin"),
+            &effect("Another Name", 1),
+        );
+        bundle(
+            &root.join("Vendor/Movie.plugin"),
+            &effect("CINEMA 4D Effect", 1),
+        );
+        bundle(
+            &root.join("mochashape4ae_adobe.plugin"),
+            &effect("ISL MochaShapeImporter", 1),
+        );
+        bundle(
+            &root.join("Vendor/Cineware Look.plugin"),
+            &effect("Vendor Look", 1),
+        );
         let (found, skipped) = scan(std::slice::from_ref(&root));
         let names: Vec<_> = found
             .iter()
@@ -209,7 +324,8 @@ mod tests {
             names,
             [
                 ("Vendor Blur", "Blur.bundle"),
-                ("Vendor Glow", "Glow 2.plugin")
+                ("Vendor Glow", "Glow 2.plugin"),
+                ("Vendor Look", "Cineware Look.plugin")
             ]
         );
         assert!(skipped.is_empty(), "{skipped:?}");
