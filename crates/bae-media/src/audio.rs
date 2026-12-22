@@ -28,7 +28,8 @@ pub fn layer_footage<'a>(
 /// Where a footage item was imported from. Where it is now, the project's
 /// locator knows (`bae-package`): it may be inside the project.
 pub fn imported_from(asset: &bae_model::PrimView<'_>) -> Option<std::path::PathBuf> {
-    Some(asset.value("file:original")?.as_str()?.into())
+    let original = asset.value("file:original")?.as_str()?;
+    Some(bae_model::asset::known(original).as_ref().into())
 }
 
 /// Decoded audio: interleaved 32-bit float samples in `-1..=1`.

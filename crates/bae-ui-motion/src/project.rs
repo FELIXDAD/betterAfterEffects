@@ -602,7 +602,7 @@ fn column_value(stage: &Stage, row: &Row, title: &str) -> String {
             })
             .unwrap_or_default(),
         "File Path" => bae_model::asset::AssetFile::from_prim(&v)
-            .map(|f| f.original)
+            .map(|f| bae_model::asset::shown(&f.original).into_owned())
             .unwrap_or_default(),
         "Tape Name" => text("tape_name"),
         "Comment" => text("comment"),

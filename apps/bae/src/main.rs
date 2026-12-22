@@ -81,6 +81,8 @@ fn main() -> ExitCode {
     };
     // Opening a project this machine opened before reuses its mirror.
     bae_model::set_mirror_cache(Some(dirs.cache.join("mirrors")));
+    // Where footage is on this computer, which projects do not say.
+    bae_model::asset::keep_in(&dirs.state.join("footage-places"));
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
     startup::run(assemble_modules(builder).build(), dirs)

@@ -255,6 +255,10 @@ impl Effect for Forward {
         self.0.filters_transformed_vectors(instance)
     }
 
+    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
+        self.0.repeats_edges(instance)
+    }
+
     fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
         self.0.scene_lights(p)
     }

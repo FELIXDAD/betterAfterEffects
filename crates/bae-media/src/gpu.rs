@@ -11,7 +11,7 @@
 //! textures, D3D shared textures) to [`MediaGpu::convert_texture`], so a frame
 //! goes from the decoder to the working texture without touching the CPU.
 //! 4:2:0 decoder output (NV12 / P010) converts to R'G'B' in the same kind of
-//! pass ([`MediaGpu::convert_yuv`], [`MediaGpu::upload_yuv`]).
+//! pass ([`MediaGpu::upload_yuv`]).
 //!
 //! Every conversion honours [`FrameRequest::downscale`]: each output texel is
 //! the mean of `downscale × downscale` source pixels, so reduced-resolution
@@ -316,16 +316,15 @@ struct YuvPipeline {
     pipeline: wgpu::ComputePipeline,
 }
 
-/// A 4:2:0 frame on the GPU, a hardware decoder's NV12 / P010 output as two
-/// plane views, for [`MediaGpu::convert_yuv`].
+/// A frame on the GPU, a hardware decoder's output (NV12, P010) as two plane
+/// views, for [`MediaGpu::convert_planes`].
 #[derive(Clone, Debug)]
 pub struct YuvTextures<'a> {
     /// Transform after unpacking the coded picture.
     pub orientation: Orientation,
     /// The luma plane: `R8Unorm` / `R16Unorm`, or `R8Uint` / `R16Uint`.
     pub luma: &'a wgpu::TextureView,
-    /// The Cb Cr plane (half the size): `Rg8Unorm` / `Rg16Unorm`, or `Rg8Uint`
-    /// / `Rg16Uint`.
+    /// The Cb Cr plane: `Rg8Unorm` / `Rg16Unorm`, or `Rg8Uint` / `Rg16Uint`.
     pub chroma: &'a wgpu::TextureView,
     /// Format of the luma view; says how texels are read.
     pub format: wgpu::TextureFormat,
@@ -834,7 +833,7 @@ impl MediaGpu {
             Ok::<_, GpuError>((luma, chroma))
         })?;
         let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
-        self.convert_yuv(
+        let converted = self.convert_planes(
             &YuvTextures {
                 orientation,
                 luma: &view(&luma),
@@ -847,23 +846,15 @@ impl MediaGpu {
                 pixel_aspect,
             },
             request,
-        )
+            None,
+            layout.sub.map(u32::from),
+            None,
+        );
+        converted.map(|(frame, _)| frame)
     }
 
-    /// Converts a 4:2:0 frame on the GPU into a new working-format frame
-    /// (R'G'B' in the source's transfer curve, full range, opaque). Submits
-    /// its own command buffer.
-    pub fn convert_yuv(
-        &self,
-        source: &YuvTextures<'_>,
-        request: &FrameRequest,
-    ) -> Result<GpuFrame, MediaError> {
-        self.convert_yuv_submitted(source, request)
-            .map(|(frame, _)| frame)
-    }
-
-    /// [`Self::convert_yuv`], and the submission to wait for before `source`
-    /// may change.
+    /// [`Self::convert_planes`] of a 4:2:0 frame.
+    #[cfg(windows)]
     pub(crate) fn convert_yuv_submitted(
         &self,
         source: &YuvTextures<'_>,
@@ -872,6 +863,10 @@ impl MediaGpu {
         self.convert_planes(source, request, None, [2, 2], None)
     }
 
+    /// Converts a frame on the GPU into a new working-format frame (R'G'B' in
+    /// the source's transfer curve, full range, opaque). Submits its own
+    /// command buffer: the submission is the one to wait for before `source`
+    /// may change. `sub`: luma columns and rows per chroma sample.
     pub(crate) fn convert_planes(
         &self,
         source: &YuvTextures<'_>,
@@ -1124,12 +1119,14 @@ mod tests {
             range: ColorRange::Limited,
             ..ColorInfo::default()
         };
-        for bits in [8u8, 10] {
+        let subs = [crate::yuv::HALF, [2, 1], [1, 1]];
+        for (bits, sub) in [8u8, 10].into_iter().flat_map(|b| subs.map(|s| (b, s))) {
             // 8×6 coded, a 7×5 picture; codes spread over the legal range.
             let layout = YuvLayout {
                 width: 8,
                 height: 6,
                 bits,
+                sub,
             };
             let mut data = Vec::new();
             let mut push = |code: u32| {
@@ -1140,7 +1137,8 @@ mod tests {
                 }
             };
             (0..48).for_each(|i| push(16 + i * 37 % 219));
-            (0..12).for_each(|i| {
+            let (columns, rows) = layout.chroma_size();
+            (0..columns * rows).for_each(|i| {
                 push(16 + i * 53 % 224);
                 push(16 + i * 91 % 224);
             });

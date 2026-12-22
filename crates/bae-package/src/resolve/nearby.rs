@@ -57,6 +57,7 @@ pub fn plan_relink_nearby(
     }
     let mapping = old
         .as_ref()
+        .filter(|f| bae_model::asset::is_absolute(&f.original))
         .and_then(|f| infer_mapping(&to_slash(Path::new(&f.original)), Path::new(&file.original)));
     let directory = PathBuf::from(&file.original);
     let mut plan = RelinkPlan {

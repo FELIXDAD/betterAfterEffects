@@ -1,7 +1,9 @@
-//! Windows throughput from an opened 4K source to converted working textures.
+//! Throughput from an opened 4K source to converted working textures.
 //! Each playhead has its own demux cursor. Include the final GPU drain.
-#![cfg(windows)]
-use bae_gpu::{WarmUp, wgpu};
+#![cfg(any(windows, target_os = "macos"))]
+#[cfg(windows)]
+use bae_gpu::WarmUp;
+use bae_gpu::wgpu;
 use bae_media::*;
 use std::{
     sync::{Arc, Barrier},
@@ -16,9 +18,10 @@ fn multistream() {
         .parse::<usize>()
         .unwrap();
     assert!((1..=10).contains(&n));
-    let seconds = 20;
+    let seconds = std::env::var("BAE_BENCH_SECONDS").map_or(20, |s| s.parse().unwrap());
     let ctx = bae_gpu::testing::shared_context().unwrap();
     let gpu = Arc::new(MediaGpu::new(ctx.clone()));
+    #[cfg(windows)]
     bae_media::media_foundation::DecoderWarmUp
         .run(&ctx)
         .unwrap();
@@ -99,6 +102,7 @@ fn multistream() {
 }
 
 /// Use the 90-frame AVC sample from generate-decoder-samples.py --throughput.
+#[cfg(windows)]
 #[test]
 #[ignore = "needs the generated 4K benchmark and an idle GPU"]
 fn random_access() {

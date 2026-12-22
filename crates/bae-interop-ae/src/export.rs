@@ -1064,11 +1064,24 @@ impl Exporter {
         if kind != "footage" && kind != "sequence" {
             return;
         }
-        let absolute = attr("file:original").map(PathBuf::from).or_else(|| {
-            let rel = attr("file:relative")?;
-            Some(self.options.project_dir.as_ref()?.join(rel))
-        });
-        let Some(absolute) = absolute else {
+        // The project may only name it, or say where it is from itself.
+        let original = attr("file:original").map(|o| bae_model::asset::shown(&o).into_owned());
+        let known = original
+            .clone()
+            .filter(|o| bae_model::asset::is_absolute(o));
+        let beside = || {
+            let base = self.options.project_dir.as_ref()?;
+            let path = bae_model::asset::join_relative(base, &attr("file:relative")?);
+            path.is_file().then(|| slashes(&path))
+        };
+        let file = known.or_else(beside).or(original);
+        if let Some(file) = &file {
+            asset.spec.attrs.insert(
+                "file:original".into(),
+                AttrSpec::with_value(Value::String(file.clone())),
+            );
+        }
+        let Some(absolute) = file.map(PathBuf::from) else {
             self.warnings.push(ReportItem {
                 code: "missing_footage".into(),
                 path: Some(path.into()),
@@ -1082,11 +1095,15 @@ impl Exporter {
             .output_dir
             .as_deref()
             .and_then(|dir| relative_path(dir, &absolute));
-        if let Some(rel) = &relative {
-            asset.spec.attrs.insert(
-                "file:relative".into(),
-                AttrSpec::with_value(Value::String(rel.clone())),
-            );
+        match &relative {
+            Some(rel) => {
+                let rel = AttrSpec::with_value(Value::String(rel.clone()));
+                asset.spec.attrs.insert("file:relative".into(), rel);
+            }
+            // Not the one from the project.
+            None => {
+                asset.spec.attrs.remove("file:relative");
+            }
         }
         self.manifest.push(AssetEntry {
             prim: path.into(),

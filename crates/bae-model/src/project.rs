@@ -282,6 +282,7 @@ impl Project {
             origin: self.origin.clone(),
             side: None,
             assets: Vec::new(),
+            forget: Vec::new(),
         }
     }
 
@@ -422,8 +423,13 @@ impl Project {
     }
 }
 
-fn is_baez(path: &Path) -> bool {
+pub(crate) fn is_baez(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()) == Some(BAEZ_EXTENSION)
+}
+
+/// 32 random hex digits.
+pub(crate) fn random_id() -> String {
+    container::new_id()
 }
 
 /// What the relative paths of the project at `location` start from. Of a
@@ -484,7 +490,7 @@ pub fn shortened(name: &str, longest: usize) -> Option<String> {
 }
 
 /// Two paths name the same file (symlinks and `..` resolved).
-fn same_file(a: &Path, b: &Path) -> bool {
+pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b
         || matches!(
             (fs::canonicalize(a), fs::canonicalize(b)),
@@ -869,7 +875,7 @@ fn replace_file(
 /// Write via a temporary file and rename, so a crash never leaves a half-written
 /// file, and sync the folder so the rename is on disk when this returns (where
 /// the file system can sync a folder, [`sync_dir`]).
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), ProjectError> {
     replace_file(path, |f| f.write_all(bytes))?;
     sync_parent(path);
     Ok(())

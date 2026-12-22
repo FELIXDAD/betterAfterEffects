@@ -59,10 +59,18 @@ pub fn combine(mode: &str, v: [f64; 3], s: [f64; 3]) -> [f64; 3] {
     out
 }
 
-/// The selector's value for each of `count` units, Amount applied, in
-/// [-1, 1] per component; `None` for what BAE does not evaluate (an unknown
-/// Range shape).
-pub fn unit_values(s: &EvaluatedPrim, count: usize) -> Option<Vec<[f64; 3]>> {
+/// Which selector of a text layer: its animator among the layer's and it
+/// among the animator's, from 0.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Place {
+    pub animator: usize,
+    pub selector: usize,
+}
+
+/// The value the selector at `place` has for each of `count` units, Amount
+/// applied, in [-1, 1] per component; `None` for what BAE does not evaluate
+/// (an unknown Range shape).
+pub fn unit_values(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<[f64; 3]>> {
     match selector_type(s) {
         "wiggly" => Some((0..count).map(|i| wiggly(s, i)).collect()),
         "expression" => {
@@ -81,14 +89,14 @@ pub fn unit_values(s: &EvaluatedPrim, count: usize) -> Option<Vec<[f64; 3]>> {
                     .collect(),
             )
         }
-        _ => range(s, count).map(|w| w.into_iter().map(|w| [w; 3]).collect()),
+        _ => range(s, place, count).map(|w| w.into_iter().map(|w| [w; 3]).collect()),
     }
 }
 
 /// Range Selector (AE-TXT-070, 072–074): Start / End / Offset over the units,
 /// the Shape, Ease High / Low, Smoothness (Square), Amount, in a random unit
 /// order with Randomize Order.
-fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
+fn range(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<f64>> {
     let shape = token(s, "shape", "square");
     if !matches!(
         shape,
@@ -153,7 +161,7 @@ fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
         };
         v * amount
     };
-    let order = randomized_order(s, count);
+    let order = randomized_order(s, place, count);
     Some(
         (0..count)
             .map(|i| at(order.as_ref().map_or(i, |o| o[i]) as f64))
@@ -161,25 +169,41 @@ fn range(s: &EvaluatedPrim, count: usize) -> Option<Vec<f64>> {
     )
 }
 
-/// Randomize Order (AE-TXT-074): a permutation of the units fixed by the
-/// Random Seed (0: the selector's own) and their count; AE's own order is not
-/// published.
-fn randomized_order(s: &EvaluatedPrim, count: usize) -> Option<Vec<usize>> {
+/// Where AE 26.2.1's random numbers start: for the Random Seeds 0 to 10000,
+/// then for seed 0 of the first 32 animators' first 8 selectors (little
+/// endian). Worked out from the orders AE drew for each (docs/spec/ae/text.md,
+/// AE-TXT-074); how AE gets from one to the other is not known.
+const RANDOM_STARTS: &[u8; 4 * (10_001 + 32 * 8)] = include_bytes!("random_order.bin");
+
+/// Randomize Order (AE-TXT-074): the unit each one stands in for. AE draws a
+/// number for each unit and puts the largest first, so one more unit joins
+/// the others without moving them. Seed 0 is each selector's own by its
+/// `place`; the layer does not matter.
+fn randomized_order(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<usize>> {
     if s.get("randomize_order").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    let seed = match s.get("random_seed").and_then(Value::as_f64) {
-        Some(v) if v != 0.0 => v as i64 as u32,
-        _ => s.path.as_str().bytes().fold(0x811c_9dc5u32, |h, b| {
-            (h ^ u32::from(b)).wrapping_mul(0x0100_0193)
-        }),
+    let seed = s.get("random_seed").and_then(Value::as_f64).unwrap_or(0.0);
+    let seed = seed.round().clamp(0.0, 10_000.0) as usize;
+    let at = match place {
+        Place { animator, selector } if seed == 0 && animator < 32 && selector < 8 => {
+            10_001 + animator * 8 + selector
+        }
+        // Not measured: any other order.
+        Place { animator, selector } if seed == 0 => 1 + (animator * 8 + selector) % 10_000,
+        _ => seed,
     };
+    let starts = RANDOM_STARTS.as_chunks::<4>().0;
+    let mut number = u32::from_le_bytes(starts[at]);
+    let numbers: Vec<u32> = (0..count)
+        .map(|_| {
+            let n = number;
+            number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            n
+        })
+        .collect();
     let mut order: Vec<usize> = (0..count).collect();
-    let mut state = hash(seed, count as u32);
-    for i in (1..count).rev() {
-        state = hash(state, i as u32);
-        order.swap(i, state as usize % (i + 1));
-    }
+    order.sort_by_key(|&i| std::cmp::Reverse(numbers[i]));
     Some(order)
 }
 
@@ -356,13 +380,13 @@ mod tests {
         let mut moved = false;
         for k in 0..40 {
             for i in 0..5 {
-                let v = unit_values(&at(k as f64 * 0.1, false), 5).unwrap()[i];
+                let v = unit_values(&at(k as f64 * 0.1, false), Place::default(), 5).unwrap()[i];
                 assert!(v.iter().all(|c| (-0.2..=0.8).contains(c)), "{v:?}");
-                moved |= v != unit_values(&at(0.0, false), 5).unwrap()[i];
+                moved |= v != unit_values(&at(0.0, false), Place::default(), 5).unwrap()[i];
             }
         }
         assert!(moved);
-        let locked = unit_values(&at(0.37, true), 5).unwrap()[2];
+        let locked = unit_values(&at(0.37, true), Place::default(), 5).unwrap()[2];
         assert!(locked[0] == locked[1] && locked[1] == locked[2]);
     }
 
@@ -371,7 +395,7 @@ mod tests {
         let shape = |name: &str, extra: &[(&str, Value)]| {
             let mut attrs = vec![("shape", Value::Enum(name.into()))];
             attrs.extend(extra.iter().cloned());
-            range(&selector(&attrs), 4)
+            range(&selector(&attrs), Place::default(), 4)
                 .unwrap()
                 .into_iter()
                 .map(|v| (v * 1000.0).round() / 1000.0)
@@ -406,8 +430,36 @@ mod tests {
         sorted.sort_by(f64::total_cmp);
         assert_eq!(sorted, [0.125, 0.375, 0.625, 0.875]);
         assert_eq!(r, random(3.0));
-        assert!((1..20).any(|s| random(f64::from(s)) != shape("ramp_up", &[])));
-        assert!(range(&selector(&[("shape", Value::Enum("spiral".into()))]), 4).is_none());
+        let spiral = selector(&[("shape", Value::Enum("spiral".into()))]);
+        assert!(range(&spiral, Place::default(), 4).is_none());
+    }
+
+    /// Which unit each character got in AE 26.2.1, by Random Seed, number of
+    /// characters, and for seed 0 the animator.
+    #[test]
+    fn randomize_order_is_after_effects() {
+        let order = |seed: f64, animator: usize, count: usize| {
+            let s = selector(&[
+                ("randomize_order", Value::Bool(true)),
+                ("random_seed", Value::Float(seed)),
+            ]);
+            let place = Place {
+                animator,
+                selector: 0,
+            };
+            randomized_order(&s, place, count).unwrap()
+        };
+        assert_eq!(order(0.0, 0, 3), [2, 0, 1]);
+        assert_eq!(order(0.0, 0, 8), [5, 4, 2, 3, 7, 0, 6, 1]);
+        let sixteen = [5, 4, 2, 9, 11, 3, 14, 7, 10, 0, 12, 15, 13, 8, 6, 1];
+        assert_eq!(order(0.0, 0, 16), sixteen);
+        assert_eq!(order(0.0, 1, 8), [4, 1, 6, 3, 2, 5, 7, 0]);
+        // Other seeds are the same on every animator; fractions are rounded.
+        assert_eq!(order(5.0, 1, 8), [3, 5, 1, 6, 2, 7, 0, 4]);
+        assert_eq!(order(5.0, 0, 8), order(5.0, 1, 8));
+        assert_eq!(order(39.0, 0, 8), [7, 4, 6, 2, 3, 0, 1, 5]);
+        assert_eq!(order(4.6, 0, 8), order(5.0, 0, 8));
+        assert_eq!(order(0.0, 40, 5).len(), 5);
     }
 
     #[test]

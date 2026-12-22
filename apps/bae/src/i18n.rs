@@ -248,6 +248,21 @@ const ZH: &[(&str, &str)] = &[
         "正在保存项目：已完成 {percent}%，共 {size}…",
     ),
     ("Saving project ({size})...", "正在保存项目（{size}）…"),
+    (
+        "“{file}” is saved, but these are not in it. It may look different on another computer.",
+        "“{file}”已保存，但下面这些没能放进去，在别的电脑上打开可能不一样。",
+    ),
+    ("and {n} more", "另外还有 {n} 个"),
+    ("Footage that is missing:", "找不到的素材："),
+    (
+        "Fonts that are not installed on this computer:",
+        "这台电脑上没有的字体：",
+    ),
+    (
+        "Fonts of the system, or whose license does not allow it:",
+        "系统自带，或许可证不允许打包的字体：",
+    ),
+    ("Other projects it refers to:", "引用的其他项目："),
     ("Save canceled.", "已取消保存。"),
     (
         crate::files::FILES_GONE,

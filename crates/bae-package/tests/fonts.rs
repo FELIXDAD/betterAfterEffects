@@ -9,6 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use bae_model::{AuthorId, CommandRegistry, Project};
+use bae_package::embed::Footage;
 use bae_package::{
     Embedding, FontFile, FontFinder, FontPolicy, FontStatus, PackOptions, PackSource,
     PackageReader, PackageReport, WarningCode, WriteOptions, collect_files, open_project, pack,
@@ -224,11 +225,13 @@ fn packs_the_fonts_the_license_allows_and_reports_the_rest() {
 fn collected_folders_carry_their_fonts() {
     let fx = fixture();
     let source = PackSource::project(&fx.project).with_font_finder(&fx.finder);
-    let dir = fx.root.join("collected/Film.bae");
-    collect_files(&source, &dir, &embed()).unwrap();
-    assert!(dir.join("fonts/Brand.ttf").is_file());
-    assert!(!dir.join("fonts/Locked.otf").exists());
-    let opened = open_project(&dir).unwrap();
+    let film = fx.root.join("collected/Film.bae");
+    collect_files(&source, &film, &embed()).unwrap();
+    // In the project's file.
+    let package = PackageReader::open(&film).unwrap();
+    assert!(package.contains("fonts/Brand.ttf"));
+    assert!(!package.contains("fonts/Locked.otf"));
+    let opened = open_project(&film).unwrap();
     assert_eq!(opened.font_data(), [font("Brand-Bold", 0x0008)]);
 }
 
@@ -243,4 +246,33 @@ fn recording_fonts_packs_none_but_still_reports_missing_ones() {
     // Without a way to find font files nothing is known to be missing.
     let blind = scan(&PackSource::project(&fx.project), &embed()).unwrap();
     assert!(blind.fonts.iter().all(|f| f.status == FontStatus::Recorded));
+}
+
+/// A project saved as `.baez` takes the fonts along that may go; it says
+/// which do not, and copies them once.
+#[test]
+fn a_saved_baez_holds_the_fonts_that_may_go() {
+    let mut fx = fixture();
+    let out = fx.root.join("work/Film.baez");
+    let prepare = |project: &Project| {
+        let footage = Footage::of(&PackSource::project(project));
+        footage
+            .prepare(&out, &Default::default(), Some(&fx.finder), None)
+            .unwrap()
+    };
+    let files = prepare(&fx.project);
+    assert_eq!(files.left_out.fonts, ["Locked-Regular"]);
+    assert_eq!(files.left_out.missing_fonts, ["Gone-Regular"]);
+    let saved = files
+        .into_contents(fx.project.contents())
+        .write(&out, bae_model::WriteJob::default())
+        .unwrap();
+    fx.project.saved(&saved);
+    let names: Vec<String> = PackageReader::open(&out)
+        .unwrap()
+        .entries()
+        .map(|e| e.name.clone())
+        .collect();
+    assert_eq!(names, ["fonts/Brand.ttf"]);
+    assert_eq!(prepare(&fx.project).bytes(), 0);
 }

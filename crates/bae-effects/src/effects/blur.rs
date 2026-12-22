@@ -1,6 +1,7 @@
 //! Gaussian Blur (AE-FX-300/301) and Fast Box Blur (AE-FX-302/303).
 
 use bae_model::EffectDef;
+use bae_render::effect::LayerKind;
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 
 use crate::blur::{self, Edge};
@@ -174,9 +175,23 @@ fn grown(input: IRect, reach: [i32; 2], edge: Edge) -> IRect {
     }
 }
 
+/// Whether checkbox `id` of an instance is on (`default` when it has no value).
+fn checked(instance: &bae_render::RenderEffect, id: u32, default: bool) -> bool {
+    match instance.param(id) {
+        Some(bae_model::Value::Bool(on)) => *on,
+        Some(bae_model::Value::Int(v)) => *v != 0,
+        Some(bae_model::Value::Float(v)) => *v != 0.0,
+        _ => default,
+    }
+}
+
 impl Effect for GaussianBlur {
     fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
         true
+    }
+
+    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
+        !self.legacy && checked(instance, 3, true)
     }
 
     /// Its only look at the input's pixels is `common::premultiplied`;
@@ -314,7 +329,10 @@ impl BoxBlur {
         // AE 26.2 repeats edge pixels when it iterates, but one iteration
         // averages only the pixels inside the layer (chart renders: inside 0.5
         // vs repeat 6.7 of 255 at one iteration, repeat 1.8–2.4 vs 6–9 at 2–3).
-        let edge = match (p.b(4), iterations) {
+        // On text and shapes AE 26.2.1 blurs freely, checked or not: they reach
+        // this effect (unlike Gaussian Blur) with the comp around them.
+        let vector = matches!(params.layer_kind, LayerKind::Text | LayerKind::Shape);
+        let edge = match (p.b(4) && !vector, iterations) {
             (false, _) => Edge::Transparent,
             (true, 1) => Edge::Inside,
             (true, _) => Edge::Repeat,
@@ -337,6 +355,10 @@ impl Default for BoxBlur {
 impl Effect for BoxBlur {
     fn filters_transformed_vectors(&self, _instance: &bae_render::RenderEffect) -> bool {
         true
+    }
+
+    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
+        checked(instance, 4, true)
     }
 
     fn def(&self) -> &EffectDef {
