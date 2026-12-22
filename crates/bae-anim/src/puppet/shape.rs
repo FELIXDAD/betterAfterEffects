@@ -1,8 +1,6 @@
 //! The mesh over what of a layer is opaque: its traced outline, and the
 //! triangles over it.
 
-use std::collections::HashMap;
-
 use bae_model::Value;
 use glam::DVec2;
 
@@ -370,12 +368,10 @@ fn met(mask: &Mask, t: [DVec2; 3]) -> bool {
 /// Pulls the outline vertices of `mesh` that lie off `mask` onto its edge, so
 /// the mesh follows the traced shape instead of the grid's staircase.
 fn hug(mesh: &mut Mesh, mask: &Mask) {
-    let mut uses: HashMap<(u32, u32), u8> = HashMap::new();
     let mut neighbours = vec![Vec::new(); mesh.rest.len()];
     for t in &mesh.tris {
         for k in 0..3 {
             let (u, v) = (t[k], t[(k + 1) % 3]);
-            *uses.entry((u.min(v), u.max(v))).or_default() += 1;
             if !neighbours[u as usize].contains(&v) {
                 neighbours[u as usize].push(v);
                 neighbours[v as usize].push(u);
@@ -384,11 +380,8 @@ fn hug(mesh: &mut Mesh, mask: &Mask) {
     }
     let rest = mesh.rest.clone();
     let mut outline = vec![false; mesh.rest.len()];
-    for ((u, v), n) in uses {
-        if n == 1 {
-            outline[u as usize] = true;
-            outline[v as usize] = true;
-        }
+    for v in mesh.outline().into_iter().flatten() {
+        outline[v as usize] = true;
     }
     for (i, on) in outline.into_iter().enumerate() {
         let p = rest[i];

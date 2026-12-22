@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use glam::{DMat2, DVec2};
 
-use super::{Mesh, Pin, along_edges, cross, rounds};
+use super::{Mesh, Pin, cross, rounds};
 
 /// The unknowns of a pin per coordinate: a row of its matrix, its place.
 const PER_PIN: usize = 3;
@@ -122,11 +122,8 @@ impl Rig {
             .iter()
             .filter(|p| !p.kind.deforms() && p.in_front != 0.0)
         {
-            let away = along_edges(mesh, pin.position);
-            for (front, t) in front.iter_mut().zip(&mesh.tris) {
-                if t.iter().any(|v| away[*v as usize] < pin.extent) {
-                    *front += pin.in_front;
-                }
+            for t in mesh.reached(pin.position, pin.extent) {
+                front[t] += pin.in_front;
             }
         }
         let right = |t: &[u32; 3]| t.iter().map(|v| mesh.rest[*v as usize].x).sum::<f64>();

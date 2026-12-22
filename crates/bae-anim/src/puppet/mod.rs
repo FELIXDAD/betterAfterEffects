@@ -19,6 +19,8 @@ pub use ae::{MADE, legacy_mesh_of_ae, legacy_meshes_of_ae, made_for, outlines_of
 pub use rig::Rig;
 pub use shape::{Mask, TRACE_CELLS, grid, mesh_of, reach, traced};
 
+use std::collections::HashMap;
+
 use bae_model::{PrimType, Value};
 use glam::DVec2;
 
@@ -114,6 +116,27 @@ impl Mesh {
         let far = |v: &usize| self.rest[*v].distance_squared(p);
         let used = self.tris.iter().flatten().map(|v| *v as usize);
         used.min_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    /// The triangles with a corner closer than `extent` to `p`, along the
+    /// edges: what an Overlap or a Starch pin there reaches.
+    pub fn reached(&self, p: DVec2, extent: f64) -> Vec<usize> {
+        let away = along_edges(self, p);
+        let near = |t: &[u32; 3]| t.iter().any(|v| away[*v as usize] < extent);
+        (0..self.tris.len())
+            .filter(|t| near(&self.tris[*t]))
+            .collect()
+    }
+
+    /// The edges only one triangle has.
+    pub fn outline(&self) -> Vec<[u32; 2]> {
+        let mut uses: HashMap<[u32; 2], usize> = HashMap::new();
+        let edges = |t: &[u32; 3]| [0, 1, 2].map(|k| [t[k], t[(k + 1) % 3]]);
+        for [a, b] in self.tris.iter().flat_map(edges) {
+            *uses.entry([a.min(b), a.max(b)]).or_default() += 1;
+        }
+        let once = uses.into_iter().filter(|(_, n)| *n == 1);
+        once.map(|(e, _)| e).collect()
     }
 
     /// Its parts that hang together, each with the pins `on` it (whatever

@@ -10,7 +10,8 @@
 //! motion, and that of the others selected, as the comp time runs (Record
 //! Options: speed, smoothing). The pins selected are their Timeline rows. The selected
 //! layers' pins are drawn in AE's colours: yellow Position pins, red Starch,
-//! blue Overlap; selected pins are filled.
+//! blue Overlap; selected pins are filled. With other tools they show while
+//! the effect or something in it is selected.
 
 use bae_anim::glam::{DMat4, DVec2, DVec3};
 use bae_anim::puppet::{Pin, Rig, point_at};
@@ -384,6 +385,54 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
     }
 }
 
+/// With the Overlap tool, and the Starch tool on a Legacy effect (AE): the
+/// layer's outline as it rests, where these pins go, and what each pin of the
+/// `kind` reaches, light where it brings the layer to the front, dark where it
+/// puts it behind.
+fn paint_reach(
+    selected: &[PrimPath],
+    comp: &EvaluatedComp,
+    view: &View,
+    painter: &Painter,
+    kind: &str,
+) {
+    let grey = Stroke::new(1.0, Color32::from_gray(170));
+    for layer in crate::common::layers_in(comp, selected) {
+        for posed in meshes(comp, layer) {
+            if kind != "overlap" && !(kind == "starch" && posed.legacy) {
+                continue;
+            }
+            let mesh = &posed.rig.mesh;
+            let at = |v: u32| {
+                let p = mesh.rest[v as usize].extend(0.0);
+                let w = layer.effect_to_comp().transform_point3(p);
+                view.to_screen(DVec2::new(w.x, w.y))
+            };
+            let mut fill = egui::Mesh::default();
+            for pin in posed.pins.iter().filter(|p| p.kind.token() == kind) {
+                let strength = if kind == "starch" { 50.0 } else { pin.in_front };
+                let alpha = (strength.abs() / 100.0 * 160.0 + 40.0).min(200.0) as u8;
+                let color = match strength {
+                    0.0 => continue,
+                    s if s > 0.0 => Color32::from_white_alpha(alpha),
+                    _ => Color32::from_black_alpha(alpha),
+                };
+                for t in mesh.reached(pin.position, pin.extent) {
+                    let from = fill.vertices.len() as u32;
+                    for v in mesh.tris[t] {
+                        fill.colored_vertex(at(v), color);
+                    }
+                    fill.add_triangle(from, from + 1, from + 2);
+                }
+            }
+            painter.add(fill);
+            for [a, b] in mesh.outline() {
+                painter.line_segment([at(a), at(b)], grey);
+            }
+        }
+    }
+}
+
 /// Where a click at `pos` puts a pin of `kind`: the layer, the place in its
 /// effect's pixels and the point of the undeformed layer that shows there. A
 /// selected layer comes before the ones over it, and where its mesh is counts,
@@ -458,7 +507,27 @@ pub(crate) fn frame(
     if show_mesh && pin_type(tool).is_some() {
         paint_meshes(selected, comp, view, painter);
     }
-    let handles = handles(selected, comp, view);
+    if let Some(kind) = pin_type(tool) {
+        paint_reach(selected, comp, view, painter, kind);
+    }
+    let mut handles = handles(selected, comp, view);
+    if pin_type(tool).is_none() {
+        // AE: with other tools only while the effect, a pin or one of their
+        // properties is selected.
+        let s = session.lock();
+        let groups = s.selected_groups.iter();
+        let of: Vec<PrimPath> = groups
+            .filter_map(|id| crate::session::group_prim(id))
+            .chain(s.selected_effects.iter().cloned())
+            .chain(s.selected_props.iter().map(|(p, _)| p.clone()))
+            .collect();
+        handles.retain(|h| {
+            let effect = h.pin.parent();
+            of.iter()
+                .any(|p| Some(p) == effect.as_ref() || p.parent() == effect)
+        });
+    }
+    let handles = handles;
     let mut picked = selected_pins(cx.stage, &session.lock());
     picked.retain(|p| handles.iter().any(|h| h.pin == *p));
     let before = picked.clone();
