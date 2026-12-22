@@ -103,4 +103,30 @@ fn layers_at_track_points_are_ae_s() {
     let first = json!([960. - 1080., 540. - 1080., 9300.]);
     assert_eq!(nulls[0], [json!("Track Null 1"), first, scale(100.)]);
     assert_eq!(nulls[2][0], json!("Track Null 3"));
+
+    // The layer moved, then turned around, since it was analyzed: the camera
+    // moves with it.
+    let mut camera = |timing: &[(&str, Value)]| {
+        for (attr, value) in timing {
+            let to = json!({"path":plate,"attr":attr,"value":value});
+            run(&mut stage, "attr.set", to);
+        }
+        let forget =
+            json!({"path":effect,"attr":"tracker:camera","value":Value::PrimRef(PrimPath::root())});
+        run(&mut stage, "attr.set", forget);
+        make(&mut stage, "camera");
+        let comp = PrimPath::new(comp.as_str().unwrap()).unwrap();
+        let first = &bae_motion::query::comp_layers(&stage, &comp)[0];
+        let position = bae_motion::query::attr_spec(&stage, first, "transform:position").unwrap();
+        let keys = position.keyframes.iter();
+        keys.map(|(t, k)| match k.value {
+            Value::Vec3([x, ..]) => (t.0, x.round()),
+            _ => panic!("a position"),
+        })
+        .collect::<Vec<_>>()
+    };
+    let moved = camera(&[("start_time", Value::Time(Time(100)))]);
+    assert_eq!(moved, [(100, 960.), (101, 1500.), (102, 2040.)]);
+    let turned = camera(&[("stretch", Value::Float(-100.))]);
+    assert_eq!(turned, [(98, 2040.), (99, 1500.), (100, 960.)]);
 }
