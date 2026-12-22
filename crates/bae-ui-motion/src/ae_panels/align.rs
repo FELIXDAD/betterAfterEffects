@@ -6,6 +6,7 @@
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2};
 use bae_model::PrimPath;
+use bae_ui::dialog;
 use bae_ui::icons::{self, Icon};
 use bae_ui::{Panel, PanelContext, tr};
 use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -193,13 +194,13 @@ impl Panel for AlignPanel {
         } else {
             self.to
         };
-        let font = bae_ui::theme::body();
-        let text = bae_ui::theme::color::TEXT;
         let mut op = None;
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new(tr("Align Layers to:")).color(text));
+        // AE 26: the texts and the icons start 6 pt from the panel's edge.
+        ui.add_space(3.0);
+        dialog::line(ui, 24.0, |ui| {
+            dialog::at_x(ui, LEFT);
+            ui.label(tr("Align Layers to:"));
+            ui.add_space(7.0);
             let current = match to {
                 AlignTo::Selection => tr("Selection"),
                 AlignTo::Composition => tr("Composition"),
@@ -227,9 +228,10 @@ impl Panel for AlignPanel {
         });
         ui.add_space(6.0);
         let can_align = !selected.is_empty() && (to == AlignTo::Composition || selected.len() >= 2);
-        ui.add_enabled_ui(can_align, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(6.0);
+        dialog::enabled_ui(ui, can_align, |ui| {
+            dialog::line(ui, 24.0, |ui| {
+                dialog::at_x(ui, LEFT - 2.0);
+                ui.spacing_mut().item_spacing.x = 6.0;
                 for (edge, icon, tip) in ALIGN {
                     if icon_button(ui, icon, tr(tip)).clicked() {
                         op = Some(Op::Align(edge));
@@ -240,19 +242,20 @@ impl Panel for AlignPanel {
         ui.add_space(4.0);
         let r = ui.available_rect_before_wrap();
         ui.painter().hline(
-            r.left() + 6.0..=r.left() + 200.0,
+            r.left() + LEFT..=r.left() + 200.0,
             r.top(),
             Stroke::new(1.0, bae_ui::theme::color::DIVIDER),
         );
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new(tr("Distribute Layers:")).color(text));
+        dialog::line(ui, 18.0, |ui| {
+            dialog::at_x(ui, LEFT);
+            ui.label(tr("Distribute Layers:"));
         });
         ui.add_space(2.0);
-        ui.add_enabled_ui(selected.len() >= 3, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(6.0);
+        dialog::enabled_ui(ui, selected.len() >= 3, |ui| {
+            dialog::line(ui, 24.0, |ui| {
+                dialog::at_x(ui, LEFT - 2.0);
+                ui.spacing_mut().item_spacing.x = 6.0;
                 for (edge, icon, tip) in DISTRIBUTE {
                     if icon_button(ui, icon, tr(tip)).clicked() {
                         op = Some(Op::Distribute(edge));
@@ -260,7 +263,6 @@ impl Panel for AlignPanel {
                 }
             });
         });
-        let _ = font;
         if let (Some(op), Some(info)) = (op, info) {
             let time = session.lock().time(&info.path);
             let Ok(comp) = self
@@ -339,9 +341,12 @@ fn move_edits(
     edits
 }
 
+/// Where the panel's texts, icons and line start.
+const LEFT: f32 = 6.0;
+
 /// A dark menu field (AE's dropdown).
 fn combo(ui: &mut Ui, current: &str, width: f32) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 22.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 24.0), Sense::click());
     use bae_ui::a11y::Accessible as _;
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, tr("Align Layers to:"), current);
     let p = ui.painter();
@@ -370,17 +375,17 @@ fn icon_button(ui: &mut Ui, icon: Icon, tip: &str) -> egui::Response {
     let resp = resp
         .labeled(egui::WidgetType::Button, tip)
         .on_hover_text(tip);
-    let p = ui.painter();
+    let p = bae_ui::widgets::unfaded(ui);
     if enabled && resp.hovered() {
         p.rect_filled(rect, 3.0, bae_ui::theme::color::HOVER);
     }
     let c = if enabled {
         bae_ui::theme::color::ICON
     } else {
-        bae_ui::theme::color::TEXT_DISABLED
+        bae_ui::widgets::DISABLED_INK
     };
     icons::paint(
-        p,
+        &p,
         Rect::from_center_size(rect.center(), vec2(18.0, 18.0)),
         icon,
         c,

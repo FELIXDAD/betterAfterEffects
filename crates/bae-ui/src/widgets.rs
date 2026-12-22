@@ -8,8 +8,8 @@ use std::ops::RangeInclusive;
 
 use egui::text::LayoutJob;
 use egui::{
-    Align2, Color32, CursorIcon, FontId, Id, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke,
-    TextEdit, TextFormat, Ui, Vec2, Widget, pos2, vec2,
+    Color32, CursorIcon, FontId, Id, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke, TextEdit,
+    TextFormat, Ui, Vec2, Widget, pos2, vec2,
 };
 
 use crate::a11y::Accessible as _;
@@ -1159,16 +1159,13 @@ fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response 
         } else {
             (7.0, 10.0)
         };
-        p.with_clip_rect(
-            rect.shrink2(vec2(4.0, 0.0))
-                .with_max_x(rect.right() - arrow_x - 8.0),
-        )
-        .text(
+        clipped_text(
+            p,
             pos2(rect.left() + text_x, rect.center().y),
-            Align2::LEFT_CENTER,
             text,
             theme::body(),
             ink,
+            rect.width() - text_x - arrow_x - 7.0,
         );
         let at = pos2(rect.right() - arrow_x, rect.center().y);
         if height > 18.0 {
