@@ -95,7 +95,7 @@ fn opening_a_project_reports_missing_fonts_only_when_enabled() {
     let path = dir.path().join("字幕.bae");
     h.state_mut().dialogs.save.push_back(Some(path.clone()));
     h.state_mut().dispatch(Invocation::new(ids::SAVE_AS));
-    assert!(path.join("project.json").is_file());
+    assert!(path.is_file());
     let open = Invocation::with_params(ids::OPEN_PROJECT, serde_json::json!({"path": path}));
     h.state_mut().dispatch(open.clone());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(45);
