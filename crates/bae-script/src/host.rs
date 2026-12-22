@@ -1165,9 +1165,12 @@ impl RunState<'_, '_, '_> {
             .unwrap_or_default()
             .to_owned();
         let params: Vec<Json> = match (self.env.effects)(&match_name) {
+            // As AE numbers them (and expressions do): without BAE's own
+            // helpers, the Input Stage menu beside a layer parameter.
             Some(def) => def
                 .params
                 .iter()
+                .filter(|p| def.plugin.is_some() || p.match_name.is_some() || !p.flags.hidden)
                 .map(|p| {
                     json!({
                         "name": p.name,
