@@ -1,7 +1,8 @@
 # Plays ten 4K movies in a 240 fps comp in the real window and prints what it got to show, the decoders, and how busy
 # the graphics card was (docs/perf.md). Settings go to a folder of their own; a BAE that is already open stays as it is.
 #   powershell -ExecutionPolicy Bypass -File tools\perf\play-report.ps1 -Footage D:\movies
-param([Parameter(Mandatory)][string]$Footage, [int]$Seconds = 15, [int]$Fps = 240, [int]$Streams = 10, [string]$Exe)
+param([Parameter(Mandatory)][string]$Footage, [int]$Seconds = 15, [int]$Fps = 240, [int]$Streams = 10,
+    [string]$Exe, [string]$Settings)
 $ErrorActionPreference = 'Stop'
 if (-not $Exe) {
     cargo build --release -p bae
@@ -11,7 +12,8 @@ if (-not $Exe) {
 }
 $work = Join-Path $env:TEMP "bae-play-report-$PID"
 New-Item -ItemType Directory $work | Out-Null
-$env:BAE_HOME = Join-Path $work 'home'
+# -Settings: a folder of its own that stays, with the decoder component for 10-bit 4:2:2 H.264 in data\Decoders.
+$env:BAE_HOME = if ($Settings) { $Settings } else { Join-Path $work 'home' }
 $env:BAE_PLAY_REPORT = $Seconds; $env:BAE_PLAY_FOOTAGE = $Footage; $env:BAE_PLAY_FPS = $Fps; $env:BAE_PLAY_STREAMS = $Streams
 $query = '--query-gpu=utilization.gpu,utilization.decoder,memory.used', '--format=csv,noheader,nounits', '-lms', '500'
 $smi = Start-Process nvidia-smi -ArgumentList $query -RedirectStandardOutput "$work\gpu.csv" -PassThru -WindowStyle Hidden
