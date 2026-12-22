@@ -1,65 +1,204 @@
-<div align="center">
+<h1 align="center">
+  <img src="assets/icons/app/bae.svg" alt="" width="56" valign="middle"> BAE
+</h1>
 
-<img src="assets/icons/app/bae.svg" width="88" alt="BAE icon">
+<p align="center">
+  <!-- Add the star and download badges back once the numbers are worth showing. -->
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B6BFF?style=flat&labelColor=24292f" alt="License: Apache-2.0"></a>
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-3B6BFF?style=flat" alt="Runs on macOS and Windows">
+</p>
 
-# BAE
+<p align="center"><sub><a href="README.md">中文</a> · English</sub></p>
 
-**A free, open-source alternative to After Effects. Runs on Mac and Windows and opens your .aep projects directly.**
+<h2 align="center">A free, open-source After Effects alternative.</h2>
 
-Better After Effects · [中文](README.md)
+<p align="center">
+  Open your .aep directly and keep your AE plug-ins and scripts.<br>
+  Several people can edit one project, and AI can lend a hand.
+</p>
 
-</div>
+<!-- Point "See how it works" at the film once it is out. -->
+<h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/latest"><ins>Download BAE</ins></a> &nbsp;·&nbsp; <a href="#what-it-does"><ins>See how it works →</ins></a></h3>
 
-![The BAE workspace: Project panel, Composition viewer, Timeline and Version History](docs/images/bae-main.webp)
+<p align="center">
+  <img src="docs/images/bae-hero.jpg" alt="BAE with the blue motion project: composition, timeline and Properties panel; bottom right, the real record of Claude's MCP calls that built this project" width="960">
+</p>
 
-<div align="center">
+## What it does
 
 <table>
 <tr>
-<td align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/latest"><b>Download for Mac</b></a><br><sub>Apple silicon · macOS 12 or later</sub></td>
-<td align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/latest"><b>Download for Windows</b></a><br><sub>Windows 10 / 11 · 64-bit</sub></td>
+<td width="50%" valign="middle">
+
+### Open .aep, save .aep
+
+Open your AE project in BAE with its layers, keyframes, expressions, masks and effects. Save back to .aep; a backup is kept before the original is overwritten.
+
+[Docs →](docs/user/ae-interop.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-aep.webp" type="image/webp"><img src="docs/images/feat-aep.jpg" alt="An .aep made in AE opens in BAE; the title keyframes, a dot expression, the panel mask and the background effect are revealed one by one" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Your AE plug-ins and scripts
+
+Third-party effect plug-ins in the AE plug-ins folder just work, and so do .jsx scripts, ScriptUI and CEP extension panels. Here a script colours 30 layers.
+
+[Docs →](docs/releases/0.2.0.md#ae-插件和脚本)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-script.webp" type="image/webp"><img src="docs/images/feat-script.jpg" alt="After rainbow-labels.jsx runs, the layer bars change from one colour to a different colour per layer and the script reports what it did" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Graph Editor
+
+Drag a keyframe's Bezier handle and the curve and the picture follow live.
+
+[Docs →](docs/ui/motion-parity.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-graph.webp" type="image/webp"><img src="docs/images/feat-graph.jpg" alt="Dragging a keyframe's Bezier handle in the Graph Editor while the curve and the viewer follow" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Edit together
+
+Put the project in a shared folder (a NAS, for example) and open it: you see which layer others are changing and where their pointers are.
+
+[Docs →](docs/user/collab.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-collab.webp" type="image/webp"><img src="docs/images/feat-collab.jpg" alt="In the viewer, the text someone else is editing carries their name" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Let AI do the work
+
+BAE has an MCP endpoint. The clip shows Claude's MCP calls building this blue animation from an empty project, at 4× speed; every step can be seen and undone.
+
+[Docs →](docs/agent-guide/connect-claude-code.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-agent.webp" type="image/webp"><img src="docs/images/feat-agent.jpg" alt="Claude adds tiles to the composition over MCP; a claude-code tag shows the step it is doing" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Versions and branches
+
+Save named versions and restore one with a click; start a branch to try another direction without touching the main line.
+
+[Docs →](docs/user/collab.md#版本和分支)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-history.webp" type="image/webp"><img src="docs/images/feat-history.jpg" alt="Restoring the version "初稿：宝蓝" turns the background from purple back to royal blue" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Pack only what is used
+
+Collect the project and its footage into one .baez; with trimming on, long clips keep only the seconds used. A 344 MB video using 4 seconds packed to 23 MB.
+
+[Docs →](docs/releases/0.2.0.md#界面与工作区)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-pack.webp" type="image/webp"><img src="docs/images/feat-pack.jpg" alt="The Pack Project dialog with trimming turned on, saving one .baez" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### Skins
+
+Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord style skins, and you can tune the colours.
+
+[Docs →](docs/ui/skins.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-skins.webp" type="image/webp"><img src="docs/images/feat-skins.jpg" alt="The same corner of the window in the BAE, VS Code dark and light, Claude Code, Dracula and Nord skins" width="100%"></picture>
+</td>
 </tr>
 </table>
 
-<sub>This is a development release (0.2.0) and it has bugs. <a href="docs/releases/0.2.0.md">0.2.0 release notes</a> · <a href="CHANGELOG.md">Changelog</a> (both in Chinese)</sub>
+<!-- Speed comparison with AE: add it here once the official benchmark is out. -->
 
-</div>
+### And also
 
-**First launch on a Mac**: the app is not notarized by Apple, so macOS asks you to allow it once.
+- **AE animation presets**: the 621 `.ffx` presets that come with AE are read and applied, with the same expression values as in AE.
+- **Expressions**: common code is compiled; error messages and `wiggle` / `noise` values match AE.
+- **3D**: 3D model layers (glTF, GLB, OBJ), shadows, extruded and bevelled text and shapes, environment lighting.
+- **Tracking and roto**: 3D Camera Tracker, Warp Stabilizer, Roto Brush and Refine Edge, Content-Aware Fill.
+- **Text**: vertical text, per-character 3D, text animators and selectors; newly installed fonts work right away.
+- **Render Queue**: AE 26's layout, H.264, HEVC and image sequences; `bae render` on the command line for batches.
+- **MCP tools**: assistants can read the project, create comps and layers, add effects, set keyframes, save versions and undo.
+- **Chinese and English UI**: AE's official Chinese terms; switch languages without restarting.
 
-1. Open the `.dmg`, drag BAE into Applications and open it. When macOS says it cannot verify the app, close the message.
+## What it opens
+
+- Projects　`.aep` `.bae` `.baez`
+- Scripts and extensions　`.jsx` `.jsxbin`　CEP panels
+- Plug-ins　`.aex` (Windows)　`.plugin` (Mac)
+- Video　`.mov` `.mp4` `.m4v` (ProRes, H.264, HEVC, QuickTime Animation)
+- Images　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
+- Vector　`.ai` `.pdf`
+- 3D models　`.gltf` `.glb` `.obj`
+- Audio　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
+- Data　`.json` `.csv`
+
+Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / TIFF / EXR sequences, WAV, and AE scripts (`.jsx`) and Lottie (`.json`).
+
+## Install
+
+Download from [Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/latest). This is a development release (0.2.0) and it has bugs.
+
+- **Mac**: `aarch64-macos.dmg`, Apple silicon, macOS 12 or later. Drag BAE into Applications.
+- **Windows**: `x86_64-windows.zip`, Windows 10 / 11, 64-bit. Unzip everything and run `bae.exe`.
+
+<details>
+<summary>Mac blocks the first launch? Read this</summary>
+
+The app is not notarized by Apple, so allow it once:
+
+1. Open BAE. When macOS says it cannot verify the app, close the message.
 2. Open System Settings → Privacy & Security, scroll to the message about BAE and click Open Anyway.
 3. Confirm with Open. From then on BAE opens normally.
 
 On Windows, if you see "Windows protected your PC", click More info, then Run anyway.
 
-<p align="center">
-<img src="docs/images/bae-graph-editor.webp" width="560" alt="Dragging a keyframe's Bezier handle in the Graph Editor while the picture in the viewer follows">
-<br>
-<sub>Graph Editor: drag a keyframe's handle and the picture follows live.</sub>
-</p>
-
-## What it does
-
-- **Opens .aep and saves back to .aep.** Shapes, text, masks, effects and expressions come in; a timestamped backup is kept before the original is overwritten.
-- **Uses your AE plug-ins and scripts.** Third-party effect plug-ins in the AE plug-ins folder show up in the Effect menu, each in its own process, so a crashing plug-in does not take BAE down. `.jsx` scripts, ScriptUI panels and CEP extension panels run too.
-- **Runs on the GPU.** Preview, parameter drags and export run on Metal (Mac) or Direct3D 12 (Windows); changing one layer only redraws what it affects.
-- **Lets several people edit one project.** Put the project in a shared folder (a NAS, for example) and open it: you see where others are working and where their pointers are, with version history, branches and an activity log.
-- **Lets AI assistants work in it.** A running BAE has an MCP endpoint, so assistants such as Claude can create comps, add layers and effects and set keyframes in the open project. Every step is in the activity log and can be undone.
-- **Comes in several skins.** Besides the AE look there are BAE, VS Code, Codex, Claude Code, One Dark, Dracula, Nord and GitHub styles, and you can make your own.
-
-<!-- Speed comparison with AE: add the numbers here once the official benchmark is out. -->
+</details>
 
 ## Not there yet
 
-- Saving `.aep` has only been checked with AE 26.2.1 on the Mac. Some content (mesh warp, pseudo effects, Essential Graphics and a few more) cannot be written to `.aep` yet; BAE lists it before saving.
+- Saving `.aep` has only been checked with AE 26.2.1 on the Mac; mesh warp data, pseudo effects, Essential Graphics, disabled expressions and a few more cannot be written yet, and BAE lists them before saving.
 - Third-party plug-ins are being checked one by one; a few do not work on Windows yet.
-- Windows cannot decode H.264 4:2:2 10-bit footage yet.
-- Eight blend modes inside shape layers are drawn as Normal for now, with a warning.
+- Windows cannot decode H.264 4:2:2 10-bit footage yet; convert it to ProRes or H.264 4:2:0.
+- Floating panels on Windows are still drawn inside the main window.
+- No Intel Mac or Linux builds yet.
 
 ## Reporting a problem
 
-[Open an issue](https://github.com/FELIXDAD/betterAfterEffects/issues/new) with your OS and BAE version (About BAE), the steps, a screenshot or recording, the log (Mac: `~/Library/Logs/BAE/`, Windows: `%LOCALAPPDATA%\BAE\Logs\`, crash reports in `Crashes`), and if you can, the project or a small one that shows the problem.
+[Open an issue](https://github.com/FELIXDAD/betterAfterEffects/issues/new) with your OS and BAE version (About BAE), the steps, a screenshot or recording, the log (Mac: `~/Library/Logs/BAE/`, Windows: `%LOCALAPPDATA%\BAE\Logs\`), and if you can, a small project that shows the problem.
 
 ## For developers
 
@@ -67,6 +206,4 @@ On Windows, if you see "Windows protected your PC", click More info, then Run an
 
 ## License
 
-[Apache License 2.0](LICENSE).
-
-After Effects is a trademark of Adobe. BAE is an independent open-source project, not affiliated with or endorsed by Adobe.
+[Apache License 2.0](LICENSE). After Effects is a trademark of Adobe. BAE is an independent open-source project, not affiliated with or endorsed by Adobe.

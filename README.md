@@ -3,8 +3,7 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/FELIXDAD/betterAfterEffects/stargazers"><img src="https://img.shields.io/github/stars/FELIXDAD/betterAfterEffects?style=flat&label=%E2%98%85&color=3B6BFF&labelColor=24292f" alt="GitHub 星标"></a>
-  <a href="https://github.com/FELIXDAD/betterAfterEffects/releases"><img src="https://img.shields.io/github/downloads/FELIXDAD/betterAfterEffects/total?style=flat&label=%E4%B8%8B%E8%BD%BD&color=3B6BFF&labelColor=24292f" alt="下载次数"></a>
+  <!-- 星标和下载量等数字好看了再加回来：shields.io 的 github/stars 和 github/downloads/total。 -->
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-3B6BFF?style=flat&labelColor=24292f" alt="许可证 Apache-2.0"></a>
   <img src="https://img.shields.io/badge/macOS%20%7C%20Windows-3B6BFF?style=flat" alt="支持 macOS 和 Windows">
 </p>
@@ -22,7 +21,7 @@
 <h3 align="center"><a href="https://github.com/FELIXDAD/betterAfterEffects/releases/latest"><ins>下载 BAE</ins></a> &nbsp;·&nbsp; <a href="#能做什么"><ins>看看它怎么工作 →</ins></a></h3>
 
 <p align="center">
-  <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；前面的终端里是 Claude 通过 MCP 搭这个工程时的真实调用" width="960">
+  <img src="docs/images/bae-hero.jpg" alt="BAE 的主界面：蓝色动效工程的合成、时间轴和属性面板；右下是 Claude 通过 MCP 搭这个工程时的真实调用记录" width="960">
 </p>
 
 ## 能做什么
@@ -39,7 +38,7 @@
 
 </td>
 <td width="50%">
-<picture><source srcset="docs/images/feature-aep.webp" type="image/webp"><img src="docs/images/feature-aep.poster.jpg" alt="在 BAE 里打开一个 AE 做的 .aep：项目、11 个图层和画面都在" width="100%"></picture>
+<picture><source srcset="docs/images/feat-aep.webp" type="image/webp"><img src="docs/images/feat-aep.jpg" alt="打开一个 AE 做的 .aep，依次展开标题的关键帧、圆点的表达式、面板的蒙版和背景的效果" width="100%"></picture>
 </td>
 </tr>
 <tr>
@@ -47,29 +46,141 @@
 
 ### AE 插件和脚本接着用
 
-AE 插件文件夹里的第三方效果插件直接能用；.jsx 脚本、ScriptUI 和 CEP 扩展面板也能跑。动图里是用“文件 › 脚本”给 30 个图层上色。
+AE 插件文件夹里的第三方效果插件直接能用；.jsx 脚本、ScriptUI 和 CEP 扩展面板也能跑。动图里一个脚本给 30 个图层上了色。
 
 [文档 →](docs/releases/0.2.0.md#ae-插件和脚本)
 
 </td>
 <td width="50%">
-<picture><source srcset="docs/images/feature-script.webp" type="image/webp"><img src="docs/images/feature-script.poster.jpg" alt="从“文件 › 脚本”运行一个脚本，时间轴上图层的颜色跟着变" width="100%"></picture>
+<picture><source srcset="docs/images/feat-script.webp" type="image/webp"><img src="docs/images/feat-script.jpg" alt="运行 rainbow-labels.jsx 之后，时间轴上的图层条从一种颜色变成一层层不同的颜色，弹出脚本的结果" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 图表编辑器
+
+拖关键帧的贝塞尔手柄，速度曲线和画面实时跟着变。
+
+[文档 →](docs/ui/motion-parity.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-graph.webp" type="image/webp"><img src="docs/images/feat-graph.jpg" alt="在图表编辑器里拖关键帧的贝塞尔手柄，曲线和查看器里的画面跟着变" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 几个人一起改
+
+项目放在共享文件夹里（比如 NAS），各自打开就是一起改：看得到别人在改哪个图层、鼠标在哪。
+
+[文档 →](docs/user/collab.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-collab.webp" type="image/webp"><img src="docs/images/feat-collab.jpg" alt="查看器里，别人正在改的文字上标着他的名字" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 让 AI 动手
+
+BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步搭出这段蓝色动效（4 倍速），每一步都能看、能撤。
+
+[文档 →](docs/agent-guide/connect-claude-code.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-agent.webp" type="image/webp"><img src="docs/images/feat-agent.jpg" alt="Claude 通过 MCP 往合成里一层层加瓷砖，画面上标着 claude-code 正在做的那一步" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 版本历史和分支
+
+随时存一个有名字的版本，选中就能恢复；想试新方向就开个分支，不影响主线。
+
+[文档 →](docs/user/collab.md#版本和分支)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-history.webp" type="image/webp"><img src="docs/images/feat-history.jpg" alt="在版本历史里选中“初稿：宝蓝”，恢复后画面的底色从紫色变回宝蓝" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 打包只带用到的片段
+
+“打包项目”把工程和素材收成一个 .baez；勾上“整合并修剪”，长素材只留用到的几秒。例如 344 MB 的视频只用了 4 秒，打包后 23 MB。
+
+[文档 →](docs/releases/0.2.0.md#界面与工作区)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-pack.webp" type="image/webp"><img src="docs/images/feat-pack.jpg" alt="打包项目对话框：勾上“整合并修剪”，存成单个 .baez" width="100%"></picture>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="middle">
+
+### 换一身界面
+
+除了 AE 原来的样子，还有 BAE、VS Code、Codex、Claude Code、Dracula、Nord 等风格的皮肤，也能自己调颜色。
+
+[文档 →](docs/ui/skins.md)
+
+</td>
+<td width="50%">
+<picture><source srcset="docs/images/feat-skins.webp" type="image/webp"><img src="docs/images/feat-skins.jpg" alt="同一处界面在 BAE、VS Code 深色和浅色、Claude Code、Dracula、Nord 皮肤下的样子" width="100%"></picture>
 </td>
 </tr>
 </table>
 
-<!-- 其余几行（图表编辑器、一起改、让 AI 动手、版本历史、打包、换皮肤）等主图和前两行确认后再加。 -->
+<!-- 和 AE 的速度对比：正式跑分出来后放在这里。 -->
+
+### 还有这些
+
+- **AE 动画预设**：AE 自带的 621 个 `.ffx` 预设能读出并应用，表达式的值和 AE 一样。
+- **表达式**：常见写法编译执行，报错文字和 `wiggle`、`noise` 的取值和 AE 一样。
+- **三维**：3D 模型图层（glTF、GLB、OBJ）、阴影、文字和形状的挤出与斜面、环境光照明。
+- **跟踪和抠像**：3D 摄像机跟踪器、变形稳定器、Roto 笔刷和调整边缘、内容识别填充。
+- **文字**：直排文字、逐字 3D、文字动画器和选择器，新装的字体马上能用。
+- **渲染队列**：AE 26 的布局，导出 H.264、HEVC 和图片序列；命令行 `bae render` 能批量渲染。
+- **MCP 工具**：AI 助手能读工程、建合成和图层、加效果、设关键帧、存版本、撤回。
+- **中文界面**：菜单和术语按 AE 官方中文版，中英文随时切换，不用重启。
+
+## 能打开什么
+
+- 工程　`.aep` `.bae` `.baez`
+- 脚本和扩展　`.jsx` `.jsxbin`　CEP 扩展面板
+- 插件　`.aex`（Windows）　`.plugin`（Mac）
+- 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）
+- 图片　`.png` `.jpg` `.tif` `.exr` `.dpx` `.psd` `.psb` `.webp`
+- 矢量　`.ai` `.pdf`
+- 三维模型　`.gltf` `.glb` `.obj`
+- 声音　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
+- 数据　`.json` `.csv`
+
+导出：MP4 和 MOV（H.264、HEVC，Mac 上还有 ProRes）、PNG / TIFF / EXR 序列、WAV，另外能导出 AE 脚本 `.jsx` 和 Lottie `.json`。
 
 ## 安装
 
-到 [GitHub Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/latest) 下载：Mac 选 `aarch64-macos.dmg`（Apple 芯片，macOS 12 及以上），Windows 选 `x86_64-windows.zip`（Windows 10 / 11，64 位）。现在是开发版（0.2.0），会有 bug。
+到 [Releases](https://github.com/FELIXDAD/betterAfterEffects/releases/latest) 下载。现在是开发版（0.2.0），会有 bug。
+
+- **Mac**：`aarch64-macos.dmg`，Apple 芯片，macOS 12 及以上。打开后把 BAE 拖进“应用程序”。
+- **Windows**：`x86_64-windows.zip`，Windows 10 / 11，64 位。完整解压后双击 `bae.exe`。
 
 <details>
 <summary>Mac 第一次打开被拦住？看这里</summary>
 
 安装包没有经过苹果公证，要放行一次：
 
-1. 打开 `.dmg`，把 BAE 拖进“应用程序”，然后双击打开。系统说无法验证这个应用时，先关掉提示。
+1. 双击打开 BAE。系统说无法验证这个应用时，先关掉提示。
 2. 打开“系统设置 → 隐私与安全性”，往下找到关于 BAE 的提示，点“仍要打开”。
 3. 再确认一次“打开”。之后就能直接打开了。
 
@@ -77,26 +188,19 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 
 </details>
 
-详细步骤见 [安装和第一次打开](docs/user/install.md)，改了什么见 [0.2.0 发布说明](docs/releases/0.2.0.md) 和 [更新记录](CHANGELOG.md)。
+详细步骤见 [安装和第一次打开](docs/user/install.md)；改了什么见 [0.2.0 发布说明](docs/releases/0.2.0.md) 和 [更新记录](CHANGELOG.md)。
 
 ## 还不行的
 
-- 存回 `.aep` 只在 Mac 版 AE 26.2.1 上验证过。网格变形的数据、伪效果、基本图形、停用的表达式等还写不进 `.aep`，保存前会全部列出来。
+- 存回 `.aep` 只在 Mac 版 AE 26.2.1 上验证过；网格变形的数据、伪效果、基本图形、停用的表达式等还写不进去，保存前会列出来。
 - 第三方插件还在一款一款地验证，Windows 上有几款还不能用。
 - Windows 上还解不了 H.264 4:2:2 10 位的素材，要先转成 ProRes 或 H.264 4:2:0。
 - 浮动面板在 Windows 上还画在主窗口里，独立窗口目前只有 Mac 版。
 - 还没有 Intel Mac 和 Linux 的安装包。
 
-完整的列表在 [0.2.0 发布说明](docs/releases/0.2.0.md#已知问题与限制)。
-
 ## 遇到问题
 
-到 [Issues](https://github.com/FELIXDAD/betterAfterEffects/issues/new) 提一个，写清楚：
-
-- 系统和版本：macOS 或 Windows 的版本号，BAE 的版本（“关于 BAE”里有）。
-- 怎么做会出问题，最好附截图或录屏。
-- 日志：Mac 在 `~/Library/Logs/BAE/`，Windows 在 `%LOCALAPPDATA%\BAE\Logs\`，崩溃报告在里面的 `Crashes` 文件夹。
-- 能的话附上工程，或者一个能复现问题的小工程。
+到 [Issues](https://github.com/FELIXDAD/betterAfterEffects/issues/new) 提一个，附上：系统和 BAE 的版本（“关于 BAE”里有）、怎么做会出问题、截图或录屏、日志（Mac 在 `~/Library/Logs/BAE/`，Windows 在 `%LOCALAPPDATA%\BAE\Logs\`），能的话再附一个能复现问题的小工程。
 
 ## 给开发者
 
@@ -104,6 +208,4 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 
 ## 许可证
 
-[Apache License 2.0](LICENSE)。
-
-After Effects 是 Adobe 的商标。BAE 是独立的开源项目，和 Adobe 没有关系，也没有得到 Adobe 的认可。
+[Apache License 2.0](LICENSE)。After Effects 是 Adobe 的商标；BAE 是独立的开源项目，和 Adobe 没有关系，也没有得到 Adobe 的认可。
