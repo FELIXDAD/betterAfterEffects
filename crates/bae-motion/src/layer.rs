@@ -810,23 +810,38 @@ impl CopyNames {
     /// source (footage, solid, comp) is `source` (AE 26.2): a layer still named
     /// after its source keeps the name; any other gets the next number.
     fn copy(&mut self, stage: &Stage, name: &str, source: Option<&PrimPath>) -> String {
-        if source.is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name) {
-            match &mut self.taken {
-                Some(taken) => _ = taken.insert(name.to_owned()),
-                None => self.given.push(name.to_owned()),
-            }
-            return name.to_owned();
+        match self.keeps_its_source_name(stage, name, source) {
+            true => name.to_owned(),
+            false => self.numbered(stage, name),
         }
-        self.numbered(stage, name)
     }
 
     /// Like [`Self::copy`] for a pasted layer: a name that is free in this comp
     /// stays (AE).
     fn pasted(&mut self, stage: &Stage, name: &str, source: Option<&PrimPath>) -> String {
-        if self.taken(stage).insert(name.to_owned()) {
+        if self.keeps_its_source_name(stage, name, source)
+            || self.taken(stage).insert(name.to_owned())
+        {
             return name.to_owned();
         }
-        self.copy(stage, name, source)
+        self.numbered(stage, name)
+    }
+
+    /// Whether `source` has that name: the copy gets it, too.
+    fn keeps_its_source_name(
+        &mut self,
+        stage: &Stage,
+        name: &str,
+        source: Option<&PrimPath>,
+    ) -> bool {
+        let is =
+            source.is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name);
+        match &mut self.taken {
+            _ if !is => {}
+            Some(taken) => _ = taken.insert(name.to_owned()),
+            None => self.given.push(name.to_owned()),
+        }
+        is
     }
 
     /// The names of all layers and those given.
