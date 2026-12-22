@@ -13,6 +13,8 @@ publish.workspace = true
 flate2.workspace = true
 effectcraft-psd.workspace = true
 bae-anim.workspace = true
+# The working spaces' definitions (no GPU without its `media` feature).
+bae-color.workspace = true
 bae-model.workspace = true
 bae-interop-psd.workspace = true
 glam.workspace = true
