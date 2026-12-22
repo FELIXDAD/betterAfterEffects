@@ -1,0 +1,51 @@
+# The Windows part of `ci.yml`'s full tests in six jobs side by side: under an hour instead of two and a half. Only on
+# branches made for it: `release/*-splitN`.
+name: Full tests, split
+
+on:
+  push:
+    branches: ['release/*-split*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ui-motion, args: '-p bae-ui-motion', layer: true }
+          - { name: app, args: '-p bae', layer: false }
+          - { name: render, args: '-p bae-render', layer: true }
+          - { name: media and plug-ins, args: '-p bae-media -p bae-gpu -p bae-vector -p bae-text -p bae-vision -p bae-plugin -p bae-aex -p bae-aex-host -p bae-aex-runner', layer: true }
+          - { name: the rest, args: '--workspace --exclude bae-ui-motion --exclude bae --exclude bae-render --exclude bae-effects --exclude bae-media --exclude bae-gpu --exclude bae-vector --exclude bae-text --exclude bae-vision --exclude bae-plugin --exclude bae-aex --exclude bae-aex-host --exclude bae-aex-runner', layer: false }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Test
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: cargo test ${{ matrix.args }} --locked --no-fail-fast
+      - name: Test with the D3D12 debug layer
+        if: ${{ !cancelled() && matrix.layer }}
+        env:
+          BAE_GPU_VALIDATION: '1'
+        run: cargo test ${{ matrix.args }} --locked --no-fail-fast
