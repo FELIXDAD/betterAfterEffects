@@ -1427,6 +1427,10 @@ fn model_matrix(layer: &RenderLayer, model: &crate::model::Model) -> DMat4 {
 /// grows to 1000 pixels.
 const MAX_DOF_RADIUS: f64 = 500.0 * std::f64::consts::SQRT_2;
 
+/// How far past the frame a layer out of focus is drawn for its blur at the
+/// frame's edges (space pixels).
+const MAX_DOF_MARGIN: f64 = 256.0;
+
 /// The blur's diameter far away ([`DepthBlurNode::coc`]) and the iris drawn,
 /// measured in AE 26.2.1 (AE-CMP-421): a thin lens whose focal length is a
 /// tenth of the camera's Zoom at Blur Level 100, focused at Focus Distance.
@@ -1451,6 +1455,77 @@ fn lens(camera: &crate::camera::Camera) -> (f64, bae_anim::Iris) {
     iris.roundness = 0.0;
     iris.aspect_ratio = 1.0;
     (coc * std::f64::consts::SQRT_2, iris)
+}
+
+/// How out of focus a 3D layer is: its plane and the camera's lens
+/// ([`DepthBlurNode`]'s fields).
+struct Defocus {
+    inv_depth: [f64; 3],
+    focus: f64,
+    coc: f64,
+    iris: bae_anim::Iris,
+}
+
+impl Defocus {
+    /// Of layer `index` of `comp`; `None` when the camera has no depth of
+    /// field or the layer is drawn without one.
+    fn of(comp: &RenderComp, index: usize) -> Option<Self> {
+        let camera = comp.view_camera();
+        let layer = &comp.layers[index];
+        let matrix = layer.matrix_3d?;
+        if matches!(
+            layer.content,
+            LayerContent::Model(_) | LayerContent::Mesh(_)
+        ) || !camera.depth_of_field
+            || camera.projection != crate::camera::Projection::Perspective
+            || camera.focus_distance <= 0.0
+            || camera.aperture <= 0.0
+            || camera.blur_level <= 0.0
+        {
+            return None;
+        }
+        let (coc, iris) = lens(&camera);
+        // The plane's homography has the camera depth as w, so 1 / depth is
+        // affine on screen (composite pixels are comp pixels).
+        let size = DVec2::new(f64::from(comp.width), f64::from(comp.height));
+        let inv = camera.plane_homography(&matrix, size).inverse();
+        Some(Self {
+            inv_depth: [inv.x_axis.z, inv.y_axis.z, inv.z_axis.z],
+            focus: camera.focus_distance,
+            coc,
+            iris,
+        })
+    }
+
+    /// The largest blur radius over `area` (space pixels): at a corner.
+    fn radius(&self, area: &IRect, scale: f64) -> f64 {
+        let [a, b, c] = self.inv_depth;
+        let at = |(x, y): (i32, i32)| {
+            let inv_z = a * f64::from(x) * scale + b * f64::from(y) * scale + c;
+            if inv_z <= 0.0 || 1.0 / inv_z <= crate::camera::NEAR {
+                return MAX_DOF_RADIUS;
+            }
+            let off = (1.0 - self.focus * inv_z).abs();
+            if off < 1e-9 {
+                0.0
+            } else {
+                0.5 * self.coc * off
+            }
+        };
+        let (left, right) = ((area.x0, area.y0), (area.x1, area.y1));
+        let corners = [left, (right.0, left.1), (left.0, right.1), right];
+        let largest = corners.into_iter().map(at).fold(0.0, f64::max);
+        largest.min(MAX_DOF_RADIUS)
+    }
+
+    /// `canvas` and what lies so near to it that the blur brings it in.
+    fn seen(&self, canvas: IRect, scale: f64) -> IRect {
+        let radius = self.radius(&canvas, scale);
+        if radius < 0.5 * scale {
+            return canvas;
+        }
+        canvas.inflate((radius.min(MAX_DOF_MARGIN) / scale).ceil() as i32 + 1)
+    }
 }
 
 /// Camera depth over a plane (layer pixels → comp space `matrix`) on
@@ -1970,7 +2045,9 @@ impl Builder<'_, '_> {
         for &index in indices {
             let layer = &comp.layers[index];
             let mut visiting = vec![index];
-            match self.layer_op(comp, index, canvas, scale, depth, &mut visiting)? {
+            let defocus = Defocus::of(comp, index);
+            let seen = defocus.map_or(canvas, |d| d.seen(canvas, scale));
+            match self.layer_op(comp, index, seen, scale, depth, &mut visiting)? {
                 Some(op) => planned.push((index, op)),
                 None if layer.blend_mode.is_stencil()
                     && !matches!(layer.content, LayerContent::None) =>
@@ -2513,64 +2590,30 @@ impl Builder<'_, '_> {
         scale: f64,
         depth: usize,
     ) -> LayerOp {
-        let camera = comp.view_camera();
-        let Some(matrix) = comp.layers[index].matrix_3d.filter(|_| {
-            !matches!(
-                comp.layers[index].content,
-                LayerContent::Model(_) | LayerContent::Mesh(_)
-            )
-        }) else {
+        let mut op = op;
+        let defocus = Defocus::of(comp, index)
+            .filter(|_| !op.blend.is_stencil() && !op.preserve_transparency);
+        let radius = defocus.as_ref().map(|d| d.radius(&op.bounds, scale));
+        // Under half a texel everywhere: sharp.
+        let blurred = defocus.zip(radius).filter(|(_, r)| *r >= 0.5 * scale);
+        let Some((defocus, max_radius)) = blurred else {
+            op.bounds = op.bounds.intersect(&canvas);
             return op;
         };
-        if !camera.depth_of_field
-            || camera.projection != crate::camera::Projection::Perspective
-            || camera.focus_distance <= 0.0
-            || camera.aperture <= 0.0
-            || camera.blur_level <= 0.0
-            || op.blend.is_stencil()
-            || op.preserve_transparency
-        {
-            return op;
-        }
-        let focus = camera.focus_distance;
-        let (coc, iris) = lens(&camera);
-        // The plane's homography has the camera depth as w, so 1 / depth is
-        // affine on screen (composite pixels are comp pixels).
-        let size = DVec2::new(f64::from(comp.width), f64::from(comp.height));
-        let inv = camera.plane_homography(&matrix, size).inverse();
-        let inv_depth = [inv.x_axis.z, inv.y_axis.z, inv.z_axis.z];
-        // The blur is largest at a corner of the drawn area.
-        let b = op.bounds;
-        let max_radius = [(b.x0, b.y0), (b.x1, b.y0), (b.x0, b.y1), (b.x1, b.y1)]
-            .into_iter()
-            .map(|(x, y)| {
-                let (x, y) = (f64::from(x) * scale, f64::from(y) * scale);
-                let inv_z = inv_depth[0] * x + inv_depth[1] * y + inv_depth[2];
-                if inv_z <= 0.0 || 1.0 / inv_z <= crate::camera::NEAR {
-                    MAX_DOF_RADIUS
-                } else if (1.0 - focus * inv_z).abs() < 1e-9 {
-                    0.0
-                } else {
-                    0.5 * coc * (1.0 - focus * inv_z).abs()
-                }
-            })
-            .fold(0.0, f64::max)
-            .min(MAX_DOF_RADIUS);
-        // Under half a texel everywhere: sharp.
-        if max_radius < 0.5 * scale {
-            return op;
-        }
         let grow = (max_radius / scale).ceil() as i32 + 1;
-        let rect = IRect::new(
-            op.bounds.x0 - grow,
-            op.bounds.y0 - grow,
-            op.bounds.x1 + grow,
-            op.bounds.y1 + grow,
-        )
-        .intersect(&canvas);
-        if rect.is_empty() {
+        let rect = op.bounds.inflate(grow);
+        let rect = rect.intersect(&defocus.seen(canvas, scale));
+        let bounds = rect.intersect(&canvas);
+        if bounds.is_empty() {
+            op.bounds = bounds;
             return op;
         }
+        let Defocus {
+            inv_depth,
+            focus,
+            coc,
+            iris,
+        } = defocus;
         let blend = op.blend;
         let dissolve_seed = op.dissolve_seed;
         let layer = op.layer.clone();
@@ -2630,7 +2673,7 @@ impl Builder<'_, '_> {
             preserve_transparency: false,
             matte: None,
             mask: None,
-            bounds: rect,
+            bounds,
             content: Rect::new(
                 f64::from(rect.x0) * scale,
                 f64::from(rect.y0) * scale,
