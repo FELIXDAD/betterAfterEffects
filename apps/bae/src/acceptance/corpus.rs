@@ -1,0 +1,165 @@
+//! Real projects, one after the other: each is opened in the whole window,
+//! its comps are shown, and it is saved as `.bae` and `.aep` and opened again.
+//! Nothing is written next to a project: copies go to a folder of the test.
+//!
+//! ```text
+//! BAE_CORPUS=list.txt cargo test --release -p bae corpus -- --ignored --nocapture
+//! ```
+//!
+//! `list.txt`: a path per line. Prints a line per project; what went wrong is
+//! marked `!!`. `BAE_CORPUS_PART=2/6`: the second of six parts.
+
+use std::time::{Duration, Instant};
+
+use super::*;
+
+/// Comps shown per project, the ones with the most layers first.
+const COMPS: usize = 6;
+/// UI frames each is shown for.
+const FRAMES: usize = 12;
+
+struct Counts {
+    comps: usize,
+    layers: usize,
+    effects: usize,
+}
+
+fn counts(stage: &Stage) -> Counts {
+    let comps = bae_motion::query::comps(stage);
+    let layers: Vec<_> = (comps.iter())
+        .flat_map(|c| bae_motion::query::comp_layers(stage, c))
+        .collect();
+    let effects = |l| bae_motion::effect::effects_of(stage, l).len();
+    Counts {
+        comps: comps.len(),
+        effects: layers.iter().map(effects).sum(),
+        layers: layers.len(),
+    }
+}
+
+fn open(file: &Path, notes: &mut Vec<String>) -> Ui {
+    let mut gui = Gui::new();
+    gui.with_gpu();
+    let mut h = gui_with(gui);
+    h.state_mut().dialogs.open.push_back(Some(file.to_owned()));
+    h.state_mut().invoke(Invocation::new(ids::OPEN_PROJECT));
+    settle(&mut h);
+    notes.extend(h.state().dialogs.errors.iter().map(|e| format!("!! {e}")));
+    h
+}
+
+fn one(file: &Path, dir: &Path, notes: &mut Vec<String>) {
+    let began = Instant::now();
+    let copy = dir.join(file.file_name().unwrap());
+    if let Err(e) = std::fs::copy(file, &copy) {
+        notes.push(format!("not copied: {e}"));
+        return;
+    }
+    let mut h = open(&copy, notes);
+    let there = counts(h.state().stage());
+    notes.push(format!(
+        "{} comps, {} layers, {} effects, open in {:.1} s",
+        there.comps,
+        there.layers,
+        there.effects,
+        began.elapsed().as_secs_f64()
+    ));
+    if there.comps == 0 {
+        return;
+    }
+
+    let mut comps = bae_motion::query::comps(h.state().stage());
+    comps.sort_by_key(|c| {
+        std::cmp::Reverse(bae_motion::query::comp_layers(h.state().stage(), c).len())
+    });
+    for comp in comps.iter().take(COMPS) {
+        let began = Instant::now();
+        let name = h.state().name(comp);
+        h.state().session().lock().open_comp(comp);
+        let mut slowest = Duration::ZERO;
+        for _ in 0..FRAMES {
+            let began = Instant::now();
+            frame(&mut h);
+            slowest = slowest.max(began.elapsed());
+        }
+        if slowest > Duration::from_secs(2) {
+            notes.push(format!("!! {name}: a UI frame of {slowest:.1?}"));
+        }
+        let errors = h.state().session().lock().expr_errors.len();
+        if errors > 0 {
+            notes.push(format!("{name}: {errors} expression errors"));
+        }
+        let _ = began;
+    }
+
+    // As BAE's own project, and back.
+    let before = monkey::lines(h.state().stage());
+    let bae = dir.join("saved.bae");
+    if let Err(e) = h.state_mut().doc.save_as(&bae) {
+        notes.push(format!("!! not saved as .bae: {e:#}"));
+        return;
+    }
+    let again = open(&bae, notes);
+    if let Some(how) = monkey::difference(&before, &monkey::lines(again.state().stage())) {
+        notes.push(format!("!! .bae: not what was saved {how}"));
+    }
+    drop(again);
+
+    // As an AE project. What it cannot hold yet is told before anything is
+    // written.
+    let aep = dir.join("saved.aep");
+    match h.state_mut().doc.save_as(&aep) {
+        Err(e) => {
+            let why = format!("{e:#}");
+            let first: Vec<&str> = why.lines().take(3).collect();
+            notes.push(format!("no .aep: {}", first.join(" / ")));
+        }
+        Ok(()) => {
+            let again = open(&aep, notes);
+            let now = counts(again.state().stage());
+            if (now.comps, now.layers, now.effects) != (there.comps, there.layers, there.effects) {
+                notes.push(format!(
+                    "!! .aep: {} comps, {} layers, {} effects",
+                    now.comps, now.layers, now.effects
+                ));
+            } else {
+                notes.push(".aep ok".into());
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "opens the projects BAE_CORPUS lists"]
+fn every_project_opens_and_saves() {
+    let list = std::env::var_os("BAE_CORPUS").expect("BAE_CORPUS");
+    let list = std::fs::read_to_string(list).unwrap();
+    let files: Vec<&str> = (list.lines())
+        .map(|l| l.trim_start_matches('\u{feff}').trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    let (part, parts) = std::env::var("BAE_CORPUS_PART")
+        .ok()
+        .and_then(|p| {
+            let (a, b) = p.split_once('/')?;
+            Some((a.parse().ok()?, b.parse().ok()?))
+        })
+        .unwrap_or((1usize, 1usize));
+    for (i, file) in files.iter().enumerate() {
+        if i % parts != part - 1 {
+            continue;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut notes = Vec::new();
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            one(Path::new(file), dir.path(), &mut notes);
+        }));
+        if let Err(why) = done {
+            let why = (why.downcast_ref::<String>().map(String::as_str))
+                .or(why.downcast_ref::<&str>().copied())
+                .unwrap_or("?");
+            notes.push(format!("!! PANIC: {}", why.lines().next().unwrap_or("")));
+        }
+        println!("{i} {file}\n    {}", notes.join("\n    "));
+    }
+}

@@ -34,6 +34,7 @@ mod cep;
 mod classic_effects;
 mod collab_faces;
 mod comp_navigation;
+mod corpus;
 #[cfg(target_os = "macos")]
 mod dialogs;
 mod essential_graphics;
@@ -59,6 +60,7 @@ mod memory_preferences;
 #[cfg(any(target_os = "macos", windows))]
 mod menus;
 mod modal_text_edit;
+mod monkey;
 mod panel_parity;
 mod preference_controls;
 mod preview_preferences;
