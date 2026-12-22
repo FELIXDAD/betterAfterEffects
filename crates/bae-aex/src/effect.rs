@@ -567,12 +567,20 @@ fn own_runners_hold() -> u64 {
 }
 
 /// How many more runners that hold `each` there is memory for: of `free` in the
-/// system, [`LEAVE_FREE`] stays; `held` by all runners is at most `budget`.
-fn room_for(each: u64, free: Option<u64>, held: u64, budget: u64) -> usize {
+/// system, [`LEAVE_FREE`] stays; `held` by all runners is at most `budget`, but
+/// for the first `few`.
+fn room_for(each: u64, free: Option<u64>, held: u64, budget: u64, few: usize) -> usize {
     let each = each.max(1);
     let left = budget.saturating_sub(held) / each;
     let free = free.map_or(u64::MAX, |free| free.saturating_sub(LEAVE_FREE) / each);
-    left.min(free).min(64) as usize
+    left.max(few as u64).min(free).min(64) as usize
+}
+
+/// Runners rendering ahead a plug-in has whatever they hold, while the system
+/// has memory: one per 8 GiB, at most four (Deep Glow 2 at 4K holds 1.2 GB).
+fn few_runners() -> usize {
+    let memory = bae_platform::memory::total_bytes().unwrap_or(0);
+    ((memory >> 33) as usize).clamp(1, 4)
 }
 
 impl Plugin {
@@ -598,7 +606,9 @@ impl Plugin {
         let gone = ahead.leaving.len() as u64 * each;
         let held = (own_runners_hold() + slots.held()).saturating_sub(gone);
         let free = bae_platform::memory::available_bytes().map(|free| free + gone);
-        if held > ahead_budget() || free.is_some_and(|free| free < LEAVE_FREE) {
+        let others = ahead.runners.saturating_sub(ahead.leaving.len());
+        let too_much = held > ahead_budget() && others > few_runners();
+        if too_much || free.is_some_and(|free| free < LEAVE_FREE) {
             tracing::debug!("{}: a runner leaves, memory is short", self.name);
             ahead.leaving.push((runner, Instant::now()));
         } else {
@@ -940,12 +950,15 @@ impl Plugin {
         let charge = weighs.max(64 << 20);
         let held = own_runners_hold() + AHEAD_SLOTS.held();
         let free = bae_platform::memory::available_bytes();
-        let more = room_for(charge, free, held, ahead_budget());
+        let alive = (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len());
+        let few = few_runners().saturating_sub(alive);
+        let more = room_for(charge, free, held, ahead_budget(), few);
         if weighs == 0 || more == 0 {
             return;
         }
         let pool = pool.min(ahead.runners + ahead.starting + more);
-        let slots = Self::take_ahead_slots(&mut ahead, pool, &AHEAD_SLOTS, ahead_budget(), charge);
+        // (`more` looked at the budget.)
+        let slots = Self::take_ahead_slots(&mut ahead, pool, &AHEAD_SLOTS, u64::MAX, charge);
         if slots == 0 {
             return;
         }
@@ -2777,7 +2790,7 @@ mod tests {
         let (mb, gb) = (1u64 << 20, 1u64 << 30);
         // 16 GB: 2 GB for runners. Deep Glow 2 at 4K holds 1170 MB: its own
         // is all there is room for; S_Glow's 590 MB leave room for two more.
-        let room = |each, free, held| room_for(each, Some(free), held, 2 * gb);
+        let room = |each, free, held| room_for(each, Some(free), held, 2 * gb, 0);
         assert_eq!(room(1170 * mb, 8 * gb, 1170 * mb), 0);
         assert_eq!(room(590 * mb, 8 * gb, 590 * mb), 2);
         assert_eq!(room(64 * mb, 8 * gb, 34 * mb), 31);
@@ -2785,7 +2798,10 @@ mod tests {
         assert_eq!(room(64 * mb, 3 * gb + 200 * mb, 34 * mb), 3);
         assert_eq!(room(64 * mb, 2 * gb, 34 * mb), 0);
         // The system does not tell.
-        assert_eq!(room_for(590 * mb, None, 0, 2 * gb), 3);
+        assert_eq!(room_for(590 * mb, None, 0, 2 * gb, 0), 3);
+        // The first two are only for the system's memory to allow.
+        let few = |free| room_for(1170 * mb, Some(free), 1170 * mb, 2 * gb, 2);
+        assert_eq!([few(8 * gb), few(5 * gb), few(4 * gb)], [2, 1, 0]);
     }
 
     /// A plug-in starts only as many runners to render ahead as the memory
