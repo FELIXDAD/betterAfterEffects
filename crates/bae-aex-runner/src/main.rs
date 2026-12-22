@@ -13,8 +13,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
-    Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, LayerInfo,
-    LayerKind, Rect, Reply, Request,
+    Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, Kept,
+    KeptData, LayerInfo, LayerKind, Rect, Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{
@@ -257,7 +257,7 @@ fn try_cli(path: &Path) -> u8 {
             println!("  BAE does not register it: {e}");
             failed = true;
         }
-        let mut instance = match module.instance(0, &when, [64, 64]) {
+        let mut instance = match module.instance(0, &when, [64, 64], &Kept::default()) {
             Ok(i) => i,
             Err(e) => {
                 println!("  {e}");
@@ -432,27 +432,48 @@ fn scan_cli() -> u8 {
 struct State {
     module: Option<Module>,
     instances: HashMap<u64, Instance>,
+    kept: AllKept,
     shm: Option<Mapping>,
+}
+
+/// What the plug-in keeps of each instance, which BAE sends once.
+#[derive(Default)]
+struct AllKept(HashMap<u64, Kept>);
+
+impl AllKept {
+    /// `sent` about `instance`, with its data.
+    fn of(&mut self, instance: u64, sent: Kept) -> &Kept {
+        let has = self.0.entry(instance).or_default();
+        if has.id != sent.id {
+            *has = sent;
+        }
+        has
+    }
 }
 
 impl State {
     /// The loaded effect and instance `id` (set up on first use, on the
-    /// layer of `when`).
+    /// layer of `when`, and again when what the plug-in keeps of it is
+    /// another).
     fn instance(
         &mut self,
         id: u64,
         when: &When,
         input: [i32; 2],
+        kept: Kept,
     ) -> Result<(&Module, &mut Instance), String> {
+        let kept = self.kept.of(id, kept);
         let module = self.module.as_ref().ok_or("no effect loaded")?;
-        let instance = match self.instances.entry(id) {
-            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::hash_map::Entry::Vacant(e) => e.insert(
-                module
-                    .instance(id, when, input)
-                    .map_err(|e| e.to_string())?,
-            ),
-        };
+        if let Some(old) = self.instances.remove(&id) {
+            if old.kept == kept.id {
+                return Ok((module, self.instances.entry(id).or_insert(old)));
+            }
+            module.forget(old);
+        }
+        let instance = module
+            .instance(id, when, input, kept)
+            .map_err(|e| e.to_string())?;
+        let instance = self.instances.entry(id).or_insert(instance);
         Ok((module, instance))
     }
 
@@ -544,8 +565,10 @@ impl State {
                         linear: frame.linear,
                     };
                     let began = bae_aex_runner::timing_on().then(std::time::Instant::now);
+                    let size = [frame.width as i32, frame.height as i32];
+                    let kept = std::mem::take(&mut context.kept);
                     let rendered = match self
-                        .instance(instance, &when, [frame.width as i32, frame.height as i32])
+                        .instance(instance, &when, size, kept)
                         .map_err(bae_aex_runner::host::Error::Load)
                         .and_then(|(module, instance)| {
                             module.render(
@@ -602,8 +625,10 @@ impl State {
                     layer: frame.layer,
                     linear: frame.linear,
                 };
+                let size = [frame.width as i32, frame.height as i32];
+                let kept = std::mem::take(&mut context.kept);
                 match self
-                    .instance(instance, &when, [frame.width as i32, frame.height as i32])
+                    .instance(instance, &when, size, kept)
                     .map_err(bae_aex_runner::host::Error::Load)
                     .and_then(|(module, instance)| {
                         module.bounds(
@@ -631,6 +656,7 @@ impl State {
                 Reply::Failed("idle time is served by the runner's loop".into())
             }
             Request::Forget { instance } => {
+                self.kept.0.remove(&instance);
                 if let (Some(module), Some(i)) =
                     (self.module.as_ref(), self.instances.remove(&instance))
                 {
@@ -700,6 +726,7 @@ fn serve() -> u8 {
     };
     let mut state = State::default();
     let mut quiet: Option<((std::path::PathBuf, u32), Module, Editors)> = None;
+    let mut kept = AllKept::default();
     loop {
         let Ok(bytes) = read_message(&mut input) else {
             return 0;
@@ -716,8 +743,11 @@ fn serve() -> u8 {
             Request::Dialog {
                 plugin,
                 effect,
-                dialog,
+                mut dialog,
             } if dialog.action.is_quiet() => {
+                let instance = dialog.instance;
+                let sent = std::mem::take(&mut dialog.context.kept);
+                dialog.context.kept = kept.of(instance, sent).clone();
                 let key = (plugin, effect);
                 if quiet.as_ref().is_none_or(|(k, ..)| *k != key) {
                     if let Some((_, module, editors)) = quiet.take() {
@@ -747,7 +777,12 @@ fn serve() -> u8 {
                     _ => module.answer(*dialog, Asks::none()),
                 };
                 match answer {
-                    Ok(r) => Reply::Dialog(r),
+                    Ok(r) => {
+                        if let Some(KeptData(data)) = r.kept.clone() {
+                            kept.0.insert(instance, Kept::new(data));
+                        }
+                        Reply::Dialog(r)
+                    }
                     Err(e) => failure(e),
                 }
             }

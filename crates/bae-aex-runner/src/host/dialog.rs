@@ -277,13 +277,21 @@ impl Module {
             });
         }
         let (when, size) = Self::when_of(&dialog);
-        let instance = self.instance(1, &when, size)?;
-        let result = self
+        let mut instance = self.instance(1, &when, size, &dialog.context.kept)?;
+        // Which controls to show is no change.
+        let watched = dialog.action != DialogAction::Update;
+        let before = watched.then(|| self.flattened(&mut instance));
+        let mut result = self
             .interactive_call(&instance, when, size, &dialog, asks)
             .and_then(|mut call| {
                 let result = self.run_dialog(&mut call, when, dialog.action);
+                instance.sequence = call.sequence;
                 self.end_frame(&mut call, result)
             });
+        if let (Some(Ok(before)), Ok(result)) = (before, &mut result) {
+            let edited = !result.values.is_empty();
+            result.kept = self.changed(&mut instance, &before, edited);
+        }
         self.forget(instance);
         result
     }
@@ -423,6 +431,10 @@ impl Module {
                 result => result?,
             };
             result.message = c_text(&out.return_msg);
+            if !out.sequence_data.is_null() {
+                call.sequence = out.sequence_data;
+                data.sequence_data = out.sequence_data;
+            }
         }
         // UPDATE_PARAMS_UI may only update cosmetics. Capture authored data first.
         result.values = self.edited(call)?;

@@ -7,7 +7,7 @@
 
 use super::dialog::{Asks, ui};
 use super::*;
-use bae_aex_host::ipc::{Dialog, DialogResult};
+use bae_aex_host::ipc::{Dialog, DialogResult, Kept};
 use bae_aex_host::ui::{Over, UiAnswer, UiEvent, UiEventKind};
 
 /// AE's context of one effect in Effect Controls.
@@ -25,6 +25,8 @@ struct Editor {
     begun: bool,
     /// What it wants to have again with the next drag.
     refcon: [ae::A_intptr_t; 4],
+    /// What the plug-in kept of the effect before the button went down.
+    before: Option<Option<Vec<u8>>>,
 }
 
 /// The effects whose own controls are shown, the last used one at the end.
@@ -58,6 +60,7 @@ impl Editor {
             context,
             begun: false,
             refcon: [0; 4],
+            before: None,
         }
     }
 }
@@ -127,19 +130,47 @@ impl Module {
         crate::aegp::set_interface(event.interface);
         let (when, size) = Self::when_of(&dialog);
         let all = &mut editors.0;
-        let mut editor = match all.iter().position(|e| e.id == dialog.instance) {
-            Some(i) => all.remove(i),
+        let kept = &dialog.context.kept;
+        let mut editor = all
+            .iter()
+            .position(|e| e.id == dialog.instance)
+            .map(|i| all.remove(i));
+        // Undone, or changed in another panel.
+        let dragged = matches!(event.kind, UiEventKind::Drag { .. });
+        if let Some(old) = editor.take_if(|e| e.instance.kept != kept.id && !dragged) {
+            self.close(old);
+        }
+        let mut editor = match editor {
+            Some(editor) => editor,
             None => {
-                let instance = self.instance(1, &when, size)?;
+                let instance = self.instance(1, &when, size, kept)?;
                 Editor::new(dialog.instance, instance, event.over.is_some())
             }
         };
-        let done = self
+        if event.kind == UiEventKind::Click {
+            editor.before = self.flattened(&mut editor.instance).ok();
+        }
+        let mut done = self
             .interactive_call(&editor.instance, when, size, &dialog, asks)
             .and_then(|mut call| {
                 let result = self.run_event(&mut call, when, event, &mut editor);
                 self.end_frame(&mut call, result)
             });
+        if let Ok(DialogResult {
+            ui: Some(ui),
+            kept,
+            values,
+            ..
+        }) = &mut done
+            && event.kind.is_press()
+            && !(ui.drag && self.flattens_in_place())
+            && let Some(before) = &mut editor.before
+            && let Some(now) = self.changed(&mut editor.instance, before, !values.is_empty())
+        {
+            editor.instance.kept = Kept::new(now.0.clone()).id;
+            *before = Some(now.0.clone());
+            *kept = Some(now);
+        }
         all.push(editor);
         if all.len() > EDITORS {
             let oldest = all.remove(0);
@@ -605,7 +636,7 @@ mod window {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::dialog::tests::{dialog, set_up};
     use super::*;
     use bae_aex_host::ipc::DialogAction;
@@ -695,7 +726,11 @@ mod tests {
         0
     }
 
-    unsafe fn suite<'a, T>(i: &ae::PF_InData, name: &[u8], version: i32) -> &'a T {
+    pub(in crate::host) unsafe fn suite<'a, T>(
+        i: &ae::PF_InData,
+        name: &[u8],
+        version: i32,
+    ) -> &'a T {
         let mut suite = std::ptr::null();
         // SAFETY: the runner's own suites.
         unsafe {
@@ -776,7 +811,7 @@ mod tests {
         }
     }
 
-    fn event(kind: UiEventKind, x: i32, clicks: u32) -> UiEvent {
+    pub(in crate::host) fn event(kind: UiEventKind, x: i32, clicks: u32) -> UiEvent {
         UiEvent {
             param: 1,
             panel: 1,

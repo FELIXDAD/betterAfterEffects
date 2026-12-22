@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use bae_aex::effect::{dialog, drawn};
 use bae_anim::glam::{DVec2, DVec3};
 use bae_anim::{EvaluatedComp, EvaluatedLayer};
+use bae_model::effect::STATE_PARAM;
 use bae_model::{PrimPath, Time};
 use bae_ui::PanelContext;
 use egui::{Color32, CursorIcon, Painter, Rect, Response, Ui};
@@ -134,7 +135,9 @@ pub(crate) fn frame(
                     values: def
                         .params
                         .iter()
-                        .map(|p| effect.param(p.id).cloned())
+                        .map(|p| p.id)
+                        .chain([STATE_PARAM])
+                        .map(|id| effect.param(id).cloned())
                         .collect(),
                     size: [area.width(), area.height()].map(|v| v.round() as i32),
                     scale: ui.pixels_per_point(),

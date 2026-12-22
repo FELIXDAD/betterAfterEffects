@@ -303,6 +303,40 @@ pub struct FrameContext {
     /// counting layer renders, then as [`OtherFrame::param`] and `at`.
     #[serde(default)]
     pub same: Vec<(u32, u32, LayerTime)>,
+    /// What the plug-in keeps of the effect besides its parameters.
+    #[serde(default)]
+    pub kept: Kept,
+}
+
+/// What a plug-in keeps of one use of its effect besides the parameters (AE's
+/// sequence data, flattened), as the project has it
+/// ([`bae_model::effect::STATE_ATTR`]).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Kept {
+    /// Tells it from another one; 0: there is nothing, the effect is new.
+    pub id: u64,
+    /// `None`: nothing, or the runner has it already.
+    pub data: Option<KeptData>,
+}
+
+/// The bytes of [`Kept`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct KeptData(#[serde(with = "bae_model::base64_bytes")] pub Vec<u8>);
+
+impl Kept {
+    /// These bytes.
+    pub fn new(data: Vec<u8>) -> Self {
+        Kept {
+            id: Self::id(&data),
+            data: Some(KeptData(data)),
+        }
+    }
+
+    fn id(data: &[u8]) -> u64 {
+        use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
+        let id = BuildHasherDefault::<DefaultHasher>::default().hash_one(data);
+        id.max(1)
+    }
 }
 
 /// A mask of the effect's layer as the PF Path suites see it.
@@ -880,6 +914,9 @@ pub struct DialogResult {
     pub message: String,
     /// After a [`DialogAction::Event`].
     pub ui: Option<UiAnswer>,
+    /// What the plug-in keeps besides its parameters, if that changed.
+    #[serde(default)]
+    pub kept: Option<KeptData>,
 }
 
 /// Asks the user for a colour, with this title and starting from this one
@@ -1234,6 +1271,9 @@ pub struct Runner {
     asked: Vec<f64>,
     /// How long a plug-in may take to load.
     load_timeout: Duration,
+    /// The [`Kept::id`] it has of each instance: the data is sent once, not
+    /// with every frame.
+    kept: std::collections::HashMap<u64, u64>,
 }
 
 impl Runner {
@@ -1300,7 +1340,18 @@ impl Runner {
             wanted: None,
             asked: Vec::new(),
             load_timeout: LOAD_TIMEOUT,
+            kept: Default::default(),
         })
+    }
+
+    /// `context` as it is sent about `instance`.
+    fn told(&mut self, instance: u64, context: &FrameContext) -> FrameContext {
+        let mut context = context.clone();
+        let id = context.kept.id;
+        if self.kept.insert(instance, id) == Some(id) {
+            context.kept.data = None;
+        }
+        context
     }
 
     /// For work nobody waits for: `lower` lowers the process's priority, and a
@@ -1337,11 +1388,13 @@ impl Runner {
         &mut self,
         plugin: PathBuf,
         effect: u32,
-        dialog: Dialog,
+        mut dialog: Dialog,
         mut input: impl FnMut(LayerTime, u32) -> Option<([u32; 2], Vec<u8>)>,
         pick: PickColor<'_>,
     ) -> Result<DialogResult, RunnerError> {
         let within = (!dialog.action.may_take_long()).then_some(self.answer_within);
+        let instance = dialog.instance;
+        dialog.context = self.told(instance, &dialog.context);
         self.send(&Request::Dialog {
             plugin,
             effect,
@@ -1356,7 +1409,12 @@ impl Runner {
                 }
             };
             match reply {
-                Reply::Dialog(result) => return Ok(result),
+                Reply::Dialog(result) => {
+                    if let Some(KeptData(data)) = &result.kept {
+                        self.kept.insert(instance, Kept::id(data));
+                    }
+                    return Ok(result);
+                }
                 Reply::PickColor { title, color } => {
                     let picked = pick(&title, color);
                     self.send(&Request::Picked(picked))?;
@@ -1559,7 +1617,7 @@ impl Runner {
             values: values.to_vec(),
             frame,
             comp: comp.to_vec(),
-            context: context.clone(),
+            context: self.told(instance, context),
         };
         match self.exchange_frame(&request)? {
             Reply::Bounds(p) => Ok(p),
@@ -1616,6 +1674,7 @@ impl Runner {
         comp: &[CompLayer],
         context: &FrameContext,
     ) -> Result<(), RunnerError> {
+        let context = self.told(instance, context);
         let shm = self
             .shm
             .as_ref()
@@ -1628,7 +1687,7 @@ impl Runner {
             others: others.to_vec(),
             shm: (!self.mapped).then(|| shm.spec()),
             comp: comp.to_vec(),
-            context: context.clone(),
+            context,
         };
         match self.exchange_frame(&request)? {
             Reply::Rendered => {
@@ -1714,6 +1773,7 @@ impl Runner {
 
     /// `instance` is no longer used.
     pub fn forget(&mut self, instance: u64) -> Result<(), RunnerError> {
+        self.kept.remove(&instance);
         self.exchange(&Request::Forget { instance }, LOAD_TIMEOUT)
             .map(drop)
     }

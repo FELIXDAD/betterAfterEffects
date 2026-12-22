@@ -14,6 +14,8 @@ use bae_model::{
 struct Controls;
 
 const SLIDER: &str = "ADBE Slider Control";
+/// A plug-in's.
+const SCENE: &str = "Vendor/Scene";
 
 impl bae_anim::EffectParams for Controls {
     fn id(&self, match_name: &str, name: &str) -> Option<u32> {
@@ -37,6 +39,9 @@ impl bae_anim::EffectParams for Controls {
         } else {
             Vec::new()
         }
+    }
+    fn is_plugin(&self, match_name: &str) -> bool {
+        match_name == SCENE
     }
 }
 
@@ -151,4 +156,45 @@ fn a_parameter_left_at_its_default_reads_as_the_default() {
     assert_eq!(zero.rotation.z, 0.0);
     assert_eq!(tiny.position.x, 125.25);
     assert_eq!(tiny.rotation.z, 0.25 * 7.0);
+}
+
+/// What an effect has besides its parameters is for the plug-in that renders it;
+/// BAE's own do not read it, nor does it cost them anything.
+#[test]
+fn a_plugin_gets_what_it_keeps_besides_the_parameters() {
+    bae_anim::set_effect_params(Arc::new(Controls));
+    let mut stage = Stage::new();
+    stage
+        .transact(&AuthorId::new("user:test").unwrap(), "build", |tx| {
+            prim(tx, "/comps", PrimType::FOLDER);
+            prim(tx, "/comps/main", PrimType::COMP);
+            let duration = Value::Time(Time::from_seconds(1.0));
+            apply(
+                tx,
+                "/comps/main",
+                "duration",
+                AttrSpec::with_value(duration),
+            );
+            prim(tx, "/comps/main/layers", PrimType::FOLDER);
+            layer(tx, "L", Some(0.25));
+            let own = "/comps/main/layers/L/effects/gain";
+            let theirs = "/comps/main/layers/L/effects/Scene";
+            prim(tx, theirs, PrimType::EFFECT);
+            let name = AttrSpec::with_value(Value::String(SCENE.into()));
+            apply(tx, theirs, "match_name", name);
+            for fx in [own, theirs] {
+                let state = AttrSpec::with_value(Value::Bytes(vec![1, 2]));
+                apply(tx, fx, bae_model::effect::STATE_ATTR, state);
+            }
+            Ok::<_, bae_model::ModelError>(())
+        })
+        .unwrap();
+    let ec = evaluate_comp(&stage, &p("/comps/main"), Time::ZERO).unwrap();
+    let kept = |match_name: &str| {
+        let mut all = ec.layers[0].effects.iter();
+        let fx = all.find(|e| e.match_name == match_name).unwrap();
+        fx.param(bae_model::effect::STATE_PARAM).cloned()
+    };
+    assert_eq!(kept(SCENE), Some(Value::Bytes(vec![1, 2])));
+    assert_eq!(kept(SLIDER), None);
 }

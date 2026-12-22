@@ -31,6 +31,12 @@ pub trait EffectParams: Send + Sync {
         let _ = match_name;
         Vec::new()
     }
+    /// Whether a plug-in renders the effect: it gets what it keeps besides the
+    /// parameters ([`bae_model::effect::STATE_ATTR`]) with them.
+    fn is_plugin(&self, match_name: &str) -> bool {
+        let _ = match_name;
+        false
+    }
 }
 
 static PARAMS: RwLock<Option<Arc<dyn EffectParams>>> = RwLock::new(None);

@@ -8,7 +8,7 @@
 use std::collections::HashSet;
 
 use bae_aex::effect::dialog::{self, DialogAction};
-use bae_model::effect::{ParamKind, param_attr};
+use bae_model::effect::{ParamKind, STATE_ATTR, param_attr};
 use bae_model::{EffectDef, EffectParamDef, PrimPath, Time, Value};
 use bae_motion::query;
 use bae_ui::theme::{self, color};
@@ -1702,6 +1702,8 @@ fn own_control(
     let value = |p: &EffectParamDef| {
         common::current_value(eval.get(stage), stage, effect, &param_attr(p.id), now)
     };
+    // It may draw what it keeps besides them.
+    let kept = stage.prim(effect).map(|p| p.value(STATE_ATTR).cloned());
     let control = super::plugin_ui::Control {
         effect,
         param: param.id,
@@ -1710,7 +1712,7 @@ fn own_control(
         enabled: !disabled,
         playing: session.lock().is_playing(),
         now,
-        values: def.params.iter().map(value).collect(),
+        values: def.params.iter().map(value).chain(kept).collect(),
     };
     if state.own.len() > 100 {
         state.own.clear();

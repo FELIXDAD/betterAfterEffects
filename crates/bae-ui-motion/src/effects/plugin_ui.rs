@@ -25,7 +25,8 @@ const LEFT: f32 = 47.0;
 /// What a drawing depends on.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Look {
-    /// Every value of the effect: the plug-in may draw any of them.
+    /// Every value of the effect, and what the plug-in keeps besides them: it
+    /// may draw any of them.
     pub values: Vec<Option<Value>>,
     /// Of the control or the panel, in points.
     pub size: [i32; 2],

@@ -33,6 +33,7 @@ use crate::trace::{self, trace};
 
 pub(crate) mod dialog;
 pub(crate) mod events;
+mod kept;
 
 pub use dialog::{Asks, Frames, Pick};
 pub use events::Editors;
@@ -4145,6 +4146,8 @@ impl Module {
     ) -> Result<ae::PF_OutData, Error> {
         // SAFETY: all-zero is a valid PF_OutData.
         let mut out: ae::PF_OutData = unsafe { std::mem::zeroed() };
+        // One that leaves it as it is keeps it; one that has no more says so.
+        out.sequence_data = in_data.sequence_data;
         trace!(
             "{name} {} output={}",
             trace::in_data(in_data),
@@ -4180,32 +4183,6 @@ impl Module {
             });
         }
         Ok(out)
-    }
-
-    /// A new instance of the effect, BAE's `id`, on the layer of `when` (its
-    /// sequence setup, given the layer's size and timing as AE gives them).
-    pub fn instance(&self, id: u64, when: &When, input: [i32; 2]) -> Result<Instance, Error> {
-        let mut call = Call {
-            setup_layer: Some(*when),
-            ..Call::default()
-        };
-        let mut in_data = self.in_data(&mut call);
-        layer_in_data(&mut in_data, when, self.smart(), input);
-        in_data.current_time = 0;
-        let out = self.run(
-            ae::PF_Cmd_SEQUENCE_SETUP as u32,
-            "SEQUENCE_SETUP",
-            &mut in_data,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )?;
-        Ok(Instance {
-            id,
-            sequence: out.sequence_data,
-            pre_renders: Vec::new(),
-            asked_values: Vec::new(),
-        })
     }
 
     /// The call and in-data of a frame of `instance` with the parameter
@@ -5171,6 +5148,10 @@ pub struct Instance {
     /// BAE's id for this use of the effect.
     pub(crate) id: u64,
     sequence: ae::PF_Handle,
+    /// The layer it was set up on.
+    made_on: (When, [i32; 2]),
+    /// The [`Kept::id`] of what it was set up with.
+    pub kept: u64,
     /// Its last SMART_PRE_RENDERs, newest last, answering one asked with
     /// the same inputs: AE pre-renders a frame once, where BAE asks for its
     /// bounds, the layers it needs (over the whole layer) and then renders it.
@@ -5658,7 +5639,9 @@ mod tests {
             },
             ..still_frame()
         };
-        let mut instance = module.instance(1, &when, [4, 2]).unwrap();
+        let mut instance = module
+            .instance(1, &when, [4, 2], &Default::default())
+            .unwrap();
         let values = [ParamValue::Layer(9)];
         let pre = module
             .bounds(
