@@ -234,7 +234,7 @@ fn decoder_cost(info: &MediaInfo) -> u64 {
 pub struct DecoderLimits {
     /// Picture samples for off-screen movies and additional playheads.
     /// The first decoder of each visible movie does not compete for these
-    /// slots. Hardware admission separately checks available GPU memory.
+    /// slots unless system or GPU memory runs short.
     pub budget: u64,
     /// A movie's extra decoders close after this long unused (playback
     /// stopped, a layer moved away).
@@ -901,10 +901,27 @@ impl MediaLibrary {
     /// picture can disappear before its next use, so the complete graph
     /// (not just the cache misses) determines which files are visible.
     fn admit(&self, file: &OpenFile, required: bool) -> bool {
+        let visible = self.queue.state.lock().visible_movies.clone();
+        // A large graph can start many decoders before the next sweep.
+        // Under real pressure exchange an inactive session for a required
+        // one, even if every file is on screen. Do not expand the pool.
+        while decoder_pressure() {
+            if !required {
+                return false;
+            }
+            let files = self.files();
+            if self.load.load(Ordering::Relaxed) == 0
+                || reclaim_one(&files, self.now(), 0, &visible)
+                || reclaim_one(&files, self.now(), 0, &HashSet::new())
+            {
+                return true;
+            }
+            // All decoders are in use. Reads finish outside the admission lock.
+            std::thread::sleep(Duration::from_millis(2));
+        }
         if !required && crate::memory::under_pressure() {
             return false;
         }
-        let visible = self.queue.state.lock().visible_movies.clone();
         if required && visible.contains(&file.id) {
             return true;
         }
@@ -921,15 +938,10 @@ impl MediaLibrary {
                 return true;
             }
             let idle_ms = if required { 0 } else { EVICT_IDLE_MS };
-            if let Some((file, candidate)) =
-                least_recently_used(&files, self.now(), idle_ms, &visible)
-            {
-                // A concurrent request could have acquired it after selection.
-                let mut sessions = file.sessions.lock();
-                if sessions.len() > 1 || !visible.contains(&file.id) {
-                    sessions.retain(|s| !Arc::ptr_eq(s, &candidate) || Arc::strong_count(s) != 2);
-                }
-            } else if required {
+            if reclaim_one(&files, self.now(), idle_ms, &visible) {
+                continue;
+            }
+            if required {
                 // Readers finish without taking the admission lock.
                 std::thread::sleep(Duration::from_millis(2));
             } else {
@@ -1725,6 +1737,36 @@ fn sweep(files: &[Arc<OpenFile>], now: u64, limits: &DecoderLimits) -> Vec<Arc<S
         .collect()
 }
 
+/// Check current figures rather than the cache's slow recovery timer.
+/// The Windows figure includes the remaining system commit allowance.
+fn decoder_pressure() -> bool {
+    bae_platform::memory::under_pressure()
+        || memory_short(
+            bae_platform::memory::available_bytes(),
+            crate::memory::gpu_memory(),
+        )
+}
+
+fn memory_short(available: Option<u64>, gpu: Option<crate::memory::GpuMemory>) -> bool {
+    available.is_some_and(|bytes| bytes < 1 << 30)
+        || gpu.is_some_and(|m| m.budget > 0 && m.used >= m.limit())
+}
+
+fn reclaim_one(files: &[Arc<OpenFile>], now: u64, idle_ms: u64, protected: &HashSet<u64>) -> bool {
+    let Some((file, candidate)) = least_recently_used(files, now, idle_ms, protected) else {
+        return false;
+    };
+    let mut sessions = file.sessions.lock();
+    // The list and this candidate must still be the only owners.
+    if Arc::strong_count(&candidate) != 2 || (sessions.len() == 1 && protected.contains(&file.id)) {
+        return false;
+    }
+    let count = sessions.len();
+    sessions.retain(|s| !Arc::ptr_eq(s, &candidate));
+    // Release the list before dropping the decoder, which may join a worker.
+    sessions.len() < count
+}
+
 /// The least recently used movie decoder of `files` that is not at work and
 /// was unused for at least `idle_ms`.
 fn least_recently_used(
@@ -1806,19 +1848,18 @@ impl Janitor {
             let files = files_of(&sources);
             drop(sources);
             let now = self.created.elapsed().as_millis() as u64;
-            let mut closed = sweep(&files, now, &self.limits);
+            drop(sweep(&files, now, &self.limits));
             self.scale.apply(&self.cache);
             let low = crate::memory::under_pressure();
-            if low {
+            if low || decoder_pressure() {
                 let visible = self.queue.state.lock().visible_movies.clone();
-                while let Some((file, session)) =
-                    least_recently_used(&files, now, PRESSURE_IDLE_MS, &visible)
-                {
-                    file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
-                    closed.push(session);
+                while reclaim_one(&files, now, PRESSURE_IDLE_MS, &visible) {}
+                // Recheck after releasing spares. Release at most one visible
+                // decoder per sweep so the driver can report the freed surfaces.
+                if decoder_pressure() && !reclaim_one(&files, now, 0, &visible) {
+                    reclaim_one(&files, now, 0, &HashSet::new());
                 }
             }
-            drop(closed);
             let memory = crate::memory::gpu_memory();
             let count: usize = files
                 .iter()
@@ -1982,6 +2023,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn decoder_budget_only_relaxes_protection_under_real_pressure() {
+        let mut gpu = crate::memory::GpuMemory {
+            used: 0,
+            budget: 8 << 30,
+            total: 8 << 30,
+        };
+        assert!(!memory_short(None, None));
+        assert!(!memory_short(Some(2 << 30), Some(gpu)));
+        assert!(memory_short(Some(512 << 20), None));
+        gpu.used = gpu.limit();
+        assert!(memory_short(Some(8 << 30), Some(gpu)));
+    }
+
+    #[test]
     fn decoder_budget_protects_visible_movies_and_reclaims_inactive_ones() {
         use crate::{
             AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, MediaEncoders, PixelAspect,
@@ -2030,6 +2085,20 @@ mod tests {
             }
             assert_eq!(library.decoders(), (10, 160));
         }
+        let files = library.files();
+        let visible = library.queue.state.lock().visible_movies.clone();
+        for (i, f) in files.iter().enumerate() {
+            f.sessions.lock()[0].used.store(i as u64, Ordering::Relaxed);
+        }
+        // A reader holds the oldest session. Under pressure only the
+        // next-oldest one can be reclaimed. All ten remain visible.
+        let reading = files[0].sessions.lock()[0].clone();
+        assert!(!reclaim_one(&files, 100, 0, &visible));
+        assert!(reclaim_one(&files, 100, 0, &HashSet::new()));
+        assert_eq!(files[0].sessions.lock().len(), 1);
+        assert!(files[1].sessions.lock().is_empty());
+        assert_eq!(library.decoders(), (9, 144));
+        drop(reading);
         // Once the graph no longer needs them they share the spare budget.
         library.queue.state.lock().visible_movies.clear();
         let another = directory.path().join("another.mov");
