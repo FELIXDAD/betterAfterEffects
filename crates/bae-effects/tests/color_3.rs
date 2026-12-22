@@ -694,3 +694,44 @@ fn three_way_preserves_alpha_and_limits_saturation_to_the_selected_range() {
         "highlights",
     );
 }
+
+/// AE 26.2.1's own values on a gray ramp (255ths, cut off to whole ones).
+#[test]
+fn cineon_converts_as_ae() {
+    let Some(gpu) = context() else { return };
+    let levels = [51, 85, 119, 136, 153, 187, 221, 255];
+    let rect = IRect::from_size(levels.len() as u32, 1);
+    let input = Pixels::new(rect, |x, _| {
+        let v = levels[x as usize] as f32 / 255.;
+        [v, v, v, 1.]
+    });
+    let fx = builtin("ADBE Cineon Converter2");
+    let check = |kind: i64, values: &[(u32, f64)], ae: &[i32]| {
+        let mut params = vec![(1, Value::Int(kind))];
+        params.extend(values.iter().map(|(id, v)| (*id, Value::Float(*v))));
+        let out = run(&gpu, F32, fx, params, &input, rect, 1.);
+        for (x, want) in ae.iter().enumerate() {
+            let got = out.get(x as i32, 0)[1].clamp(0., 1.) * 255.;
+            let off = (got - *want as f32).abs();
+            assert!(
+                off < 2.1,
+                "{kind} {values:?} at {}: {got}, {want}",
+                levels[x]
+            );
+        }
+    };
+    check(1, &[], &[95, 117, 133, 139, 145, 155, 164, 171]);
+    // White itself is 254 in AE; the bend here ends lower.
+    check(1, &[(7, 100.)], &[95, 117, 133, 139, 145, 161, 184]);
+    check(2, &[], &[12, 39, 88, 127, 180, 255, 255, 255]);
+    check(2, &[(7, 0.)], &[12, 39, 88, 127, 180, 255, 255, 255]);
+    check(2, &[(7, 50.)], &[12, 39, 88, 127, 180, 249, 255, 255]);
+    check(2, &[(8, 0.1)], &[36, 60, 105, 140, 188, 255, 255, 255]);
+    let plain = [(2, 0.), (4, 1023.)];
+    check(3, &[plain[0], plain[1], (6, 1.)], &levels);
+    check(
+        3,
+        &[plain[0], plain[1], (6, 0.6)],
+        &[17, 41, 72, 89, 109, 152, 201, 255],
+    );
+}
