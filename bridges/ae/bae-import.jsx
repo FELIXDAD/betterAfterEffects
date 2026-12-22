@@ -742,7 +742,30 @@
         if (enabled === false) {
             this.put(added, "enabled", false, path);
         }
+        if (groupAddress[0] === "ADBE Effect Parade") {
+            this.noMasks(added, path);
+        }
         return true;
+    };
+
+    /**
+     * An effect's mask parameters start at None; the document's values are set later. AE
+     * picks the effect's default mask on a layer with masks (Stroke's Path: the first
+     * mask), and BAE writes no value for None.
+     */
+    Importer.prototype.noMasks = function (group, path) {
+        for (var i = 1; i <= group.numProperties; i++) {
+            var p = group.property(i);
+            if (p.propertyType !== PropertyType.PROPERTY) {
+                this.noMasks(p, path);
+            } else if (p.propertyValueType === PropertyValueType.MASK_INDEX && p.value !== 0) {
+                try {
+                    p.setValue(0);
+                } catch (e) {
+                    this.warn("setting_failed", path, p.matchName + ": " + errText(e));
+                }
+            }
+        }
     };
 
     Importer.prototype.contents = function (entry, container, address, path) {

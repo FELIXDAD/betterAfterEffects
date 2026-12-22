@@ -37,6 +37,7 @@ pub mod disk_frames;
 mod display_color;
 mod drag_feedback;
 pub mod effects;
+mod effects_in_use;
 mod essential_graphics;
 mod expr;
 mod expr_menu;

@@ -1044,6 +1044,8 @@ impl AexEffect {
             (ParamKind::Layer { .. }, Some(Value::PrimRef(layer))) => {
                 ParamValue::Layer(ae_layer_id(params, layer))
             }
+            // Set to None: no layer (0), not the parameter's default.
+            (ParamKind::Layer { .. }, Some(Value::String(_))) => ParamValue::Layer(0),
             (kind, Some(v)) => ParamValue::of(kind, v, s).unwrap_or(ParamValue::None),
             // A point without a stored value (an instance from before its
             // default was stored): its default on the layer, as AE places it.

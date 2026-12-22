@@ -91,7 +91,7 @@ pub enum Op {
         references: Vec<Reference>,
     },
     /// Set (or with `None`, remove) an entry of the sublayer's own metadata:
-    /// bookkeeping that belongs to no prim and is not composed
+    /// sibling order or bookkeeping that belongs to no prim
     /// ([`crate::Sublayer::meta`]).
     SetMeta { key: String, value: Option<String> },
 }

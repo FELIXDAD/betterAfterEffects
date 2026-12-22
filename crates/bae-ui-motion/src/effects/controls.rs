@@ -959,6 +959,13 @@ fn param_row(
         .or_else(|| common::current_value(eval.get(cx.stage), stage, effect, &attr, now))
         .or_else(|| {
             let layer = super::layer_of(effect)?;
+            // Never set, a layer parameter that starts on the effect's own
+            // layer is that layer (AE names it in the menu).
+            if matches!(param.kind, ParamKind::Layer)
+                && param.flags.default_ref == bae_model::effect::OWN_LAYER
+            {
+                return Some(Value::PrimRef(layer));
+            }
             bae_motion::effect::instance_default(stage, &layer, param)
         });
     // The stopwatch of a stored-channels effect's data: turning it on keys

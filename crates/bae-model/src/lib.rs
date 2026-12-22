@@ -12,6 +12,7 @@
 
 pub mod asset;
 mod attr;
+mod child_order;
 mod command;
 pub mod commands;
 pub mod compose;

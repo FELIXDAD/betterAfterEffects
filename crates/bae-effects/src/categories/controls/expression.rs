@@ -64,13 +64,15 @@ fn control(
         } else {
             format!("{match_name}-0001")
         }),
-        kind,
         default,
         flags: ParamFlags {
             cannot_animate: layer,
             cannot_time_vary: layer,
+            // AE starts a point at the layer's centre.
+            relative_default: matches!(kind, ParamKind::Point | ParamKind::Point3d),
             ..ParamFlags::default()
         },
+        kind,
     };
     let effect = Control(EffectDef {
         match_name: match_name.into(),
@@ -117,7 +119,7 @@ pub(crate) fn builtins() -> [Builtin; 8] {
             "Point",
             "点",
             ParamKind::Point,
-            Some(Value::Vec2([320.0, 180.0])),
+            Some(Value::Vec2([0.5, 0.5])),
         ),
         control(
             "point-3d-control",
@@ -127,7 +129,7 @@ pub(crate) fn builtins() -> [Builtin; 8] {
             "3D Point",
             "3D 点",
             ParamKind::Point3d,
-            Some(Value::Vec3([320.0, 180.0, 0.0])),
+            Some(Value::Vec3([0.5, 0.5, 0.0])),
         ),
         control(
             "angle-control",

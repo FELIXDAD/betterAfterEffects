@@ -3131,6 +3131,66 @@ fn default_numbers_in_one_transaction_follow_renames_and_deletes() {
     assert_eq!(names, ["Null 1", "Null 2", "Null 8", "Null 2"]);
 }
 
+/// A new effect that draws along a mask starts on the mask AE starts it on
+/// (Stroke's Path: the layer's first); on a layer with fewer, on none. A
+/// layer parameter is left at its start, whatever that is.
+#[test]
+fn a_path_parameter_starts_on_the_layers_mask() {
+    use bae_model::effect::{EffectDef, EffectParamDef, OWN_LAYER, ParamFlags, ParamKind};
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<EffectDef>::new());
+    let param = |id, kind, default_ref| EffectParamDef {
+        id,
+        name: format!("Parameter {id}"),
+        match_name: None,
+        kind,
+        default: None,
+        flags: ParamFlags {
+            default_ref,
+            ..ParamFlags::default()
+        },
+    };
+    let def = EffectDef {
+        match_name: "Along".into(),
+        name: "Along".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![
+            param(1, ParamKind::Path, 1),
+            param(2, ParamKind::Path, 2),
+            param(3, ParamKind::Path, 0),
+            param(4, ParamKind::Layer, OWN_LAYER),
+        ],
+        thread_safe: true,
+        gpu: false,
+    };
+    defs.register(bae_app::Owner::plugin("test"), "along".to_owned(), def)
+        .unwrap();
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({"color": [1.0, 0.0, 0.0, 1.0]}));
+    let path = bae_model::BezierPath {
+        vertices: vec![[0.0, 0.0], [50.0, 0.0], [50.0, 50.0]],
+        in_tangents: vec![[0.0; 2]; 3],
+        out_tangents: vec![[0.0; 2]; 3],
+        closed: true,
+        feather: Vec::new(),
+    };
+    fx.run(
+        "mask.create",
+        json!({"layer": solid, "kind": "path", "path": path}),
+    );
+    let mask = fx.stage.children(&solid.child("masks").unwrap())[0].clone();
+    let out = fx.run(
+        "effect.apply",
+        json!({"layers": [solid], "match_name": "Along"}),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    let value = |id| fx.value(&effect, &bae_model::effect::param_attr(id));
+    assert_eq!(value(1), Some(Value::PrimRef(mask)));
+    assert_eq!((value(2), value(3), value(4)), (None, None, None));
+}
+
 /// An AE preset's effect the app does not define (a pseudo effect carrying
 /// its definition), renamed, with points as fractions of the layer and an
 /// expression, plus layer properties: one step, keys from the playhead.

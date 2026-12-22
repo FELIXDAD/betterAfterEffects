@@ -51,17 +51,6 @@ fn proposal_layer<'s>(
         .ok_or_else(|| ModelError::UnknownSublayer(id.clone()).into())
 }
 
-/// Paths in `layer` at or below `under` (all paths when `None`), parents first.
-fn paths_under(layer: &bae_model::Sublayer, under: Option<&PrimPath>) -> Vec<PrimPath> {
-    let mut paths: Vec<PrimPath> = layer
-        .paths()
-        .filter(|p| under.is_none_or(|u| u.is_prefix_of(p)))
-        .cloned()
-        .collect();
-    paths.sort_by_key(|p| p.depth());
-    paths
-}
-
 pub struct AcceptProposal;
 
 #[derive(Deserialize, JsonSchema)]
@@ -232,7 +221,7 @@ impl Command for AcceptProposal {
                 kept,
             });
         }
-        let paths = paths_under(layer, p.path.as_ref());
+        let paths = layer.ordered_paths(p.path.as_ref());
         if paths.is_empty() {
             return Err(CommandError::Failed(format!(
                 "{} proposes nothing there",
@@ -303,7 +292,8 @@ impl Command for RejectProposal {
         // edited a proposed layer took those attributes over into theirs).
         let made: Vec<PrimPath> = match (&p.path, &p.attr) {
             (_, Some(_)) => Vec::new(),
-            (scope, None) => paths_under(layer, scope.as_ref())
+            (scope, None) => layer
+                .ordered_paths(scope.as_ref())
                 .into_iter()
                 .filter(|path| {
                     layer
@@ -404,7 +394,7 @@ fn reject(
                         p.sublayer
                     )));
                 }
-                let prims = paths_under(layer, Some(path));
+                let prims = layer.ordered_paths(Some(path));
                 tx.apply_to(&p.sublayer, Op::DeletePrim { path: path.clone() })?;
                 Ok(ProposalOutput {
                     prims,
@@ -412,7 +402,7 @@ fn reject(
                 })
             }
             (None, None) => {
-                let prims = paths_under(layer, None);
+                let prims = layer.ordered_paths(None);
                 for top in layer.children(&PrimPath::root()) {
                     tx.apply_to(&p.sublayer, Op::DeletePrim { path: top })?;
                 }
@@ -518,7 +508,8 @@ impl ProposalSummary {
 /// Summarize one proposal sublayer.
 pub fn summarize(stage: &Stage, id: &SublayerId) -> Option<ProposalSummary> {
     let layer = stage.sublayer(id)?;
-    let prims = paths_under(layer, None)
+    let prims = layer
+        .ordered_paths(None)
         .into_iter()
         .filter_map(|path| {
             let spec = layer.spec(&path)?;

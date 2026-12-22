@@ -32,6 +32,7 @@
 #![warn(missing_docs)]
 
 mod ae_sliders;
+mod ae_start;
 mod ae_static;
 mod ae_twirl;
 mod blur;
@@ -206,6 +207,7 @@ impl Builtin {
     /// sliders' ranges, decimals and units as AE shows them.
     pub fn registered_def(&self) -> EffectDef {
         let mut def = self.def().clone();
+        ae_start::apply(&mut def);
         ae_static::apply(&mut def);
         ae_twirl::apply(&mut def);
         ae_sliders::apply(&mut def);

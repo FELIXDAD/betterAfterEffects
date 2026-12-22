@@ -539,6 +539,8 @@ fn effect(
     let fx = Effects {
         types,
         defs: &none,
+        // The layer it is applied to gives the others their defaults.
+        unset: &HashMap::new(),
         layer_path: "",
         size: [1.0; 3],
         layer_ref: &|_| None,

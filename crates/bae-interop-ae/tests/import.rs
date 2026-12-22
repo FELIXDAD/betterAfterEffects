@@ -2796,6 +2796,141 @@ fn shape_path_directions_import_and_round_trip() {
     assert_fresh_aep_round_trip("t31");
 }
 
+/// build_t35.jsx: effects that draw along a mask. A mask parameter at the
+/// effect's default (Stroke's Path: mask 1, Audio Waveform's: mask 2,
+/// Smear's Source and Boundary Mask: 2 and 1) is not in the file; it picks
+/// that mask of the layer, as AE reads it. None, a layer without masks and
+/// a default past the layer's last mask pick none. BAE's own `.aep` brings
+/// each back the same.
+#[test]
+fn mask_parameters_at_their_default_pick_the_effects_default_mask() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t35");
+    let layers = PrimPath::new(&format!("{}/layers", report.comps[0])).unwrap();
+    let mut seen = Vec::new();
+    for layer in r.stage.children(&layers) {
+        let Some(Value::String(name)) = r.value(layer.as_str(), "name") else {
+            panic!("{layer} has no name");
+        };
+        let effects = r.stage.children(&layer.child("effects").unwrap());
+        let [effect] = effects.as_slice() else {
+            panic!("{layer}: {effects:?}");
+        };
+        let ids: &[u32] = match r.value(effect.as_str(), "match_name") {
+            Some(Value::String(mn)) => match mn.as_str() {
+                "ADBE Stroke" => &[1],
+                "ADBE AudWave" => &[4],
+                "ADBE SCHMEAR" => &[1, 2],
+                "ADBE Scribble Fill" => &[2],
+                "APC Vegas" => &[50],
+                "APC Radio Waves" => &[66],
+                other => panic!("{other}"),
+            },
+            other => panic!("{effect}: {other:?}"),
+        };
+        let masks = layer.child("masks").unwrap();
+        let picked: Vec<String> = ids
+            .iter()
+            .map(
+                |&id| match r.value(effect.as_str(), &bae_model::effect::param_attr(id)) {
+                    None => "none".to_owned(),
+                    Some(Value::PrimRef(m)) if m.parent().as_ref() == Some(&masks) => {
+                        m.name().to_owned()
+                    }
+                    other => panic!("{effect} {id}: {other:?}"),
+                },
+            )
+            .collect();
+        seen.push((name, picked.join(" ")));
+    }
+    seen.sort();
+    // AE 26.2.1 (build_t35.jsx's return value).
+    let mut want = [
+        ("open", "Line"),
+        ("ellipse", "Ellipse"),
+        ("text", "Line"),
+        ("second", "B"),
+        ("first", "A"),
+        ("none", "none"),
+        ("bare", "none"),
+        ("later", "none"),
+        ("wave", "B"),
+        ("wave one", "none"),
+        ("smear", "B A"),
+        ("scribble", "A"),
+        ("vegas", "A"),
+        ("radio", "A"),
+    ]
+    .map(|(l, m)| (l.to_owned(), m.to_owned()));
+    want.sort();
+    assert_eq!(seen, want, "{report:#?}");
+    assert_fresh_aep_round_trip("t35");
+}
+
+/// build_t36.jsx: AE does not write effect parameters left at their default.
+/// They come in at the value the project's own definition gives, points on
+/// the layer, a layer parameter on the effect's own layer (None where the
+/// file says so), a path on the mask it starts on; expressions reading them
+/// work without the app's effect definitions. BAE's `.aep` brings each back.
+#[test]
+fn parameters_at_their_default_come_in_with_their_value() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t36");
+    let layers = format!("{}/layers", report.comps[0]);
+    let own = Value::PrimRef(PrimPath::new(&format!("{layers}/controls")).unwrap());
+    let second = Value::PrimRef(PrimPath::new(&format!("{layers}/controls/masks/B")).unwrap());
+    // AE 26.2.1 (build_t36.jsx's return value; the layer is its index 2).
+    for (effect, id, want) in [
+        ("slider", 1, Value::Float(0.0)),
+        ("point", 1, Value::Vec2([300.0, 200.0])),
+        ("point3d", 1, Value::Vec3([300.0, 200.0, 0.0])),
+        ("angle", 1, Value::Float(0.0)),
+        ("checkbox", 1, Value::Float(0.0)),
+        ("color", 1, Value::Color([1.0, 0.0, 0.0, 1.0])),
+        ("layer", 1, own.clone()),
+        ("displace", 1, own.clone()),
+        ("displace", 2, Value::Float(1.0)),
+        ("displace", 3, Value::Float(5.0)),
+        ("displace", 8, Value::Float(1.0)),
+        // Set to None: not the parameter's default.
+        ("matte", 2, Value::Float(4.0)),
+        ("channels", 8, Value::Float(4.0)),
+        ("wave", 1, own),
+        ("wave", 2, Value::Vec2([60.0, 200.0])),
+        ("wave", 3, Value::Vec2([540.0, 200.0])),
+        ("wave", 4, second),
+        ("wave", 5, Value::Float(120.0)),
+        ("wave", 10, Value::Float(0.5)),
+    ] {
+        let at = format!("{layers}/controls/effects/{effect}");
+        let got = r.value(&at, &bae_model::effect::param_attr(id));
+        assert!(
+            got.as_ref().is_some_and(|v| same_value(v, &want, ("", ""))),
+            "{effect} {id}: {got:?}, AE {want:?}"
+        );
+    }
+    let matte = format!("{layers}/controls/effects/matte");
+    assert!(!matches!(
+        r.value(&matte, "param:0001"),
+        Some(Value::PrimRef(_))
+    ));
+
+    let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], Time::ZERO).unwrap();
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let reader = ec
+        .layers
+        .iter()
+        .find(|l| l.path.name() == "reader")
+        .unwrap();
+    let t = &reader.transform;
+    assert_eq!((t.position.x, t.position.y), (300.0, 200.0));
+    assert_eq!((t.anchor_point.x, t.anchor_point.y), (30.0, 20.0));
+    assert_eq!(t.rotation.z, 10.0);
+    assert_eq!(t.opacity, 30.0);
+    assert_eq!((t.scale.x, t.scale.y), (100.0, 50.0));
+    assert_fresh_aep_round_trip("t36");
+}
+
 /// build_t29.jsx: one layer of a PSD as footage (at the canvas's size and
 /// cropped to the layer, a grouped layer among them) is read as BAE's
 /// layer of the file (by its index, as AE finds it) and comes back from
