@@ -2741,7 +2741,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - Stacking: each copy is inserted directly above its original; the copies become selected and the originals are deselected.
   - Naming: if the layer has a set name ending in a number, the copy takes the next free number in the comp ("Shape Layer 1" → "Shape Layer 2" or higher if taken); a set name without number gets " 2" appended; unset names stay unset (copy shows `[source]`).
   - Track mattes (AE 23.0+ explicit links): a copy of a matted layer points to the same matte layer; if the matte layer is duplicated in the same operation, the copy points to the matte copy. Legacy implicit mattes: duplicating preserves "the relative ordering of the layer and its track matte" (copies of the pair are placed together).
-  - Parent links: copy keeps the same parent; if the parent was duplicated in the same operation, copies link to the parent copy UNVERIFIED.
+  - Parent links: copy keeps the same parent; if the parent was duplicated in the same operation, the copy links to the parent's copy (AE 26.2.1; Split Layer does the same with parents and mattes). Layers that effects name (Layer Control) stay the originals.
   - Expressions are copied verbatim: references by name resolve to the original targets (e.g. `thisComp.layer("Null 1")`); `thisLayer` refers to the copy.
   - Alt/Opt-drag of a layer in the Composition panel also duplicates (UNVERIFIED: a preference choosing between duplicating layers and camera navigation for Alt-drag in recent versions).
 - **Priority:** P0
@@ -2756,7 +2756,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   - Paste (Ctrl+V): pasted layers keep their original startTime/in/out (comp times). Placement: directly above the topmost selected layer in the target comp; with no selection, at the top of the stack. Pasted order: top-to-bottom in the order the layers were selected before copying (first selected ends up on top).
   - Paste with Ctrl+Alt+V / Cmd+Opt+V ("Paste layers at current time" in the shortcut reference): same, but the pasted layers are moved in time so their in points are at the CTI; UNVERIFIED: whether several pasted layers keep their relative offsets (earliest in point at CTI) or all start at the CTI.
   - Cut (Ctrl+X) = copy + delete.
-  - Cross-comp paste: sources are referenced (no new items); parent links to layers not pasted are dropped unless the target comp has the same layer? UNVERIFIED (AE keeps parent only when pasting into the same comp); track matte links to non-pasted layers are dropped (AE 23+) UNVERIFIED; expressions are copied verbatim and may break.
+  - Cross-comp paste: sources are referenced (no new items); a parent that is not pasted with the layer is dropped, in the same comp, too, and the layer stays where it was (AE 26.2.1; with the parent as it is at 0 s, BAE: when copied); a name that is free in the comp is kept; track matte links to non-pasted layers are dropped (AE 23+) UNVERIFIED; expressions are copied verbatim and may break.
   - Cross-project / to text editors: AE puts a proprietary clipboard format; pasting a layer into a text editor yields nothing useful (transform keyframes paste as tab-separated "Adobe After Effects Keyframe Data", ani-a).
 - **Priority:** P0
 - **Owner:** bae-motion (+ bae-model, bae-ui-motion)
@@ -2767,7 +2767,7 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 - **What it does:** Removes selected layers (Delete / Backspace, Edit > Clear).
 - **Exact semantics:**
   - Removes the layers and everything they own. Sources remain in the project.
-  - Children of a deleted layer: parent becomes None; their world transform at the CTI is preserved by rewriting local values (same as unparenting, AE-PRJ-397) UNVERIFIED (AE may instead let children jump).
+  - Children of a deleted layer get its parent, the closest one that is not deleted, or None; they stay where they are at the CTI (as with a new parent, AE-ANI-017; AE 26.2.1).
   - Layers using a deleted layer as track matte lose the matte (`trackMatteType` → none).
   - Effect LAYER_INDEX parameters pointing to it become None.
   - Expressions referencing it by name fail and show an expression error (they are not rewritten).
@@ -3048,8 +3048,8 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
   | Relationship | Result (Move all attributes) |
   |---|---|
   | Parent inside the moved set | kept |
-  | Moved child whose parent stays outside | parent link removed; the child keeps its local values UNVERIFIED (so it jumps) — BAE should bake world transform at CTI instead and warn |
-  | Layer outside whose parent is moved inside | parent link removed (cross-comp parents are impossible) UNVERIFIED |
+  | Moved child whose parent stays outside | parent link removed; the child stays where it is (AE 26.2.1 by script: with the parent as it is at 0 s; BAE: at the CTI) |
+  | Layer outside whose parent is moved inside | when that is the only layer moved: gets the pre-comp layer as its parent; else the link is removed; it stays where it is (AE 26.2.1) |
   | Track matte: both moved | kept |
   | Track matte: matted layer moved, matte not (AE 23+) | link removed; legacy implicit matte: the layer loses its matte |
   | Track matte: matte moved, matted layer stays | matted layer loses its matte UNVERIFIED |

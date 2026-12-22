@@ -370,6 +370,8 @@ impl Command for Precompose {
         // parent at [300,200], child at [100,50] → [300,150] inside).
         let moving: Vec<PrimPath> = layers.iter().map(|(_, l)| l.clone()).collect();
         let time = p.time.unwrap_or(Time::ZERO);
+        // The children of a layer that moves alone get the new layer (AE).
+        let mut children = Vec::new();
         for l in query::comp_layers(tx.stage(), &comp) {
             let parent = match tx
                 .stage()
@@ -380,6 +382,9 @@ impl Command for Precompose {
                 _ => continue,
             };
             if moving.contains(&l) != moving.contains(&parent) {
+                if moving == [parent] {
+                    children.push(l.clone());
+                }
                 tx.allow_locked(|tx| {
                     SetParent.run(
                         tx,
@@ -457,6 +462,10 @@ impl Command for Precompose {
         params.index = Some(top);
         params.name = Some(name);
         let out = CreateLayer.run(tx, params)?;
+        // It lies like the comp: they stay where they are.
+        for l in &children {
+            tx.allow_locked(|tx| set(tx, l, "parent", Value::PrimRef(out.path.clone())))?;
+        }
         Ok(PrecomposeOutput {
             comp: created.path,
             layer: out.path,

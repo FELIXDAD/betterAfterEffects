@@ -10,6 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::query::{self, SOLIDS_FOLDER};
+use crate::reparent::{ParentSpace, keep_in_place};
 use crate::util::{
     child, composed_tree, create, ensure_folder, ensure_unlocked, fail, retarget_refs, set,
     write_attr,
@@ -838,22 +839,55 @@ pub(crate) fn duplicate_layer_at(
     Ok(new_path)
 }
 
+/// Layers copied together: a copy whose parent or track matte was copied, too,
+/// gets that one's copy (AE; layers that effects name stay the originals).
+fn link_copies(
+    tx: &mut Transaction<'_>,
+    originals: &[PrimPath],
+    copies: &[PrimPath],
+) -> Result<(), CommandError> {
+    for copy in copies {
+        for attr in ["parent", "track_matte_layer"] {
+            let of = tx
+                .stage()
+                .prim(copy)
+                .and_then(|v| v.value(attr)?.as_prim_ref().cloned());
+            let mut both = originals.iter().zip(copies);
+            if let Some((_, new)) = both.find(|(o, _)| Some(*o) == of.as_ref()) {
+                set(tx, copy, attr, Value::PrimRef(new.clone()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// A layer on the clipboard (Edit > Copy): where it was and everything it holds
 /// (properties, keyframes, effects, masks, contents), composed.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct CopiedLayer {
     pub path: PrimPath,
     pub tree: bae_model::PrimTree,
+    /// Its parent's space when it was copied: pasted without the parent it
+    /// stays where it was.
+    #[serde(default)]
+    pub parent: Option<ParentSpace>,
 }
 
 /// The clipboard form of `layers` for [`PasteLayers`], in the given order:
 /// AE pastes layers in the order they were selected, the first on top.
-pub fn copy_layers(stage: &Stage, layers: &[PrimPath]) -> Vec<CopiedLayer> {
-    layers
-        .iter()
-        .map(|l| CopiedLayer {
+/// `time`: the comp's, at which one pasted without its parent stays in place.
+pub fn copy_layers(stage: &Stage, layers: &[PrimPath], time: Time) -> Vec<CopiedLayer> {
+    let parents: Vec<Option<PrimPath>> = layers.iter().map(|l| parent_of(stage, l)).collect();
+    let comp = layers.first().and_then(|l| query::owning_comp(stage, l));
+    let comp = comp.filter(|_| parents.iter().any(Option::is_some));
+    let comp = comp.and_then(|c| bae_anim::evaluate_comp(stage, &c, time).ok());
+    let space = |parent: &PrimPath| Some(ParentSpace::of(comp.as_ref()?.layer(parent)?));
+    let copied = layers.iter().zip(&parents);
+    copied
+        .map(|(l, parent)| CopiedLayer {
             path: l.clone(),
             tree: composed_tree(stage, l),
+            parent: parent.as_ref().and_then(space),
         })
         .collect()
 }
@@ -917,7 +951,13 @@ impl Command for PasteLayers {
                 .and_then(Value::as_prim_ref);
             let kept = source
                 .is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name);
-            let mut new_name = copy_name(stage, &folder, &name, source);
+            // Free in this comp, it keeps its name (AE).
+            let mut siblings = stage.children(&folder).into_iter();
+            let taken = siblings.any(|l| query::display_name_of(stage, &l) == name);
+            let mut new_name = match taken {
+                true => copy_name(stage, &folder, &name, source),
+                false => name.clone(),
+            };
             // Names already given in this paste count as taken (not a name
             // kept from the source, which AE repeats).
             while !kept && names.iter().any(|(_, n)| *n == new_name) {
@@ -947,6 +987,31 @@ impl Command for PasteLayers {
             })?;
             set(tx, new_path, "name", Value::String(new_name.clone()))?;
             paths.push(new_path.clone());
+        }
+        // Pasted without its parent a layer has none, in the same comp either,
+        // and stays where it was (AE).
+        let alone = |c: &CopiedLayer| {
+            let parent = c.tree.spec.attrs.get("parent");
+            let parent = parent.and_then(|a| a.value.as_ref()?.as_prim_ref());
+            parent.is_some_and(|parent| p.layers.iter().all(|o| o.path != *parent))
+        };
+        let alone: Vec<(&CopiedLayer, &PrimPath)> = p
+            .layers
+            .iter()
+            .zip(&paths)
+            .filter(|(c, _)| alone(c))
+            .collect();
+        for (_, l) in &alone {
+            write_attr(tx, l, "parent", AttrSpec::default())?;
+        }
+        if alone.iter().any(|(c, _)| c.parent.is_some()) {
+            let comp = bae_anim::evaluate_comp(tx.stage(), &p.comp, Time::ZERO)
+                .map_err(|e| fail(e.to_string()))?;
+            for (c, l) in &alone {
+                if let (Some(space), Some(l)) = (&c.parent, comp.layer(l)) {
+                    keep_in_place(tx, l, Some(space), None, Time::ZERO)?;
+                }
+            }
         }
         if let Some(at) = p.time
             && let Some(first) = paths
@@ -1016,6 +1081,7 @@ impl Command for DuplicateLayers {
         for l in &p.layers {
             paths.push(duplicate_layer(tx, l)?);
         }
+        link_copies(tx, &p.layers, &paths)?;
         Ok(LayersOutput { paths })
     }
 }
@@ -1050,7 +1116,7 @@ impl Command for SplitLayers {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         ensure_unlocked(tx.stage(), &p.layers)?;
         same_comp(tx.stage(), &p.layers)?;
-        let mut paths = Vec::new();
+        let (mut paths, mut split) = (Vec::new(), Vec::new());
         for l in &p.layers {
             let timing = query::layer_timing(tx.stage(), l);
             let (a, b) = (
@@ -1064,7 +1130,9 @@ impl Command for SplitLayers {
             set(tx, l, "out_point", Value::Time(p.time))?;
             set(tx, &new, "in_point", Value::Time(p.time))?;
             paths.push(new);
+            split.push(l.clone());
         }
+        link_copies(tx, &split, &paths)?;
         if paths.is_empty() {
             return Err(fail("no layer is active at the split time"));
         }
@@ -1211,9 +1279,12 @@ impl Command for SetParent {
             if let Some(e) = &evaluated
                 && let Some(l) = e.layer(layer)
             {
-                let at = |parent: &Option<PrimPath>| e.layer(parent.as_ref()?);
+                let at = |parent: &Option<PrimPath>| {
+                    let parent = e.layer(parent.as_ref()?);
+                    parent.map(ParentSpace::of)
+                };
                 let (old, new) = (at(&old_parent), at(&p.parent));
-                crate::reparent::keep_in_place(tx, l, old, new, p.time)?;
+                keep_in_place(tx, l, old.as_ref(), new.as_ref(), p.time)?;
             }
             if let (true, Some(parent)) = (p.move_to_parent, &p.parent) {
                 move_to(tx, layer, parent, p.time)?;
@@ -1526,7 +1597,8 @@ impl Command for SlipLayers {
 // ---------------------------------------------------------------------------
 
 /// Delete prims from every sublayer that has them. Layers parented to a deleted
-/// layer are unparented first, keeping their on-screen transform (at `time`).
+/// layer get its parent first, the closest one that stays (AE), keeping their
+/// on-screen transform (at `time`).
 pub(crate) fn delete_prims(
     tx: &mut Transaction<'_>,
     paths: &[PrimPath],
@@ -1549,14 +1621,23 @@ pub(crate) fn delete_prims(
             }
         }
     }
-    // AE unparents them in place, locked ones too (the parent is gone).
+    // Locked ones, too: the parent is gone.
     for l in orphans {
+        let mut parent = parent_of(tx.stage(), &l);
+        // (Two people editing at once can leave a circle of parents.)
+        for _ in 0..paths.len() {
+            let Some(gone) = parent.as_ref().filter(|p| paths.contains(p)) else {
+                break;
+            };
+            parent = parent_of(tx.stage(), gone);
+        }
+        parent = parent.filter(|p| !paths.contains(p));
         tx.allow_locked(|tx| {
             SetParent.run(
                 tx,
                 SetParentParams {
                     layers: vec![l],
-                    parent: None,
+                    parent,
                     keep_transform: true,
                     time,
                     move_to_parent: false,

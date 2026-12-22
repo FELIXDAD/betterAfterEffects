@@ -8,6 +8,8 @@
 use bae_anim::EvaluatedLayer;
 use bae_anim::glam::{DMat2, DMat3, DMat4, DVec2, DVec3, EulerRot};
 use bae_model::{AttrSpec, CommandError, ModelError, PrimPath, Stage, Time, Transaction, Value};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 use crate::dimensions::is_separated;
 use crate::query;
@@ -24,33 +26,55 @@ const SCALE: &str = "transform:scale";
 const ROTATION: &str = "transform:rotation";
 const ORIENTATION: &str = "transform:orientation";
 
+/// Where a layer's children lie: its space in the comp's.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ParentSpace {
+    /// Column by column.
+    world: [f64; 16],
+    /// As 2D layers see it.
+    flat: [f64; 16],
+    three_d: bool,
+}
+
+impl ParentSpace {
+    pub(crate) fn of(layer: &EvaluatedLayer) -> Self {
+        ParentSpace {
+            world: layer.world_matrix.to_cols_array(),
+            flat: layer.flat_matrix.to_cols_array(),
+            three_d: layer.switches.three_d || eye_kind(layer),
+        }
+    }
+
+    /// What a child, 3D or not, takes it for.
+    fn seen(&self, three_d: bool) -> DMat4 {
+        let world = DMat4::from_cols_array(&self.world);
+        if !three_d {
+            // A 2D layer sees its parents as if they were 2D, too.
+            DMat4::from_cols_array(&self.flat)
+        } else if self.three_d {
+            world
+        } else {
+            // AE takes a 2D parent to stretch depth as much as the rest.
+            let (x, y) = (world.x_axis, world.y_axis);
+            let area = (x.x * y.y - x.y * y.x).abs();
+            world * DMat4::from_scale(DVec3::new(1.0, 1.0, area.sqrt()))
+        }
+    }
+}
+
 /// `layer`'s values so that it stays where it is at comp time `now` when its
-/// parent `old` becomes `new` (evaluated then; `None`: the comp itself). They
-/// stay as they are when either parent is squashed flat.
+/// parent `old` becomes `new` (as they are then; `None`: the comp itself).
+/// They stay as they are when either parent is squashed flat.
 pub(crate) fn keep_in_place(
     tx: &mut Transaction<'_>,
     layer: &EvaluatedLayer,
-    old: Option<&EvaluatedLayer>,
-    new: Option<&EvaluatedLayer>,
+    old: Option<&ParentSpace>,
+    new: Option<&ParentSpace>,
     now: Time,
 ) -> Result<(), CommandError> {
     let eye = eye_kind(layer);
     let three_d = eye || layer.switches.three_d;
-    let world = |parent: Option<&EvaluatedLayer>| {
-        parent.map_or(DMat4::IDENTITY, |p| {
-            if !three_d {
-                // A 2D layer sees its parents as if they were 2D, too.
-                p.flat_matrix
-            } else if p.switches.three_d || eye_kind(p) {
-                p.world_matrix
-            } else {
-                // AE takes a 2D parent to stretch depth as much as the rest.
-                let (x, y) = (p.world_matrix.x_axis, p.world_matrix.y_axis);
-                let area = (x.x * y.y - x.y * y.x).abs();
-                p.world_matrix * DMat4::from_scale(DVec3::new(1.0, 1.0, area.sqrt()))
-            }
-        })
-    };
+    let world = |parent: Option<&ParentSpace>| parent.map_or(DMat4::IDENTITY, |p| p.seen(three_d));
     let (old, new) = (world(old), world(new));
     let flat = |m: &DMat4| DMat3::from_mat4(*m).determinant().abs() < 1e-9;
     if flat(&old) || flat(&new) {

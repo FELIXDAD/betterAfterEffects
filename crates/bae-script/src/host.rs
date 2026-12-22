@@ -568,7 +568,11 @@ impl RunState<'_, '_, '_> {
                 let clipboard = if !items.is_empty() {
                     crate::ScriptClipboard::Content(bae_motion::copy_content(stage, &items))
                 } else if !layers.is_empty() {
-                    crate::ScriptClipboard::Layers(bae_motion::copy_layers(stage, &layers))
+                    crate::ScriptClipboard::Layers(bae_motion::copy_layers(
+                        stage,
+                        &layers,
+                        Time::ZERO,
+                    ))
                 } else {
                     return Ok(json!(true));
                 };
@@ -1561,7 +1565,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             }
             let names: Vec<String> =
                 layers.iter().map(|l| query::display_name_of(s.stage(), l)).collect();
-            let copied = bae_motion::layer::copy_layers(s.stage(), &layers);
+            let copied = bae_motion::layer::copy_layers(s.stage(), &layers, Time::ZERO);
             let out = s.invoke("layer.paste", json!({"layers": copied, "comp":comp}))?;
             // `Layer.copyToComp` keeps the names, unlike a paste (AE 26.2).
             if args["keepNames"].as_bool() == Some(true) {

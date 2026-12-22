@@ -2022,7 +2022,7 @@ fn paste_layers_same_and_other_comp() {
         "attr.set_animated",
         json!({"path": a, "attr": "transform:opacity", "animated": true, "time": 0}),
     );
-    let copied = bae_motion::copy_layers(&fx.stage, std::slice::from_ref(&a));
+    let copied = bae_motion::copy_layers(&fx.stage, std::slice::from_ref(&a), Time::ZERO);
     // Same comp, above the null (top): named after its solid, it stays
     // "Solid 1" (AE 26.2).
     let out = fx.run(
@@ -3765,4 +3765,165 @@ fn a_layer_no_longer_3d_loses_its_depth() {
     ] {
         assert!(view.attr(gone).is_none(), "{gone}");
     }
+}
+
+/// Null P > solid C > solid G, matte M over C: what each command makes of the
+/// links between them, and where the layers are, as in AE 26.2.1.
+#[test]
+fn copies_and_removals_keep_layers_linked_and_in_place_as_in_ae() {
+    struct Chain {
+        fx: Fx,
+        comp: PrimPath,
+        p: PrimPath,
+        c: PrimPath,
+        g: PrimPath,
+    }
+    let chain = || {
+        let mut fx = Fx::new();
+        let comp = fx.comp();
+        let [g, m, c, p] = {
+            let mut make = |kind: &str| fx.layer(&comp, kind, json!({"size": [200, 100]}));
+            let [p, c, m, g] = ["null", "solid", "solid", "solid"].map(&mut make);
+            [g, m, c, p]
+        };
+        let numbers = [
+            (&p, [300.0, 200.0, 0.0], 30.0, [150.0, 150.0, 100.0]),
+            (&c, [500.0, 400.0, 0.0], 10.0, [80.0, 120.0, 100.0]),
+            (&g, [30.0, 40.0, 0.0], 5.0, [100.0; 3]),
+        ];
+        for (l, position, rotation, scale) in numbers {
+            for (attr, v) in [
+                ("position", Value::Vec3(position)),
+                ("rotation", Value::Float(rotation)),
+                ("scale", Value::Vec3(scale)),
+            ] {
+                let attr = format!("transform:{attr}");
+                fx.run("attr.set", json!({"path": l, "attr": attr, "value": v}));
+            }
+        }
+        for (l, parent) in [(&c, &p), (&g, &c)] {
+            let params = json!({"layers": [l], "parent": parent, "keep_transform": false});
+            fx.run("layer.set_parent", params);
+        }
+        let matte = json!({"layers": [c], "matte": "alpha", "source": m});
+        fx.run("layer.set_track_matte", matte);
+        Chain { fx, comp, p, c, g }
+    };
+    let link = |fx: &Fx, l: &PrimPath, attr: &str| match fx.stage.prim(l).unwrap().value(attr) {
+        Some(Value::PrimRef(p)) if fx.stage.has_prim(p) => Some(p.clone()),
+        _ => None,
+    };
+    let world = |fx: &Fx, comp: &PrimPath, l: &PrimPath| {
+        let e = bae_anim::evaluate_comp(&fx.stage, comp, Time::ZERO).unwrap();
+        e.layer(l).unwrap().world_matrix
+    };
+    // Where its anchor point is: what a slant cannot move.
+    let place = |fx: &Fx, comp: &PrimPath, l: &PrimPath| {
+        world(fx, comp, l).transform_point3(DVec3::new(100.0, 50.0, 0.0))
+    };
+    let paths = |out: &Json| -> Vec<PrimPath> {
+        let all = out["paths"].as_array().unwrap().iter();
+        all.map(|v| p(v.as_str().unwrap())).collect()
+    };
+
+    // Duplicated or split together, copies are linked to copies.
+    for (id, extra) in [
+        ("layer.duplicate", json!({})),
+        ("layer.split", json!({"time": SEC})),
+    ] {
+        let Chain { mut fx, p, c, .. } = chain();
+        let m = link(&fx, &c, "track_matte_layer").unwrap();
+        let mut params = json!({"layers": [p, c, m]});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let new = paths(&fx.run(id, params));
+        assert_eq!(link(&fx, &new[1], "parent").as_ref(), Some(&new[0]), "{id}");
+        assert_eq!(
+            link(&fx, &new[1], "track_matte_layer").as_ref(),
+            Some(&new[2]),
+            "{id}"
+        );
+        assert_eq!(link(&fx, &c, "parent"), Some(p), "{id}");
+        // Alone it keeps the original's.
+        let mut params = json!({"layers": [c]});
+        params
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        if id == "layer.duplicate" {
+            let new = paths(&fx.run(id, params));
+            assert_eq!(link(&fx, &new[0], "parent"), link(&fx, &c, "parent"));
+        }
+    }
+
+    // The layer between them deleted: G goes to P, where it was.
+    let Chain {
+        mut fx,
+        comp,
+        p,
+        c,
+        g,
+    } = chain();
+    let before = place(&fx, &comp, &g);
+    fx.run("layer.delete", json!({"layers": [c]}));
+    assert_eq!(link(&fx, &g, "parent"), Some(p));
+    assert!(place(&fx, &comp, &g).abs_diff_eq(before, 1e-6));
+
+    // Pre-composed alone, C's child gets the new layer.
+    let Chain {
+        mut fx, comp, c, g, ..
+    } = chain();
+    let before = place(&fx, &comp, &g);
+    let out = fx.run("layer.precompose", json!({"layers": [c], "name": "Pre"}));
+    let layer = out["layer"].as_str().map(PrimPath::new).unwrap().unwrap();
+    assert_eq!(link(&fx, &g, "parent"), Some(layer));
+    assert!(place(&fx, &comp, &g).abs_diff_eq(before, 1e-6));
+
+    // Pasted without its parent, in the same comp or another, C has none and
+    // lies where it did.
+    let Chain {
+        mut fx, comp, p, c, ..
+    } = chain();
+    let before = world(&fx, &comp, &c);
+    let other = fx.comp();
+    let copied = bae_motion::copy_layers(&fx.stage, std::slice::from_ref(&c), Time::ZERO);
+    for into in [&comp, &other] {
+        let new = paths(&fx.run("layer.paste", json!({"comp": into, "layers": copied})));
+        assert_eq!(link(&fx, &new[0], "parent"), None);
+        assert!(world(&fx, into, &new[0]).abs_diff_eq(before, 1e-6));
+        assert_eq!(
+            fx.value(&new[0], "transform:rotation"),
+            Some(Value::Float(40.0))
+        );
+    }
+    // With it, it keeps to the copy.
+    let copied = bae_motion::copy_layers(&fx.stage, &[p, c], Time::ZERO);
+    let new = paths(&fx.run("layer.paste", json!({"comp": other, "layers": copied})));
+    assert_eq!(link(&fx, &new[1], "parent").as_ref(), Some(&new[0]));
+    let position = fx.value(&new[1], "transform:position");
+    assert_eq!(position, Some(Value::Vec3([500.0, 400.0, 0.0])));
+}
+
+/// A circle of parents (left by two people editing at once) is deleted like
+/// anything else.
+#[test]
+fn a_circle_of_parents_can_be_deleted() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let [a, b, child] = [0; 3].map(|_| fx.layer(&comp, "null", json!({})));
+    for (layer, parent) in [(&a, &b), (&b, &a), (&child, &a)] {
+        let op = bae_model::Op::SetValue {
+            path: layer.clone(),
+            attr: "parent".into(),
+            value: Some(Value::PrimRef(parent.clone())),
+        };
+        fx.stage
+            .transact(&fx.author, "Parent", |tx| tx.apply(op))
+            .unwrap();
+    }
+    fx.run("layer.delete", json!({"layers": [a, b]}));
+    assert!(!fx.stage.has_prim(&a) && !fx.stage.has_prim(&b));
+    assert_eq!(fx.value(&child, "parent"), None);
 }
