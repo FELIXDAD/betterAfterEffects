@@ -57,6 +57,36 @@ pub fn rig_of_ae(chunks: &[u8], pins: &[Pin], side: f64) -> Option<Rig> {
     (all_used && !rig.mesh.rest.is_empty()).then_some(rig)
 }
 
+/// The meshes in `chunks` as the Legacy engine made them; `None` for the
+/// Advanced engine's.
+pub fn legacy_meshes_of_ae(chunks: &[u8], side: f64) -> Option<Vec<Mesh>> {
+    let mut out = vec![];
+    let mut at = Reader(chunks);
+    while !at.0.is_empty() {
+        let id = at.take(4)?;
+        let size = at.count()?;
+        let data = at.take(size)?;
+        match id {
+            b"fpms" => out.push(outline_mesh(data, side)?),
+            b"PEdt" => return None,
+            _ => {}
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// All of them as one.
+pub fn legacy_mesh_of_ae(chunks: &[u8], side: f64) -> Option<Mesh> {
+    let mut out = Mesh::default();
+    for mesh in legacy_meshes_of_ae(chunks, side)? {
+        let from = out.rest.len() as u32;
+        out.rest.extend(mesh.rest);
+        let tris = mesh.tris.iter().map(|t| t.map(|v| v + from));
+        out.tris.extend(tris);
+    }
+    (!out.tris.is_empty()).then_some(out)
+}
+
 /// The Density and Expansion the meshes in `chunks` were made with.
 pub fn made_for(chunks: &[u8]) -> Option<[f64; 2]> {
     let mut at = Reader(chunks);

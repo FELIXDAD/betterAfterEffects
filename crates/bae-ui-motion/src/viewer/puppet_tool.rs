@@ -247,7 +247,7 @@ pub(crate) struct PuppetFrame {
 
 /// Mesh ▸ Show: the `selected` layers' Puppet meshes, deformed by their pins.
 fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painter: &Painter) {
-    use bae_effects::effects::puppet::{DENSITY, ENGINE, EXPANSION, REFINEMENT, pins_of, rig};
+    use bae_effects::effects::puppet::{DENSITY, EXPANSION, REFINEMENT, rig};
     let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(250, 215, 40, 150));
     for layer in crate::common::layers_in(comp, selected) {
         let Some((min, max)) = crate::render::effect_bounds(comp, layer) else {
@@ -265,7 +265,7 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
                 max.x.ceil() as i32,
                 max.y.ceil() as i32,
             );
-            let pins = pins_of(&e.children, e.param(ENGINE).and_then(Value::as_f64));
+            let pins = bae_render::puppet::pins(&e.children);
             let rig = rig(
                 &pins,
                 bounds,

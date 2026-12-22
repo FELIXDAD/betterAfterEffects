@@ -22,6 +22,12 @@ pub(super) const OUTLINES: &str = "param:0006";
 pub(super) const MESHES: &str = "param:0007";
 /// Density and Expansion as AE has them when a file leaves them out.
 pub(super) const UNSET: [f64; 2] = [10.0, 3.0];
+/// The Legacy engine counts a mesh's triangles instead.
+pub(super) const TRIANGLES: f64 = 350.0;
+/// Triangles for each unit of Density, about.
+pub(super) const BY_DENSITY: f64 = 35.0;
+/// The Legacy engine's Starch pins when a file leaves their properties out.
+const STARCH: [(&str, f64); 2] = [("amount", 100.0), ("extent", 25.0)];
 /// Pin Type, from 1.
 const KINDS: [&str; 4] = ["position", "starch", "bend", "advanced"];
 /// The groups of a mesh's pins, and what BAE names them after (as
@@ -40,6 +46,12 @@ pub(super) fn from_before_the_advanced_engine(spec: &mut PrimSpec) {
         .or_insert_with(|| AttrSpec::with_value(Value::Float(1.0)));
 }
 
+/// Whether an effect's Puppet Engine is Legacy.
+pub(super) fn legacy(spec: &PrimSpec) -> bool {
+    let engine = spec.attrs.get("param:0001").and_then(|a| a.value.as_ref());
+    engine.and_then(Value::as_f64) == Some(1.0)
+}
+
 /// Reads `group`, the effect's [`GROUP`], into its `spec`; the pins.
 /// `size`: the layer's.
 pub(super) fn read(
@@ -52,6 +64,7 @@ pub(super) fn read(
     if let Some(outlines) = group.child(b"fpol").filter(|o| o.data.len() > 4) {
         set(spec, OUTLINES, Value::Bytes(outlines.data.to_vec()));
     }
+    let legacy = legacy(spec);
     let mut pins = Vec::new();
     let mut meshes = Vec::new();
     let mut made = None;
@@ -76,15 +89,18 @@ pub(super) fn read(
                 .and_then(|(_, p)| Fields(p.child(b"cdat")?.data).f64(0))
                 .unwrap_or(unset)
         };
-        made.get_or_insert([
-            number("ADBE FreePin3 Mesh Tri Density", UNSET[0]),
-            number("ADBE FreePin3 Mesh Expansion", UNSET[1]),
-        ]);
+        let density = if legacy {
+            number("ADBE FreePin3 Mesh Tri Count", TRIANGLES) / BY_DENSITY
+        } else {
+            number("ADBE FreePin3 Mesh Tri Density", UNSET[0])
+        };
+        made.get_or_insert([density, number("ADBE FreePin3 Mesh Expansion", UNSET[1])]);
         keep(&mut meshes, b"fpms", mesh.data);
         if let Some(solved) = solved {
             keep(&mut meshes, b"PEdt", solved.data);
         }
         let on = Places {
+            legacy,
             solved: solved.and_then(|s| pin_places(s.data)),
             vertices: vertices(mesh.data, size[0].max(size[1])),
         };
@@ -136,6 +152,7 @@ fn vertices(data: &[u8], side: f64) -> Vec<[f64; 2]> {
 
 /// Where a mesh's pins are on it.
 struct Places {
+    legacy: bool,
     /// One after the other, from the solver's data.
     solved: Option<Vec<[f64; 2]>>,
     /// Or by vertex number.
@@ -221,10 +238,16 @@ fn read_pins(
                 other => other,
             };
             // What AE leaves out is at its default.
-            if *base == "overlap" {
-                set(s, "in_front", Value::Float(50.0));
-                set(s, "extent", Value::Float(25.0));
+            let unset: &[(&str, f64)] = match *base {
+                "overlap" => &[("in_front", 50.0), ("extent", 25.0)],
+                "starch" => &STARCH,
+                _ => &[],
+            };
+            for (key, v) in unset {
+                set(s, key, Value::Float(*v));
             }
+            // From where it was placed to its vertex, in the Legacy engine.
+            let mut offset = [0.0; 2];
             for (mn, c) in items(atom) {
                 let Some(what) = mn.rsplit(' ').next().filter(|_| c.is_list(b"tdbs")) else {
                     continue;
@@ -236,9 +259,19 @@ fn read_pins(
                         vertex = still().filter(|i| (0.0..1e6).contains(i));
                         continue;
                     }
+                    "Offset" => {
+                        let c = c.child(b"cdat").map(|c| Fields(c.data));
+                        let c = c.and_then(|c| Some([c.f64(0)?, c.f64(8)?]));
+                        offset = c.unwrap_or(offset).map(|c| c * size[0].max(size[1]));
+                        continue;
+                    }
                     "Type" => {
                         let index = (still().unwrap_or(1.0) as usize).wrapping_sub(1);
                         kind = KINDS.get(index).copied().unwrap_or(kind);
+                        // To the Legacy engine it is a pin like the others.
+                        if on.legacy && kind == "starch" {
+                            kind = KINDS[0];
+                        }
                         continue;
                     }
                     "Position" => ("position", size, PARAM_POINT),
@@ -247,8 +280,6 @@ fn read_pins(
                     "Amount" => ("amount", [1.0; 3], 0),
                     "Extent" => ("extent", [1.0; 3], 0),
                     "InFront" => ("in_front", [1.0; 3], 0),
-                    // Offset: how far a pin is from its vertex (never, in the
-                    // meshes AE makes).
                     _ => continue,
                 };
                 let a = raw_prop(c).into_attr(&mn, units, cx.clock, cx.layer, report, &path);
@@ -269,6 +300,7 @@ fn read_pins(
                 }
             });
             let rest = match (place, first) {
+                (Some(v), _) if on.legacy => Value::Vec2([v[0] - offset[0], v[1] - offset[1]]),
                 (Some(v), _) => Value::Vec2(*v),
                 // AE does not use a pin that is on no mesh (made by a script).
                 (None, _) if *base == "pin" => {

@@ -3,53 +3,14 @@
 //! can be in between and never outside 0 to 1. With Voronoi vertex areas they
 //! are After Effects' own to four digits on its meshes.
 
-use glam::DVec2;
-
+use super::envelope::{Envelope, along};
 use super::rig::{Edge, PartData, Rig, edges};
 use super::{Mesh, cross};
 
 /// Adds `mesh` with the pins `on` it (by their place among the effect's pins,
-/// and the vertex each is on) to `rig`, each part that hangs together for
-/// itself.
+/// and the vertex each is on) to `rig`.
 pub(super) fn bind(rig: &mut Rig, mesh: &Mesh, on: &[(usize, usize)]) {
-    let mut root: Vec<usize> = (0..mesh.rest.len()).collect();
-    fn find(root: &mut [usize], mut v: usize) -> usize {
-        while root[v] != v {
-            root[v] = root[root[v]];
-            v = root[v];
-        }
-        v
-    }
-    for t in &mesh.tris {
-        for v in &t[1..] {
-            let (a, b) = (find(&mut root, t[0] as usize), find(&mut root, *v as usize));
-            root[a.max(b)] = a.min(b);
-        }
-    }
-    let of: Vec<usize> = (0..root.len()).map(|v| find(&mut root, v)).collect();
-    let mut parts = of.clone();
-    parts.sort_unstable();
-    parts.dedup();
-    let mut place = vec![0; of.len()];
-    for part in parts {
-        let vertices: Vec<usize> = (0..of.len()).filter(|v| of[*v] == part).collect();
-        for (i, v) in vertices.iter().enumerate() {
-            place[*v] = i;
-        }
-        let own = Mesh {
-            rest: vertices.iter().map(|v| mesh.rest[*v]).collect(),
-            tris: mesh
-                .tris
-                .iter()
-                .filter(|t| of[t[0] as usize] == part)
-                .map(|t| t.map(|v| place[v as usize] as u32))
-                .collect(),
-        };
-        let pins: Vec<(usize, usize)> = on
-            .iter()
-            .filter(|(_, v)| of[*v] == part)
-            .map(|(i, v)| (*i, place[*v]))
-            .collect();
+    for (own, pins) in mesh.pieces(on) {
         rig.add(part_of(own, &pins));
     }
 }
@@ -106,22 +67,7 @@ fn areas(mesh: &Mesh, edges: &[[Edge; 3]]) -> Vec<f64> {
 /// Per vertex the weights of the pins `on` it, which add up to 1.
 fn weights(mesh: &Mesh, edges: &[[Edge; 3]], on: &[(usize, usize)]) -> Vec<f64> {
     let n = mesh.rest.len();
-    // Along the mesh's long side what depends on each other lies close
-    // together, so that little has to be kept and solved.
-    let (lo, hi) = mesh
-        .rest
-        .iter()
-        .fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(lo, hi), p| {
-            (lo.min(*p), hi.max(*p))
-        });
-    let wide = hi.x - lo.x >= hi.y - lo.y;
-    let mut order: Vec<usize> = (0..n).collect();
-    let key = |v: usize| if wide { mesh.rest[v].x } else { mesh.rest[v].y };
-    order.sort_by(|a, b| key(*a).total_cmp(&key(*b)));
-    let mut row = vec![0; n];
-    for (i, v) in order.iter().enumerate() {
-        row[*v] = i;
-    }
+    let (order, row) = along(mesh);
     // The Laplacian: by row, its entries.
     let mut laplacian: Vec<Vec<(usize, f64)>> = vec![vec![]; n];
     let mut add = |a: usize, b: usize, w: f64| match laplacian[a].iter_mut().find(|e| e.0 == b) {
@@ -178,7 +124,7 @@ fn weights(mesh: &Mesh, edges: &[[Edge; 3]], on: &[(usize, usize)]) -> Vec<f64> 
 /// between them everywhere: a value that would go over is held at the bound
 /// for as long as it presses against it.
 fn bounded(bent: &Envelope, pins: &[usize], own: usize) -> Vec<f64> {
-    let n = bent.first.len();
+    let n = bent.len();
     let mut held: Vec<Option<f64>> = vec![None; n];
     for (j, p) in pins.iter().enumerate() {
         held[*p] = Some(if j == own { 1.0 } else { 0.0 });
@@ -205,109 +151,6 @@ fn bounded(bent: &Envelope, pins: &[usize], own: usize) -> Vec<f64> {
     }
     w.iter_mut().for_each(|w| *w = w.clamp(0.0, 1.0));
     w
-}
-
-/// The lower half of a symmetric matrix, each row kept from its first entry
-/// on (what lies before stays zero when it is taken apart, too).
-struct Envelope {
-    first: Vec<usize>,
-    start: Vec<usize>,
-    values: Vec<f64>,
-}
-
-impl Envelope {
-    fn new(first: Vec<usize>) -> Self {
-        let mut start = vec![0];
-        for (i, f) in first.iter().enumerate() {
-            start.push(start[i] + i + 1 - f);
-        }
-        Self {
-            values: vec![0.0; start[first.len()]],
-            first,
-            start,
-        }
-    }
-
-    fn at(&mut self, row: usize, column: usize) -> &mut f64 {
-        &mut self.values[self.start[row] + column - self.first[row]]
-    }
-
-    fn row(&self, i: usize) -> &[f64] {
-        &self.values[self.start[i]..self.start[i + 1]]
-    }
-
-    fn diagonal(&self, i: usize) -> f64 {
-        self.values[self.start[i + 1] - 1]
-    }
-
-    fn times(&self, x: &[f64]) -> Vec<f64> {
-        let mut out = vec![0.0; x.len()];
-        for i in 0..x.len() {
-            for (v, j) in self.row(i).iter().zip(self.first[i]..) {
-                out[i] += v * x[j];
-                if j != i {
-                    out[j] += v * x[i];
-                }
-            }
-        }
-        out
-    }
-
-    /// The field that is least bent where nothing is `held`.
-    fn solve_with(&self, held: &[Option<f64>]) -> Vec<f64> {
-        let known: Vec<f64> = held.iter().map(|h| h.unwrap_or(0.0)).collect();
-        let mut b: Vec<f64> = self.times(&known).iter().map(|v| -v).collect();
-        let mut l = Envelope {
-            first: self.first.clone(),
-            start: self.start.clone(),
-            values: self.values.clone(),
-        };
-        for i in 0..held.len() {
-            for j in self.first[i]..=i {
-                if held[i].is_some() || held[j].is_some() {
-                    *l.at(i, j) = if i == j { 1.0 } else { 0.0 };
-                }
-            }
-            if let Some(v) = held[i] {
-                b[i] = v;
-            }
-        }
-        for i in 0..held.len() {
-            for j in l.first[i]..=i {
-                let from = l.first[i].max(l.first[j]);
-                let (a, c) = (
-                    &l.row(i)[from - l.first[i]..j - l.first[i]],
-                    &l.row(j)[from - l.first[j]..j - l.first[j]],
-                );
-                let done: f64 = a.iter().zip(c).map(|(a, c)| a * c).sum();
-                let value = self_at(&l, i, j) - done;
-                *l.at(i, j) = if i == j {
-                    value.max(1e-14 * self.diagonal(i)).sqrt()
-                } else {
-                    value / l.diagonal(j)
-                };
-            }
-            let done: f64 = l
-                .row(i)
-                .iter()
-                .zip(l.first[i]..i)
-                .map(|(v, j)| v * b[j])
-                .sum();
-            b[i] = (b[i] - done) / l.diagonal(i);
-        }
-        for i in (0..held.len()).rev() {
-            b[i] /= l.diagonal(i);
-            let x = b[i];
-            for (v, j) in l.row(i).iter().zip(l.first[i]..i) {
-                b[j] -= v * x;
-            }
-        }
-        b
-    }
-}
-
-fn self_at(l: &Envelope, i: usize, j: usize) -> f64 {
-    l.row(i)[j - l.first[i]]
 }
 
 /// The triangles that turn together: those with similar weights, two groups

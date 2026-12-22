@@ -5,7 +5,8 @@ what a project keeps of it. Measured in AE: a layer whose color says where each
 pixel comes from (32 bpc), read back with `sampleImage`, for pins moved, turned
 over, bent and folded; the project files read chunk by chunk. BAE's drawings
 agree with AE's to one level of 255 for Position pins; Bend, Advanced and
-Overlap pins differ in some 30 pixels at the outline.
+Overlap pins differ in some 30 pixels at the outline. The Legacy engine has its
+own section.
 
 ### AE-PUP-001 · The Advanced engine
 
@@ -67,13 +68,13 @@ The effect's group `ADBE FreePin3 ARAP Group` has (numbers big-endian):
     and text layers, which have no source); `ad0beb0a`, `u32` 1, `20`, `u32`
     number of vertices, `f64` x, y pairs in shares of the longer side of the
     layer (of the comp for shape and text layers), `u32` number of triangles,
-    `u32` corners;
+    `u32` corners, a zero byte;
   - `ADBE FreePin3 Mesh Tri Count`, `… Mesh Tri Density`, `… Mesh Expansion`;
   - `ADBE FreePin3 PosPins` with a `PosPin Atom` per pin: Vtx Index (its vertex;
     -1: on no mesh, AE ignores it), Type (1 Position, 2 Starch, 3 Bend,
     4 Advanced), Position (shares of the layer's size), Scale, Rotation;
   - `ADBE FreePin3 HghtPins` (Overlap: Position, InFront, Extent) and
-    `ADBE FreePin3 StarchPins` (the Legacy engine's).
+    `ADBE FreePin3 StarchPins` (the Legacy engine's, AE-PUP-005).
 - `PEdt`, what the Advanced engine worked out: `0ad0beef`, `u32` 2, `01`,
   `u32` 0, `u32` numbers of vertices, edges, pins, groups; vertices (`f64`
   pairs, layer pixels); per pin the vertices' weights (`f64`); the pins' places;
@@ -87,4 +88,33 @@ it: a makeshift mesh with the pins on it is enough. It does nothing with an
 empty `fpms`. In shape and text layers the
 effect works in composition pixels.
 
-Not measured: the Legacy engine's deformation; which of two meshes is in front.
+Not measured: which of two meshes is in front.
+
+### AE-PUP-005 · The Legacy engine
+
+As-rigid-as-possible shape manipulation (Igarashi et al. 2005), one pass. AE's
+drawings read back agree to 0.0001 px (median; up to 0.4 px on triangle edges,
+where AE blends).
+
+- The mesh does not depend on the pins. A pin holds the vertex closest to it
+  and moves it by as much as its Position is from where it was placed.
+- Step 1: least `|o - i - a (j - i) - b perp(j - i)|^2` over every triangle and
+  each of its corners `o` across from the edge `i j`; `a`, `b` where `o` rests
+  beside that edge. The held vertices are given.
+- Step 2: each triangle's best rotation `R` from rest to step 1 (about its
+  centre), then least `|(j - i) - R (j - i at rest)|^2` over every triangle's
+  edges, the held vertices given.
+- Each triangle weighs 1 in both. Starch pins stiffen the ones around them:
+  the weight is `100 * Amount / 3` for each corner closer than Extent (along the
+  mesh's edges, as for Overlap pins), summed over all Starch pins, at least 1
+  and at most 10000. A negative Amount takes away from the others.
+- One pin moves its mesh as it is; a mesh without pins stays.
+- Pin Type, Rotation, Scale, Mesh Rotation Refinement and On Transparent do
+  nothing here.
+- Expansion `e` moves the outline out by `e` pixels, not `1.5 e`.
+- In a project: `Mesh Tri Count` instead of Density (350 when left out; Density
+  is about a 35th of it); a pin's `Vtx Offset` is from where it was placed to
+  its vertex, both coordinates in shares of the layer's longer side;
+  `ADBE FreePin3 StarchPins` has a `StrchPin Atom` per Starch pin (Position,
+  Amount, Extent; 100 and 25 when made by a script); only `menv` 0 follows the
+  Mesh Atom. AE uses the mesh in `fpms` as it is and does not make it anew.
