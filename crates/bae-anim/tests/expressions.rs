@@ -669,6 +669,88 @@ fn comp_by_name_and_source() {
     );
 }
 
+/// In a comp of 4:3 pixels, where AE 26.2.1 puts a layer's origin and the
+/// points 100 px right of and below it (`toComp`): text and shapes have
+/// square pixels of their own, alone, parented and in 3D; a null has the
+/// comp's.
+#[test]
+fn text_and_shapes_have_square_pixels_in_any_comp() {
+    let position = |x: f64, y: f64, z: f64| Value::Vec3([x, y, z]);
+    let s = stage(|b| {
+        b.set(MAIN, "width", Value::Int(360))
+            .set(MAIN, "height", Value::Int(270))
+            .set(MAIN, "pixel_aspect", 1.3333333);
+        b.prim("/assets", PrimType::FOLDER)
+            .prim("/assets/square", PrimType::ASSET)
+            .set("/assets/square", "kind", Value::Enum("solid".into()))
+            .set("/assets/square", "width", Value::Int(100))
+            .set("/assets/square", "height", Value::Int(100))
+            .set("/assets/square", "pixel_aspect", 1.0);
+        for (name, kind) in [
+            ("null", "null"),
+            ("shape", "shape"),
+            ("text", "text"),
+            ("solid", "solid"),
+        ] {
+            let l = b.layer(MAIN, name, kind);
+            b.set(&l, "transform:position", position(100.0, 100.0, 0.0));
+            if kind == "solid" {
+                b.set(&l, "source", Value::AssetRef(p("/assets/square")));
+            }
+        }
+        for (name, kind, parent) in [
+            ("shape in shape", "shape", "shape"),
+            ("text in solid", "text", "solid"),
+        ] {
+            let l = b.layer(MAIN, &name.replace(' ', "_"), kind);
+            b.set(
+                &l,
+                "parent",
+                Value::PrimRef(p(&format!("{MAIN}/layers/{parent}"))),
+            )
+            .set(&l, "transform:position", position(50.0, 20.0, 0.0))
+            .set(&l, "transform:rotation", 30.0);
+        }
+        let l = b.layer(MAIN, "deep", "shape");
+        b.set(&l, "three_d", true)
+            .set(&l, "transform:position", position(180.0, 135.0, 30.0))
+            .set(&l, "transform:rotation_y", 40.0)
+            .set(&l, "transform:rotation", 20.0);
+        let probe = b.layer(MAIN, "probe", "text");
+        b.expr(
+            &probe,
+            "text:source",
+            doc(""),
+            r#"var out = [];
+               ["null", "shape", "text", "solid", "shape_in_shape", "text_in_solid", "deep"].forEach(function (n) {
+                 var l = thisComp.layer(n);
+                 [[0, 0, 0], [100, 0, 0], [0, 100, 0]].forEach(function (q) { var c = l.toComp(q); out.push(c[0], c[1]); });
+               });
+               out.map(function (v) { return v.toFixed(3); }).join(" ")"#,
+        );
+    });
+    let ec = eval(&s, 0.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let text = &ec.layers.last().unwrap().text.as_ref().unwrap().text;
+    let got: Vec<f64> = text.split(' ').map(|v| v.parse().unwrap()).collect();
+    let square = [100.0, 100.0, 175.0, 100.0, 100.0, 200.0];
+    let child = [137.5, 120.0, 202.452, 170.0, 100.0, 206.603];
+    let want = [
+        [100.0, 100.0, 200.0, 100.0, 100.0, 200.0],
+        square,
+        square,
+        square,
+        child,
+        child,
+        [180.0, 135.0, 236.568, 170.836, 161.771, 222.172],
+    ];
+    for (i, want) in want.iter().enumerate() {
+        let got = &got[i * 6..i * 6 + 6];
+        let close = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 0.01);
+        assert!(close, "layer {i}: {got:?}, AE has {want:?}");
+    }
+}
+
 /// A pre-comp layer is as large as its comp, not as the comp it is in (AE), to
 /// `width`, `height` and `sourceRectAtTime`, compiled or in JavaScript, and
 /// after the inner comp's size changes.
