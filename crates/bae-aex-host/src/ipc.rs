@@ -974,6 +974,10 @@ impl std::fmt::Display for RunnerError {
 
 impl std::error::Error for RunnerError {}
 
+/// Before the names of the suites a plug-in that did not start asked for and
+/// BAE does not have, in what the runner says of it.
+pub const NOT_PROVIDED: &str = "it asked for suites BAE does not have: ";
+
 /// How the messages of a runner BAE stopped for not answering in time
 /// start ([`Patience::give_up`], a load or describe past its time).
 const NOT_ANSWERING: [&str; 3] = [

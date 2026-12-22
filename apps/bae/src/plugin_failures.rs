@@ -20,6 +20,7 @@ pub const BLOCKED: &str = "macOS blocks it because it was downloaded. Allow it i
 pub const CRASHED: &str =
     "It crashed while BAE read its effects. BAE tries it again the next time it starts.";
 pub const GAVE_UP: &str = "It crashed each time BAE read its effects. BAE tries it again when the plug-in or BAE is updated.";
+pub const LACKS: &str = "It did not start. It asked for parts of After Effects that BAE does not have yet: {suites}. BAE tries it again when the plug-in or BAE is updated.";
 pub const MORE: &str = "And {n} more.";
 
 /// The box names this many plug-ins.
@@ -78,12 +79,13 @@ impl PluginFailures {
 
 /// Why, in the user's language where BAE knows the cause; otherwise what the
 /// plug-in or its host reported.
-fn reason(detail: &str) -> &str {
+fn reason(detail: &str) -> String {
     match NotLoaded::of(detail) {
-        Some(NotLoaded::Blocked) => tr(BLOCKED),
-        Some(NotLoaded::Crashed) => tr(CRASHED),
-        Some(NotLoaded::GaveUp) => tr(GAVE_UP),
-        None => detail,
+        Some(NotLoaded::Blocked) => tr(BLOCKED).to_owned(),
+        Some(NotLoaded::Crashed) => tr(CRASHED).to_owned(),
+        Some(NotLoaded::GaveUp) => tr(GAVE_UP).to_owned(),
+        Some(NotLoaded::Lacks(suites)) => tr(LACKS).replace("{suites}", suites),
+        None => detail.to_owned(),
     }
 }
 
@@ -136,6 +138,23 @@ mod tests {
         // Seen: the next failure is counted from one again.
         assert!(failures.collect(&mut vec![failed("Late.plugin", "late")]));
         assert_eq!(failures.notice().0, "1 plug-in could not be loaded");
+    }
+
+    /// A plug-in that asked for what BAE does not have: the box names it.
+    #[test]
+    fn the_box_names_what_a_plugin_lacks() {
+        let detail = format!(
+            "C:/P/Cineware.aex: GLOBAL_SETUP failed (13); {}SP Suites Suite v2",
+            bae_aex::catalog::NOT_PROVIDED
+        );
+        let mut failures = PluginFailures::default();
+        failures.collect(&mut vec![failed("Cineware.aex", &detail)]);
+        let shown = failures.take_alert().unwrap().message;
+        assert!(
+            shown.contains("does not have yet: SP Suites Suite v2."),
+            "{shown}"
+        );
+        assert!(!shown.contains("GLOBAL_SETUP"), "{shown}");
     }
 
     /// The box stays on the screen with a folder full of broken plug-ins.

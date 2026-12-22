@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::UNIX_EPOCH;
 
+pub use bae_aex_host::ipc::NOT_PROVIDED;
 use bae_aex_host::ipc::{EffectInfo, Runner, RunnerError};
 use bae_aex_host::model::effect_def;
 use bae_aex_host::scan::{Installed, scan};
@@ -118,19 +119,25 @@ const GAVE_UP: &str = "it crashed BAE's plug-in runner each of the last";
 
 /// The causes this catalog knows for a plug-in file that is not loaded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NotLoaded {
+pub enum NotLoaded<'a> {
     /// macOS keeps it from running.
     Blocked,
     /// It crashed when its effects were read; tried again at the next start.
     Crashed,
     /// It did so at each of the last starts; not tried again.
     GaveUp,
+    /// It did not start, after it asked for these suites, which BAE does not
+    /// have.
+    Lacks(&'a str),
 }
 
-impl NotLoaded {
+impl<'a> NotLoaded<'a> {
     /// The cause a load failure's notice gives in its `detail`, for a text in
     /// the user's language.
-    pub fn of(detail: &str) -> Option<Self> {
+    pub fn of(detail: &'a str) -> Option<Self> {
+        if let Some((_, suites)) = detail.split_once(NOT_PROVIDED) {
+            return Some(NotLoaded::Lacks(suites));
+        }
         [
             (BLOCKED, NotLoaded::Blocked),
             (CRASHED, NotLoaded::Crashed),
@@ -451,6 +458,12 @@ impl Scan {
                         .into_iter()
                         .map(|r| r.map_err(|e| format!("{}: {e}", path.display())))
                         .collect::<Vec<_>>();
+                    // Said when it is read, not at every start: only another
+                    // build of BAE can change it.
+                    not_loaded = effects
+                        .iter()
+                        .find_map(|e| e.as_ref().err().filter(|e| e.contains(NOT_PROVIDED)))
+                        .cloned();
                     cache.files.insert(
                         path.clone(),
                         CachedFile {
@@ -725,6 +738,63 @@ mod tests {
         let posted = notices.take();
         assert_eq!(posted.len(), 1);
         assert_eq!(posted[0].plugin, "Stuck.plugin");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A plug-in that did not start for want of a suite: which one is said when
+    /// it is read, not again at every start; another build of BAE reads it
+    /// again.
+    #[test]
+    fn what_a_plugin_lacks_is_said_once() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let root = std::env::temp_dir().join(format!("bae-aex-lacks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = root.join("Movie.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Movie", "Movie", 1);
+        let file = bae_aex_host::binary::read_plugin(&path).unwrap();
+        let found = vec![Installed {
+            path,
+            effect: 0,
+            descriptor: file.effects[0].clone(),
+            in_ae: true,
+        }];
+        let runner = root.join("runner");
+        let reads = Arc::new(AtomicUsize::new(0));
+        std::fs::write(&runner, "1").unwrap();
+        let start = || {
+            let notices = Notices::default();
+            let counted = reads.clone();
+            register_with(
+                &AppEffectRegistries {
+                    definitions: Arc::new(bae_app::Registry::default()),
+                    effects: Arc::new(bae_app::Registry::default()),
+                },
+                &notices,
+                &runner,
+                &CacheFile::new(root.join("cache.json")),
+                (found.clone(), Vec::new()),
+                bae_app::PendingRegistrations::start().1,
+                Box::new(move |_| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let why = format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}SP Suites Suite v2");
+                    Ok(vec![Err(why)])
+                }),
+            );
+            notices.take()
+        };
+        let said = start();
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].plugin, "Movie.plugin");
+        assert_eq!(
+            NotLoaded::of(&said[0].detail),
+            Some(NotLoaded::Lacks("SP Suites Suite v2"))
+        );
+        assert!(start().is_empty());
+        assert_eq!(reads.load(Ordering::SeqCst), 1);
+        std::fs::write(&runner, "another build").unwrap();
+        assert_eq!(start().len(), 1);
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
         std::fs::remove_dir_all(&root).unwrap();
     }
 

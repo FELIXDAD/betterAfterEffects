@@ -20,7 +20,7 @@ use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerKind,
-    LayerRender, LayerTime, MaskPath, ParamKey, PreRendered, Rect,
+    LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, PreRendered, Rect,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -44,6 +44,8 @@ pub enum Error {
         code: i32,
         message: String,
     },
+    /// It did not start, after it asked for these suites and did not get them.
+    Lacks { why: Box<Error>, suites: String },
     /// The plug-in walked a layer's properties BAE did not send.
     NeedsLayerTrees,
 }
@@ -63,6 +65,7 @@ impl fmt::Display for Error {
                 }
                 Ok(())
             }
+            Error::Lacks { why, suites } => write!(f, "{why}; {NOT_PROVIDED}{suites}"),
             Error::NeedsLayerTrees => write!(f, "the plug-in walks layers' properties"),
         }
     }
@@ -517,6 +520,7 @@ unsafe extern "C" fn acquire_suite(
         }
         None => {
             let printable = String::from_utf8_lossy(&name[..name.len() - 1]);
+            crate::gaps::missed(&format!("{printable} v{version}"));
             crate::gaps::once(
                 crate::gaps::Key::Text(format!("suite {printable} v{version}")),
                 || {
@@ -3679,8 +3683,12 @@ pub struct Module {
     _strings: Vec<CString>,
     /// The plug-in's set-up GPU (GPU_DEVICE_SETUP), once asked.
     gpu: std::sync::OnceLock<Option<GpuSetup>>,
-    // Last: the code stays loaded until everything above is gone.
-    _library: libloading::Library,
+    /// Its global setup succeeded: only then is there one to set down.
+    set_up: bool,
+    /// Never unloaded: the exit handlers of its libraries call into each
+    /// other's, some of which are gone by then (Sapphire). The process ends
+    /// without them.
+    _library: std::mem::ManuallyDrop<libloading::Library>,
 }
 
 impl Module {
@@ -3715,6 +3723,17 @@ impl Module {
         // SAFETY: the PiPL names this symbol as the effect's entry point.
         let entry: EntryPoint =
             *unsafe { library.get::<EntryPoint>(symbol.as_bytes()) }.map_err(load_error)?;
+        Self::set_up(entry, descriptor, library)
+    }
+
+    /// The effect `entry` of a loaded library after its global and parameter
+    /// setup.
+    fn set_up(
+        entry: EntryPoint,
+        descriptor: PluginDescriptor,
+        library: libloading::Library,
+    ) -> Result<Module, Error> {
+        crate::gaps::take_missed();
         let mut module = Module {
             entry,
             descriptor,
@@ -3726,17 +3745,30 @@ impl Module {
             params: Vec::new(),
             _strings: Vec::new(),
             gpu: std::sync::OnceLock::new(),
-            _library: library,
+            set_up: false,
+            _library: std::mem::ManuallyDrop::new(library),
+        };
+        let lacks = |why| match crate::gaps::take_missed() {
+            suites if suites.is_empty() => why,
+            suites => Error::Lacks {
+                why: Box::new(why),
+                suites: suites.join(", "),
+            },
         };
         let mut setup = Call::default();
-        let out = module.command(ae::PF_Cmd_GLOBAL_SETUP as u32, "GLOBAL_SETUP", &mut setup)?;
+        let out = module
+            .command(ae::PF_Cmd_GLOBAL_SETUP as u32, "GLOBAL_SETUP", &mut setup)
+            .map_err(lacks)?;
+        module.set_up = true;
         module.global = out.global_data;
         module.out_flags = out.out_flags as u32;
         module.out_flags2 = out.out_flags2 as u32;
         // Param 0 is the layer the effect is on.
         // SAFETY: an all-zero PF_ParamDef is a valid layer param.
         setup.added.push(unsafe { std::mem::zeroed() });
-        module.command(ae::PF_Cmd_PARAMS_SETUP as u32, "PARAMS_SETUP", &mut setup)?;
+        module
+            .command(ae::PF_Cmd_PARAMS_SETUP as u32, "PARAMS_SETUP", &mut setup)
+            .map_err(lacks)?;
         module.options_button = setup.options_button;
         module.params = setup.added;
         module._strings = setup.strings;
@@ -4791,6 +4823,11 @@ impl Module {
 
 impl Drop for Module {
     fn drop(&mut self) {
+        if !self.set_up {
+            // It has no global data, which its setdown may use all the same
+            // (Cineware crashed).
+            return;
+        }
         if let Some(Some(setup)) = self.gpu.get() {
             let mut input = ae::PF_GPUDeviceSetdownInput {
                 gpu_data: setup.data as *mut c_void,
@@ -5277,6 +5314,72 @@ mod tests {
         // SAFETY: a NUL-terminated name and an out pointer.
         let err = unsafe { acquire_suite(name.as_ptr().cast(), version as i32, &mut suite) };
         (err == ae::kSPNoError as ae::SPErr).then_some(suite)
+    }
+
+    /// An effect whose global setup asks for a suite there is not; it fails
+    /// where `FAILS`. What it was told is in `TOLD`.
+    static FAILS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static TOLD: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+    unsafe extern "C" fn movie(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        _: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        _: *mut c_void,
+    ) -> ae::PF_Err {
+        TOLD.lock().unwrap().push(cmd as u32);
+        if cmd as u32 != ae::PF_Cmd_GLOBAL_SETUP as u32 {
+            return 0;
+        }
+        let mut suite = std::ptr::null();
+        // SAFETY: the host's basic suite, a NUL-terminated name and an out
+        // pointer.
+        let got = unsafe {
+            (*(*in_data).pica_basicP).AcquireSuite.unwrap()(
+                c"SP Suites Suite".as_ptr(),
+                2,
+                &mut suite,
+            )
+        };
+        assert_eq!(got, SUITE_NOT_FOUND);
+        if FAILS.load(Ordering::Relaxed) { 13 } else { 0 }
+    }
+
+    /// Only an effect whose global setup succeeded gets a global setdown
+    /// (Cineware crashed in it); the error of one that failed names the suite
+    /// it did not get.
+    #[test]
+    fn an_effect_that_did_not_start_is_not_set_down() {
+        let dir = std::env::temp_dir().join(format!("bae-aex-setup-{}", std::process::id()));
+        let path = dir.join("Movie.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Movie", "Movie", 1);
+        let effect = || {
+            let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+            #[cfg(unix)]
+            let this = libloading::os::unix::Library::this();
+            #[cfg(windows)]
+            let this = libloading::os::windows::Library::this().unwrap();
+            Module::set_up(movie, descriptor, this.into())
+        };
+        let told = || std::mem::take(&mut *TOLD.lock().unwrap());
+        let [setup, params, setdown] = [
+            ae::PF_Cmd_GLOBAL_SETUP as u32,
+            ae::PF_Cmd_PARAMS_SETUP as u32,
+            ae::PF_Cmd_GLOBAL_SETDOWN as u32,
+        ];
+
+        drop(effect().unwrap());
+        assert_eq!(told(), [setup, params, setdown]);
+        FAILS.store(true, Ordering::Relaxed);
+        let why = effect().err().unwrap().to_string();
+        assert_eq!(told(), [setup]);
+        assert_eq!(
+            why,
+            format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}SP Suites Suite v2")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// PF World Suite v1's new_world takes flags (v2's a clear flag and a
