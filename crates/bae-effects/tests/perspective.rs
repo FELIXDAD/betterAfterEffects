@@ -195,8 +195,9 @@ fn camera_points_render_the_selected_observations_into_the_image() {
 }
 
 /// 3D Glasses with this layer as both views: Red Blue LR puts the views'
-/// luminance in red and blue; Stereo Pair (Side by Side) squeezes the left
-/// view into the left half; Scene Convergence moves the views apart.
+/// luminance in red and blue (and 55 % of the right one's in green, AE
+/// 26.2.1); Stereo Pair (Side by Side) squeezes the left view into the left
+/// half; Scene Convergence moves the left view right.
 #[test]
 fn glasses_combine_the_views() {
     use bae_effects::Standalone;
@@ -209,7 +210,9 @@ fn glasses_combine_the_views() {
         [x as f32 / 64., x as f32 / 64., x as f32 / 64., 1.]
     })
     .upload(&gpu, F32);
-    let run = |params: Vec<(u32, Value)>| {
+    let run = |mut params: Vec<(u32, Value)>| {
+        let layer = bae_model::PrimPath::new("/comps/main/layers/a").unwrap();
+        params.extend([1, 2].map(|view| (view, Value::PrimRef(layer.clone()))));
         let inst = instance("ADBE 3D Glasses2", params);
         let p = EffectParams::new(&inst);
         let fx = builtin("ADBE 3D Glasses2");
@@ -227,7 +230,7 @@ fn glasses_combine_the_views() {
     let anaglyph = run(vec![(5, Value::Int(7))]);
     let px = anaglyph.get(32, 16);
     assert!(
-        (px[0] - 0.5).abs() < 0.03 && px[1].abs() < 1e-3 && (px[2] - 0.5).abs() < 0.03,
+        (px[0] - 0.5).abs() < 0.03 && (px[1] - 0.275).abs() < 0.02 && (px[2] - 0.5).abs() < 0.03,
         "{px:?}"
     );
     // 3D View 1: the left half shows the whole view squeezed.
@@ -237,11 +240,24 @@ fn glasses_combine_the_views() {
         "{:?}",
         pair.get(16, 16)
     );
-    // Scene Convergence 20 px: the left view moves 10 px.
+    // Scene Convergence 20 px: each view moves 20 px, and there is a picture
+    // only where both are.
     let moved = run(vec![(5, Value::Int(6)), (3, Value::Float(20.0))]);
     assert!(
-        (moved.get(32, 16)[0] - 42.0 / 64.0).abs() < 0.03,
+        (moved.get(32, 16)[0] - 12.0 / 64.0).abs() < 0.03,
         "{:?}",
         moved.get(32, 16)
     );
+    assert_eq!(moved.get(19, 16)[3], 0.);
+    assert_eq!(moved.get(20, 16)[3], 1.);
+    assert_eq!(moved.get(44, 16)[3], 0.);
+    // Without any view it draws nothing.
+    let inst = instance("ADBE 3D Glasses2", vec![]);
+    let p = EffectParams::new(&inst);
+    let mut target = Standalone::new(gpu.clone(), F32);
+    let out = builtin("ADBE 3D Glasses2")
+        .render(&mut target, &p, &image, r)
+        .unwrap();
+    target.finish().unwrap();
+    assert_eq!(Pixels::download(&gpu, &out).get(32, 16), [0.; 4]);
 }
