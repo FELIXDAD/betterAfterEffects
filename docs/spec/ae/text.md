@@ -73,7 +73,7 @@ Conventions used in this file:
 - **Exact semantics:**
   - `boxText = true`, `pointText = false`; `boxTextSize = [w, h]` (pixels, each ≥ 1, scripting docs say integers; AE 2026 UI accepts fractional values via handles, UNVERIFIED) and `boxTextPos = [x, y]` = top-left corner of the box in layer space (relative to the layer origin / anchor at [0,0]).
   - Creation by type-tool drag: drag defines the box from a corner; Alt/Option-drag defines it around its centre. UNVERIFIED: AE then sets the layer origin (and Position) so that it sits at the box's top-left x and at the first baseline's y; e.g. scripting docs report `boxTextPos ≈ [0, -25]` for default settings, i.e. the origin is on the left edge, 25 px below the top.
-  - Composition: lines are broken to fit `w - startIndent - endIndent` (first line also `- firstLineIndent`), see AE-TXT-040. The first baseline is placed below the box top by the first-baseline rule (AE-TXT-042). Lines are composed top-down while they fit: a line is composed only if it fits inside the box height (UNVERIFIED exact criterion: AE drops a line whose baseline + descent would exceed the box bottom). Remaining text is overset: not rendered, not selectable by animators (UNVERIFIED: overset characters do not count in `textTotal`), `boxOverflow = true` (AE 24.6+), and the box shows the overflow icon (溢出图标, a small square with "+") at its bottom-right handle.
+  - Composition: lines are broken to fit `w - startIndent - endIndent` (first line also `- firstLineIndent`), see AE-TXT-040. The first baseline is placed below the box top by the first-baseline rule (AE-TXT-042). Lines are composed top-down while they fit: a line is composed as long as its baseline is inside the box, its descenders may hang out (AE 26.2.1, six fonts to 0.01 px: Arial 50 shows n lines from 35.8 + 60(n - 1) px of height); the first line too, so a box lower than it shows nothing (BAE still shows the first line). Remaining text is overset: not rendered, not selectable by animators (UNVERIFIED: overset characters do not count in `textTotal`), `boxOverflow = true` (AE 24.6+), and the box shows the overflow icon (溢出图标, a small square with "+") at its bottom-right handle.
   - Hard return (Enter/Return) starts a new paragraph; Shift+Enter inserts a soft return (U+0003 in the AE text string, UNVERIFIED; renders as a line break within the same paragraph, keeping paragraph formatting such as space before/after only at paragraph boundaries).
   - Resizing the box (type tool on a box handle): drag = one direction, Shift+drag = keep proportion, Ctrl/Cmd+drag = from the centre. Text reflows immediately; resizing the box is a Source Text change (keyframeable as part of the TextDocument, hold interpolation).
   - Box vertical alignment, inset, auto-fit and first baseline options (AE 24.6+): AE-TXT-031.
@@ -1277,18 +1277,18 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   Square:     cov = overlap length of [i, i+1) with [s, e], clamped to [0,1]   // partial coverage at fractional s/e
               (lottie-web: if i >= floor(s): cov = clamp(i < s ? min(e,1)-(s-i) : e-i, 0, 1) ... equivalent for e >= s+1)
               Smoothness (below), then E()
-  Ramp Up:    e == s ? (i >= e ? 1 : 0) : clamp((c - s)/(e - s), 0, 1);  then E()
-  Ramp Down:  e == s ? (i >= e ? 0 : 1) : 1 - clamp((c - s)/(e - s), 0, 1);  then E()
+  Ramp Up:    e == s ? (c > e ? 1 : 0) : clamp((c - s)/(e - s), 0, 1);  then E()
+  Ramp Down:  e == s ? (c > e ? 0 : 1) : 1 - clamp((c - s)/(e - s), 0, 1);  then E()
   Triangle:   e == s ? 0 : u = clamp((c - s)/(e - s), 0, 1); tri = u < 0.5 ? 2u : 2 - 2u;  then E()
-  Round:      e == s ? 0 : x = clamp(c - s, 0, e - s) - (e - s)/2; a = (e - s)/2; v = sqrt(1 - x²/a²);  then E()
-  Smooth:     e == s ? 0 : u = clamp(c - s, 0, e - s)/(e - s); v = (1 + cos(π + 2π·u))/2  (= sin²(π·u));  then E()
+  Round:      e == s ? 0 : the Triangle's value through the ease curve of Low -50, High 50;  then E()
+  Smooth:     e == s ? 0 : the Triangle's value through the ease curve of Low 50, High 50;  then E()
   Note Ramp Up keeps value 1 for all units after e, Ramp Down keeps 1 for all units before s.
   Smoothness (Square only, sm = Smoothness/100):
      sm == 1: unchanged (linear partial coverage)
      else: thr = 0.5 - sm/2;  v = v < thr ? 0 : min((v - thr)/max(sm, 1e-8), 1)
      (sm = 0: hard step — a unit is selected iff at least half its cell is inside [s,e])
   ```
-  - These are lottie-web's formulas (reference reproducing AE). Skottie uses cubic approximations for Round (`(0,.5),(.5,1)`) and Smooth (`(.5,0),(.5,1)`) and implements Smoothness by widening the range edges by `sm/2` units with a linear ramp; both agree at Smoothness 100% and 0%. AE 26.2.1 follows lottie-web's Smoothness, but applies it before the ease (measured at Smoothness 100, 50 and 0 % with Ease Low 0 and 100 %).
+  - Round and Smooth measured in AE 26.2.1 (33 settings of range, offset and eases, to 0.00001); lottie-web's half circle and cosine are off by up to 0.05. The rest are lottie-web's formulas. Skottie has the same curves for Round (`(0,.5),(.5,1)`) and Smooth (`(.5,0),(.5,1)`) and implements Smoothness by widening the range edges by `sm/2` units with a linear ramp; both agree at Smoothness 100% and 0%. AE 26.2.1 follows lottie-web's Smoothness, but applies it before the ease (measured at Smoothness 100, 50 and 0 % with Ease Low 0 and 100 %).
 - **Priority:** P0 (Square, Ramp Up/Down); P1 (Triangle, Round, Smooth, Smoothness < 100)
 - **Owner:** bae-text
 - **Notes:** Shape names in Lottie enum: 1 Square, 2 Ramp Up, 3 Ramp Down, 4 Triangle, 5 Round, 6 Smooth.

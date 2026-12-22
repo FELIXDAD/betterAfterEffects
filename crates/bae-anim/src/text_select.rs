@@ -127,6 +127,11 @@ fn range(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<f64>> {
         s.f64("ease_low").unwrap_or(0.0) / 100.0,
         s.f64("ease_high").unwrap_or(0.0) / 100.0,
     );
+    let own = match shape {
+        "round" => Some(Ease::new(-0.5, 0.5)),
+        "smooth" => Some(Ease::new(0.5, 0.5)),
+        _ => None,
+    };
     let span = b - a;
     let at = |i: f64| -> f64 {
         let c = i + 0.5;
@@ -136,24 +141,17 @@ fn range(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<f64>> {
             0.0
         };
         let raw = match shape {
-            "ramp_up" if span == 0.0 => f64::from(i >= b),
-            "ramp_down" if span == 0.0 => f64::from(i < b),
+            // Nothing between Start and End: a step at the units' middles.
+            "ramp_up" if span == 0.0 => f64::from(c > b),
+            "ramp_down" if span == 0.0 => f64::from(c <= b),
             _ if span == 0.0 && shape != "square" => 0.0,
             "ramp_up" => u,
             "ramp_down" => 1.0 - u,
-            "triangle" => {
-                if u < 0.5 {
-                    2.0 * u
-                } else {
-                    2.0 - 2.0 * u
-                }
+            // Round and Smooth are the triangle with eases of their own.
+            _ if shape != "square" => {
+                let v = 1.0 - (2.0 * u - 1.0).abs();
+                own.as_ref().map_or(v, |e| e.apply(v))
             }
-            "round" => {
-                let h = span / 2.0;
-                let x = (c - a).clamp(0.0, span) - h;
-                (1.0 - x * x / (h * h)).max(0.0).sqrt()
-            }
-            "smooth" => (1.0 + (std::f64::consts::PI + std::f64::consts::TAU * u).cos()) / 2.0,
             _ => ((i + 1.0).min(b) - i.max(a)).clamp(0.0, 1.0),
         };
         let v = if shape != "square" || smooth >= 1.0 {
@@ -488,8 +486,62 @@ mod tests {
         assert_eq!(shape("ramp_up", &[]), [0.125, 0.375, 0.625, 0.875]);
         assert_eq!(shape("ramp_down", &[]), [0.875, 0.625, 0.375, 0.125]);
         assert_eq!(shape("triangle", &[]), [0.25, 0.75, 0.75, 0.25]);
-        assert_eq!(shape("smooth", &[]), [0.146, 0.854, 0.854, 0.146]);
-        assert_eq!(shape("round", &[]), [0.661, 0.968, 0.968, 0.661]);
+        // Round and Smooth as AE 26.2.1 draws them (lines moved by 10000 px):
+        // Start 0, End, Offset, Ease High and Low, and each of 5 lines.
+        let numbers = |name: &str, [end, offset, high, low]: [f64; 4]| {
+            let attrs = [
+                ("shape", Value::Enum(name.into())),
+                ("end", Value::Float(end)),
+                ("offset", Value::Float(offset)),
+                ("ease_high", Value::Float(high)),
+                ("ease_low", Value::Float(low)),
+            ];
+            range(&selector(&attrs), Place::default(), 5).unwrap()
+        };
+        // Start and End the same: a step at the units' middles.
+        let step = |name, offset| numbers(name, [0.0, offset, 0.0, 0.0]);
+        assert_eq!(step("ramp_down", 9.0), [0.0; 5]);
+        assert_eq!(step("ramp_down", 10.0), [1.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(step("ramp_up", 29.0), [0.0, 1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(step("ramp_up", 31.0), [0.0, 0.0, 1.0, 1.0, 1.0]);
+        for (name, at, want) in [
+            (
+                "smooth",
+                [100.0, 0.0, 0.0, 0.0],
+                [0.06450, 0.69114, 1.0, 0.69114, 0.06450],
+            ),
+            (
+                "smooth",
+                [50.0, 43.17342, 0.0, 0.0],
+                [0.0, 0.0, 0.12921, 0.99239, 0.02418],
+            ),
+            (
+                "smooth",
+                [100.0, 7.0, -50.0, 100.0],
+                [0.0, 0.0392, 0.54991, 0.32699, 0.00862],
+            ),
+            (
+                "round",
+                [100.0, 0.0, 0.0, 0.0],
+                [0.55737, 0.89804, 1.0, 0.89804, 0.55737],
+            ),
+            (
+                "round",
+                [100.0, -60.71375, 0.0, 0.0],
+                [0.89061, 0.53776, 0.0, 0.0, 0.0],
+            ),
+            (
+                "round",
+                [100.0, 7.0, 0.0, -25.0],
+                [0.41673, 0.85421, 0.99038, 0.96702, 0.7746],
+            ),
+        ] {
+            let got = numbers(name, at);
+            assert!(
+                got.iter().zip(want).all(|(g, w)| (g - w).abs() < 2e-5),
+                "{name} {at:?}: {got:?}, AE {want:?}"
+            );
+        }
         // Ease Low 100% changes slowly near unselected: below the linear
         // ramp, still rising; Ease High 100% slowly near selected: above it.
         let linear = shape("ramp_up", &[]);
