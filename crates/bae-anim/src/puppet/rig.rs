@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use glam::{DMat2, DVec2};
 
-use super::{Mesh, Pin, cross, rounds};
+use super::{Mesh, Pin, along_edges, cross, rounds};
 
 /// The unknowns of a pin per coordinate: a row of its matrix, its place.
 const PER_PIN: usize = 3;
@@ -24,6 +24,8 @@ pub struct Rig {
     parts: Vec<Part>,
     /// The Legacy engine's instead.
     pub(super) legacy: Vec<super::legacy::Part>,
+    /// Each part's first triangle.
+    starts: Vec<usize>,
 }
 
 /// Vertices that hang together, and the pins on them. A part without pins
@@ -58,6 +60,15 @@ pub(super) struct PartData {
 }
 
 impl Rig {
+    /// Puts a part's mesh after the others.
+    pub(super) fn join(&mut self, mesh: &Mesh) {
+        let from = self.mesh.rest.len() as u32;
+        self.starts.push(self.mesh.tris.len());
+        let tris = mesh.tris.iter().map(|t| t.map(|v| v + from));
+        self.mesh.tris.extend(tris);
+        self.mesh.rest.extend(&mesh.rest);
+    }
+
     pub(super) fn add(&mut self, data: PartData) {
         let from = self.mesh.rest.len();
         let (n, k) = (data.pins.len(), data.pins.len() * PER_PIN);
@@ -89,10 +100,7 @@ impl Rig {
                 turn
             })
             .collect();
-        self.mesh
-            .tris
-            .extend(data.mesh.tris.iter().map(|t| t.map(|v| v + from as u32)));
-        self.mesh.rest.extend(&data.mesh.rest);
+        self.join(&data.mesh);
         self.parts.push(Part {
             vertices: from..self.mesh.rest.len(),
             pins: data.pins,
@@ -100,6 +108,38 @@ impl Rig {
             energy,
             groups,
         });
+    }
+
+    /// Which triangles are drawn over which, the last one on top. A later part
+    /// covers the ones before it. In a part AE goes by where they rest: what is
+    /// further right covers what is further left. An Overlap pin brings the
+    /// triangles within its Extent, along the mesh's edges, before or behind all
+    /// others by its In Front; how much matters only between pins.
+    pub fn drawing_order(&self, pins: &[Pin]) -> Vec<u32> {
+        let mesh = &self.mesh;
+        let mut front = vec![0.0; mesh.tris.len()];
+        for pin in pins
+            .iter()
+            .filter(|p| !p.kind.deforms() && p.in_front != 0.0)
+        {
+            let away = along_edges(mesh, pin.position);
+            for (front, t) in front.iter_mut().zip(&mesh.tris) {
+                if t.iter().any(|v| away[*v as usize] < pin.extent) {
+                    *front += pin.in_front;
+                }
+            }
+        }
+        let right = |t: &[u32; 3]| t.iter().map(|v| mesh.rest[*v as usize].x).sum::<f64>();
+        let mut order: Vec<u32> = (0..mesh.tris.len() as u32).collect();
+        order.sort_by(|a, b| {
+            let [a, b] = [a, b].map(|t| *t as usize);
+            let part = |t: usize| self.starts.partition_point(|from| *from <= t);
+            part(a)
+                .cmp(&part(b))
+                .then(front[a].total_cmp(&front[b]))
+                .then(right(&mesh.tris[a]).total_cmp(&right(&mesh.tris[b])))
+        });
+        order
     }
 
     /// Where the vertices go with `pins`, the effect's in the same order as

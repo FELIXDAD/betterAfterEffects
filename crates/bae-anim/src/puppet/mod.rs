@@ -116,8 +116,9 @@ impl Mesh {
         used.min_by(|a, b| far(a).total_cmp(&far(b)))
     }
 
-    /// Its parts that hang together, each with the pins `on` it: whatever
-    /// numbers they have, and the vertex each is on.
+    /// Its parts that hang together, each with the pins `on` it (whatever
+    /// numbers they have, and the vertex each is on), in the order of the
+    /// first pins: those without come first.
     pub fn pieces(&self, on: &[(usize, usize)]) -> Vec<(Mesh, Vec<(usize, usize)>)> {
         let mut root: Vec<usize> = (0..self.rest.len()).collect();
         fn find(root: &mut [usize], mut v: usize) -> usize {
@@ -159,7 +160,9 @@ impl Mesh {
                 .collect();
             (own, pins)
         };
-        parts.into_iter().map(split).collect()
+        let mut parts: Vec<_> = parts.into_iter().map(split).collect();
+        parts.sort_by_key(|(_, pins)| pins.iter().map(|(i, _)| i + 1).min());
+        parts
     }
 }
 
@@ -177,32 +180,21 @@ pub fn rounds(value: f64) -> usize {
     ROUNDS[(value.floor().clamp(1.0, 20.0) as usize) - 1]
 }
 
-/// Which triangles are drawn over which, the last one on top. AE goes by where
-/// they rest: what is further right covers what is further left. An Overlap
-/// pin brings the triangles within its Extent, along the mesh's edges, before
-/// or behind all others by its In Front; how much matters only between pins.
-pub fn drawing_order(mesh: &Mesh, pins: &[Pin]) -> Vec<u32> {
-    let mut front = vec![0.0; mesh.tris.len()];
-    for pin in pins
-        .iter()
-        .filter(|p| !p.kind.deforms() && p.in_front != 0.0)
-    {
-        let away = along_edges(mesh, pin.position);
-        for (front, t) in front.iter_mut().zip(&mesh.tris) {
-            if t.iter().any(|v| away[*v as usize] < pin.extent) {
-                *front += pin.in_front;
-            }
-        }
-    }
-    let right = |t: &[u32; 3]| t.iter().map(|v| mesh.rest[*v as usize].x).sum::<f64>();
-    let mut order: Vec<u32> = (0..mesh.tris.len() as u32).collect();
-    order.sort_by(|a, b| {
-        let [a, b] = [a, b].map(|t| *t as usize);
-        front[a]
-            .total_cmp(&front[b])
-            .then(right(&mesh.tris[a]).total_cmp(&right(&mesh.tris[b])))
-    });
-    order
+/// Which point of the layer shows at `p` when the vertices are at `to`: of the
+/// triangles there, the topmost one's in the `order` they are drawn in.
+/// `None` off the mesh.
+pub fn point_at(mesh: &Mesh, to: &[DVec2], order: &[u32], p: DVec2) -> Option<DVec2> {
+    order.iter().rev().find_map(|t| {
+        let t = mesh.tris[*t as usize];
+        let [a, b, c] = t.map(|v| to[v as usize]);
+        let area = cross(a, b, c);
+        let shares = [cross(p, b, c), cross(a, p, c), cross(a, b, p)].map(|s| s / area);
+        // Turned flat it shows nothing.
+        shares.iter().all(|s| *s >= 0.0).then(|| {
+            let corners = t.iter().zip(shares);
+            corners.map(|(v, s)| mesh.rest[*v as usize] * s).sum()
+        })
+    })
 }
 
 /// How far each vertex is from `p` along the mesh's edges, by way of the

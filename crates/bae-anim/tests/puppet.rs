@@ -4,7 +4,7 @@
 //! the `fpms` and `PEdt` chunks AE stored for them, the last one the Legacy
 //! engine's `fpms`.
 
-use bae_anim::puppet::{Mesh, Pin, PinKind, Rig, drawing_order, legacy_mesh_of_ae, rig_of_ae};
+use bae_anim::puppet::{Mesh, Pin, PinKind, Rig, legacy_mesh_of_ae, point_at, rig_of_ae};
 use glam::DVec2;
 
 const THREE: &[u8] = include_bytes!("fixtures/puppet_three_pins.bin");
@@ -301,20 +301,10 @@ fn folds_cover_each_other_as_in_ae() {
         pins.extend(over);
         let rig = rig_of_ae(THREE, &pins, 200.0).unwrap();
         let to = rig.pose(&pins, 8.0);
-        let order = drawing_order(&rig.mesh, &pins);
+        let order = rig.drawing_order(&pins);
         for (at, from) in shown {
-            let p = DVec2::from(*at) + 0.5;
-            let top = order.iter().rev().find_map(|t| {
-                let t = rig.mesh.tris[*t as usize];
-                let [a, b, c] = t.map(|v| to[v as usize]);
-                let area = (b - a).perp_dot(c - a);
-                let v = (p - a).perp_dot(c - a) / area;
-                let w = (b - a).perp_dot(p - a) / area;
-                let [a, b, c] = t.map(|v| rig.mesh.rest[v as usize]);
-                (v >= 0.0 && w >= 0.0 && v + w <= 1.0)
-                    .then(|| a * (1.0 - v - w) + b * v + c * w - 0.5)
-            });
-            let top = top.expect("a point on the mesh");
+            let top = point_at(&rig.mesh, &to, &order, DVec2::from(*at) + 0.5);
+            let top = top.expect("a point on the mesh") - 0.5;
             assert!(
                 top.distance((*from).into()) < 0.02,
                 "{over:?} {at:?}: {top}"

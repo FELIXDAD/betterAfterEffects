@@ -3675,6 +3675,69 @@ fn puppet_effects_go_back_to_ae() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// A puppet made in BAE, with the outline BAE traced or with none yet, can be
+/// written: the project is not refused, and AE's outline goes round the shape.
+#[test]
+fn puppets_made_in_bae_go_to_ae() {
+    let bytes = fixture_bytes("puppet_legacy");
+    let defs = ae_defs(&bytes);
+    let mut r = Run::new();
+    import_aep(&mut r, "puppet_legacy");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    fn puppet<'a>(t: &'a mut bae_model::PrimTree, f: &dyn Fn(&mut bae_model::PrimTree)) {
+        let name = t.spec.attrs.get("match_name").and_then(|a| a.value.clone());
+        if name == Some(Value::String("ADBE FreePin3".into())) {
+            f(t);
+        }
+        t.children.iter_mut().for_each(|c| puppet(c, f));
+    }
+    // 20 cells of 10 pixels, 10 rows: the left half inside, but its top row.
+    let mut cells = vec![20.0, 10.0, 10.0, 0.0, 0.0, 20.0];
+    cells.extend([10.0; 18]);
+    let dir = tempdir();
+    let file = dir.join("puppet.aep");
+    for (traced, engine) in [(true, 2.0), (false, 2.0), (true, 1.0), (false, 1.0)] {
+        let mut doc = doc.clone();
+        for t in &mut doc.prims {
+            puppet(t, &|t| {
+                let mut set = |key: &str, v: Value| {
+                    let v = bae_model::AttrSpec::with_value(v);
+                    t.spec.attrs.insert(key.to_owned(), v);
+                };
+                set("param:0001", Value::Float(engine));
+                set("param:0007", Value::Bytes(vec![]));
+                set(
+                    "param:0006",
+                    Value::FloatList(if traced { cells.clone() } else { vec![] }),
+                );
+            });
+        }
+        std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+        let mut back = bae_interop_ae::read_project(&file).unwrap();
+        for t in &mut back.prims {
+            puppet(t, &|t| {
+                let Some(Value::Bytes(outline)) = &t.spec.attrs["param:0006"].value else {
+                    panic!("no outline");
+                };
+                let outlines = bae_anim::puppet::outlines_of_ae(outline);
+                let [outline] = &outlines[..] else {
+                    panic!("{} outlines", outlines.len());
+                };
+                let (left, top, right) = if traced {
+                    (0.0, 10.0, 100.0)
+                } else {
+                    (0.0, 0.0, 200.0)
+                };
+                let lo = outline.iter().copied().reduce(|a, b| a.min(b)).unwrap();
+                let hi = outline.iter().copied().reduce(|a, b| a.max(b)).unwrap();
+                assert_eq!([lo.x, lo.y, hi.x, hi.y], [left, top, right, 100.0]);
+                assert_eq!(t.children.len(), 5);
+            });
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.

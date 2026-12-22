@@ -272,6 +272,11 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
                     let Some(id) = k.strip_prefix("param:") else {
                         continue;
                     };
+                    // Its outlines and meshes, in whichever form: the effect's
+                    // group has them (`super::puppet`).
+                    if mn == crate::aep::puppet::EFFECT && matches!(id, "0006" | "0007") {
+                        continue;
+                    }
                     let param = format!("{mn}-{id}");
                     let v = a
                         .value
