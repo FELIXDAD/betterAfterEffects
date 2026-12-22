@@ -28,7 +28,7 @@ tools/ae/aectl stop                       # 不保存关闭工程并结束 AE
 |---|---|---|
 | 启动后弹 "We detected a crash in your last session…"，建议安全模式，脚本调用一直挂着 | 上次 AE 被结束或崩溃，`com.Adobe.After Effects.<版本>.plist` 里留下了 `CrashOccurred` / `ForceQuitOccured` | 启动前删掉这两个标记、`com.Adobe.After Effects` 的 `AppStates` 会话记录，以及 Sentry 残留的 `*.run` |
 | "Unable to execute script file. Scripting Plugin is not installed." | AE 还没加载完脚本插件（或者卡在上面那个框）时就发了 DoScript | 用户级 `Scripts/Startup/bae_automation_ready.jsx` 在脚本可用时写出 `ready.json`，等它出现后才发脚本 |
-| 启动弹出 "Your disk cache folder … does not have enough available space" | 磁盘剩余空间小于设置的缓存上限 | 有辅助功能权限时，按 PID 确认警告文字和已选中的 `Once Per Session`，只点 `OK`。同一启动弹框重启一次后再次出现就报错，保留 AE 供手动处理 |
+| 启动弹出 "Your disk cache folder … does not have enough available space"（中文版：“磁盘缓存文件夹所在的驱动器没有足够的可用空间……”） | 磁盘剩余空间小于设置的缓存上限 | 有辅助功能权限时，按 PID 确认警告文字和已选中的 `Once Per Session`，只点 `OK`；中文版认“每次会话”和“确定”。同一启动弹框重启一次后再次出现就报错，保留 AE 供手动处理 |
 | 弹 "A copy of your project was saved at …/After Effects Crash_N.aep" | 用 `SIGTERM` 结束、甚至正常 `app.quit()`，AE 都会走崩溃流程 | 结束 AE 一律用 `SIGKILL`；`stop` 先不保存关闭工程再结束进程 |
 | 脚本里调用了 `alert()` 等 | 原生模态框 | 主线程连续 3 次（约 9 秒）处在阻塞式模态循环里（`OS_Dialog::ModalLoop`、`runModalForWindow`、`_doModalLoop`），就判定卡住：保存现场 → 结束 → 清理 → 下次自动重启 |
 | 主线程停在同一个不在执行脚本的调用栈上不动（实际遇到过：挂载磁盘卷时卡在 `DiskArbitration → NetFS → NSXPC` 的同步等待里） | 不是对话框，但 AE 永远不会去执行脚本 | 有脚本在等结果时，连续约 30 秒（10 次采样）主线程调用栈完全一样、并且不在执行 ExtendScript，就判定卡死，按同样的流程恢复 |
