@@ -929,7 +929,10 @@
             var found = this.essentialTarget(setting(e, "target") || "");
             var attr = setting(e, "target_attr") || "";
             var prop = null;
-            if (found) {
+            // Replaceable media: the layer itself is published.
+            if (found && attr === "source" && !found.address.length) {
+                prop = found.entry.layer;
+            } else if (found) {
                 var segments = found.effect && attr.substr(0, 6) === "param:"
                     ? [{name: found.effect + "-" + attr.substr(6), occurrence: 1}]
                     : (isPropertyPath(attr) ? decodePath(attr) : null);
@@ -979,6 +982,16 @@
                     var prop = index >= 0 ? entry.layer.essentialProperty.property(index + 1) : null;
                     if (!prop) {
                         this.warn("property_not_found", lpath, name);
+                        continue;
+                    }
+                    var media = a[name].value;
+                    if (media && media.type === "prim_ref") {
+                        var item = this.items[media.value];
+                        if (item) {
+                            prop.setAlternateSource(item);
+                        } else {
+                            this.warn("layer_source_missing", lpath, name + ": " + media.value);
+                        }
                         continue;
                     }
                     this.applyAttr(prop, a[name], entry);

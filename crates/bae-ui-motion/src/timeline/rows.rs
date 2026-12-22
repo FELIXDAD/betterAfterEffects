@@ -1212,10 +1212,12 @@ impl TimelinePanel {
         let sw = Rect::from_center_size(pos2(x + 6.0, cy), vec2(16.0, 16.0));
         let mut on = animated;
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(sw).id_salt(id.with("sw")));
-        let animatable = stage
-            .prim(path)
-            .map(|v| bae_model::schema::is_animatable(v.prim_type(), attr))
-            .unwrap_or(false);
+        // Another Project item in this pre-comp layer only.
+        let media = bae_model::essential::media_property(stage, path, attr);
+        let animatable = media.is_none()
+            && stage
+                .prim(path)
+                .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), attr));
         if animatable && widgets::stopwatch_for(&mut child, &mut on, &prop_name).clicked() {
             if ui.input(|i| i.modifiers.alt) {
                 // Alt+click: add (or remove) an expression.
@@ -1373,7 +1375,19 @@ impl TimelinePanel {
             .preview_value(path, attr)
             .cloned()
             .or_else(|| common::current_value(self.eval.get(cx.stage), stage, path, attr, now));
-        if attr == "text:path" {
+        if let Some(media) = &media {
+            let vr = Rect::from_min_max(
+                pos2(l + cols.x(Column::Switches), rect.top()),
+                pos2(l + cols.end - 2.0, rect.bottom()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(vr)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .id_salt(id.with("val")),
+            );
+            common::media_picker(&mut child, cx, path, media, id.with("media"));
+        } else if attr == "text:path" {
             // Path Options > Path: a popup of the layer's masks, even when unset.
             let vr = Rect::from_min_max(
                 pos2(l + cols.x(Column::Switches), rect.top()),

@@ -65,6 +65,9 @@ const ZH: &[(&str, &str)] = &[
     ("Pre-comp", "预合成"),
     ("Footage", "素材"),
     ("Layers", "图层"),
+    // The folder a replaced Essential Property's comps go into (AE:
+    // Comp/DropTLProperties/MR_Comps).
+    ("Media Replacement Comps", "媒体替换合成"),
     ("Audio", "音频"),
     // Shape contents.
     ("Rectangle", "矩形"),

@@ -106,7 +106,11 @@ pub(super) fn frame(
             }
             return;
         }
-        let chosen = context_menu::show_with(ui, cx, VIEWER_LAYER, &["Rename"]);
+        let mut off = vec!["Rename"];
+        if crate::essential_graphics::media_to_add(cx.stage, session).is_empty() {
+            off.push(context_menu::ADD_MEDIA);
+        }
+        let chosen = context_menu::show_with(ui, cx, VIEWER_LAYER, &off);
         common::submenu(ui, tr("Select"), &mut |ui| {
             for l in under.iter() {
                 if ui.button(query::display_name_of(cx.stage, l)).clicked() {
@@ -120,6 +124,7 @@ pub(super) fn frame(
         match chosen {
             Some("Invert Selection") => invert_layer_selection(cx.stage, session, &top),
             Some("Select Children") => select_children(cx.stage, session),
+            Some(context_menu::ADD_MEDIA) => crate::essential_graphics::add_media(cx, session),
             _ => {}
         }
     });

@@ -19,7 +19,7 @@ pub struct CleanUpOutput {
 }
 
 /// Project items (comps, footage, solids, folders): not the prims inside comps.
-fn items(stage: &Stage) -> Vec<PrimPath> {
+pub(crate) fn items(stage: &Stage) -> Vec<PrimPath> {
     // Comps and footage items own prims (layers, proxies) that are not items.
     let mut owners: Vec<PrimPath> = Vec::new();
     let mut out = Vec::new();
@@ -42,23 +42,29 @@ fn is_asset(stage: &Stage, p: &PrimPath) -> bool {
     stage.prim(p).is_some_and(|v| v.is_a(&PrimType::ASSET))
 }
 
-/// The item a layer shows (footage, solid, pre-comp).
-fn source(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
-    match stage
+/// The items a layer shows and the attributes naming them: its source
+/// (footage, solid, pre-comp) and the media it replaces in its pre-comp.
+fn sources(stage: &Stage, layer: &PrimPath) -> Vec<(String, PrimPath)> {
+    let own = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "source"))
-    {
-        Some(Value::PrimRef(p)) => Some(p),
-        _ => None,
-    }
+        .and_then(|v| v.as_prim_ref().cloned())
+        .map(|item| ("source".to_owned(), item));
+    own.into_iter()
+        .chain(bae_model::essential::replaced_media(stage, layer))
+        .collect()
 }
 
-/// Every layer of every comp with its source item.
-fn layer_sources(stage: &Stage) -> Vec<(PrimPath, PrimPath)> {
+/// Every layer of every comp with the items it shows.
+fn layer_sources(stage: &Stage) -> Vec<(PrimPath, String, PrimPath)> {
     query::comps(stage)
         .into_iter()
         .flat_map(|c| query::comp_layers(stage, &c))
-        .filter_map(|l| source(stage, &l).map(|s| (l, s)))
+        .flat_map(|l| {
+            sources(stage, &l)
+                .into_iter()
+                .map(move |(attr, item)| (l.clone(), attr, item))
+        })
         .collect()
 }
 
@@ -85,7 +91,10 @@ pub(crate) fn delete(
 
 /// The footage and solid items no layer uses (Remove Unused Footage).
 pub fn unused_footage(stage: &Stage) -> Vec<PrimPath> {
-    let used: HashSet<PrimPath> = layer_sources(stage).into_iter().map(|(_, s)| s).collect();
+    let used: HashSet<PrimPath> = layer_sources(stage)
+        .into_iter()
+        .map(|(_, _, s)| s)
+        .collect();
     items(stage)
         .into_iter()
         .filter(|p| is_asset(stage, p) && !used.contains(p))
@@ -176,13 +185,13 @@ impl Command for ConsolidateFootage {
     fn run(&self, tx: &mut Transaction<'_>, _: NoParams) -> Result<CleanUpOutput, CommandError> {
         let stage = tx.stage();
         let keeper = duplicate_footage(stage);
-        let moves: Vec<(PrimPath, PrimPath)> = layer_sources(stage)
+        let moves: Vec<(PrimPath, String, PrimPath)> = layer_sources(stage)
             .into_iter()
-            .filter_map(|(layer, s)| keeper.get(&s).map(|k| (layer, k.clone())))
+            .filter_map(|(layer, attr, s)| keeper.get(&s).map(|k| (layer, attr, k.clone())))
             .collect();
         tx.allow_locked(|tx| -> Result<(), CommandError> {
-            for (layer, k) in moves {
-                set(tx, &layer, "source", Value::PrimRef(k))?;
+            for (layer, attr, k) in moves {
+                set(tx, &layer, &attr, Value::PrimRef(k))?;
             }
             Ok(())
         })?;
@@ -207,7 +216,8 @@ pub fn unused_by(stage: &Stage, keep_items: &[PrimPath]) -> Vec<PrimPath> {
             todo.extend(
                 query::comp_layers(stage, &item)
                     .iter()
-                    .filter_map(|l| source(stage, l)),
+                    .flat_map(|l| sources(stage, l))
+                    .map(|(_, item)| item),
             );
         }
         // A kept folder keeps what is in it.

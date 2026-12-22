@@ -268,6 +268,15 @@ impl TimelinePanel {
                     }
                 }
             }
+            // Over the Essential Graphics list, their media is published there.
+            Some(Drag::Reorder { layers })
+                if crate::essential_graphics::takes_layers(ui.ctx(), cx.stage, &layers) =>
+            {
+                if released {
+                    self.drag = None;
+                    crate::essential_graphics::publish_media(cx, session, &layers);
+                }
+            }
             Some(Drag::Reorder { layers }) => {
                 if let Some(p) = pointer {
                     let target = layer_rows

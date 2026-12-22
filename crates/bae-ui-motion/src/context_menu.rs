@@ -540,6 +540,9 @@ pub(crate) const VIEWER_TEXT: &[Entry] = viewer_text!("Convert to Paragraph Text
 /// [`viewer_text!`] for paragraph text.
 pub(crate) const VIEWER_TEXT_BOX: &[Entry] = viewer_text!("Convert to Point Text");
 
+/// Publishes the selected layers' media (replaceable in pre-comp layers).
+pub(crate) const ADD_MEDIA: &str = "Add to Essential Graphics";
+
 /// Right-click on a layer, in the Composition panel and the Timeline (AE 26 on
 /// the Mac shows the same menu in both). The Composition panel greys Rename and
 /// adds Select ▸, the layers under the pointer.
@@ -588,7 +591,7 @@ pub(crate) const VIEWER_LAYER: &[Entry] = &[
     Own("Invert Selection"),
     Own("Select Children"),
     Own("Rename"),
-    Off("Add to Essential Graphics"),
+    Own(ADD_MEDIA),
     Menu("Composition/Crop Comp to Selected Layer(s) Bounds"),
     Menu("Layer/Scene Edit Detection..."),
 ];
