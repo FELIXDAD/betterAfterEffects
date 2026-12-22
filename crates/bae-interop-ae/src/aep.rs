@@ -3557,6 +3557,7 @@ pub(crate) const DEFAULT_APERTURE: f64 = 25.309_336_332_958_4;
 #[derive(Clone, Copy)]
 struct Clock {
     base: f64,
+    /// The frame rate whose frames times snap to; infinite: they do not.
     fps: f64,
 }
 
@@ -3793,8 +3794,18 @@ fn raw_prop<'a>(c: &'a Chunk<'a>) -> RawProp<'a> {
         .filter(|k| k.is(b"Utf8"))
         .map(|k| String::from_utf8_lossy(k.data))
         .find(|s| !s.is_empty() && s != "-_0_/-")
+        .map(std::borrow::Cow::into_owned)
+        // Older files: a NUL-terminated string.
+        .or_else(|| {
+            let e = tdbs.child(b"expr")?.data;
+            let e = &e[..e.iter().position(|b| *b == 0).unwrap_or(e.len())];
+            (!e.is_empty()).then(|| match std::str::from_utf8(e) {
+                Ok(text) => text.to_owned(),
+                Err(_) => e.iter().map(|b| char::from(*b)).collect(),
+            })
+        })
         .map(|source| Expression {
-            source: source.into_owned(),
+            source,
             // The switch beside it in the Timeline.
             enabled: tdb4.is_none_or(|t| t.get(119) != Some(&1)),
         });

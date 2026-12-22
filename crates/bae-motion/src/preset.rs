@@ -147,7 +147,15 @@ fn from_ffx(
             expression: p.spec.expression.map(|x| x.source),
         })
         .collect();
-    // The first key at the playhead.
+    let mut contents: Vec<PresetLayerContent> = ffx
+        .contents
+        .into_iter()
+        .map(|c| PresetLayerContent {
+            container: c.container.to_owned(),
+            tree: c.tree,
+        })
+        .collect();
+    // The first key at the playhead, whatever it is a key of.
     let first = effects
         .iter()
         .flat_map(|e| e.keys.values().flatten().map(|(t, _)| *t))
@@ -156,6 +164,7 @@ fn from_ffx(
                 .iter()
                 .flat_map(|p| p.keys.iter().map(|(t, _)| *t)),
         )
+        .chain(contents.iter().filter_map(|c| first_key(&c.tree)))
         .min();
     if let Some(first) = first.filter(|t| *t != Time::ZERO) {
         let shift = |keys: &mut Vec<(Time, Keyframe)>| {
@@ -168,6 +177,9 @@ fn from_ffx(
             .flat_map(|e| e.keys.values_mut())
             .for_each(shift);
         properties.iter_mut().map(|p| &mut p.keys).for_each(shift);
+        for c in &mut contents {
+            earlier(&mut c.tree, first);
+        }
     }
     PresetContent {
         effects,
@@ -180,15 +192,27 @@ fn from_ffx(
                 values: s.values,
             })
             .collect(),
-        contents: ffx
-            .contents
-            .into_iter()
-            .map(|c| PresetLayerContent {
-                container: c.container.to_owned(),
-                tree: c.tree,
-            })
-            .collect(),
+        contents,
         skipped,
         unused: ffx.unused,
     }
+}
+
+/// The time of a tree's first key.
+fn first_key(tree: &bae_model::PrimTree) -> Option<Time> {
+    let own = tree.spec.attrs.values();
+    own.filter_map(|a| a.keyframes.keys().next().copied())
+        .chain(tree.children.iter().filter_map(first_key))
+        .min()
+}
+
+/// Moves a tree's keys `by` earlier.
+fn earlier(tree: &mut bae_model::PrimTree, by: Time) {
+    for a in tree.spec.attrs.values_mut() {
+        a.keyframes = std::mem::take(&mut a.keyframes)
+            .into_iter()
+            .map(|(t, k)| (Time(t.0 - by.0), k))
+            .collect();
+    }
+    tree.children.iter_mut().for_each(|c| earlier(c, by));
 }
