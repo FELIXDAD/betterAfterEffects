@@ -79,7 +79,7 @@ fn utf8(b: &[u8]) -> String {
     String::from_utf8_lossy(b).trim_end_matches('\0').to_owned()
 }
 
-/// An effect parameter's `tdb4` bytes 8–11, 59, 60 and valid range bits.
+/// An effect parameter's `tdb4` bytes 8–11, 59, 60 and slider range bits.
 type EffectLook = ([u8; 6], Option<(u64, u64)>);
 
 /// One property stream, as the fields compared.
@@ -106,7 +106,7 @@ struct Stream {
     /// one, AE does not open the project ("file data is missing").
     range: bool,
     /// An effect parameter: `tdb4` bytes 8–11, 59 and 60 (they differ by
-    /// the parameter's kind) and its valid range (`tdum`, `tduM`).
+    /// the parameter's kind) and its slider's range (`tdum`, `tduM`).
     effect: Option<EffectLook>,
 }
 

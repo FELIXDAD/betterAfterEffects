@@ -5151,3 +5151,176 @@ fn sliders_of_an_unknown_plug_in_have_a_range() {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// t4 with its Dropdown Menu Control as a plug-in's effect: AE defines both
+/// alike.
+fn with_a_plug_in() -> Vec<u8> {
+    let mut bytes = fixture_bytes("t4");
+    let (pseudo, plug_in) = (b"Pseudo/", b"Plugin/");
+    let mut at = 0;
+    while let Some(i) = bytes[at..].windows(7).position(|w| w == pseudo) {
+        at += i;
+        bytes[at..at + 7].copy_from_slice(plug_in);
+    }
+    assert!(at > 0);
+    bytes
+}
+
+/// The body of each `parT` list with a parameter named `param`.
+fn part_lists<'a>(bytes: &'a [u8], param: &str) -> Vec<&'a [u8]> {
+    let starts = bytes.windows(4).enumerate();
+    starts
+        .filter(|(_, w)| w == b"parT")
+        .map(|(i, _)| {
+            let len = u32::from_be_bytes(bytes[i - 4..i].try_into().unwrap()) as usize;
+            &bytes[i + 4..i + len]
+        })
+        .filter(|part| part.windows(param.len()).any(|w| w == param.as_bytes()))
+        .collect()
+}
+
+/// A plug-in's effect in a project from AE, the plug-in not installed: its
+/// definition is kept with the project and written back as it was, whatever
+/// the app says of a plug-in of that name.
+#[test]
+fn a_plug_ins_definition_is_written_as_the_project_had_it() {
+    let bytes = with_a_plug_in();
+    let dir = tempdir();
+    let file = dir.join("plugin.aep");
+    std::fs::write(&file, &bytes).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&file);
+    let layer = format!("{}/layers/controls/effects", report.comps[0]);
+    let effects = r.stage.prim(&PrimPath::new(&layer).unwrap()).unwrap();
+    let effect = effects
+        .children()
+        .into_iter()
+        .find(|e| {
+            let name = r.value(e.as_str(), "match_name");
+            name.is_some_and(|n| n.as_str().is_some_and(|n| n.starts_with("Plugin/")))
+        })
+        .expect("the plug-in's effect")
+        .clone();
+    let mn = r.value(effect.as_str(), "match_name").unwrap();
+    let mn = mn.as_str().unwrap();
+    assert_eq!(r.value(effect.as_str(), "definition"), None);
+    let menu = format!("{mn}-0001");
+    let theirs = part_lists(&bytes, &menu);
+    assert!(!theirs.is_empty());
+
+    let aes = ae_defs(&bytes);
+    // Another version of it, with a slider where the project has a menu.
+    let other = |params: &[(u32, bool)]| EffectDef {
+        params: params
+            .iter()
+            .map(|(id, menu)| EffectParamDef {
+                kind: if *menu {
+                    ParamKind::Popup { options: vec![] }
+                } else {
+                    ParamKind::Angle
+                },
+                ..param(*id, "Other", ParamKind::Angle)
+            })
+            .collect(),
+        ..aes(mn).unwrap()
+    };
+    let write = |r: &Run, installed: Option<EffectDef>| {
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let defs = |m: &str| if m == mn { installed.clone() } else { aes(m) };
+        bae_interop_ae::aep::encode(&doc, &defs).unwrap()
+    };
+    for installed in [None, Some(other(&[(1, false)]))] {
+        let ours = write(&r, installed);
+        let written = part_lists(&ours, &menu);
+        // In the effect alone, not in the project's list of definitions.
+        assert_eq!(written, [theirs[0]]);
+        let file = dir.join("again.aep");
+        std::fs::write(&file, &ours).unwrap();
+        assert_reads_back_as("plug-in", &r, &report, &file, false);
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            std::fs::write(Path::new(&out).join("plugin_kept_bae.aep"), &ours).unwrap();
+        }
+    }
+
+    // A parameter the project's version lacks: from what is installed.
+    r.stage
+        .transact(&r.author, "Newer", |tx| {
+            tx.apply(bae_model::Op::SetValue {
+                path: effect.clone(),
+                attr: "param:0002".into(),
+                value: Some(Value::Float(30.0)),
+            })
+        })
+        .unwrap();
+    let ours = write(&r, Some(other(&[(1, true), (2, false)])));
+    let [written] = part_lists(&ours, &menu)[..] else {
+        panic!("one list");
+    };
+    assert!(written.windows(5).any(|w| w == b"Other"));
+    // Nothing installed that has it: as the values are.
+    let ours = write(&r, None);
+    assert_eq!(part_lists(&ours, &menu).len(), 1);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// Custom data an installed plug-in has: its default is in the effect's
+/// parameter list, as AE writes it.
+#[test]
+fn a_plug_ins_custom_data_has_its_default() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t4");
+    let layer = format!("{}/layers/controls/effects", report.comps[0]);
+    let effects = r.stage.prim(&PrimPath::new(&layer).unwrap()).unwrap();
+    let effect = effects.children()[0].clone();
+    let mut ops: Vec<bae_model::Op> = r
+        .stage
+        .prim(&effect)
+        .unwrap()
+        .attr_names()
+        .into_iter()
+        .filter(|a| a.starts_with("param:") || *a == "definition")
+        .map(|a| bae_model::Op::SetValue {
+            path: effect.clone(),
+            attr: a.to_owned(),
+            value: None,
+        })
+        .collect();
+    ops.push(bae_model::Op::SetValue {
+        path: effect,
+        attr: "match_name".into(),
+        value: Some(Value::String("BAE test curve".into())),
+    });
+    r.stage
+        .transact(&r.author, "Plug-in", |tx| {
+            ops.into_iter().try_for_each(|op| tx.apply(op))
+        })
+        .unwrap();
+    let def = EffectDef {
+        match_name: "BAE test curve".into(),
+        name: "Curve".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![EffectParamDef {
+            default: Some(Value::Bytes(b"default data".to_vec())),
+            ..param(1, "Data", ParamKind::ArbitraryData)
+        }],
+        thread_safe: true,
+        gpu: false,
+    };
+    let aes = ae_defs(&fixture_bytes("t4"));
+    let defs = |m: &str| {
+        (m == def.match_name)
+            .then(|| def.clone())
+            .or_else(|| aes(m))
+    };
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &defs).unwrap();
+    let [part] = part_lists(&bytes, "BAE test curve-0001")[..] else {
+        panic!("one list");
+    };
+    let data = b"aRbp\0\0\0\x0cdefault data";
+    let count = |b: &[u8]| b.windows(data.len()).filter(|w| w == data).count();
+    assert_eq!(count(part), 1);
+    // And in the effect itself, which has none of its own.
+    assert_eq!(count(&bytes), 2);
+}

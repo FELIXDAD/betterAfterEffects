@@ -47,6 +47,7 @@ mod update;
 use crate::import::{sanitize, unique_name};
 use crate::names;
 pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
+pub(crate) use pard::is_kept;
 pub use pard::is_pseudo;
 pub use update::{patch, save_aep};
 
@@ -737,7 +738,10 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         project_path: None,
         project_name: Some(file_name.to_owned()),
     });
-    let spec = project_settings(&root);
+    let mut spec = project_settings(&root);
+    for (name, definition) in pard::plug_ins(&root) {
+        set(&mut spec, &name, definition);
+    }
     if !spec.attrs.is_empty() {
         doc.prims.push(PrimTree {
             name: "project".into(),

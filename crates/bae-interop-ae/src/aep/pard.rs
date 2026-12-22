@@ -13,11 +13,14 @@
 //! the previous parameter). Worked out against AE 26's `PresetEffects.xml`
 //! and the presets it ships.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Write};
 
 use bae_model::{EffectDef, EffectParamDef, ParamFlags, ParamKind, Value};
+use flate2::write::DeflateEncoder;
 
-use super::{Chunk, Fields, nested_utf8};
+use super::{Chunk, Fields, nested_utf8, parse_chunks};
+use crate::names;
 use bae_model::effect::OWN_LAYER;
 
 // `PF_Param_*`.
@@ -128,6 +131,123 @@ pub(super) fn all_definitions(root: &[Chunk<'_>]) -> HashMap<String, EffectDef> 
             out.insert(mn, d);
         }
     }
+    out
+}
+
+/// A plug-in's effect as an AE project defines it.
+pub(super) struct Kept {
+    pub(super) def: EffectDef,
+    /// The parameter list (`parT`), as it was.
+    pub(super) part: Vec<u8>,
+}
+
+/// The `/project` attribute the definition of a plug-in's effect is kept in
+/// ([`plug_ins`]).
+fn kept_name(match_name: &str) -> String {
+    names::encode_names(&[KEPT, match_name])
+}
+const KEPT: &str = "effect definition";
+
+/// The effect whose definition `attr` keeps.
+pub(super) fn kept_effect(attr: &str) -> Option<String> {
+    let [kept, effect] = &mut names::decode(attr)?[..] else {
+        return None;
+    };
+    (kept.match_name == KEPT).then(|| std::mem::take(&mut effect.match_name))
+}
+
+/// Whether `attr` of `/project` keeps an effect's definition.
+pub(crate) fn is_kept(attr: &str) -> bool {
+    kept_effect(attr).is_some()
+}
+
+/// The definition of `match_name` in `data` ([`plug_ins`]).
+pub(super) fn kept(match_name: &str, data: &[u8]) -> Option<Kept> {
+    let mut chunks = Vec::new();
+    // More than any plug-in has.
+    let limit = 64 << 20;
+    flate2::read::DeflateDecoder::new(data)
+        .take(limit)
+        .read_to_end(&mut chunks)
+        .ok()?;
+    let sspc = Chunk {
+        id: *b"LIST",
+        list: Some(*b"sspc"),
+        data: &chunks,
+        children: parse_chunks(&chunks, 0).ok()?,
+    };
+    let part = sspc.list_child(b"parT")?;
+    let mut def = definition(match_name, &sspc)?;
+    // Custom data's default follows the parameter.
+    let mut param = None;
+    for c in &part.children {
+        if c.is(b"tdmn") {
+            param = super::param_key(&Fields(c.data).cstr(0, c.data.len())).map(|(id, _)| id);
+        } else if c.is(b"aRbp") {
+            let id = param.map(|id| id as u32);
+            if let Some(p) = def.params.iter_mut().find(|p| Some(p.id) == id) {
+                p.default = Some(Value::Bytes(c.data.to_vec()));
+            }
+        }
+    }
+    Some(Kept {
+        def,
+        part: part.data.to_vec(),
+    })
+}
+
+/// The definitions a project has of effects AE does not come with: attribute
+/// and value to keep each in, its name (`fnam`) and parameter list (`parT`)
+/// deflated. Written back as they are, AE has the parameters' names, kinds,
+/// ranges and menus whether or not the plug-in is installed here. AE lists
+/// the parameters of an effect's first instance and of its definition
+/// (`EfdG`); the other instances' lists are empty.
+pub(super) fn plug_ins(root: &[Chunk<'_>]) -> BTreeMap<String, Value> {
+    fn find(chunks: &[Chunk<'_>], out: &mut BTreeMap<String, Value>) {
+        let mut effect = None;
+        for c in chunks {
+            if c.is(b"tdmn") {
+                effect = Some(Fields(c.data).cstr(0, c.data.len()));
+            } else if c.is_list(b"sspc") {
+                if let Some(mn) = effect.take()
+                    && let Some(part) = c.list_child(b"parT").filter(|p| !p.data.is_empty())
+                    && !is_pseudo(&mn)
+                    && !super::write::is_aes_own(&mn)
+                    && let name = kept_name(&mn)
+                    && !out.contains_key(&name)
+                    && let Some(data) = deflated(c, part)
+                {
+                    out.insert(name, Value::Bytes(data));
+                }
+            } else {
+                find(&c.children, out);
+            }
+        }
+    }
+    fn deflated(sspc: &Chunk<'_>, part: &Chunk<'_>) -> Option<Vec<u8>> {
+        let mut out = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut write = |head: &[&[u8]], data: &[u8]| -> std::io::Result<()> {
+            let len = data.len() + head[1..].iter().map(|h| h.len()).sum::<usize>();
+            out.write_all(head[0])?;
+            out.write_all(
+                &u32::try_from(len)
+                    .map_err(std::io::Error::other)?
+                    .to_be_bytes(),
+            )?;
+            for h in &head[1..] {
+                out.write_all(h)?;
+            }
+            out.write_all(data)?;
+            out.write_all(&[0][..len & 1])
+        };
+        if let Some(name) = sspc.child(b"fnam") {
+            write(&[b"fnam"], name.data).ok()?;
+        }
+        write(&[b"LIST", b"parT"], part.data).ok()?;
+        out.finish().ok()
+    }
+    let mut out = BTreeMap::new();
+    find(root, &mut out);
     out
 }
 

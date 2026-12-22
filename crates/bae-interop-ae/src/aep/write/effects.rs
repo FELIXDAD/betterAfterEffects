@@ -11,6 +11,7 @@
 
 use super::super::{paint, puppet};
 use super::ae_params::{AE_PARAMS, KINDS};
+use super::definitions::{Definition, Definitions};
 use super::streams::mask_id;
 use super::*;
 use bae_model::EffectDef;
@@ -80,7 +81,7 @@ pub(super) fn ae_params(mn: &str) -> Option<Vec<(u32, u8)>> {
 /// The kind AE gives a parameter of definition `p`, for effects AE does
 /// not ship (plug-ins, pseudo effects); none for what AE has no parameter
 /// for.
-fn kind_of(p: &EffectParamDef) -> Option<u8> {
+pub(super) fn kind_of(p: &EffectParamDef) -> Option<u8> {
     // As the plug-in declared it (or the .aep it came from said).
     if let Some(t) = p.flags.ae_type {
         return Some(t);
@@ -107,7 +108,7 @@ fn kind_of(p: &EffectParamDef) -> Option<u8> {
 
 /// The kind of a value when nothing defines the effect (a plug-in that is
 /// not installed): what the value looks like.
-fn kind_of_value(mn: &str, a: &AttrSpec) -> Option<u8> {
+pub(super) fn kind_of_value(mn: &str, a: &AttrSpec) -> Option<u8> {
     let v = a
         .value
         .as_ref()
@@ -588,16 +589,12 @@ impl Chunks {
         layer: u32,
         (size, sourced): ([f64; 3], bool),
         layer_id: &dyn Fn(&str) -> Option<u32>,
-        defs: &dyn EffectDefs,
+        defs: &Definitions<'_>,
     ) -> Result<(&'e str, Self)> {
         let mn = string(effect, "match_name")
             .ok_or_else(|| format_error("missing effect match name"))?;
-        // A pseudo effect's own definition (kept from its project), or
-        // the app's.
-        let def: Option<EffectDef> = string(effect, bae_model::effect::DEFINITION_ATTR)
-            .and_then(|j| serde_json::from_str(j).ok())
-            .or_else(|| defs.def(mn));
-        let params = plan(effect, mn, def.as_ref())
+        let Definition { def, part } = defs.of(effect);
+        let params = plan(effect, mn, def.as_deref())
             .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
         // Not renamed: AE shows the effect's name in its own language
         // (and expressions name it so); AE keeps the name it showed in
@@ -653,8 +650,15 @@ impl Chunks {
             table.match_name(&param);
             let (definition, text) = pard(p.kind, p.def, [size[0], size[1]]);
             table.leaf(b"pard", &definition);
-            // Levels' and Curves' defaults, as AE lists them.
-            if let Some(default) = super::streams::custom_default(&param) {
+            // Custom data's default, as AE lists it: Levels' and Curves',
+            // and what a plug-in says its own is.
+            let own = match p.def.and_then(|p| p.default.as_ref()) {
+                Some(v @ Value::Bytes(b)) if p.kind == ARBITRARY && !b.is_empty() => Some(v),
+                _ => None,
+            };
+            if let Some(default) = super::streams::custom_default(&param)
+                .or_else(|| own.and_then(|v| super::streams::custom_data(&param, v).ok()))
+            {
                 table.leaf(b"aRbp", &default);
             }
             if let Some(text) = text {
@@ -684,8 +688,12 @@ impl Chunks {
                     props.reference(&param, timing, tag, id.unwrap_or(0));
                 }
                 ARBITRARY => {
+                    // A plug-in's always has a stream, at its default too:
+                    // AE does not open a file without.
                     if let Some(a) = p.attr {
                         props.custom(&param, a, timing)?;
+                    } else if let Some(v) = own {
+                        props.custom(&param, &AttrSpec::with_value(v.clone()), timing)?;
                     }
                 }
                 LAYER | PATH => {}
@@ -697,7 +705,8 @@ impl Chunks {
                         .filter(|a| !at_default(a, p.def, [size[0], size[1]]) && !shown(mn, p.id))
                     {
                         let a = as_kind(a, kind, p.def);
-                        let range = slider(p.def).map(|(r, _, _)| (r[0], r[1]));
+                        // The slider's, not the valid one.
+                        let range = slider(p.def).map(|(r, _, _)| (r[2], r[3]));
                         props.effect_value(&param, &a, timing, kind, range, size)?;
                     }
                 }
@@ -727,7 +736,7 @@ impl Chunks {
         let mut compositing = Self::group("Compositing Options");
         compositing.attributes(effect, timing, &[builtin])?;
         props.subgroup(builtin, compositing);
-        stream.list(b"parT", table);
+        stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
         stream.list(b"tdgp", props.end());
         stream.leaf(b"pgui", &[0; 16]);
         Ok((mn, stream))
@@ -744,7 +753,7 @@ impl Chunks {
         layer: u32,
         (size, sourced): ([f64; 3], bool),
         layer_id: &dyn Fn(&str) -> Option<u32>,
-        defs: &dyn EffectDefs,
+        defs: &Definitions<'_>,
     ) -> Result<()> {
         let effects = children(&t.children, "effects");
         if effects.is_empty() {
@@ -991,6 +1000,11 @@ mod tests {
             stretch: 1.,
         };
         let defs = |m: &str| (m == def.match_name).then(|| def.clone());
+        let nothing = Interchange::new(crate::format::Generator {
+            name: "test".into(),
+            version: String::new(),
+        });
+        let defs = Definitions::new(&nothing, &defs);
         out.effects(&layer, timing, 1, ([100.; 3], true), &|_| None, &defs)
             .unwrap();
         fn references(chunks: &[Chunk<'_>], out: &mut Vec<(String, Option<u32>)>) {
