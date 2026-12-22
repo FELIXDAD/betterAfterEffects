@@ -1,0 +1,40 @@
+name: Full tests, split
+on:
+  push:
+    branches: ['release/*-split*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fx lib and styles, args: '--lib --test layer_styles --test blur --test blur_sharpen --test spatial --test pool_reuse --test registry' }
+          - { name: fx golden, args: '--test ae_golden' }
+          - { name: fx c to g, args: '--test channel --test channel_3d --test color --test color_3 --test color_correction --test controls_channel --test distort --test generate' }
+          - { name: fx i to p, args: '--test immersive --test ink --test keying_matte --test liquify --test matte --test noise_grain --test obsolete --test paint --test perspective --test puppet' }
+          - { name: fx r to z, args: '--test reduced_resolution --test simulation --test stylize --test text --test time --test time_reads --test transition --test utility' }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Test
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: cargo test -p bae-effects ${{ matrix.args }} --locked --no-fail-fast
