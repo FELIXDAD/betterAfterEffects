@@ -139,6 +139,52 @@ pub fn spawn(gpu: Arc<GpuContext>, mut tasks: Vec<Arc<dyn WarmUp>>) {
     }
 }
 
+thread_local! {
+    static RAISED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Raises the calling thread's priority while `on`, for the frames of a
+/// preview someone is waiting for, and sets it back to normal after them
+/// (user-initiated QoS on Apple platforms, above normal on Windows). With other
+/// programs at work it then keeps the fast cores: at the normal priority a
+/// frame took more than twice as long next to a compiler. Still below the UI.
+/// Costs nothing while it stays the same.
+pub fn raise_priority(on: bool) {
+    if RAISED.replace(on) == on {
+        return;
+    }
+    #[cfg(target_vendor = "apple")]
+    {
+        let class = if on {
+            libc::qos_class_t::QOS_CLASS_USER_INITIATED
+        } else {
+            libc::qos_class_t::QOS_CLASS_DEFAULT
+        };
+        // SAFETY: changes only the calling thread's QoS class.
+        unsafe { libc::pthread_set_qos_class_self_np(class, 0) };
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Threading::{
+            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+            THREAD_PRIORITY_NORMAL,
+        };
+        let priority = if on {
+            THREAD_PRIORITY_ABOVE_NORMAL
+        } else {
+            THREAD_PRIORITY_NORMAL
+        };
+        // SAFETY: GetCurrentThread is the calling thread's pseudo handle.
+        let _ = unsafe { SetThreadPriority(GetCurrentThread(), priority) };
+    }
+}
+
+/// Whether the calling thread's priority is raised ([`raise_priority`]): a
+/// thread that does part of its work takes the same.
+pub fn is_raised() -> bool {
+    RAISED.get()
+}
+
 /// Lowers the calling thread's priority (utility QoS on Apple platforms,
 /// below normal on Windows) so warm-up does not compete with the UI.
 pub fn lower_priority() {

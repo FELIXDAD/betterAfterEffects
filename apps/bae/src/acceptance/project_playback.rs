@@ -2,7 +2,7 @@
 //! the session's clock and Space, a frame of the interface for each refresh.
 //!
 //! ```text
-//! BAE_PLAY_PROJECT=/path/project.bae BAE_PLAY_COMP="Opening title" \
+//! BAE_PLAY_PROJECT=/path/project.bae BAE_PLAY_COMP="Main" \
 //!     cargo test -p bae --bin bae project_playback -- --ignored --nocapture
 //! ```
 //!
@@ -135,6 +135,7 @@ fn project_playback() {
         let (mut last, mut since) = (picture(&h, &registry), Instant::now());
         let (mut used, mut scale) = (0u64, 1.0f64);
         let mut at = h.state().now();
+        let mut full = None;
         loop {
             next = (next + refresh).max(Instant::now());
             std::thread::sleep(next.saturating_duration_since(Instant::now()));
@@ -158,6 +159,9 @@ fn project_playback() {
             }
             used = used.max(bae_media::memory::gpu_memory().map_or(0, |m| m.used));
             scale = scale.min(bae_media::memory::cache_scale());
+            if full.is_none() && cached(&h).0 == frames {
+                full = Some(start.elapsed().as_secs_f64());
+            }
             if wrapped {
                 break;
             }
@@ -167,6 +171,13 @@ fn project_playback() {
             );
         }
         let (in_ram, pieces) = cached(&h);
+        // Frames are drawn ahead of the playhead: how fast they could be.
+        if let Some(full) = full.filter(|_| pass == 1) {
+            println!(
+                "all frames cached after {full:.2} s: {:.1} a second",
+                frames as f64 / full
+            );
+        }
         // The first frame of a pass shows with the wrap that ends the last.
         let shown = (shown + 1).min(frames);
         println!(
