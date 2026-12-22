@@ -1,7 +1,8 @@
 //! What the others' edits did to ours on a shared project, for people:
 //! a notice when someone changed the same property at the same time (spec
 //! 6.4 `ConcurrentEdit`), and after a reconnect the window listing what
-//! merged ("Changes While You Were Offline", `MergeSummary`): our edits that
+//! merged, opened from the notice ("Changes While You Were Offline",
+//! `MergeSummary`): our edits that
 //! were kept or replaced, what became of the layers we created or deleted,
 //! and what the others changed, by layer. Nothing here changes the project.
 
@@ -73,7 +74,16 @@ pub fn notice_text(
         .replace("{what}", &thing)
 }
 
-/// The window after a reconnect.
+/// The notice after a reconnect; the window ([`summary_ui`]) says more.
+pub(crate) fn reconnect_text(summary: &MergeSummary) -> String {
+    match summary.conflicts() {
+        0 => tr("Back online. Changes made meanwhile are merged.").to_owned(),
+        n => tr("Back online. {n} of your changes were replaced by others'.")
+            .replace("{n}", &n.to_string()),
+    }
+}
+
+/// What a reconnect merged, for who asks.
 pub(crate) fn summary_ui(
     ctx: &egui::Context,
     id: egui::Id,
@@ -215,6 +225,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "{who} 删除了您正在修改的 {what}。",
     ),
     ("Changes While You Were Offline", "离线期间的修改"),
+    (
+        "Back online. Changes made meanwhile are merged.",
+        "已重新连上，期间的修改都已合并。",
+    ),
+    (
+        "Back online. {n} of your changes were replaced by others'.",
+        "已重新连上，您有 {n} 项修改被别人的替换。",
+    ),
     (
         "{kept} of your changes kept, {replaced} replaced by others.",
         "您的修改保留了 {kept} 项，被他人替换 {replaced} 项。",

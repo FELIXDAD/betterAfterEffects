@@ -1375,13 +1375,12 @@ impl Shell {
                 // What the folder or hub did not get stays an unsaved change
                 // (spec 7.7): say so now, not only when the project closes.
                 if shared && self.document.is_dirty() {
-                    self.workspace
-                        .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
-                            bae_ui::dialog::AlertKind::Warning,
-                            tr(crate::collab::UNSENT_AFTER_STOP),
-                        )));
+                    self.set_notice(tr(crate::collab::UNSENT_AFTER_STOP).to_owned());
                 }
                 self.publish_collaborators();
+            }
+            crate::collab::ids::SHOW_MERGED => {
+                bae_ui_collab::show_merge_summary(self.app.resources());
             }
             crate::collab::ids::RETRY => {
                 if let Some(connection) =
@@ -1457,11 +1456,8 @@ impl Shell {
     fn start_sharing(&mut self) {
         let (client, wake) = self.link_parts();
         if let Err(error) = self.document.share(client, wake) {
-            self.workspace
-                .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
-                    bae_ui::dialog::AlertKind::Warning,
-                    format!("{error:#}"),
-                )));
+            tracing::warn!("editing together: {error:#}");
+            self.set_notice(format!("{error:#}"));
         }
         self.forget_presence();
         self.publish_collaborators();
@@ -1504,18 +1500,8 @@ impl Shell {
         let notices = self.document.take_sharing_notices();
         for notice in &notices {
             let text = crate::collab::notice_text(notice, &self.document.display_name());
-            match notice {
-                crate::document::SharingNotice::CloseFailed { .. } => {
-                    self.workspace
-                        .alert(ui::PendingAlert::new(bae_ui::dialog::Alert::ok(
-                            bae_ui::dialog::AlertKind::Warning,
-                            text,
-                        )))
-                }
-                crate::document::SharingNotice::LeftFolder { .. }
-                | crate::document::SharingNotice::SameFiles { .. }
-                | crate::document::SharingNotice::NotLoaded { .. } => self.set_notice(text),
-            }
+            tracing::info!("editing together: {text}");
+            self.set_notice(text);
         }
         let resume =
             self.document.is_paused() && !self.workspace.has_alerts() && self.reading.is_none();
@@ -1620,7 +1606,8 @@ impl Shell {
     }
 
     /// Back online after being offline: what merged is summarized on a
-    /// worker (it reads old versions of the project), then shown.
+    /// worker (it reads old versions of the project), then said in the
+    /// status bar.
     fn summarize_merge(&mut self, merge: bae_sync::DetachedMerge) {
         let (send, receive) = std::sync::mpsc::channel();
         let proxy = std::sync::Mutex::new(self.proxy.clone());
@@ -1639,7 +1626,14 @@ impl Shell {
         self.merging = None;
         match result {
             Ok(summary) if !summary.is_empty() => {
-                bae_ui_collab::show_merge_summary(self.app.resources(), summary);
+                let text = bae_ui_collab::keep_merge_summary(self.app.resources(), summary);
+                self.set_notice(text);
+                if let Some(view) = &mut self.view {
+                    view.status.notice_action = Some(ui::NoticeAction {
+                        label: tr("Show Changes").to_owned(),
+                        invocation: Invocation::new(crate::collab::ids::SHOW_MERGED),
+                    });
+                }
                 self.request_redraw();
             }
             Ok(_) => {}
@@ -2278,17 +2272,13 @@ impl Shell {
     }
 
     /// Named versions or branches of the open project that cannot be read
-    /// (an alert: they are not saved meanwhile), or a save that wrote the
-    /// project without them, or once they could be read again (the status
-    /// bar).
+    /// (they are not saved meanwhile), or a save that wrote the project
+    /// without them, or once they could be read again.
     fn show_storage_notice(&mut self) {
         match self.document.take_storage_notice() {
-            Some(crate::document::StorageNotice::Unreadable(text)) => {
-                self.workspace
-                    .alert(PendingAlert::new(Alert::ok(AlertKind::Warning, text)));
-            }
             Some(
-                crate::document::StorageNotice::NotSaved(text)
+                crate::document::StorageNotice::Unreadable(text)
+                | crate::document::StorageNotice::NotSaved(text)
                 | crate::document::StorageNotice::Recovered(text),
             ) => self.set_notice(text),
             None => {}
