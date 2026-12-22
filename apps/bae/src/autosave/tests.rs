@@ -350,3 +350,149 @@ fn reset_restarts_the_interval() {
     auto.reset();
     assert!(auto.deadline(&prefs).unwrap() > before);
 }
+
+/// Nothing can be written where the copies of the projects in `share` go, as
+/// when a share is away: a file is in the folder's place until this is dropped.
+struct Away(PathBuf);
+
+impl Away {
+    fn new(share: &Path) -> Self {
+        let folder = share.join(FOLDER);
+        if folder.exists() {
+            fs::rename(&folder, share.join("aside")).unwrap();
+        }
+        fs::write(&folder, b"").unwrap();
+        Away(share.to_owned())
+    }
+}
+
+impl Drop for Away {
+    fn drop(&mut self) {
+        let folder = self.0.join(FOLDER);
+        fs::remove_file(&folder).unwrap();
+        if self.0.join("aside").exists() {
+            fs::rename(self.0.join("aside"), folder).unwrap();
+        }
+    }
+}
+
+fn holds(copy: &Path, prim: &str) -> bool {
+    let project = bae_model::Project::open(copy).unwrap();
+    let prim = bae_model::PrimPath::new(prim).unwrap();
+    project.stage.has_prim(&prim)
+}
+
+/// While the project's folder is away the copies are on this computer. If the
+/// session ends then, opening the project finds the newest; once the project
+/// has the changes, it does not, and the copies stay.
+#[test]
+fn copies_go_to_this_computer_while_the_projects_folder_is_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let (share, app) = (dir.path().join("share"), dir.path().join("app"));
+    fs::create_dir(&share).unwrap();
+    let prefs = Preferences::default();
+    let (mut doc, project) = dirty_project(&share, "Spot.baez");
+    let mut auto = AutoSave::new(Some(app.clone()));
+    let next = |auto: &mut AutoSave, doc: &Document| {
+        later();
+        let due = auto.deadline(&prefs).unwrap();
+        auto.tick(due, &prefs, doc, None).unwrap().unwrap()
+    };
+    // The folder is there: everything as ever, nothing on this computer.
+    assert!(next(&mut auto, &doc).starts_with(share.join(FOLDER)));
+    assert!(!auto.is_away() && !app.exists());
+    assert_eq!(auto.left_copy(&project), None);
+
+    let away = Away::new(&share);
+    edit(&mut doc, "/Offline1");
+    let first = next(&mut auto, &doc);
+    assert!(first.starts_with(&app) && auto.is_away() && auto.failures() == 0);
+    assert!(holds(&first, "/Offline1"));
+    assert_eq!(auto.deadline(&prefs).unwrap() - auto.since, RETRY);
+    edit(&mut doc, "/Offline2");
+    let second = next(&mut auto, &doc);
+    auto.settle(&doc);
+    // As the next session sees it if this one ends here.
+    let later_session = AutoSave::new(Some(app.clone()));
+    assert_eq!(later_session.left_copy(&project), Some(second.clone()));
+    assert!(holds(&second, "/Offline1") && holds(&second, "/Offline2"));
+    assert_eq!(later_session.left_copy(&share.join("Other.baez")), None);
+
+    // The share is back: the next copy goes there, and the project is offered
+    // the one here until it has the changes.
+    drop(away);
+    edit(&mut doc, "/Back");
+    assert!(next(&mut auto, &doc).starts_with(share.join(FOLDER)));
+    assert!(!auto.is_away());
+    auto.settle(&doc);
+    assert_eq!(auto.left_copy(&project), Some(second.clone()));
+    doc.save().unwrap();
+    auto.settle(&doc);
+    assert_eq!(auto.left_copy(&project), None);
+    assert!(first.exists() && second.exists());
+    assert!(!holds(&second, "/Back"));
+}
+
+/// While an earlier copy still waits for a folder that does not answer, the
+/// next goes to this computer at once.
+#[test]
+fn a_folder_that_does_not_answer_is_not_asked_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let prefs = Preferences::default();
+    let (doc, project) = dirty_project(dir.path(), "Spot.bae");
+    let mut auto = AutoSave::new(Some(app.clone()));
+    let waits = auto.writing.clone();
+    let due = auto.deadline(&prefs).unwrap();
+    let copy = auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
+    assert!(copy.starts_with(&app) && !dir.path().join(FOLDER).exists());
+    assert_eq!(auto.left_copy(&project), Some(copy));
+    drop(waits);
+}
+
+/// What sessions that ended while the folder was away left is not removed for
+/// newer copies, until it was opened.
+#[test]
+fn a_copy_nobody_opened_is_not_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (share, app) = (dir.path().join("share"), dir.path().join("app"));
+    fs::create_dir(&share).unwrap();
+    let mut prefs = Preferences::default();
+    prefs.set(keys::AUTO_SAVE_MAX_VERSIONS, 1);
+    let (mut doc, project) = dirty_project(&share, "Spot.bae");
+    let _away = Away::new(&share);
+    let mut left = Vec::new();
+    for session in 0..4 {
+        later();
+        edit(&mut doc, &format!("/Session{session}"));
+        let mut auto = AutoSave::new(Some(app.clone()));
+        let due = auto.deadline(&prefs).unwrap();
+        left.push(auto.tick(due, &prefs, &doc, None).unwrap().unwrap());
+    }
+    assert!(left.iter().all(|copy| copy.exists()));
+    let auto = AutoSave::new(Some(app));
+    for copy in left.iter().rev() {
+        assert_eq!(auto.left_copy(&project).as_ref(), Some(copy));
+        auto.opened(copy);
+        assert!(copy.exists());
+    }
+    assert_eq!(auto.left_copy(&project), None);
+}
+
+/// Changes given up when the project was closed are not offered again.
+#[test]
+fn changes_given_up_are_not_offered() {
+    let dir = tempfile::tempdir().unwrap();
+    let (share, app) = (dir.path().join("share"), dir.path().join("app"));
+    fs::create_dir(&share).unwrap();
+    let prefs = Preferences::default();
+    let (mut doc, project) = dirty_project(&share, "Spot.bae");
+    let _away = Away::new(&share);
+    let mut auto = AutoSave::new(Some(app));
+    let due = auto.deadline(&prefs).unwrap();
+    let copy = auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
+    assert_eq!(auto.left_copy(&project), Some(copy));
+    doc.give_up_changes(true);
+    auto.settle(&doc);
+    assert_eq!(auto.left_copy(&project), None);
+}
