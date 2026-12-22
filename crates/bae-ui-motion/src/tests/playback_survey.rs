@@ -496,6 +496,8 @@ fn common_effects() -> Vec<CommonEffect> {
         ("tint", "ADBE Tint", vec![]),
         ("fractal_noise", "ADBE Fractal Noise", vec![]),
         ("turbulent_displace", "ADBE Turbulent Displace", vec![]),
+        ("wave_warp", "ADBE Wave Warp", vec![]),
+        ("twirl", "ADBE Twirl", vec![(1, Value::Float(60.0))]),
         ("drop_shadow", "ADBE Drop Shadow", vec![]),
         ("glow", "ADBE Glo2", vec![]),
         ("sharpen", "ADBE Sharpen", vec![(1, Value::Int(50))]),

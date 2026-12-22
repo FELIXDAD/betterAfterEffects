@@ -87,6 +87,21 @@ impl Effect for Compound {
         self.mode == Mode::Fill && [1, 7, 6, 3, 4].into_iter().all(|id| number(id) == 0.0)
     }
 
+    fn ink_output(&self, p: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        let v = Params::new(&self.def, p);
+        match self.mode {
+            // Wrapped pixels come from the far side, and a map of more than
+            // white (32 bpc) displaces further than the controls say.
+            Mode::Displacement if !v.b(7) && !p.float => {
+                Some(bounds_padding(ink, [v.f(3) * p.scale, v.f(5) * p.scale]).inflate(1))
+            }
+            Mode::Fill if self.filters_transformed_vectors(p.effect) => {
+                Some(self.output_bounds(p, ink))
+            }
+            _ => None,
+        }
+    }
+
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
         if self.mode == Mode::Gradient && Params::new(&self.def, p).f(1) == 0. {
             return Vec::new();

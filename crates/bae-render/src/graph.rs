@@ -3285,7 +3285,7 @@ impl Builder<'_, '_> {
             let output = effect.output_bounds(&params, uncropped);
             let drawn = match from_ink {
                 Some(_) if input.is_empty() => IRect::EMPTY,
-                Some(bounds) => bounds,
+                Some(bounds) => bounds.intersect(&output),
                 None => {
                     *input = uncropped;
                     output

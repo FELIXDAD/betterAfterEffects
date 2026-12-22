@@ -6,7 +6,7 @@ mod common;
 
 use bae_effects::{Builtin, Standalone};
 use bae_model::Time;
-use bae_render::effect::LayerKind;
+use bae_render::effect::{LayerKind, ParameterSample};
 use bae_render::{EffectParams, IRect};
 use common::{F32, Pixels, Rng, context, instance, tolerance_scale, values};
 
@@ -64,6 +64,12 @@ fn draw(
     image.rect = times(needed);
     image.pixel_scale = f64::from(size);
     let mut target = Standalone::new(gpu.clone(), F32);
+    // A map layer (Displacement Map) covers the composition.
+    let mut map = common::test_image(COMP).upload(gpu, F32);
+    map.rect = times(COMP);
+    map.pixel_scale = f64::from(size);
+    let layers = effect.layer_dependencies(params).into_iter();
+    target.set_effect_inputs(layers.map(|dep| (dep, map.clone())).collect(), Vec::new());
     let mut image = fx.render(&mut target, params, &image, out).unwrap();
     target.finish().unwrap();
     image.rect = texels(image.rect);
@@ -125,7 +131,9 @@ fn check(first: usize) {
             _ => tolerance,
         };
         let mut rng = Rng::of(name);
-        for round in 0..6 {
+        // What moves the picture has more to get wrong.
+        let rounds = if fx.info.category == "Distort" { 30 } else { 6 };
+        for round in 0..rounds {
             let scale = if round % 3 == 2 { 0.5 } else { 1.0 };
             let layer = IRect::from_size(
                 (f64::from(COMP.x1) / scale) as u32,
@@ -142,11 +150,23 @@ fn check(first: usize) {
                 comp_time: time,
                 ..EffectParams::new(&instance)
             };
+            let samples = effect.parameter_times(&params).into_iter().map(|time| {
+                let mut values = values(fx, &mut rng, size);
+                values.retain(|(id, _)| effect.parameter_ids().contains(id));
+                ParameterSample { time, values }
+            });
+            let mut samples: Vec<_> = samples.collect();
+            samples.sort_by_key(|s| s.time);
+            let params = EffectParams {
+                parameter_samples: &samples,
+                ..params
+            };
             let Some(tight) = effect.ink_output(&params, INK) else {
                 continue;
             };
             checked.insert(name.as_str());
             let whole = effect.output_bounds(&params, COMP);
+            let tight = tight.intersect(&whole);
             let draw = |picture: &dyn Fn(IRect) -> Pixels, input, output| {
                 draw(&gpu, fx, &params, picture, input, output)
             };
