@@ -1715,6 +1715,38 @@ pub(crate) mod tests {
         MediaSource as _, PixelAspect, PixelFormat, VideoCodec,
     };
 
+    /// Red and blue rows by turns: 4:2:0 would mix them to purple.
+    #[test]
+    fn full_chroma_is_kept_row_by_row() {
+        let gpu = bae_gpu::testing::shared_context().map(crate::MediaGpu::new);
+        for (file, sub) in [
+            ("h264-422-10-rows.mp4", [2, 1]),
+            ("hevc-444-10-rows.mp4", [1, 1]),
+        ] {
+            let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+            let mut source = AvSource::open_checked(&fixtures.join(file)).unwrap();
+            let buffer = source.pixel_buffer(0).unwrap();
+            assert_eq!(super::native_yuv(&buffer), Some((10, sub)), "{file}");
+            let request = FrameRequest::new(0);
+            let mut frames = vec![source.decode_cpu(&request).unwrap()];
+            if let Some(gpu) = &gpu {
+                let frame = source.decode_gpu(&request, gpu).unwrap();
+                frames.push(gpu.read_back(&frame).unwrap());
+            }
+            for frame in &frames {
+                let [red, _, blue, _] = frame.pixel_f32(10, 32);
+                assert!(red > 0.95 && blue < 0.05, "{file}: {red} {blue}");
+                let [red, _, blue, _] = frame.pixel_f32(10, 31);
+                assert!(red < 0.05 && blue > 0.95, "{file}: {red} {blue}");
+            }
+            // What the system cannot give in full still opens.
+            assert!(source.halve_chroma());
+            let buffer = source.pixel_buffer(0).unwrap();
+            assert_eq!(super::native_yuv(&buffer), Some((10, crate::yuv::HALF)));
+            assert!(!source.halve_chroma());
+        }
+    }
+
     /// The gray level of frame `index` of [`gray_movie`].
     pub(crate) fn gray(index: i64) -> f32 {
         (16 + 7 * index) as f32
