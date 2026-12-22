@@ -2543,6 +2543,157 @@ fn an_essential_property_edit_goes_into_aes_file() {
     }
 }
 
+/// Groups (with what is in them) and comments of the list go into AE's own
+/// file and into a new one, and come back in their places; the values the
+/// layers give the properties stay with them.
+#[test]
+fn essential_groups_and_comments_round_trip() {
+    use bae_interop_ae::{aep, export};
+    let original = fixture_bytes("t46");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "t46.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("t46.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        r
+    };
+    let mut r = open(&original);
+    let before = export::export(&r.stage, &Default::default());
+    let list = "/Kinds/essential";
+    let text = |s: &str| Value::String(s.into());
+    let target = Value::PrimRef(PrimPath::new("/Kinds/layers/pic").unwrap());
+    for (path, ty, attrs) in [
+        ("Group_1", "EssentialGroup", vec![("name", text("Look"))]),
+        (
+            "Group_1/Comment_1",
+            "EssentialComment",
+            vec![("name", text("Pick a look"))],
+        ),
+        (
+            "Group_1/Property_90",
+            "EssentialProperty",
+            vec![
+                ("target", target),
+                ("target_attr", text("transform:opacity")),
+                ("name", text("Pic Opacity")),
+            ],
+        ),
+        ("Group_2", "EssentialGroup", vec![("name", text("Empty"))]),
+        (
+            "Comment_2",
+            "EssentialComment",
+            vec![("name", text("结尾的注释"))],
+        ),
+    ] {
+        let path = format!("{list}/{path}");
+        let new = serde_json::json!({"path": path, "prim_type": ty});
+        r.reg
+            .execute(&mut r.stage, &r.author, "prim.create", new)
+            .unwrap();
+        for (attr, value) in attrs {
+            let set = serde_json::json!({"path": path, "attr": attr, "value": value});
+            r.reg
+                .execute(&mut r.stage, &r.author, "attr.set", set)
+                .unwrap();
+        }
+    }
+    let own = serde_json::json!({
+        "path": "/Main/layers/plain", "attr": "essential:Property_90", "value": Value::Float(20.0),
+    });
+    r.reg
+        .execute(&mut r.stage, &r.author, "attr.set", own)
+        .unwrap();
+    // Each entry: how deep, its type and its name.
+    fn outline(r: &Run, at: &str, depth: usize, out: &mut Vec<(usize, String, String)>) {
+        for p in r.stage.children(&PrimPath::new(at).unwrap()) {
+            let view = r.stage.prim(&p).unwrap();
+            let name = view.value("name").and_then(Value::as_str).unwrap();
+            let ty = view.prim_type().unwrap().as_str();
+            out.push((depth, ty.to_owned(), name.to_owned()));
+            outline(r, p.as_str(), depth + 1, out);
+        }
+    }
+    let entries = |r: &Run| {
+        let mut out = Vec::new();
+        outline(r, list, 0, &mut out);
+        out
+    };
+    let ours = entries(&r);
+    assert_eq!(ours.len(), 21);
+    let after = export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&original);
+    let kinds = PrimPath::new("/Kinds").unwrap();
+    let edited = aep::encode_edits(&original, &before, &after, &defs).unwrap();
+    let new = aep::encode(&after, &defs).unwrap();
+    for (name, bytes) in [("t46_groups_edited", edited), ("t46_groups_new", new)] {
+        // For After Effects to open (`tools/ae/aep_check`).
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            std::fs::write(Path::new(&out).join(format!("{name}.aep")), &bytes).unwrap();
+        }
+        let back = open(&bytes);
+        assert_eq!(entries(&back), ours, "{name}");
+        let published = bae_model::essential::properties(&back.stage, &kinds);
+        let own = published.iter().find(|p| p.name == "Pic Opacity").unwrap();
+        assert_eq!(
+            back.value("/Main/layers/plain", &own.override_attr()),
+            Some(Value::Float(20.0))
+        );
+    }
+}
+
+/// A list with groups and comments as AE saves it: what is in a group is in
+/// it, and the values the layers give it are read (AE nests them by group).
+#[test]
+fn aep_essential_groups_and_comments() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "essential_groups");
+    let not_read = |e: &&bae_interop_ae::ReportEntry| e.kind == EntryKind::Export;
+    let lost: Vec<_> = report.entries.iter().filter(not_read).collect();
+    assert!(lost.is_empty(), "{lost:#?}");
+    let comp = |name: &str| {
+        let named = |c: &&PrimPath| r.value(c.as_str(), "name") == Some(Value::String(name.into()));
+        report.comps.iter().find(named).unwrap().clone()
+    };
+    let (kinds, main) = (comp("Kinds"), comp("Main"));
+    let names = |at: &PrimPath| -> Vec<(String, String)> {
+        let children = r.stage.children(at);
+        let of = |p: &PrimPath| {
+            let view = r.stage.prim(p).unwrap();
+            let name = view.value("name").and_then(Value::as_str).unwrap();
+            let ty = view.prim_type().unwrap().as_str().to_owned();
+            (ty, name.to_owned())
+        };
+        children.iter().map(of).collect()
+    };
+    let entry = |ty: &str, name: &str| (ty.to_owned(), name.to_owned());
+    let list = bae_model::essential::folder(&kinds).unwrap();
+    assert_eq!(
+        names(&list)[16..],
+        [
+            entry("EssentialGroup", "Look"),
+            entry("EssentialGroup", "Empty"),
+            entry("EssentialComment", "结尾的注释"),
+        ]
+    );
+    let look = r.stage.children(&list)[16].clone();
+    assert_eq!(
+        names(&look),
+        [
+            entry("EssentialComment", "Pick a look"),
+            entry("EssentialProperty", "Pic Opacity"),
+        ]
+    );
+    let published = bae_model::essential::properties(&r.stage, &kinds);
+    let own = published.iter().find(|p| p.name == "Pic Opacity").unwrap();
+    let slider = published.iter().find(|p| p.name == "Slider").unwrap();
+    for (layer, opacity, before) in [("plain", 20.0, None), ("set", 35.0, Some(12.5))] {
+        let path = format!("{main}/layers/{layer}");
+        let value = |p: &bae_model::essential::Property| r.value(&path, &p.override_attr());
+        assert_eq!(value(own), Some(Value::Float(opacity)), "{layer}");
+        assert_eq!(value(slider), before.map(Value::Float), "{layer}");
+    }
+}
+
 /// A layer style (here a Drop Shadow, as the reader keeps one from an AE
 /// file) is listed rather than left out of the new `.aep`; so is content
 /// under a layer the writer does not know.

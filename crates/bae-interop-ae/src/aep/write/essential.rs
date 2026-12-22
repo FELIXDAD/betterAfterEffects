@@ -2,7 +2,8 @@
 //! list of controllers (`CIF3`), each naming a property by its layer's id and
 //! its place under it, and on every pre-comp layer showing the comp a stream
 //! for each (`ADBE Layer Overrides`), laid out as the property's own, which
-//! says whether the layer gives it a value.
+//! says whether the layer gives it a value. Groups name their members in the
+//! list and hold them on the layers; comments have a place in both.
 
 use super::effects;
 use super::property::{components, is_spatial};
@@ -37,6 +38,16 @@ pub(super) struct Controller<'a> {
     override_attr: String,
     id: String,
     published: Published<'a>,
+}
+
+/// A pre-comp layer whose values are laid out, and the comp it shows.
+struct Overriding<'a> {
+    values: &'a PrimTree,
+    timing: Timing,
+    layer: u32,
+    /// The comp's path.
+    path: &'a str,
+    comp: &'a PrimTree,
 }
 
 /// The entries of a comp's list, those in groups in their place.
@@ -147,6 +158,11 @@ fn uuid(path: &str) -> String {
     )
 }
 
+/// The id of an entry of the list of the comp at `path`.
+fn entry_id(path: &str, entry: &PrimTree) -> String {
+    uuid(&format!("{path}/{}", entry.name))
+}
+
 /// What a controller's stream and its value in the list are laid out as.
 enum Kind {
     Text,
@@ -174,7 +190,7 @@ impl<'a> Index<'a> {
             Ok(Controller {
                 name: super::name(entry),
                 override_attr: format!("{OVERRIDE_PREFIX}{}", entry.name),
-                id: uuid(&format!("{path}/{}", entry.name)),
+                id: entry_id(path, entry),
                 published,
             })
         });
@@ -205,18 +221,75 @@ impl<'a> Index<'a> {
     pub(super) fn essential_list(&self, path: &str, comp: &PrimTree) -> Result<Option<Chunks>> {
         let list = self.controllers(path)?;
         let title = string(comp, "essential_name");
-        if list.is_empty() && title.is_none() {
+        let entries = children(&comp.children, "essential");
+        if entries.is_empty() && title.is_none() {
             return Ok(None);
         }
         let mut out = Chunks::default();
         out.titles(title.unwrap_or_else(|| super::name(comp)));
         out.leaf(b"CPTm", &[0, 0, 0, 0, 0, 0, 0, 1]);
         out.leaf(b"CROI", &[0; 8]);
-        out.number(b"CcCt", list.len() as u32);
-        for c in &list {
-            out.list(b"CCtl", self.controller(c, comp)?);
+        // Flat: a group names its members, which follow it.
+        let mut lines = Vec::new();
+        let mut properties = list.iter();
+        self.lines(path, comp, entries, &mut properties, &mut lines)?;
+        out.number(b"CcCt", lines.len() as u32);
+        for line in lines {
+            out.list(b"CCtl", line);
         }
         Ok(Some(out))
+    }
+
+    /// The entries of `group` (of the list of the comp at `path`), one line
+    /// each; `properties`: the controllers not laid out yet, in list order.
+    fn lines(
+        &self,
+        path: &str,
+        comp: &PrimTree,
+        group: &[PrimTree],
+        properties: &mut std::slice::Iter<'_, Controller<'_>>,
+        out: &mut Vec<Chunks>,
+    ) -> Result<()> {
+        for t in group {
+            let mut line = Chunks::default();
+            let mut formatting = |kind: u32| {
+                line.titles(super::name(t));
+                line.text(&entry_id(path, t));
+                line.number(b"CTyp", kind);
+            };
+            match t.spec.prim_type.as_ref().map(|p| p.as_str()) {
+                Some("EssentialProperty") => {
+                    let Some(c) = properties.next() else {
+                        continue;
+                    };
+                    out.push(self.controller(c, comp)?);
+                }
+                Some("EssentialGroup") => {
+                    formatting(10);
+                    let mut members = Chunks::default();
+                    members.leaf(b"StVS", &(t.children.len() as u32).to_le_bytes());
+                    for m in &t.children {
+                        members.text(&entry_id(path, m));
+                    }
+                    line.list(b"StVc", members);
+                    // Open.
+                    line.leaf(b"CSGe", &[1]);
+                    line.number(b"CprC", 0);
+                    out.push(line);
+                    self.lines(path, comp, &t.children, properties, out)?;
+                }
+                Some("EssentialComment") => {
+                    formatting(8);
+                    // Its text, and the text it goes back to.
+                    line.text(super::name(t));
+                    line.text(super::name(t));
+                    line.number(b"CprC", 0);
+                    out.push(line);
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     fn controller(&self, c: &Controller<'_>, comp: &PrimTree) -> Result<Chunks> {
@@ -406,26 +479,73 @@ impl<'a> Index<'a> {
         let Some(comp) = reference(t, "source").filter(|p| p.starts_with("/comps/")) else {
             return Ok(());
         };
-        let list = self.controllers(comp)?;
-        if list.is_empty() {
+        let shown = self.trees[comp];
+        let entries = children(&shown.children, "essential");
+        if entries.is_empty() {
             return Ok(());
         }
-        let shown = self.trees[comp];
-        let mut ids = Chunks::default();
-        ids.leaf(b"CprC", &(list.len() as u32).to_le_bytes());
+        let list = self.controllers(comp)?;
+        let on = Overriding {
+            values: t,
+            timing,
+            layer,
+            path: comp,
+            comp: shown,
+        };
+        let mut ids = Vec::new();
         let mut group = Chunks::group("-_0_/-");
-        for c in &list {
-            let mut id = Chunks::default();
-            id.text(&c.id);
-            ids.list(b"CPrp", id);
-            let own = t.spec.attrs.get(&c.override_attr);
-            let start = group.0.len();
-            self.stream(c, shown, own, timing, layer, &mut group)?;
-            group.relabel(start, c.name, own.is_some());
+        self.streams(&on, entries, &mut list.iter(), &mut ids, &mut group)?;
+        let mut listed = Chunks::default();
+        listed.leaf(b"CprC", &(ids.len() as u32).to_le_bytes());
+        for id in ids {
+            let mut one = Chunks::default();
+            one.text(&id);
+            listed.list(b"CPrp", one);
         }
         root.match_name("ADBE Layer Overrides");
-        root.list(b"OvG2", ids);
+        root.list(b"OvG2", listed);
         root.list(b"tdgp", group.end());
+        Ok(())
+    }
+
+    /// A layer's streams for the entries of `group`, with their ids in list
+    /// order; `properties`: the controllers not laid out yet.
+    fn streams(
+        &self,
+        on: &Overriding<'_>,
+        group: &[PrimTree],
+        properties: &mut std::slice::Iter<'_, Controller<'_>>,
+        ids: &mut Vec<String>,
+        out: &mut Chunks,
+    ) -> Result<()> {
+        for t in group {
+            match t.spec.prim_type.as_ref().map(|p| p.as_str()) {
+                Some("EssentialProperty") => {
+                    let Some(c) = properties.next() else {
+                        continue;
+                    };
+                    ids.push(c.id.clone());
+                    let own = on.values.spec.attrs.get(&c.override_attr);
+                    let start = out.0.len();
+                    self.stream(c, on.comp, own, on.timing, on.layer, out)?;
+                    out.relabel(start, c.name, own.is_some());
+                }
+                Some("EssentialGroup") => {
+                    ids.push(entry_id(on.path, t));
+                    let mut members = Chunks::group(super::name(t));
+                    self.streams(on, &t.children, properties, ids, &mut members)?;
+                    out.match_name("ADBE Layer Overrides Group");
+                    out.list(b"tdgp", members.end());
+                }
+                Some("EssentialComment") => {
+                    ids.push(entry_id(on.path, t));
+                    out.match_name("ADBE Layer Overrides Comment");
+                    out.text(super::name(t));
+                    out.list(b"tdgp", Chunks::group(super::name(t)).end());
+                }
+                _ => {}
+            }
+        }
         Ok(())
     }
 
