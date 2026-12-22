@@ -16,7 +16,9 @@ use bae_render::{
     RenderError, SourceProvider, SourceRequest,
 };
 use bae_vector::batch::VectorBatch;
-use bae_vector::render::{RenderMemo, SourceCache, VectorDraw, VelloRenderer, cpu_paint};
+use bae_vector::render::{
+    RenderMemo, ShapeSource, SourceCache, VectorDraw, VelloRenderer, cpu_paint,
+};
 use kurbo::{Affine, BezPath, Diagonal2, Rect};
 use parking_lot::Mutex;
 use vello::peniko::{self, Color};
@@ -302,6 +304,83 @@ pub struct TextSource {
     /// Per-character 3D: the characters as planes, made once.
     planes: std::sync::OnceLock<Option<Arc<[ContentPlane]>>>,
     fragment: Arc<Fragment>,
+    /// Characters that blend with each other, drawn as shapes.
+    blended: Option<Arc<ShapeSource>>,
+}
+
+/// The display list of a text whose characters blend with those before them
+/// (More Options > Inter-Character Blending, AE-TXT-050): each with its fill
+/// and stroke as one; with Fill & Stroke in passes only what the upper one
+/// paints, among itself. `None`: they do not blend; neither does BAE blend
+/// blurred characters (AE does).
+fn blended_scene(text: &TextLayout) -> Option<bae_vector::VectorScene> {
+    use bae_vector::{Brush, DrawItem, FillDraw, FillRule, LayerDraw, StrokeDraw, StrokeStyle};
+    if text.blend == bae_vector::BlendMode::Normal || !text.blurs().is_empty() {
+        return None;
+    }
+    let characters = crate::outline::char_outlines(text);
+    let pass = |pass: Pass, blend| -> Vec<DrawItem> {
+        let draw = |c: &crate::CharOutline| {
+            // Its outlines before its own transform, which its stroke takes
+            // too.
+            let style = text.styles.get(c.char_index);
+            let transform = style.map_or(Affine::IDENTITY, |s| s.transform);
+            if transform.determinant() == 0.0 {
+                return None;
+            }
+            let path = transform.inverse() * c.path.clone();
+            let paint = pass.keep(c.paint);
+            let fill = paint.fill.map(|color| {
+                DrawItem::Fill(FillDraw {
+                    path: path.clone(),
+                    transform,
+                    rule: FillRule::NonZero,
+                    brush: Brush::Solid(color),
+                    opacity: 1.0,
+                })
+            });
+            let stroke = paint.stroke.map(|s| {
+                DrawItem::Stroke(StrokeDraw {
+                    path: path.clone(),
+                    transform,
+                    style: StrokeStyle {
+                        width: s.width,
+                        join: s.join,
+                        miter_limit: s.miter_limit,
+                        ..StrokeStyle::default()
+                    },
+                    brush: Brush::Solid(s.color),
+                    opacity: 1.0,
+                    outline: None,
+                })
+            });
+            let mut items: Vec<DrawItem> = fill.into_iter().chain(stroke).collect();
+            if !paint.stroke_over_fill {
+                items.reverse();
+            }
+            let opacity = style.map_or(1.0, |s| s.opacity);
+            (!items.is_empty() && opacity > 0.0).then_some(DrawItem::Layer(LayerDraw {
+                opacity,
+                blend,
+                items,
+            }))
+        };
+        characters.iter().filter_map(draw).collect()
+    };
+    let normal = bae_vector::BlendMode::Normal;
+    let items = match *Pass::of(text.fill_and_stroke) {
+        [lower, upper] => {
+            let mut items = pass(lower, normal);
+            items.push(DrawItem::Layer(LayerDraw {
+                opacity: 1.0,
+                blend: normal,
+                items: pass(upper, text.blend),
+            }));
+            items
+        }
+        _ => pass(Pass::Both, text.blend),
+    };
+    Some(bae_vector::VectorScene { items })
 }
 
 /// [`glyph_fragment`] of a source, made on the first draw.
@@ -320,11 +399,12 @@ impl TextSource {
         Self {
             bounds: pixel_bounds(&layout),
             hash: layout.content_hash(),
-            layout,
             memo: RenderMemo::default(),
             placed: Mutex::default(),
             planes: std::sync::OnceLock::new(),
             fragment: Arc::default(),
+            blended: blended_scene(&layout).map(|s| Arc::new(ShapeSource::new(Arc::new(s)))),
+            layout,
         }
     }
 
@@ -903,7 +983,11 @@ impl SourceProvider for TextProvider {
     }
 
     fn source(&self, content: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
-        Ok(self.text_source(content)?)
+        let source = self.text_source(content)?;
+        Ok(match &source.blended {
+            Some(shapes) => shapes.clone(),
+            None => source,
+        })
     }
 
     /// Per-character 3D (AE): the characters that leave the layer's plane
@@ -1277,6 +1361,65 @@ mod fragment_tests {
                     doc.text
                 );
             }
+        }
+    }
+
+    /// Inter-Character Blending (AE 26.2.1): each character, fill and stroke
+    /// as one, blends with those before it; with Fill & Stroke in passes the
+    /// lower one is drawn Normal and the upper one's characters blend among
+    /// themselves.
+    #[test]
+    fn characters_blend_with_those_before_them() {
+        use bae_vector::{BlendMode, DrawItem};
+        let mut fonts = FontSystem::new();
+        let mut doc = TextDocument::new("AV", "ArialMT", 60.0);
+        doc.style.stroke_color = Some([0.1, 0.1, 0.4, 1.0]);
+        doc.style.stroke_width = 3.0;
+        let mut layout = layout_text(&mut fonts, &doc);
+        assert!(blended_scene(&layout).is_none());
+        layout.blend = BlendMode::Multiply;
+        // How each item blends and what it holds.
+        fn shape(items: &[DrawItem]) -> String {
+            items
+                .iter()
+                .map(|i| match i {
+                    DrawItem::Fill(_) => "f".to_owned(),
+                    DrawItem::Stroke(_) => "s".to_owned(),
+                    DrawItem::Layer(l) => format!("{:?}({})", l.blend, shape(&l.items)),
+                })
+                .collect()
+        }
+        for (order, over, want) in [
+            (
+                FillAndStroke::PerCharacter,
+                false,
+                "Multiply(sf)Multiply(sf)",
+            ),
+            (
+                FillAndStroke::PerCharacter,
+                true,
+                "Multiply(fs)Multiply(fs)",
+            ),
+            (
+                FillAndStroke::AllFillsOverAllStrokes,
+                false,
+                "Normal(s)Normal(s)Normal(Multiply(f)Multiply(f))",
+            ),
+            (
+                FillAndStroke::AllStrokesOverAllFills,
+                false,
+                "Normal(f)Normal(f)Normal(Multiply(s)Multiply(s))",
+            ),
+        ] {
+            layout.fill_and_stroke = order;
+            for run in &mut layout.runs {
+                run.paint.stroke_over_fill = over;
+            }
+            for c in &mut layout.chars {
+                c.paint.stroke_over_fill = over;
+            }
+            let scene = blended_scene(&layout).unwrap();
+            assert_eq!(shape(&scene.items), want, "{order:?}");
         }
     }
 

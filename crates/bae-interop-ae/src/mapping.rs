@@ -166,6 +166,35 @@ const SHAPE_BLEND: &[(i64, &str)] = &[
 const COMPOSITE: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const LINE_CAP: &[(i64, &str)] = &[(1, "butt"), (2, "round"), (3, "projecting")];
 const LINE_JOIN: &[(i64, &str)] = &[(1, "miter"), (2, "round"), (3, "bevel")];
+/// Inter-Character Blending: AE's old menu, not the shapes' (measured from
+/// two overlapping characters in every mode; 3, 8, 14, 22 and 25 are
+/// separators).
+const CHARACTER_BLEND: &[(i64, &str)] = &[
+    (1, "normal"),
+    (2, "dissolve"),
+    (4, "darken"),
+    (5, "multiply"),
+    (6, "linear_burn"),
+    (7, "color_burn"),
+    (9, "add"),
+    (10, "lighten"),
+    (11, "screen"),
+    (12, "linear_dodge"),
+    (13, "color_dodge"),
+    (15, "overlay"),
+    (16, "soft_light"),
+    (17, "hard_light"),
+    (18, "linear_light"),
+    (19, "vivid_light"),
+    (20, "pin_light"),
+    (21, "hard_mix"),
+    (23, "difference"),
+    (24, "exclusion"),
+    (26, "hue"),
+    (27, "saturation"),
+    (28, "color"),
+    (29, "luminosity"),
+];
 const FILL_AND_STROKE: &[(i64, &str)] = &[
     (1, "per_character"),
     (2, "all_fills_over_all_strokes"),
@@ -352,6 +381,16 @@ pub static PROPERTIES: &[PropertyMap] = &[
         &[TEXT, "ADBE Text More Options", "ADBE Text Render Order"],
         "text:fill_and_stroke",
         Menu(FILL_AND_STROKE),
+    ),
+    p(
+        "Layer",
+        &[
+            TEXT,
+            "ADBE Text More Options",
+            "ADBE Text Character Blend Mode",
+        ],
+        "text:character_blend",
+        Menu(CHARACTER_BLEND),
     ),
     // Layer: Camera Options.
     p("Layer", &[CAMERA, "ADBE Camera Zoom"], "camera:zoom", Same),

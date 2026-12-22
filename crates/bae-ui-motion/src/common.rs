@@ -294,6 +294,7 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "text:first_margin" => "First Margin",
         "text:last_margin" => "Last Margin",
         "text:fill_and_stroke" => "Fill & Stroke",
+        "text:character_blend" => "Inter-Character Blending",
         "text:anchor_grouping" => "Anchor Point Grouping",
         "text:grouping_alignment" => "Grouping Alignment",
         // Text animators (AE: Animator N > Range Selector N, properties).

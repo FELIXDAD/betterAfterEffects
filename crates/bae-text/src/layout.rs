@@ -98,6 +98,11 @@ impl Justification {
     }
 }
 
+/// How long the miter of a corner of a text stroke may be, in stroke widths,
+/// before the corner is cut off (AE 26.2.1; found by comparing stroked text in
+/// five fonts with limits from 1 to 20: 2.45 to 2.5 leave no corner out).
+pub(crate) const MITER_LIMIT: f64 = 2.5;
+
 /// Text stroke (AE-TXT-016). Glyph outlines are closed, so there are no caps.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStroke {
@@ -142,7 +147,7 @@ impl TextPaint {
                 color: [0.0; 4],
                 width: 0.0,
                 join: LineJoin::Miter,
-                miter_limit: 4.0,
+                miter_limit: MITER_LIMIT,
             },
         },
     };
@@ -350,6 +355,8 @@ pub struct TextLayout {
     pub overset: bool,
     /// The layer's More Options > Fill & Stroke.
     pub fill_and_stroke: FillAndStroke,
+    /// The layer's More Options > Inter-Character Blending.
+    pub blend: bae_vector::BlendMode,
 }
 
 impl TextLayout {
@@ -366,6 +373,7 @@ impl TextLayout {
             font: FontMatch::Missing,
             overset: false,
             fill_and_stroke: FillAndStroke::PerCharacter,
+            blend: bae_vector::BlendMode::Normal,
         }
     }
 
@@ -563,6 +571,7 @@ impl TextLayout {
         let mut h = FxHasher::default();
         self.orientation.hash(&mut h);
         self.fill_and_stroke.hash(&mut h);
+        self.blend.hash(&mut h);
         for run in &self.runs {
             run.basis.as_coeffs().map(f64::to_bits).hash(&mut h);
             hash_paint(&run.paint, &mut h);
@@ -905,7 +914,7 @@ pub fn document_paint(doc: &TextStyle) -> TextPaint {
                 TextJoin::Round => LineJoin::Round,
                 TextJoin::Bevel => LineJoin::Bevel,
             },
-            miter_limit: 4.0,
+            miter_limit: MITER_LIMIT,
         },
     };
     TextPaint {

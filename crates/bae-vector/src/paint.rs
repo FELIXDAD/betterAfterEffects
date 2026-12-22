@@ -361,7 +361,7 @@ impl BlendMode {
             "luminosity" => BlendMode::Luminosity,
             "linear_burn" => BlendMode::LinearBurn,
             "darker_color" => BlendMode::DarkerColor,
-            "add" => BlendMode::Add,
+            "add" | "linear_dodge" => BlendMode::Add,
             "lighter_color" => BlendMode::LighterColor,
             "linear_light" => BlendMode::LinearLight,
             "vivid_light" => BlendMode::VividLight,
