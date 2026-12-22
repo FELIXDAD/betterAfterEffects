@@ -34,7 +34,7 @@ Better After Effects · [中文](README.md)
 On Windows, if you see "Windows protected your PC", click More info, then Run anyway.
 
 <p align="center">
-<img src="docs/images/bae-graph-editor.webp" width="640" alt="Dragging a keyframe's Bezier handle in the Graph Editor while the picture in the viewer follows">
+<img src="docs/images/bae-graph-editor.webp" width="560" alt="Dragging a keyframe's Bezier handle in the Graph Editor while the picture in the viewer follows">
 <br>
 <sub>Graph Editor: drag a keyframe's handle and the picture follows live.</sub>
 </p>

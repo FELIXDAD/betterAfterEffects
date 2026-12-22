@@ -34,7 +34,7 @@ Better After Effects · [English](README.en.md)
 Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息”，再点“仍要运行”。
 
 <p align="center">
-<img src="docs/images/bae-graph-editor.webp" width="640" alt="在图表编辑器里拖关键帧的贝塞尔手柄，查看器里的画面跟着变">
+<img src="docs/images/bae-graph-editor.webp" width="560" alt="在图表编辑器里拖关键帧的贝塞尔手柄，查看器里的画面跟着变">
 <br>
 <sub>图表编辑器：拖动关键帧的手柄，画面实时跟着变。</sub>
 </p>
@@ -45,32 +45,32 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/feature-aep.webp" width="400" alt="打开的工程在时间轴里：图层、关键帧和父级都在">
-<p><b>直接打开 .aep，存回 .aep</b><br>“文件 › 打开项目”打开 AE 工程，形状、文字、蒙版、效果、表达式都读进来。改完直接保存回 .aep，覆盖前会在同一文件夹留一份备份。</p>
+<p><b>直接打开 .aep，存回 .aep</b><br>形状、文字、蒙版、效果、表达式都读进来；改完存回 .aep，覆盖前自动留一份备份。</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/feature-plugins.webp" width="400" alt="BAE 能用的 AE 插件、脚本和扩展面板">
-<p><b>用你手上的 AE 插件和脚本</b><br>装在 AE 插件文件夹里的第三方效果插件，直接出现在“效果”菜单里。还能跑 .jsx 脚本、ScriptUI 面板和 CEP 扩展面板。插件在单独的进程里运行，插件崩了不会把 BAE 带走。</p>
+<p><b>用你手上的 AE 插件和脚本</b><br>AE 插件文件夹里的第三方效果插件直接能用，也能跑 .jsx 脚本和 CEP 扩展面板。插件单独运行，崩了不连累 BAE。</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/feature-gpu.webp" width="400" alt="BAE 渲染输出的一帧">
-<p><b>在显卡上算</b><br>预览、拖参数、导出都用 GPU（Mac 上是 Metal，Windows 上是 Direct3D 12）。改一个图层，只重算受它影响的部分。</p>
+<p><b>在显卡上算</b><br>预览、拖参数、导出都用 GPU（Metal / Direct3D 12）；改一个图层，只重算受它影响的部分。</p>
 <!-- 和 AE 的速度对比：正式跑分出来后放在这里。 -->
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/feature-collab.webp" width="400" alt="别人正在改的文字上标着他的名字">
-<p><b>几个人一起改同一个项目</b><br>项目放在大家都能访问的文件夹里（比如 NAS），各自打开就是一起改：看得到别人在改哪里、鼠标在哪。版本历史、分支和活动记录都有，改错了能回去。</p>
+<p><b>几个人一起改一个项目</b><br>项目放在共享文件夹里（比如 NAS），各自打开就是一起改，看得到别人在改哪里。有版本历史和分支，改错了能回去。</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
 <img src="docs/images/feature-mcp.webp" width="400" alt="版本历史里，作者一栏写着 Agent">
-<p><b>让 AI 帮你动手</b><br>运行中的 BAE 自带 MCP 接口，Claude 这类 AI 助手能直接改你打开的工程：建合成、加图层、加效果、设关键帧。它的每一步都记在活动记录里，看得到、撤得回。</p>
+<p><b>让 AI 帮你动手</b><br>BAE 自带 MCP 接口，Claude 这类 AI 助手能直接建合成、加图层和效果、设关键帧，每一步都记下来，能看、能撤。</p>
 </td>
 <td width="50%" valign="top">
 <img src="docs/images/feature-skins.webp" width="400" alt="四种界面皮肤：BAE、VS Code 浅色、Dracula、Nord">
-<p><b>换一身顺眼的界面</b><br>除了 AE 原来的样子，还有 BAE、VS Code、Codex、Claude Code、One Dark、Dracula、Nord、GitHub 风格的皮肤，也能自己调颜色。</p>
+<p><b>换一身顺眼的界面</b><br>除了 AE 原来的样子，还有 VS Code、Codex、Claude Code、Dracula、Nord 等风格的皮肤，也能自己调颜色。</p>
 </td>
 </tr>
 </table>
