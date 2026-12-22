@@ -3011,7 +3011,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
   RGB = Σ w_p * a_p * rgb_p / Σ (w_p * a_p)       // "alpha-weighted": un-premultiplied average; 0 if A == 0
   return [R, G, B, A]                              // 0..1 (32 bpc may exceed); working-space values
   ```
-  - Layer transforms, motion blur and the layer's blend mode are NOT applied; pixels outside the layer are transparent black.
+  - Layer transforms, motion blur and the layer's blend mode are NOT applied; pixels outside the layer are transparent black. Exception (AE 26.2.1): text, shape layers and pre-comps or vector footage with Collapse Transformations / Continuously Rasterize on are sampled after their transform, in comp coordinates (see `expressions-compat.md`).
   - Example `thisComp.layer(1).sampleImage([100,100], [2,1.5])` samples a 4×3 px rectangle.
   - Since AE 13.2 it no longer disables multiprocessing; AE 16.1 fixed wrong results when the value was read by a ScriptUI panel.
 - **Priority:** P1

@@ -1373,10 +1373,6 @@ struct Evaluate {
     dynamic: bool,
 }
 
-/// Rounds of `sampleImage` read-backs per frame (a sampled layer whose own
-/// pixels come from samples needs one more).
-const SAMPLE_ROUNDS: usize = 4;
-
 impl Evaluate {
     fn new(scene: Arc<Scene>, gpu: Arc<GpuContext>) -> Result<Self, String> {
         let stage = scene.snapshot.restore()?;
@@ -1488,7 +1484,7 @@ impl Evaluate {
         let (mut comp, mut rc, mut reads) = self.evaluate(time)?;
         // sampleImage: not an interactive thread, so it waits for the sampled
         // pixels (as export does) and evaluates again.
-        for _ in 0..SAMPLE_ROUNDS {
+        for _ in 0..bae_anim::SAMPLE_ROUNDS {
             if !self.samples.has_requests() {
                 break;
             }

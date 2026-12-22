@@ -953,10 +953,10 @@ impl TextProvider {
 /// provider's fonts, shapes from their geometry (the app registers the
 /// provider with `bae_anim::set_source_bounds`).
 impl bae_anim::SourceBounds for TextProvider {
-    fn text(&self, doc: &TextDocument, include_extents: bool) -> Option<bae_anim::SourceRect> {
+    fn text(&self, text: &bae_anim::SourceText<'_>) -> Option<bae_anim::SourceRect> {
         // Expressions run on the UI thread: never wait for the font warm-up.
         let mut fonts = self.render_fonts().ok()?;
-        let r = layout_text(fonts.as_mut()?, doc).bounds(include_extents)?;
+        let r = crate::outline::layout_source(fonts.as_mut()?, text).source_rect()?;
         Some([r.x0, r.y0, r.width(), r.height()])
     }
 
@@ -967,7 +967,7 @@ impl bae_anim::SourceBounds for TextProvider {
     ) -> Option<bae_anim::SourceRect> {
         let mut warnings = Vec::new();
         let group = bae_vector::ShapeGroup::from_evaluated(contents, &mut warnings);
-        let r = bae_vector::VectorScene::from_group(&group).bounds(include_extents)?;
+        let r = bae_vector::VectorScene::from_group(&group).source_rect(include_extents)?;
         Some([r.x0, r.y0, r.width(), r.height()])
     }
 }

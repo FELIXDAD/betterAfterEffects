@@ -306,6 +306,32 @@ fn all_caps_keeps_character_indices() {
     assert_eq!(caps.chars[2].source, 2..3);
 }
 
+/// `sourceRectAtTime` counts a stroke's whole width around every character
+/// that has one, over or under the fill and whatever its join (AE 26.2.1:
+/// a 20 px stroke grows the rectangle by 20 on each side).
+#[test]
+fn source_rect_grows_by_the_whole_stroke_width() {
+    let mut fonts = bae_text::FontSystem::new();
+    let mut doc = bae_model::TextDocument::new("Stroke", "ArialMT", 90.0);
+    let plain = layout_text(&mut fonts, &doc);
+    let Some(ink) = plain.source_rect() else {
+        return; // no font here
+    };
+    assert_eq!(plain.bounds(false), Some(ink));
+    doc.edit_styles(0..usize::MAX, |s| {
+        s.stroke_color = Some([1.0, 0.0, 0.0, 1.0]);
+        s.stroke_width = 20.0;
+    });
+    let stroked = layout_text(&mut fonts, &doc).source_rect().unwrap();
+    let want = ink.inflate(20.0, 20.0);
+    assert!((stroked.x0 - want.x0).abs() < 1e-3 && (stroked.x1 - want.x1).abs() < 1e-3);
+    assert!((stroked.y0 - want.y0).abs() < 1e-3 && (stroked.y1 - want.y1).abs() < 1e-3);
+    // Only the first two characters: the right side stays.
+    doc.edit_styles(2..usize::MAX, |s| s.stroke_color = None);
+    let first = layout_text(&mut fonts, &doc).source_rect().unwrap();
+    assert!((first.x0 - want.x0).abs() < 1e-3 && (first.x1 - ink.x1).abs() < 1e-3);
+}
+
 /// `sourceRectAtTime` measures text with the provider's fonts and shapes from
 /// their geometry.
 #[cfg(feature = "render")]
@@ -315,7 +341,12 @@ fn provider_measures_text_and_shapes_for_expressions() {
     use bae_model::{PrimPath, PrimType, Value};
     let provider = bae_text::render::TextProvider::new();
     let doc = bae_model::TextDocument::new("Hello", "ArialMT", 50.0);
-    let [_, _, w, h] = provider.text(&doc, false).expect("text bounds");
+    let text = bae_anim::SourceText {
+        doc: &doc,
+        animators: &[],
+        path: None,
+    };
+    let [left, top, w, h] = provider.text(&text).expect("text bounds");
     assert!(w > 50.0 && h > 20.0, "{w} × {h}");
     let prim = |path: &str, ty: PrimType, attrs: Vec<(&str, Value)>| EvaluatedPrim {
         path: PrimPath::new(path).unwrap(),
@@ -323,6 +354,21 @@ fn provider_measures_text_and_shapes_for_expressions() {
         attrs: std::sync::Arc::new(attrs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()),
         children: Vec::new().into(),
     };
+    // Text animators count (AE): every character 30 right and 40 up.
+    let mut moved = prim(
+        "/a",
+        PrimType::TEXT_ANIMATOR,
+        vec![("animator:position", Value::Vec3([30.0, -40.0, 0.0]))],
+    );
+    moved.children = vec![prim("/a/s", PrimType::TEXT_SELECTOR, vec![])].into();
+    let animated = provider.text(&bae_anim::SourceText {
+        animators: &[moved],
+        ..text
+    });
+    let animated = animated.expect("animated text bounds");
+    for (got, want) in animated.iter().zip([left + 30.0, top - 40.0, w, h]) {
+        assert!((got - want).abs() < 1e-3, "{animated:?}");
+    }
     let rect = prim(
         "/r",
         PrimType::RECT,

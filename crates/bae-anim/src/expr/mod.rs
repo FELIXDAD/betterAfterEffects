@@ -2418,6 +2418,12 @@ pub(crate) fn source_rect(
     note_dependency(c, li);
     let ct = Time::from_seconds(t);
     note_read(|| ExprRead::prim(layer.path.clone(), ReadKind::Subtree, Some(ct)));
+    // A sourced layer is as large as its source.
+    if let crate::eval::CompiledSource::Asset(p, _)
+    | crate::eval::CompiledSource::Comp { path: p, .. } = &layer.source
+    {
+        note_read(|| ExprRead::prim(p.clone(), ReadKind::Prim, None));
+    }
     let cx = Cx {
         comp: c,
         layer: li,
@@ -2428,7 +2434,19 @@ pub(crate) fn source_rect(
     use bae_model::LayerKind as K;
     let measured = match layer.kind {
         K::Text => layer.text.as_ref().and_then(|p| match p.sample(&cx) {
-            Value::TextDocument(doc) => crate::bounds::source_bounds()?.text(&doc, extents),
+            Value::TextDocument(doc) => {
+                let bounds = crate::bounds::source_bounds()?;
+                let animators = layer.evaluated_animators(&cx, &doc.text);
+                let options = layer.text_path_at(&cx);
+                let mask = options
+                    .as_ref()
+                    .and_then(|o| layer.mask_shape(&o.mask, &cx));
+                bounds.text(&crate::SourceText {
+                    doc: &doc,
+                    animators: &animators,
+                    path: mask.as_ref().zip(options.as_ref()),
+                })
+            }
             _ => None,
         }),
         K::Shape => {
@@ -3521,19 +3539,13 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             let arg = |i: usize, d: f64| a.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
             let tick = comp.frame_rate.frame_duration().as_seconds() / 1024.0;
             let t = Time::from_seconds((arg(5, 0.0) / tick).round() * tick);
-            // AE samples shape and text layers in a comp-sized image with the
-            // layer's origin at its centre (AE 26.2).
-            let origin = match comp.layers[li].kind {
-                bae_model::LayerKind::Shape | bae_model::LayerKind::Text => {
-                    [f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0]
-                }
-                _ => [0.0, 0.0],
-            };
+            // AE's coordinates have pixel centres at whole numbers: [0, 0] is
+            // the middle of the first pixel.
             let key = crate::SampleKey::new(
                 comp.path.clone(),
                 comp.layers[li].path.clone(),
                 t,
-                [arg(0, 0.0) - origin[0], arg(1, 0.0) - origin[1]],
+                [arg(0, 0.0) + 0.5, arg(1, 0.0) + 0.5],
                 [arg(2, 0.5), arg(3, 0.5)],
                 arg(4, 1.0) != 0.0,
             );
