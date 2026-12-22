@@ -180,6 +180,13 @@ fn probe_file(
         if !seen.insert(path.to_path_buf()) {
             return;
         }
+        let anchor = match bae_render::model::probe_anchor(path) {
+            Ok(anchor) => anchor,
+            Err(codec) => {
+                out.failed.push(format!("{} — {codec}", file_name(path)));
+                return;
+            }
+        };
         let _ = bae_render::model::get(path, false);
         let mut attrs = std::collections::BTreeMap::new();
         attrs.insert("kind".to_owned(), bae_model::Value::Enum("model".into()));
@@ -187,7 +194,7 @@ fn probe_file(
         attrs.insert("height".to_owned(), bae_model::Value::Int(1000));
         // AE gives a new layer of the model its box centre as Anchor Point
         // (read from the file's bounds, not its meshes).
-        if let Some(a) = bae_render::model::anchor_of(path) {
+        if let Some(a) = anchor {
             attrs.insert("model:anchor".to_owned(), bae_model::Value::Vec3(a));
         }
         if let Some(d) = defaults.still_duration {

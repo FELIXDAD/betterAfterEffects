@@ -225,6 +225,7 @@ pub struct MeshModel {
     /// The layer (diagnostics).
     pub layer: PrimPath,
     pub model: Arc<crate::model::Model>,
+    pub material: crate::light::Material,
     /// Model space → comp space.
     pub matrix: DMat4,
     /// The lights that reach the layer.
@@ -1748,6 +1749,8 @@ impl Builder<'_, '_> {
                             .map(|m| ModelCaster {
                                 model: m.model.clone(),
                                 matrix: m.matrix,
+                                opacity: m.opacity,
+                                metal: m.material.metal,
                                 shadow_color: comp.layers[*index].material.shadow_color,
                             })
                     }
@@ -2022,6 +2025,8 @@ impl Builder<'_, '_> {
             (Arc::as_ptr(&m.model) as usize).hash(&mut h);
             m.matrix.to_cols_array().map(f64::to_bits).hash(&mut h);
             m.shadow_color.map(f32::to_bits).hash(&mut h);
+            m.opacity.to_bits().hash(&mut h);
+            m.metal.to_bits().hash(&mut h);
         }
         let base = h.finish();
         let slot_keys: Vec<u64> = lighting
@@ -2362,6 +2367,7 @@ impl Builder<'_, '_> {
                 models: vec![MeshModel {
                     layer: layer.path.clone(),
                     model: mesh,
+                    material: layer.material,
                     matrix,
                     lights,
                     opacity: opacity.clamp(0.0, 1.0),

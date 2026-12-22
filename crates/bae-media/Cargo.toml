@@ -21,8 +21,8 @@ bae-model.workspace = true
 bytemuck.workspace = true
 exr.workspace = true
 half.workspace = true
-# WebP only (image-webp); PNG / JPEG / EXR use png / zune-jpeg / exr directly.
-image = { workspace = true, features = ["webp"] }
+# Radiance HDR and WebP (image-webp); PNG / JPEG / EXR use png / zune-jpeg / exr directly.
+image = { workspace = true, features = ["webp", "hdr"] }
 parking_lot.workspace = true
 png.workspace = true
 serde.workspace = true

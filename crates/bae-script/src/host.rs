@@ -516,6 +516,9 @@ impl RunState<'_, '_, '_> {
     }
 
     fn is_layer_param(&self, path: &PrimPath, attr: &str) -> bool {
+        if attr == "light:source" {
+            return query::layer_kind(self.stage(), path).as_deref() == Some("light");
+        }
         self.effect_param(path, attr, |p| {
             matches!(p.kind, bae_model::ParamKind::Layer)
         })
@@ -975,6 +978,7 @@ impl RunState<'_, '_, '_> {
             ("name", "name"),
             ("text", "text"),
             ("pixelAspect", "pixel_aspect"),
+            ("position", "position"),
             ("source", "source"),
         ] {
             if let Some(v) = args.get(from).filter(|v| !v.is_null()) {

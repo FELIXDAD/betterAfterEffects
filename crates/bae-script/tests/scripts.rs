@@ -1553,3 +1553,65 @@ fn temporal_ease_of_keys_without_their_own() {
         ]))
     );
 }
+
+#[test]
+fn light_options_use_ae_names_and_animate() {
+    let mut fx = Fx::new();
+    let got = fx.ok(r#"
+        var c = app.project.items.addComp("Lights", 320, 180, 1, 4, 24);
+        var map = c.layers.addSolid([1,1,1], "Sky", 320, 180, 1);
+        var l = c.layers.addLight("Key", [64, 50]);
+        var opts = l.property("ADBE Light Options Group");
+        var start = l.lightType === LightType.SPOT;
+        l.lightType = LightType.POINT;
+        opts("ADBE Light Intensity").setValueAtTime(0, 40);
+        l.intensity.setValueAtTime(2, 140);
+        opts.color.setValue([0.25,0.5,1]);
+        l.coneAngle.setValue(27);
+        l.coneFeather.setValue(30);
+        l.falloff.setValue(2);
+        l.radius.setValue(29);
+        l.falloffDistance.setValue(77);
+        l.castsShadows.setValue(true);
+        l.shadowDarkness.setValue(65);
+        l.shadowDiffusion.setValue(13);
+        var point = l.lightType === LightType.POINT;
+        l.lightType = LightType.ENVIRONMENT;
+        l.lightSource = map;
+        l.backgroundVisible.setValue(1);
+        l.backgroundOpacity.setValue(75);
+        l.backgroundBlur.setValue(15);
+        var src = l.lightSource.name;
+        l.lightSource = null;
+        [start,point,l.lightType === LightType.ENVIRONMENT,src,l.lightSource === null,
+         l.position.value.slice(0,2), l.property("Light Options").property("Intensity").valueAtTime(1,true),
+         l.color.value,opts("Cone Angle").value,opts("ADBE Light Cone Feather 2").value,
+         l.falloff.value,l.radius.value,l.falloffDistance.value,l.castsShadows.value,
+         l.shadowDarkness.value,l.shadowDiffusion.value,l.backgroundVisible.value,
+         l.backgroundOpacity.value,l.backgroundBlur.value]
+    "#);
+    assert_eq!(
+        got,
+        norm(json!([
+            true,
+            true,
+            true,
+            "Sky",
+            true,
+            [64, 50],
+            90,
+            [0.25, 0.5, 1, 1],
+            27,
+            30,
+            2,
+            29,
+            77,
+            1,
+            65,
+            13,
+            1,
+            75,
+            15
+        ]))
+    );
+}

@@ -45,12 +45,46 @@ struct LightMaps {
 /// Camera depth of the near plane (pixels).
 const NEAR: f64 = 1.0;
 
+const ATTRIBUTES: [wgpu::VertexAttribute; 6] = wgpu::vertex_attr_array![
+    0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x2,
+    4 => Float32x4, 5 => Float32x4
+];
+const VERTEX_FLOATS: usize = 18;
+
+fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
+    wgpu::VertexBufferLayout {
+        array_stride: (VERTEX_FLOATS * size_of::<f32>()) as u64,
+        step_mode: wgpu::VertexStepMode::Vertex,
+        attributes: &ATTRIBUTES,
+    }
+}
+
+struct GpuPart {
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    count: u32,
+    material: usize,
+    centre: DVec3,
+}
+
+struct GpuMaterial {
+    group: wgpu::BindGroup,
+    blend: bool,
+    double_sided: bool,
+}
+
+fn draw_part(pass: &mut wgpu::RenderPass<'_>, part: &GpuPart, material: &GpuMaterial) {
+    pass.set_bind_group(1, &material.group, &[]);
+    pass.set_vertex_buffer(0, part.vertices.slice(..));
+    pass.set_index_buffer(part.indices.slice(..), wgpu::IndexFormat::Uint32);
+    pass.draw_indexed(0..part.count, 0, 0..1);
+}
+
 /// A model on the GPU.
 struct GpuModel {
     model: Weak<Model>,
-    /// Vertex buffer, index buffer, index count, material bind group.
-    parts: Vec<(wgpu::Buffer, wgpu::Buffer, u32, usize)>,
-    materials: Vec<wgpu::BindGroup>,
+    parts: Vec<GpuPart>,
+    materials: Vec<GpuMaterial>,
 }
 
 /// The mesh pipelines (per working format) and the models uploaded.
@@ -60,7 +94,7 @@ pub(crate) struct MeshPipelines {
     material_layout: wgpu::BindGroupLayout,
     env_layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
-    pipelines: FxHashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
+    pipelines: FxHashMap<(wgpu::TextureFormat, Option<wgpu::Face>), wgpu::RenderPipeline>,
     sampler: wgpu::Sampler,
     /// Untextured materials sample it.
     white: Option<wgpu::TextureView>,
@@ -88,7 +122,14 @@ impl MeshPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/mesh.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                bae_gpu::wgsl_str!(concat!(
+                    include_str!("../gpu/mesh_material.wgsl"),
+                    "\n",
+                    include_str!("../gpu/mesh.wgsl")
+                ))
+                .into(),
+            ),
         });
         let uniform = |binding, visibility| wgpu::BindGroupLayoutEntry {
             binding,
@@ -107,29 +148,7 @@ impl MeshPipelines {
                 wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
             )],
         });
-        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bae-render.mesh.material"),
-            entries: &[
-                uniform(0, wgpu::ShaderStages::FRAGMENT),
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let env_texture = |binding| wgpu::BindGroupLayoutEntry {
+        let sampled_texture = |binding| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture {
@@ -139,11 +158,29 @@ impl MeshPipelines {
             },
             count: None,
         };
+        let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("bae-render.mesh.material"),
+            entries: &[
+                uniform(0, wgpu::ShaderStages::FRAGMENT),
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                sampled_texture(2),
+                sampled_texture(3),
+                sampled_texture(4),
+                sampled_texture(5),
+                sampled_texture(6),
+                sampled_texture(7),
+            ],
+        });
         let env_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.mesh.env"),
             entries: &[
-                env_texture(0),
-                env_texture(1),
+                sampled_texture(0),
+                sampled_texture(1),
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
@@ -252,7 +289,7 @@ impl MeshPipelines {
 
     /// Compiles the pipelines for `format` (the warm-up).
     pub(crate) fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        self.pipeline(device, format);
+        self.pipeline(device, format, None);
         self.env.warm(device, format);
         self.shadow_pipeline(device);
         self.caster_pipeline(device);
@@ -269,7 +306,14 @@ impl MeshPipelines {
         }
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh.plane-caster"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/model_shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                bae_gpu::wgsl_str!(concat!(
+                    include_str!("../gpu/mesh_material.wgsl"),
+                    "\n",
+                    include_str!("../gpu/model_shadow.wgsl")
+                ))
+                .into(),
+            ),
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("bae-render.mesh.plane-caster"),
@@ -350,30 +394,29 @@ impl MeshPipelines {
         let layout = self.shadow_pipeline(device).0.clone();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.mesh.caster"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/model_shadow.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                bae_gpu::wgsl_str!(concat!(
+                    include_str!("../gpu/mesh_material.wgsl"),
+                    "\n",
+                    include_str!("../gpu/model_shadow.wgsl")
+                ))
+                .into(),
+            ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("bae-render.mesh.caster"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(&layout), Some(&self.material_layout)],
             immediate_size: 0,
         });
-        let attributes = [wgpu::VertexAttribute {
-            format: wgpu::VertexFormat::Float32x3,
-            offset: 0,
-            shader_location: 0,
-        }];
+
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("bae-render.mesh.caster"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &module,
-                entry_point: Some("vs_caster"),
+                entry_point: Some("vs_shadow"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 32,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &attributes,
-                })],
+                buffers: &[Some(vertex_layout())],
             },
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -389,7 +432,12 @@ impl MeshPipelines {
                 },
             }),
             multisample: wgpu::MultisampleState::default(),
-            fragment: None,
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_caster"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
             multiview_mask: None,
             cache: None,
         });
@@ -469,7 +517,14 @@ impl MeshPipelines {
         self.shadow.get_or_insert_with(|| {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("bae-render.mesh.shadow"),
-                source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("../gpu/model_shadow.wgsl").into()),
+                source: wgpu::ShaderSource::Wgsl(
+                    bae_gpu::wgsl_str!(concat!(
+                        include_str!("../gpu/mesh_material.wgsl"),
+                        "\n",
+                        include_str!("../gpu/model_shadow.wgsl")
+                    ))
+                    .into(),
+                ),
             });
             let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("bae-render.mesh.shadow"),
@@ -486,14 +541,10 @@ impl MeshPipelines {
             });
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("bae-render.mesh.shadow"),
-                bind_group_layouts: &[Some(&layout)],
+                bind_group_layouts: &[Some(&layout), Some(&self.material_layout)],
                 immediate_size: 0,
             });
-            let attributes = [wgpu::VertexAttribute {
-                format: wgpu::VertexFormat::Float32x3,
-                offset: 0,
-                shader_location: 0,
-            }];
+
             let min = wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
                 dst_factor: wgpu::BlendFactor::One,
@@ -506,11 +557,7 @@ impl MeshPipelines {
                     module: &module,
                     entry_point: Some("vs_shadow"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 32,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    })],
+                    buffers: &[Some(vertex_layout())],
                 },
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
@@ -539,26 +586,10 @@ impl MeshPipelines {
         &mut self,
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        cull: Option<wgpu::Face>,
     ) -> &wgpu::RenderPipeline {
         let (module, layout) = (&self.module, &self.pipeline_layout);
-        self.pipelines.entry(format).or_insert_with(|| {
-            let attributes = [
-                wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x3,
-                    offset: 0,
-                    shader_location: 0,
-                },
-                wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x3,
-                    offset: 12,
-                    shader_location: 1,
-                },
-                wgpu::VertexAttribute {
-                    format: wgpu::VertexFormat::Float32x2,
-                    offset: 24,
-                    shader_location: 2,
-                },
-            ];
+        self.pipelines.entry((format, cull)).or_insert_with(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("bae-render.mesh"),
                 layout: Some(layout),
@@ -566,16 +597,15 @@ impl MeshPipelines {
                     module,
                     entry_point: Some("vs_mesh"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: 32,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &attributes,
-                    })],
+                    buffers: &[Some(vertex_layout())],
                 },
-                primitive: wgpu::PrimitiveState::default(),
+                primitive: wgpu::PrimitiveState {
+                    cull_mode: cull,
+                    ..Default::default()
+                },
                 depth_stencil: Some(wgpu::DepthStencilState {
                     format: DEPTH,
-                    depth_write_enabled: Some(true),
+                    depth_write_enabled: Some(cull.is_none()),
                     depth_compare: Some(wgpu::CompareFunction::Greater),
                     stencil: wgpu::StencilState::default(),
                     bias: wgpu::DepthBiasState::default(),
@@ -588,7 +618,7 @@ impl MeshPipelines {
                     targets: &[
                         Some(wgpu::ColorTargetState {
                             format,
-                            blend: None,
+                            blend: cull.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
                             write_mask: wgpu::ColorWrites::ALL,
                         }),
                         Some(wgpu::ColorTargetState {
@@ -619,54 +649,103 @@ impl MeshPipelines {
             .white
             .get_or_insert_with(|| texture(device, queue, 1, 1, &[255; 4]))
             .clone();
-        let textures: Vec<wgpu::TextureView> = model
+        // Two views of the same image: hardware decodes sRGB before
+        // interpolation on colour slots. Packed scalar data stays linear.
+        let textures: Vec<_> = model
             .textures
             .iter()
-            .map(|t| texture(device, queue, t.width, t.height, &t.rgba))
+            .map(|t| {
+                let linear = texture(device, queue, t.width, t.height, &t.rgba);
+                let color = linear.texture().create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
+                    ..Default::default()
+                });
+                (linear, color)
+            })
             .collect();
         let materials = model
             .materials
             .iter()
             .map(|m| {
-                let view = m.base_texture.and_then(|i| textures.get(i));
-                let mut data = Vec::with_capacity(48);
-                for v in m.base_color {
-                    data.extend(v.to_le_bytes());
-                }
-                for v in [
+                use crate::model::AlphaMode;
+                let blend = match m.alpha_mode {
+                    AlphaMode::Auto => {
+                        m.base_color[3] < 1.
+                            || m.base_texture
+                                .and_then(|t| model.textures.get(t.index))
+                                .is_some_and(|t| {
+                                    t.rgba.as_chunks::<4>().0.iter().any(|c| c[3] < 255)
+                                })
+                    }
+                    AlphaMode::Blend => true,
+                    _ => false,
+                };
+                let cutoff = match m.alpha_mode {
+                    AlphaMode::Mask(v) => v.max(0.),
+                    _ if blend => -2.,
+                    _ => -1.,
+                };
+                let mut data = Vec::<f32>::with_capacity(64);
+                data.extend(m.base_color);
+                data.extend([
                     m.metallic,
                     m.roughness,
-                    f32::from(u8::from(view.is_some())),
-                    0.0,
-                ] {
-                    data.extend(v.to_le_bytes());
-                }
-                for v in [m.emissive[0], m.emissive[1], m.emissive[2], 0.0] {
-                    data.extend(v.to_le_bytes());
+                    m.normal_scale,
+                    m.occlusion_strength,
+                ]);
+                data.extend(m.emissive);
+                data.push(m.ior);
+                data.extend([cutoff, m.transmission, f32::from(m.double_sided), 0.]);
+                let maps = [
+                    m.base_texture,
+                    m.metallic_roughness_texture,
+                    m.normal_texture,
+                    m.emissive_texture,
+                    m.occlusion_texture,
+                    m.transmission_texture,
+                ];
+                let mut entries = Vec::with_capacity(8);
+                for (i, map) in maps.into_iter().enumerate() {
+                    let mut view = &white;
+                    if let Some(t) = map
+                        && let Some((linear, color)) = textures.get(t.index)
+                    {
+                        view = if matches!(i, 0 | 3) { color } else { linear };
+                        data.extend(t.transform[0]);
+                        data.push(f32::from(t.uv1));
+                        data.extend(t.transform[1]);
+                        data.push(1.);
+                    } else {
+                        data.extend([0.; 8]);
+                    }
+                    entries.push(wgpu::BindGroupEntry {
+                        binding: i as u32 + 2,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    });
                 }
                 let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.material"),
-                    contents: &data,
+                    contents: bytemuck::cast_slice(&data),
                     usage: wgpu::BufferUsages::UNIFORM,
                 });
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                });
+                entries.push(wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                });
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("bae-render.mesh.material"),
                     layout: &self.material_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: uniform.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: wgpu::BindingResource::TextureView(view.unwrap_or(&white)),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: wgpu::BindingResource::Sampler(&self.sampler),
-                        },
-                    ],
-                })
+                    entries: &entries,
+                });
+                GpuMaterial {
+                    group,
+                    blend: blend || m.transmission > 0.,
+                    double_sided: m.double_sided,
+                }
             })
             .collect();
         let parts = model
@@ -674,11 +753,14 @@ impl MeshPipelines {
             .iter()
             .filter(|p| !p.indices.is_empty())
             .map(|p| {
-                let mut vertices: Vec<f32> = Vec::with_capacity(p.positions.len() * 8);
+                let mut vertices: Vec<f32> = Vec::with_capacity(p.positions.len() * VERTEX_FLOATS);
                 for i in 0..p.positions.len() {
                     vertices.extend(p.positions[i]);
                     vertices.extend(p.normals[i]);
                     vertices.extend(p.uvs[i]);
+                    vertices.extend(p.uvs1.get(i).copied().unwrap_or([0.; 2]));
+                    vertices.extend(p.tangents.get(i).copied().unwrap_or([1., 0., 0., 1.]));
+                    vertices.extend(p.colors.get(i).copied().unwrap_or([1.; 4]));
                 }
                 let vb = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.vertices"),
@@ -690,7 +772,18 @@ impl MeshPipelines {
                     contents: bytemuck::cast_slice(&p.indices),
                     usage: wgpu::BufferUsages::INDEX,
                 });
-                (vb, ib, p.indices.len() as u32, p.material)
+                GpuPart {
+                    vertices: vb,
+                    indices: ib,
+                    count: p.indices.len() as u32,
+                    material: p.material,
+                    centre: p
+                        .positions
+                        .iter()
+                        .map(|v| glam::Vec3::from(*v).as_dvec3())
+                        .sum::<DVec3>()
+                        / p.positions.len() as f64,
+                }
             })
             .collect();
         self.models.insert(
@@ -754,7 +847,7 @@ fn texture(
                 dimension: wgpu::TextureDimension::D2,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
+                view_formats: &[wgpu::TextureFormat::Rgba8UnormSrgb],
             },
             wgpu::util::TextureDataOrder::LayerMajor,
             rgba,
@@ -837,7 +930,23 @@ fn frame_uniform(
         eye.z as f32,
         lights.len() as f32,
     ]);
-    out.extend([f32::from(u8::from(!linear)), model.opacity, 0.0, 0.0]);
+    let mat = model.material;
+    out.extend([
+        f32::from(!linear),
+        model.opacity,
+        mat.metal / 100.,
+        model.matrix.determinant().signum() as f32,
+    ]);
+    out.extend([
+        if mat.accepts_lights {
+            mat.ambient / 100.
+        } else {
+            -1.
+        },
+        mat.diffuse / 50.,
+        mat.specular_intensity / 50.,
+        (6. / (mat.specular_shininess.max(0.) + 1.)).sqrt(),
+    ]);
     match model.environment.as_ref().filter(|_| levels > 0) {
         Some(e) => {
             out.extend(e.rotation.to_cols_array().map(|v| v as f32));
@@ -990,7 +1099,7 @@ pub(crate) fn encode(
     let p = pipelines.get_or_insert_with(|| MeshPipelines::new(device));
     let size = target.texture_size();
     let depth = p.depth(device, size);
-    p.pipeline(device, format);
+    p.pipeline(device, format, None);
     let shadows = light_shadows(node);
     let (light_maps, map_draws) = if shadows.is_empty() {
         (p.no_light_map.clone(), 0)
@@ -1057,6 +1166,25 @@ pub(crate) fn encode(
         });
         draws.push((key, frame, env_group));
     }
+    let mut transparent = Vec::new();
+    for (i, (key, _, _)) in draws.iter().enumerate() {
+        let gpu = &p.models[key];
+        let matrix = node.models[i].matrix;
+        for (part_id, part) in gpu.parts.iter().enumerate() {
+            if gpu.materials[part.material].blend {
+                let z = (node.camera.view() * matrix)
+                    .transform_point3(part.centre)
+                    .z;
+                transparent.push((z, i, part_id, matrix.determinant() < 0.));
+            }
+        }
+    }
+    if !transparent.is_empty() {
+        transparent.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for face in [wgpu::Face::Front, wgpu::Face::Back] {
+            p.pipeline(device, format, Some(face));
+        }
+    }
     let [w, h] = target.texel_size();
     let attachment = |view| {
         Some(wgpu::RenderPassColorAttachment {
@@ -1086,20 +1214,40 @@ pub(crate) fn encode(
     });
     pass.set_viewport(0.0, 0.0, w.max(1) as f32, h.max(1) as f32, 0.0, 1.0);
     pass.set_scissor_rect(0, 0, w.max(1), h.max(1));
-    pass.set_pipeline(&p.pipelines[&format]);
+    pass.set_pipeline(&p.pipelines[&(format, None)]);
     let mut count = map_draws;
     for (key, frame, env_group) in &draws {
         pass.set_bind_group(0, frame, &[]);
         pass.set_bind_group(2, env_group, &[]);
         let gpu = &p.models[key];
-        for (vb, ib, n, material) in &gpu.parts {
-            let Some(group) = gpu.materials.get(*material) else {
+        for part in &gpu.parts {
+            let material = &gpu.materials[part.material];
+            if !material.blend {
+                draw_part(&mut pass, part, material);
+                count += 1;
+            }
+        }
+    }
+    // Back-to-front transparency tests against opaque depth without
+    // rejecting other blended surfaces. Draw both sides of thin shells.
+    for (_, i, part_id, mirrored) in transparent {
+        let (key, frame, env_group) = &draws[i];
+        let gpu = &p.models[key];
+        let part = &gpu.parts[part_id];
+        let material = &gpu.materials[part.material];
+        pass.set_bind_group(0, frame, &[]);
+        pass.set_bind_group(2, env_group, &[]);
+        for back in [true, false] {
+            if back && !material.double_sided {
                 continue;
+            }
+            let cull = if back != mirrored {
+                wgpu::Face::Front
+            } else {
+                wgpu::Face::Back
             };
-            pass.set_bind_group(1, group, &[]);
-            pass.set_vertex_buffer(0, vb.slice(..));
-            pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..*n, 0, 0..1);
+            pass.set_pipeline(&p.pipelines[&(format, Some(cull))]);
+            draw_part(&mut pass, part, material);
             count += 1;
         }
     }
@@ -1177,8 +1325,10 @@ pub(crate) fn encode_shadows(
             data.extend(m.matrix.to_cols_array().map(|v| v as f32));
             data.extend(side.map(|v| v as f32));
             // What passes the model: its Shadow Color (black by default).
-            let [r, g, b] = m.shadow_color.map(|c| 1.0 - darkness * (1.0 - c));
-            data.extend([r, g, b, 1.0]);
+            let [r, g, b] = m
+                .shadow_color
+                .map(|c| 1.0 - darkness * m.opacity * (1.0 - c));
+            data.extend([r, g, b, m.metal / 100.]);
             let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("bae-render.mesh.shadow"),
                 contents: bytemuck::cast_slice(&data),
@@ -1221,10 +1371,8 @@ pub(crate) fn encode_shadows(
         pass.set_viewport((slot * w) as f32, 0.0, w as f32, h as f32, 0.0, 1.0);
         pass.set_scissor_rect(slot * w, 0, w, h);
         pass.set_bind_group(0, group, &[]);
-        for (vb, ib, n, _) in &p.models[key].parts {
-            pass.set_vertex_buffer(0, vb.slice(..));
-            pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..*n, 0, 0..1);
+        for part in &p.models[key].parts {
+            draw_part(&mut pass, part, &p.models[key].materials[part.material]);
             count += 1;
         }
     }
@@ -1353,6 +1501,8 @@ fn draw_light_maps(
     {
         (Arc::as_ptr(&m.model) as usize).hash(&mut h);
         m.matrix.to_cols_array().map(f64::to_bits).hash(&mut h);
+        m.opacity.to_bits().hash(&mut h);
+        m.material.metal.to_bits().hash(&mut h);
     }
     for (plane, (key, _)) in node.planes.iter().zip(planes) {
         plane.matrix.to_cols_array().map(f64::to_bits).hash(&mut h);
@@ -1372,20 +1522,21 @@ fn draw_light_maps(
         .white
         .get_or_insert_with(|| self::texture(device, queue, 1, 1, &[255; 4]))
         .clone();
-    let casters: Vec<(usize, DMat4)> = node
+    let casters: Vec<_> = node
         .models
         .iter()
         .filter(|m| m.casts_shadows && m.opacity > 0.0)
-        .map(|m| (p.upload(device, queue, &m.model), m.matrix))
+        .map(|m| (p.upload(device, queue, &m.model), m))
         .collect();
     for (layer, (_, vp)) in shadows.iter().enumerate() {
         let groups: Vec<(usize, wgpu::BindGroup)> = casters
             .iter()
-            .map(|(key, matrix)| {
+            .map(|(key, caster)| {
                 let mut data: Vec<f32> = Vec::with_capacity(40);
                 data.extend(vp.to_cols_array().map(|v| v as f32));
-                data.extend(matrix.to_cols_array().map(|v| v as f32));
-                data.extend([0.0; 8]);
+                data.extend(caster.matrix.to_cols_array().map(|v| v as f32));
+                data.extend([0.0; 4]);
+                data.extend([caster.opacity, 0., 0., caster.material.metal / 100.]);
                 let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("bae-render.mesh.caster"),
                     contents: bytemuck::cast_slice(&data),
@@ -1481,10 +1632,8 @@ fn draw_light_maps(
         pass.set_pipeline(&pipeline);
         for (key, group) in &groups {
             pass.set_bind_group(0, group, &[]);
-            for (vb, ib, n, _) in &p.models[key].parts {
-                pass.set_vertex_buffer(0, vb.slice(..));
-                pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..*n, 0, 0..1);
+            for part in &p.models[key].parts {
+                draw_part(&mut pass, part, &p.models[key].materials[part.material]);
                 draws += 1;
             }
         }
