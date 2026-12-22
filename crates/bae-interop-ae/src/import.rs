@@ -734,6 +734,9 @@ impl Importer<'_> {
                 AttrSpec::with_value(Value::Enum(ty.into())),
             );
         }
+        if ty == "ShapeOperator" {
+            mapping::shape_operator(&mut out);
+        }
         if ty == "TextSelector" {
             if let Some(kind) = mapping::selector_type(&out) {
                 out.insert("selector_type".into(), kind);

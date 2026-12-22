@@ -2207,10 +2207,9 @@ const SHAPE_OPERATORS: &[(&str, &str)] = &[
     ("RC", "round_corners"),
     ("Trim", "trim"),
     ("Twist", "twist"),
-    ("Roughen", "roughen"),
-    ("Wiggler", "wiggle_paths"),
+    ("Roughen", "wiggle_paths"),
+    ("Wiggler", "wiggle_transform"),
     ("Zigzag", "zig_zag"),
-    ("Wiggle Transform", "wiggle_transform"),
 ];
 
 /// A shape layer's contents (`ADBE Root Vectors Group`, or a group's

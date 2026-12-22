@@ -124,6 +124,7 @@ const SHAPE_TRANSFORM: &str = "ADBE Vector Transform Group";
 const ANIMATOR: &str = "ADBE Text Animator Properties";
 const SELECTOR_ADVANCED: &str = "ADBE Text Range Advanced";
 const REPEATER: &str = "ADBE Vector Repeater Transform";
+const WIGGLER: &str = "ADBE Vector Wiggler Transform";
 const DASHES: &str = "ADBE Vector Stroke Dashes";
 const TAPER: &str = "ADBE Vector Stroke Taper";
 const WAVE: &str = "ADBE Vector Stroke Wave";
@@ -1447,6 +1448,62 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "wiggle_paths:seed",
         Same,
     ),
+    // Wiggle Transform; the names it shares with Wiggle Paths come in as
+    // that one's (`wiggle_transform`).
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Xform Temporal Freq"],
+        "wiggle_transform:frequency",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Correlation"],
+        "wiggle_transform:correlation",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Temporal Phase"],
+        "wiggle_transform:temporal_phase",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Spatial Phase"],
+        "wiggle_transform:spatial_phase",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &["ADBE Vector Random Seed"],
+        "wiggle_transform:seed",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Anchor"],
+        "wiggle_transform:anchor_point",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Position"],
+        "wiggle_transform:position",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Scale"],
+        "wiggle_transform:scale",
+        Same,
+    ),
+    p(
+        "ShapeOperator",
+        &[WIGGLER, "ADBE Vector Wiggler Rotation"],
+        "wiggle_transform:rotation",
+        Same,
+    ),
     p(
         "ShapeOperator",
         &["ADBE Vector Zigzag Size"],
@@ -1794,6 +1851,30 @@ const INDEX_RANGE: [PropertyMap; 3] = [
 pub(crate) fn is_index_range(prim_type: &str, path: &[crate::names::Segment]) -> bool {
     prim_type == "TextSelector"
         && matches!(path, [only] if INDEX_RANGE.iter().any(|m| m.ae == [only.match_name.as_str()]))
+}
+
+/// A shape operator's attributes and token by its AE matchName. Wiggle Paths
+/// (AE: Roughen) and Wiggle Transform (Wiggler) share the names of their
+/// Correlation, phases and seed; interchange files of older export scripts
+/// name both otherwise.
+pub(crate) fn shape_operator(attrs: &mut BTreeMap<String, AttrSpec>) {
+    let name = attrs.get("match_name").and_then(|a| a.value.as_ref());
+    let token = match name.and_then(Value::as_str) {
+        Some("ADBE Vector Filter - Roughen") => "wiggle_paths",
+        Some("ADBE Vector Filter - Wiggler") => "wiggle_transform",
+        _ => return,
+    };
+    attrs.insert(
+        "operator".into(),
+        AttrSpec::with_value(Value::Enum(token.into())),
+    );
+    if token == "wiggle_transform" {
+        for shared in ["correlation", "temporal_phase", "spatial_phase", "seed"] {
+            if let Some(a) = attrs.remove(&format!("wiggle_paths:{shared}")) {
+                attrs.insert(format!("wiggle_transform:{shared}"), a);
+            }
+        }
+    }
 }
 
 /// How a text selector lays out its properties in AE.

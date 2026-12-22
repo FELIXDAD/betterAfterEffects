@@ -353,6 +353,25 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "temporal_phase" => "Temporal Phase",
         "spatial_phase" => "Spatial Phase",
         "lock_dimensions" => "Lock Dimensions",
+        // Wiggle Paths and Wiggle Transform.
+        "wiggle_paths:size" => "Size",
+        "wiggle_paths:detail" => "Detail",
+        "wiggle_paths:points" => "Points",
+        "wiggle_paths:frequency" | "wiggle_transform:frequency" => "Wiggles/Second",
+        "wiggle_paths:correlation" | "wiggle_transform:correlation" => "Correlation",
+        "wiggle_paths:temporal_phase" | "wiggle_transform:temporal_phase" => "Temporal Phase",
+        "wiggle_paths:spatial_phase" | "wiggle_transform:spatial_phase" => "Spatial Phase",
+        "wiggle_paths:seed" | "wiggle_transform:seed" => "Random Seed",
+        "wiggle_transform:anchor_point" => "Anchor Point",
+        "wiggle_transform:position" => "Position",
+        "wiggle_transform:rotation" => "Rotation",
+        // AE's Chinese UI says 比例 here, not 缩放.
+        "wiggle_transform:scale" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "比例".into(),
+                _ => "Scale".into(),
+            };
+        }
         "size" => "Size",
         "position" => "Position",
         "roundness" => "Roundness",
@@ -528,6 +547,7 @@ fn suffix(attr: &str) -> &'static str {
         | "outer_roundness"
         | "text:grouping_alignment"
         | "gradient_scale"
+        | "wiggle_transform:scale"
         | "taper:start_length"
         | "taper:end_length"
         | "taper:start_width"
@@ -543,6 +563,7 @@ fn suffix(attr: &str) -> &'static str {
         | "transform:skew"
         | "transform:skew_axis"
         | "gradient_rotation"
+        | "wiggle_transform:rotation"
         | "wave:phase" => "°",
         _ => "",
     }

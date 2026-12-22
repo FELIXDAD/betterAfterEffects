@@ -241,9 +241,9 @@ impl VectorScene {
     pub fn at(root: &ShapeGroup, clock: Clock) -> Self {
         let mut b = Builder {
             clock,
-            slots: Vec::new(),
+            ..Default::default()
         };
-        let plan = b.plan_group(&root.items, false);
+        let plan = b.plan_group(root, root.items.len(), false);
         let items = b.emit(&plan, root.transform.matrix());
         Self {
             items: wrap_group(items, root.transform.opacity, root.blend),
@@ -344,8 +344,12 @@ fn wrap_group(mut items: Vec<DrawItem>, opacity_percent: f64, blend: BlendMode) 
 #[derive(Debug)]
 struct Slot {
     path: BezPath,
-    /// Which copy of a Repeater it belongs to.
-    copy: Option<usize>,
+    /// The groups it is in and its place among their items
+    /// ([`bae_anim::wiggle::Operator`]); a merged path has its Merge Paths'.
+    groups: Box<[usize]>,
+    index: usize,
+    /// Which copy it is by each Repeater above it, the first one first.
+    copies: Vec<usize>,
 }
 
 /// A path slot visible in a group: slot index and slot space → group space.
@@ -379,6 +383,8 @@ enum PlanEntry {
 #[derive(Default)]
 struct Builder {
     clock: Clock,
+    /// The way to the group being planned ([`Slot::groups`]).
+    groups: Vec<usize>,
     slots: Vec<Slot>,
 }
 
@@ -386,8 +392,12 @@ impl Builder {
     /// Pass 1: geometry. Generates slots, runs operators in place, records which
     /// slots each paint draws. `suppressed` comes from a Merge Paths below an
     /// enclosing group. Operators of enclosing groups run later on the same
-    /// slots, so nested paints see their result too.
-    fn plan_group(&mut self, items: &[ShapeItem], suppressed: bool) -> GroupPlan {
+    /// slots, so nested paints see their result too. As in AE they work in
+    /// the path's own space, before the groups and Repeaters around it place
+    /// it: a scaled group scales an Offset below it as well.
+    /// Only the first `count` items of `group` take part.
+    fn plan_group(&mut self, group: &ShapeGroup, count: usize, suppressed: bool) -> GroupPlan {
+        let items = &group.items[..count];
         // Paints above a Merge Paths (in this group and nested groups) draw nothing.
         let mut suppress_at = vec![suppressed; items.len()];
         let mut s = suppressed;
@@ -400,7 +410,7 @@ impl Builder {
 
         let mut plan = GroupPlan::default();
         // A repeater instances both the accumulated draws and their open geometry.
-        // Copies own separate slots so later operators can edit them in parent space.
+        // Copies own separate slots: later operators edit each one by itself.
         let mut start = 0;
         if let Some(i) = items
             .iter()
@@ -409,11 +419,10 @@ impl Builder {
             let ShapeItem::Operator(Operator::Repeater(r)) = &items[i] else {
                 unreachable!()
             };
-            let count = r.copies.ceil() as usize;
-            for copy in 0..count {
-                let sub = self.plan_group(&items[..i], suppress_at[i]);
+            for copy in 0..r.copies.ceil() as usize {
+                let sub = self.plan_group(group, i, suppress_at[i]);
                 for &(id, _) in &sub.open {
-                    self.slots[id].copy = Some(copy);
+                    self.slots[id].copies.push(copy);
                 }
                 let matrix = r.transform(copy);
                 plan.open
@@ -436,12 +445,16 @@ impl Builder {
                 ShapeItem::Path(p) => {
                     self.slots.push(Slot {
                         path: p.to_bez_path(),
-                        copy: None,
+                        groups: self.groups.as_slice().into(),
+                        index: group.place(i),
+                        copies: Vec::new(),
                     });
                     plan.open.push((self.slots.len() - 1, Affine::IDENTITY));
                 }
                 ShapeItem::Group(g) => {
-                    let sub = self.plan_group(&g.items, suppress_at[i]);
+                    self.groups.push(group.place(i));
+                    let sub = self.plan_group(g, g.items.len(), suppress_at[i]);
+                    self.groups.pop();
                     let m = g.transform.matrix();
                     plan.open
                         .extend(sub.open.iter().map(|&(id, a)| (id, m * a)));
@@ -453,7 +466,7 @@ impl Builder {
                         composite: Composite::Below,
                     });
                 }
-                ShapeItem::Operator(op) => self.apply(op, &mut plan.open),
+                ShapeItem::Operator(op) => self.apply(op, group.place(i), &mut plan.open),
                 ShapeItem::Paint(paint) => {
                     plan.entries.push(if suppress_at[i] {
                         PlanEntry::Nothing
@@ -469,7 +482,8 @@ impl Builder {
         plan
     }
 
-    fn apply(&mut self, op: &Operator, open: &mut Vec<OpenSlot>) {
+    /// `index`: the operator's place in its group.
+    fn apply(&mut self, op: &Operator, index: usize, open: &mut Vec<OpenSlot>) {
         match op {
             Operator::Trim(trim) => {
                 let shapes: Vec<BezPath> = open
@@ -490,22 +504,27 @@ impl Builder {
                 }
                 self.slots.push(Slot {
                     path: operators::merge(&shapes, *mode),
-                    copy: None,
+                    groups: self.groups.as_slice().into(),
+                    index,
+                    copies: Vec::new(),
                 });
                 *open = vec![(self.slots.len() - 1, Affine::IDENTITY)];
             }
+            Operator::WiggleTransform(w) => {
+                for &(id, _) in open.iter() {
+                    let s = &mut self.slots[id];
+                    s.path = w.matrix(&s.groups, s.index, &s.copies, self.clock) * &s.path;
+                }
+            }
             Operator::Unsupported(_) | Operator::Repeater(_) => {}
             op => {
-                for &(id, transform) in open.iter() {
-                    if transform.determinant() == 0.0 {
-                        continue;
-                    }
-                    let input = transform * &self.slots[id].path;
+                for &(id, _) in open.iter() {
+                    let input = &self.slots[id].path;
                     let result = if let Operator::Offset(offset) = op {
-                        offset.apply(&input)
+                        offset.apply(input)
                     } else {
                         let mut out = BezPath::new();
-                        for mut p in from_bez_path(&input) {
+                        for mut p in from_bez_path(input) {
                             match op {
                                 Operator::Pucker(k) => operators::pucker(&mut p, *k),
                                 Operator::Round(r) => p = operators::round(&p, *r),
@@ -518,7 +537,7 @@ impl Builder {
                                     smooth,
                                 } => p = operators::zigzag(&p, *size, *detail, *smooth),
                                 Operator::Wiggle(w) => {
-                                    p = w.apply(&p, self.clock, self.slots[id].copy)
+                                    p = w.apply(&p, self.clock, &self.slots[id].copies)
                                 }
                                 _ => unreachable!(),
                             }
@@ -526,7 +545,7 @@ impl Builder {
                         }
                         out
                     };
-                    self.slots[id].path = transform.inverse() * result;
+                    self.slots[id].path = result;
                 }
             }
         }

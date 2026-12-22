@@ -1043,8 +1043,8 @@
     "ADBE Vector Filter - Offset": "offset", "ADBE Vector Filter - PB": "pucker_bloat",
     "ADBE Vector Filter - Repeater": "repeater", "ADBE Vector Filter - RC": "round_corners",
     "ADBE Vector Filter - Trim": "trim", "ADBE Vector Filter - Twist": "twist",
-    "ADBE Vector Filter - Wiggler": "wiggle_paths", "ADBE Vector Filter - Zigzag": "zig_zag",
-    "ADBE Vector Filter - Wiggle Transform": "wiggle_transform",
+    "ADBE Vector Filter - Roughen": "wiggle_paths", "ADBE Vector Filter - Wiggler": "wiggle_transform",
+    "ADBE Vector Filter - Zigzag": "zig_zag",
   };
   // A shape layer's or group's contents (`folder`); Add puts items in `owner`
   // (the layer, or the group).

@@ -1517,6 +1517,8 @@ fn holds(attr: &str) -> bool {
             | "correlation"
             | "wiggle_paths:frequency"
             | "wiggle_paths:correlation"
+            | "wiggle_transform:frequency"
+            | "wiggle_transform:correlation"
     )
 }
 

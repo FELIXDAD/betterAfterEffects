@@ -116,26 +116,33 @@ pub struct Operator<'a> {
 impl Operator<'_> {
     /// Wiggle Transform on the path item at `index` of the group that
     /// `groups` lead to (as in [`Operator`]; it may be inside the operator's
-    /// own), or on the `copy` of it that a Repeater above makes: x and y.
-    /// Position and Anchor Point take both, Scale and Rotation x; the path
-    /// turns and scales about the anchor.
-    pub fn transform(&self, groups: &[usize], index: usize, copy: Option<usize>) -> [f64; 2] {
+    /// own): x and y. `copies`: which copy of it, by the Repeaters above, the
+    /// first one first; none without them.
+    /// Anchor Point, Position and Scale take both, Rotation x; the path turns
+    /// and scales about the anchor, all in its own space, before its groups
+    /// and the Repeaters place it.
+    pub fn transform(&self, groups: &[usize], index: usize, copies: &[usize]) -> [f64; 2] {
         let number = group_number(groups)
             .wrapping_add(index as u32)
             .wrapping_add(self.seed());
-        let unit = copy.map_or(1, |copy| 1874 + copy);
+        let (mut unit, mut start) = (1u32, 1u32);
+        for &copy in copies {
+            start = start.wrapping_mul(1873);
+            unit = unit.wrapping_mul(copy as u32 + 1).wrapping_add(start);
+        }
         let [x, y, _] = self.noise(number, unit);
         [x, y]
     }
 
     /// Wiggle Paths' vertex number `vertex` of a path, the added ones
-    /// (Detail) included, or of the `copy` of it that a Repeater above
-    /// makes: how far to its left it goes, in half Sizes.
-    pub fn vertex(&self, vertex: usize, copy: Option<usize>) -> f64 {
+    /// (Detail) included: how far to its left it goes, in half Sizes.
+    /// `copies` as in [`Self::transform`]; how AE numbers the copies of more
+    /// than one Repeater is not known, only the last one counts here.
+    pub fn vertex(&self, vertex: usize, copies: &[usize]) -> f64 {
         let number = self
             .seed()
-            .wrapping_add(copy.map_or(1, |copy| 2566 * (copy as u32 + 26)));
-        self.noise(number, 3 * vertex)[2]
+            .wrapping_add(copies.last().map_or(1, |&copy| 2566 * (copy as u32 + 26)));
+        self.noise(number, 3 * vertex as u32)[2]
     }
 
     /// Random Seed, or its own number for 0.
@@ -146,12 +153,14 @@ impl Operator<'_> {
         }
     }
 
-    fn noise(&self, number: u32, unit: usize) -> [f64; 3] {
+    fn noise(&self, number: u32, unit: u32) -> [f64; 3] {
         let own = self.random_seed.round() == 0.0;
         let mut u = time(self.seconds, self.per_second, self.temporal_phase)
             + f64::from(number.wrapping_mul(number)) * 2.307_058_718_381_817_4e-5;
-        let mut v =
-            SPACE_START + self.spatial_phase / 360.0 + unit as f64 * unit_step(self.correlation);
+        // AE keeps Correlation in single precision, which shows at the high
+        // units of copies.
+        let step = unit_step(f64::from(self.correlation as f32));
+        let mut v = SPACE_START + self.spatial_phase / 360.0 + f64::from(unit) * step;
         if own {
             u += 0.15423 + 0.39812 * self.layer as f64;
             v += 0.56423 + 1.20816 * self.layer as f64;
@@ -198,7 +207,7 @@ mod tests {
             (place(0, &[2], 1, 2.0), -0.39458804, 0.3149848),
             (place(0, &[], 1, 1.0), 0.64995239, 0.15609529),
         ] {
-            let [gx, gy] = o.transform(o.groups, 0, None);
+            let [gx, gy] = o.transform(o.groups, 0, &[]);
             near(gx, x, &format!("{o:?} x"));
             near(gy, y, &format!("{o:?} y"));
         }
@@ -210,7 +219,7 @@ mod tests {
             (place(0, &[], 2, 0.0), -0.03504441),
             (place(0, &[0], 1, 2.0), 0.28949219),
         ] {
-            near(o.vertex(0, None), left, &format!("{o:?}"));
+            near(o.vertex(0, &[]), left, &format!("{o:?}"));
         }
         // Two a second.
         let running = Operator {
@@ -220,12 +229,8 @@ mod tests {
             random_seed: 1.0,
             ..STILL
         };
-        near(
-            running.transform(&[0], 0, None)[0],
-            -0.29692447,
-            "transform",
-        );
-        near(running.vertex(0, None), -0.10216024, "paths");
+        near(running.transform(&[0], 0, &[])[0], -0.29692447, "transform");
+        near(running.vertex(0, &[]), -0.10216024, "paths");
         // A group's second path; a Repeater's second and third copy.
         let one = |correlation, temporal_phase| Operator {
             correlation,
@@ -233,27 +238,55 @@ mod tests {
             random_seed: 1.0,
             ..STILL
         };
-        let [x, y] = one(75.0, 226.8).transform(&[0], 1, None);
+        let [x, y] = one(75.0, 226.8).transform(&[0], 1, &[]);
         near(x, 0.2062666, "second path");
         near(y, -0.2305918, "second path");
-        // AE keeps 63.7 % in single precision, which shows at unit 1875.
-        let x = one(63.7, 252.0).transform(&[0], 0, Some(1))[0];
-        assert!((x + 0.20624805).abs() < 2e-5, "copy: {x}");
-        near(one(100.0, 252.0).vertex(0, Some(2)), 0.42656445, "copy");
+        let x = one(63.7, 252.0).transform(&[0], 0, &[1])[0];
+        near(x, -0.20624805, "copy");
+        near(one(100.0, 252.0).vertex(0, &[2]), 0.42656445, "copy");
         // A path in a group inside the operator's, on seed 1 and on 0.
         let inside = |random_seed| Operator {
             random_seed,
             ..one(50.0, 252.0)
         };
         near(
-            inside(1.0).transform(&[0, 0], 0, None)[0],
+            inside(1.0).transform(&[0, 0], 0, &[])[0],
             0.32429898,
             "a group inside",
         );
         near(
-            inside(0.0).transform(&[0, 0], 0, None)[0],
+            inside(0.0).transform(&[0, 0], 0, &[])[0],
             -0.84450757,
             "a group inside, seed 0",
         );
+    }
+
+    /// Where AE 26.2.1 moved copies of a path under one to three Repeaters
+    /// (Wiggle Transform, Position).
+    #[test]
+    fn copies_of_copies_are_aes() {
+        for (correlation, copies, x, y) in [
+            (50.0, &[0][..], 0.3355654, -0.3967326),
+            (99.9, &[1], -0.5481870, 0.0029932),
+            (99.0, &[0, 0], 1.0674850, 0.9043003),
+            (50.0, &[2, 0], 0.9570264, -0.2233942),
+            (50.0, &[0, 2], -0.2829346, -0.2062207),
+            (99.9, &[1, 1], -0.1755713, 0.6611475),
+            (50.0, &[2, 1], -0.3272046, 0.8226538),
+            (99.0, &[0, 0, 1], 0.0764697, -0.0526855),
+            (50.0, &[1, 1, 1], 0.5469238, 0.2986426),
+        ] {
+            let o = Operator {
+                correlation,
+                temporal_phase: 0.0,
+                random_seed: 1.0,
+                ..STILL
+            };
+            let [gx, gy] = o.transform(&[], 0, copies);
+            assert!(
+                (gx - x).abs() < 1e-5 && (gy - y).abs() < 1e-5,
+                "{correlation} % {copies:?}: {gx} {gy} vs {x} {y}"
+            );
+        }
     }
 }

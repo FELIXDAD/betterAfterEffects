@@ -334,7 +334,7 @@ AE 的标记是 `ADBE Marker` 属性上的「关键帧」，值是 `MarkerValue`
 | `ADBE Text Selector`、`ADBE Text Wiggly Selector`、`ADBE Text Expressible Selector` | `TextSelector` | `selectors` |
 | 其他索引组的子组 | `ae:Group` | 容器名 = 索引组 matchName 净化后的结果 |
 
-`operator` token：`Merge` → `merge`、`Offset` → `offset`、`PB` → `pucker_bloat`、`Repeater` → `repeater`、`RC` → `round_corners`、`Trim` → `trim`、`Twist` → `twist`、`Roughen` → `roughen`、`Wiggler` → `wiggle_paths`、`Zigzag` → `zig_zag`、`Wiggle Transform` → `wiggle_transform`；不认识的写 matchName 原文。
+`operator` token：`Merge` → `merge`、`Offset` → `offset`、`PB` → `pucker_bloat`、`Repeater` → `repeater`、`RC` → `round_corners`、`Trim` → `trim`、`Twist` → `twist`、`Roughen`（摆动路径）→ `wiggle_paths`、`Wiggler`（摆动变换）→ `wiggle_transform`、`Zigzag` → `zig_zag`；不认识的写 matchName 原文。旧版导出脚本把前两个写成 `roughen` 和 `wiggle_paths`：导入时以 matchName 为准。
 
 ## 7. 示例
 

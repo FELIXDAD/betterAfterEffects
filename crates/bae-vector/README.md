@@ -37,7 +37,7 @@ bae-anim EvaluatedLayer.contents ──► ShapeGroup（类型化的形状树）
 
 ### 路径操作器与添加菜单
 
-在目标组下用 `prim.create` 创建 `ShapeOperator`，传入 `index` 指定时间轴位置（0 为最上方）。用 `attr.set` 将 `match_name` 设为字符串，例如 `ADBE Vector Filter - Offset`。八种操作器的后缀依次是 `Merge`、`Offset`、`PB`、`Repeater`、`RC`、`Twist`、`Roughen`、`Zigzag`。添加菜单按选择位置创建填充和描边的逻辑归界面工作流。
+在目标组下用 `prim.create` 创建 `ShapeOperator`，传入 `index` 指定时间轴位置（0 为最上方）。用 `attr.set` 将 `match_name` 设为字符串，例如 `ADBE Vector Filter - Offset`。九种操作器的后缀依次是 `Merge`、`Offset`、`PB`、`Repeater`、`RC`、`Twist`、`Roughen`（摆动路径）、`Wiggler`（摆动变换）、`Zigzag`。添加菜单按选择位置创建填充和描边的逻辑归界面工作流。
 
 参数沿用 AE 导出桥的属性名。把 AE 参数 matchName 传给 `bae_vector::operators::parameter_attr` 即可得到 `attr.set`、`key.set`、`attr.set_expression` 的 `attr`。例如 `ADBE Vector Offset Amount` 对应 `ae:ADBE_Vector_Offset_Amount`；中继器变换下的子属性带 `ae:ADBE_Vector_Repeater_Transform:` 前缀。二维值使用 `vec2`，菜单使用 AE 从 1 开始的数值，角度使用度数，不透明度使用百分数。已有工程的 `operator` 枚举和旧参数键仍可读取。
 
