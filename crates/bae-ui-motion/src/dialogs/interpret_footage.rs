@@ -8,6 +8,7 @@
 
 use bae_model::{PrimPath, Stage, Value};
 use bae_ui::dialog::{self, Outcome};
+use bae_ui::widgets::menu_dropdown;
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
@@ -198,129 +199,134 @@ impl InterpretFootage {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_width(420.0);
-        ui.horizontal(|ui| {
-            for (i, t) in ["Main Options", "Color"].into_iter().enumerate() {
-                if ui.selectable_label(self.tab == i, tr(t)).clicked() {
-                    self.tab = i;
-                }
-            }
-        });
-        ui.separator();
+        fields::rows(ui);
+        ui.set_width(500.0);
+        dialog::tabs(ui, &mut self.tab, &["Main Options", "Color"].map(tr));
+        ui.add_space(-4.0);
         if self.tab == 0 {
             self.main_options(ui, id);
         } else {
-            ui.add_enabled_ui(false, |ui| {
-                let mut off = false;
-                bae_ui::widgets::checkbox(
-                    ui,
-                    &mut off,
-                    tr("Preserve RGB (Disable Color Management Conversions for This Item)"),
-                );
-                dialog::row(ui, 190.0, tr("Interpret As Linear Light:"), |ui| {
-                    let mut i = 0;
-                    bae_ui::widgets::dropdown(ui, "linear", &mut i, &[tr("On for 32 bpc")], 140.0);
-                });
+            dialog::fixed_check(
+                ui,
+                false,
+                tr("Preserve RGB (Disable Color Management Conversions for This Item)"),
+            );
+            let label = tr("Interpret As Linear Light:");
+            let column = dialog::widest(ui, &[label]);
+            dialog::row(ui, column, label, |ui| {
+                dialog::fixed_dropdown(ui, "linear", tr("On for 32 bpc"), 160.0);
             });
         }
-        ui.add_space(6.0);
-        dialog::buttons(ui, true)
+        fields::buttons(ui, true)
     }
 
+    /// AE's boxes: Alpha, Frame Rate, Start Timecode, Fields and Pulldown,
+    /// Other Options.
     fn main_options(&mut self, ui: &mut Ui, id: Id) {
-        let group = |ui: &mut Ui, title: &str| {
-            ui.add_space(4.0);
-            ui.label(egui::RichText::new(tr(title)).strong());
-        };
-        group(ui, "Alpha");
-        ui.indent(id.with("alpha"), |ui| {
+        dialog::group(ui, tr("Alpha"), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let button = dialog::widest(ui, &[tr("Guess")]) + 32.0;
+            let right = ui.available_width() - button;
             for (value, label) in ALPHA {
-                ui.horizontal(|ui| {
+                dialog::line(ui, dialog::CONTROL_H, |ui| {
                     if bae_ui::widgets::radio(ui, self.alpha == value, tr(label)).clicked() {
                         self.alpha = value.to_owned();
                     }
                     if value == "premultiplied" {
                         let [r, g, b, _] = self.matte.map(|v| (v.clamp(0.0, 1.0) * 255.0) as u8);
-                        bae_ui::widgets::color_swatch(
-                            ui,
-                            egui::Color32::from_rgb(r, g, b),
-                            egui::vec2(28.0, 14.0),
-                        );
+                        ui.add_space(dialog::LABEL_GAP);
+                        let color = egui::Color32::from_rgb(r, g, b);
+                        bae_ui::widgets::color_swatch(ui, color, egui::vec2(40.0, 20.0));
                     }
                 });
             }
-            ui.horizontal(|ui| {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
                 // AE: nothing to invert while the alpha is ignored.
-                ui.add_enabled_ui(self.alpha != "ignore", |ui| {
+                dialog::enabled_ui(ui, self.alpha != "ignore", |ui| {
                     bae_ui::widgets::checkbox(ui, &mut self.invert, tr("Invert Alpha"));
                 });
+                dialog::at_x(ui, right);
                 // AE: Guess reads the footage's pixels for its alpha kind.
-                let guessing = self.guess.is_some();
-                if ui
-                    .add_enabled(!guessing, egui::Button::new(tr("Guess")))
-                    .clicked()
-                {
-                    ui.ctx().data_mut(|d| d.insert_temp(id.with("guess"), ()));
-                }
+                dialog::enabled_ui(ui, self.guess.is_none(), |ui| {
+                    if dialog::button(ui, tr("Guess"), button).clicked() {
+                        ui.ctx().data_mut(|d| d.insert_temp(id.with("guess"), ()));
+                    }
+                });
             });
         });
-        group(ui, "Frame Rate");
-        ui.indent(id.with("rate"), |ui| {
-            let file = tr("Use frame rate from file:").to_owned()
-                + &format!(" ({:.3} fps)", self.file_fps);
+        dialog::group(ui, tr("Frame Rate"), |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let fps = fields::trimmed(self.file_fps, 3);
+            let file = format!("{} ({fps} {})", tr("Use frame rate from file:"), tr("fps"));
             if bae_ui::widgets::radio(ui, !self.assume, &file).clicked() {
                 self.assume = false;
             }
-            ui.horizontal(|ui| {
-                if bae_ui::widgets::radio(ui, self.assume, tr("Assume this frame rate:")).clicked()
-                {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                let label = tr("Assume this frame rate:");
+                if bae_ui::widgets::radio(ui, self.assume, label).clicked() {
                     self.assume = true;
                 }
-                ui.add_enabled_ui(self.assume, |ui| {
-                    fields::number(ui, &mut self.fps, 0.001..=999.0, 3, "", tr("Frame Rate"));
+                ui.add_space(dialog::LABEL_GAP);
+                dialog::enabled_ui(ui, self.assume, |ui| {
+                    let (fps, unit) = (&mut self.fps, format!(" {}", tr("fps")));
+                    let (range, name) = (0.001..=999.0, tr("Frame Rate"));
+                    fields::value(ui, fps, range, 3, &unit, name, &mut false, 82.0);
                 });
             });
         });
-        ui.add_enabled_ui(false, |ui| {
-            group(ui, "Start Timecode");
-            ui.indent(id.with("tc"), |ui| {
+        let labels = [
+            "Separate Fields:",
+            "Remove Pulldown:",
+            "Pixel Aspect Ratio:",
+            "Loop:",
+        ]
+        .map(tr);
+        let column = dialog::widest(ui, &labels);
+        dialog::enabled_ui(ui, false, |ui| {
+            dialog::group(ui, tr("Start Timecode"), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
                 let _ = bae_ui::widgets::radio(ui, true, tr("Use Source Timecode from File:"));
                 let _ = bae_ui::widgets::radio(ui, false, tr("Override Start Timecode:"));
             });
-            group(ui, "Fields and Pulldown");
-            ui.indent(id.with("fields"), |ui| {
-                dialog::row(ui, 120.0, tr("Separate Fields:"), |ui| {
-                    let mut i = 0;
-                    bae_ui::widgets::dropdown(ui, "fields", &mut i, &[tr("Off")], 120.0);
+            dialog::group(ui, tr("Fields and Pulldown"), |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                dialog::row(ui, column, labels[0], |ui| {
+                    dialog::fixed_dropdown(ui, "fields", tr("Off"), 160.0);
                 });
-                let mut edges = false;
-                bae_ui::widgets::checkbox(ui, &mut edges, tr("Preserve Edges (Best Quality Only)"));
-                dialog::row(ui, 120.0, tr("Remove Pulldown:"), |ui| {
-                    let mut i = 0;
-                    bae_ui::widgets::dropdown(ui, "pulldown", &mut i, &[tr("Off")], 120.0);
+                dialog::line(ui, dialog::CONTROL_H, |ui| {
+                    dialog::at_x(ui, column + dialog::LABEL_GAP);
+                    dialog::fixed_check(ui, false, tr("Preserve Edges (Best Quality Only)"));
+                });
+                dialog::row(ui, column, labels[1], |ui| {
+                    dialog::fixed_dropdown(ui, "pulldown", tr("Off"), 160.0);
                 });
             });
         });
-        group(ui, "Other Options");
-        ui.indent(id.with("other"), |ui| {
-            dialog::row(ui, 130.0, tr("Pixel Aspect Ratio:"), |ui| {
-                let names: Vec<&str> = PIXEL_ASPECTS.iter().map(|(n, _)| tr(n)).collect();
-                let mut i = PIXEL_ASPECTS
+        dialog::group(ui, tr("Other Options"), |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            dialog::row(ui, column, labels[2], |ui| {
+                let items: Vec<Option<&str>> =
+                    PIXEL_ASPECTS.iter().map(|(n, _)| Some(tr(n))).collect();
+                let current = PIXEL_ASPECTS
                     .iter()
                     .position(|(_, a)| (a - self.pixel_aspect).abs() < 1e-3)
                     .unwrap_or(0);
-                if bae_ui::widgets::dropdown(ui, "par", &mut i, &names, 220.0).changed() {
+                let (id, shown) = (id.with("par"), tr(PIXEL_ASPECTS[current].0));
+                if let Some(i) = menu_dropdown(ui, id, shown, &items, 227.0, labels[2]) {
                     self.pixel_aspect = PIXEL_ASPECTS[i].1;
                 }
             });
-            dialog::row(ui, 130.0, tr("Loop:"), |ui| {
-                fields::number(
+            dialog::row(ui, column, labels[3], |ui| {
+                let (loops, unit) = (&mut self.loops, format!(" {}", tr("Times")));
+                fields::value(
                     ui,
-                    &mut self.loops,
+                    loops,
                     1.0..=9999.0,
                     0,
-                    tr("Times"),
+                    &unit,
                     tr("Loop"),
+                    &mut false,
+                    82.0,
                 );
             });
         });

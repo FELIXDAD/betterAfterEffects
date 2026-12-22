@@ -967,6 +967,21 @@ fn group_box_dyn(ui: &mut Ui, title: GroupTitle<'_>, add: &mut dyn FnMut(&mut Ui
     );
 }
 
+/// AE's box without a title around a few controls (Go to Time): the border of
+/// a [`group_box`], the controls 9 pt inside.
+pub fn frame<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let frame = egui::Frame::new()
+        .stroke(Stroke::new(1.0, GROUP_BORDER))
+        .corner_radius(GROUP_RADIUS)
+        .inner_margin(8);
+    frame
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
 /// The rounded border of `frame` with its top edge open between `gap`'s x.
 fn group_border(p: &egui::Painter, frame: Rect, gap: (f32, f32)) -> egui::Shape {
     let px = |v: f32| p.round_to_pixel_center(v);

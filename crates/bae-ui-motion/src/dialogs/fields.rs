@@ -1,12 +1,12 @@
-//! Controls shared by the motion dialogs: AE's blue timecode hot text
-//! (drop-frame aware, [`TimeFormat`]) and a labeled hot number.
+//! Controls shared by the motion dialogs: timecodes (drop-frame aware,
+//! [`TimeFormat`]), numbers with their units and the rows of buttons.
 
 use bae_ui::Accessible as _;
 use bae_ui::dialog::{self, Outcome};
-use bae_ui::theme::{self, color};
+use bae_ui::theme::color;
 use bae_ui::tr;
 use bae_ui::widgets::{HotNumber, TimeFormat};
-use egui::{CursorIcon, Id, Key, Response, Sense, TextEdit, Ui, vec2};
+use egui::{Id, Key, Response, TextEdit, Ui, vec2};
 
 /// AE's pixel aspect ratios (English name, value), the same menu in
 /// Composition Settings, Solid Settings and Interpret Footage. The values are
@@ -21,104 +21,6 @@ pub(crate) const PIXEL_ASPECTS: &[(&str, f64)] = &[
     ("DVCPRO HD 1080 (1.5)", 1.5),
     ("Anamorphic 2:1 (2)", 2.0),
 ];
-
-#[derive(Clone, Default)]
-struct TimecodeState {
-    editing: Option<String>,
-    /// Focus the text field in the frame it first appears.
-    focus: bool,
-    carry: f64,
-}
-
-/// Blue timecode hot text in frames: drag to scrub (Shift ×10), click to type.
-/// `min` / `max` clamp the value.
-pub(crate) fn timecode_field(
-    ui: &mut Ui,
-    id: Id,
-    frames: &mut i64,
-    fps: f64,
-    drop_frame: bool,
-    range: (i64, i64),
-    label: &str,
-) -> Response {
-    let mut state: TimecodeState = ui.data(|d| d.get_temp(id)).unwrap_or_default();
-    let format = TimeFormat::timecode_drop(fps, drop_frame);
-    let text = format.format(*frames);
-    if let Some(mut buf) = state.editing.take() {
-        let mut resp = ui.add(
-            TextEdit::singleline(&mut buf)
-                .id(id.with("edit"))
-                .desired_width(84.0)
-                .text_color(color::TEXT_STRONG),
-        );
-        resp = resp.labeled(egui::WidgetType::TextEdit, label);
-        if std::mem::take(&mut state.focus) {
-            resp.request_focus();
-        }
-        let (enter, escape) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        if escape {
-            ui.data_mut(|d| d.insert_temp(id, TimecodeState::default()));
-        } else if enter || resp.lost_focus() {
-            if let Some(v) = format.parse(&buf) {
-                let v = v.clamp(range.0, range.1);
-                if v != *frames {
-                    *frames = v;
-                    resp.mark_changed();
-                }
-            }
-            ui.data_mut(|d| d.insert_temp(id, TimecodeState::default()));
-        } else {
-            state.editing = Some(buf);
-            ui.data_mut(|d| d.insert_temp(id, state));
-        }
-        return resp;
-    }
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.clone(), theme::body(), color::ACCENT);
-    let size = vec2(galley.size().x + 3.0, ui.spacing().interact_size.y);
-    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-    resp = resp.labeled_value(egui::WidgetType::DragValue, label, &text);
-    let hot = resp.hovered() || resp.dragged();
-    if hot {
-        ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-    }
-    if resp.dragged() {
-        let factor = if ui.input(|i| i.modifiers.shift) {
-            10.0
-        } else {
-            1.0
-        };
-        let raw = state.carry + f64::from(resp.drag_delta().x) * 0.5 * factor;
-        let step = raw.trunc();
-        state.carry = raw - step;
-        if step != 0.0 {
-            let v = (*frames + step as i64).clamp(range.0, range.1);
-            if v != *frames {
-                *frames = v;
-                resp.mark_changed();
-            }
-        }
-    }
-    // A click or an accessibility focus opens it for typing.
-    if resp.clicked() || bae_ui::a11y::focus_requested(&resp) {
-        state.editing = Some(text);
-        state.focus = true;
-        ui.ctx().request_repaint();
-    }
-    ui.data_mut(|d| d.insert_temp(id, state));
-    let c = if hot {
-        color::ACCENT_HOVER
-    } else {
-        color::ACCENT
-    };
-    ui.painter().galley_with_override_text_color(
-        egui::pos2(rect.left() + 1.5, rect.center().y - galley.size().y / 2.0),
-        galley,
-        c,
-    );
-    resp
-}
 
 /// A timecode typed in a text field (AE's Composition Settings): the text
 /// counts when the field is left or Enter is pressed, and what is no timecode
@@ -231,6 +133,52 @@ pub(crate) fn value(
             .label(label)
             .edit_now(std::mem::take(first)),
     )
+}
+
+/// A timecode typed beside other controls: AE's fields for them are lower than
+/// the others, 80 pt wide.
+pub(crate) fn time_text(text: &mut String) -> TextEdit<'_> {
+    dialog::text_edit(text, 82.0).margin(vec2(9.0, 3.5))
+}
+
+/// "is 0:00:05:00  Base 30" beside a duration of `frames`.
+pub(crate) fn time_note(frames: i64, fps: f64) -> String {
+    tr("is {time}  Base {base}")
+        .replace("{time}", &TimeFormat::timecode(fps).format(frames))
+        .replace("{base}", &bae_ui::widgets::timecode_base(fps).to_string())
+}
+
+/// AE's Custom Resolution box: every how many pixels across and down. The
+/// first number opens edited.
+pub(crate) fn custom_resolution(ctx: &egui::Context, id: Id, steps: &mut [f64; 2]) -> Outcome {
+    // Not shown in the previous pass: opened now.
+    let pass = ctx.cumulative_pass_nr();
+    let last = ctx.data(|d| d.get_temp::<u64>(id));
+    ctx.data_mut(|d| d.insert_temp(id, pass));
+    let mut first = last.is_none_or(|last| last + 1 < pass);
+    let shown = dialog::window(ctx, id, tr("Custom Resolution"), |ui| {
+        dialog::tall(ui);
+        ui.spacing_mut().item_spacing.y = 10.0;
+        let every = tr("Render every");
+        let texts = ["pixel(s) horizontally.", "pixel(s) vertically."].map(tr);
+        let field = dialog::widest(ui, &[every]) + dialog::LABEL_GAP;
+        ui.set_width(field + 61.0 + dialog::widest(ui, &texts).max(96.0));
+        for (step, text) in steps.iter_mut().zip(texts) {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                ui.label(every);
+                dialog::at_x(ui, field);
+                value(ui, step, 1.0..=99.0, 0, "", text, &mut first, 51.0);
+                dialog::at_x(ui, field + 61.0);
+                ui.label(text);
+            });
+        }
+        buttons(ui, true)
+    });
+    match shown {
+        Some(outcome) => outcome,
+        None if dialog::closed_by_title_bar(ctx, id) => Outcome::Cancel,
+        None => Outcome::None,
+    }
 }
 
 /// The rows of a value dialog as AE spaces them: 24 pt high, 12 between.
