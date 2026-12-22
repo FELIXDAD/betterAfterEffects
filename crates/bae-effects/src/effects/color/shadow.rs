@@ -9,7 +9,24 @@ use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
 
-pub(super) const UNIFORM_BYTES: usize = 80;
+pub(super) const UNIFORM_BYTES: usize = 96;
+
+/// Blur of the brightness around a pixel for each pixel of radius.
+const SIGMA: f64 = 0.6;
+
+/// How fast an adjustment fades with brightness (linear and squared, in
+/// `e^-(a x + b x²)`) by its Tonal Width in percent; AE 26.2.1's ramps.
+fn fall(width: f64) -> [f32; 2] {
+    const WIDTHS: [f64; 6] = [0., 10., 25., 50., 75., 100.];
+    const LINEAR: [f64; 6] = [2.208, 2.493, 2.117, 1.01, 0.35, 0.202];
+    const SQUARED: [f64; 6] = [69.242, 36.547, 15.883, 5.959, 3.47, 2.988];
+    let i = WIDTHS.iter().rposition(|w| *w <= width).unwrap_or(0).min(4);
+    let t = ((width - WIDTHS[i]) / (WIDTHS[i + 1] - WIDTHS[i])).clamp(0., 1.);
+    let linear = LINEAR[i] + (LINEAR[i + 1] - LINEAR[i]) * t;
+    let spread = |i: usize| SQUARED[i].sqrt().recip();
+    let spread = spread(i) + (spread(i + 1) - spread(i)) * t;
+    [linear as f32, (spread * spread).recip() as f32]
+}
 
 #[derive(Debug)]
 pub(crate) struct ShadowHighlight(EffectDef);
@@ -119,7 +136,7 @@ impl Effect for ShadowHighlight {
             // including any growth by earlier effects. Graph clips to its bounds.
             return IRect::new(i32::MIN / 2, i32::MIN / 2, i32::MAX / 2, i32::MAX / 2);
         }
-        let sigma = v.f(8).max(v.f(10)) * 0.4 * p.scale;
+        let sigma = v.f(8).max(v.f(10)) * SIGMA * p.scale;
         blur::plan_gaussian(IRect::EMPTY, [sigma; 2], Edge::Repeat, roi).read
     }
     fn layer_dependencies(&self, p: &EffectParams<'_>) -> Vec<LayerDependency> {
@@ -172,7 +189,7 @@ impl ShadowHighlight {
         let input = crate::common::premultiplied(target, input)?;
         let out = target.allocate(roi, input.pixel_scale)?;
         let local = |target: &mut dyn EffectTarget, id| {
-            let sigma = v.f(id) * 0.4 * p.scale;
+            let sigma = v.f(id) * SIGMA * p.scale;
             if blur::radius(sigma) == 0 {
                 return Ok(input.clone());
             }
@@ -199,9 +216,12 @@ impl ShadowHighlight {
         .u32(24, u32::from(v.b(1)));
         let histogram = v.b(1) || v.f(13) > 0. || v.f(14) > 0.;
         u.u32(28, u32::from(histogram));
-        for (i, id) in [2, 3, 7, 9, 11, 12, 13, 14, 16].into_iter().enumerate() {
-            u.f32(32 + i * 4, (v.f(id) / 100.) as f32);
-        }
+        let share = |id| (v.f(id) / 100.) as f32;
+        u.f32s(32, &[share(2), share(3)]);
+        u.f32s(40, &[8, 10].map(|id| f32::from(v.f(id) > 0.)));
+        u.f32s(48, &[11, 12, 13, 14, 16].map(share));
+        u.f32s(72, &[share(7), share(9)]);
+        u.f32s(80, &fall(v.f(7))).f32s(88, &fall(v.f(9)));
         let stats = if histogram {
             let stats = statistics(target, &u, &input)?;
             if v.b(1) && v.f(4) > 0. {
@@ -237,8 +257,8 @@ fn statistics(
     u: &UniformWriter,
     input: &GpuImage,
 ) -> Result<GpuImage, RenderError> {
-    // Two histograms side by side (`shadow.wgsl`).
-    let bins = target.allocate(IRect::from_size(128, 256), 1.)?;
+    // Three histograms side by side (`shadow.wgsl`).
+    let bins = target.allocate(IRect::from_size(192, 256), 1.)?;
     let stats = target.allocate(IRect::from_size(1, 1), 1.)?;
     super::dispatch(target, "histogram", u, &[input], &bins, [128, 128])?;
     super::dispatch(target, "percentiles", u, &[&bins], &stats, [8, 8])?;

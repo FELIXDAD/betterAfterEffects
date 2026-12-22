@@ -243,6 +243,14 @@ pub struct PrimSpec {
 }
 
 impl PrimSpec {
+    /// An `over` without an opinion: only the way to what is below it.
+    pub fn says_nothing(&self) -> bool {
+        self.specifier == Specifier::Over
+            && self.attrs.is_empty()
+            && self.references.is_empty()
+            && self.prim_type.is_none()
+    }
+
     pub fn def(prim_type: PrimType) -> Self {
         PrimSpec {
             specifier: Specifier::Def,

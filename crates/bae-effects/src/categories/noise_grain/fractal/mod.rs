@@ -42,8 +42,8 @@ pub(crate) fn builtins() -> [Builtin; 2] {
 
 struct Fractal {
     def: EffectDef,
-    /// Turbulent Noise: coarser octaves push the finer ones about, and what is
-    /// smaller than a pixel is left out instead of faded.
+    /// Turbulent Noise: gradient noise on a lattice in space (knots.wgsl), whose
+    /// octaves smaller than a pixel are left out instead of faded.
     turbulent: bool,
 }
 
@@ -56,7 +56,8 @@ const TABLE_AT: usize = 192;
 const OCTAVES_AT: usize = 288;
 const OCTAVE_BYTES: usize = 64;
 const UNIFORM: usize = OCTAVES_AT + OCTAVE_BYTES * OCTAVES;
-const CELLS_UNIFORM: usize = 32 + 16 * GRIDS;
+const PLANES_AT: usize = 32 + 16 * GRIDS;
+const CELLS_UNIFORM: usize = PLANES_AT + 16 * GRIDS;
 /// Invocations in a row of the first pass.
 const ROW: u32 = 1024;
 
@@ -67,6 +68,8 @@ struct Octave {
     origin: DVec2,
     footprint: DVec2,
     weight: f64,
+    /// Turbulent Noise: where in its lattice's third dimension.
+    depth: f64,
     /// Its two lookups' grids.
     grids: [Option<Grid>; 2],
 }
@@ -93,8 +96,9 @@ impl Grid {
 /// Basic, Subscale and Threads: read off AE renders of one seed at complexity
 /// 1 to 6 (weights 1.00, k 0.49-0.495 at every step); Rocky likewise. The
 /// statistics-only types keep fitted values.
-fn sum_params(fractal_type: i64) -> [f64; 3] {
+fn sum_params(fractal_type: i64, turbulent: bool) -> [f64; 3] {
     match fractal_type {
+        1..=9 if turbulent => [0.5, 1.0, 0.5],
         14 => [0.5, 0.965, 0.468],
         15 => [0.178, 1.007, 0.620],
         16 => [3.308, 1.005, 0.575],
@@ -139,7 +143,7 @@ fn shape(fractal_type: i64) -> Shape {
         5 | 12 => folded([0.0, 2.0, 0.0, 0.0], 1.0),
         11 | 13 => folded([0.0, 1.0, 0.0, 0.0], 0.0),
         _ => Shape {
-            range: (fractal_type == 14).then_some([0.44, 0.56]),
+            range: (fractal_type == 14).then_some([0.425, 0.575]),
             fold: false,
             cubic: if fractal_type == 14 {
                 [0.25, 0.0, 1.5, -1.0]
@@ -154,7 +158,28 @@ fn shape(fractal_type: i64) -> Shape {
 /// The types matched in statistics only: the value at n = 0, 0.05, .. 1, and
 /// what the finer noise adds to it.
 #[rustfmt::skip]
-fn table(fractal_type: i64) -> Option<(f32, [f32; 21])> {
+fn table(fractal_type: i64, turbulent: bool) -> Option<(f32, [f32; 21])> {
+    if turbulent {
+        // Measured pixel by pixel but for Threads and what the finer noise is:
+        // with v how far n is from the middle, Cloudy is 1 - (1 - v) n, Terrain
+        // four times 1 less that, Strings 1 - v.
+        let of = |varies, f: fn(f32, f32) -> f32| {
+            let values = std::array::from_fn(|i| {
+                let n = i as f32 / 20.0;
+                f(n, (2.0 * n - 1.0).abs())
+            });
+            Some((varies, values))
+        };
+        return match fractal_type {
+            15 => of(0.12, |n, v| 1.0 - (1.0 - v) * n),
+            16 => of(-0.48, |n, v| 4.0 * (1.0 - v) * n),
+            17 => of(24.0, |n, _| n),
+            18 => of(0.6, |_, v| 0.3 + 0.55 * v),
+            19 => of(0.001, |_, v| 1.0 - v),
+            20 => of(0.9, |_, _| 0.2),
+            _ => None,
+        };
+    }
     Some(match fractal_type {
         15 => (0.642, [1.032, 0.960, 0.907, 0.850, 0.804, 0.754, 0.690, 0.642, 0.588, 0.538, 0.492, 0.535, 0.593, 0.644, 0.700, 0.758, 0.805, 0.857, 0.914, 0.962, 1.011]),
         16 => (0.85 * 1.658, [0.018, 0.248, 0.458, 0.686, 0.872, 1.069, 1.325, 1.518, 1.735, 1.934, 2.119, 1.947, 1.716, 1.509, 1.287, 1.056, 0.865, 0.656, 0.431, 0.237, 0.044]),
@@ -175,7 +200,7 @@ struct Second {
     smear: [f32; 2],
 }
 
-fn second(fractal_type: i64) -> Option<Second> {
+fn second(fractal_type: i64, turbulent: bool) -> Option<Second> {
     let smears = |smear| Second {
         finer: 1.0,
         shift: DVec2::new(41.3, 17.9),
@@ -189,8 +214,9 @@ fn second(fractal_type: i64) -> Option<Second> {
         smear: [0.0; 2],
     };
     Some(match fractal_type {
-        12 => smears([0.6, 0.0]),
-        13 => smears([0.0, 0.35]),
+        // Gradient noise is weaker and has to smear more.
+        12 => smears([if turbulent { 1.2 } else { 0.6 }, 0.0]),
+        13 => smears([0.0, if turbulent { 0.5 } else { 0.35 }]),
         15 => varies(0.65),
         16 => varies(0.4),
         17 | 20 => varies(1.786),
@@ -241,12 +267,12 @@ impl Fractal {
         let f = |id| self.number(p, id);
         let scale = p.p.scale;
         let kind = p.popup(1);
-        // Cells in layer pixels: two thirds of Scale.
+        // Cells in layer pixels: two thirds of Scale, or Scale.
         let size = if p.b(9) {
             DVec2::splat(f(10))
         } else {
             DVec2::new(f(11), f(12))
-        } * (2.0 / 3.0);
+        } * if self.turbulent { 1.0 } else { 2.0 / 3.0 };
         let offset = self.point(p, 13, layer);
         let perspective = p.b(if self.turbulent { 27 } else { 31 });
         let (sub_rotation, sub_offset, centered) = if self.turbulent {
@@ -257,7 +283,9 @@ impl Fractal {
         let finer = 100.0 / f(18);
         let step = turn(sub_rotation) * finer;
         let mut next = -(step * sub_offset);
-        if !centered {
+        if self.turbulent {
+            next = step * DVec2::new(31.0, 60.0);
+        } else if !centered {
             next += DVec2::new(19.0, 37.0);
         }
         if perspective {
@@ -265,11 +293,19 @@ impl Fractal {
         }
 
         let to_cells = DMat2::from_diagonal(size.recip()) * turn(f(8));
-        let mut o = Octave {
-            matrix: to_cells * (1.0 / scale),
+        let origin = match (self.turbulent, kind) {
             // Block probes at scale 100 and 5 have the same subcell origin
             // across seeds.
-            origin: DVec2::new(0.663, 0.768) - to_cells * offset,
+            (false, _) => DVec2::new(0.663, 0.768),
+            (true, 1) => DVec2::new(0.17, 0.27),
+            (true, _) => DVec2::ZERO,
+        };
+        let mut o = Octave {
+            matrix: to_cells * (1.0 / scale),
+            origin: origin - to_cells * offset,
+            // A turn is a lattice point; it moves Turbulence Factor times as
+            // fast in each octave.
+            depth: p.f(20) / 360.0 + 1.0,
             footprint: (size * scale).recip(),
             ..Octave::default()
         };
@@ -299,18 +335,21 @@ impl Fractal {
             o.footprint *= finer;
             o.matrix = step * o.matrix;
             o.origin = step * o.origin + next;
+            if self.turbulent {
+                o.depth *= f(22);
+            }
         }
 
         // The types that screen or take the maximum use the weights as they are.
         let mut rest = 0.0;
         if !matches!(kind, 3 | 4 | 5 | 11 | 12 | 13) {
-            let [center, gain, k] = sum_params(kind);
+            let [center, gain, k] = sum_params(kind, self.turbulent);
             let total = 1.0 + k * list.iter().skip(1).map(|o| o.weight).sum::<f64>();
             for (i, o) in list.iter_mut().enumerate() {
                 o.weight *= if i == 0 { 1.0 } else { gain } / total;
             }
             rest = center * (1.0 - list.iter().map(|o| o.weight).sum::<f64>());
-            if kind == 16 {
+            if kind == 16 && !self.turbulent {
                 rest -= 0.095;
             }
         }
@@ -320,13 +359,12 @@ impl Fractal {
         Octaves {
             list,
             step,
-            // The types that change on their way, and Turbulence Factor.
-            moves: if self.turbulent { f(22) } else { 0.0 }
-                + if let 7..=9 = kind {
-                    0.5 * (kind - 6) as f64
-                } else {
-                    0.0
-                },
+            // The types that change on their way.
+            moves: if let 7..=9 = kind {
+                0.5 * (kind - 6) as f64
+            } else {
+                0.0
+            },
             level: [
                 sign * contrast,
                 (sign * rest + white - pivot) * contrast + pivot + f(5) * 0.01,
@@ -340,7 +378,7 @@ impl Octaves {
     /// returns how many there are, or `None` to have each pixel work out its
     /// own: too many of them (cells smaller than a pixel), or coordinates past
     /// what the shader's `f32` can place in a cell.
-    fn lay_out(&mut self, kind: i64, roi: IRect) -> Option<u64> {
+    fn lay_out(&mut self, second: Option<Second>, roi: IRect) -> Option<u64> {
         let most = 2 * roi.area().max(4096);
         let [w, h] = roi.size().map(|n| f64::from(n) * 0.5);
         let center = DVec2::new(f64::from(roi.x0) + w, f64::from(roi.y0) + h);
@@ -349,11 +387,13 @@ impl Octaves {
         for o in &mut self.list {
             let reach = o.matrix.x_axis.abs() * w + o.matrix.y_axis.abs() * h + drift;
             let at = o.matrix * center + o.origin;
-            let second = second(kind);
-            // What smears the first lookup moves it by less than half a cell.
-            let smeared = second.as_ref().is_some_and(|s| s.smear != [0.0; 2]);
-            let first = (1.0, DVec2::ZERO, if smeared { 0.5 } else { 0.0 });
-            let second = second.map(|s| (s.finer, s.shift, 0.0));
+            // How far what smears the first lookup moves it: the noise is
+            // within 0.75 of its mean.
+            let smeared = second
+                .as_ref()
+                .map_or(0.0, |s| 0.75 * s.smear[0] + s.smear[1]);
+            let first = (1.0, DVec2::ZERO, f64::from(smeared));
+            let second = second.as_ref().map(|s| (s.finer, s.shift, 0.0));
             for (grid, lookup) in o.grids.iter_mut().zip([Some(first), second]) {
                 let Some((k, shift, more)) = lookup else {
                     continue;
@@ -420,10 +460,11 @@ impl TargetEffect for Fractal {
         };
         let kind = p.popup(1).clamp(1, 20);
         let mut octaves = self.octaves(p, layer);
-        let stored = octaves.lay_out(kind, roi);
+        let stored = octaves.lay_out(second(kind, self.turbulent), roi);
 
         let mut evolution = UniformWriter::with_size(CELLS_UNIFORM);
         self.write_evolution(p, &mut evolution, 0);
+        evolution.u32(24, p.popup(2) as u32);
         let mut w = UniformWriter::with_size(UNIFORM);
         image_grid::image_coords(&mut w, 0, input, grid);
         w.i32s(32, &image_grid::rect4(roi));
@@ -457,14 +498,22 @@ impl TargetEffect for Fractal {
         w.f32s(128, &ramp)
             .f32s(144, &shape.cubic)
             .f32s(160, &[if shape.fold { -1.0 } else { 1.0 }, shape.falloff]);
-        let second = second(kind);
+        let second = second(kind, self.turbulent);
         if let Some(second) = &second {
             w.f32s(120, &second.smear)
                 .f32(172, second.finer as f32)
                 .f32s(176, &second.shift.to_array().map(|v| v as f32));
         }
-        if let Some((varies, values)) = table(kind) {
+        if let Some((varies, values)) = table(kind, self.turbulent) {
             w.f32(168, varies).f32s(TABLE_AT, &values);
+            w.f32(
+                184,
+                if self.turbulent && kind == 17 {
+                    1.0
+                } else {
+                    0.0
+                },
+            );
         }
         let mut grids = 0;
         for (i, o) in octaves.list.iter().enumerate() {
@@ -473,11 +522,16 @@ impl TargetEffect for Fractal {
                 .f32s(at + 16, &o.origin.to_array().map(|v| v as f32))
                 .f32s(at + 24, &o.footprint.to_array().map(|v| v as f32))
                 .f32(at + 48, o.weight as f32);
+            let (plane, depth) = (o.depth.floor(), o.depth.rem_euclid(1.0) as f32);
+            let plane = plane as i64 as i32;
+            w.i32(at + 52, plane).f32(at + 56, depth);
             for (k, grid) in o.grids.iter().enumerate() {
                 if let Some(grid) = grid {
                     w.i32s(at + 32 + 8 * k, &[grid.base(), grid.row]);
                     let [x, y] = grid.first;
                     evolution.i32s(32 + 16 * grids, &[x, y, grid.row, grid.start]);
+                    evolution.i32(PLANES_AT + 16 * grids, plane);
+                    evolution.f32(PLANES_AT + 16 * grids + 4, depth);
                     grids += 1;
                 }
             }
@@ -486,19 +540,21 @@ impl TargetEffect for Fractal {
         let rt = gpu::runtime(target.gpu());
         let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
         let total = stored.unwrap_or(1);
+        // A value, or a knot of Turbulent Noise's lattice.
+        let bytes = if self.turbulent { 8 } else { 4 };
         let values = rt.scratch(
             "bae.effects/fractal lattice",
-            4 * total.next_multiple_of(1 << 16),
+            bytes * total.next_multiple_of(1 << 16),
         );
         if let Some(total) = stored {
             evolution.u32(16, grids as u32).u32(20, total as u32);
-            let kernel = fill_kernel(&rt)?;
+            let kernel = fill_kernel(&rt, self.turbulent)?;
             let offset = gpu::push_uniform(&rt, &evolution);
             let group = rt.bind_group(&kernel, &[Resource::Uniform, Resource::Buffer(&values)]);
             let size = [ROW, total.div_ceil(ROW.into()) as u32];
             gpu::dispatch(target.compute_pass(), &kernel, &group, &[offset], size);
         }
-        let pixels = Pixels::new(noise, second.is_some(), stored.is_some());
+        let pixels = Pixels::new(noise, self.turbulent, kind, stored.is_some());
         let kernel = pixel_kernel(&rt, target.format(), pixels)?;
         let offset = gpu::push_uniform(&rt, &w);
         let group = rt.bind_group(
@@ -526,10 +582,10 @@ impl Fractal {
         let (evolution, seed) = if self.turbulent { (20, 23) } else { (23, 27) };
         let turns = p.f(evolution) / 360.0;
         // AE: a new lattice value every 90 degrees of evolution, so whole
-        // turns of Cycle Evolution close on whole values; every 180 degrees
-        // in Turbulent Noise.
+        // turns of Cycle Evolution close on whole values. Turbulent Noise has
+        // its octaves' depth.
         let (phase, period) = if self.turbulent {
-            (turns * 2.0, 0)
+            (0.0, 0)
         } else if p.b(25) {
             let cycle = self.number(p, 26);
             let period = (cycle * 4.0).round_ties_even().max(2.0);
@@ -546,18 +602,26 @@ impl Fractal {
 
 pub(crate) const LATTICE: &str = bae_gpu::wgsl!("lattice.wgsl");
 
-fn fill_kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
+/// Turbulent Noise's lattice.
+const KNOTS: &str = bae_gpu::wgsl!("knots.wgsl");
+
+fn fill_kernel(rt: &gpu::Runtime, knots: bool) -> Result<Arc<Kernel>, RenderError> {
     let key = KernelKey {
         owner: "bae.effects/fractal".into(),
         entry: "fill".into(),
-        variant: 0,
+        variant: knots.into(),
     };
     rt.kernel(&key, || {
         Ok(KernelSource {
             label: "fractal lattice",
-            wgsl: [LATTICE, bae_gpu::wgsl!("cells.wgsl")]
-                .concat()
-                .replace("ROW", &format!("{ROW}u")),
+            wgsl: [
+                LATTICE,
+                if knots { KNOTS } else { "" },
+                if knots { KNOT_CELL } else { VALUE_CELL },
+                bae_gpu::wgsl!("cells.wgsl"),
+            ]
+            .concat()
+            .replace("ROW", &format!("{ROW}u")),
             entry: "fill",
             bindings: vec![
                 (0, Binding::Uniform(CELLS_UNIFORM as u32)),
@@ -568,14 +632,25 @@ fn fill_kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
     })
 }
 
+const VALUE_CELL: &str = "alias CELL = f32;
+fn cell_value(cell: vec2<i32>, plane: vec4<i32>) -> f32 { return lattice(cell, u.evolution); }
+";
+const KNOT_CELL: &str = "alias CELL = vec2<u32>;
+fn cell_value(cell: vec2<i32>, plane: vec4<i32>) -> vec2<u32> {
+    return knot(cell, plane.x, bitcast<f32>(plane.y), u.evolution.seed);
+}
+";
+
 /// What a second pass is compiled for: branches a pixel would take many times
 /// over.
 #[derive(Clone, Copy)]
 struct Pixels {
-    /// The Noise Type's lookup, or 0 for any.
+    /// The Noise Type's lookup, 0 for any, or Turbulent Noise's.
     lookup: u32,
     /// Octaves look up a second noise.
     twice: bool,
+    /// Octaves are the noise itself and add up (Basic).
+    plain: bool,
     /// The first pass has the lattice values.
     stored: bool,
 }
@@ -585,10 +660,22 @@ impl Pixels {
     const DIRECT: Self = Self {
         lookup: 0,
         twice: true,
+        plain: false,
         stored: false,
     };
 
-    fn new(noise: i64, twice: bool, stored: bool) -> Self {
+    fn new(noise: i64, turbulent: bool, kind: i64, stored: bool) -> Self {
+        let twice = second(kind, turbulent).is_some();
+        let plain = kind == 1 && stored;
+        if turbulent {
+            // One lookup does for every Noise Type.
+            return Self {
+                lookup: GRADIENT,
+                twice: twice || !stored,
+                plain,
+                stored,
+            };
+        }
         if !stored {
             return Self::DIRECT;
         }
@@ -600,25 +687,29 @@ impl Pixels {
                 _ => LINEAR,
             },
             twice,
+            plain,
             stored,
         }
     }
 
     fn all() -> impl Iterator<Item = Self> {
-        let stored = [BLOCK, LINEAR, SPLINE].into_iter().flat_map(|lookup| {
-            [false, true].map(|twice| Self {
+        let stored = [BLOCK, LINEAR, SPLINE, GRADIENT];
+        let stored = stored.into_iter().flat_map(|lookup| {
+            [(false, false), (true, false), (false, true)].map(|(twice, plain)| Self {
                 lookup,
                 twice,
+                plain,
                 stored: true,
             })
         });
-        stored.chain([Self::DIRECT])
+        stored.chain([Self::DIRECT, Self::new(0, true, 1, false)])
     }
 }
 
 const BLOCK: u32 = 1;
 const LINEAR: u32 = 2;
 const SPLINE: u32 = 4;
+const GRADIENT: u32 = 8;
 
 fn pixel_kernel(
     rt: &gpu::Runtime,
@@ -628,15 +719,19 @@ fn pixel_kernel(
     let Pixels {
         lookup,
         twice,
+        plain,
         stored,
     } = pixels;
     let key = KernelKey {
         owner: "bae.effects/fractal".into(),
         entry: "main".into(),
         variant: gpu::format_key(format)
-            ^ u64::from(lookup << 2 | u32::from(twice) << 1 | u32::from(stored)),
+            ^ u64::from(
+                lookup << 3 | u32::from(plain) << 2 | u32::from(twice) << 1 | u32::from(stored),
+            ),
     };
     rt.kernel(&key, || {
+        let gradient = lookup == GRADIENT;
         let blend = bae_gpu::wgsl!("../../../shaders/generated_blend.wgsl")
             .replace("bae_unpremultiply", "fx_unpremult");
         Ok(KernelSource {
@@ -647,8 +742,14 @@ fn pixel_kernel(
                 &blend,
                 LATTICE,
                 bae_gpu::wgsl!("fractal.wgsl"),
+                if gradient { KNOTS } else { "" },
+                if gradient {
+                    bae_gpu::wgsl!("gradient.wgsl")
+                } else {
+                    bae_gpu::wgsl!("values.wgsl")
+                },
                 &format!(
-                    "const LOOKUP = {lookup}u;\nconst TWICE = {twice};\nconst STORED = {stored};\n"
+                    "const LOOKUP = {lookup}u;\nconst TWICE = {twice};\nconst PLAIN = {plain};\nconst STORED = {stored};\n"
                 ),
             ]
             .concat()
@@ -666,7 +767,8 @@ fn pixel_kernel(
 }
 
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    fill_kernel(rt)?;
+    fill_kernel(rt, false)?;
+    fill_kernel(rt, true)?;
     for pixels in Pixels::all() {
         pixel_kernel(rt, format, pixels)?;
     }

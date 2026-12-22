@@ -1,6 +1,6 @@
 //! Layer-space GPU filters and their AE parameter mappings.
 mod definitions;
-use crate::effects::sampled::{Sampled, Shader, unchanged};
+use crate::effects::sampled::{Bumped, Sampled, Shader, unchanged};
 use crate::{Builtin, gpu, rust_builtin};
 use bae_gpu::wgpu;
 use bae_render::RenderError;
@@ -27,6 +27,7 @@ static CC_GLASS: Shader = Shader {
     source: &[
         bae_gpu::wgsl!("../../../effects/sampled.wgsl"),
         bae_gpu::wgsl!("../../../shaders/layer_sampling.wgsl"),
+        bae_gpu::wgsl!("../../../effects/surface_lights.wgsl"),
         bae_gpu::wgsl!("cc_glass.wgsl"),
     ],
 };
@@ -61,5 +62,6 @@ fn repeat_input(v: crate::params::Params<'_>, roi: bae_render::IRect) -> bae_ren
 }
 
 fn glass_input(v: crate::params::Params<'_>, roi: bae_render::IRect) -> bae_render::IRect {
-    roi.inflate((v.f(6).abs() * v.p.scale).ceil() as i32)
+    let most = v.f(6).abs() * v.f(5).abs() * 0.0125;
+    roi.inflate((most * v.p.scale).ceil() as i32 + 1)
 }

@@ -197,10 +197,13 @@ impl Effect for Optics {
                 );
                 return roi.union(&c).inflate(1);
             }
-            let travel = if v.popup(1) < 5 {
-                amount / 200.
-            } else {
-                (0.5 * amount.to_radians()).min(2.)
+            let travel = match v.popup(1) {
+                ..5 => amount / 200.,
+                // Half a turn at 100, to one side or centered.
+                kind => {
+                    let turn = amount * 0.01 * std::f64::consts::PI;
+                    (if kind == 6 { 0.5 * turn } else { turn }).min(2.)
+                }
             };
             return roi.inflate((dx.hypot(dy) * travel).ceil() as i32 + 1);
         }

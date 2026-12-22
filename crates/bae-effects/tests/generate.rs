@@ -30,6 +30,59 @@ fn fill_respects_project_depth() {
     }
 }
 
+/// AE 26.2.1 at 16 bits on black: (x, y, RGB), at the ends, the edges and the
+/// middle of the beam.
+#[test]
+fn beam_is_after_effects_capsule() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(640, 360);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    let beam = |length, time, thickness: [f64; 2], softness| {
+        vec![
+            (1, Value::Vec2([100., 100.])),
+            (2, Value::Vec2([540., 260.])),
+            (3, Value::Float(length)),
+            (4, Value::Float(time)),
+            (5, Value::Float(thickness[0])),
+            (6, Value::Float(thickness[1])),
+            (7, Value::Float(softness)),
+        ]
+    };
+    #[rustfmt::skip]
+    let cases = [
+        (beam(0.5, 0.3, [60., 10.], 0.), [
+            (71, 91, [0.136, 0.013, 0.013]), (71, 100, [1.000, 0.120, 0.127]),
+            (179, 101, [0.766, 0.080, 0.082]), (179, 129, [1.000, 0.739, 0.972]),
+            (287, 157, [1.000, 0.417, 0.533]), (395, 192, [0.932, 0.109, 0.115]),
+            (504, 239, [0.297, 0.029, 0.029]), (504, 244, [1.000, 0.184, 0.216]),
+        ]),
+        (beam(1., 0.5, [60., 10.], 0.6), [
+            (54, 100, [0.060, 0.006, 0.006]), (177, 105, [0.640, 0.133, 0.159]),
+            (177, 127, [1.000, 0.721, 0.948]), (300, 141, [0.048, 0.005, 0.005]),
+            (300, 172, [1.000, 0.721, 0.948]), (423, 207, [0.638, 0.133, 0.158]),
+            (547, 256, [0.021, 0.002, 0.002]), (547, 260, [0.187, 0.018, 0.018]),
+        ]),
+    ];
+    for (params, pixels) in cases {
+        let image = run_depth(
+            &gpu,
+            F32,
+            builtin("ADBE Laser"),
+            params,
+            &input,
+            rect,
+            1.,
+            false,
+        );
+        for (x, y, rgb) in pixels {
+            let got = image.get(x, y);
+            for (got, ae) in got.iter().zip(rgb) {
+                assert!((got - ae).abs() < 0.003, "{x}, {y}: {got} for {ae}");
+            }
+        }
+    }
+}
+
 #[test]
 fn gradient_points_stay_with_layer_across_tiles() {
     use bae_effects::Standalone;
@@ -62,6 +115,60 @@ fn gradient_points_stay_with_layer_across_tiles() {
             f32::from_le_bytes(pixel[4 * i..4 * i + 4].try_into().unwrap())
         });
         assert_eq!(rgba, [value, value, value, 1.]);
+    }
+}
+
+/// A pixel and AE's colour there.
+type Measured = (i32, i32, [f32; 3]);
+
+/// AE 26.2.1 at 16 bits on black: the glow, the rings and discs of each lens,
+/// and two more brightnesses.
+#[test]
+fn lens_flare_is_after_effects_flare() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(960, 540);
+    let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
+    #[rustfmt::skip]
+    let cases: [(i64, f64, [f64; 2], &[Measured]); 5] = [
+        (1, 100., [240., 270.], &[
+            (240, 270, [1.000, 1.000, 1.000]), (262, 285, [0.855, 0.674, 0.678]),
+            (321, 270, [0.580, 0.274, 0.267]), (300, 340, [0.361, 0.192, 0.192]),
+            (432, 270, [0.286, 0.184, 0.110]), (588, 240, [0.173, 0.102, 0.020]),
+            (637, 270, [0.161, 0.255, 0.420]), (720, 180, [0.082, 0.090, 0.004]),
+            (900, 500, [0.000, 0.000, 0.000]),
+        ]),
+        (2, 100., [240., 270.], &[
+            (240, 320, [0.608, 0.353, 0.373]), (398, 270, [0.157, 0.133, 0.243]),
+            (697, 270, [0.137, 0.153, 0.078]), (735, 270, [0.165, 0.161, 0.078]),
+        ]),
+        (3, 100., [160., 90.], &[
+            (200, 120, [0.604, 0.643, 0.694]), (251, 108, [0.400, 0.396, 0.463]),
+            (700, 500, [0.027, 0.020, 0.000]), (847, 477, [0.482, 0.404, 0.204]),
+        ]),
+        (1, 50., [240., 270.], &[
+            (280, 270, [0.282, 0.071, 0.071]), (588, 240, [0.075, 0.039, 0.004]),
+        ]),
+        (1, 150., [240., 270.], &[
+            (240, 350, [0.953, 0.733, 0.741]), (400, 400, [0.514, 0.420, 0.439]),
+        ]),
+    ];
+    for (lens, brightness, flare, pixels) in cases {
+        let params = vec![
+            (1, Value::Vec2(flare)),
+            (2, Value::Float(brightness)),
+            (4, Value::Int(lens)),
+        ];
+        let effect = builtin("ADBE Lens Flare");
+        let image = run_depth(&gpu, F32, effect, params, &input, rect, 1., false);
+        for (x, y, rgb) in pixels {
+            let got = image.get(*x, *y);
+            for (got, ae) in got.iter().zip(rgb) {
+                assert!(
+                    (got - ae).abs() < 0.03,
+                    "lens {lens}, {x}, {y}: {got} for {ae}"
+                );
+            }
+        }
     }
 }
 

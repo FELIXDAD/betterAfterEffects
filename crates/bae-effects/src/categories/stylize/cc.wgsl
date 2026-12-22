@@ -2,6 +2,8 @@ fn rotate(v:vec2f,a:f32)->vec2f {
     let cs=cos(a); let sn=sin(a);
     return vec2f(cs*v.x-sn*v.y,sn*v.x+cs*v.y);
 }
+// As AE's plug-in: hexagons with flat sides above and below, Radius from the
+// middle to a side.
 fn hex_tile(p:vec2f)->vec4f {
     let radius=max(1.0,value(2u)*u.scale);
     let source=u.values[3].xy;
@@ -9,39 +11,54 @@ fn hex_tile(p:vec2f)->vec4f {
     let angle=radians(value(5u));
     let q=rotate(p-origin,-angle)/radius;
     // A triangular lattice consists of two staggered rectangular lattices.
-    let pitch=vec2f(1.7320508,3.0);
+    let pitch=vec2f(3.4641016,2.0);
     let a=q-pitch*round(q/pitch);
     let b=q-pitch*(round(q/pitch-0.5)+0.5);
     var cell=select(b,a,dot(a,a)<=dot(b,b));
-    let center=q-cell;
+    var cover=1.0;
+    if value(1u)<3.0 {
+        let to=abs(cell);
+        cover=saturate((1.0-max(to.y,0.8660254*to.x+0.5*to.y))*radius*0.8660254);
+    }
     if value(1u)>1.0 {
-        let sector=atan2(cell.y,cell.x)+3.14159265;
-        var theta=sector-floor(sector/1.04719755)*1.04719755;
-        if value(1u)==3.0 { theta=min(theta,1.04719755-theta); }
+        // The angle from the middle of the nearest side.
+        if value(1u)==2.0 { cell=rotate(cell,angle); }
+        let twelfth=abs(fract(atan2(cell.y,cell.x)/1.04719755)-0.5)*1.04719755;
+        let theta=select(0.52359878-twelfth,twelfth-1.57079633,value(1u)>2.0);
         cell=length(cell)*vec2f(cos(theta),sin(theta));
     }
-    return fx_bilinear(input_tex,u.images[0],source+rotate(radius*(cell+center*value(6u)*0.01),angle),false);
+    // Fold Aligned stays level however the hexagons are turned.
+    if value(1u)!=2.0 { cell=rotate(cell,angle); }
+    let at=source+radius*cell+(p-origin)*value(6u)*0.01;
+    return cover*fx_bilinear(input_tex,u.images[0],at,false);
 }
+// The CC effects weigh Luminance in their own way, and Lightness is the average.
 fn channel(c:vec4f, index:u32)->f32 {
+    if index==5u { return dot(c.rgb,vec3f(70.0,135.0,50.0)/255.0); }
+    if index==6u { return dot(c.rgb,vec3f(1.0/3.0)); }
     let channels=array<u32,8>(2,3,4,1,5,7,6,8);
     return fx_channel(c,channels[clamp(index,1u,8u)-1u]);
 }
+// As AE's plug-in: how steep the bump is for how bright it is, so its logarithm.
 fn relief(p:vec2f)->f32 {
-    let low=value(6u)*0.01; let high=value(7u)*0.01;
-    let h=channel(aux_a(p),u32(value(3u)));
-    if abs(high-low)<0.0001 { return step(low,h); }
-    return saturate((h-low)/(high-low));
+    let low=value(6u)*0.01;
+    let h=min(channel(aux_a(p),u32(value(3u))),value(7u)*0.01)-low;
+    return log(max(h,max(0.004,0.25*low)));
 }
 fn plastic(p:vec2f)->vec4f {
     let c=fx_sample(input_tex,u.images[0],p,true);
     if !has(0u) { return output(c.rgb,c.a); }
-    let d=max(1.0,value(4u)*u.scale*0.25);
-    let normal=normalize(vec3f(vec2f(relief(p-vec2f(d,0))-relief(p+vec2f(d,0)),
-        relief(p-vec2f(0,d))-relief(p+vec2f(0,d)))*value(5u)*u.scale/(2.0*d),1.0));
+    // The bump arrives blurred by Softness; Height is how many pixels high white is.
+    let normal=normalize(vec3f(vec2f(relief(p-vec2f(1,0))-relief(p+vec2f(1,0)),
+        relief(p-vec2f(0,1))-relief(p+vec2f(0,1)))*value(5u)*u.scale*0.5,1.0));
+    let up=value(13u)*0.01;
     let angle=radians(value(15u));
-    var xy=vec2f(sin(angle),-cos(angle));
-    if value(12u)==2.0 { xy=(u.values[14].xy-p)/max(1.0,0.25*length(vec2f(u.layer.zw-u.layer.xy))); }
-    let light=normalize(vec3f(xy,value(13u)*0.01+0.00001));
+    var toward=vec3f(vec2f(sin(angle),-cos(angle))*(1.0-abs(up)),up);
+    if value(12u)==2.0 {
+        let size=vec2f(u.layer.zw-u.layer.xy);
+        toward=vec3f(u.values[14].xy-(p-0.5),0.5*(size.x+size.y)*up);
+    }
+    let light=normalize(toward+vec3f(0,0,0.00001));
     if value(26u)==2.0 {
         return output(surface_lights(p,normal,c.rgb,value(19u)*0.01,value(20u)*0.01,value(22u)*0.01,value(23u),value(24u)*0.01),c.a);
     }
@@ -50,7 +67,7 @@ fn plastic(p:vec2f)->vec4f {
     let spec=pow(reflection,1.0/max(0.001,value(23u)))*value(22u)*0.01;
     let lit=u.values[11].rgb*value(10u)*0.01;
     let ambient=u.values[16].rgb*value(19u)*0.01;
-    let dust=(1.0-normal.z)*value(21u)*0.01;
+    let dust=0.5*(1.0-dot(normal,light))*value(21u)*0.01;
     return output(c.rgb*(ambient+lit*lambert*value(20u)*0.01)+lit*(dust+spec*mix(vec3f(1),c.rgb,value(24u)*0.01)),c.a);
 }
 fn block_load(p:vec2f)->vec4f {
@@ -85,11 +102,25 @@ fn smoothie(p:vec2f)->vec4f {
     let rgb=src(mix(u.values[4].xy,u.values[5].xy,t)).rgb;
     return output(rgb,fx_sample(input_tex,u.images[0],p,true).a);
 }
+// As AE's plug-in: a lens loses light with the fourth power of the cosine, Angle of
+// View being as wide as the layer. Pinned highlights keep theirs.
+fn vignette(p:vec2f)->vec4f {
+    let c=fx_sample(input_tex,u.images[0],p,true);
+    let d=(p-u.values[3].xy)*2.0*tan(radians(0.5*value(2u)))/f32(max(u.layer.z-u.layer.x,1));
+    let spread=1.0+dot(d,d);
+    let left=1.0/(spread*spread);
+    let amount=value(1u)*0.01;
+    let light=select(1.0-amount*(1.0/left-1.0),max(1.0-amount*(1.0-left),0.0),amount>=0.0);
+    let level=saturate(dot(c.rgb,vec3f(1.0/3.0)));
+    let pinned=pow(value(5u)*0.01,0.75)*level*level*level;
+    return output(c.rgb*mix(light,1.0,pinned),c.a);
+}
 fn evaluate(p:vec2f)->vec4f {
     switch u.stage {
         case 0u: { return hex_tile(p); }
         case 1u: { return plastic(p); }
         case 2u: { return block_load(p); }
+        case 4u: { return vignette(p); }
         default: { return smoothie(p); }
     }
 }

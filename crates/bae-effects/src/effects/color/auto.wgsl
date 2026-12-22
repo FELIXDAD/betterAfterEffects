@@ -43,6 +43,8 @@ fn auto_histogram(@builtin(global_invocation_id) id: vec3u, @builtin(workgroup_i
                 atomicAdd(&counts[768u+bin],1u);
                 continue;
             }
+            // Equalize counts what is visible only (AE 26.2.1).
+            if u.mode==3u && c.a<=0.0 { continue; }
             // Color Link (mode 4) averages the colour of what is visible; the
             // alpha histogram still counts every pixel.
             if u.mode != 4u || c.a > 0.0 {
@@ -182,8 +184,11 @@ fn auto_mapping(@builtin(local_invocation_index) lane: u32) {
                 let end = norm - 0.5 * dot(density[last].rgb, vec3f(1));
                 let center = combined - 0.5 * dot(density[k].rgb, vec3f(1));
                 mapped = select(x, floor(255.*(center-start)/max(end-start, 1e-8)-0.5), end > start);
-            } else if combined == dot(density[k].rgb, vec3f(1)) { mapped = 0.; }
-            let lightness = select(floor(cdf.w / max(total.w, 1e-8) * 256.) - 1., 0., cdf.w == density[k].w);
+            } else if combined == dot(density[k].rgb, vec3f(1)) && combined < 0.25*norm {
+                // The darkest level is black, unless it is much of the picture.
+                mapped = 0.;
+            }
+            let lightness = max(floor(cdf.w / max(total.w, 1e-8) * 256.) - 1., 0.);
             result = saturate(vec4f(vec3f(mapped), lightness)/255.);
         }
         textureStore(dst, vec2u(k, 0), result);
