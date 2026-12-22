@@ -281,7 +281,7 @@ fn ask_quietly(
     let mut runner = runner.lock();
     let runner = match &mut *runner {
         Some(runner) if runner.alive() => runner,
-        gone => gone.insert(Runner::start(&plugin.runner_exe)?),
+        gone => gone.insert(plugin.start_runner()?),
     };
     if matches!(dialog.action, DialogAction::Event(e) if e.kind == UiEventKind::Click) {
         // It may open a window (a number to type).
@@ -512,7 +512,7 @@ pub fn run(
         let changes = fx.changes(stage, effect, own, at, &previous, result, true)?;
         return Ok(Changes { ui, ..changes });
     }
-    let mut runner = Runner::start(&fx.plugin.runner_exe).map_err(|e| e.to_string())?;
+    let mut runner = fx.plugin.start_runner().map_err(|e| e.to_string())?;
     foreground(runner.pid());
     let mut renderer = std::cell::LazyCell::new(make_renderer);
     let mut preview_error = None;
