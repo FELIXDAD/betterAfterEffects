@@ -255,7 +255,10 @@ fn footage_plays_at_its_own_speed_in_a_comp_of_any_frame_rate() {
             "layer.time_remap",
             json!({"layers": [layer], "enabled": true}),
         );
-        let end = source_rate.frame_to_time(FRAMES);
+        // (The key at its end: some systems count a movie's length in steps
+        // that do not add up to whole frames.)
+        let remap = bae_motion::query::attr_spec(&s.h.stage, &layer, "time_remap").unwrap();
+        let end = *remap.keyframes.keys().next_back().unwrap();
         s.h.run(
             "attr.set_at",
             json!({"path": layer, "attr": "time_remap", "time": end,

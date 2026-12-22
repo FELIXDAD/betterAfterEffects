@@ -59,6 +59,7 @@ mod memory_preferences;
 #[cfg(any(target_os = "macos", windows))]
 mod menus;
 mod modal_text_edit;
+mod monkey;
 mod panel_parity;
 mod preference_controls;
 mod preview_preferences;

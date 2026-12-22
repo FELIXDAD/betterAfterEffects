@@ -1,0 +1,481 @@
+//! A hand that does anything: clicks, drags, keys, menu items and typing at
+//! random in the whole window. Nothing it does may bring BAE down, hang a
+//! frame, leave an undo that does not lead back, or make a project that does
+//! not come back from its file as it was.
+//!
+//! The same seed does the same things. A failure prints the seed and the last
+//! things done. Longer runs, one seed after the other:
+//!
+//! ```text
+//! BAE_MONKEY_SEEDS=100..140 BAE_MONKEY_STEPS=1500 cargo test --release -p bae monkey
+//! ```
+
+use std::fmt::Write as _;
+use std::time::{Duration, Instant};
+
+use super::*;
+
+/// A frame that takes this long hangs (debug builds are many times slower).
+const HANGS: Duration = Duration::from_secs(if cfg!(debug_assertions) { 30 } else { 5 });
+
+/// Menu items that leave the window, or the app: nothing to try here.
+const LEAVE_ALONE: &[&str] = &[
+    "quit",
+    "exit",
+    "purge",
+    "cache",
+    "cep",
+    "extension",
+    "script",
+    "browse",
+    "help",
+    "url",
+    "reveal",
+    "install",
+    "plugin",
+];
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        // SplitMix64.
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+
+    fn chance(&mut self, percent: usize) -> bool {
+        self.below(100) < percent
+    }
+
+    fn of<'a, T>(&mut self, all: &'a [T]) -> &'a T {
+        &all[self.below(all.len())]
+    }
+
+    fn within(&mut self, r: Rect) -> Pos2 {
+        let mut part = || self.below(1000) as f32 / 1000.0;
+        let (x, y) = (part(), part());
+        r.min + r.size() * egui::vec2(x, y)
+    }
+}
+
+struct Monkey {
+    h: Ui,
+    rng: Rng,
+    /// What it did, the last things last.
+    did: Vec<String>,
+    slowest: (Duration, String),
+}
+
+const KEYS: &[Key] = &[
+    Key::A,
+    Key::B,
+    Key::C,
+    Key::D,
+    Key::E,
+    Key::F,
+    Key::G,
+    Key::H,
+    Key::I,
+    Key::J,
+    Key::K,
+    Key::L,
+    Key::M,
+    Key::N,
+    Key::O,
+    Key::P,
+    Key::R,
+    Key::S,
+    Key::T,
+    Key::U,
+    Key::V,
+    Key::W,
+    Key::X,
+    Key::Y,
+    Key::Z,
+    Key::Num0,
+    Key::Num1,
+    Key::Num2,
+    Key::Num3,
+    Key::Num5,
+    Key::Num9,
+    Key::Space,
+    Key::Enter,
+    Key::Escape,
+    Key::Tab,
+    Key::Delete,
+    Key::Backspace,
+    Key::Home,
+    Key::End,
+    Key::PageUp,
+    Key::PageDown,
+    Key::ArrowLeft,
+    Key::ArrowRight,
+    Key::ArrowUp,
+    Key::ArrowDown,
+    Key::Minus,
+    Key::Equals,
+    Key::OpenBracket,
+    Key::CloseBracket,
+    Key::Comma,
+    Key::Period,
+    Key::Slash,
+    Key::F2,
+    Key::F3,
+    Key::F4,
+    Key::F9,
+];
+
+const TYPED: &[&str] = &[
+    "0",
+    "1",
+    "12.5",
+    "-40",
+    "999999999",
+    "-0",
+    "1e40",
+    "nan",
+    "50%",
+    "00:00:10:00",
+    "合成 名字",
+    "a/b\\c:*?",
+    "wiggle(2, 30)",
+    "time * 100",
+    "thisComp.layer(1).position",
+    "👩‍👩‍👧 é",
+    "=",
+    "",
+];
+
+impl Monkey {
+    fn new(seed: u64) -> Self {
+        let mut h = gui();
+        comp_with(
+            &mut h,
+            &[
+                "motion.layer.new.solid",
+                "motion.layer.new.text",
+                "motion.layer.new.camera",
+                "motion.layer.new.null",
+                "shape:rect",
+                "motion.layer.new.adjustment",
+            ],
+        );
+        settle(&mut h);
+        Self {
+            h,
+            rng: Rng(seed),
+            did: Vec::new(),
+            slowest: (Duration::ZERO, String::new()),
+        }
+    }
+
+    /// A place worth a click: mostly on something with a name, or anywhere.
+    fn place(&mut self) -> Pos2 {
+        use egui_kittest::kittest::NodeT as _;
+        if self.rng.chance(75) {
+            let screen = self.h.ctx.content_rect();
+            let all: Vec<Rect> = self
+                .h
+                .root()
+                .children_recursive()
+                .filter(|n| {
+                    use egui::accesskit::Role;
+                    let n = n.accesskit_node();
+                    n.bounding_box().is_some()
+                        && !matches!(
+                            n.role(),
+                            Role::GenericContainer | Role::TextRun | Role::Window | Role::Unknown
+                        )
+                })
+                .map(|n| n.rect().intersect(screen))
+                .filter(|r| r.is_positive() && r.area() < 0.4 * screen.area())
+                .collect();
+            if !all.is_empty() {
+                let r = *self.rng.of(&all);
+                return self.rng.within(r);
+            }
+        }
+        self.rng.within(self.h.ctx.content_rect())
+    }
+
+    fn modifiers(&mut self) -> Modifiers {
+        *self.rng.of(&[
+            Modifiers::NONE,
+            Modifiers::NONE,
+            Modifiers::NONE,
+            Modifiers::SHIFT,
+            Modifiers::ALT,
+            Modifiers::COMMAND,
+            Modifiers::COMMAND | Modifiers::SHIFT,
+            Modifiers::COMMAND | Modifiers::ALT,
+        ])
+    }
+
+    fn step(&mut self) {
+        let began = Instant::now();
+        let what = self.anything();
+        let took = began.elapsed();
+        if took > self.slowest.0 {
+            self.slowest = (took, what);
+        }
+    }
+
+    fn doing(&mut self, what: String) -> String {
+        self.did.push(what.clone());
+        what
+    }
+
+    fn anything(&mut self) -> String {
+        match self.rng.below(100) {
+            0..26 => {
+                let (p, m) = (self.place(), self.modifiers());
+                let what = self.doing(format!("click {p:?} {m:?}"));
+                click_at_mods(&mut self.h, p, m);
+                what
+            }
+            26..31 => {
+                let p = self.place();
+                let what = self.doing(format!("double-click {p:?}"));
+                double_click_at(&mut self.h, p);
+                what
+            }
+            31..36 => {
+                let p = self.place();
+                let what = self.doing(format!("right click {p:?}"));
+                send(&mut self.h, Event::PointerMoved(p));
+                for pressed in [true, false] {
+                    send(
+                        &mut self.h,
+                        Event::PointerButton {
+                            pos: p,
+                            button: PointerButton::Secondary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    );
+                }
+                settle(&mut self.h);
+                what
+            }
+            36..52 => {
+                let from = self.place();
+                let to = match self.rng.chance(60) {
+                    true => {
+                        let by = Rect::from_center_size(from, egui::vec2(240.0, 160.0));
+                        self.rng.within(by)
+                    }
+                    false => self.place(),
+                };
+                let m = self.modifiers();
+                let what = self.doing(format!("drag {from:?} to {to:?} {m:?}"));
+                drag(&mut self.h, from, to, m);
+                what
+            }
+            52..70 => {
+                let (k, m) = (*self.rng.of(KEYS), self.modifiers());
+                let what = self.doing(format!("key {m:?} {k:?}"));
+                // The keys that leave the app, and Copy, Cut and Paste as the
+                // system sends them.
+                if m.command && k == Key::Q {
+                    return what;
+                }
+                let clipboard = match k {
+                    Key::C if m == Modifiers::COMMAND => Some(Event::Copy),
+                    Key::X if m == Modifiers::COMMAND => Some(Event::Cut),
+                    Key::V if m == Modifiers::COMMAND => {
+                        Some(Event::Paste((*self.rng.of(TYPED)).to_owned()))
+                    }
+                    _ => None,
+                };
+                match clipboard {
+                    Some(event) => {
+                        send(&mut self.h, event);
+                        settle(&mut self.h);
+                    }
+                    None => key(&mut self.h, m, k),
+                }
+                what
+            }
+            70..84 => {
+                let items: Vec<_> = self
+                    .h
+                    .state()
+                    .menu_items()
+                    .into_iter()
+                    .filter(|i| {
+                        let id = i.id.to_lowercase();
+                        i.enabled && !LEAVE_ALONE.iter().any(|no| id.contains(no))
+                    })
+                    .map(|i| i.id)
+                    .collect();
+                if items.is_empty() {
+                    return self.doing("no menu".into());
+                }
+                let id = self.rng.of(&items).clone();
+                let what = self.doing(format!("menu {id}"));
+                self.h.state_mut().menu(&id);
+                settle(&mut self.h);
+                what
+            }
+            84..91 => {
+                let text = *self.rng.of(TYPED);
+                let enter = self.rng.chance(60);
+                let what = self.doing(format!("type {text:?}, Enter: {enter}"));
+                type_text(&mut self.h, text);
+                if enter {
+                    key(&mut self.h, Modifiers::NONE, Key::Enter);
+                }
+                what
+            }
+            91..95 => {
+                let p = self.place();
+                let by = egui::vec2(
+                    self.rng.below(400) as f32 - 200.0,
+                    self.rng.below(800) as f32 - 400.0,
+                );
+                let m = self.modifiers();
+                let what = self.doing(format!("wheel {by:?} at {p:?} {m:?}"));
+                send(&mut self.h, Event::PointerMoved(p));
+                send(
+                    &mut self.h,
+                    Event::MouseWheel {
+                        unit: egui::MouseWheelUnit::Point,
+                        delta: by,
+                        phase: egui::TouchPhase::Move,
+                        modifiers: m,
+                    },
+                );
+                settle(&mut self.h);
+                what
+            }
+            _ => {
+                let times = 1 + self.rng.below(5);
+                let shift = match self.rng.chance(40) {
+                    true => Modifiers::SHIFT,
+                    false => Modifiers::NONE,
+                };
+                let what = self.doing(format!("undo {times} times, redo: {}", shift.shift));
+                for _ in 0..times {
+                    press(&mut self.h, Modifiers::COMMAND | shift, Key::Z);
+                }
+                settle(&mut self.h);
+                what
+            }
+        }
+    }
+
+    /// Lets go of what is open or being edited.
+    fn leave(&mut self) {
+        for _ in 0..6 {
+            key(&mut self.h, Modifiers::NONE, Key::Escape);
+        }
+        if self.h.state().is_playing() {
+            key(&mut self.h, Modifiers::NONE, Key::Space);
+        }
+        settle(&mut self.h);
+    }
+
+    fn project(&self) -> String {
+        lines(self.h.state().stage())
+    }
+
+    /// Undo leads back and redo forth, and the file holds the project.
+    fn check(&mut self, dir: &Path) {
+        self.leave();
+        let now = self.project();
+        let doc = &mut self.h.state_mut().doc;
+        let mut run = |id| matches!(doc.run(&Invocation::new(id)), Outcome::Changed);
+        let times = (0..12).take_while(|_| run(ids::UNDO)).count();
+        for i in 0..times {
+            assert!(run(ids::REDO), "redo {i} of {times}");
+        }
+        settle(&mut self.h);
+        same(&now, &self.project(), &format!("undo and redo of {times}"));
+
+        let file = dir.join("monkey.bae");
+        self.h.state().doc.save_copy(&file).expect("save");
+        let again = bae_model::Project::open(&file).expect("open what was saved");
+        same(&now, &lines(&again.stage), "save and open");
+    }
+}
+
+fn lines(stage: &Stage) -> String {
+    format!("{:#}", bae_model::export_flattened_json(stage))
+}
+
+/// Fails with the first line that differs.
+fn same(a: &str, b: &str, what: &str) {
+    if a == b {
+        return;
+    }
+    let (a, b): (Vec<_>, Vec<_>) = (a.lines().collect(), b.lines().collect());
+    let at = a.iter().zip(&b).take_while(|(a, b)| a == b).count();
+    let mut out = format!(
+        "{what} changed the project ({} to {} lines):",
+        a.len(),
+        b.len()
+    );
+    for i in at.saturating_sub(6)..at + 6 {
+        let line = |l: &[&str]| l.get(i).copied().unwrap_or("").to_owned();
+        let _ = write!(out, "\n{:<70} | {}", line(&a), line(&b));
+    }
+    panic!("{out}");
+}
+
+fn run(seed: u64, steps: usize) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut monkey = Monkey::new(seed);
+    let began = Instant::now();
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        for i in 1..=steps {
+            monkey.step();
+            assert!(monkey.slowest.0 < HANGS, "{:?} hangs", monkey.slowest);
+            if i % 60 == 0 {
+                monkey.check(dir.path());
+            }
+        }
+    }));
+    let failed: std::collections::BTreeSet<_> = (monkey.h.state().outcomes.iter())
+        .filter(|(_, o)| o.starts_with("failed"))
+        .map(|(id, o)| format!("{id}: {}", o.lines().next().unwrap_or_default()))
+        .collect();
+    println!(
+        "seed {seed}: {} things in {:?}, slowest {:?}; refused: {failed:#?}",
+        monkey.did.len(),
+        began.elapsed(),
+        monkey.slowest,
+    );
+    if let Err(why) = done {
+        let last = monkey.did.len().saturating_sub(25);
+        println!(
+            "seed {seed}, the last things done:\n  {}",
+            monkey.did[last..].join("\n  ")
+        );
+        // Its state is what broke: not dropped, which could panic again.
+        std::mem::forget(monkey);
+        std::panic::resume_unwind(why);
+    }
+}
+
+#[test]
+fn a_monkey_does_not_break_it() {
+    let number = |name: &str| std::env::var(name).ok();
+    let steps = number("BAE_MONKEY_STEPS").map_or(180, |s| s.parse().unwrap());
+    let seeds = number("BAE_MONKEY_SEEDS").unwrap_or("1..2".into());
+    let (from, to) = seeds.split_once("..").expect("from..to");
+    let mut broke = Vec::new();
+    for seed in from.parse().unwrap()..to.parse().unwrap() {
+        if std::panic::catch_unwind(|| run(seed, steps)).is_err() {
+            broke.push(seed);
+        }
+    }
+    assert!(broke.is_empty(), "seeds {broke:?}");
+}
