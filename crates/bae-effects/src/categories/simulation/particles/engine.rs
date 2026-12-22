@@ -131,7 +131,7 @@ impl Engine {
         let viewport = wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: true,
-            min_binding_size: std::num::NonZeroU64::new(272),
+            min_binding_size: std::num::NonZeroU64::new(surface::FRAME_BYTES as u64),
         };
         let write = buf(wgpu::BufferBindingType::Storage { read_only: false });
         let mut entries = vec![
