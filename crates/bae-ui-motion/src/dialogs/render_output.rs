@@ -79,6 +79,7 @@ pub struct RenderSettings {
     proxy_use: bae_render::ProxyUse,
     /// Use this frame rate, not the comp's.
     other_rate: bool,
+    skip_existing: bool,
     /// Its value.
     rate: f64,
     /// The custom time span (comp frames, inclusive).
@@ -110,6 +111,7 @@ impl RenderSettings {
             resolution: it.resolution,
             proxy_use: it.proxy_use,
             other_rate: it.frame_rate.is_some(),
+            skip_existing: it.skip_existing,
             // AE's Best Settings have 30 there.
             rate: it.frame_rate.map_or(30.0, |r| r.as_f64()),
             span,
@@ -155,6 +157,7 @@ impl RenderSettings {
                     it.end = end;
                     it.resolution = self.resolution;
                     it.proxy_use = self.proxy_use;
+                    it.skip_existing = self.skip_existing;
                     it.frame_rate = self
                         .other_rate
                         .then(|| bae_model::FrameRate::from_fps(self.rate));
@@ -391,9 +394,9 @@ impl RenderSettings {
         dialog::group_box(ui, GroupTitle::Text(tr("Options")), |ui| {
             dialog::line(ui, dialog::CONTROL_H, |ui| {
                 dialog::at_x(ui, 91.0);
-                dialog::fixed_check(
+                bae_ui::widgets::checkbox(
                     ui,
-                    false,
+                    &mut self.skip_existing,
                     tr("Skip existing files (allows multi-machine rendering)"),
                 );
             });
