@@ -7,7 +7,7 @@
 //! after the decoder, and when that pair cannot agree on a hardware format
 //! the reader takes the D3D device away and decodes on the CPU (10-bit HEVC
 //! did). YUV → RGB happens in BAE's own GPU pass
-//! ([`MediaGpu::convert_yuv`](crate::MediaGpu::convert_yuv)), or on the CPU for
+//! (`MediaGpu::convert_yuv_submitted`), or on the CPU for
 //! [`MediaSource::decode_cpu`]. Hardware-decoded frames reach that pass
 //! without leaving the GPU (`share`: a texture shared with wgpu's D3D12
 //! device); software-decoded ones are uploaded.
