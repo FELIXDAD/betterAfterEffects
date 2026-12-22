@@ -365,6 +365,12 @@ impl NodeKind {
                     if let Some(o) = &op.occlusion {
                         f(o.mesh);
                     }
+                    // Lit layers read their shadow map and the pictures of
+                    // the layers that cast shadows on them.
+                    if let Some(lighting) = &op.lighting {
+                        lighting.shadow_map.into_iter().for_each(&mut f);
+                        lighting.caster_images().for_each(&mut f);
+                    }
                 }
             }
             NodeKind::Effect(e) => {
@@ -393,13 +399,7 @@ impl NodeKind {
                 }
             }
             NodeKind::Sky(s) => f(s.environment.input),
-            NodeKind::ShadowMap(m) => {
-                for c in m.lighting.casters.iter() {
-                    if let crate::light::CasterPixels::Image(id) = c.pixels {
-                        f(id);
-                    }
-                }
-            }
+            NodeKind::ShadowMap(m) => m.lighting.caster_images().for_each(f),
             NodeKind::Fill(_) | NodeKind::Source(_) | NodeKind::Mask(_) => {}
         }
     }
@@ -1503,6 +1503,18 @@ enum LayerPass {
     Composite,
     BeforeStyles,
     VectorInput,
+    /// The layer's own pixels, whole and in its own space: what its shadow
+    /// is cut from.
+    Shadow,
+}
+
+/// What blocks the light of a 3D layer that casts shadows.
+struct Caster {
+    layer: usize,
+    input: OpInput,
+    /// In the layer's own pixels.
+    rect: Rect,
+    opacity: f32,
 }
 
 /// Whether a layer's effect input includes its placement in the composition.
@@ -1845,22 +1857,17 @@ impl Builder<'_, '_> {
             .filter(|(_, op)| self.is_mesh_op(op))
             .map(|(index, _)| *index)
             .collect();
-        attach_shadows(comp, &mut planned, &solids);
+        let casters = self.shadow_casters(comp, indices, &planned, scale, depth)?;
+        attach_shadows(comp, &mut planned, &casters);
         self.attach_model_shadows(comp, &mut planned, &solids);
         // The planes casting shadows on models (Only casters too).
-        let plane_casters: Vec<PlaneCaster> = planned
+        let plane_casters: Vec<PlaneCaster> = casters
             .iter()
-            .filter(|(index, op)| {
-                let layer = &comp.layers[*index];
-                !solids.contains(index)
-                    && layer.material.casts_shadows != crate::light::ShadowMode::Off
-                    && op.opacity > 0.0
-            })
-            .filter_map(|(index, op)| {
+            .filter_map(|c| {
                 Some(PlaneCaster {
-                    matrix: comp.layers[*index].matrix_3d?,
-                    rect: op.content,
-                    image: match op.input {
+                    matrix: comp.layers[c.layer].matrix_3d?,
+                    rect: c.rect,
+                    image: match c.input {
                         OpInput::Image(id) => Some(id),
                         OpInput::Solid { .. } => None,
                     },
@@ -1932,6 +1939,115 @@ impl Builder<'_, '_> {
         ops.push(models);
         ops.extend(front);
         Ok(())
+    }
+
+    /// The planes of a 3D group that cast shadows, with the pixels that
+    /// block the light. A layer drawn whole lends the image it is drawn from;
+    /// one the frame cuts off (or leaves out) is drawn once more in full, as
+    /// its shadow can fall inside the frame. Models cast through their own
+    /// pass ([`Self::attach_model_shadows`]).
+    fn shadow_casters(
+        &mut self,
+        comp: &RenderComp,
+        indices: &[usize],
+        planned: &[(usize, LayerOp)],
+        scale: f64,
+        depth: usize,
+    ) -> Result<Vec<Caster>, RenderError> {
+        let mut out = Vec::new();
+        if !comp.lights.iter().any(|l| l.casts_shadows) {
+            return Ok(out);
+        }
+        for &index in indices {
+            let layer = &comp.layers[index];
+            if layer.material.casts_shadows == crate::light::ShadowMode::Off
+                || layer.opacity <= 0.0
+                || layer.matrix_3d.is_none()
+                || layer.extrusion > 0.0
+                || matches!(
+                    layer.content,
+                    LayerContent::Model(_) | LayerContent::Mesh(_) | LayerContent::None
+                )
+            {
+                continue;
+            }
+            let drawn = planned
+                .iter()
+                .find(|(i, _)| *i == index)
+                .and_then(|(_, op)| self.shadow_drawing(layer, op))
+                .filter(|op| self.draws_whole(op))
+                .cloned();
+            let op = match drawn {
+                Some(op) => op,
+                None => {
+                    let planned = self.owned(comp, index, depth, |b| {
+                        let (canvas, pass) = (IRect::EMPTY, LayerPass::Shadow);
+                        b.plan_layer(comp, index, canvas, scale, depth, &mut vec![index], pass)
+                    })?;
+                    match planned {
+                        Some(op) => op,
+                        None => continue,
+                    }
+                }
+            };
+            let input = match op.mask {
+                None => op.input,
+                Some(mask) => {
+                    let at = match op.input {
+                        OpInput::Image(id) => id,
+                        OpInput::Solid { .. } => mask.node,
+                    };
+                    let Node {
+                        rect, pixel_scale, ..
+                    } = self.nodes[at.index()];
+                    self.masked(layer, op.input, mask, rect, pixel_scale, op.content)
+                }
+            };
+            out.push(Caster {
+                layer: index,
+                input,
+                rect: op.content,
+                opacity: layer.opacity.clamp(0.0, 1.0),
+            });
+        }
+        Ok(out)
+    }
+
+    /// The draw a layer's shadow is cut from, still in the layer's own
+    /// pixels. A shape or text with effects throws the shadow it has without
+    /// them (measured in AE 26.2.1): look below the effects, which run on its
+    /// projected picture, for the drawing they start from.
+    fn shadow_drawing<'a>(&'a self, layer: &RenderLayer, op: &'a LayerOp) -> Option<&'a LayerOp> {
+        if !comp_space_effects(layer) {
+            return Some(op);
+        }
+        let OpInput::Image(mut id) = op.input else {
+            return Some(op);
+        };
+        let mut filtered = false;
+        loop {
+            id = match &self.nodes[id.index()].kind {
+                NodeKind::Effect(e) => e.input,
+                NodeKind::Mix(m) => m.base,
+                NodeKind::Composite(c) if filtered => return c.ops.first(),
+                _ => return (!filtered).then_some(op),
+            };
+            filtered = true;
+        }
+    }
+
+    /// Whether the image `op` draws covers all of its content.
+    fn draws_whole(&self, op: &LayerOp) -> bool {
+        match op.input {
+            OpInput::Solid { .. } => op.mask.is_none_or(|m| self.covers(m.node, &op.content)),
+            OpInput::Image(id) => self.covers(id, &op.content),
+        }
+    }
+
+    fn covers(&self, id: NodeId, content: &Rect) -> bool {
+        let node = &self.nodes[id.index()];
+        let all = units(content, node.pixel_scale);
+        node.rect.intersect(&all) == all
     }
 
     /// 3D models with Casts Shadows on throw shadows on the lit layers of
@@ -2847,14 +2963,18 @@ impl Builder<'_, '_> {
         if pass != LayerPass::VectorInput && layer.opacity <= 0. {
             return Ok(None);
         }
-        let effects = if pass == LayerPass::VectorInput || layer.effects.is_empty() {
+        let vector = comp_space_effects(layer);
+        let effects = if pass == LayerPass::VectorInput
+            || (pass == LayerPass::Shadow && vector)
+            || layer.effects.is_empty()
+        {
             Vec::new()
         } else {
             self.plan_effects(layer)
         };
         // Advanced 3D: an extruded text or shape layer is a solid.
         if layer.extrusion > 0.0
-            && (!comp_space_effects(layer) || effects.is_empty())
+            && (!vector || effects.is_empty())
             && let (LayerContent::Custom(content), Some(matrix)) = (&layer.content, layer.matrix_3d)
         {
             let depth_px = layer.extrusion;
@@ -2890,7 +3010,6 @@ impl Builder<'_, '_> {
         // All shape and text effects run in the composition grid. A stack of
         // local filters can omit the transparent margins and sample the vector
         // atlas directly. Other stacks need the canvas, like a same-size precomp.
-        let vector = comp_space_effects(layer);
         let footage = layer.continuous
             && matches!(&layer.content, LayerContent::Custom(c)
             if c.provider == crate::input::VECTOR_FOOTAGE_PROVIDER);
@@ -2958,6 +3077,11 @@ impl Builder<'_, '_> {
         };
         let placement = if surface || vector_transform.is_some() {
             Placement::Affine(DAffine2::IDENTITY)
+        } else if pass == LayerPass::Shadow {
+            // In the layer's space, as large as it stands in the scene.
+            let m = layer.matrix_3d.unwrap_or_default();
+            let size = m.x_axis.length().max(m.y_axis.length());
+            Placement::Affine(scale_affine(size))
         } else {
             placement(comp, layer, motion_samples, &content_rect, scale)
         };
@@ -3072,12 +3196,15 @@ impl Builder<'_, '_> {
                 let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
                 let magnification = crate::geom::axis_scales(&to_units).max_element();
                 let margin = 1 + (magnification.min(1e4) / 2.0).ceil() as i32;
-                let bounds = layer_bounds
+                let mut bounds = layer_bounds
                     .to_rect()
                     .transformed_bounds(&to_units)
                     .round_out()
-                    .inflate(margin)
-                    .intersect(&canvas);
+                    .inflate(margin);
+                // A shadow is cut from the whole layer.
+                if pass != LayerPass::Shadow {
+                    bounds = bounds.intersect(&canvas);
+                }
                 (bounds, None, magnification)
             }
             Placement::General {
@@ -3328,7 +3455,7 @@ impl Builder<'_, '_> {
         // (measured in AE 26.2.1).
         let lighting = layer
             .matrix_3d
-            .filter(|_| !surface && layer.material.accepts_lights)
+            .filter(|_| !surface && pass != LayerPass::Shadow && layer.material.accepts_lights)
             .and_then(|matrix| {
                 let lights: Arc<[_]> = comp
                     .lights
@@ -4985,33 +5112,24 @@ fn placement(
 /// Shadows inside one 3D group (AE-CMP-437): every lit layer that accepts
 /// shadows gets the other layers of the group that cast shadows, when one of
 /// its lights casts shadows.
-fn attach_shadows(
-    comp: &RenderComp,
-    planned: &mut [(usize, LayerOp)],
-    solids: &rustc_hash::FxHashSet<usize>,
-) {
+fn attach_shadows(comp: &RenderComp, planned: &mut [(usize, LayerOp)], casters: &[Caster]) {
     use crate::light::{CasterPixels, ShadowCaster, ShadowMode};
-    let casters: Vec<(usize, ShadowCaster)> = planned
+    let casters: Vec<(usize, ShadowCaster)> = casters
         .iter()
-        .filter(|(index, op)| {
-            comp.layers[*index].material.casts_shadows != ShadowMode::Off
-                && op.opacity > 0.0
-                && !solids.contains(index)
-        })
-        .filter_map(|(index, op)| {
-            let pixels = match &op.input {
-                OpInput::Solid { color, .. } => CasterPixels::Solid(*color),
-                OpInput::Image(id) => CasterPixels::Image(*id),
-            };
+        .filter_map(|c| {
+            let material = &comp.layers[c.layer].material;
             Some((
-                *index,
+                c.layer,
                 ShadowCaster {
-                    matrix: comp.layers[*index].matrix_3d?,
-                    rect: op.content,
-                    opacity: op.opacity,
-                    transmission: comp.layers[*index].material.light_transmission,
-                    pixels,
-                    shadow_color: comp.layers[*index].material.shadow_color,
+                    matrix: comp.layers[c.layer].matrix_3d?,
+                    rect: c.rect,
+                    opacity: c.opacity,
+                    transmission: material.light_transmission,
+                    pixels: match &c.input {
+                        OpInput::Solid { color, .. } => CasterPixels::Solid(*color),
+                        OpInput::Image(id) => CasterPixels::Image(*id),
+                    },
+                    shadow_color: material.shadow_color,
                     footprints: Arc::new([]),
                 },
             ))
