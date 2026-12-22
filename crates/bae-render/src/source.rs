@@ -386,10 +386,14 @@ pub trait LayerSource: Send + Sync {
         IRect::from_size(w, h)
     }
 
-    /// Content before any transparent antialiasing guard band. A filter
-    /// repeating the edge must not extend that extra transparent texel.
-    fn ink_bounds(&self) -> IRect {
-        self.bounds()
+    /// The box the layer's effects get once it is placed by `matrix`
+    /// (`[a, b, c, d, e, f]`, as [`Self::placed`]). A filter repeating the edge
+    /// repeats what is there and draws nothing beyond. For text and shapes it
+    /// is what AE's `sourceRectAtTime` with extents measures (AE 26.2.1),
+    /// without the guard band of [`Self::bounds`].
+    fn effect_box(&self, matrix: [f64; 6]) -> crate::Rect {
+        let matrix = glam::DAffine2::from_cols_array(&matrix);
+        self.bounds().to_rect().transformed_bounds(&matrix)
     }
 
     /// Hash of everything that affects the pixels at `time` (cache key part).
