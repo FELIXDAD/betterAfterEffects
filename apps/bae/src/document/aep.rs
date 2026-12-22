@@ -46,12 +46,16 @@ impl Document {
             project_dir: self.project.base_dir().map(Path::to_owned),
             ..Default::default()
         };
-        let model = export::export(self.stage(), &options);
+        // What is new gets AE's ids here, the same ones at the next save.
+        let source = source.filter(|s| aep::is_aep(&s.bytes));
+        let model = aep::with_ids(
+            export::export(self.stage(), &options),
+            source.map(|s| (&s.model, &s.bytes[..])),
+        );
         // Effects BAE has are matched by the registries the effect crates
         // published (as when opening an `.aep`).
         let resources = bae_app::Resources::default();
         let effects = AppEffects(bae_ui_motion::ae_effect_lookup(&resources));
-        let source = source.filter(|s| aep::is_aep(&s.bytes));
         let mut bytes = match source {
             Some(prev)
                 if prev.model.prims == model.prims
@@ -63,22 +67,42 @@ impl Document {
                 if !model.report.unsupported.is_empty() {
                     return Err(not_exported(&model).into());
                 }
-                if let Some(prev) = source {
-                    // The changes, put into the file as AE wrote it. Where
-                    // that cannot be done, the whole project anew: without
-                    // what BAE does not know of the file, but saved. A change
-                    // AE has nothing for leaves the file as it was.
-                    match aep::encode_edits(&prev.bytes, &prev.model, &model, &effects) {
-                        Ok(bytes) => bytes,
-                        Err(e) => {
-                            tracing::warn!(
-                                "the changes do not go into the AE file ({e}): written anew"
-                            );
-                            aep::encode(&model, &effects).map_err(not_writable)?
+                // The changes, put into the file as AE wrote it. Where that
+                // cannot be done, or something of the project is not there
+                // when it is read again, the whole project anew: without what
+                // BAE does not know of the file, but saved.
+                let edited = source.and_then(|prev| {
+                    let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects);
+                    let whole = edited.map_err(|e| e.to_string()).and_then(|bytes| {
+                        match aep::missing(&model, &bytes, true) {
+                            Some(missing) => Err(missing),
+                            None => Ok(bytes),
                         }
+                    });
+                    whole
+                        .inspect_err(|e| {
+                            tracing::warn!("not put into the AE file, written anew: {e}");
+                        })
+                        .ok()
+                });
+                match edited {
+                    Some(bytes) => bytes,
+                    None => {
+                        let bytes = aep::encode(&model, &effects).map_err(not_writable)?;
+                        if let Some(missing) = aep::missing(&model, &bytes, true) {
+                            tracing::warn!("not all of it is in the AE file: {missing}");
+                        }
+                        // Nothing is replaced by a file that lacks a comp, a
+                        // layer, an effect, a mask or a shape.
+                        if let Some(missing) = aep::missing(&model, &bytes, false) {
+                            anyhow::bail!(
+                                "{}",
+                                tr("Not all of the project would be in the AE file, so it was not saved: {what}. Save it as a .bae project.")
+                                    .replace("{what}", &missing)
+                            );
+                        }
+                        bytes
                     }
-                } else {
-                    aep::encode(&model, &effects).map_err(not_writable)?
                 }
             }
         };

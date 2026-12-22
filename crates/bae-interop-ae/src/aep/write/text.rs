@@ -1,4 +1,5 @@
 //! AE 26 text engine dictionaries. Run lengths include the final carriage return.
+use super::streams::mask_id;
 use super::*;
 use bae_model::TextDocument;
 use std::io::Write;
@@ -230,13 +231,14 @@ impl Chunks {
         timing: Timing,
         id: u32,
     ) -> Result<()> {
+        let empty = TextDocument::new("", "Helvetica", 36.);
         let mut times = Vec::new();
         let mut docs = Vec::new();
         if attr.keyframes.is_empty() {
-            let Some(Value::TextDocument(d)) = attr.value.as_ref() else {
-                return Err(format_error("missing source text"));
-            };
-            docs.push(d.as_ref());
+            docs.push(match attr.value.as_ref() {
+                Some(Value::TextDocument(d)) => d.as_ref(),
+                _ => &empty,
+            });
         } else {
             for (time, k) in timing.in_layer_order(&attr.keyframes) {
                 let Value::TextDocument(d) = &k.value else {
@@ -263,11 +265,8 @@ impl Chunks {
     }
     pub(super) fn text_layer(&mut self, t: &PrimTree, timing: Timing, id: u32) -> Result<()> {
         let key = "ae:ADBE_Text_Properties:ADBE_Text_Document";
-        let attr = t
-            .spec
-            .attrs
-            .get(key)
-            .ok_or_else(|| format_error("missing source text"))?;
+        let none = AttrSpec::default();
+        let attr = t.spec.attrs.get(key).unwrap_or(&none);
         let mut text = Self::group("-_0_/-");
         text.source_text("ADBE Text Document", attr, timing, id)?;
         // Path Options (the path is one of the layer's masks, by its id: its
@@ -278,12 +277,8 @@ impl Chunks {
             "ADBE Text Path Options",
             "ADBE Text Path",
         ]);
-        if let Some(mask) = reference(t, &path) {
-            let id = children(&t.children, "masks")
-                .iter()
-                .position(|m| mask.rsplit('/').next() == Some(m.name.as_str()))
-                .ok_or_else(|| format_error("text path on a mask the layer does not have"))?;
-            path_options.text_path(timing, id as u32 + 1);
+        if let Some(id) = reference(t, &path).and_then(|mask| mask_id(t, mask)) {
+            path_options.text_path(timing, id);
         }
         for (mn, group) in [
             ("ADBE Text Path Options", path_options),

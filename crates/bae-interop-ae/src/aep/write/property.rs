@@ -192,7 +192,15 @@ impl Chunks {
             .map(|k| &k.value)
             .or(a.value.as_ref())
         else {
-            return Err(format_error(format!("missing value for {mn}")));
+            // Nothing to write; an expression goes on AE's own value.
+            return match a.expression {
+                Some(_) => {
+                    let mut a = a.clone();
+                    a.value = Some(Value::Float(0.));
+                    self.numeric_as(mn, &a, timing, units, switches, spatial, effect)
+                }
+                None => Ok(()),
+            };
         };
         let values = components(v)?;
         let dims = values.len();
