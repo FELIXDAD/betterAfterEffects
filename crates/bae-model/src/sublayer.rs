@@ -620,7 +620,18 @@ impl Sublayer {
 
     /// Import several update blobs, updating the mirror once.
     pub(crate) fn import_batch(&mut self, blobs: &[Vec<u8>]) -> Result<Vec<Change>> {
-        self.import_with(|doc| doc.import_batch(blobs).map(drop))
+        // As one update, if they are updates: `LoroDoc::import_batch` checks the
+        // document out, and goes through its whole history the first time (27 ms
+        // with 3000 layers).
+        let joined = match blobs {
+            [_, _, ..] => loro_internal::encoding::join_updates(blobs),
+            _ => None,
+        };
+        self.import_with(|doc| match joined.map(|one| doc.import(&one)) {
+            Some(Ok(_)) => Ok(()),
+            // (It imports those it can when one is refused.)
+            _ => doc.import_batch(blobs).map(drop),
+        })
     }
 
     pub(crate) fn import(&mut self, bytes: &[u8]) -> Result<Vec<Change>> {
@@ -2360,15 +2371,29 @@ mod tests {
                 if next(4) != 0 {
                     continue;
                 }
-                let (from, to) = (next(3), next(3));
+                // What some of them have, at once: partly the same edits.
+                let to = next(3);
                 let since = all[to].version();
-                let updates = all[from].export_updates(&since).unwrap();
+                let from: Vec<usize> = (0..next(4)).map(|_| next(3)).collect();
+                let updates: Vec<_> = from
+                    .iter()
+                    .map(|from| all[*from].export_updates(&since).unwrap())
+                    .collect();
                 let layer = &mut all[to];
+                let snapshot = layer.export_snapshot().unwrap();
+                let copy = || Sublayer::from_snapshot(SublayerId::root(), &snapshot).unwrap();
+                let (mut one_by_one, mut at_once) = (copy(), copy());
+                for update in &updates {
+                    one_by_one.import(update).unwrap();
+                }
+                at_once.import_batch(&updates).unwrap();
+                assert_eq!(at_once.version(), one_by_one.version());
+                assert_eq!(at_once.to_trees(), one_by_one.to_trees());
                 // (A name made up because of a sibling stays after an edit
                 // here takes that one away, until its siblings are read.)
                 layer.rebuild();
                 let (before, was) = (layer.nodes.clone(), order(layer));
-                let changes = layer.import(&updates).unwrap();
+                let changes = layer.import_batch(&updates).unwrap();
                 layer.assert_order_is_loros();
                 let snapshot = layer.export_snapshot().unwrap();
                 let read = Sublayer::from_snapshot(SublayerId::root(), &snapshot).unwrap();
