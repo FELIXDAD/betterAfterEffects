@@ -23,20 +23,21 @@ pub fn based_on(s: &EvaluatedPrim) -> &str {
 }
 
 /// The selector's Mode; AE's defaults are Add for Range and Intersect for
-/// Wiggly and Expression selectors.
+/// Wiggly Selectors. An Expression Selector has none: what it gives is the
+/// selection, whatever the selectors above gave (AE 26.2; its expression reads
+/// that as `selectorValue`).
 pub fn mode(s: &EvaluatedPrim) -> &str {
-    let default = if selector_type(s) == "range" {
-        "add"
-    } else {
-        "intersect"
-    };
-    token(s, "mode", default)
+    match selector_type(s) {
+        "expression" => "replace",
+        "wiggly" => token(s, "mode", "intersect"),
+        _ => token(s, "mode", "add"),
+    }
 }
 
 /// The selection of a unit the first selector (of `mode`) does not count.
 pub fn initial(mode: &str) -> f64 {
     match mode {
-        "subtract" | "intersect" | "min" => 1.0,
+        "subtract" | "intersect" | "min" | "replace" => 1.0,
         _ => 0.0,
     }
 }
@@ -56,6 +57,7 @@ pub fn combine(mode: &str, above: Option<[f64; 3]>, s: [f64; 3]) -> [f64; 3] {
         out[i] = match mode {
             "subtract" => v[i] * rest(s[i]),
             "intersect" => v[i] * s[i],
+            "replace" => s[i],
             "min" => v[i].min(s[i]),
             "max" => v[i].max(s[i]),
             "difference" => (v[i] - s[i]).abs(),

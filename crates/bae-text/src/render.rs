@@ -310,7 +310,7 @@ pub fn pixel_bounds(text: &TextLayout) -> IRect {
                 m[1].max(f64::from(s.blur[1])),
             ]
         })
-        .map(|b| (3.0 * b * crate::animator::BLUR_TO_SIGMA).ceil());
+        .map(|b| (3.0 * crate::animator::blur_sigma(b)).ceil());
     match text.bounds(true).map(|r| r.inflate(pad[0], pad[1])) {
         Some(r) if r.is_finite() => {
             let clamp = |v: f64| v.clamp(-f64::from(1 << 24), f64::from(1 << 24));
@@ -529,7 +529,7 @@ fn render_blurred(
         let Some(ink) = part.bounds(true) else {
             continue;
         };
-        let sigma = value.map(|b| f64::from(b) * crate::animator::BLUR_TO_SIGMA * scale);
+        let sigma = value.map(|b| crate::animator::blur_sigma(f64::from(b) * scale));
         let (gx, gy) = ((3.0 * sigma[0]).ceil() + 1.0, (3.0 * sigma[1]).ceil() + 1.0);
         // The characters and their spread, as far as it can reach the target.
         let region = base

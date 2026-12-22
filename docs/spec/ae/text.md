@@ -1166,10 +1166,10 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 
   | Property (中文) | Type | Default | Range | Units |
   |---|---|---|---|---|
-  | Blur (模糊) | 2D [horizontal, vertical], linked | [0, 0] | ≥ 0 | px (blur radius, UNVERIFIED: same scale as Gaussian Blur effect's Blurriness) |
+  | Blur (模糊) | 2D [horizontal, vertical], linked | [0, 0] | ≥ 0 | px |
 
   - Additive across animators (`Σ B·m`), negative results clamp to 0. Each character is blurred separately (UNVERIFIED: AE blurs each character's own coverage, then composites characters in text order, so blur never mixes neighbours' pixels).
-  - Blur radius is in layer space (scales with layer scale; UNVERIFIED).
+  - Measured in AE 26.2.1 (1 to 100 px, on an edge): the spread of three box blurs in a row, about twice the value wide, with a standard deviation of 0.371 · b + 0.45 px, stronger than the Gaussian Blur effect's at the same value. `b` counts pixels as drawn: 32 on a layer at 50 % looks like 16.
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-text)
 - **Notes:** matchName `ADBE Text Blur`. Lottie `t.a[].a.bl` (not rendered by lottie-web). Implementation hint: group characters with identical blur into one offscreen pass; separable Gaussian in WGSL shared with effects.md (Gaussian Blur).
@@ -1377,10 +1377,10 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   |---|---|---|---|
   | Based On (依据) | enum | Characters | as AE-TXT-071 |
   | Amount (数量) | 3D (% per component) | expression `selectorValue * textIndex/textTotal` | the value is meaningful only through its expression |
-  | Mode (模式) | enum | UNVERIFIED: Intersect | AE-TXT-069 |
 
+  - It has no Mode (AE 26.2.1): the expression's result is the selection, whatever the selectors above gave; they count only through `selectorValue`. Range and Wiggly Selectors after it combine with it as usual.
   - Expression context adds: `textIndex` (1-based index of the current unit in Based On units), `textTotal` (N), `selectorValue` (3-vector, 0–100 scale: the combined value of the selectors above this one in the same animator; [100,100,100] when there is none, UNVERIFIED). These identifiers are errors outside expression selectors.
-  - Result: number or array; a number applies to all components; values are percentages (100 = fully selected), negative allowed, clamped to [-100, 100] (UNVERIFIED).
+  - Result: number or array; a number applies to all components; values are percentages (100 = fully selected), negative allowed, clamped to [-100, 100] (150 and -50 checked).
   - Evaluated per unit per frame: cost = N × expression cost; time-dependent functions (`wiggle`, `time`) are allowed; `random()` uses a per-unit seed so `seedRandom(textIndex)`-style patterns work (see transform-keyframes-expressions.md, Random).
 - **Priority:** P1
 - **Owner:** bae-anim (+ bae-text)

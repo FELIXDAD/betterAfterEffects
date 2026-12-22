@@ -195,10 +195,11 @@ fn square_position_and_opacity_match_ae_frames() {
     }
 }
 
-/// Expression Selector values (from the evaluator) per unit, combined in
-/// Intersect mode with a Range Selector above (AE-TXT-069, AE-TXT-076).
+/// Expression Selector values (from the evaluator) per unit are the selection:
+/// what the Range Selector above selects counts only through `selectorValue`
+/// (AE 26.2.1, AE-TXT-076). A Mode of earlier projects is not read.
 #[test]
-fn expression_selector_values_intersect_the_range_above() {
+fn an_expression_selector_replaces_the_selection_above() {
     let mut fonts = FontSystem::new();
     let mut layout = layout_text(&mut fonts, &TextDocument::new("ABC", "ArialMT", 40.0));
     let mut group = prim(
@@ -229,7 +230,7 @@ fn expression_selector_values_intersect_the_range_above() {
         .zip(&layout.chars)
         .map(|(s, c)| (s.transform * c.origin).y - c.origin.y)
         .collect();
-    assert_eq!(delta, [10.0, 20.0, 0.0]);
+    assert_eq!(delta, [10.0, 20.0, 5.0]);
 }
 
 /// Anchor Point, Skew, Fill Hue / Opacity, Stroke Width and Line Spacing

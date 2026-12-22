@@ -20,8 +20,8 @@ pub struct CharacterStyle {
     /// space, z away from the viewer) when it leaves the layer's plane
     /// (a z, X or Y Rotation); `None` when [`Self::transform`] is all of it.
     pub matrix_3d: Option<DMat4>,
-    /// Animate Text > Blur: horizontal and vertical Gaussian blur, in
-    /// Gaussian Blur's Blurriness (layer pixels).
+    /// Animate Text > Blur, horizontal and vertical ([`blur_sigma`]), in
+    /// layer pixels.
     pub blur: [f32; 2],
     /// The part of [`Self::transform`] along the line (Position x, Tracking):
     /// on a path it goes along the path.
@@ -42,9 +42,11 @@ impl CharacterStyle {
     }
 }
 
-/// σ per unit of Blur: Gaussian Blur's Blurriness → standard deviation (AE
-/// documents the text Blur as a Gaussian blur amount).
-pub const BLUR_TO_SIGMA: f64 = 0.288;
+/// The standard deviation of a Blur of `v` pixels as drawn (times the layer's
+/// scale), measured in AE 26.2.1 from 1 to 100: within 0.15.
+pub fn blur_sigma(v: f64) -> f64 {
+    0.3712 * v + 0.45 * v.clamp(0.0, 1.0)
+}
 
 struct Adjustment {
     anchor: Vec2,
@@ -888,6 +890,22 @@ fn apply_kerned(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The spread of an edge blurred in AE 26.2.1.
+    #[test]
+    fn blur_is_as_strong_as_ae() {
+        let ae = [
+            (1.0, 0.71),
+            (4.0, 2.07),
+            (8.0, 3.43),
+            (32.0, 12.31),
+            (100.0, 37.39),
+        ];
+        for (blur, sigma) in ae {
+            assert!((blur_sigma(blur) - sigma).abs() < 0.2, "{blur}");
+        }
+        assert_eq!(blur_sigma(0.0), 0.0);
+    }
     use std::sync::Arc;
 
     fn prim(ty: PrimType, attrs: &[(&str, Value)], children: Vec<EvaluatedPrim>) -> EvaluatedPrim {
