@@ -94,6 +94,13 @@ impl Chunks {
     fn text(&mut self, s: &str) {
         self.leaf(b"Utf8", s.as_bytes());
     }
+    /// The comment of an item or a layer, when it has one. AE reads it where
+    /// the item (`idta` 57) or the layer (`ldta` 60) says so.
+    fn comment(&mut self, t: &PrimTree) {
+        if let Some(text) = comment(t) {
+            self.leaf(b"cmta", &[text.as_bytes(), &[0, 0]].concat());
+        }
+    }
     /// The expression of the property whose `tdbs` this is, its `tdb4`
     /// already in it: byte 120 there says it has one, 119 that it is
     /// turned off.
@@ -169,6 +176,9 @@ impl Chunks {
 
 pub(super) fn value<'a>(t: &'a PrimTree, k: &str) -> Option<&'a Value> {
     t.spec.attrs.get(k)?.value.as_ref()
+}
+fn comment(t: &PrimTree) -> Option<&str> {
+    string(t, super::COMMENT).filter(|c| !c.is_empty())
 }
 pub(super) fn string<'a>(t: &'a PrimTree, k: &str) -> Option<&'a str> {
     value(t, k)?.as_str()
@@ -589,6 +599,7 @@ impl<'a> Index<'a> {
                 }
                 _ => 1,
             };
+            header[57] = u8::from(comment(t).is_some());
             header[58] = label(t, 0.);
             item.leaf(b"iide", &id.to_le_bytes());
             item.leaf(b"idpc", &[0; 8]);
@@ -601,6 +612,7 @@ impl<'a> Index<'a> {
             } else {
                 name(t)
             });
+            item.comment(t);
             match ty {
                 1 => {
                     item.number(b"sfdt", 1);
@@ -935,6 +947,7 @@ impl<'a> Index<'a> {
             // A light's source is none, a camera's 0.
             word(&mut ld, 40, if kind == "light" { u32::MAX } else { 0 });
         }
+        ld[60] = u8::from(comment(t).is_some());
         ld[61] = label(
             t,
             match kind {
@@ -1138,6 +1151,7 @@ impl<'a> Index<'a> {
         root.0.extend(unknown.0);
         out.list(b"tdgp", root.end());
         out.list(b"Gide", guides());
+        out.comment(t);
         Ok(out)
     }
 }
@@ -1349,6 +1363,12 @@ fn wave_format(path: &str) -> Result<(u32, u16)> {
         path: path.into(),
         source,
     })
+}
+
+/// Whether AE takes a file named `file` for premultiplied at first.
+pub(super) fn premultiplied(file: &str) -> bool {
+    let ext = extension(file).unwrap_or("").to_ascii_lowercase();
+    Importer::of(&ext).is_some_and(|i| i.alpha == 1)
 }
 
 /// How AE 26.2.1 (macOS) imports a file, by its extension: its importer's
@@ -1778,6 +1798,26 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         s[65] = 1;
         s[69] = u8::from(matches!(&codec, b"oEXR" | b"LDOM"));
         s[73] = importer.alpha;
+        // Interpret Footage, where the user can say so.
+        let explicit = string(t, "alpha_mode").filter(|_| string(t, "kind") != Some("vector"));
+        match explicit {
+            Some("ignore") => (s[69], s[73]) = (0, 2),
+            Some("premultiplied") => {
+                (s[69], s[73]) = (1, 1);
+                if let Some(Value::Color(c)) = value(t, "premultiply_color") {
+                    for i in 0..3 {
+                        s[70 + i] = (c[i] * 255.).round() as u8;
+                    }
+                }
+            }
+            Some("straight") if importer.alpha == 1 => (s[69], s[73]) = (0, 0),
+            _ => {}
+        }
+        if flag(t, "ae:invertAlpha", false) {
+            s[69] |= 2;
+            // AE looks at the file again for a mode of 3, and forgets this.
+            s[73] %= 3;
+        }
         s[79] = 1;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
         // When the file was modified: AE reads one of another time again.
@@ -1913,7 +1953,11 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     if word_at(&s, 50) == 0 {
         word(&mut s, 50, 600);
     }
-    for (offset, n) in [(122, 12), (126, 1)] {
+    let loops = match value(t, "loop") {
+        Some(Value::Int(n)) => u32::try_from(*n).unwrap_or(1).clamp(1, 9999),
+        _ => 1,
+    };
+    for (offset, n) in [(122, 12), (126, loops)] {
         word(&mut s, offset, n);
     }
     aspect(&mut s, 136, t);
@@ -2041,13 +2085,18 @@ fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
         Some("16") => 1,
         _ => 0,
     };
+    let frames = doc
+        .root("project")
+        .is_some_and(|p| string(p, "time_display") == Some("frames"));
     let mut nh = [0; 32];
     nh[7] = 5;
+    nh[8] = u8::from(frames);
     nh[9] = 1;
     put(&mut nh, 12, [30, 16, 2, depth]);
     out.leaf(b"nhed", &nh);
     let mut nnh = [0; 40];
     nnh[7] = 5;
+    nnh[8] = u8::from(frames);
     nnh[9] = 1;
     nnh[15] = 30;
     nnh[19] = 16;

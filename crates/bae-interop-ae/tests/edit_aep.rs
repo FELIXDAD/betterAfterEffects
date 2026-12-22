@@ -326,7 +326,9 @@ impl Project {
 
     fn tree(&self, path: &PrimPath) -> Option<PrimTree> {
         let view = self.stage.prim(path)?;
-        let mut spec = bae_model::PrimSpec::def(view.prim_type()?.clone());
+        let mut spec = bae_model::PrimSpec::def(PrimType::LAYER);
+        // None of `layers`, `effects` …
+        spec.prim_type = view.prim_type().cloned();
         for name in view.attr_names() {
             spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
         }
