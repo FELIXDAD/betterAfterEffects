@@ -101,6 +101,137 @@ fn settings_title(camera: &str) -> String {
     }
 }
 
+/// What was chosen in [`magnification`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Zoom {
+    /// The whole picture, enlarged too.
+    Fit,
+    FitUpTo100,
+    To(f32),
+}
+
+impl Zoom {
+    /// The magnification; `None` = fitted.
+    pub(crate) fn value(self) -> Option<f32> {
+        match self {
+            Zoom::To(m) => Some(m),
+            Zoom::Fit | Zoom::FitUpTo100 => None,
+        }
+    }
+}
+
+/// AE 26's magnification of a viewer: the percentage in blue ("47.2 %", fitted
+/// or not), typed over with a click, and the button with its menu. `zoom`: the
+/// chosen one, `None` while fitted, then to `mag`; `fit_all`: whether that
+/// enlarges, `None` for a viewer that fits up to 100 % only; `edit`: the text
+/// being typed.
+pub(crate) fn magnification(
+    ui: &mut Ui,
+    zoom: Option<f32>,
+    fit_all: Option<bool>,
+    mag: f32,
+    edit: &mut Option<String>,
+) -> Option<Zoom> {
+    let mut out = None;
+    let number = |m: f32| percent(m).trim_end_matches('%').to_owned();
+    let (zr, _) = ui.allocate_exact_size(vec2(92.0, 19.0), Sense::hover());
+    // Screen readers hear a fitted view as "(47.2%)", a chosen one "50%".
+    let spoken = match zoom {
+        None => format!("({})", percent(mag)),
+        Some(z) => percent(z),
+    };
+    let chev = Rect::from_min_size(pos2(zr.right() - 18.0, zr.top()), vec2(18.0, 19.0));
+    // AE: a click on the percentage lets you type any magnification.
+    let text = Rect::from_min_max(
+        pos2(zr.left() + 19.0, zr.top()),
+        pos2(chev.left() - 2.0, zr.bottom()),
+    );
+    if let Some(buf) = edit {
+        let id = ui.id().with("zoom_edit");
+        if let Some(done) = common::rename_field(ui, text, buf, id) {
+            if let Some(z) =
+                done.and_then(|s| s.trim().trim_end_matches('%').trim().parse::<f32>().ok())
+                && z > 0.0
+            {
+                out = Some(Zoom::To((z / 100.0).clamp(
+                    MAGNIFICATIONS[0].0,
+                    MAGNIFICATIONS[MAGNIFICATIONS.len() - 1].0,
+                )));
+            }
+            *edit = None;
+        }
+    } else {
+        let tresp = ui
+            .interact(text, ui.id().with("zoom_text"), Sense::click())
+            .labeled_value(egui::WidgetType::TextEdit, tr("Magnification"), &spoken);
+        // A click or an accessibility focus opens it for typing.
+        if tresp.clicked() || bae_ui::a11y::focus_requested(&tresp) {
+            *edit = Some(number(zoom.unwrap_or(mag)));
+            ui.data_mut(|d| d.remove::<bool>(ui.id().with("zoom_edit")));
+        }
+        ui.painter().text(
+            pos2(zr.left() + 21.0, zr.center().y),
+            Align2::LEFT_CENTER,
+            format!("{} %", number(zoom.unwrap_or(mag))),
+            theme::body(),
+            color::ACCENT,
+        );
+    }
+    let resp = ui
+        .interact(chev, ui.id().with("zoom_menu"), Sense::click())
+        .labeled_value(egui::WidgetType::ComboBox, &spoken, &spoken)
+        .on_hover_text(tr("Magnification percentage popup"));
+    bae_ui::widgets::field_frame(ui.painter(), chev, resp.hovered(), true);
+    icons::paint(
+        ui.painter(),
+        chev.shrink(2.0),
+        Icon::ChevronDown,
+        color::TEXT_STRONG,
+    );
+    common::popup_menu(&resp, &mut |ui| {
+        let fits: &[(Zoom, &str)] = match fit_all {
+            Some(_) => &[(Zoom::Fit, "Fit"), (Zoom::FitUpTo100, "Fit up to 100%")],
+            None => &[(Zoom::FitUpTo100, "Fit up to 100%")],
+        };
+        for (fit, label) in fits {
+            let on = zoom.is_none() && fit_all.is_none_or(|all| all == (*fit == Zoom::Fit));
+            if ui.radio(on, tr(label)).clicked() {
+                out = Some(*fit);
+                ui.close();
+            }
+        }
+        ui.separator();
+        for (m, label) in MAGNIFICATIONS {
+            if ui
+                .radio(zoom.is_some_and(|z| (z - m).abs() < 1e-3), label)
+                .clicked()
+            {
+                out = Some(Zoom::To(m));
+                ui.close();
+            }
+        }
+    });
+    out
+}
+
+/// The preview time in a field. Whether it was clicked, which opens Go to Time.
+pub(crate) fn preview_time(ui: &mut Ui, info: &CompInfo, time: Time) -> bool {
+    let tc = common::timecode(info, time);
+    let (rect, resp) = ui.allocate_exact_size(vec2(70.0, 19.0), Sense::click());
+    bae_ui::widgets::field_frame(ui.painter(), rect, resp.hovered(), true);
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        &tc,
+        theme::small(),
+        color::TEXT_STRONG,
+    );
+    let tip = tr("Preview Time (Click to change Current Time)");
+    resp.labeled_value(egui::WidgetType::Button, tip, &tc)
+        .on_hover_text(tip)
+        .clicked()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn bottom_bar(
     ui: &mut Ui,
@@ -128,90 +259,12 @@ pub(super) fn bottom_bar(
     // AE 26: the magnification in blue ("47.2 %", fitted or not) and its
     // menu button, the resolution, groups of buttons with dividers, the time
     // in a field; the 3D controls at the right only in a comp with 3D layers.
-    let shown = format!("{} %", percent(v.zoom.unwrap_or(mag)).trim_end_matches('%'));
-    let (zr, _) = ui.allocate_exact_size(vec2(92.0, 19.0), Sense::hover());
-    // Screen readers hear a fitted view as "(47.2%)", a chosen one "50%".
-    let spoken = match v.zoom {
-        None => format!("({})", percent(mag)),
-        Some(z) => percent(z),
-    };
-    let chev = Rect::from_min_size(pos2(zr.right() - 18.0, zr.top()), vec2(18.0, 19.0));
-    // AE: a click on the percentage lets you type any magnification.
-    let text = Rect::from_min_max(
-        pos2(zr.left() + 19.0, zr.top()),
-        pos2(chev.left() - 2.0, zr.bottom()),
-    );
-    if let Some(buf) = &mut v.zoom_edit {
-        let id = ui.id().with("zoom_edit");
-        if let Some(done) = common::rename_field(ui, text, buf, id) {
-            if let Some(z) =
-                done.and_then(|s| s.trim().trim_end_matches('%').trim().parse::<f32>().ok())
-                && z > 0.0
-            {
-                v.zoom = Some((z / 100.0).clamp(
-                    MAGNIFICATIONS[0].0,
-                    MAGNIFICATIONS[MAGNIFICATIONS.len() - 1].0,
-                ));
-                v.pan = Vec2::ZERO;
-            }
-            v.zoom_edit = None;
-        }
-    } else {
-        let tresp = ui
-            .interact(text, ui.id().with("zoom_text"), Sense::click())
-            .labeled_value(egui::WidgetType::TextEdit, tr("Magnification"), &spoken);
-        // A click or an accessibility focus opens it for typing.
-        if tresp.clicked() || bae_ui::a11y::focus_requested(&tresp) {
-            v.zoom_edit = Some(
-                percent(v.zoom.unwrap_or(mag))
-                    .trim_end_matches('%')
-                    .to_owned(),
-            );
-            ui.data_mut(|d| d.remove::<bool>(ui.id().with("zoom_edit")));
-        }
-        ui.painter().text(
-            pos2(zr.left() + 21.0, zr.center().y),
-            Align2::LEFT_CENTER,
-            &shown,
-            theme::body(),
-            color::ACCENT,
-        );
+    let fit_all = Some(v.fit_all);
+    if let Some(zoom) = magnification(ui, v.zoom, fit_all, mag, &mut v.zoom_edit) {
+        v.zoom = zoom.value();
+        v.fit_all = matches!(zoom, Zoom::Fit);
+        v.pan = Vec2::ZERO;
     }
-    let resp = ui
-        .interact(chev, ui.id().with("zoom_menu"), Sense::click())
-        .labeled_value(egui::WidgetType::ComboBox, &spoken, &spoken)
-        .on_hover_text(tr("Magnification percentage popup"));
-    bae_ui::widgets::field_frame(ui.painter(), chev, resp.hovered(), true);
-    icons::paint(
-        ui.painter(),
-        chev.shrink(2.0),
-        Icon::ChevronDown,
-        color::TEXT_STRONG,
-    );
-    common::popup_menu(&resp, &mut |ui| {
-        for (all, label) in [(true, "Fit"), (false, "Fit up to 100%")] {
-            if ui
-                .radio(v.zoom.is_none() && v.fit_all == all, tr(label))
-                .clicked()
-            {
-                v.zoom = None;
-                v.fit_all = all;
-                v.pan = Vec2::ZERO;
-                ui.close();
-            }
-        }
-        ui.separator();
-        for (m, label) in MAGNIFICATIONS {
-            if ui
-                .radio(v.zoom.is_some_and(|z| (z - m).abs() < 1e-3), label)
-                .clicked()
-            {
-                v.zoom = Some(m);
-                v.pan = Vec2::ZERO;
-                ui.close();
-            }
-        }
-    });
 
     // Resolution: the comp's (as in Composition Settings), or Auto.
     let factor = super::comp_resolution(cx.stage, &info.path);
@@ -451,26 +504,7 @@ pub(super) fn bottom_bar(
         }
     }
     divider(ui);
-    // Preview time in a field: a click opens Go to Time.
-    let tc = common::timecode(info, time);
-    let (tc_rect, tc_resp) = ui.allocate_exact_size(vec2(70.0, 19.0), Sense::click());
-    bae_ui::widgets::field_frame(ui.painter(), tc_rect, tc_resp.hovered(), true);
-    ui.painter().text(
-        tc_rect.center(),
-        Align2::CENTER_CENTER,
-        &tc,
-        theme::small(),
-        color::TEXT_STRONG,
-    );
-    if tc_resp
-        .labeled_value(
-            egui::WidgetType::Button,
-            tr("Preview Time (Click to change Current Time)"),
-            &tc,
-        )
-        .on_hover_text(tr("Preview Time (Click to change Current Time)"))
-        .clicked()
-    {
+    if preview_time(ui, info, time) {
         crate::dialogs::go_to_time(cx, session);
     }
     divider(ui);
@@ -567,7 +601,7 @@ pub(super) fn bottom_bar(
 }
 
 /// A divider between groups of bar controls.
-fn divider(ui: &mut Ui) {
+pub(crate) fn divider(ui: &mut Ui) {
     ui.add_space(3.0);
     let x = ui.cursor().left();
     ui.painter().vline(

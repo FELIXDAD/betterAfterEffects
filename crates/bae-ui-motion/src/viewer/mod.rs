@@ -22,7 +22,7 @@ use crate::tools::cursor::{self, Hover};
 use crate::tools::{Tool, ViewRequest};
 
 mod adaptive;
-mod bar;
+pub(crate) mod bar;
 mod camera_tool;
 mod camera_tracks;
 pub(crate) use camera_tracks::ZH as TRACKER_ZH;
