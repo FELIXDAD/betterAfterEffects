@@ -18,6 +18,11 @@ fn styled_text_is_as_large_and_where_ae_has_it() {
         if !matches!(fonts.resolve(font), bae_text::FontMatch::Found(_)) {
             continue; // not on this machine
         }
+        // Windows' Arial and Times have small capitals of their own; the numbers
+        // are of the Mac's, which do not.
+        if cfg!(windows) && set.get("caps").and_then(|v| v.as_f64()) == Some(1.0) {
+            continue;
+        }
         let mut doc = TextDocument::new(row["text"].as_str().unwrap(), font, 100.0);
         for (key, v) in set {
             let n = v.as_f64().unwrap_or_default();

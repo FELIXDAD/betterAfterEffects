@@ -475,6 +475,12 @@ fn an_effect_is_told_what_it_reads_is_still_to_change() {
         comp.layers[1].visible = true;
         comp
     };
+    // Compiled before: what every frame draws with. An interactive one waits for
+    // it with nothing in it, and here only the effect above is to be late.
+    let common = scene(RED, read("a", 2, 0., false));
+    renderer
+        .render_frame(&common, &RenderRequest::default())
+        .unwrap();
     bae_render::set_interactive_thread(true);
     for layer in ["a", "none"] {
         let frame = renderer.render_frame(&shown(layer), &RenderRequest::default());
