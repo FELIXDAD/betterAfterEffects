@@ -492,8 +492,7 @@ impl Panel for CharacterPanel {
         });
         ui.add_space(4.0);
         divider(ui);
-        // Scales, baseline shift, tsume (tsume: not drawn by the text engine
-        // yet, greyed).
+        // Scales, baseline shift, tsume.
         fields(ui, |ui| {
             at_x(ui, 5.0);
             for (key, glyph, label, value) in [
@@ -551,7 +550,18 @@ impl Panel for CharacterPanel {
                 tr("Set the tsume for the selected characters"),
             );
             at_x(ui, VALUE_B);
-            disabled_value(ui, "0 %");
+            if let Some(v) = number(
+                ui,
+                &mut gesture,
+                id.with("tsume"),
+                selected.character(|s| s.tsume),
+                "%",
+                0.0..=100.0,
+                0,
+                tr("Set the tsume for the selected characters"),
+            ) {
+                change["tsume"] = json!(v);
+            }
         });
         ui.add_space(4.0);
         divider(ui);

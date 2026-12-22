@@ -158,6 +158,10 @@ pub struct TextStyle {
     pub vertical_scale: f64,
     #[serde(default = "hundred", skip_serializing_if = "is_hundred")]
     pub horizontal_scale: f64,
+    /// Tsume in percent (Character panel): how much of the space beside each
+    /// character, on both of its sides, goes.
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub tsume: f64,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub faux_bold: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -332,6 +336,7 @@ impl TextDocument {
                 baseline_shift: 0.,
                 vertical_scale: 100.,
                 horizontal_scale: 100.,
+                tsume: 0.,
                 faux_bold: false,
                 faux_italic: false,
                 all_caps: false,
