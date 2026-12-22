@@ -8,7 +8,8 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 pub use bae_aex_host::ui::{
-    Align, DrawCmd, HANDLES, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent, UiEventKind,
+    Align, DrawCmd, HANDLES, Interface, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent,
+    UiEventKind,
 };
 use bae_model::PrimPath;
 use parking_lot::Mutex;

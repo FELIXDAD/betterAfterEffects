@@ -10,7 +10,7 @@ use bae_model::{PrimPath, Time};
 use bae_ui::PanelContext;
 use egui::{Color32, CursorIcon, Painter, Rect, Response, Ui};
 
-use crate::effects::plugin_ui::{Asked, Look, Own};
+use crate::effects::plugin_ui::{Asked, Look, Own, interface};
 use crate::render::View;
 use crate::session::SharedSession;
 use crate::tools::Tool;
@@ -106,6 +106,7 @@ pub(crate) fn frame(
                         .collect(),
                     size: [area.width(), area.height()].map(|v| v.round() as i32),
                     scale: ui.pixels_per_point(),
+                    interface: interface(),
                     over: Some(over),
                 },
             };

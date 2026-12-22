@@ -25,12 +25,47 @@ pub struct UiEvent {
     pub frame: [i32; 4],
     /// Pixels per point.
     pub scale: f32,
+    /// What BAE's interface looks like.
+    pub interface: Interface,
     /// Where the pointer is, in the coordinates of `frame`.
     pub point: [i32; 2],
     /// Which click it is in a row (2: a double-click).
     pub clicks: u32,
     /// Keys held.
     pub modifiers: Modifiers,
+}
+
+/// Colours of BAE's interface, which a control is to fit into: red, green,
+/// blue. They change with the skin and the Color Theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Interface {
+    /// Behind the controls.
+    pub panel: [u8; 3],
+    /// Text.
+    pub text: [u8; 3],
+    /// Text of what cannot be used.
+    pub disabled: [u8; 3],
+    /// Values, what is chosen.
+    pub accent: [u8; 3],
+    /// Frames, light edges.
+    pub frame: [u8; 3],
+    /// Buttons.
+    pub button: [u8; 3],
+    /// Fields, dark edges.
+    pub field: [u8; 3],
+}
+
+impl Interface {
+    /// As it is without a skin.
+    pub const DARK: Self = Interface {
+        panel: [0x1d; 3],
+        text: [0xb1; 3],
+        disabled: [0x5a; 3],
+        accent: [0x40, 0x96, 0xf3],
+        frame: [0x3d; 3],
+        button: [0x2a; 3],
+        field: [0x0e; 3],
+    };
 }
 
 /// [`UiEvent::param`] of an effect's handles.
