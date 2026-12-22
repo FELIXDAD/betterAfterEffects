@@ -895,9 +895,12 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                 .attr_names()
                 .into_iter()
                 .filter(|n| n.starts_with("param:"))
-                // The Puppet effect's traced outline is data, shown as its
-                // Mesh group (AE's Auto-traced Shapes has no value).
-                .filter(|n| !(match_name_of == bae_motion::puppet::PUPPET && *n == "param:0006"))
+                // The Puppet effect's traced outline and AE's meshes are data,
+                // shown as its Mesh group (AE's Auto-traced Shapes has no value).
+                .filter(|n| {
+                    let data = matches!(*n, "param:0006" | "param:0007");
+                    !(match_name_of == bae_motion::puppet::PUPPET && data)
+                })
                 .collect();
             params.sort_unstable();
             let match_name = query::static_value(&v, "match_name")

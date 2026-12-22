@@ -36,6 +36,9 @@ own section.
 
 ### AE-PUP-002 · What covers what
 
+- Each traced outline with a pin has its own mesh. A later mesh covers the
+  ones before it (their order in the project), and an Overlap pin does not
+  change that: it only sorts its own mesh.
 - Where the mesh folds over itself, what rests further right covers what rests
   further left, whatever the order of pins or triangles.
 - An Overlap pin takes the triangles with a corner closer than Extent to it,
@@ -48,6 +51,8 @@ own section.
 
 - Expansion `e` moves the outline out by `1.5 e` pixels.
 - Density 1, 5, 10, 12 gave 28, 54, 235, 2026 triangles for 200 × 100 pixels.
+  It goes by mesh, not by area: 10 gave 192 triangles for each of two 90 × 100
+  outlines in one layer.
 - On Transparent changed nothing in the Advanced engine.
 
 ### AE-PUP-004 · In a project
@@ -87,8 +92,6 @@ outline in `fpms`, the pins on its vertices and the Density, and `PEdt` with
 it: a makeshift mesh with the pins on it is enough. It does nothing with an
 empty `fpms`. In shape and text layers the
 effect works in composition pixels.
-
-Not measured: which of two meshes is in front.
 
 ### AE-PUP-005 · The Legacy engine
 

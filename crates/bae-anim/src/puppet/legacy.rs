@@ -55,9 +55,7 @@ impl Rig {
         let mut rig = Rig::default();
         for (mesh, on) in mesh.pieces(&on) {
             let from = rig.mesh.rest.len();
-            let tris = mesh.tris.iter().map(|t| t.map(|v| v + from as u32));
-            rig.mesh.tris.extend(tris);
-            rig.mesh.rest.extend(&mesh.rest);
+            rig.join(&mesh);
             rig.legacy.push(Part {
                 vertices: from..rig.mesh.rest.len(),
                 solver: (on.len() > 1).then(|| Solver::new(&mesh, &on, pins)),

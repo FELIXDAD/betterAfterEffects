@@ -465,12 +465,20 @@ fn makeshift<'a>(
             on[i].push(pin);
         }
     }
-    outlines
+    let mut on: Vec<_> = outlines
         .iter()
         .zip(on)
         .filter(|(_, on)| !on.is_empty() || pins.is_empty())
         // Without any, one for Overlap pins.
         .take(if pins.is_empty() { 1 } else { usize::MAX })
+        .collect();
+    // A later mesh covers the ones before it: in the pins' order.
+    let first = |on: &[&PrimTree]| {
+        pins.iter()
+            .position(|p| on.iter().any(|o| std::ptr::eq(*p, *o)))
+    };
+    on.sort_by_key(|(_, on)| first(on));
+    on.into_iter()
         .map(|(outline, pins)| {
             let ([left, top], [right, bottom]) = bounds(outline);
             let grow = reach(expansion, false);

@@ -231,3 +231,59 @@ fn command_dragging_a_pin_records_its_motion() {
     // 60 px right of the solid's centre (layer pixels).
     assert!(close(vec2v(Some(last.value.clone())), [160.0, 50.0]));
 }
+
+/// A pin added where others have moved the layer takes hold of what shows
+/// there, not of what was there: the picture stays. Beside the mesh a click
+/// adds none, neither to the layer behind; beyond the layer's own place it
+/// does where the mesh is.
+#[test]
+fn a_pin_goes_on_the_mesh_as_it_is() {
+    let mut h = H::new();
+    let behind = h.solid([600.0, 340.0], [320.0, 180.0]);
+    // Comp x 220…420, y 130…230.
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    let r = h.click(320.0, 180.0, Modifiers::NONE);
+    h.apply(&r);
+    h.drag_to((320.0, 180.0), (440.0, 180.0), Modifiers::NONE);
+    let r = h.release((440.0, 180.0), Modifiers::NONE);
+    h.apply(&r);
+    h.frame(Vec::new(), Modifiers::NONE);
+    // The mesh is 120 px further right.
+    let r = h.click(500.0, 160.0, Modifiers::NONE);
+    assert_eq!(r.invocations.len(), 1, "{:?}", r.invocations);
+    h.apply(&r);
+    let effect = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    let pins = bae_motion::puppet::pins_of(&h.stage, &effect);
+    assert_eq!(pins.len(), 2);
+    let rest = vec2v(h.value(&pins[1], "rest"));
+    assert!(
+        (rest[0] - 160.0).abs() < 1e-6 && (rest[1] - 30.0).abs() < 1e-6,
+        "{rest:?}"
+    );
+    let ev = bae_anim::evaluate_comp(&h.stage, &h.comp, bae_model::Time::ZERO).unwrap();
+    let pins = bae_anim::puppet::pins(&ev.layer(&solid).unwrap().effects[0].children);
+    let by = pins[1].position - pins[1].rest;
+    assert!((by.x - 120.0).abs() < 1e-6 && by.y.abs() < 1e-6, "{by}");
+    // Where the layer was, with the other one behind.
+    let r = h.click(240.0, 160.0, Modifiers::NONE);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert!(bae_motion::effect::effects_of(&h.stage, &behind).is_empty());
+}
+
+/// The selected layer gets the pin, though another one covers it.
+#[test]
+fn a_pin_goes_on_the_selected_layer() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    let over = h.solid([600.0, 340.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    let r = h.click(320.0, 180.0, Modifiers::NONE);
+    h.apply(&r);
+    assert_eq!(bae_motion::effect::effects_of(&h.stage, &solid).len(), 1);
+    assert!(bae_motion::effect::effects_of(&h.stage, &over).is_empty());
+}

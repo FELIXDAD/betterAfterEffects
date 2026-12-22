@@ -10,8 +10,9 @@
 //! layers' pins are drawn in AE's colours: yellow Position pins, red Starch,
 //! blue Overlap; selected pins are filled.
 
-use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
+use bae_anim::puppet::{Pin, Rig, point_at};
+use bae_anim::{EvaluatedComp, EvaluatedLayer};
 use bae_model::{PrimPath, PrimType, Time, Value};
 use bae_motion::query;
 use bae_ui::PanelContext;
@@ -210,8 +211,8 @@ fn edit_pins(
 }
 
 /// Stores the outlines the renderer traced for Puppet effects that have none
-/// yet (AE's Create Puppet Mesh, one undo step): from then on every render
-/// builds the same mesh.
+/// yet (AE's Create Puppet Mesh): from then on every render builds the same
+/// mesh.
 fn store_traces(ui: &Ui, cx: &mut PanelContext<'_>, comp: &EvaluatedComp) {
     use bae_effects::effects::puppet::{OUTLINES, take_trace, tracing};
     for e in comp
@@ -227,10 +228,10 @@ fn store_traces(ui: &Ui, cx: &mut PanelContext<'_>, comp: &EvaluatedComp) {
             _ => false,
         };
         if !stored && let Some(outlines) = take_trace(&e.path) {
-            cx.invoke_with(
-                "puppet.set_mesh",
-                serde_json::json!({ "effect": e.path, "outlines": outlines }),
-            );
+            // No step of its own: undoing the pin takes it along.
+            let mut params = serde_json::json!({ "effect": e.path, "outlines": outlines });
+            params[bae_model::BY_ITSELF] = true.into();
+            cx.invoke_with("puppet.set_mesh", params);
         }
     }
     if tracing() {
@@ -245,26 +246,32 @@ pub(crate) struct PuppetFrame {
     pub cursor: Option<CursorIcon>,
 }
 
-/// Mesh ▸ Show: the `selected` layers' Puppet meshes, deformed by their pins.
-fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painter: &Painter) {
-    use bae_effects::effects::puppet::{DENSITY, EXPANSION, REFINEMENT, rig};
-    let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(250, 215, 40, 150));
-    for layer in crate::common::layers_in(comp, selected) {
-        let Some((min, max)) = crate::render::effect_bounds(comp, layer) else {
-            continue;
-        };
-        for e in layer
-            .effects
-            .iter()
-            .filter(|e| e.match_name == bae_render::puppet::PUPPET_EFFECT)
-        {
+/// A Puppet effect's mesh at the frame.
+struct Posed {
+    rig: std::sync::Arc<Rig>,
+    pins: Vec<Pin>,
+    legacy: bool,
+    /// Where its vertices are (effect input pixels).
+    to: Vec<DVec2>,
+}
+
+/// The meshes of a layer's Puppet effects.
+fn meshes(comp: &EvaluatedComp, layer: &EvaluatedLayer) -> Vec<Posed> {
+    use bae_effects::effects::puppet::{DENSITY, ENGINE, EXPANSION, REFINEMENT, rig};
+    let Some((min, max)) = crate::render::effect_bounds(comp, layer) else {
+        return Vec::new();
+    };
+    let bounds = bae_render::IRect::new(
+        min.x.floor() as i32,
+        min.y.floor() as i32,
+        max.x.ceil() as i32,
+        max.y.ceil() as i32,
+    );
+    let puppets = layer.effects.iter();
+    puppets
+        .filter(|e| e.match_name == bae_render::puppet::PUPPET_EFFECT)
+        .map(|e| {
             let num = |id: u32, d: f64| e.param(id).and_then(Value::as_f64).unwrap_or(d);
-            let bounds = bae_render::IRect::new(
-                min.x.floor() as i32,
-                min.y.floor() as i32,
-                max.x.ceil() as i32,
-                max.y.ceil() as i32,
-            );
             let pins = bae_render::puppet::pins(&e.children);
             let rig = rig(
                 &pins,
@@ -273,15 +280,30 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
                 num(DENSITY, 10.0),
                 num(EXPANSION, 3.0),
             );
-            let at: Vec<Pos2> = rig
-                .pose(&pins, num(REFINEMENT, 20.0))
+            Posed {
+                to: rig.pose(&pins, num(REFINEMENT, 20.0)),
+                legacy: num(ENGINE, 2.0) == 1.0,
+                rig,
+                pins,
+            }
+        })
+        .collect()
+}
+
+/// Mesh ▸ Show: the `selected` layers' Puppet meshes, deformed by their pins.
+fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painter: &Painter) {
+    let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(250, 215, 40, 150));
+    for layer in crate::common::layers_in(comp, selected) {
+        for mesh in meshes(comp, layer) {
+            let at: Vec<Pos2> = mesh
+                .to
                 .into_iter()
                 .map(|p| {
                     let w = layer.effect_to_comp().transform_point3(p.extend(0.0));
                     view.to_screen(DVec2::new(w.x, w.y))
                 })
                 .collect();
-            for t in &rig.mesh.tris {
+            for t in &mesh.rig.mesh.tris {
                 let [a, b, c] = t.map(|i| at[i as usize]);
                 painter.line_segment([a, b], stroke);
                 painter.line_segment([b, c], stroke);
@@ -289,6 +311,55 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
             }
         }
     }
+}
+
+/// Where a click at `pos` puts a pin of `kind`: the layer, the place in its
+/// effect's pixels and the point of the undeformed layer that shows there. A
+/// selected layer comes before the ones over it, and where its mesh is counts,
+/// not where the layer was.
+fn target(
+    cx: &PanelContext<'_>,
+    comp: &EvaluatedComp,
+    view: &View,
+    pos: Pos2,
+    kind: &str,
+    selected: &[PrimPath],
+) -> Option<(PrimPath, DVec2, DVec2)> {
+    let c = view.to_comp(pos);
+    let under: Vec<PrimPath> = super::select_tool::layers_at(cx.stage, comp, view, pos).collect();
+    // The meshes the pins would go on. With one selected a click beside it is
+    // not for the layers behind.
+    let mut chosen = Vec::new();
+    for layer in crate::common::layers_in(comp, selected) {
+        if layer.visible && !query::is_locked(cx.stage, &layer.path) {
+            chosen.push((layer, meshes(comp, layer).into_iter().next()));
+        }
+    }
+    let pinned = |m: &Posed| m.pins.iter().any(|p| p.kind.deforms());
+    if !chosen.iter().any(|(_, m)| m.as_ref().is_some_and(pinned)) {
+        let others = under.iter().filter(|l| !selected.contains(l));
+        let others = others.filter_map(|l| comp.layer(l));
+        chosen.extend(others.map(|l| (l, meshes(comp, l).into_iter().next())));
+    }
+    chosen.into_iter().find_map(|(layer, mesh)| {
+        let to_effect = layer.effect_to_comp().inverse();
+        let at = to_effect.transform_point3(c.extend(0.0)).truncate();
+        // Overlap pins, and the Legacy engine's Starch pins, go on the layer
+        // as it rests.
+        let moved = mesh.filter(|m| match kind {
+            "overlap" => false,
+            "starch" => !m.legacy && pinned(m),
+            _ => pinned(m),
+        });
+        let rest = match moved {
+            Some(m) => {
+                let order = m.rig.drawing_order(&m.pins);
+                point_at(&m.rig.mesh, &m.to, &order, at)?
+            }
+            None => under.contains(&layer.path).then_some(at)?,
+        };
+        at.is_finite().then(|| (layer.path.clone(), at, rest))
+    })
 }
 
 /// One frame of the Puppet tools over `comp` seen through `view`, showing
@@ -453,15 +524,8 @@ pub(crate) fn frame(
                         .collect(),
                 });
             }
-        } else if let Some(layer) = super::select_tool::hit_layer(cx.stage, comp, view, p)
-            && let Some(l) = comp.layer(&layer)
-        {
+        } else if let Some((layer, at, rest)) = target(cx, comp, view, p, kind, selected) {
             // A new pin where the click is on the layer.
-            let c = view.to_comp(p);
-            let at = l
-                .effect_to_comp()
-                .inverse()
-                .transform_point3(DVec3::new(c.x, c.y, 0.0));
             session.lock().selected_layers = vec![layer.clone()];
             state.selected.clear();
             let (expansion, density) = {
@@ -475,6 +539,7 @@ pub(crate) fn frame(
                     "layer": layer,
                     "pin_type": kind,
                     "at": [at.x, at.y],
+                    "rest": [rest.x, rest.y],
                     "time": query::to_key_time(cx.stage, &layer, now),
                     "expansion": expansion,
                     "density": density,

@@ -29,6 +29,10 @@ pub struct AddPinParams {
     pub pin_type: String,
     /// Position in full-resolution composition pixels on shapes and text or layer pixels otherwise.
     pub at: [f64; 2],
+    /// The point of the undeformed layer that shows at `at`, where other pins have moved it from
+    /// there; `at` itself when left out.
+    #[serde(default)]
+    pub rest: Option<[f64; 2]>,
     /// Layer time of the Position keyframe.
     #[serde(default)]
     pub time: Time,
@@ -84,7 +88,7 @@ impl Command for AddPin {
         create(tx, &pin, PrimType::PUPPET_PIN, None)?;
         set(tx, &pin, "name", Value::String(format!("{title} {n}")))?;
         set(tx, &pin, "pin_type", Value::Enum(p.pin_type.clone()))?;
-        set(tx, &pin, "rest", Value::Vec2(p.at))?;
+        set(tx, &pin, "rest", Value::Vec2(p.rest.unwrap_or(p.at)))?;
         set(tx, &pin, "position", Value::Vec2(p.at))?;
         // AE keys a new pin's properties at once: Position, and a Bend or
         // Advanced pin's Rotation and Scale.

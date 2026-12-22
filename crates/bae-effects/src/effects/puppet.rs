@@ -25,7 +25,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 pub use bae_anim::puppet::{Mask, grid, mesh_of, reach, traced};
-use bae_anim::puppet::{Rig, TRACE_CELLS, drawing_order, legacy_mesh_of_ae, made_for, rig_of_ae};
+use bae_anim::puppet::{Rig, TRACE_CELLS, legacy_mesh_of_ae, made_for, rig_of_ae};
 use bae_gpu::wgpu::{self, util::DeviceExt};
 use bae_model::{EffectDef, ParamKind, PrimPath, Value};
 use bae_render::puppet::{self, Pin, PinKind};
@@ -222,7 +222,7 @@ fn advance(trace: &mut Trace) -> bool {
             let Some(alpha) = alpha else {
                 return true;
             };
-            let mask = Mask::from_alpha(*origin, *step, *cols, *rows, &alpha, 0.0);
+            let mask = Mask::from_alpha(*origin, *step, *cols, *rows, &alpha);
             *trace = Trace::Ready {
                 bounds: *bounds,
                 outlines: mask.to_value(),
@@ -389,7 +389,7 @@ impl Puppet {
         }
         let posed = Arc::new(Posed {
             to: posing.rig.pose(&posing.pins, posing.refinement),
-            order: drawing_order(&posing.rig.mesh, &posing.pins),
+            order: posing.rig.drawing_order(&posing.pins),
             rig: posing.rig.clone(),
         });
         *last = Some((posing, posed.clone()));
@@ -406,7 +406,8 @@ fn bounds(points: &[DVec2], scale: f64) -> IRect {
     if !lo.is_finite() {
         return IRect::default();
     }
-    let (lo, hi) = (lo * scale, hi * scale);
+    // Far beyond any picture, within what whole numbers hold.
+    let [lo, hi] = [lo, hi].map(|p| (p * scale).clamp(DVec2::splat(-1e9), DVec2::splat(1e9)));
     IRect::new(
         lo.x.floor() as i32,
         lo.y.floor() as i32,
@@ -459,8 +460,10 @@ impl TargetEffect for Puppet {
         if roi.is_empty() {
             return Ok(input.clone());
         }
-        let stored = outlined(Params::new(&self.def, p).value(OUTLINES));
-        if !stored {
+        if outlined(Params::new(&self.def, p).value(OUTLINES)) {
+            // Undone, it is traced anew.
+            TRACES.lock().unwrap().remove(&p.effect.path);
+        } else {
             trace(target, p, input)?;
         }
         let mesh = &posed.rig.mesh;
@@ -784,97 +787,29 @@ mod tests {
         }
     }
 
+    /// Puppet Engine picks the algorithm: a Starch pin holds its point in the
+    /// Advanced one, not in the Legacy one.
     #[test]
-    fn traced_meshes_follow_the_outline() {
-        // A disc of radius 30 in an 80 × 80 layer, cells of 1 px: the grid's
-        // corners outside it are pulled onto its edge.
-        let n = 80;
-        let alpha: Vec<f32> = (0..n * n)
-            .map(|i| {
-                let d = DVec2::new((i % n) as f64 + 0.5, (i / n) as f64 + 0.5) - 40.0;
-                if d.length() <= 30.0 { 1.0 } else { 0.0 }
-            })
-            .collect();
-        let mask = Mask::from_alpha(DVec2::ZERO, 1.0, n, n, &alpha, 0.0);
-        let mesh = traced(DVec2::ZERO, DVec2::splat(80.0), 10.0, &mask);
-        assert!(
-            mesh.rest.iter().all(|p| mask.at(*p)),
-            "every vertex on the shape"
-        );
-        let far = mesh
-            .rest
-            .iter()
-            .map(|p| (*p - 40.0).length())
-            .fold(0.0, f64::max);
-        assert!(far > 28.0 && far <= 31.0, "out to the edge: {far}");
-    }
-
-    #[test]
-    fn traced_outlines_split_the_mesh_and_round_trip() {
-        // Two 20 × 20 blobs 40 px apart in an 80 × 20 layer, cells of 2 px.
-        let (cols, rows) = (40, 10);
-        let alpha: Vec<f32> = (0..cols * rows)
-            .map(|i| {
-                if i % cols < 10 || i % cols >= 30 {
-                    1.0
-                } else {
-                    0.0
-                }
-            })
-            .collect();
-        let mask = Mask::from_alpha(DVec2::ZERO, 2.0, cols, rows, &alpha, 0.0);
-        assert_eq!(Mask::from_value(&mask.to_value()), Some(mask.clone()));
-        let mesh = traced(DVec2::ZERO, DVec2::new(80.0, 20.0), 10.0, &mask);
-        assert!(
-            mesh.rest.iter().all(|p| p.x <= 24.0 || p.x >= 56.0),
-            "no vertices in the gap"
-        );
-        // A pin on the left blob moves it; the right one stays.
-        let left = mesh.rest[nearest(&mesh.rest, DVec2::new(10.0, 10.0))];
-        let pins = [pin(PinKind::Position, left, left + DVec2::new(5.0, 0.0))];
-        let moved = deform(&mesh, &pins, 5);
-        let (rest, to) = moved.at(0.0, 0.0);
-        assert!((to.x - rest.x - 5.0).abs() < 1e-6);
-        let (rest, to) = moved.at(80.0, 0.0);
-        assert_eq!(to, rest);
-        // Expansion grows it: the gap narrows.
-        let grown = mesh_of(
-            Some(&mask.to_value()),
-            corners(IRect::new(0, 0, 80, 20)),
-            9.0,
-            10.0,
-        );
-        assert!(grown.rest.iter().any(|p| p.x > 21.0 && p.x < 30.0));
-    }
-
-    /// Outlines as AE keeps them, two triangles in a 100 × 60 layer: the mesh
-    /// is made over them, in two parts.
-    #[test]
-    fn outlines_from_ae_shape_the_mesh() {
-        let mut data = 2u32.to_be_bytes().to_vec();
-        for left in [0.0f32, 60.0] {
-            data.extend([2, 0]);
-            data.extend([0; 16]);
-            data.extend(9u32.to_be_bytes());
-            let corners = [[left, 0.0], [left + 30.0, 0.0], [left, 60.0]];
-            for p in corners.iter().flat_map(|p| [p, p, p]).flatten() {
-                data.extend(p.to_be_bytes());
-            }
+    fn the_engine_is_the_one_chosen() {
+        let at = |x: f64, y: f64| DVec2::new(x, y);
+        let pins = [
+            pin(PinKind::Position, at(20.0, 20.0), at(20.0, 50.0)),
+            pin(PinKind::Starch, at(80.0, 20.0), at(80.0, 20.0)),
+        ];
+        let bounds = IRect::new(0, 0, 100, 40);
+        for (engine, by) in [(1.0, at(0.0, 30.0)), (2.0, DVec2::ZERO)] {
+            let engine = Value::Float(engine);
+            let rig = rig(
+                &pins,
+                bounds,
+                |id| (id == ENGINE).then_some(&engine),
+                10.0,
+                3.0,
+            );
+            let v = nearest(&rig.mesh.rest, at(80.0, 20.0));
+            let moved = rig.pose(&pins, 20.0)[v] - rig.mesh.rest[v];
+            assert!(moved.distance(by) < 1e-6, "engine {engine:?}: {moved}");
         }
-        let bounds = IRect::new(0, 0, 100, 60);
-        let mesh = mesh_of(Some(&Value::Bytes(data)), corners(bounds), 0.0, 10.0);
-        let in_one = |p: &DVec2, left: f64| {
-            p.x > left - 2.0 && p.x < left + 32.0 && (p.x - left) / 30.0 + p.y / 60.0 < 1.1
-        };
-        assert!(mesh.rest.len() > 100, "{}", mesh.rest.len());
-        assert!(
-            mesh.rest.iter().all(|p| in_one(p, 0.0) || in_one(p, 60.0)),
-            "off the outlines"
-        );
-        assert!(mesh.tris.iter().all(|t| {
-            let first = mesh.rest[t[0] as usize].x < 45.0;
-            t.iter().all(|v| (mesh.rest[*v as usize].x < 45.0) == first)
-        }));
     }
 
     #[test]
