@@ -29,6 +29,7 @@ impl WavWriter {
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         std::fs::create_dir_all(dir)?;
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut temp = tempfile::Builder::new();
         // Temporary files are the user's alone; this one becomes the export,
         // which others may read (a shared folder).
