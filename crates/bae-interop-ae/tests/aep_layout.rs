@@ -451,6 +451,34 @@ fn every_shape_item_is_laid_out_as_ae() {
     }
 }
 
+/// Fields 2 to 7 of every record list's header (`lhd3`).
+fn list_headers(nodes: &[Node<'_>], out: &mut Vec<Vec<u32>>) {
+    for n in nodes {
+        if n.id == *b"lhd3" {
+            out.push(words(&n.data[8..32]));
+        }
+        list_headers(&n.children, out);
+    }
+}
+
+/// long_lists (build_long_lists.jsx): a list's header has room for as many
+/// keyframes or path points as there are. AE does not open a file with less.
+#[test]
+fn long_lists_are_laid_out_as_ae() {
+    let (compared, _) = compare("long_lists");
+    assert!(compared >= 6, "{compared} streams compared");
+    let theirs = fixture("long_lists");
+    let mut lists = vec![];
+    list_headers(&top(&written_by_bae("long_lists", &theirs)), &mut lists);
+    let counts: Vec<u32> = lists.iter().map(|h| h[0]).collect();
+    for n in [40, 6, 9, 13, 900, 7, 30] {
+        assert!(counts.contains(&n), "{n}: {counts:?}");
+    }
+    for h in lists {
+        assert!(h[5] >= h[0] && h[5] == h[1] * h[3], "{h:?}");
+    }
+}
+
 /// puppet and puppet_layers: a Puppet effect's settings and pins.
 #[test]
 fn puppet_pins_are_laid_out_as_ae() {

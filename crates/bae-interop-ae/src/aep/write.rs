@@ -110,14 +110,16 @@ impl Chunks {
         self.view();
         self.view();
     }
+    /// Its header says for how many records AE sets room aside, `alignment`
+    /// at a time. With less than there are, AE says the file is damaged and
+    /// does not open it (6 keyframes with room for 4).
     fn records(&mut self, size: u32, alignment: u32, data: &[u8]) {
-        self.grouped_records(size, alignment, 1, data);
-    }
-    fn grouped_records(&mut self, size: u32, alignment: u32, group: u32, data: &[u8]) {
+        let count = (data.len() / size as usize) as u32;
+        let group = count.div_ceil(alignment).max(1);
         let mut list = Self::default();
         let mut h = [0; 52];
         word(&mut h, 0, 0x00d00bee);
-        word(&mut h, 8, (data.len() / size as usize) as u32);
+        word(&mut h, 8, count);
         for (i, n) in [group, size, alignment, 1, alignment * group]
             .into_iter()
             .enumerate()
