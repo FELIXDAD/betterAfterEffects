@@ -3081,7 +3081,10 @@ impl Builder<'_, '_> {
             // In the layer's space, as large as it stands in the scene.
             let m = layer.matrix_3d.unwrap_or_default();
             let size = m.x_axis.length().max(m.y_axis.length());
-            Placement::Affine(scale_affine(size))
+            let Rect { x0, y0, x1, y1 } = content_rect;
+            let area = (x1 - x0) * (y1 - y0);
+            let most = scale * (SHADOW_TEXELS / area.max(1.0)).sqrt();
+            Placement::Affine(scale_affine(size.min(most)))
         } else {
             placement(comp, layer, motion_samples, &content_rect, scale)
         };
@@ -3188,6 +3191,21 @@ impl Builder<'_, '_> {
         };
         if layer_bounds.is_empty() {
             return Ok(None);
+        }
+        if pass == LayerPass::Shadow {
+            // Nothing crops it to the frame: a large layer is drawn coarser.
+            let coarser = bounds_chain
+                .iter()
+                .map(|b| {
+                    let (w, h) = (f64::from(b.width()), f64::from(b.height()));
+                    (w.max(h) / MAX_SOURCE_SIDE).max((w * h / SHADOW_TEXELS).sqrt())
+                })
+                .fold(1.0, f64::max)
+                .ceil();
+            if coarser > 1.0 {
+                let scale = scale * coarser;
+                return self.plan_layer(comp, index, canvas, scale, depth, visiting, pass);
+            }
         }
         // Destination bounds in composite units, grown by the edge ramp: one
         // target texel, or one layer texel when the layer is magnified.
@@ -5028,6 +5046,8 @@ pub fn source_density(transform: &DAffine2, resolution_scale: f64, roi: IRect) -
 /// Sources up to this many texels are rendered whole (see the source node).
 const WHOLE_SOURCE_TEXELS: f64 = 2048.0 * 2048.0;
 const MAX_SOURCE_SIDE: f64 = 8192.0;
+/// The most texels a layer that casts a shadow is drawn at for it.
+const SHADOW_TEXELS: f64 = 4096.0 * 4096.0;
 
 /// `density` (texels per layer pixel) made usable: finite, within [1/64, 16]
 /// and within the GPU texture limit for `roi` (layer pixels). Snapped to

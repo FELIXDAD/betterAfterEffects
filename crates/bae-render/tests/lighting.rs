@@ -665,8 +665,47 @@ fn material_options_follow_the_renderer() {
     }
 }
 
-/// A picture drawn as a shape layer (an opaque card).
+/// A picture drawn as a shape layer (an opaque card), at the size asked for.
 struct Card;
+
+struct Sheet([u32; 2]);
+
+impl bae_render::LayerSource for Sheet {
+    fn size(&self) -> [u32; 2] {
+        self.0
+    }
+
+    fn content_hash(&self, _: Time) -> u64 {
+        1
+    }
+
+    fn render(
+        &self,
+        ctx: &mut bae_render::EncodeContext<'_>,
+        request: &bae_render::source::SourceRequest,
+    ) -> Result<bae_render::GpuImage, bae_render::RenderError> {
+        use bae_gpu::wgpu;
+        let image = ctx.allocate(request.roi, 1.0 / request.scale)?;
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &image.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        Ok(image)
+    }
+}
 
 impl bae_render::source::SourceProvider for Card {
     fn id(&self) -> &str {
@@ -677,8 +716,7 @@ impl bae_render::source::SourceProvider for Card {
         &self,
         content: &bae_render::CustomContent,
     ) -> Result<Arc<dyn bae_render::LayerSource>, bae_render::RenderError> {
-        let size = content.size.unwrap();
-        Ok(Arc::new(bae_render::bars::ColorBars::new(size, None)))
+        Ok(Arc::new(Sheet(content.size.unwrap())))
     }
 }
 
@@ -709,6 +747,30 @@ fn card(size: [u32; 2]) -> LayerContent {
         hash: 1,
         data: Arc::new(()),
     })
+}
+
+fn pass_effect() -> bae_render::RenderEffect {
+    bae_render::RenderEffect {
+        path: p("/comps/main/layers/caster/effects/pass"),
+        effect: "test.pass".into(),
+        enabled: true,
+        params: Vec::new(),
+    }
+}
+
+/// The caster's top left corner.
+fn mask(width: f64, height: f64) -> bae_render::RenderMask {
+    bae_render::RenderMask {
+        path: p("/comps/main/layers/caster/masks/m"),
+        shape: bae_render::fixture::rect_path(0.0, 0.0, width, height),
+        mode: bae_render::MaskMode::Add,
+        inverted: false,
+        opacity: 1.0,
+        feather: [0.0, 0.0],
+        expansion: 0.0,
+        linear_falloff: false,
+        motion: Vec::new(),
+    }
 }
 
 fn shadow_renderer(gpu: Arc<GpuContext>) -> Renderer {
@@ -742,12 +804,7 @@ fn a_shape_with_effects_casts_its_own_shadow() {
             * DMat4::from_rotation_z(0.2),
     );
     let plain = draw(&comp);
-    comp.layers[0].effects = vec![bae_render::RenderEffect {
-        path: p("/comps/main/layers/caster/effects/pass"),
-        effect: "test.pass".into(),
-        enabled: true,
-        params: Vec::new(),
-    }];
+    comp.layers[0].effects = vec![pass_effect()];
     let filtered = draw(&comp);
     let shadow = plain
         .data
@@ -785,17 +842,7 @@ fn masks_cut_the_shadow() {
         );
         // The lamp is above on the left: the caster's lower right corner
         // throws the shadow at (185, 185).
-        comp.layers[0].masks = vec![bae_render::RenderMask {
-            path: p("/comps/main/layers/caster/masks/m"),
-            shape: bae_render::fixture::rect_path(0.0, 0.0, 60.0, 30.0),
-            mode: bae_render::MaskMode::Add,
-            inverted: false,
-            opacity: 1.0,
-            feather: [0.0, 0.0],
-            expansion: 0.0,
-            linear_falloff: false,
-            motion: Vec::new(),
-        }];
+        comp.layers[0].masks = vec![mask(60.0, 30.0)];
         let cut = render(&mut r, &comp);
         assert!(cut.px(185, 185)[0] > 60, "lit: {:?}", cut.px(185, 185));
         assert!(cut.px(185, 130)[0] < 4, "shadow: {:?}", cut.px(185, 130));
@@ -832,5 +879,61 @@ fn layers_outside_the_frame_cast_shadows() {
             img.px(160, 100)
         );
         assert!(img.px(60, 100)[0] > 60, "lit: {:?}", img.px(60, 100));
+    }
+}
+
+/// Whatever their size, the picture a shadow is cut from fits the GPU.
+#[test]
+fn enormous_layers_cast_shadows() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = shadow_renderer(gpu);
+    let mut comp = shadow_scene(0.0, 100.0, 0.0);
+    comp.lights[0].world.w_axis = DVec3::new(-300.0, 100.0, -150.0).extend(1.0);
+    let solid = LayerContent::Solid {
+        color: [1.0; 4],
+        width: 30000,
+        height: 60,
+    };
+    // Each ends at the frame's left edge, its shadow at x = 100 to 220.
+    for (what, content, size, times, effect, masked) in [
+        (
+            "50 times its size",
+            card([1000, 60]),
+            1000.0,
+            50.0,
+            false,
+            false,
+        ),
+        ("with a mask", card([1000, 60]), 1000.0, 50.0, false, true),
+        (
+            "with an effect",
+            card([1000, 60]),
+            1000.0,
+            50.0,
+            true,
+            false,
+        ),
+        ("a long line", card([30000, 60]), 30000.0, 1.0, false, true),
+        ("a wide solid", solid.clone(), 30000.0, 1.0, true, false),
+        ("a wide masked solid", solid, 30000.0, 1.0, false, true),
+    ] {
+        let layer = &mut comp.layers[0];
+        layer.content = content;
+        layer.effects = if effect {
+            vec![pass_effect()]
+        } else {
+            Vec::new()
+        };
+        layer.masks = if masked {
+            vec![mask(30000.0, 60.0)]
+        } else {
+            Vec::new()
+        };
+        layer.matrix_3d = Some(
+            DMat4::from_translation(DVec3::new(-40.0 - size * times, 70.0, -75.0))
+                * DMat4::from_scale(DVec3::new(times, times, 1.0)),
+        );
+        let img = render(&mut r, &comp);
+        assert!(img.px(160, 100)[0] < 4, "{what}: {:?}", img.px(160, 100));
     }
 }
