@@ -154,6 +154,21 @@ fn arbitrary_insertions_then_arbitrary_subsets_preserve_the_order() {
     }
 }
 
+/// Until each has all of the other's: a computer may join or repeat something
+/// when it gets the other's edits.
+fn exchange(a: &mut Stage, b: &mut Stage) {
+    let send = |from: &Stage, to: &mut Stage| {
+        for layer in from.sublayers() {
+            let has = to.sublayer(layer.id()).unwrap().version();
+            let update = layer.export_updates(&has).unwrap();
+            to.import_updates(layer.id(), &update).unwrap();
+        }
+    };
+    for _ in 0..3 {
+        send(a, b);
+        send(b, a);
+    }
+}
 fn sync(s: &Stage, peer: &mut Stage) {
     for layer in s.sublayers() {
         let v = peer.sublayer(layer.id()).unwrap().version();
@@ -321,17 +336,7 @@ fn a_layer_accepted_while_somebody_changes_it_stays_one() {
             "prim.create",
             json!({"path":mask,"prim_type":"Mask"}),
         );
-        let update = |from: &Stage, to: &mut Stage| {
-            for layer in from.sublayers() {
-                let has = to.sublayer(layer.id()).unwrap().version();
-                let update = layer.export_updates(&has).unwrap();
-                to.import_updates(layer.id(), &update).unwrap();
-            }
-        };
-        for _ in 0..3 {
-            update(&a, &mut b);
-            update(&b, &mut a);
-        }
+        exchange(&mut a, &mut b);
         for (who, stage) in [("a", &a), ("b", &b)] {
             assert_eq!(items(stage), original, "round {round}, {who}");
             let view = stage.prim(layer).unwrap();
@@ -341,6 +346,84 @@ fn a_layer_accepted_while_somebody_changes_it_stays_one() {
             assert_eq!(value("name"), Some(name), "round {round}, {who}");
             assert_eq!(stage.children(layer), [path(&mask)], "round {round}, {who}");
         }
+    }
+}
+
+/// The agent on one computer goes on proposing at the moment somebody accepts
+/// or rejects, on another, what it has proposed so far.
+#[test]
+fn what_an_agent_proposes_while_somebody_decides_stays() {
+    let reg = registry();
+    let maker = AuthorId::new("agent:maker").unwrap();
+    for decide in ["proposal.accept", "proposal.reject"] {
+        let mut a = base(&reg);
+        propose(&reg, &mut a, "agent/a", "p", 3, "Layer");
+        let kept = path("/items/kept");
+        create(&reg, &mut a, "/items/kept", "Layer", 0);
+        a.set_edit_target(&id("agent/a")).unwrap();
+        let opacity = |v: f64| json!({"path":kept,"attr":"opacity","value":Value::Float(v)});
+        reg.execute(&mut a, &maker, "attr.set", opacity(40.0))
+            .unwrap();
+        a.set_edit_target(&SublayerId::root()).unwrap();
+        let mut b = a.snapshot_reader()().unwrap();
+        a.set_names_apart(true);
+        b.set_names_apart(true);
+        b.set_edit_target(&id("agent/a")).unwrap();
+
+        let all = json!({"sublayer":"agent/a"});
+        run(&reg, &mut a, decide, all.clone());
+        // One more layer, and masks on the layer it changed and on one it made.
+        create(&reg, &mut b, "/items/later", "Layer", 0);
+        create(&reg, &mut b, "/items/kept/mask", "Mask", 0);
+        create(&reg, &mut b, "/items/p0/mask", "Mask", 0);
+        exchange(&mut a, &mut b);
+
+        let accepted = decide == "proposal.accept";
+        for (who, stage) in [("a", &a), ("b", &b)] {
+            let mut now = items(stage);
+            now.sort();
+            let mut expected = vec![kept.clone(), path("/items/later")];
+            if accepted {
+                expected.extend((0..3).map(|i| path(&format!("/items/p{i}"))));
+            }
+            expected.sort();
+            assert_eq!(now, expected, "{decide}, {who}");
+            assert_eq!(
+                stage.children(&kept),
+                [path("/items/kept/mask")],
+                "{decide}, {who}"
+            );
+            let opacity = stage.prim(&kept).unwrap().value("opacity").cloned();
+            let proposed = opacity == Some(Value::Float(40.0));
+            assert_eq!(proposed, accepted, "{decide}, {who}");
+            // (A layer that was rejected is gone with all that is on it.)
+            let on_new = stage.children(&path("/items/p0"));
+            assert_eq!(on_new.len(), usize::from(accepted), "{decide}, {who}");
+        }
+
+        // Decided once more, nothing is proposed any more, on either.
+        run(&reg, &mut a, decide, all.clone());
+        exchange(&mut a, &mut b);
+        for stage in [&a, &b] {
+            let left = bae_agent::proposal::summarize(stage, &id("agent/a")).unwrap();
+            assert!(left.is_empty(), "{decide}: {left:?}");
+        }
+        assert!(
+            reg.execute(&mut a, &user(), "proposal.accept", all)
+                .is_err()
+        );
+        // One step, and back.
+        a.undo(&user()).unwrap();
+        exchange(&mut a, &mut b);
+        for stage in [&a, &b] {
+            assert_eq!(stage.children(&kept), [path("/items/kept/mask")]);
+            assert!(items(stage).contains(&path("/items/later")), "{decide}");
+        }
+        // Alone again, what was left empty goes with the next decision.
+        a.set_names_apart(false);
+        run(&reg, &mut a, decide, json!({"sublayer":"agent/a"}));
+        let layer = a.sublayer(&id("agent/a")).unwrap();
+        assert!(layer.children(&PrimPath::root()).is_empty(), "{decide}");
     }
 }
 
