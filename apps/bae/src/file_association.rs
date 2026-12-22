@@ -164,7 +164,7 @@ mod mac {
 pub const AE_PROG_ID: &str = "BAE.AEProject";
 
 /// Windows: the ProgID of `.bae` and `.baez` files.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub const PROJECT_FILE_PROG_ID: &str = "BAE.ProjectFile";
 
 /// Windows: the class of the `.bae` project folders of earlier versions (their
@@ -172,6 +172,22 @@ pub const PROJECT_FILE_PROG_ID: &str = "BAE.ProjectFile";
 /// in BAE.
 #[cfg(any(windows, test))]
 pub const PROJECT_PROG_ID: &str = "BAE.Project";
+
+/// Explorer can offer a chooser instead of opening the project when the
+/// same BAE appears under two ProgIDs. Keep using its existing verb in
+/// that case. A working file handler or a different app keeps its default.
+#[cfg(any(windows, test))]
+fn project_handler(default: &str, folder_listed: bool, file_missing: bool) -> &'static str {
+    if default.eq_ignore_ascii_case(PROJECT_PROG_ID)
+        || (folder_listed
+            && (default.is_empty()
+                || (file_missing && default.eq_ignore_ascii_case(PROJECT_FILE_PROG_ID))))
+    {
+        PROJECT_PROG_ID
+    } else {
+        PROJECT_FILE_PROG_ID
+    }
+}
 
 /// Whether the program of a registered `command` (`"C:\BAE\bae.exe" "%1"`)
 /// is there no more, or none is registered.
@@ -251,7 +267,8 @@ mod win {
     use windows::Win32::Foundation::{ERROR_SUCCESS, WIN32_ERROR};
     use windows::Win32::System::Registry::{
         HKEY, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
-        RRF_RT_REG_SZ, RegCloseKey, RegEnumValueW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW,
+        RRF_RT_REG_SZ, RegCloseKey, RegDeleteKeyValueW, RegEnumValueW, RegGetValueW, RegOpenKeyExW,
+        RegSetKeyValueW,
     };
     use windows::Win32::UI::Shell::{
         ASSOCF_NONE, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
@@ -385,7 +402,8 @@ mod win {
         let class = format!(r"Software\Classes\{PROJECT_FILE_PROG_ID}");
         let open = format!(r"{class}\shell\open\command");
         let mut wrote = false;
-        if super::opens_with_nothing(get(&open, "").as_deref()) {
+        let file_missing = super::opens_with_nothing(get(&open, "").as_deref());
+        if file_missing {
             set(&class, "", crate::i18n::tr("BAE Project"))?;
             set(
                 &format!(r"{class}\DefaultIcon"),
@@ -397,16 +415,39 @@ mod win {
         }
         for ext in [".bae", ".baez"] {
             let class = format!(r"Software\Classes\{ext}");
-            // Another app's stays.
-            if get(&class, "").is_none_or(|id| id.is_empty()) {
-                set(&class, "", PROJECT_FILE_PROG_ID)?;
+            let choices = format!(r"{class}\OpenWithProgids");
+            let default = get(&class, "").unwrap_or_default();
+            let handler = super::project_handler(
+                &default,
+                get(&choices, PROJECT_PROG_ID).is_some(),
+                file_missing,
+            );
+            if default.is_empty()
+                || (default.eq_ignore_ascii_case(PROJECT_FILE_PROG_ID)
+                    && handler == PROJECT_PROG_ID)
+            {
+                set(&class, "", handler)?;
                 wrote = true;
             }
-            let choices = format!(r"{class}\OpenWithProgids");
-            if get(&choices, PROJECT_FILE_PROG_ID).is_none() {
-                set(&choices, PROJECT_FILE_PROG_ID, "")?;
-                let types = format!(r"{CAPABILITIES}\FileAssociations");
-                set(&types, ext, PROJECT_FILE_PROG_ID)?;
+            if handler == PROJECT_PROG_ID && get(&choices, PROJECT_FILE_PROG_ID).is_some() {
+                // Remove only our duplicate listing, never the user's choice.
+                // SAFETY: both strings are NUL-terminated for the call.
+                check(unsafe {
+                    RegDeleteKeyValueW(
+                        HKEY_CURRENT_USER,
+                        &HSTRING::from(&choices),
+                        &HSTRING::from(PROJECT_FILE_PROG_ID),
+                    )
+                })?;
+                wrote = true;
+            }
+            if get(&choices, handler).is_none() {
+                set(&choices, handler, "")?;
+                wrote = true;
+            }
+            let types = format!(r"{CAPABILITIES}\FileAssociations");
+            if get(&types, ext).as_deref() != Some(handler) {
+                set(&types, ext, handler)?;
                 wrote = true;
             }
         }
@@ -595,6 +636,18 @@ mod win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_open_with_entry_for_an_upgraded_project() {
+        let folder = PROJECT_PROG_ID;
+        let file = PROJECT_FILE_PROG_ID;
+        assert_eq!(project_handler("", false, true), file);
+        assert_eq!(project_handler(folder, true, false), folder);
+        assert_eq!(project_handler("", true, true), folder);
+        assert_eq!(project_handler(file, true, true), folder);
+        assert_eq!(project_handler(file, true, false), file);
+        assert_eq!(project_handler("Other", true, true), file);
+    }
 
     /// A `.bae` folder's `desktop.ini`: the class its double-click opens it
     /// in BAE with, BAE's icon; UTF-16 so any path fits.

@@ -535,6 +535,35 @@ fn a_file_moved_away_takes_the_link_down() {
     assert!(has(&Project::open(&path).unwrap(), "meanwhile"));
 }
 
+/// A save after moving the file recreates it at the old path. The link
+/// went offline, so there is no final pump to announce that we left.
+#[test]
+fn closing_a_saved_file_after_a_move_leaves_no_team_folder() {
+    let (tmp, path) = project_file();
+    let mut alice = App::open(&path, "alice");
+    alice
+        .conn
+        .as_mut()
+        .unwrap()
+        .set_presence(Default::default());
+    let heartbeat = team_folder(&path).join("presence/alice.presence");
+    wait("heartbeat", || {
+        alice.pump();
+        alice.online() && heartbeat.is_file()
+    });
+    let elsewhere = tempfile::tempdir().unwrap();
+    fs::rename(&path, elsewhere.path().join("Film.bae")).unwrap();
+    wait("offline", || {
+        alice.pump();
+        !alice.online()
+    });
+    alice.create("after");
+    alice.project.save().unwrap();
+    assert!(matches!(alice.give_up("alice"), Folded::Done { .. }));
+    assert_eq!(names(tmp.path()), ["Film.bae"]);
+    assert!(has(&Project::open(&path).unwrap(), "after"));
+}
+
 /// BAE ended without closing the project, and the file was renamed before it
 /// was opened again: the edits in the folder of the old name are its. A copy
 /// of the file next to it does not take them.
