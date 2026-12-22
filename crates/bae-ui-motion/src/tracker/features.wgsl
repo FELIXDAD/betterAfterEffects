@@ -104,6 +104,12 @@ fn wide_score(shift: vec2u, side: u32) -> f32 {
     return (product - sum.x * sum.y / 81.) * inverseSqrt(max(1e-9, spread.x * spread.y));
 }
 
+// Pixel `n` of the window of `side` by `side` around `at` in this frame.
+fn wide_at(at: vec2f, n: u32, side: u32) -> f32 {
+    let o = vec2f(f32(n % side), f32(n / side)) - f32(p.reach + 4u);
+    return new_at(at + o * texel(p.top), p.top);
+}
+
 @compute @workgroup_size(64)
 fn search(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
     let t = tracks[group.x];
@@ -117,12 +123,8 @@ fn search(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) 
             wide_old[n] = old_at(t.at + o * step, p.top);
         }
         for (var n = lane; 2u * n < side * side; n += LANES) {
-            var pair: vec2f;
-            for (var i = 0u; i < 2u; i++) {
-                let m = 2u * n + i;
-                let o = vec2f(f32(m % side), f32(m / side)) - f32(p.reach + 4u);
-                pair[i] = new_at(t.at + o * step, p.top);
-            }
+            // (Windows' compiler gives up on a vector written by index in here.)
+            let pair = vec2f(wide_at(t.at, 2u * n, side), wide_at(t.at, 2u * n + 1u, side));
             wide_new[n] = pack2x16float(pair);
         }
     }
