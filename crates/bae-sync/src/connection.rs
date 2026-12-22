@@ -971,6 +971,12 @@ impl Connection {
         &self.config.client
     }
 
+    /// [`SessionConfig::import_budget`] from the next pump on: more while
+    /// nobody would notice a late frame.
+    pub fn set_import_budget(&mut self, budget: Option<Duration>) {
+        self.session.config_mut().import_budget = budget;
+    }
+
     /// The session (statistics, what the remote said); read-only.
     pub fn session(&self) -> &SyncSession {
         &self.session

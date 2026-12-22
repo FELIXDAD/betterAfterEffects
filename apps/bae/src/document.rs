@@ -427,8 +427,15 @@ impl Default for FolderCleanup {
     }
 }
 
-/// How long a frame takes in others' edits: half of one at 240 a second.
-const IMPORT_BUDGET: std::time::Duration = std::time::Duration::from_millis(2);
+/// How long a frame takes in others' edits. While the user plays or does
+/// something: half of one at 240 a second. Nobody notices a late one otherwise,
+/// and hundreds of pasted layers are there sooner.
+fn import_budget() -> std::time::Duration {
+    std::time::Duration::from_millis(match bae_gpu::warm_up::user_is_busy() {
+        true => 2,
+        false => 8,
+    })
+}
 
 /// The link to a shared folder or hub; others see `author` online.
 fn connect(
@@ -440,17 +447,15 @@ fn connect(
     cleanup: FolderCleanup,
 ) -> Connection {
     let mut config = ConnectionConfig::new(client.clone(), wake);
-    let mut session = target.session_config(client);
-    // Hundreds of layers somebody pasted come in over several frames.
-    session.import_budget = Some(IMPORT_BUDGET);
     if matches!(target, Target::Folder(_)) {
         config.folder.live = true;
+        let mut session = target.session_config(client);
         session.min_send_interval = std::time::Duration::from_millis(90);
         // Keep edits in the document while an append is still in flight.
         // The next update then includes them all, even after a NAS stall.
         session.max_backlog = Some(0);
+        config.session = Some(session);
     }
-    config.session = Some(session);
     config.folder.inactive_after = cleanup.after;
     if let Some(every) = cleanup.every {
         config.folder.cleanup_interval = every;
@@ -2668,6 +2673,8 @@ impl Document {
             &versions.line,
             &mut self.lines,
         );
+        // Hundreds of layers somebody pasted come in over several frames.
+        connection.set_import_budget(Some(import_budget()));
         let mut outcome = connection.pump(&mut docs);
         if connection.access() != Access::Unknown {
             sharing.access = connection.access();
