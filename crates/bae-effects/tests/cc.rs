@@ -1,7 +1,7 @@
 //! CC effects against what AE 26.2's own plug-ins draw. The ones that move the
 //! picture are rendered on a picture that holds its own coordinates.
 mod common;
-use bae_model::Value;
+use bae_model::{ParamKind, Value};
 use bae_render::IRect;
 use common::*;
 
@@ -9,7 +9,8 @@ const SIZE: (i32, i32) = (480, 270);
 const POINTS: [(i32, i32); 5] = [(100, 70), (210, 100), (250, 160), (330, 60), (290, 210)];
 /// Nothing is drawn there.
 const OUT: Option<(f32, f32)> = None;
-/// On an edge, where the plug-ins' own smoothing shows: not compared.
+/// On an edge or nearly edge-on, where the plug-ins' own smoothing shows: not
+/// compared.
 const EDGE: Option<(f32, f32)> = Some((f32::NAN, f32::NAN));
 
 fn at(x: f32, y: f32) -> Option<(f32, f32)> {
@@ -347,6 +348,45 @@ fn light_and_vignette_shade_as_in_ae() {
     );
     look("CC Spotlight", spot(4, 60.), 2, 135, [0.1, 0.05, 0.15, 0.5]);
     look("CC Spotlight", spot(4, 150.), 2, 135, [0., 0., 0., 0.5]);
+    // Rays fade with the distance from the ring; Add and Screen over the layer.
+    let rays = |blend, shape| {
+        vec![
+            f(1, 100.),
+            p(2, 240., 135.),
+            f(3, 100.),
+            f(4, 50.),
+            i(5, shape),
+            i(9, blend),
+        ]
+    };
+    look(
+        "CC Light Rays",
+        rays(1, 1),
+        280,
+        135,
+        [0.0885, 0.0443, 0.1328, 0.177],
+    );
+    look(
+        "CC Light Rays",
+        rays(1, 2),
+        297,
+        192,
+        [0.0656, 0.0328, 0.0984, 0.131],
+    );
+    look(
+        "CC Light Rays",
+        rays(2, 1),
+        280,
+        135,
+        [0.3385, 0.1693, 0.5078, 0.5885],
+    );
+    look(
+        "CC Light Rays",
+        rays(4, 1),
+        280,
+        135,
+        [0.3164, 0.1637, 0.458, 0.5885],
+    );
     // A quarter of the light 45 degrees off: the cosine's fourth power.
     let vignette = |amount, angle| vec![f(1, amount), f(2, angle), p(3, 240., 135.5), f(5, 0.)];
     look(
@@ -363,4 +403,154 @@ fn light_and_vignette_shade_as_in_ae() {
         135,
         [0.343, 0.1716, 0.5147, 0.5],
     );
+}
+
+#[test]
+fn spheres_and_cylinders_show_what_ae_does() {
+    // Only ambient light: the picture as it lies on them.
+    let sphere = |more: &[(u32, Value)]| {
+        let mut params = vec![
+            f(6, 130.),
+            p(7, 240., 135.),
+            f(16, 100.),
+            f(17, 0.),
+            f(18, 0.),
+            f(10, 0.),
+        ];
+        params.extend_from_slice(more);
+        params
+    };
+    check(
+        "CC Sphere",
+        &sphere(&[]),
+        [
+            OUT,
+            at(224.8, 114.2),
+            at(245.9, 149.5),
+            at(308.0, 86.0),
+            at(273.0, 182.1),
+        ],
+    );
+    check(
+        "CC Sphere",
+        &sphere(&[f(2, 30.), f(3, 40.), f(4, 50.), i(26, 3)]),
+        [
+            OUT,
+            at(153.4, 157.7),
+            at(192.9, 159.4),
+            at(171.3, 70.5),
+            at(231.9, 152.7),
+        ],
+    );
+    check(
+        "CC Sphere",
+        &sphere(&[i(8, 3), f(3, 25.)]),
+        [
+            OUT,
+            at(467.6, 109.0),
+            at(440.4, 153.5),
+            at(361.4, 79.9),
+            at(404.3, 192.3),
+        ],
+    );
+    let cylinder = |more: &[(u32, Value)]| {
+        let mut params = vec![f(21, 100.), f(22, 0.), f(23, 0.), f(15, 0.)];
+        params.extend_from_slice(more);
+        params
+    };
+    check(
+        "CC Cylinder",
+        &cylinder(&[f(2, 160.)]),
+        [
+            OUT,
+            at(225.5, 107.4),
+            at(245.4, 155.4),
+            at(290.4, 72.4),
+            at(265.3, 195.4),
+        ],
+    );
+    check(
+        "CC Cylinder",
+        &cylinder(&[f(2, 160.), f(9, 30.), f(10, 40.), f(11, 50.), i(27, 2)]),
+        [OUT, EDGE, OUT, at(18.5, 99.5), at(335.4, 59.0)],
+    );
+    check(
+        "CC Cylinder",
+        &cylinder(&[f(2, 150.), f(4, 60.), f(5, -30.), f(6, -60.), f(9, 20.)]),
+        [
+            OUT,
+            at(179.4, 110.5),
+            at(204.5, 150.4),
+            at(240.5, 71.5),
+            at(225.5, 185.5),
+        ],
+    );
+}
+
+/// The ends of every control, a layer that is partly there, 8 bpc and float:
+/// nothing but finite pixels comes out.
+#[test]
+fn extreme_controls_draw_finite_pixels() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(48, 32);
+    let input = Pixels::new(rect, |x, y| {
+        let a = (x % 9) as f32 / 8.;
+        [a * x as f32 / 47., a * y as f32 / 31., a * 0.3, a]
+    });
+    for name in [
+        "CC Lens",
+        "CC Smear",
+        "CS HexTile",
+        "CC Kaleida",
+        "CC Bender",
+        "CC Split",
+        "CC Split 2",
+        "CC Griddler",
+        "CC Bend It",
+        "CC Page Turn",
+        "CC Radial Blur",
+        "CC Scale Wipe",
+        "CC Spotlight",
+        "CS Vignette",
+        "CC Light Rays",
+        "CC Sphere",
+        "CC Cylinder",
+        "CC Glass",
+        "CC Plastic",
+    ] {
+        let fx = builtin(name);
+        let mut rng = Rng::of(name);
+        for round in 0..24 {
+            let mut params = values(fx, &mut rng, [48., 32.]);
+            for (id, value) in &mut params {
+                let kind = &fx.def().param(*id).unwrap().kind;
+                let ParamKind::Slider {
+                    valid_min,
+                    valid_max,
+                    ..
+                } = kind
+                else {
+                    continue;
+                };
+                // Off, or as far as the control goes.
+                let end = match (rng.next() * 6.) as u32 {
+                    0 => valid_min.max(0.),
+                    1 => *valid_min,
+                    2 => *valid_max,
+                    _ => continue,
+                };
+                *value = Value::Float(end);
+            }
+            let said = format!("{name} {round}: {params:?}");
+            let float = round % 2 == 0;
+            let out = run_depth(&gpu, F32, fx, params, &input, rect, 1., float);
+            for y in 0..32 {
+                for x in 0..48 {
+                    let c = out.get(x, y);
+                    assert!(c.iter().all(|v| v.is_finite()), "{said} at {x}, {y}: {c:?}");
+                    assert!((0. ..=1.).contains(&c[3]), "{said} at {x}, {y}: {c:?}");
+                }
+            }
+        }
+    }
 }
