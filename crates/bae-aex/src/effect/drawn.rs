@@ -8,7 +8,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
 pub use bae_aex_host::ui::{
-    Align, DrawCmd, Modifiers, PathEl, Rgba, UiAnswer, UiEvent, UiEventKind,
+    Align, DrawCmd, HANDLES, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent, UiEventKind,
 };
 use bae_model::PrimPath;
 use parking_lot::Mutex;
@@ -23,20 +23,25 @@ impl AexEffect {
         let (width, height) = param.custom_ui_size.filter(|_| self.caps.custom_ui)?;
         (height > 0).then(|| [width, height].map(f32::from))
     }
+
+    /// The plug-in may draw handles over the picture ([`HANDLES`]).
+    pub fn may_draw_handles(&self) -> bool {
+        self.caps.custom_ui
+    }
 }
 
-/// A control: its effect and its parameter's disk id.
-type Control = (PrimPath, u32);
+/// A control: its effect, its parameter's disk id (or [`HANDLES`]) and the
+/// panel it is in.
+type Control = (PrimPath, u32, u64);
 
 /// What a plug-in answered last. An error: it did not draw it.
 pub type Answer = Result<Arc<UiAnswer>, String>;
 
-/// The last answer about each control, and its number. It stays: two panels may
-/// show the same effect.
+/// The last answer about each control, and its number.
 static ANSWERS: Mutex<Option<HashMap<Control, (u64, Answer)>>> = Mutex::new(None);
 
-/// A plug-in answered an event on the control `param` of `effect`.
-pub fn answered(effect: PrimPath, param: u32, answer: Result<UiAnswer, String>) {
+/// A plug-in answered an event on the control `param` of `effect` in `panel`.
+pub fn answered(effect: PrimPath, param: u32, panel: u64, answer: Result<UiAnswer, String>) {
     static NUMBER: AtomicU64 = AtomicU64::new(1);
     let mut answers = ANSWERS.lock();
     let answers = answers.get_or_insert_default();
@@ -45,13 +50,13 @@ pub fn answered(effect: PrimPath, param: u32, answer: Result<UiAnswer, String>) 
         answers.clear();
     }
     let number = NUMBER.fetch_add(1, Ordering::Relaxed);
-    answers.insert((effect, param), (number, answer.map(Arc::new)));
+    answers.insert((effect, param, panel), (number, answer.map(Arc::new)));
 }
 
 /// The last answer, unless its number is `seen`, which it then is.
-pub fn new_answer(effect: &PrimPath, param: u32, seen: &mut u64) -> Option<Answer> {
+pub fn new_answer(effect: &PrimPath, param: u32, panel: u64, seen: &mut u64) -> Option<Answer> {
     let answers = ANSWERS.lock();
-    let (number, answer) = answers.as_ref()?.get(&(effect.clone(), param))?;
+    let (number, answer) = answers.as_ref()?.get(&(effect.clone(), param, panel))?;
     (std::mem::replace(seen, *number) != *number).then(|| answer.clone())
 }
 
@@ -118,24 +123,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_panel_gets_the_last_answer_once() {
+    fn a_panel_gets_its_last_answer_once() {
         let effect = PrimPath::new("/Comp/Layer/fx_answers").unwrap();
-        let (mut one, mut other) = (0, 0);
-        assert!(new_answer(&effect, 3, &mut one).is_none());
+        let mut seen = 0;
+        assert!(new_answer(&effect, 3, 1, &mut seen).is_none());
         let drag = |drag| {
             Ok(UiAnswer {
                 drag,
                 ..UiAnswer::default()
             })
         };
-        answered(effect.clone(), 3, drag(false));
-        answered(effect.clone(), 3, drag(true));
-        for seen in [&mut one, &mut other] {
-            assert!(new_answer(&effect, 3, seen).unwrap().unwrap().drag);
-            assert!(new_answer(&effect, 3, seen).is_none());
-        }
-        answered(effect.clone(), 3, Err("gone".into()));
-        assert!(new_answer(&effect, 3, &mut one).unwrap().is_err());
+        answered(effect.clone(), 3, 1, drag(false));
+        answered(effect.clone(), 3, 1, drag(true));
+        // Another panel shows the same effect at another size.
+        answered(effect.clone(), 3, 2, drag(false));
+        assert!(new_answer(&effect, 3, 1, &mut seen).unwrap().unwrap().drag);
+        assert!(new_answer(&effect, 3, 1, &mut seen).is_none());
+        answered(effect.clone(), 3, 1, Err("gone".into()));
+        assert!(new_answer(&effect, 3, 1, &mut seen).unwrap().is_err());
     }
 
     #[test]

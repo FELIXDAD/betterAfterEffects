@@ -1,13 +1,14 @@
-//! `PF_Cmd_EVENT`: the controls a plug-in draws itself in Effect Controls.
+//! `PF_Cmd_EVENT`: the controls a plug-in draws itself in Effect Controls, and
+//! its handles in the Composition panel.
 //!
-//! AE has a context for each effect shown there, which lives, with the effect's
-//! sequence data, from one event to the next: a plug-in may keep in it what is
+//! AE has a context for each effect shown in each of them, which lives, with the
+//! effect's sequence data, from one event to the next: a plug-in may keep in it what is
 //! selected or being dragged. So does an [`Editor`].
 
 use super::dialog::{Asks, ui};
 use super::*;
 use bae_aex_host::ipc::{Dialog, DialogResult};
-use bae_aex_host::ui::{UiAnswer, UiEvent, UiEventKind};
+use bae_aex_host::ui::{Over, UiAnswer, UiEvent, UiEventKind};
 
 /// AE's context of one effect in Effect Controls.
 struct Context {
@@ -38,11 +39,14 @@ const EDITORS: usize = 8;
 unsafe impl Send for Editors {}
 
 impl Editor {
-    fn new(id: u64, instance: Instance) -> Self {
+    fn new(id: u64, instance: Instance, over: bool) -> Self {
         // SAFETY: numbers and pointers, for which all-zero is valid.
         let mut record: ae::PF_Context = unsafe { std::mem::zeroed() };
         record.magic = ae::PF_CONTEXT_MAGIC as _;
-        record.w_type = ae::PF_Window_EFFECT as _;
+        record.w_type = match over {
+            true => ae::PF_Window_COMP as _,
+            false => ae::PF_Window_EFFECT as _,
+        };
         let mut context = Box::new(Context {
             record,
             pointer: std::ptr::null_mut(),
@@ -110,11 +114,24 @@ impl Module {
     ) -> Result<DialogResult, Error> {
         #[cfg(windows)]
         dialog::OWNER.store(dialog.owner, Ordering::Relaxed);
+        if event.over.is_some() && self.ui_events & ae::PF_CustomEFlag_COMP as i32 == 0 {
+            let never = UiAnswer {
+                never: true,
+                ..UiAnswer::default()
+            };
+            return Ok(DialogResult {
+                ui: Some(never),
+                ..DialogResult::default()
+            });
+        }
         let (when, size) = Self::when_of(&dialog);
         let all = &mut editors.0;
         let mut editor = match all.iter().position(|e| e.id == dialog.instance) {
             Some(i) => all.remove(i),
-            None => Editor::new(dialog.instance, self.instance(1, &when, size)?),
+            None => {
+                let instance = self.instance(1, &when, size)?;
+                Editor::new(dialog.instance, instance, event.over.is_some())
+            }
         };
         let done = self
             .interactive_call(&editor.instance, when, size, &dialog, asks)
@@ -190,11 +207,16 @@ impl Module {
         let frame = call.frame.as_mut().unwrap();
         let control = |d: &&ae::PF_ParamDef| d.ui_flags & OWN_CONTROL != 0;
         let def = frame.defs.get(event.param as usize).filter(control);
-        let area = match def.map(|d| d.ui_flags & ae::PF_PUI_CONTROL as i32 != 0) {
-            Some(true) => ae::PF_EA_CONTROL,
-            Some(false) => ae::PF_EA_PARAM_TITLE,
+        let (index, area) = match def.map(|d| d.ui_flags & ae::PF_PUI_CONTROL as i32 != 0) {
+            _ if event.over.is_some() => (0, ae::PF_EA_NONE),
+            Some(true) => (event.param, ae::PF_EA_CONTROL),
+            Some(false) => (event.param, ae::PF_EA_PARAM_TITLE),
             None => return Err(load_error("the parameter has no control of its own")),
         };
+        let mut over = event.over;
+        let over = over
+            .as_mut()
+            .map_or(std::ptr::null_mut(), |o| (&raw mut *o).cast());
         let before: Vec<_> = frame.defs.iter().map(ui).collect();
         let mut list: Vec<_> = frame
             .defs
@@ -210,7 +232,8 @@ impl Module {
                 right,
                 bottom,
             };
-            extra.effect_win.index = event.param as _;
+            extra.cbs.refcon = over;
+            extra.effect_win.index = index as _;
             extra.effect_win.area = area as _;
             extra.effect_win.current_frame = rect;
             extra.effect_win.param_title_frame = ae::PF_Rect {
@@ -228,8 +251,27 @@ impl Module {
         }
         let mut result = DialogResult::default();
         let mut answer = UiAnswer::default();
+        if event.kind == UiEventKind::Hover {
+            let mut hover = place(extra(ae::PF_Event_ADJUST_CURSOR as _, editor));
+            hover.u.adjust_cursor = ae::PF_AdjustCursorEventInfo {
+                screen_point: point(event.point),
+                modifiers: modifiers(event.modifiers),
+                set_cursor: ae::PF_Cursor_NONE as _,
+            };
+            INVALID.store(false, Ordering::Relaxed);
+            let hover = self.send(&mut data, &mut list, hover, editor)?;
+            // SAFETY: the member that was set above.
+            let cursor = unsafe { hover.u.adjust_cursor }.set_cursor;
+            answer.on = cursor != ae::PF_Cursor_NONE as ae::PF_CursorType;
+            answer.same = hover.evt_out_flags & ae::PF_EO_UPDATE_NOW as ae::PF_EventOutFlags == 0
+                && !INVALID.load(Ordering::Relaxed);
+            if answer.same {
+                result.ui = Some(answer);
+                return Ok(result);
+            }
+        }
         let pressed = match event.kind {
-            UiEventKind::Draw => None,
+            UiEventKind::Draw | UiEventKind::Hover => None,
             UiEventKind::Click => Some((ae::PF_Event_DO_CLICK, false)),
             UiEventKind::Drag { last } => Some((ae::PF_Event_DRAG, last)),
         };
@@ -275,6 +317,13 @@ impl Module {
     }
 }
 
+/// The plug-in wants to be drawn again (PF_InvalidateRect).
+static INVALID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn invalidate() {
+    INVALID.store(true, Ordering::Relaxed);
+}
+
 const OWN_CONTROL: i32 = (ae::PF_PUI_CONTROL | ae::PF_PUI_TOPIC) as i32;
 
 fn extra(kind: ae::PF_EventType, editor: &mut Editor) -> ae::PF_EventExtra {
@@ -284,71 +333,119 @@ fn extra(kind: ae::PF_EventType, editor: &mut Editor) -> ae::PF_EventExtra {
     extra.e_type = kind;
     extra.cbs = ae::PF_EventCallbacks {
         refcon: std::ptr::null_mut(),
-        layer_to_comp: Some(same_point),
-        comp_to_layer: Some(same_point),
-        get_comp2layer_xform: Some(no_transform),
-        get_layer2comp_xform: Some(no_transform_back),
-        source_to_frame: Some(same_place),
-        frame_to_source: Some(same_place),
+        layer_to_comp: Some(layer_to_comp),
+        comp_to_layer: Some(comp_to_layer),
+        get_comp2layer_xform: Some(comp_to_layer_matrix),
+        get_layer2comp_xform: Some(layer_to_comp_matrix),
+        source_to_frame: Some(source_to_frame),
+        frame_to_source: Some(frame_to_source),
         info_draw_color: Some(info_color),
         info_draw_text: Some(info_text),
     };
     extra
 }
 
-// The callbacks are about the Composition and Layer panels: in Effect Controls
-// there is nothing between a point and itself.
+// Between a point of the effect's input, of the composition and of the panel. In
+// Effect Controls there is nothing between them.
 
-unsafe extern "C" fn same_point(
-    _: *mut c_void,
-    _: ae::PF_ContextH,
-    _: ae::A_long,
-    _: ae::A_long,
-    _: *mut ae::PF_FixedPoint,
-) -> ae::PF_Err {
-    ae::PF_Err_NONE as ae::PF_Err
+fn inverse([a, b, c, d, e, f]: [f64; 6]) -> [f64; 6] {
+    let det = a * d - b * c;
+    if det.abs() < 1e-12 {
+        return [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    }
+    let [a, b, c, d] = [d / det, -b / det, -c / det, a / det];
+    [a, b, c, d, -(a * e + c * f), -(b * e + d * f)]
 }
 
-unsafe extern "C" fn same_place(
-    _: *mut c_void,
-    _: ae::PF_ContextH,
-    _: *mut ae::PF_FixedPoint,
-) -> ae::PF_Err {
-    ae::PF_Err_NONE as ae::PF_Err
+fn over<'a>(refcon: *mut c_void) -> Option<&'a Over> {
+    // SAFETY: null, or the one of this event (`run_event`).
+    unsafe { refcon.cast::<Over>().as_ref() }
 }
 
-fn identity(matrix: *mut ae::PF_FloatMatrix) -> ae::PF_Err {
-    // SAFETY: the plug-in's out matrix.
-    let Some(matrix) = (unsafe { matrix.as_mut() }) else {
+fn move_point(at: *mut ae::PF_FixedPoint, by: Option<[f64; 6]>) -> ae::PF_Err {
+    // SAFETY: the plug-in's point.
+    let Some(at) = (unsafe { at.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
-    matrix.mat = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    if let Some([a, b, c, d, e, f]) = by {
+        let (x, y) = (unfixed(at.x), unfixed(at.y));
+        // (Clamped by the cast.)
+        let fixed = |v: f64| (v * 65536.0).round() as ae::PF_Fixed;
+        (at.x, at.y) = (fixed(a * x + c * y + e), fixed(b * x + d * y + f));
+    }
     ae::PF_Err_NONE as ae::PF_Err
 }
 
-unsafe extern "C" fn no_transform(
-    _: *mut c_void,
+unsafe extern "C" fn layer_to_comp(
+    refcon: *mut c_void,
+    _: ae::PF_ContextH,
+    _: ae::A_long,
+    _: ae::A_long,
+    at: *mut ae::PF_FixedPoint,
+) -> ae::PF_Err {
+    move_point(at, over(refcon).map(|o| o.to_comp))
+}
+
+unsafe extern "C" fn comp_to_layer(
+    refcon: *mut c_void,
+    _: ae::PF_ContextH,
+    _: ae::A_long,
+    _: ae::A_long,
+    at: *mut ae::PF_FixedPoint,
+) -> ae::PF_Err {
+    move_point(at, over(refcon).map(|o| inverse(o.to_comp)))
+}
+
+unsafe extern "C" fn source_to_frame(
+    refcon: *mut c_void,
+    _: ae::PF_ContextH,
+    at: *mut ae::PF_FixedPoint,
+) -> ae::PF_Err {
+    move_point(at, over(refcon).map(|o| o.to_frame))
+}
+
+unsafe extern "C" fn frame_to_source(
+    refcon: *mut c_void,
+    _: ae::PF_ContextH,
+    at: *mut ae::PF_FixedPoint,
+) -> ae::PF_Err {
+    move_point(at, over(refcon).map(|o| inverse(o.to_frame)))
+}
+
+fn give_matrix(out: *mut ae::PF_FloatMatrix, by: Option<[f64; 6]>) -> ae::PF_Err {
+    // SAFETY: the plug-in's out matrix.
+    let Some(out) = (unsafe { out.as_mut() }) else {
+        return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
+    };
+    // A point is a row before the matrix.
+    let [a, b, c, d, e, f] = by.unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    out.mat = [[a, b, 0.0], [c, d, 0.0], [e, f, 1.0]];
+    ae::PF_Err_NONE as ae::PF_Err
+}
+
+unsafe extern "C" fn comp_to_layer_matrix(
+    refcon: *mut c_void,
     _: ae::PF_ContextH,
     _: ae::A_long,
     _: ae::A_long,
     exists: *mut ae::A_long,
-    matrix: *mut ae::PF_FloatMatrix,
+    out: *mut ae::PF_FloatMatrix,
 ) -> ae::PF_Err {
     if !exists.is_null() {
         // SAFETY: the plug-in's out number.
         unsafe { exists.write(1) };
     }
-    identity(matrix)
+    give_matrix(out, over(refcon).map(|o| inverse(o.to_comp)))
 }
 
-unsafe extern "C" fn no_transform_back(
-    _: *mut c_void,
+unsafe extern "C" fn layer_to_comp_matrix(
+    refcon: *mut c_void,
     _: ae::PF_ContextH,
     _: ae::A_long,
     _: ae::A_long,
-    matrix: *mut ae::PF_FloatMatrix,
+    out: *mut ae::PF_FloatMatrix,
 ) -> ae::PF_Err {
-    identity(matrix)
+    give_matrix(out, over(refcon).map(|o| o.to_comp))
 }
 
 unsafe extern "C" fn info_color(_: *mut c_void, _: ae::PF_Pixel) -> ae::PF_Err {
@@ -653,6 +750,8 @@ mod tests {
     fn event(kind: UiEventKind, x: i32, clicks: u32) -> UiEvent {
         UiEvent {
             param: 1,
+            panel: 1,
+            over: None,
             kind,
             frame: [0, 0, 180, 40],
             scale: 2.0,
@@ -746,6 +845,62 @@ mod tests {
         assert_eq!(OPEN.load(Ordering::Relaxed), EDITORS as i32);
         module.close_all(editors);
         assert_eq!(OPEN.load(Ordering::Relaxed), 0);
+    }
+
+    /// The callbacks of an event in the Composition panel go from the layer to
+    /// the composition to the panel, and back; in Effect Controls nowhere.
+    #[test]
+    fn points_go_between_the_layer_and_the_panel() {
+        let mut over = Over {
+            // A quarter turn, twice as large, moved.
+            to_comp: [0.0, 2.0, -2.0, 0.0, 100.0, 50.0],
+            to_frame: [0.5, 0.0, 0.0, 0.5, 10.0, 20.0],
+        };
+        let refcon: *mut c_void = (&raw mut over).cast();
+        let fixed = |v: f64| (v * 65536.0) as ae::PF_Fixed;
+        let mut at = ae::PF_FixedPoint {
+            x: fixed(10.0),
+            y: fixed(5.0),
+        };
+        let place = |at: &ae::PF_FixedPoint| [unfixed(at.x), unfixed(at.y)];
+        let context = std::ptr::null_mut();
+        // SAFETY: this event's view, and a point.
+        unsafe {
+            assert_eq!(layer_to_comp(refcon, context, 0, 30, &mut at), 0);
+            assert_eq!(place(&at), [90.0, 70.0]);
+            assert_eq!(source_to_frame(refcon, context, &mut at), 0);
+            assert_eq!(place(&at), [55.0, 55.0]);
+            assert_eq!(frame_to_source(refcon, context, &mut at), 0);
+            assert_eq!(comp_to_layer(refcon, context, 0, 30, &mut at), 0);
+            assert_eq!(place(&at), [10.0, 5.0]);
+            let null = std::ptr::null_mut();
+            assert_eq!(layer_to_comp(null, context, 0, 30, &mut at), 0);
+            assert_eq!(place(&at), [10.0, 5.0]);
+            let (mut exists, mut matrix) = (0, std::mem::zeroed::<ae::PF_FloatMatrix>());
+            let done = comp_to_layer_matrix(refcon, context, 0, 30, &mut exists, &mut matrix);
+            assert_eq!((done, exists), (0, 1));
+            // (90, 70) as a row before it is (10, 5).
+            let m = matrix.mat;
+            let to = |i: usize| 90.0 * m[0][i] + 70.0 * m[1][i] + m[2][i];
+            assert_eq!([to(0), to(1), to(2)], [10.0, 5.0, 1.0]);
+        }
+    }
+
+    /// Without `PF_CustomEFlag_COMP` there are no handles, and BAE asks once.
+    #[test]
+    fn a_plugin_without_handles_says_so() {
+        let module = set_up("Bar", bar);
+        let mut handles = event(UiEventKind::Draw, 0, 0);
+        let same = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+        handles.over = Some(Over {
+            to_comp: same,
+            to_frame: same,
+        });
+        let question = dialog(DialogAction::Event(handles), vec![ParamValue::Float(1.0)]);
+        let mut editors = Editors::default();
+        let done = module.event(&mut editors, question, handles, Asks::none());
+        assert!(done.unwrap().ui.unwrap().never);
+        assert!(editors.0.is_empty());
     }
 
     #[test]

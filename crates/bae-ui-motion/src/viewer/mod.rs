@@ -31,6 +31,7 @@ mod effect_points;
 pub(crate) mod errors;
 mod feather_tool;
 mod follow;
+mod plugin_handles;
 pub(crate) use follow::merged;
 mod free_transform;
 mod gizmo3d;
@@ -470,6 +471,7 @@ pub struct CompositionViewer {
     motion_path: motion_path::MotionPathState,
     /// Point controls of the selected effects.
     effect_points: effect_points::EffectPoints,
+    plugin_handles: plugin_handles::PluginHandles,
     camera_tracks: camera_tracks::Selection,
     /// Puppet tools: the pin being dragged.
     puppet: puppet_tool::PuppetState,
@@ -2621,6 +2623,25 @@ impl Panel for CompositionViewer {
             &self.prefs,
             time,
         );
+        // What AE plug-ins draw over the picture.
+        let handles = plugin_handles::frame(
+            &mut self.plugin_handles,
+            ui,
+            &resp,
+            area,
+            cx,
+            &session,
+            &comp,
+            &view,
+            effective,
+            &painter,
+            time,
+            points.owns || points.cursor.is_some(),
+        );
+        let points = effect_points::PointsFrame {
+            owns: points.owns || handles.owns,
+            cursor: points.cursor.or(handles.cursor),
+        };
         // Puppet tools: pins added and dragged.
         let selected_layers = session.lock().selected_layers.clone();
         let puppet = puppet_tool::frame(

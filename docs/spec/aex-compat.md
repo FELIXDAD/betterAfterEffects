@@ -387,7 +387,7 @@ BAE 对应：19 的 `bae.gpu.native`（19 规格 §12）交出 wgpu 底下的 Me
 - 绘制通过 Drawbot：一套与平台无关的 2D 绘图 suite（路径、画笔、填充、文字、图像、裁剪、变换）。插件**不会**拿到原生窗口。
 - 坐标换算回调把图层坐标、合成坐标和查看器坐标互相转换（考虑缩放、平移、降采样、像素宽高比）。
 
-BAE 现在做了效果控件里的控件区（`bae_aex_host::ui`、`bae-aex-runner` 的 `host/events.rs` 和 `drawbot.rs`、`bae-ui-motion` 的 `effects/plugin_ui.rs`）：
+BAE 现在做了效果控件里的控件区和合成面板里的手柄（`bae_aex_host::ui`、`bae-aex-runner` 的 `host/events.rs` 和 `drawbot.rs`、`bae-ui-motion` 的 `effects/plugin_ui.rs`）：
 
 - 控件画在参数行下面，从面板左边 47 pt 到右边，高度用插件报的 `ui_height`。没有名字的参数（标志、一排按钮）不画参数行。坐标以控件左上角为原点，`current_frame` 就是控件的大小；`GetTransformToScreenScale` 是屏幕每点几个像素。
 - Drawbot 的画笔、路径、文字、图像、裁剪、变换全部录成 `DrawCmd`，传回来由 `vello_cpu` 画成一张图。插件拿到的对象只是编号，编造的或释放过的编号返回错误，不会崩溃。文字用系统界面字体；图像支持全部八种像素排列。
@@ -395,7 +395,8 @@ BAE 现在做了效果控件里的控件区（`bae_aex_host::ui`、`bae-aex-runn
 - 值变了、面板宽度或屏幕缩放变了才重画；每次事件之后也重画。播放时不重画，和 AE 一样。拖动时只发最新的位置。
 - 插件改的参数是用户的修改：从按下到松开是一步撤销。
 - `PF_AppColorPickerDialog` 打开 BAE 的拾色器。插件自己开的窗口（例如输入数字）会放到最前，关掉后回到 BAE。
-- 还没有：合成和图层面板里的手柄、`ADJUST_CURSOR`、`KEYDOWN`、`IDLE`、控件里取图层像素、异步管理器（`PF_GetContextAsyncManager`）。附录 §12。
+- 合成面板里的手柄（`viewer/plugin_handles.rs`）：选中的图层里选中的效果，登记了 `PF_CustomEFlag_COMP` 的才问。坐标是面板里的点，`layer_to_comp`、`source_to_frame` 等换算按面板现在的缩放和位置给；上下文和效果控件的分开。只把有内容的那一块画成图。指针在画出来的东西 5 pt 以内按下，归插件；其他地方照旧归工具。BAE 自己的效果点十字在上面时，十字优先。平移、缩放时手柄先跟着画面走，插件重画好再换上。播放时不画；“视图选项”里关掉“效果控件”也不画。
+- 还没有：图层面板里的手柄、3D 图层经过摄像机的位置（按不带透视的位置画，和效果点一样）、`ADJUST_CURSOR`、`KEYDOWN`、`IDLE`、控件里取图层像素、异步管理器（`PF_GetContextAsyncManager`）。附录 §12。
 
 ### 3.13 常用 suite
 
@@ -458,7 +459,7 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 | 非破坏 / 破坏性扁平化的差别 | 兼容层内部补齐（§2.5） | ✅ | — |
 | 旧式渲染（`FRAME_SETUP` 改输出尺寸和原点） | 兼容层合成 `pre_render` 结果；`result_rect` 可以超出输入 | ✅ | — |
 | 预渲染只求边界、不跟随渲染 | 19 规格 §8.7 没写明 | 🟡 | R04-01（补充说明） |
-| 自定义界面事件 `EVENT` | 效果控件里的控件区 ✅（§3.12）；查看器里的手柄：保留的 `ui_event` + `bae.draw`（ABI 0.2） | 🟡 | R19-05、R12-02 |
+| 自定义界面事件 `EVENT` | 效果控件里的控件区、合成面板里的手柄 ✅（§3.12）；图层面板还没有 | 🟡 | R19-05、R12-02 |
 | 音频选择器 | 保留的 `BAE_KIND_AUDIO_EFFECT` | ⛔ | — |
 | 辅助进程重启后重新初始化 | 19 规格 §15.5：全局重新 setup，实例从状态字节重建 | ✅ | — |
 
