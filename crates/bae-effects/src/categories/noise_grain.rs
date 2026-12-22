@@ -1,4 +1,5 @@
 pub(crate) mod fractal;
+pub(crate) use fractal::LATTICE;
 pub(crate) mod grain;
 use crate::Registry;
 

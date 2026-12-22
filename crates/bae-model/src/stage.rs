@@ -15,7 +15,7 @@ use crate::op::{Edit, Op};
 use crate::path::PrimPath;
 use crate::prim::{PrimType, Specifier};
 use crate::proposal_meta;
-use crate::sublayer::Sublayer;
+use crate::sublayer::{Revert, Sublayer};
 use crate::value::Value;
 
 /// Default maximum of undo steps kept per author ([`Stage::set_undo_limit`]).
@@ -47,7 +47,7 @@ type Subscriber = Box<dyn FnMut(&StageEvent) + Send + Sync>;
 struct UndoEntry {
     label: String,
     /// Edits that revert the step, in the order they must be applied.
-    edits: Vec<Edit>,
+    edits: Vec<(SublayerId, Revert)>,
     /// The group of the transactions that made it ([`Transaction::join_undo_group`]).
     group: Option<UndoGroup>,
 }
@@ -634,9 +634,9 @@ impl Stage {
                 let Transaction {
                     inverse, touched, ..
                 } = tx;
-                for edit in inverse.into_iter().rev() {
-                    if let Some(layer) = self.sublayers.get_mut(&edit.sublayer) {
-                        let _ = layer.apply(&edit.op);
+                for (sublayer, edit) in inverse.into_iter().rev() {
+                    if let Some(layer) = self.sublayers.get_mut(&sublayer) {
+                        let _ = layer.revert(&edit);
                     }
                 }
                 if !self.previewing {
@@ -669,9 +669,10 @@ impl Stage {
     /// like any other step; the redo stack is cleared as by a new step.
     pub fn push_undo(&mut self, author: &AuthorId, label: &str, edits: Vec<Edit>) {
         let stack = self.undo.entry(author.clone()).or_default();
+        let edits = edits.into_iter().map(|e| (e.sublayer, e.op.into()));
         stack.push(UndoEntry {
             label: label.to_owned(),
-            edits,
+            edits: edits.collect(),
             group: None,
         });
         if stack.len() > self.undo_limit {
@@ -686,14 +687,19 @@ impl Stage {
         &mut self,
         author: &AuthorId,
         label: &str,
-        inverse: Vec<Edit>,
-        changes: Vec<Change>,
+        inverse: Vec<(SublayerId, Revert)>,
+        mut changes: Vec<Change>,
         touched: Vec<SublayerId>,
         origin: EventOrigin,
         group: Option<(UndoGroup, bool)>,
         notes: Vec<EditNote>,
     ) -> StageEvent {
         self.commit_layers(&touched, author, label, &changes);
+        for id in &touched {
+            if let Some(layer) = self.sublayers.get_mut(id) {
+                changes.extend(layer.settle_names());
+            }
+        }
         if !inverse.is_empty() {
             let mut entry = UndoEntry {
                 label: label.to_owned(),
@@ -806,16 +812,16 @@ impl Stage {
         let mut inverse = Vec::new();
         let mut changes = Vec::new();
         let mut touched: Vec<SublayerId> = Vec::new();
-        for edit in entry.edits {
-            let Some(layer) = self.sublayers.get_mut(&edit.sublayer) else {
+        for (sublayer, edit) in entry.edits {
+            let Some(layer) = self.sublayers.get_mut(&sublayer) else {
                 continue;
             };
-            if let Ok(applied) = layer.apply(&edit.op) {
-                inverse.push(Edit::new(edit.sublayer.clone(), applied.inverse));
-                changes.extend(applied.changes);
-                if !touched.contains(&edit.sublayer) {
-                    touched.push(edit.sublayer);
+            if let Ok((back, changed)) = layer.revert(&edit) {
+                changes.extend(changed);
+                if !touched.contains(&sublayer) {
+                    touched.push(sublayer.clone());
                 }
+                inverse.push((sublayer, back));
             }
         }
         let origin = if undo {
@@ -902,7 +908,7 @@ pub struct Transaction<'s> {
     pub(crate) transfers: crate::child_order::Transfers,
     stage: &'s mut Stage,
     target: SublayerId,
-    inverse: Vec<Edit>,
+    inverse: Vec<(SublayerId, Revert)>,
     changes: Vec<Change>,
     touched: Vec<SublayerId>,
     guard: Option<&'s dyn Fn(&SublayerId) -> bool>,
@@ -1505,11 +1511,10 @@ impl Transaction<'_> {
             .sublayers
             .get_mut(sublayer)
             .ok_or_else(|| ModelError::UnknownSublayer(sublayer.clone()))?;
-        let applied = layer.apply(&op)?;
+        let (revert, changes) = layer.apply_edit(&op)?;
         self.stage.edits += 1;
-        self.inverse
-            .push(Edit::new(sublayer.clone(), applied.inverse));
-        self.changes.extend(applied.changes);
+        self.inverse.push((sublayer.clone(), revert));
+        self.changes.extend(changes);
         if !self.touched.contains(sublayer) {
             self.touched.push(sublayer.clone());
         }

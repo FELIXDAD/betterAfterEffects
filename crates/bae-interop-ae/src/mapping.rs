@@ -138,6 +138,8 @@ const WIGGLER: &str = "ADBE Vector Wiggler Transform";
 const DASHES: &str = "ADBE Vector Stroke Dashes";
 const TAPER: &str = "ADBE Vector Stroke Taper";
 const WAVE: &str = "ADBE Vector Stroke Wave";
+const PAINT: &str = "ADBE Paint Properties";
+const PAINT_TRANSFORM: &str = "ADBE Paint Transform";
 
 // AE popup menus (1-based menu values).
 const LIGHT_FALLOFF: &[(i64, &str)] = &[(1, "none"), (2, "smooth"), (3, "inverse_square_clamped")];
@@ -206,6 +208,18 @@ const CHARACTER_BLEND: &[(i64, &str)] = &[
     (28, "color"),
     (29, "luminosity"),
 ];
+/// Blend Mode of paint strokes (AE 26.2.1, measured in every mode): the same
+/// old menu, and 31, which takes the layer away where the stroke is bright.
+const PAINT_BLEND: &[(i64, &str)] = &{
+    let mut menu = [(31, "silhouette_luma"); CHARACTER_BLEND.len() + 1];
+    let mut i = 0;
+    while i < CHARACTER_BLEND.len() {
+        menu[i] = CHARACTER_BLEND[i];
+        i += 1;
+    }
+    menu
+};
+const PAINT_CHANNELS: &[(i64, &str)] = &[(1, "rgba"), (2, "rgb"), (3, "alpha")];
 const FILL_AND_STROKE: &[(i64, &str)] = &[
     (1, "per_character"),
     (2, "all_fills_over_all_strokes"),
@@ -731,6 +745,103 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "TrackPoint",
         &["ADBE MTracker Pt Attach Pt Ofst"],
         "attach_offset",
+        Same,
+    ),
+    // Paint strokes.
+    p(
+        "PaintStroke",
+        &["ADBE Paint Transfer Mode"],
+        "mode",
+        Menu(PAINT_BLEND),
+    ),
+    p("PaintStroke", &["ADBE Paint Shape"], "path", Same),
+    p("PaintStroke", &[PAINT, "ADBE Paint Begin"], "start", Same),
+    p("PaintStroke", &[PAINT, "ADBE Paint End"], "end", Same),
+    p("PaintStroke", &[PAINT, "ADBE Paint Color"], "color", Same),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Diameter"],
+        "diameter",
+        Same,
+    ),
+    p("PaintStroke", &[PAINT, "ADBE Paint Angle"], "angle", Same),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Hardness"],
+        "hardness",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Roundness"],
+        "roundness",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Tip Spacing"],
+        "spacing",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Target Channels"],
+        "channels",
+        Menu(PAINT_CHANNELS),
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Opacity"],
+        "opacity",
+        Same,
+    ),
+    p("PaintStroke", &[PAINT, "ADBE Paint Flow"], "flow", Same),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Layer"],
+        "clone:source",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Position"],
+        "clone:offset",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Time"],
+        "clone:time",
+        Seconds,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT, "ADBE Paint Clone Time Shift"],
+        "clone:time_shift",
+        Seconds,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Anchor Point"],
+        "transform:anchor_point",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Position"],
+        "transform:position",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Scale"],
+        "transform:scale",
+        Same,
+    ),
+    p(
+        "PaintStroke",
+        &[PAINT_TRANSFORM, "ADBE Paint Rotation"],
+        "transform:rotation",
         Same,
     ),
     // Shape group transform.

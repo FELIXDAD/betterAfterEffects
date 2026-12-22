@@ -5723,6 +5723,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "{n} items have no place in After Effects and were left out:",
         "{n} 项在 After Effects 中没有对应，已略去：",
     ),
+    (
+        "Paint strokes: AE scripts cannot draw them; save as an AE project instead",
+        "绘画笔触：AE 脚本画不了，请改用另存为 AE 项目",
+    ),
     ("Create Proxy: Still...", "创建代理：静止图像..."),
     ("Create Proxy: Movie...", "创建代理：影片..."),
     ("Set Proxy File", "设置代理文件"),

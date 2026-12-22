@@ -544,7 +544,7 @@ impl Fractal {
     }
 }
 
-const LATTICE: &str = bae_gpu::wgsl!("lattice.wgsl");
+pub(crate) const LATTICE: &str = bae_gpu::wgsl!("lattice.wgsl");
 
 fn fill_kernel(rt: &gpu::Runtime) -> Result<Arc<Kernel>, RenderError> {
     let key = KernelKey {

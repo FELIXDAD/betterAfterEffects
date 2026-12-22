@@ -484,6 +484,132 @@ fn import_aep(r: &mut Run, name: &str) -> ImportReport {
     report
 }
 
+/// build_t45.jsx: paint strokes. AE lists the topmost first and leaves out
+/// what is at its default; BAE keeps them oldest first, with AE's values.
+#[test]
+fn aep_paint_strokes_import() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t45");
+    // Nothing of the strokes is left out (this registry has no Paint effect).
+    let left_out = |e: &&bae_interop_ae::ReportEntry| {
+        !matches!(e.kind, EntryKind::Setting | EntryKind::Effect)
+    };
+    let lost: Vec<_> = report.entries.iter().filter(left_out).collect();
+    assert!(lost.is_empty(), "{lost:#?}");
+    let layer = r
+        .stage
+        .traverse()
+        .into_iter()
+        .find(|p| p.as_str().ends_with("/Paint/layers/s"))
+        .unwrap();
+    let effects = r.stage.children(&layer.child("effects").unwrap());
+    let strokes = r.stage.children(&effects[0]);
+    let names: Vec<&str> = strokes.iter().map(|p| p.name()).collect();
+    assert_eq!(names, ["keys", "all", "plain"], "oldest first");
+    let all = strokes[1].as_str();
+    let float = |v: f64| Some(Value::Float(v));
+    let token = |v: &str| Some(Value::Enum(v.into()));
+    let sec = Time::from_seconds;
+    for (attr, want) in [
+        ("name", Some(Value::String("all".into()))),
+        ("tool", token("brush")),
+        ("mode", token("multiply")),
+        ("in_point", Some(Value::Time(sec(1.0)))),
+        ("out_point", Some(Value::Time(sec(3.0)))),
+        ("start", float(10.0)),
+        ("end", float(90.0)),
+        ("color", Some(Value::Color([0.25, 0.5, 0.75, 1.0]))),
+        ("diameter", float(31.0)),
+        ("angle", float(33.0)),
+        ("hardness", float(44.0)),
+        ("roundness", float(55.0)),
+        ("spacing", float(66.0)),
+        ("channels", token("rgb")),
+        ("opacity", float(77.0)),
+        ("flow", float(88.0)),
+        ("transform:anchor_point", Some(Value::Vec2([5.0, 6.0]))),
+        ("transform:position", Some(Value::Vec2([7.0, 8.0]))),
+        ("transform:scale", Some(Value::Vec2([110.0, 120.0]))),
+        ("transform:rotation", float(45.0)),
+    ] {
+        assert_eq!(r.value(all, attr), want, "{attr}");
+    }
+    // The path in layer pixels, with its handles; AE noted when the brush
+    // passed the middle vertex.
+    let Some(Value::Bezier(path)) = r.value(all, "path") else {
+        panic!("no path");
+    };
+    let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3;
+    assert!(near(path.vertices[2], [280.0, 180.0]), "{path:?}");
+    assert!(near(path.out_tangents[1], [30.0, 0.0]), "{path:?}");
+    let Some(Value::FloatList(timing)) = r.value(all, "timing") else {
+        panic!("no timing");
+    };
+    let even = bae_model::stroke::even_timing(&path);
+    assert_eq!(timing.len(), 6);
+    assert_eq!([timing[1], timing[3], timing[5]], [0.0, 1.0, 2.0]);
+    assert!((timing[2] - even[1]).abs() < 1e-3, "{timing:?} {even:?}");
+    // What AE left out is AE's default, not BAE's.
+    let plain = strokes[2].as_str();
+    assert_eq!(r.value(plain, "diameter"), float(13.0));
+    assert_eq!(r.value(plain, "hardness"), float(0.0));
+    assert_eq!(
+        r.value(plain, "color"),
+        Some(Value::Color([1.0, 0.0, 0.0, 1.0]))
+    );
+    let keys = strokes[0].as_str();
+    for attr in ["path", "end", "diameter", "color", "transform:position"] {
+        assert_eq!(r.keys(keys, attr), [Time::ZERO, sec(1.0)], "{attr}");
+    }
+}
+
+/// Strokes come back from BAE's own `.aep` of AE's project, and an edit of
+/// one goes into AE's own file with the others left as they were.
+#[test]
+fn aep_paint_strokes_round_trip() {
+    use bae_interop_ae::{aep, export};
+    assert_fresh_aep_round_trip("t45");
+    let original = fixture_bytes("t45");
+    let open = |bytes: &[u8]| {
+        let path = Path::new("t45.aep");
+        let doc = aep::read_aep(bytes, "t45.aep").unwrap();
+        let mut r = Run::new();
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        r
+    };
+    let mut r = open(&original);
+    let before = export::export(&r.stage, &Default::default());
+    let find = |r: &Run, name: &str| {
+        let mut all = r.stage.traverse().into_iter();
+        all.find(|p| p.as_str().ends_with(name)).unwrap()
+    };
+    let all = find(&r, "/effects/绘画/all");
+    let value = Value::Float(64.0);
+    let params = serde_json::json!({"path": all, "attr": "diameter", "value": value});
+    r.reg
+        .execute(&mut r.stage, &r.author, "attr.set", params)
+        .unwrap();
+    let after = export::export(&r.stage, &Default::default());
+    let bytes = aep::encode_edits(&original, &before, &after, &ae_defs(&original)).unwrap();
+    let back = open(&bytes);
+    for (stroke, attr) in [
+        ("all", "diameter"),
+        ("all", "path"),
+        ("all", "pressure:diameter"),
+        ("all", "mode"),
+        ("keys", "color"),
+        ("plain", "name"),
+    ] {
+        let at = find(&r, &format!("/effects/绘画/{stroke}"));
+        assert_eq!(
+            back.value(at.as_str(), attr),
+            r.value(at.as_str(), attr),
+            "{stroke} {attr}"
+        );
+        assert_eq!(back.keys(at.as_str(), attr), r.keys(at.as_str(), attr));
+    }
+}
+
 #[test]
 fn aep_effects_import_as_bae_effects() {
     let mut r = Run::new();
