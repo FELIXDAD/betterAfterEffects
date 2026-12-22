@@ -787,7 +787,7 @@ impl Chunks {
 /// new, and need in a project: without it AE 26.2 stops answering (Color Profile
 /// Converter, Color Stabilizer, at times OCIO Look Transform), or renders nothing
 /// when it renders without the GPU (the others). AE's other effects make do.
-fn new_state(match_name: &str) -> Option<Vec<u8>> {
+pub(in crate::aep) fn new_state(match_name: &str) -> Option<Vec<u8>> {
     let (len, start, flag): (_, &[u8], _) = match match_name {
         "ADBE Invert" => (9248, &[], None),
         "ADBE ProfileToProfile" => (548, &[], None),

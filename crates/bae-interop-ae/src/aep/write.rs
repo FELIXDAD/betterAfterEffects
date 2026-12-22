@@ -20,6 +20,7 @@ mod text;
 use definitions::Definitions;
 
 pub use check::{NotWritable, Unwritable, unwritable};
+pub(super) use effects::new_state;
 pub use effects::{EffectDefs, missing_ae_params};
 type Result<T> = std::result::Result<T, Error>;
 
