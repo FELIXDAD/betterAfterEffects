@@ -1,6 +1,7 @@
 //! AE 26 RIFX encoding. All offsets are relative to the chunk payload.
 //! Layouts measured from our own AE 26 projects, not a project template.
 use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error, trackers};
+use crate::mapping::mesh;
 use crate::{Error, Interchange, names};
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, PrimType, Time, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -11,6 +12,7 @@ mod definitions;
 mod effects;
 mod essential;
 mod layer_styles;
+mod leave_out;
 mod paint;
 mod property;
 mod puppet;
@@ -22,6 +24,7 @@ use definitions::Definitions;
 pub use check::{NotWritable, Unwritable, unwritable};
 pub(super) use effects::new_state;
 pub use effects::{EffectDefs, missing_ae_params};
+pub use leave_out::without_unwritable;
 type Result<T> = std::result::Result<T, Error>;
 
 /// Whether parameter `id` of effect `mn` shows what the effect's data has.
@@ -812,7 +815,8 @@ impl<'a> Index<'a> {
         let av = !matches!(kind, "camera" | "light");
         // What a new file cannot have, the one it is from can.
         let mut unknown = Chunks::default();
-        let known = matches!(kind, "text" | "shape" | "camera" | "light") || needs_source(kind);
+        let known = check::known_kind(kind);
+        let shape = (kind == "mesh").then(|| mesh::number(string(t, "mesh:shape")));
         let extra = t.children.iter().find(|g| check::unknown_content(g));
         let what = if !known {
             Some(format!("layer {} ({kind})", name(t)))
@@ -936,6 +940,7 @@ impl<'a> Index<'a> {
             match kind {
                 "camera" => 4.,
                 "light" => 6.,
+                "mesh" => 9.,
                 _ => 1.,
             },
         );
@@ -951,8 +956,12 @@ impl<'a> Index<'a> {
             "camera" => 2,
             "text" => 3,
             "shape" => 4,
+            "mesh" => 7,
             _ => 0,
         };
+        if let Some(shape) = shape {
+            ld[139] = shape as u8;
+        }
         if kind == "light" {
             ld[139] = LIGHT_TYPES
                 .iter()
@@ -1096,9 +1105,18 @@ impl<'a> Index<'a> {
         // (hidden when the layer has no styles).
         if layer_styles::has_group(kind) {
             let aspect = f64::from(fx_size.0) / f64::from(fx_size.1);
-            root.layer_styles(layer_styles::of(t), timing, aspect)?;
+            let styles = layer_styles::of(t);
+            self.or_mark(&mut root, "ADBE Layer Styles", &styles, |root| {
+                root.layer_styles(styles, timing, aspect)
+            })?;
         }
-        for mn in OPTION_GROUPS {
+        let mut groups = OPTION_GROUPS.to_vec();
+        if let Some(shape) = shape {
+            groups.push(mesh::COMPOSITING);
+            groups.extend(mesh::groups(shape));
+            root.materials(t, timing)?;
+        }
+        for mn in groups {
             let prefix =
                 |k: &String| names::decode(k).is_some_and(|p| p.len() > 1 && p[0].match_name == mn);
             if t.spec.attrs.keys().any(prefix) {

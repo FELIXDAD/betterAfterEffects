@@ -677,6 +677,20 @@ impl Chunks {
         Ok(())
     }
 
+    /// A mesh layer's Material Assignment: its one material, without a
+    /// texture (`mtov`), under the name AE gives it.
+    pub(super) fn materials(&mut self, t: &PrimTree, timing: Timing) -> Result<()> {
+        let mut material = Self::group("Material");
+        material.attributes(t, timing, &[mesh::MATERIALS, mesh::MATERIAL])?;
+        let mut all = Self::group("-_0_/-");
+        all.match_name(mesh::MATERIAL);
+        all.leaf(b"mtov", &[255, 255, 255, 255, 0, 0, 0, 0]);
+        all.text("Material");
+        all.list(b"tdgp", material.end());
+        self.subgroup(mesh::MATERIALS, all);
+        Ok(())
+    }
+
     pub(super) fn attributes(
         &mut self,
         t: &PrimTree,
@@ -705,7 +719,7 @@ impl Chunks {
             }
             let mn = segment.match_name.as_str();
             // A text path is a mask reference, written by `text_path`.
-            if !mn.starts_with("ADBE ") || mn == "ADBE Text Path" {
+            if !mn.starts_with("ADBE") || mn == "ADBE Text Path" {
                 continue;
             }
             if path.len() > prefix.len() + 1 {

@@ -1522,6 +1522,15 @@ pub type Encoders = ();
 fn media_error(error: bae_media::MediaError) -> RenderError {
     match error {
         bae_media::MediaError::Write { path, source } => RenderError::Write { path, source },
+        bae_media::MediaError::Unanswered { path } => RenderError::Unanswered { path },
+        bae_media::MediaError::EncodeSize {
+            codec,
+            width,
+            height,
+        } => RenderError::EncodeSize {
+            codec,
+            size: [width, height],
+        },
         error => RenderError::Other(error.to_string()),
     }
 }
@@ -1833,7 +1842,7 @@ impl Sink {
         }
         #[cfg(not(feature = "media"))]
         {
-            let _ = (size, first, float_work);
+            let _ = (evaluator, size, first, float_work);
             settings.validate(job.rate, job.request)?;
             Ok(Sink::Png {
                 pattern: settings.path.clone(),

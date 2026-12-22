@@ -36,7 +36,8 @@ impl GpuMemory {
 /// This process's GPU memory use and budget on the GPU it renders and
 /// decodes on, where the platform tells: Windows, DXGI's video memory budget
 /// (covers the renderer's D3D12 and the decoders' D3D11 allocations); macOS,
-/// Metal's allocations against the device's recommended working set (once a
+/// the kernel's count of the process's graphics memory and the decoded frames
+/// in use, against the device's recommended working set (once a
 /// [`crate::MediaGpu`] exists). `None` elsewhere.
 pub fn gpu_memory() -> Option<GpuMemory> {
     #[cfg(windows)]
