@@ -11,7 +11,7 @@
 //!   calling back into JavaScript.
 
 pub(crate) mod fast;
-mod noise;
+pub(crate) mod noise;
 mod path;
 pub(crate) mod rewrite;
 

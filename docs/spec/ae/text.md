@@ -885,7 +885,7 @@ Conventions used in this file:
 
 - **What it does:** Defines how per-character values are computed from the base layout, all animators and their selector values.
 - **Exact semantics:**
-  - For every animator j and every character i, the selector stack yields a selection value `m_ij` (a 3-vector, components in [-1, 1], AE-TXT-069). For 1-D properties a fixed component is used (lottie-web): Rotation Z → m[2], Y Rotation → m[1], X Rotation → m[0], Opacity / Skew / Stroke Width / Tracking / Fill & Stroke colour → m[0], Skew Axis → m[1]; vector properties use their own components.
+  - For every animator j and every character i, the selector stack yields a selection value `m_ij` (a 3-vector, components in [-1, 1], AE-TXT-069). One-value properties use m[0], all three rotations and Skew Axis too (measured with a Wiggly Selector in AE 26.2.1; lottie-web uses m[2] for Rotation and m[1] for Y Rotation and Skew Axis). Vector properties use their own components, and so do Fill Color and Stroke Color: red m[0], green m[1], blue m[2].
   - Property kinds:
 
     | Kind | Properties | Per-animator update of character value v |
@@ -897,8 +897,7 @@ Conventions used in this file:
   - Animators are processed in timeline order (top first) per property kind; for transforms the order of matrix composition is fixed by kind (AE-TXT-054), so reordering animators changes only interpolative results (colour/opacity) and Character Value.
   - Base values: transforms identity, opacity 100%, colours from the character's TextDocument fill/stroke, stroke width from the TextDocument.
   - Layout-affecting properties (Tracking, Line Spacing, Line Anchor, Character Offset/Value, Variable Font Axes) modify the glyph placement after the TextDocument layout; they never re-break paragraph lines (UNVERIFIED for Character Offset/Value: AE re-measures replaced glyph advances but keeps line breaks).
-  - Opacity quirk: lottie-web computes `o = o + (P*m - o)*m`; Skottie uses the plain lerp `o = lerp(o, P, max(m,0))`. BAE follows the interpolative (Skottie) rule above (UNVERIFIED which matches AE for 0 < m < 1 and P ≠ 0).
-  - Interpolative properties (opacity, fill/stroke colour and opacity) use `max(m, 0)` (Skottie); additive and multiplicative properties use the signed m.
+  - Every kind uses the signed m, the interpolative ones too: opacity 50 % and an animator with Opacity 100 at m = −0.14 give 43 %; a color moves away from the animator's (measured in AE 26.2.1; Skottie stops at 0).
 - **Priority:** P0
 - **Owner:** bae-text (+ bae-anim)
 - **Notes:** Implementation hint: evaluate selectors into an `[N_chars × N_animators] × vec3` buffer, then per property kind a single pass; this vectorizes well (SIMD or a compute shader for very long texts).
@@ -986,9 +985,9 @@ Conventions used in this file:
   | Skew Axis (倾斜轴) | 1D angle | 0x+0° | unbounded | degrees (revolutions + degrees display) |
 
   ```
-  Skew(sk, ax) = R(ax) · [[1, tan(-sk)],[0,1]] · R(-ax)   // lottie-web skewFromAxis(-sk*m, ax*m); positive skew leans tops to the right (UNVERIFIED sign)
+  Skew(sk, ax) = R(-ax) · [[1, tan(-sk)],[0,1]] · R(ax)   // positive skew leans tops to the right; checked against AE 26.2.1 for axes on both sides
   ```
-  - Both values are scaled by the selection (`sk*m[0]`, `ax*m[1]`) in lottie-web; additive across animators.
+  - Both values are scaled by the selection's first component; additive across animators.
 - **Priority:** P1
 - **Owner:** bae-text
 - **Notes:** matchNames `ADBE Text Skew`, `ADBE Text Skew Axis`. Lottie `t.a[].a.sk`, `sa`. Same skew definition as shape group transforms (shapes.md, Group transform).
@@ -1072,7 +1071,7 @@ Conventions used in this file:
   | Stroke Opacity (描边不透明度) | 1D | 100 | 0 – 100 | % | interpolative; stroke only |
   | Stroke Width (描边宽度) | 1D | 0 | UNVERIFIED: 0 – 1000 | px | additive to the TextDocument stroke width; result clamped ≥ 0 |
 
-  - Only characters with a stroke (`applyStroke`) show changes (UNVERIFIED for Stroke Width on unstroked text: AE does not add a stroke).
+  - Text without a stroke (applyStroke off) has one that is 0 px wide, black and fully transparent: Stroke Width alone or Stroke Color alone shows nothing, Stroke Width with Stroke Opacity draws it (AE 26.2.1). The same goes for text without a fill: Fill Opacity brings the document's fill color out; BAE does not do that yet.
 - **Priority:** P1
 - **Owner:** bae-text
 - **Notes:** matchNames `ADBE Text Stroke Color`, `ADBE Text Stroke Hue`, `ADBE Text Stroke Saturation`, `ADBE Text Stroke Brightness`, `ADBE Text Stroke Opacity`, `ADBE Text Stroke Width`. Lottie `sc`, `sh`, `ss`, `sb`, `so`, `sw`.
@@ -1188,22 +1187,23 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 
 - **What it does:** Combines the selectors of one animator, top to bottom, into each unit's selection value.
 - **Exact semantics:**
-  - Mode (模式) menu, order and scripting values: Add (相加) / Subtract (相减) / Intersect (相交) / Min (最小值) / Max (最大值) / Difference (差值). Defaults: Range Selector Add, Wiggly Selector Intersect, Expression Selector UNVERIFIED (Intersect).
+  - Mode (模式) menu, order and scripting values: Add (相加) / Subtract (相减) / Intersect (相交) / Min (最小值) / Max (最大值) / Difference (差值). Defaults: Range Selector Add, Wiggly Selector Intersect (Add when a script adds it), Expression Selector UNVERIFIED (Intersect).
   ```
-  // per character i, per component d in {x,y,z}; s_k = selector k's value in [-1,1] (amount already applied)
-  v = (no selectors) ? 1 : start(mode of first selector)
-  start(Add | Max | Difference) = 0;  start(Subtract | Intersect | Min) = 1        // UNVERIFIED (mask-mode analogy; help: a single Subtract selector "inverts the influence")
-  for k in selectors (top to bottom):
+  // per character i, per component d in {x,y,z}; s_k = selector k's value (amount already applied)
+  rest(s) = (s < 0 ? -1 : 1) - s                                     // what a selector leaves
+  v = (no selectors) ? 1 : (mode of first selector = Subtract) ? rest(s_1) : s_1
+  for k in the selectors after it (top to bottom):
      Add:        v = v + s_k
-     Subtract:   v = v - s_k
+     Subtract:   v = v * rest(s_k)
      Intersect:  v = v * s_k
      Min:        v = min(v, s_k)
      Max:        v = max(v, s_k)
-     Difference: v = |v - s_k|                                      // UNVERIFIED
-     v = clamp(v, -1, 1)                                             // Skottie clamps Add to [-1,1]
+     Difference: v = |v - s_k|
+     v = clamp(v, -1, 1)
   m_i = v
   ```
-  - Only Add is verified by a reference implementation (Skottie); lottie-web ignores modes and multiplies by Amount only. All other formulas are UNVERIFIED and need AE measurements.
+  - Measured in AE 26.2.1: every mode for the first and for the second selector with Amounts 100, 80, 50, 0, -60 and -100 in all pairs, and with a Wiggly Selector as either. The first selector is not limited: a Wiggly Selector alone goes past ±100 %.
+  - A character the first selector does not count (a space, Based On characters without spaces) starts at 0 (Add, Max, Difference) or 1 (Subtract, Intersect, Min): UNVERIFIED.
   - Each selector's own value is a 3-vector: Range selectors give the same value in all components; Wiggly (Lock Dimensions off) and Expression selectors can differ per component.
 - **Priority:** P0 (Add, single selector); P1 (other modes, multiple selectors)
 - **Owner:** bae-text
@@ -1331,8 +1331,8 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Parameter (中文) | Type | Default | Range | Units |
   |---|---|---|---|---|
   | Mode (模式) | enum | Intersect (相交) | AE-TXT-069 | — |
-  | Max Amount (最大量) | 1D | 50% | -100 – 100 | % |
-  | Min Amount (最小量) | 1D | -50% | -100 – 100 | % |
+  | Max Amount (最大量) | 1D | 100% | -100 – 100 | % |
+  | Min Amount (最小量) | 1D | -100% | -100 – 100 | % |
   | Based On (依据) | enum | Characters | as AE-TXT-071 | — |
   | Wiggles/Second (摇摆/秒) | 1D | 2.0 | 0 – UNVERIFIED max | Hz |
   | Correlation (关联) | 1D | 50% | 0 – 100 | % |
@@ -1342,20 +1342,24 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Random Seed (随机植入) | integer | 0 | — | — |
 
   ```
-  // UNVERIFIED model (AE's noise is proprietary); smooth 1-D noise n(x) in [-1,1]
-  for unit i, component d (d fixed to 0 when Lock Dimensions is on):
-     phase_t = time * WigglesPerSecond + TemporalPhase/360
-     shared  = n(seed, d, phase_t)
-     own     = n(seed, d, i, phase_t + i * SpatialPhase/360)
-     w       = Correlation * shared + (1 - Correlation) * own          // 100%: all units identical; 0%: independent
-     sel     = Min + (w + 1)/2 * (Max - Min)                            // in [-1,1] after /100
+  // N(a, b, c): the noise of the noise() expression without its offsets (expressions-compat.md)
+  u = (comp time + 0.761234) * WigglesPerSecond + TemporalPhase/360
+  v = 0.47512 + SpatialPhase/360 + i * step(Correlation)                // unit i from 0
+  w = 0.17312 + 0.1352758951882704 * seed
+  Random Seed 0:  u += 0.56423;  v += 0.15423;  seed = 1769968 + 2500 * animator + selector   // both from 0
+  step(c) = 1 - c                              for c >= 50 %
+          = 0.5 + (0.5 - c) * 5.5468           below
+  x = N(u, v, w);  y = N(w, u, v + 0.3957104982);  z = N(w, v + 2 * 0.3957104982, u)
+  sel = (Min + Max)/2 + (Max - Min)/2 * (x, y, z)                       // Lock Dimensions: x for all three
   ```
-  - Negative values push properties the other way (e.g. negative scale delta); this is why Min Amount defaults to -50%.
-  - Lock Dimensions: the same random value for x, y, z (useful for uniform Scale wiggle).
-  - Seed 0: derived from the selector/animator (as Range randomize).
+  - Measured in AE 26.2.1 by where `sourceRectAtTime` finds a character whose Position the selector moves: rate, both phases, Correlation 0–100 %, characters 1, 2, 3 and 6, seeds 1–10000, seed 0 of five animators with four selectors, Amounts, Lock Dimensions, all within 1e-10. z from rendered frames of per-character 3D text (within 1e-3, the measurement's).
+  - The noise is mostly within ±1 but reaches about ±1.3: a Wiggly Selector alone goes past its Min and Max Amount.
+  - The clock is the comp's: the layer's start, in point and stretch do not matter.
+  - Wiggles/Second and Correlation keep their first keyframe's value for the whole time. The phases, Amounts and Random Seed (rounded) follow their keyframes.
+  - The layer does not matter for seed 0.
 - **Priority:** P1
 - **Owner:** bae-text (+ bae-anim)
-- **Notes:** matchName `ADBE Text Wiggly Selector`; child matchNames UNVERIFIED (`ADBE Text Wiggly Max Amount`, `ADBE Text Wiggly Min Amount`, `ADBE Text Range Type2`, `ADBE Text Temporal Freq`, `ADBE Text Character Correlation`, `ADBE Text Temporal Phase`, `ADBE Text Spatial Phase`, `ADBE Text Wiggly Lock Dim`, `ADBE Text Wiggly Random Seed`). Not exported by bodymovin. BAE decision: reuse the expression `wiggle()` noise generator (transform-keyframes-expressions.md, wiggle) so wiggly text and wiggle expressions look alike.
+- **Notes:** matchName `ADBE Text Wiggly Selector`; child matchNames (`ADBE Text Wiggly Max Amount`, `ADBE Text Wiggly Min Amount`, `ADBE Text Range Type2`, `ADBE Text Temporal Freq`, `ADBE Text Character Correlation`, `ADBE Text Temporal Phase`, `ADBE Text Spatial Phase`, `ADBE Text Wiggly Lock Dim`, `ADBE Text Wiggly Random Seed`). Not exported by bodymovin.
 
 ### AE-TXT-076 · Expression Selector (表达式选择器)
 

@@ -81,11 +81,13 @@ impl ColorOps {
         }
     }
 
-    fn apply(&self, c: &mut Rgba, m: f64) {
-        let lerp = m.max(0.0) as f32;
+    /// `selection`: the color's red, green and blue take one component each,
+    /// all else the first (AE 26.2.1; they differ under a Wiggly Selector).
+    fn apply(&self, c: &mut Rgba, selection: [f64; 3]) {
+        let m = selection[0];
         if let Some(target) = self.rgb {
-            for (channel, t) in c.iter_mut().zip(target).take(3) {
-                *channel += (t - *channel) * lerp;
+            for ((channel, t), m) in c.iter_mut().zip(target).zip(selection) {
+                *channel = (*channel + (t - *channel) * m as f32).clamp(0.0, 1.0);
             }
         }
         if self.hue != 0.0 || self.saturation != 0.0 || self.brightness != 0.0 {
@@ -99,7 +101,7 @@ impl ColorOps {
             c[2] = b;
         }
         if let Some(o) = self.opacity {
-            c[3] += (o as f32 - c[3]) * lerp;
+            c[3] = (c[3] + (o as f32 - c[3]) * m as f32).clamp(0.0, 1.0);
         }
     }
 }
@@ -164,6 +166,16 @@ fn vec2(p: &EvaluatedPrim, attr: &str, default: f64) -> Vec2 {
     }
 }
 
+/// One selector's value `s` for a character (`None`: not counted) taken into
+/// its selection by the selectors above.
+fn combine(mode: &str, selection: &mut Option<[f64; 3]>, s: Option<&[f64; 3]>) {
+    if let Some(s) = s {
+        *selection = Some(text_select::combine(mode, *selection, *s));
+    } else if selection.is_none() {
+        *selection = Some([text_select::initial(mode); 3]);
+    }
+}
+
 /// Combine one selector into `values` in source order (AE-TXT-069): each
 /// character takes the value of its unit (character, word or line) under the
 /// selector's Based On. Tracking and rendering later walk visual order, which
@@ -173,7 +185,7 @@ fn select(
     order: &[usize],
     s: &EvaluatedPrim,
     place: Place,
-    values: &mut [[f64; 3]],
+    values: &mut [Option<[f64; 3]>],
 ) {
     let based_on = text_select::based_on(s);
     let mut count: usize = 0;
@@ -208,9 +220,11 @@ fn select(
     };
     let mode = text_select::mode(s);
     for (&index, unit) in order.iter().zip(units) {
-        if let Some(v) = unit.and_then(|u| unit_values.get(u)) {
-            values[index] = text_select::combine(mode, values[index], *v);
-        }
+        combine(
+            mode,
+            &mut values[index],
+            unit.and_then(|u| unit_values.get(u)),
+        );
     }
 }
 
@@ -378,16 +392,11 @@ fn axis_offsets(
 /// Each character's selection by an animator's selectors, counted in the
 /// text itself (Unicode scalars; lines are hard lines), first component.
 fn text_weights(group: &EvaluatedPrim, animator: usize, text: &str) -> Vec<f64> {
-    let n = text.chars().count();
-    let mut selectors = group
+    let mut weights = vec![None; text.chars().count()];
+    let selectors = group
         .children
         .iter()
-        .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR))
-        .peekable();
-    let start = selectors
-        .peek()
-        .map_or(1.0, |s| text_select::initial(text_select::mode(s)));
-    let mut weights = vec![[start; 3]; n];
+        .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR));
     for (selector, s) in selectors.enumerate() {
         let (units, count) = text_select::char_units(text, text_select::based_on(s));
         let place = Place { animator, selector };
@@ -396,12 +405,14 @@ fn text_weights(group: &EvaluatedPrim, animator: usize, text: &str) -> Vec<f64> 
         };
         let mode = text_select::mode(s);
         for (w, unit) in weights.iter_mut().zip(units) {
-            if let Some(v) = unit.and_then(|u| values.get(u)) {
-                *w = text_select::combine(mode, *w, *v);
-            }
+            combine(mode, w, unit.and_then(|u| values.get(u)));
         }
     }
-    weights.into_iter().map(|w| w[0]).collect()
+    // No selector: every character fully.
+    weights
+        .into_iter()
+        .map(|w| w.map_or(1.0, |w| w[0]))
+        .collect()
 }
 
 /// Character Offset and Character Value (AE-TXT-066): the document with the
@@ -503,6 +514,18 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
     }
     let mut order: Vec<_> = (0..layout.chars.len()).collect();
     order.sort_by_key(|&i| layout.chars[i].source.start);
+    // Text without a stroke has one to AE that is 0 wide and fully
+    // transparent: Stroke Width and Stroke Opacity together bring it out
+    // (AE-TXT-061).
+    let added_stroke = groups
+        .iter()
+        .any(|g| g.attrs.keys().any(|a| a.starts_with("animator:stroke_")))
+        .then_some(crate::TextStroke {
+            color: [0.0; 4],
+            width: 0.0,
+            join: bae_vector::paint::LineJoin::Miter,
+            miter_limit: 4.0,
+        });
     let mut adjustments: Vec<_> = layout
         .chars
         .iter()
@@ -522,7 +545,7 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             anchored_tracking: 0.0,
             opacity: 1.0,
             fill: c.paint.fill,
-            stroke: c.paint.stroke,
+            stroke: c.paint.stroke.or(added_stroke),
             line_spacing: Vec2::ZERO,
             blur: Vec2::ZERO,
         })
@@ -532,16 +555,11 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
         .filter(|p| p.prim_type == Some(PrimType::TEXT_ANIMATOR))
         .enumerate()
     {
-        let mut selectors = group
+        let selectors = group
             .children
             .iter()
-            .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR))
-            .peekable();
-        // No selector: every character fully; else the first one's start.
-        let start = selectors
-            .peek()
-            .map_or(1.0, |s| text_select::initial(text_select::mode(s)));
-        let mut weights = vec![[start; 3]; order.len()];
+            .filter(|p| p.prim_type == Some(PrimType::TEXT_SELECTOR));
+        let mut weights = vec![None; order.len()];
         for (selector, s) in selectors.enumerate() {
             let place = Place { animator, selector };
             select(layout, &order, s, place, &mut weights);
@@ -568,34 +586,36 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             Some(Value::Float(v)) => Vec2::new(*v, *v),
             _ => vec2(group, "animator:blur", 0.0),
         };
-        // Vector properties take the selection's x and y; one-value ones its
-        // first value, Rotation its z and Skew Axis its y (AE-TXT-053; a
-        // Wiggly Selector without Lock Dimensions differs per component).
-        for (adj, [w, wy, wz]) in adjustments.iter_mut().zip(weights) {
+        // Vector properties take the selection's x, y and z, one-value ones
+        // its first value (AE-TXT-053; a Wiggly Selector without Lock
+        // Dimensions differs per component). No selector: fully.
+        for (adj, selection) in adjustments.iter_mut().zip(weights) {
+            let selection = selection.unwrap_or([1.0; 3]);
+            let [w, wy, wz] = selection;
             adj.anchor += Vec2::new(anchor.x * w, anchor.y * wy);
             adj.position += Vec2::new(position.x * w, position.y * wy);
             adj.scale.x *= 1.0 + (scale.x - 1.0) * w;
             adj.scale.y *= 1.0 + (scale.y - 1.0) * wy;
             adj.skew += skew * w;
-            adj.skew_axis += skew_axis * wy;
-            adj.rotation += rotation * wz;
+            adj.skew_axis += skew_axis * w;
+            adj.rotation += rotation * w;
             adj.anchor_z += anchor_z * wz;
             adj.position_z += position_z * wz;
             adj.scale_z *= 1.0 + (scale_z - 1.0) * wz;
             adj.rotation_x += rotation_x * w;
-            adj.rotation_y += rotation_y * wy;
+            adj.rotation_y += rotation_y * w;
             adj.tracking += tracking * w;
             adj.anchored_tracking += tracking * w * line_anchor;
             adj.line_spacing += Vec2::new(line_spacing.x * w, line_spacing.y * wy);
             adj.blur += Vec2::new(blur.x * w, blur.y * wy);
             if let Some(o) = opacity {
-                adj.opacity += (o - adj.opacity) * w.max(0.0);
+                adj.opacity += (o - adj.opacity) * w;
             }
             if let Some(c) = &mut adj.fill {
-                fill.apply(c, w);
+                fill.apply(c, selection);
             }
             if let Some(s) = &mut adj.stroke {
-                stroke.apply(&mut s.color, w);
+                stroke.apply(&mut s.color, selection);
                 if let Some(width) = stroke_width {
                     s.width = (s.width + width * w).max(0.0);
                 }
@@ -655,8 +675,9 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
         };
         let offset = line_offsets.get(c.line).copied().unwrap_or(Vec2::ZERO)
             - axis * line_anchor_shift.get(c.line).copied().unwrap_or(0.0);
-        // Skew leans along its axis: R(axis) · shear · R(-axis) (AE-TXT-058).
-        let axis_angle = adj.skew_axis.to_radians();
+        // Skew leans along its axis: R(-axis) · shear · R(axis) (AE-TXT-058),
+        // as in a shape group.
+        let axis_angle = -adj.skew_axis.to_radians();
         let skew = Affine::rotate(axis_angle)
             * Affine::skew((-adj.skew.to_radians()).tan(), 0.0)
             * Affine::rotate(-axis_angle);
@@ -689,7 +710,7 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
         });
         let mut paint = c.paint;
         paint.fill = adj.fill;
-        paint.stroke = adj.stroke;
+        paint.stroke = adj.stroke.filter(|s| s.width > 0.0 && s.color[3] > 0.0);
         let opacity = adj.opacity.clamp(0.0, 1.0) as f32;
         layout.styles.push(CharacterStyle {
             transform,

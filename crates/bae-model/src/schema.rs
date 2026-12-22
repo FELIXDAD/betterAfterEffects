@@ -1146,8 +1146,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             boolean("randomize_order", false),
             int("random_seed", 0).animated(),
             // Wiggly Selector (AE-TXT-075); percent, Hz, degrees.
-            float("max_amount", 50.0),
-            float("min_amount", -50.0),
+            float("max_amount", 100.0),
+            float("min_amount", -100.0),
             float("wiggles_per_second", 2.0),
             float("correlation", 50.0),
             float("temporal_phase", 0.0),
