@@ -2,23 +2,50 @@
 
 use super::*;
 use bae_aex_host::ipc::{Dialog, DialogAction, DialogResult, ParamUi};
+use bae_aex_host::ui::Rgba;
 use bae_model::Value;
 
 pub type Frames = Box<dyn FnMut(LayerTime, u32) -> Option<([u32; 2], Vec<u8>)> + Send>;
+
+/// See `bae_aex_host::ipc::PickColor`.
+pub type Pick = Box<dyn FnMut(&str, Rgba) -> Option<Rgba> + Send>;
+
+/// What a plug-in may ask BAE for while the user does something with it.
+pub struct Asks {
+    /// The effect's input.
+    pub frames: Frames,
+    /// A colour.
+    pub pick: Pick,
+}
+
+impl Asks {
+    /// For a question no pixels and no windows belong to.
+    pub fn none() -> Self {
+        Asks {
+            frames: Box::new(|_, _| None),
+            pick: Box::new(|_, _| None),
+        }
+    }
+}
 
 /// Native editors may request frames on worker threads. Each checkout owns
 /// its pixels until check-in, even when multiple images are held at once.
 pub(crate) struct Session {
     controls: bae_aex_host::ipc::ParamControls,
     frames: std::sync::Mutex<Frames>,
+    pick: std::sync::Mutex<Pick>,
+    /// Where the pointer is.
+    pointer: ae::PF_Point,
     buffers: std::sync::Mutex<std::collections::HashMap<usize, Vec<u8>>>,
 }
 
 impl Session {
-    pub(crate) fn new(frames: Frames) -> Self {
+    pub(crate) fn new(asks: Asks) -> Self {
         Self {
             controls: Default::default(),
-            frames: std::sync::Mutex::new(frames),
+            frames: std::sync::Mutex::new(asks.frames),
+            pick: std::sync::Mutex::new(asks.pick),
+            pointer: ae::PF_Point { h: 0, v: 0 },
             buffers: Default::default(),
         }
     }
@@ -58,8 +85,22 @@ impl Session {
     }
 }
 
+/// The user picks a colour for the plug-in: `None` if they cancel.
+pub(crate) fn pick(title: &str, color: Rgba) -> Option<Rgba> {
+    // SAFETY: asked by the plug-in, during its command.
+    let session = unsafe { running() }?.dialog.as_deref()?;
+    let mut pick = session.pick.lock().ok()?;
+    pick(title, color)
+}
+
+/// Where the pointer is during an event.
+pub(crate) fn pointer() -> Option<ae::PF_Point> {
+    // SAFETY: as in `pick`.
+    Some(unsafe { running() }?.dialog.as_deref()?.pointer)
+}
+
 #[cfg(windows)]
-static OWNER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(super) static OWNER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(windows)]
 pub(super) fn owner() -> Option<*mut c_void> {
@@ -75,21 +116,32 @@ pub(crate) unsafe extern "C" fn main_hwnd(out: *mut c_void) -> ae::A_Err {
     unsafe { get_platform_data(std::ptr::null_mut(), ae::PF_PlatData_MAIN_WND as _, out) }
 }
 
+/// An application that can show windows, without an icon in the Dock.
 #[cfg(target_os = "macos")]
-fn activate() {
-    use objc2::{class, msg_send, runtime::AnyObject};
+pub(super) fn application() -> *mut objc2::runtime::AnyObject {
+    use objc2::{class, msg_send};
     #[link(name = "AppKit", kind = "framework")]
     unsafe extern "C" {}
     // SAFETY: serve() runs on the process main thread. AppKit owns the
-    // shared application. An accessory can present dialogs without a Dock icon.
+    // shared application.
     unsafe {
-        let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+        let app = msg_send![class!(NSApplication), sharedApplication];
         let _: bool = msg_send![app, setActivationPolicy: 1isize];
-        let _: () = msg_send![app, activateIgnoringOtherApps: true];
+        app
     }
 }
 
-fn ui(def: &ae::PF_ParamDef) -> ParamUi {
+/// Its windows come to the front.
+#[cfg(target_os = "macos")]
+pub(super) fn activate() {
+    let app = application();
+    // SAFETY: as in `application`.
+    unsafe {
+        let _: () = objc2::msg_send![app, activateIgnoringOtherApps: true];
+    }
+}
+
+pub(super) fn ui(def: &ae::PF_ParamDef) -> ParamUi {
     // SAFETY: the selector or PF_UpdateParamUI caller owns the strings.
     let (choices, caption) = unsafe {
         match def.param_type {
@@ -205,18 +257,18 @@ impl Module {
         plugin: &Path,
         effect: usize,
         dialog: Dialog,
-        frames: Frames,
+        asks: Asks,
     ) -> Result<DialogResult, Error> {
         #[cfg(windows)]
         OWNER.store(dialog.owner, Ordering::Relaxed);
         #[cfg(target_os = "macos")]
         activate();
         let module = Self::load(plugin, effect)?;
-        module.answer(dialog, frames)
+        module.answer(dialog, asks)
     }
 
-    /// Runs a UI command of the effect; it gets its input's pixels from `frames`.
-    pub fn answer(&self, dialog: Dialog, frames: Frames) -> Result<DialogResult, Error> {
+    /// Runs a UI command of the effect.
+    pub fn answer(&self, dialog: Dialog, asks: Asks) -> Result<DialogResult, Error> {
         if dialog.action == DialogAction::About {
             let out = self.command(ae::PF_Cmd_ABOUT as u32, "ABOUT", &mut Call::default())?;
             return Ok(DialogResult {
@@ -224,27 +276,38 @@ impl Module {
                 ..Default::default()
             });
         }
+        let (when, size) = Self::when_of(&dialog);
+        let instance = self.instance(1, &when, size)?;
+        let result = self
+            .interactive_call(&instance, when, size, &dialog, asks)
+            .and_then(|mut call| {
+                let result = self.run_dialog(&mut call, when, dialog.action);
+                self.end_frame(&mut call, result)
+            });
+        self.forget(instance);
+        result
+    }
+
+    /// When it happens, and the size of the effect's input.
+    pub(super) fn when_of(dialog: &Dialog) -> (When, [i32; 2]) {
         let when = When {
             at: dialog.at,
             layer: dialog.layer,
             scale: 1.0,
             linear: false,
         };
-        let size = layer_size(when.layer.bounds, false, [1, 1], 1.0);
-        let instance = self.instance(1, &when, size)?;
-        let result = self.interact(&instance, when, size, dialog, frames);
-        self.forget(instance);
-        result
+        (when, layer_size(when.layer.bounds, false, [1, 1], 1.0))
     }
 
-    fn interact(
+    /// The call of a command that is not about a frame.
+    pub(super) fn interactive_call(
         &self,
         instance: &Instance,
         when: When,
         [w, h]: [i32; 2],
-        dialog: Dialog,
-        frames: Frames,
-    ) -> Result<DialogResult, Error> {
+        dialog: &Dialog,
+        asks: Asks,
+    ) -> Result<Call, Error> {
         if dialog.values.len() + 1 != self.params.len() {
             return Err(load_error("effect parameters changed since registration"));
         }
@@ -280,9 +343,12 @@ impl Module {
                 restore(def, u, &mut call.strings);
             }
         }
-        call.dialog = Some(Box::new(Session::new(frames)));
-        let result = self.run_dialog(&mut call, when, dialog.action);
-        self.end_frame(&mut call, result)
+        let mut session = Session::new(asks);
+        if let DialogAction::Event(event) = dialog.action {
+            session.pointer = events::point(event.point);
+        }
+        call.dialog = Some(Box::new(session));
+        Ok(call)
     }
 
     fn run_dialog(
@@ -359,24 +425,51 @@ impl Module {
             result.message = c_text(&out.return_msg);
         }
         // UPDATE_PARAMS_UI may only update cosmetics. Capture authored data first.
+        result.values = self.edited(call)?;
+        self.update_params_ui(&mut data, &mut list)?;
+        result.controls = Self::changed_controls(call, &before);
+        Ok(result)
+    }
+
+    /// The values the plug-in changed.
+    pub(super) fn edited(&self, call: &Call) -> Result<Vec<(u32, Value)>, Error> {
+        let mut values = Vec::new();
         for (i, def) in call.frame.as_ref().unwrap().defs.iter().enumerate().skip(1) {
             // SAFETY: after setup this union holds the change flags.
             if unsafe { def.uu.change_flags } & ae::PF_ChangeFlag_CHANGED_VALUE as i32 != 0
                 && let Some(value) = self.edited_value(i, def)?
             {
-                result.values.push((i as u32, value));
+                values.push((i as u32, value));
             }
         }
+        Ok(values)
+    }
+
+    /// Asks which controls to show, if the plug-in wants to say.
+    pub(super) fn update_params_ui(
+        &self,
+        data: &mut ae::PF_InData,
+        params: &mut [*mut ae::PF_ParamDef],
+    ) -> Result<(), Error> {
         if self.caps().send_update_params_ui {
             self.run(
                 ae::PF_Cmd_UPDATE_PARAMS_UI as u32,
                 "UPDATE_PARAMS_UI",
-                &mut data,
-                list.as_mut_ptr(),
+                data,
+                params.as_mut_ptr(),
                 std::ptr::null_mut(),
                 std::ptr::null_mut(),
             )?;
         }
+        Ok(())
+    }
+
+    /// The controls that are not as `before`.
+    pub(super) fn changed_controls(
+        call: &mut Call,
+        before: &[ParamUi],
+    ) -> bae_aex_host::ipc::ParamControls {
+        let mut controls = bae_aex_host::ipc::ParamControls::new();
         for (i, def) in call.frame.as_ref().unwrap().defs.iter().enumerate().skip(1) {
             let index = i as u32;
             let after = call
@@ -387,10 +480,10 @@ impl Module {
                 .remove(&index)
                 .unwrap_or_else(|| ui(def));
             if after != before[i] {
-                result.controls.insert(index, after);
+                controls.insert(index, after);
             }
         }
-        Ok(result)
+        controls
     }
 
     fn edited_value(&self, i: usize, def: &ae::PF_ParamDef) -> Result<Option<Value>, Error> {
@@ -422,8 +515,53 @@ impl Module {
     }
 }
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+
+    /// The effect `entry` as if it were a plug-in's.
+    pub(in crate::host) fn set_up(name: &str, entry: EntryPoint) -> Module {
+        let dir = std::env::temp_dir().join(format!("bae-aex-{name}-{}", std::process::id()));
+        let path = dir.join(format!("{name}.plugin"));
+        bae_aex_host::testing::effect_bundle(&path, name, name, 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        Module::set_up(entry, descriptor, this.into()).unwrap()
+    }
+
+    /// `action` on a small layer, with the parameters at `values`.
+    pub(in crate::host) fn dialog(action: DialogAction, values: Vec<ParamValue>) -> Dialog {
+        Dialog {
+            action,
+            instance: 1,
+            owner: 0,
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 5.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 64.0, 32.0],
+                comp_background: [0.0; 3],
+                to_world: None,
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            values,
+            controls: Default::default(),
+            comp: Vec::new(),
+            context: FrameContext::default(),
+        }
+    }
 
     /// An effect with a preset menu (1, watched) that sets slider 2 to ten times
     /// its choice, and shows slider 3 only with the second preset.
@@ -489,48 +627,18 @@ mod tests {
     /// about values. A parameter it does not watch is no question.
     #[test]
     fn a_plugin_answers_a_changed_parameter() {
-        let dir = std::env::temp_dir().join(format!("bae-aex-presets-{}", std::process::id()));
-        let path = dir.join("Presets.plugin");
-        bae_aex_host::testing::effect_bundle(&path, "Presets", "Presets", 1);
-        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
-        std::fs::remove_dir_all(dir).unwrap();
-        #[cfg(unix)]
-        let this = libloading::os::unix::Library::this();
-        #[cfg(windows)]
-        let this = libloading::os::windows::Library::this().unwrap();
-        let module = Module::set_up(presets, descriptor, this.into()).unwrap();
-        let ask = |action, choice, controls: bae_aex_host::ipc::ParamControls| {
+        let module = set_up("Presets", presets);
+        let ask = |action, choice, controls| {
+            let values = vec![
+                ParamValue::Choice(choice),
+                ParamValue::Float(1.0),
+                ParamValue::Float(2.0),
+            ];
             let dialog = Dialog {
-                action,
-                owner: 0,
-                at: FrameTime {
-                    time: 0,
-                    step: 1,
-                    scale: 30,
-                },
-                layer: LayerInfo {
-                    start: 0.0,
-                    in_point: 0.0,
-                    out_point: 5.0,
-                    stretch: 1.0,
-                    adjustment: false,
-                    three_d: false,
-                    bounds: [0.0, 0.0, 64.0, 32.0],
-                    comp_background: [0.0; 3],
-                    to_world: None,
-                    kind: LayerKind::Av,
-                    id: 1,
-                },
-                values: vec![
-                    ParamValue::Choice(choice),
-                    ParamValue::Float(1.0),
-                    ParamValue::Float(2.0),
-                ],
                 controls,
-                comp: Vec::new(),
-                context: FrameContext::default(),
+                ..dialog(action, values)
             };
-            module.answer(dialog, Box::new(|_, _| None))
+            module.answer(dialog, Asks::none())
         };
         let hidden = |r: &DialogResult| {
             let controls = r.controls.iter();

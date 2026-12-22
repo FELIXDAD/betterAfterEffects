@@ -2235,13 +2235,105 @@ static REGISTER_SUITE5: std::sync::LazyLock<[Stub; STUB_SLOTS]> = std::sync::Laz
 
 // ---------------------------------------------------------------- application
 
-/// The panel grey of AE's dark interface, for plug-ins that draw their own
+/// A colour of BAE's interface (AE's dark one), for plug-ins that draw their own
 /// controls.
-const PANEL: ae::PF_App_Color = ae::PF_App_Color {
-    red: 0x2323,
-    green: 0x2323,
-    blue: 0x2323,
-};
+const fn interface(rgb: u32) -> ae::PF_App_Color {
+    ae::PF_App_Color {
+        red: (rgb >> 16 & 255) as u16 * 0x101,
+        green: (rgb >> 8 & 255) as u16 * 0x101,
+        blue: (rgb & 255) as u16 * 0x101,
+    }
+}
+
+/// Behind the controls.
+const PANEL: ae::PF_App_Color = interface(0x1d1d1d);
+
+/// The interface's colour of kind `kind`.
+fn color_of(kind: ae::PF_App_ColorType) -> ae::PF_App_Color {
+    let is = |kinds: &[u32]| kinds.iter().any(|k| *k as ae::PF_App_ColorType == kind);
+    let rgb = if is(&[
+        ae::PF_App_Color_TEXT as u32,
+        ae::PF_App_Color_BUTTON_TEXT as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_TEXT as u32,
+        ae::PF_App_Color_DARK_CAPTION_TEXT as u32,
+        ae::PF_App_Color_TEXT_ON_LIGHTER_BG as u32,
+    ]) {
+        0xb1b1b1
+    } else if is(&[
+        ae::PF_App_Color_TEXT_DISABLED as u32,
+        ae::PF_App_Color_BUTTON_TEXT_DISABLED as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_TEXT_DISABLED as u32,
+        ae::PF_App_Color_HOT_TEXT_DISABLED as u32,
+    ]) {
+        0x5a5a5a
+    } else if is(&[
+        ae::PF_App_Color_HOT_TEXT as u32,
+        ae::PF_App_Color_HOT_TEXT_PRESSED as u32,
+        ae::PF_App_Color_TLW_NEEDLE_CURRENT_TIME as u32,
+    ]) {
+        0x4096f3
+    } else if is(&[
+        ae::PF_App_Color_FRAME as u32,
+        ae::PF_App_Color_LIGHT_TINGE as u32,
+        ae::PF_App_Color_HILITE as u32,
+        ae::PF_App_Color_BUTTON_FRAME as u32,
+        ae::PF_App_Color_BUTTON_LIGHT_TINGE as u32,
+        ae::PF_App_Color_BUTTON_HILITE as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_FRAME as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_LIGHT_TINGE as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_HILITE as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_FILL as u32,
+    ]) {
+        0x3d3d3d
+    } else if is(&[
+        ae::PF_App_Color_BUTTON_FILL as u32,
+        ae::PF_App_Color_FILL_LIGHT as u32,
+    ]) {
+        0x2a2a2a
+    } else if is(&[
+        ae::PF_App_Color_DARK_TINGE as u32,
+        ae::PF_App_Color_SHADOW as u32,
+        ae::PF_App_Color_BUTTON_DARK_TINGE as u32,
+        ae::PF_App_Color_BUTTON_SHADOW as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_DARK_TINGE as u32,
+        ae::PF_App_Color_BUTTON_PRESSED_SHADOW as u32,
+        ae::PF_App_Color_LIST_BOX_FILL as u32,
+        ae::PF_App_Color_DARK_CAPTION_FILL as u32,
+    ]) {
+        0x0e0e0e
+    } else if is(&[
+        ae::PF_App_Color_WHITE as u32,
+        ae::PF_App_Color_PURE_WHITE as u32,
+    ]) {
+        0xffffff
+    } else if is(&[
+        ae::PF_App_Color_BLACK as u32,
+        ae::PF_App_Color_PURE_BLACK as u32,
+    ]) {
+        0x000000
+    } else if is(&[ae::PF_App_Color_RED as u32]) {
+        0xff0000
+    } else if is(&[
+        ae::PF_App_Color_YELLOW as u32,
+        ae::PF_App_Color_HOT_TEXT_WARNING as u32,
+    ]) {
+        0xffff00
+    } else if is(&[ae::PF_App_Color_GREEN as u32]) {
+        0x00ff00
+    } else if is(&[ae::PF_App_Color_CYAN as u32]) {
+        0x00ffff
+    } else if is(&[ae::PF_App_Color_GRAY as u32])
+        || (ae::PF_App_Color_LABEL_0 as ae::PF_App_ColorType
+            ..=ae::PF_App_Color_LABEL_16 as ae::PF_App_ColorType)
+            .contains(&kind)
+    {
+        0x808080
+    } else {
+        // Fills, and what has no place of its own in BAE.
+        return PANEL;
+    };
+    interface(rgb)
+}
 
 unsafe extern "C" fn app_bg_color(color: *mut ae::PF_App_Color) -> ae::PF_Err {
     // SAFETY: `color` is the plug-in's out value.
@@ -2255,11 +2347,17 @@ unsafe extern "C" fn app_bg_color(color: *mut ae::PF_App_Color) -> ae::PF_Err {
 }
 
 unsafe extern "C" fn app_color(
-    _: ae::PF_App_ColorType,
+    kind: ae::PF_App_ColorType,
     color: *mut ae::PF_App_Color,
 ) -> ae::PF_Err {
-    // SAFETY: as in `app_bg_color`.
-    unsafe { app_bg_color(color) }
+    // SAFETY: `color` is the plug-in's out value.
+    match unsafe { color.as_mut() } {
+        Some(out) => {
+            *out = color_of(kind);
+            ok()
+        }
+        None => bad(),
+    }
 }
 
 /// PF_GetPersonalInfo: no user name, organisation or serial number.
@@ -2287,6 +2385,70 @@ unsafe extern "C" fn is_render_engine(engine: *mut ae::PF_Boolean) -> ae::PF_Err
     }
 }
 
+/// PF_AppColorPickerDialog: the user picks a colour in BAE.
+unsafe extern "C" fn pick_color(
+    title: *const std::ffi::c_char,
+    sample: *const ae::PF_PixelFloat,
+    _to_monitor: ae::PF_Boolean,
+    new: *mut ae::PF_PixelFloat,
+) -> ae::PF_Err {
+    let title = crate::host::c_str(title);
+    // SAFETY: the plug-in's colours; both may be the same one.
+    let Some(from) = unsafe { sample.as_ref() }.copied() else {
+        return bad();
+    };
+    if new.is_null() {
+        return bad();
+    }
+    let asked = crate::host::dialog::pick(&title, [from.red, from.green, from.blue, from.alpha]);
+    let Some([red, green, blue, alpha]) = asked else {
+        return ae::PF_Interrupt_CANCEL as ae::PF_Err;
+    };
+    let picked = ae::PF_PixelFloat {
+        alpha,
+        red,
+        green,
+        blue,
+    };
+    // SAFETY: not null.
+    unsafe { new.write(picked) };
+    ok()
+}
+
+/// PF_InvalidateRect: BAE draws a control again after every event anyway.
+unsafe extern "C" fn invalidate(_: ae::PF_ContextH, _: *const ae::PF_Rect) -> ae::PF_Err {
+    ok()
+}
+
+unsafe extern "C" fn set_cursor(_: ae::PF_CursorType) -> ae::PF_Err {
+    ok()
+}
+
+/// PF_GetMouse: where it was at the event that is going on.
+unsafe extern "C" fn mouse(out: *mut ae::PF_Point) -> ae::PF_Err {
+    let Some(at) = crate::host::dialog::pointer().filter(|_| !out.is_null()) else {
+        return bad();
+    };
+    // SAFETY: the plug-in's out pointer.
+    unsafe { out.write(at) };
+    ok()
+}
+
+unsafe extern "C" fn local_to_global(
+    local: *const ae::PF_Point,
+    global: *mut ae::PF_Point,
+) -> ae::PF_Err {
+    // SAFETY: the plug-in's points.
+    match unsafe { local.as_ref() } {
+        Some(at) if !global.is_null() => {
+            // SAFETY: not null.
+            unsafe { global.write(*at) };
+            ok()
+        }
+        _ => bad(),
+    }
+}
+
 static APP_TABLES: Mutex<Vec<(i32, &'static [Stub; STUB_SLOTS])>> = Mutex::new(Vec::new());
 
 /// The PF AE App suite at `version` (PFAppSuite4 to 6; their versions are
@@ -2297,6 +2459,16 @@ fn app_suite(version: i32) -> Option<*const c_void> {
     type Language = unsafe extern "C" fn(*mut std::ffi::c_char) -> ae::PF_Err;
     type Personal = unsafe extern "C" fn(*mut ae::PF_AppPersonalTextInfo) -> ae::PF_Err;
     type Engine = unsafe extern "C" fn(*mut ae::PF_Boolean) -> ae::PF_Err;
+    type Pick = unsafe extern "C" fn(
+        *const std::ffi::c_char,
+        *const ae::PF_PixelFloat,
+        ae::PF_Boolean,
+        *mut ae::PF_PixelFloat,
+    ) -> ae::PF_Err;
+    type Invalidate = unsafe extern "C" fn(ae::PF_ContextH, *const ae::PF_Rect) -> ae::PF_Err;
+    type Cursor = unsafe extern "C" fn(ae::PF_CursorType) -> ae::PF_Err;
+    type Mouse = unsafe extern "C" fn(*mut ae::PF_Point) -> ae::PF_Err;
+    type ToGlobal = unsafe extern "C" fn(*const ae::PF_Point, *mut ae::PF_Point) -> ae::PF_Err;
     by_name(
         ae::kPFAppSuite,
         version,
@@ -2306,6 +2478,11 @@ fn app_suite(version: i32) -> Option<*const c_void> {
             ("PF_AppGetLanguage", slot!(app_language, Language)),
             ("PF_GetPersonalInfo", slot!(personal_info, Personal)),
             ("PF_IsRenderEngine", slot!(is_render_engine, Engine)),
+            ("PF_AppColorPickerDialog", slot!(pick_color, Pick)),
+            ("PF_InvalidateRect", slot!(invalidate, Invalidate)),
+            ("PF_SetCursor", slot!(set_cursor, Cursor)),
+            ("PF_GetMouse", slot!(mouse, Mouse)),
+            ("PF_ConvertLocalToGlobal", slot!(local_to_global, ToGlobal)),
         ],
         &APP_TABLES,
     )

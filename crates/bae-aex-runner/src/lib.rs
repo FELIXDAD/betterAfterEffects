@@ -38,6 +38,7 @@ macro_rules! missing {
 mod aegp;
 mod color;
 mod crash;
+mod drawbot;
 mod gaps;
 #[cfg(windows)]
 pub mod gdiplus;

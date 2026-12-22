@@ -812,7 +812,7 @@ mod tests {
                 },
             };
             assert!(set_stream(call, 0, &v).is_none());
-            call.dialog = Some(Box::new(Session::new(Box::new(|_, _| None))));
+            call.dialog = Some(Box::new(Session::new(crate::host::Asks::none())));
             assert!(set_stream(call, 0, &v).is_some());
             let def = &call.frame.as_ref().unwrap().defs[0];
             // SAFETY: interactive definitions store change flags.
@@ -838,12 +838,14 @@ mod tests {
             let frame = call.frame.as_mut().unwrap();
             // SAFETY: a zeroed definition is the input layer.
             frame.defs.push(unsafe { std::mem::zeroed() });
-            call.dialog = Some(Box::new(crate::host::dialog::Session::new(Box::new(
-                |at, scale| {
+            let asks = crate::host::dialog::Asks {
+                frames: Box::new(|at, scale| {
                     assert_eq!(scale, 1);
                     Some(([2, 1], vec![255, at.time as u8, 10, 20, 255, 0, 0, 0]))
-                },
-            ))));
+                }),
+                ..crate::host::dialog::Asks::none()
+            };
+            call.dialog = Some(Box::new(crate::host::dialog::Session::new(asks)));
             let mut options = std::ptr::null_mut();
             let mut receipt = std::ptr::null_mut();
             let mut world = std::ptr::null_mut();

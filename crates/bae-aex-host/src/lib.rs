@@ -55,7 +55,7 @@
 //! | [`smart`] | SmartFX pre-render / render, checkouts | ROI negotiation, dynamic deps (04) |
 //! | [`sequence`] | global / sequence / frame data | opaque per-instance state slot (02) |
 //! | [`gpu`] | GPU frameworks, BGRA128 GPU worlds | native device interop (01/04/19) |
-//! | [`ui`] | `PF_Cmd_EVENT`, custom UI, Drawbot | custom-draw region + overlay (19, 11/12) |
+//! | [`ui`] | `PF_Cmd_EVENT`, custom UI, Drawbot | controls a plug-in draws itself |
 //! | [`suites`] | PICA suites, AEGP suites | versioned C ABI suites (19) |
 //! | [`process`] | (host choice) | in-process vs out-of-process hosting (19) |
 //! | [`resolve`] | effect match-name resolution on import | effect registry (19), placeholders (02) |

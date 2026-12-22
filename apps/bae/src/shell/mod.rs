@@ -219,7 +219,7 @@ enum UserEvent {
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
-    AexDialog(Result<bae_aex::effect::dialog::Changes, String>),
+    AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
     /// An AE plug-in's answer to a change of the user's, and the undo step of it.
     AexAnswer(
         Box<Result<bae_aex::effect::dialog::Changes, String>>,
@@ -1146,6 +1146,12 @@ impl Shell {
     /// panel and the workbench first, then the shell's own actions, then the
     /// document (undo/redo and `bae-model` commands).
     fn dispatch(&mut self, event_loop: &ActiveEventLoop, inv: Invocation) {
+        // No key of the user's, which the viewer keeps to itself during a drag.
+        if inv.id == bae_aex::effect::dialog::ACTION {
+            self.open_aex_dialog(inv.params);
+            self.request_redraw();
+            return;
+        }
         let Some(mut inv) = self
             .workspace
             .handle(inv, &self.document, self.app.resources())
@@ -1159,7 +1165,6 @@ impl Shell {
                 return;
             }
             ids::ABOUT => self.workspace.show_about(),
-            bae_aex::effect::dialog::ACTION => self.open_aex_dialog(inv.params),
             ids::REVEAL_PROJECT => {
                 if let Some(path) = self.document.location() {
                     bae_platform::reveal(path);
@@ -4476,7 +4481,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // runs them in order), not ahead of them.
                 self.pending.push(inv);
             }
-            UserEvent::AexDialog(result) => self.finish_aex_dialog(event_loop, result),
+            UserEvent::AexDialog(result) => self.finish_aex_dialog(event_loop, *result),
             UserEvent::AexAnswer(result, step) => self.apply_aex_answer(*result, step),
             UserEvent::Invoke(inv) => {
                 self.pending.push(inv);

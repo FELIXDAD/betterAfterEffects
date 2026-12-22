@@ -101,6 +101,7 @@ fn installed_plugin_answers_a_change() {
                 effect,
                 time: Time::ZERO,
                 action,
+                step: None,
             };
             let stage = a.stage.snapshot_reader()().unwrap();
             let changes = dialog::run(&stage, request, 0, |_| {}, || unreachable!(), None);
@@ -137,6 +138,115 @@ fn installed_plugin_answers_a_change() {
             .unwrap();
         let questions = dialog::questions(&a.stage, before, true);
         shown(&mut a, "changed", questions);
+    }
+    std::fs::remove_dir_all(a.dir).unwrap();
+}
+
+/// The controls the plug-in draws itself: each as it draws it first, then after
+/// each step of `BAE_AEX_OWN_STEPS` ("c10,20 d30,20 l30,20": a click, a drag, its
+/// end; "2…": a double-click), as `BAE_AEX_OWN_OUT`-parameter-step.json. A
+/// colour it asks for is red.
+#[test]
+#[ignore = "asks the installed effect"]
+fn installed_plugin_draws_its_controls() {
+    use crate::effect::drawn::{self, Modifiers, UiEvent, UiEventKind};
+    let mut a = applied();
+    let fx = a
+        .registries
+        .effects
+        .get(&registry_id(&a.match_name))
+        .unwrap();
+    let def = fx.def().clone();
+    let plugin = dialog::registered(&def).unwrap();
+    let out = std::env::var("BAE_AEX_OWN_OUT").unwrap();
+    let steps = std::env::var("BAE_AEX_OWN_STEPS").unwrap_or_default();
+    std::thread::spawn(|| {
+        loop {
+            if let Some((_, title, from)) = drawn::picking() {
+                println!("  picks a colour: {title} from {from:?}");
+                drawn::picked(Some([1.0, 0.0, 0.0, 1.0]));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    });
+    for param in &def.params {
+        let Some([width, height]) = plugin.own_control(param.id) else {
+            continue;
+        };
+        println!("{} {:?}: {width} x {height}", param.id, param.name);
+        let place = std::env::var("BAE_AEX_OWN_PLACE").unwrap_or_default();
+        let place = place.split_once(',').unwrap_or(("0", "0"));
+        let (left, top): (i32, i32) = (place.0.parse().unwrap(), place.1.parse().unwrap());
+        let draw = (UiEventKind::Draw, [0, 0], 0);
+        let steps = steps.split_whitespace().map(|step| {
+            let (kind, at) = step.split_at(1);
+            let (x, y) = at.split_once(',').unwrap();
+            let at = [x.parse().unwrap(), y.parse().unwrap()];
+            match kind {
+                "c" => (UiEventKind::Click, at, 1),
+                "2" => (UiEventKind::Click, at, 2),
+                "d" => (UiEventKind::Drag { last: false }, at, 1),
+                _ => (UiEventKind::Drag { last: true }, at, 1),
+            }
+        });
+        for (n, (kind, point, clicks)) in [draw, draw].into_iter().chain(steps).enumerate() {
+            let event = UiEvent {
+                param: param.id,
+                kind,
+                frame: [left, top, left + 280, top + height as i32],
+                scale: 2.0,
+                point,
+                clicks,
+                modifiers: Modifiers::default(),
+            };
+            let request = Request {
+                effect: a.effect.clone(),
+                time: Time::ZERO,
+                action: DialogAction::Event(event),
+                step: None,
+            };
+            let began = std::time::Instant::now();
+            let changes = dialog::run(
+                &a.stage.reading_copy(),
+                request,
+                0,
+                |_| {},
+                || unreachable!(),
+                None,
+            );
+            let mut changes = match changes {
+                Ok(changes) => changes,
+                Err(e) => {
+                    println!("  {n} {kind:?}: {e}");
+                    break;
+                }
+            };
+            let (_, _, ui) = changes.take_ui().unwrap();
+            println!(
+                "  {n} {kind:?} {point:?} in {:?}: {} drawn, drag {}, window {}",
+                began.elapsed(),
+                ui.drawing.len(),
+                ui.drag,
+                ui.window
+            );
+            let file = format!("{out}-{}-{n}.json", param.id);
+            std::fs::write(file, serde_json::to_vec(&ui.drawing).unwrap()).unwrap();
+            let edits = changes.prepare(&a.stage).unwrap().edits;
+            for edit in &edits {
+                let value = edit["value"].to_string();
+                println!("    {} = {:.90}", edit["attr"], value);
+            }
+            if !edits.is_empty() {
+                a.commands
+                    .execute(
+                        &mut a.stage,
+                        &a.author,
+                        "attr.set_many",
+                        json!({"edits":edits}),
+                    )
+                    .unwrap();
+            }
+        }
     }
     std::fs::remove_dir_all(a.dir).unwrap();
 }
@@ -203,6 +313,7 @@ fn preset_round_trip() {
         effect: effect.clone(),
         time,
         action: DialogAction::Button(button),
+        step: None,
     };
     let changes = dialog::run(
         &stage.snapshot_reader()().unwrap(),

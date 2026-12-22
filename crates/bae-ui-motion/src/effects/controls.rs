@@ -35,7 +35,9 @@ pub(crate) struct ControlsState {
     /// AE plug-ins asked which controls to show (an effect from an After
     /// Effects project, or of a BAE before it asked), at which revision:
     /// another project starts again.
-    asked: std::collections::HashMap<PrimPath, u64>,
+    asked: std::collections::HashMap<PrimPath, (u64, super::plugin_ui::Pass)>,
+    /// The controls plug-ins draw themselves, by effect and parameter.
+    own: std::collections::HashMap<(PrimPath, u32), super::plugin_ui::Own>,
 }
 
 impl ControlsState {
@@ -131,6 +133,7 @@ fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
         || is_levels_histogram(def, param)
         || is_hue_range(def, param)
         || is_output_cycle(def, param)
+        || is_own(def, param)
     {
         Some(true)
     } else if matches!(param.kind, ParamKind::Slider { .. } | ParamKind::Angle) {
@@ -138,6 +141,12 @@ fn row_twirl(def: &EffectDef, param: &EffectParamDef) -> Option<bool> {
     } else {
         None
     }
+}
+
+/// A control the plug-in draws itself ([`super::plugin_ui`]), or could: its
+/// size says whether it does.
+fn is_own(def: &EffectDef, param: &EffectParamDef) -> bool {
+    def.plugin.is_some() && param.flags.custom_ui
 }
 
 /// Colorama's Output Cycle row, which twirls AE's colour wheel open.
@@ -395,7 +404,7 @@ fn value_x(ui: &Ui) -> f32 {
 /// Parameter names at the top level.
 const NAME_X: f32 = 50.0;
 /// Rows stop short of the scroll bar's column.
-const GUTTER: f32 = 17.0;
+pub(super) const GUTTER: f32 = 17.0;
 /// Indent per nested parameter group.
 const STEP: f32 = 17.0;
 /// AE's warning triangle (an 8-bpc effect in a deeper project).
@@ -773,7 +782,8 @@ fn invoke_dialog(cx: &mut PanelContext<'_>, effect: &PrimPath, time: Time, actio
         json!(dialog::Request {
             effect: effect.clone(),
             time,
-            action
+            action,
+            step: None,
         }),
     );
 }
@@ -807,10 +817,14 @@ fn params(
     let plugin = dialog::registered(def);
     let revision = cx.stage.revision();
     if plugin.is_some()
-        && state.asked.get(effect).is_none_or(|at| *at > revision)
+        && state
+            .asked
+            .get(effect)
+            .is_none_or(|(at, pass)| *at > revision || pass.is_lost(ui.ctx()))
         && dialog::controls_unasked(cx.stage, effect)
     {
-        state.asked.insert(effect.clone(), revision);
+        let pass = super::plugin_ui::Pass::now(ui.ctx());
+        state.asked.insert(effect.clone(), (revision, pass));
         invoke_dialog(cx, effect, now, DialogAction::Update);
     }
     let controls = super::instance_controls(cx.stage, effect);
@@ -951,6 +965,7 @@ fn params(
             });
             continue;
         }
+        let own = plugin.as_ref().and_then(|fx| fx.own_control(param.id));
         let button = if matches!(param.kind, ParamKind::Button) {
             plugin
                 .as_ref()
@@ -967,12 +982,12 @@ fn params(
             let specified = bae_motion::camera_track::Settings::read(cx.stage, effect).shot == 4;
             ui.add_enabled_ui(specified, |ui| {
                 param_row(
-                    ui, cx, session, eval, state, effect, def, param, depth, now, button,
+                    ui, cx, session, eval, state, effect, def, param, depth, now, button, own,
                 );
             });
         } else {
             param_row(
-                ui, cx, session, eval, state, effect, def, param, depth, now, button,
+                ui, cx, session, eval, state, effect, def, param, depth, now, button, own,
             );
         }
     }
@@ -991,6 +1006,7 @@ fn param_row(
     depth: usize,
     now: Time,
     button: Option<&str>,
+    own: Option<[f32; 2]>,
 ) {
     let stage = cx.stage;
     let attr = param_attr(param.id);
@@ -1103,9 +1119,20 @@ fn param_row(
         || hue_range
         || levels
         || curves
-        || output_cycle;
-    let twirl = row_twirl(def, param);
-    let open_now = state.row_open(effect, def, param);
+        || output_cycle
+        || own.is_some();
+    // One without a size is a usual row.
+    let twirl = row_twirl(def, param).filter(|_| own.is_some() || !is_own(def, param));
+    let open_now = twirl.is_some() && state.row_open(effect, def, param);
+    if let Some([_, height]) = own
+        && label.trim().is_empty()
+    {
+        // (A logo, a row of buttons.)
+        own_control(
+            ui, cx, session, eval, state, effect, def, param, &label, height, disabled, now,
+        );
+        return;
+    }
     let mut edit = Edit::None;
     let expression = spec.expression.as_ref().is_some_and(|e| e.enabled);
     let row = ae_row(ui, |ui, left| {
@@ -1357,6 +1384,14 @@ fn param_row(
     // An expression pick whip dragged from the Timeline.
     if let Some(whip) = row.response.dnd_release_payload::<crate::expr::Whip>() {
         crate::expr::link(cx, eval.get(cx.stage), &whip, effect, Some(&attr), now);
+    }
+    if let Some([_, height]) = own {
+        if open_now {
+            own_control(
+                ui, cx, session, eval, state, effect, def, param, &label, height, disabled, now,
+            );
+        }
+        return;
     }
     if output_cycle && open_now {
         let mut read = |id: u32| {
@@ -1646,6 +1681,42 @@ fn param_row(
         return;
     }
     common::apply_edit(cx, session, effect, &attr, now, edit);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn own_control(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    eval: &mut EvalCache,
+    state: &mut ControlsState,
+    effect: &PrimPath,
+    def: &EffectDef,
+    param: &EffectParamDef,
+    label: &str,
+    height: f32,
+    disabled: bool,
+    now: Time,
+) {
+    let stage = cx.stage;
+    let value = |p: &EffectParamDef| {
+        common::current_value(eval.get(stage), stage, effect, &param_attr(p.id), now)
+    };
+    let control = super::plugin_ui::Control {
+        effect,
+        param: param.id,
+        label,
+        height,
+        enabled: !disabled,
+        playing: session.lock().is_playing(),
+        now,
+        values: def.params.iter().map(value).collect(),
+    };
+    if state.own.len() > 100 {
+        state.own.clear();
+    }
+    let own = state.own.entry((effect.clone(), param.id)).or_default();
+    super::plugin_ui::show(ui, cx, own, control);
 }
 
 /// AE 26's effect popup: a dark well from the value column toward the panel's

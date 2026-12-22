@@ -20,8 +20,11 @@ mod lumetri_ui;
 pub(crate) mod lut;
 pub mod manager;
 mod pinyin;
+mod plugin_ui;
 pub(crate) mod pseudo;
 mod warp_grid;
+
+pub(crate) use plugin_ui::color_picker as plugin_color_picker;
 
 use std::sync::{Arc, RwLock};
 
