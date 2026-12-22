@@ -723,6 +723,7 @@ impl AnimationSource {
         let (Some(width), Some(height), Some(depth)) = (field(32), field(34), field(82)) else {
             return Err(bad("short image description"));
         };
+        crate::still::check_dimensions(path, width.into(), height.into())?;
         if codec == Codec::Rle && !matches!(depth, 24 | 32) {
             return Err(MediaError::Unsupported(format!("Animation depth {depth}")));
         }
@@ -733,6 +734,12 @@ impl AnimationSource {
         let stsz = table(b"stsz").ok_or_else(|| bad("no sample sizes"))?;
         let fixed = be32(stsz, 4).ok_or_else(|| bad("short stsz"))?;
         let count = be32(stsz, 8).ok_or_else(|| bad("short stsz"))? as usize;
+        let mut file = File::open(path).map_err(|e| MediaError::io(path, e))?;
+        // A damaged table can claim billions of samples of one size.
+        let length = file.metadata().map_err(|e| MediaError::io(path, e))?.len();
+        if (count as u64).saturating_mul(u64::from(fixed.max(1))) > length {
+            return Err(bad("more frames than the file holds"));
+        }
         // Chunk offsets, and the samples per chunk (stsc runs).
         let offsets: Vec<u64> = if let Some(co) = table(b"stco") {
             (0..be32(co, 4).unwrap_or(0) as usize)
@@ -772,7 +779,7 @@ impl AnimationSource {
                 };
                 let size = size.ok_or_else(|| bad("short stsz"))?;
                 samples.push((at, size));
-                at += u64::from(size);
+                at = at.saturating_add(size.into());
             }
         }
         if samples.len() < count {
@@ -799,9 +806,9 @@ impl AnimationSource {
                 ))
             })
             .collect();
-        let (frames, ticks) = deltas
-            .iter()
-            .fold((0, 0), |(n, t), &(c, d)| (n + c, t + c * d));
+        let (frames, ticks) = deltas.iter().fold((0, 0_u64), |(n, t), &(c, d)| {
+            (n + c, t.saturating_add(c.saturating_mul(d)))
+        });
         let average = (ticks > 0)
             .then(|| {
                 crate::time::frame_rate_from_f64(
@@ -830,7 +837,6 @@ impl AnimationSource {
             .and_then(|ext| mp4::find(ext, b"pasp"))
             .and_then(|p| Some(PixelAspect::new(be32(p, 0)?, be32(p, 4)?)))
             .unwrap_or(PixelAspect::SQUARE);
-        let mut file = File::open(path).map_err(|e| MediaError::io(path, e))?;
         // PNG and ProRes: the first frame's header says the depth and
         // whether there is alpha (and ProRes the colour).
         let mut color = ColorInfo::srgb();
@@ -937,6 +943,11 @@ fn read_sample(
     mut buf: Vec<u8>,
 ) -> Result<Vec<u8>, MediaError> {
     use std::io::Read;
+    // Before the memory is taken: a damaged table can claim 4 GB.
+    let length = file.metadata().map_err(|e| MediaError::io(path, e))?.len();
+    if at.saturating_add(size.into()) > length {
+        return Err(MediaError::decode(path, "the frame is not in the file"));
+    }
     buf.resize(size as usize, 0);
     file.seek(SeekFrom::Start(at))
         .and_then(|_| file.read_exact(&mut buf))
@@ -1029,7 +1040,6 @@ impl MediaSource for AnimationSource {
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
-        use std::io::Read;
         check_index(&self.info, request.index)?;
         let video = self
             .info
@@ -1089,11 +1099,8 @@ impl MediaSource for AnimationSource {
             self.decoded = None;
             let path = &self.info.path;
             for &(at, size) in &self.samples[from..=index] {
-                self.sample.resize(size as usize, 0);
-                self.file
-                    .seek(SeekFrom::Start(at))
-                    .and_then(|_| self.file.read_exact(&mut self.sample))
-                    .map_err(|e| MediaError::io(path, e))?;
+                let buf = std::mem::take(&mut self.sample);
+                self.sample = read_sample(&mut self.file, path, at, size, buf)?;
                 decode_rle(&self.sample, width, height, self.depth, &mut self.image)
                     .ok_or_else(|| MediaError::decode(path, "broken Animation frame"))?;
             }
@@ -1725,5 +1732,54 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Lengths a damaged file only claims are not believed: no memory is
+    /// taken for billions of samples, 4 GB of one, or a huge picture.
+    #[test]
+    fn claimed_lengths_are_checked_against_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("good.mov");
+        let settings = EncodeSettings::new(&path, VideoCodec::Animation, 32, 16, FrameRate::FPS_25);
+        let mut encoder = AnimationFormat.create(&settings).unwrap();
+        for _ in 0..3 {
+            encoder
+                .push_frame_owned(CpuFrame {
+                    width: 32,
+                    height: 16,
+                    format: PixelFormat::Rgba8,
+                    data: vec![9; 32 * 16 * 4],
+                    alpha: AlphaMode::Opaque,
+                    color: ColorInfo::srgb(),
+                    pixel_aspect: PixelAspect::SQUARE,
+                })
+                .unwrap();
+        }
+        encoder.finish().unwrap();
+        let good = std::fs::read(&path).unwrap();
+        let find = |kind: &[u8; 4]| good.windows(4).rposition(|w| w == kind).unwrap() + 4;
+        let (sizes, entry) = (find(b"stsz"), find(b"rle "));
+        let changed = |changes: &[(usize, &[u8])]| {
+            let mut bytes = good.clone();
+            for (at, new) in changes {
+                bytes[*at..at + new.len()].copy_from_slice(new);
+            }
+            let path = dir.path().join("damaged.mov");
+            std::fs::write(&path, &bytes).unwrap();
+            AnimationSource::open(&path)
+                .and_then(|mut s| s.decode_cpu(&FrameRequest::new(0)))
+                .map(|_| ())
+        };
+        assert!(changed(&[]).is_ok());
+        let most = u32::MAX.to_be_bytes();
+        // Every sample one byte, four billion of them, all in one chunk.
+        let one = 1_u32.to_be_bytes();
+        let runs = find(b"stsc") + 12;
+        let billions: &[(usize, &[u8])] = &[(sizes + 4, &one), (sizes + 8, &most), (runs, &most)];
+        assert!(changed(billions).is_err());
+        // The first sample 4 GB.
+        assert!(changed(&[(sizes + 12, &most)]).is_err());
+        // 65535 x 65535 pixels.
+        assert!(changed(&[(entry + 24, &most)]).is_err());
     }
 }

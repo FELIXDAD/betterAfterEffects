@@ -206,6 +206,18 @@ impl From<[f64; 3]> for Value {
     }
 }
 
+/// `v` as a coordinate that can be drawn. In a damaged project, or out of an
+/// expression, one can be infinite or 1e200, and cutting a curve of that
+/// length into lines takes more memory than there is.
+pub fn drawable(v: f64) -> f64 {
+    const FARTHEST: f64 = 1e7;
+    if v.is_nan() {
+        0.0
+    } else {
+        v.clamp(-FARTHEST, FARTHEST)
+    }
+}
+
 /// A cubic Bezier path in AE's vertex + tangent form. Tangents are relative to their
 /// vertex, as in AE `Shape.inTangents` / `outTangents`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
