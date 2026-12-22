@@ -190,15 +190,19 @@ fn shown_value(
     id: u32,
     now: Time,
 ) -> Option<Value> {
-    session
-        .lock()
-        .preview_value(effect, &param_attr(id))
-        .cloned()
+    preview(session, effect, &param_attr(id))
         .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
         .or_else(|| {
             let layer = bae_motion::effect::layer_of_effect(effect)?;
             bae_motion::effect::instance_default(stage, &layer, def.param(id)?)
         })
+}
+
+/// The value `attr` of `effect` is being dragged to. The session is free again
+/// when this returns: in one expression with what follows it stays locked for
+/// all of it, and whatever locks it there waits for ever.
+fn preview(session: &SharedSession, effect: &PrimPath, attr: &str) -> Option<Value> {
+    session.lock().preview_value(effect, attr).cloned()
 }
 
 /// `id`'s value the instance holds now (live while it is dragged), without
@@ -211,10 +215,7 @@ fn instance_value(
     id: u32,
     now: Time,
 ) -> Option<Value> {
-    session
-        .lock()
-        .preview_value(effect, &param_attr(id))
-        .cloned()
+    preview(session, effect, &param_attr(id))
         .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
 }
 
@@ -1048,10 +1049,7 @@ fn param_row(
     let stage = cx.stage;
     let attr = param_attr(param.id);
     let hue_channel = (def.match_name == "ADBE HUE SATURATION").then(|| {
-        session
-            .lock()
-            .preview_value(effect, &param_attr(2))
-            .cloned()
+        preview(session, effect, &param_attr(2))
             .or_else(|| {
                 common::current_value(eval.get(cx.stage), cx.stage, effect, &param_attr(2), now)
             })
@@ -1076,10 +1074,7 @@ fn param_row(
     let spec = query::attr_spec(stage, effect, &attr)
         .cloned()
         .unwrap_or_default();
-    let value = session
-        .lock()
-        .preview_value(effect, &attr)
-        .cloned()
+    let value = preview(session, effect, &attr)
         .or_else(|| {
             stored_shown(session, eval, stage, effect, def, param.id, now)
                 .map(|(.., values, k)| Value::Float(values[k]))
@@ -1432,10 +1427,7 @@ fn param_row(
     }
     if output_cycle && open_now {
         let mut read = |id: u32| {
-            session
-                .lock()
-                .preview_value(effect, &param_attr(id))
-                .cloned()
+            preview(session, effect, &param_attr(id))
                 .or_else(|| {
                     common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
                 })
@@ -1464,10 +1456,7 @@ fn param_row(
     if hue_range && open_now {
         let data = instance_value(session, eval, stage, effect, 3, now);
         let mut read = |id: u32| {
-            session
-                .lock()
-                .preview_value(effect, &param_attr(id))
-                .cloned()
+            preview(session, effect, &param_attr(id))
                 .or_else(|| {
                     common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
                 })
@@ -1498,10 +1487,7 @@ fn param_row(
     if levels && open_now {
         let stored = stored_shown(session, eval, stage, effect, def, 3, now).map(|s| s.3);
         let mut read = |id: u32| {
-            session
-                .lock()
-                .preview_value(effect, &param_attr(id))
-                .cloned()
+            preview(session, effect, &param_attr(id))
                 .or_else(|| {
                     common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
                 })
@@ -1538,10 +1524,7 @@ fn param_row(
         return;
     }
     if curves && open_now {
-        let channel = session
-            .lock()
-            .preview_value(effect, &param_attr(2))
-            .cloned()
+        let channel = preview(session, effect, &param_attr(2))
             .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(2), now))
             .and_then(|v| v.as_f64())
             .unwrap_or(1.0);
