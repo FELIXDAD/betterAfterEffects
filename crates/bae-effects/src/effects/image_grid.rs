@@ -96,6 +96,31 @@ pub(crate) fn kernel_at(
     uniform_size: u32,
     input_count: u32,
 ) -> Result<Arc<Kernel>, RenderError> {
+    let workgroup = [8, 8, 1];
+    kernel_of(
+        rt,
+        format,
+        label,
+        source,
+        entry,
+        uniform_size,
+        input_count,
+        workgroup,
+    )
+}
+
+/// [`kernel_at`] for an entry point with a workgroup of its own size.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn kernel_of(
+    rt: &Runtime,
+    format: wgpu::TextureFormat,
+    label: &'static str,
+    source: &[&str],
+    entry: &'static str,
+    uniform_size: u32,
+    input_count: u32,
+    workgroup: [u32; 3],
+) -> Result<Arc<Kernel>, RenderError> {
     let key = KernelKey {
         owner: Arc::from(label),
         entry: Arc::from(entry),
@@ -116,7 +141,7 @@ pub(crate) fn kernel_at(
                 .chain((1..=input_count).map(|slot| (slot, Binding::Texture)))
                 .chain(std::iter::once((input_count + 1, Binding::Storage(format))))
                 .collect(),
-            workgroup: [8, 8, 1],
+            workgroup,
         })
     })
 }

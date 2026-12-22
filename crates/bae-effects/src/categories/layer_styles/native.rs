@@ -1,9 +1,10 @@
-use super::edge::{Kind, Paint, Shading};
+use super::edge::{Kind, Shading};
 use crate::{
     Builtin, EffectTarget, TargetEffect,
     blur::{self, Edge},
     catalog::DefBuilder,
     effects::{image_grid, sampled::Shader},
+    gpu::{self, Kernel, Resource, UniformWriter},
     params::Params,
     rust_builtin,
 };
@@ -20,16 +21,47 @@ use std::sync::Arc;
 #[path = "native_tests.rs"]
 mod tests;
 
+/// Gradients and wide distance fields, read by the stack's one pass.
 pub(super) static SHADER: Shader = Shader {
-    label: "bae.effects/layer-style-coating",
+    label: "bae.effects/layer-style-inputs",
     source: &[
         bae_gpu::wgsl!("../../effects/sampled.wgsl"),
         bae_gpu::wgsl!("../../shaders/layer_sampling.wgsl"),
-        bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
-        bae_gpu::wgsl!("blend.wgsl"),
         bae_gpu::wgsl!("native.wgsl"),
     ],
 };
+
+/// `stack.wgsl`: the images it reads, its uniform block, and how far from a
+/// pixel it finds the outline itself (texels).
+const STACK_IMAGES: usize = 13;
+const STACK_SOFT: usize = 6;
+const STACK_RAMPS: usize = 3;
+const STACK_OPS: usize = 12;
+const OPS_AT: usize = 544;
+const OP_BYTES: usize = 112;
+const STACK_BYTES: usize = OPS_AT + STACK_OPS * OP_BYTES;
+const REACH: i32 = 8;
+
+pub(super) fn stack_kernel(
+    rt: &gpu::Runtime,
+    format: wgpu::TextureFormat,
+) -> Result<Arc<Kernel>, RenderError> {
+    image_grid::kernel_of(
+        rt,
+        format,
+        "bae.effects/layer-styles",
+        &[
+            bae_gpu::wgsl!("../../shaders/generated_blend.wgsl"),
+            bae_gpu::wgsl!("blend.wgsl"),
+            bae_gpu::wgsl!("edge_ink.wgsl"),
+            bae_gpu::wgsl!("stack.wgsl"),
+        ],
+        "main",
+        STACK_BYTES as u32,
+        STACK_IMAGES as u32,
+        [16, 16, 1],
+    )
+}
 
 pub(super) fn builtin() -> Builtin {
     let (def, names) = DefBuilder::new(RENDER_ID, "Layer Styles", "Layer Styles").build();
@@ -42,6 +74,47 @@ pub(super) fn builtin() -> Builtin {
 }
 
 struct Stack(EffectDef);
+
+/// One step of `stack.wgsl` (its `Op`): what is laid on the pixels so far.
+#[derive(Default)]
+struct Op {
+    kind: u32,
+    mode: u32,
+    /// Slot of the blurred silhouette it reads.
+    soft: u32,
+    /// Slot of its gradient, [`NO_RAMP`] without one.
+    ramp: u32,
+    values: [[f32; 4]; 6],
+}
+
+const NO_RAMP: u32 = STACK_RAMPS as u32;
+// `Op::kind` past the edges' (`Kind`).
+const COLOR_OVERLAY: u32 = 5;
+const GRADIENT_OVERLAY: u32 = 6;
+const SATIN: u32 = 7;
+const STROKE: u32 = 8;
+const FILL: u32 = 9;
+const GROUP: u32 = 10;
+const GROUP_END: u32 = 11;
+
+/// The steps of a layer's styles and the images they read.
+#[derive(Default)]
+struct Steps {
+    ops: Vec<Op>,
+    soft: Vec<GpuImage>,
+    ramps: Vec<GpuImage>,
+}
+
+impl Steps {
+    fn soft(&mut self, image: GpuImage) -> u32 {
+        self.soft.push(image);
+        self.soft.len() as u32 - 1
+    }
+    fn ramp(&mut self, image: GpuImage) -> u32 {
+        self.ramps.push(image);
+        self.ramps.len() as u32 - 1
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Style<'a> {
@@ -324,6 +397,7 @@ impl TargetEffect for Stack {
         } else {
             0.
         };
+        // The distance to the outline: how far away any style asks for it.
         let mut radius = stroke_width;
         for (index, kind) in EDGES {
             let s = Style::new(params, index);
@@ -334,87 +408,55 @@ impl TargetEffect for Stack {
                 }
             }
         }
-        let distance = if radius > 0. {
-            Some(distance_field(target, params, source, work, radius)?)
+        let reach = if radius > 0. {
+            radius.ceil() as i32 + 1
         } else {
-            None
+            0
         };
-        let mut exterior =
-            SHADER.dispatch(target, params, work, source, [backdrop.as_ref()], [8, 0])?;
-        for (index, kind) in EDGES[..2].iter().copied() {
-            let s = Style::new(params, index);
-            if s.on() {
-                exterior = edge(
-                    target,
-                    s,
-                    kind,
-                    source,
-                    &exterior,
-                    work,
-                    Paint {
-                        backdrop: true,
-                        distance: distance.as_ref(),
-                        ..Default::default()
-                    },
-                )?;
-            }
-        }
+        let field = (reach > REACH)
+            .then(|| distance_field(target, params, source, work, reach))
+            .transpose()?;
+
         let mode = layer_mode(params.f(graph::MODE) as usize);
+        let mut steps = Steps::default();
+        for (index, kind) in &EDGES[..2] {
+            let s = Style::new(params, *index);
+            edge(target, &mut steps, s, *kind, source, work, reach > 0)?;
+        }
+        // The layer: alone, or with its interior styles as one.
         let group = settings.n("ADBE Blend Interior") != 0.;
-        let apply_fill = |target: &mut dyn EffectTarget, top: &GpuImage, amount: f32| {
-            SHADER.dispatch_at(
-                "main",
-                target,
-                params,
-                work,
-                source,
-                [Some(&exterior), Some(top)],
-                [9, mode],
-                |w, h| {
-                    w.f32(h + 200 * 16, amount);
-                },
-            )
+        let layer = |kind| Op {
+            kind,
+            mode,
+            ramp: NO_RAMP,
+            values: [
+                [0.; 4],
+                [0.; 4],
+                [0.; 4],
+                [0.; 4],
+                [fill, 0., 0., 0.],
+                [0.; 4],
+            ],
+            ..Op::default()
         };
-        let mut result = if group {
-            if fill == 1. {
-                source.clone()
-            } else {
-                SHADER.dispatch_at("main", target, params, work, source, [], [0, 0], |w, h| {
-                    w.f32(h + 200 * 16, fill);
-                })?
-            }
-        } else {
-            apply_fill(target, source, fill)?
-        };
-        for (index, stage) in [(8, 2), (7, 1), (6, 3)] {
+        steps.ops.push(layer(if group { GROUP } else { FILL }));
+        for (index, kind) in [(8, GRADIENT_OVERLAY), (7, COLOR_OVERLAY), (6, SATIN)] {
             let s = Style::new(params, index);
             if s.on() {
-                result = coating(target, s, stage, source, &result, work, None)?;
+                coating(target, &mut steps, s, kind, source, work)?;
             }
         }
-        for (index, kind) in EDGES[2..].iter().copied() {
-            let s = Style::new(params, index);
-            if s.on() {
-                result = edge(
-                    target,
-                    s,
-                    kind,
-                    source,
-                    &result,
-                    work,
-                    Paint {
-                        distance: distance.as_ref(),
-                        ..Default::default()
-                    },
-                )?;
-            }
+        for (index, kind) in &EDGES[2..] {
+            let s = Style::new(params, *index);
+            edge(target, &mut steps, s, *kind, source, work, reach > 0)?;
         }
         if group {
-            result = apply_fill(target, &result, 1.)?;
+            steps.ops.push(layer(GROUP_END));
         }
         if stroke.on() {
-            result = coating(target, stroke, 4, source, &result, work, distance.as_ref())?;
+            coating(target, &mut steps, stroke, STROKE, source, work)?;
         }
+
         let channels = [
             "ADBE R Channel Blend",
             "ADBE G Channel Blend",
@@ -430,61 +472,95 @@ impl TargetEffect for Stack {
             Some(Value::FloatList(r)) if settings.n("ADBE Blend Ranges") != 0. => &r[..],
             _ => &[],
         };
-        if work != roi
-            || matte.is_some()
+        let mix = matte.is_some()
             || opacity != 1.
             || preserve
             || channels != [1.; 3]
-            || !ranges.is_empty()
+            || !ranges.is_empty();
+        // Outside `work` the output is the backdrop. A backdrop that is ours to
+        // overwrite and covers exactly `roi` gets the `work` written into it
+        // instead: the same pixels, without copying the rest of the frame.
+        let in_place = backdrop.as_ref().filter(|b| {
+            (work != roi || mix)
+                && writable
+                && b.pixel_scale == grid
+                && !b.is_part()
+                && b.alpha == ImageAlpha::Premultiplied
+                && b.texture.format() == target.format()
+                && image_grid::pixel_rect(b.rect, 1. / grid) == roi
+        });
+        let area = if in_place.is_some() { work } else { roi };
+
+        let rt = gpu::runtime(target.gpu());
+        let kernel = stack_kernel(&rt, target.format())?;
+        let out = target.allocate(image_grid::pixel_rect(area, grid), grid)?;
+        let mut u = UniformWriter::with_size(STACK_BYTES);
+        // Images it does not read: any texture will do.
+        let mut views = [&source.view; STACK_IMAGES];
+        image_grid::image_coords(&mut u, 0, source, grid);
+        let mut flags = 0;
+        for (i, (image, flag)) in [(&backdrop, 1), (&matte, 2), (&field, 4)]
+            .into_iter()
+            .enumerate()
         {
-            // Outside `work` this pass copies the backdrop. A backdrop that is
-            // ours to overwrite and covers exactly `roi` gets the pass's
-            // `work` written into it instead: the same pixels, without
-            // copying the rest of the frame.
-            let in_place = backdrop.as_ref().filter(|b| {
-                writable
-                    && b.pixel_scale == grid
-                    && !b.is_part()
-                    && b.alpha == ImageAlpha::Premultiplied
-                    && b.texture.format() == target.format()
-                    && image_grid::pixel_rect(b.rect, 1. / grid) == roi
-            });
-            result = SHADER.dispatch_at(
-                "main",
-                target,
-                params,
-                if in_place.is_some() { work } else { roi },
-                source,
-                [Some(&result), backdrop.as_ref(), matte.as_ref()],
-                [7, params.f(graph::MATTE) as u32],
-                |w, h| {
-                    let count = (ranges.len() / 8).min(4);
-                    w.f32s(h + 200 * 16, &[opacity, f32::from(preserve), count as f32])
-                        .f32s(h + 201 * 16, &channels)
-                        .f32s(
-                            h + 202 * 16,
-                            &[
-                                work.x0 as f32,
-                                work.y0 as f32,
-                                work.x1 as f32,
-                                work.y1 as f32,
-                            ],
-                        );
-                    for (i, ends) in ranges.as_chunks::<4>().0.iter().take(count * 2).enumerate() {
-                        w.f32s(h + (16 + i) * 16, &ends.map(|v| v as f32));
-                    }
-                },
-            )?;
-            if let Some(backdrop) = in_place {
-                return Ok(overwrite(
-                    target,
-                    backdrop,
-                    &result,
-                    [work.x0 - roi.x0, work.y0 - roi.y0],
-                ));
+            if let Some(image) = image {
+                flags |= flag;
+                image_grid::image_coords(&mut u, (i + 1) * 32, image, grid);
+                views[i + 1] = &image.view;
             }
         }
-        Ok(result)
+        for (i, image) in steps.soft.iter().enumerate() {
+            image_grid::image_coords(&mut u, 128 + i * 32, image, grid);
+            views[4 + i] = &image.view;
+        }
+        for (i, image) in steps.ramps.iter().enumerate() {
+            views[4 + STACK_SOFT + i] = &image.view;
+        }
+        flags |= u32::from(mix) * 8 + u32::from(preserve) * 16 + u32::from(area != work) * 32;
+        let count = (ranges.len() / 8).min(4);
+        u.i32s(320, &image_grid::rect4(area))
+            .f32s(336, &image_grid::rect4(work).map(|v| v as f32))
+            .f32s(352, &channels)
+            .u32(368, steps.ops.len() as u32)
+            .u32(372, if field.is_some() { 0 } else { reach as u32 })
+            .u32(376, flags)
+            .u32(380, u32::from(p.float))
+            .f32(384, p.time.as_seconds() as f32)
+            .f32(388, (1. / p.time_step.as_seconds()) as f32)
+            .f32(392, opacity)
+            .u32(396, params.f(graph::MATTE) as u32);
+        for (i, ends) in ranges.as_chunks::<4>().0.iter().take(count * 2).enumerate() {
+            u.f32s(400 + i * 16, &ends.map(|v| v as f32));
+        }
+        u.u32(528, count as u32);
+        for (i, op) in steps.ops.iter().enumerate() {
+            let at = OPS_AT + i * OP_BYTES;
+            u.u32(at, op.kind)
+                .u32(at + 4, op.mode)
+                .u32(at + 8, op.soft)
+                .u32(at + 12, op.ramp);
+            for (k, value) in op.values.iter().enumerate() {
+                u.f32s(at + 16 + k * 16, value);
+            }
+        }
+        let offset = gpu::push_uniform(&rt, &u);
+        let mut resources = vec![Resource::Uniform];
+        resources.extend(views.map(Resource::View));
+        resources.push(Resource::View(&out.view));
+        let bound = rt.bind_group(&kernel, &resources);
+        gpu::dispatch(
+            target.compute_pass(),
+            &kernel,
+            &bound,
+            &[offset],
+            area.size(),
+        );
+        Ok(match in_place {
+            Some(backdrop) => {
+                overwrite(target, backdrop, &out, [work.x0 - roi.x0, work.y0 - roi.y0])
+            }
+            None => out,
+        })
     }
 }
 
@@ -528,43 +604,46 @@ fn overwrite(
     backdrop.clone()
 }
 
+/// Adds a shadow, glow or bevel that is on to `steps`.
 fn edge(
     target: &mut dyn EffectTarget,
+    steps: &mut Steps,
     s: Style<'_>,
     kind: Kind,
     source: &GpuImage,
-    base: &GpuImage,
     roi: IRect,
-    paint: Paint<'_>,
-) -> Result<GpuImage, RenderError> {
+    outline: bool,
+) -> Result<(), RenderError> {
+    if !s.on() {
+        return Ok(());
+    }
     let mut shading = s.shading(kind);
     if kind == Kind::Bevel && shading.bevel_style == 5 {
         let stroke = Style::new(s.p, 9);
         if !stroke.on() {
-            return Ok(base.clone());
+            return Ok(());
         }
         shading.width = stroke.length("size") as f32;
         shading.technique = shading.technique.max(2);
     }
-    let colors = (s.n("AEColorChoice") == 2.)
-        .then(|| gradient_lut(target, s, source))
-        .transpose()?;
-    shading.encode(
-        target,
-        s.p,
-        source,
-        base,
-        roi,
-        Paint {
-            backdrop: paint.backdrop,
-            ramp: colors.as_ref(),
-            distance: if shading.technique > 1 {
-                paint.distance
-            } else {
-                None
-            },
-        },
-    )
+    if !outline {
+        shading.technique = 1;
+    }
+    let ramp = if s.n("AEColorChoice") == 2. {
+        steps.ramp(gradient_lut(target, s, source)?)
+    } else {
+        NO_RAMP
+    };
+    let soft = shading.soft_alpha(target, s.p, source, roi)?;
+    let soft = steps.soft(soft);
+    steps.ops.push(Op {
+        kind: kind as u32,
+        mode: shading.mode,
+        soft,
+        ramp,
+        values: shading.values(),
+    });
+    Ok(())
 }
 
 fn distance_field(
@@ -572,10 +651,9 @@ fn distance_field(
     params: Params<'_>,
     source: &GpuImage,
     roi: IRect,
-    width: f64,
+    reach: i32,
 ) -> Result<GpuImage, RenderError> {
-    let radius = width.ceil() as u32 + 1;
-    let region = roi.inflate(radius as i32);
+    let region = roi.inflate(reach);
     let mut field = SHADER.dispatch_at(
         "raw_values",
         target,
@@ -586,7 +664,7 @@ fn distance_field(
         [5, 0],
         |_, _| {},
     )?;
-    let mut step = radius.next_power_of_two();
+    let mut step = (reach as u32).next_power_of_two();
     while step > 0 {
         field = SHADER.dispatch_at(
             "raw_values",
@@ -603,22 +681,57 @@ fn distance_field(
     Ok(field)
 }
 
+/// Adds an overlay, satin or the stroke to `steps`.
 fn coating(
     target: &mut dyn EffectTarget,
+    steps: &mut Steps,
     s: Style<'_>,
-    stage: u32,
+    kind: u32,
     source: &GpuImage,
-    base: &GpuImage,
     roi: IRect,
-    distance: Option<&GpuImage>,
-) -> Result<GpuImage, RenderError> {
-    let mut extra = None;
-    let gradient = (stage == 2)
-        .then(|| gradient_lut(target, s, source))
-        .transpose()?;
-    let index = match stage {
-        2 => s.n("type") as u32,
-        3 => {
+) -> Result<(), RenderError> {
+    let mut op = Op {
+        kind,
+        mode: blend(s.n("mode2")),
+        ramp: NO_RAMP,
+        ..Op::default()
+    };
+    op.values[0] = s.color("color");
+    op.values[4][0] = (s.n("opacity") * 0.01) as f32;
+    match kind {
+        GRADIENT_OVERLAY => {
+            op.ramp = steps.ramp(gradient_lut(target, s, source)?);
+            let rect = match (s.n("align") != 0., s.p.value(graph::COMP_SIZE)) {
+                (false, Some(Value::Vec2(size))) => IRect::from_size(
+                    (size[0] * s.p.p.scale).ceil() as u32,
+                    (size[1] * s.p.p.scale).ceil() as u32,
+                ),
+                _ if s.p.p.layer_bounds.is_empty() => {
+                    image_grid::pixel_rect(source.rect, 1. / image_grid::grid_scale(s.p.p, source))
+                }
+                _ => image_grid::layer_rect(s.p.p),
+            };
+            let [width, height] = rect.size().map(|v| v as f32);
+            let offset = match s.val("offset") {
+                Some(Value::Vec2(v)) => v.map(|x| (x * s.p.p.scale) as f32),
+                _ => [0.; 2],
+            };
+            let zoom = (s.n("scale") * 0.01) as f32;
+            let angle = s.n("angle").to_radians();
+            op.values[2] = [
+                rect.x0 as f32 + width * 0.5 + offset[0],
+                rect.y0 as f32 + height * 0.5 + offset[1],
+                width * zoom,
+                height * zoom,
+            ];
+            op.values[3] = [
+                angle.cos() as f32,
+                -angle.sin() as f32,
+                s.n("reverse") as f32,
+                s.n("type") as f32,
+            ];
+        }
+        SATIN => {
             let sigma = s.length("blur") * 0.45;
             let sample = roi.inflate(s.length("distance").ceil() as i32 + 1);
             let grid = image_grid::grid_scale(s.p.p, source);
@@ -631,75 +744,15 @@ fn coating(
             }
             alpha.rect = image_grid::pixel_rect(alpha.rect, grid);
             alpha.pixel_scale *= grid;
-            extra = Some(alpha);
-            s.n("invert") as u32
+            op.soft = steps.soft(alpha);
+            let [x, y] = s.offset().map(|v| v as f32);
+            op.values[2] = [x, y, s.n("invert") as f32, 0.];
         }
-        4 => {
-            extra = distance.cloned();
-            s.n("style") as u32
+        STROKE => {
+            op.values[2] = [s.length("size") as f32, s.n("style") as f32, 0., 0.];
         }
-        _ => 0,
-    };
-    SHADER.dispatch_at(
-        "main",
-        target,
-        s.p,
-        roi,
-        source,
-        [Some(base), extra.as_ref(), gradient.as_ref()],
-        [stage, index],
-        |w, h| {
-            w.f32s(
-                h + 200 * 16,
-                &[
-                    (s.n("opacity") * 0.01) as f32,
-                    blend(s.n("mode2")) as f32,
-                    s.length("size") as f32,
-                    0.,
-                ],
-            )
-            .f32s(h + 201 * 16, &s.color("color"));
-            if stage == 3 {
-                w.f32s(h + 202 * 16, &s.offset().map(|v| v as f32));
-            }
-            if stage == 2 {
-                let rect = match (s.n("align") != 0., s.p.value(graph::COMP_SIZE)) {
-                    (false, Some(Value::Vec2(size))) => IRect::from_size(
-                        (size[0] * s.p.p.scale).ceil() as u32,
-                        (size[1] * s.p.p.scale).ceil() as u32,
-                    ),
-                    _ if s.p.p.layer_bounds.is_empty() => image_grid::pixel_rect(
-                        source.rect,
-                        1. / image_grid::grid_scale(s.p.p, source),
-                    ),
-                    _ => image_grid::layer_rect(s.p.p),
-                };
-                let [width, height] = rect.size().map(|v| v as f32);
-                let offset = match s.val("offset") {
-                    Some(Value::Vec2(v)) => v.map(|x| (x * s.p.p.scale) as f32),
-                    _ => [0.; 2],
-                };
-                let zoom = (s.n("scale") * 0.01) as f32;
-                let angle = s.n("angle").to_radians();
-                w.f32s(
-                    h + 202 * 16,
-                    &[
-                        rect.x0 as f32 + width * 0.5 + offset[0],
-                        rect.y0 as f32 + height * 0.5 + offset[1],
-                        width * zoom,
-                        height * zoom,
-                    ],
-                )
-                .f32s(
-                    h + 203 * 16,
-                    &[
-                        angle.cos() as f32,
-                        -angle.sin() as f32,
-                        s.n("reverse") as f32,
-                        0.,
-                    ],
-                );
-            }
-        },
-    )
+        _ => {}
+    }
+    steps.ops.push(op);
+    Ok(())
 }
