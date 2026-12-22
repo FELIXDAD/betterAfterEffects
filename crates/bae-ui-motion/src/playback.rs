@@ -24,7 +24,9 @@ use std::time::{Duration, Instant};
 
 pub(crate) mod idle;
 mod ram;
+mod reads;
 use ram::RamFrame;
+use reads::Reads;
 
 const DEPTH: usize = 3;
 
@@ -105,6 +107,7 @@ impl SceneKey {
 }
 
 struct Scene {
+    reads: std::sync::OnceLock<Arc<Reads>>,
     key: SceneKey,
     files: Arc<crate::footage_status::Snapshot>,
     snapshot: PreviewSnapshot,
@@ -897,6 +900,15 @@ impl PlaybackPreview {
     }
 
     #[cfg(test)]
+    pub(crate) fn scene_generation(&self) -> (u64, Option<u64>) {
+        let state = self.shared.state.lock().unwrap();
+        (
+            state.epoch,
+            state.demand.as_ref().map(|d| d.scene.key.revision),
+        )
+    }
+
+    #[cfg(test)]
     pub(crate) fn saved_in_ram(&self, time: Time) -> bool {
         let state = self.shared.state.lock().unwrap();
         state
@@ -1014,6 +1026,32 @@ impl PlaybackPreview {
                     prefs.explicit_ram_reserved_gb().is_some(),
                 )
             });
+        // The cache follows the observed project revision even when the
+        // worker can keep the scene it already has. Its next real edit
+        // diffs the new snapshot against that earlier immutable snapshot.
+        let kept_scene = state.demand.as_ref().is_some_and(|d| {
+            d.scene.key.same_view(&key)
+                && state.cache.scene.as_ref().is_some_and(|prev| {
+                    prev.same_view(&key)
+                        && (prev.revision == key.revision
+                            || d.scene.reads.get().is_some_and(|reads| {
+                                stage
+                                    .changes_since(prev.revision)
+                                    .is_some_and(|mut events| {
+                                        events.all(|ev| {
+                                            ev.changes.iter().all(|c| reads.unrelated(stage, c))
+                                        })
+                                    })
+                            }))
+                })
+        });
+        if kept_scene
+            && let Some(old) = state.cache.scene.as_mut()
+            && old.revision != key.revision
+        {
+            old.revision = key.revision;
+            state.cache.revision += 1;
+        }
         state.cache.sync(
             stage,
             &key,
@@ -1022,17 +1060,32 @@ impl PlaybackPreview {
             PlayOrder::playing(time, range, looping, rate),
         );
         let frame_key = key.frame(time);
-        let replaced = state.demand.as_ref().is_none_or(|d| d.scene.key != key);
+        let replaced = !kept_scene && state.demand.as_ref().is_none_or(|d| d.scene.key != key);
         // While playing, an edit after an edit no frame has followed yet.
         let playing = |range: TimeRange, rate: FrameRate| range.duration() > rate.frame_duration();
+        // An edit outside the current frame's dependency intervals may
+        // affect a later frame. Replace the snapshot for future work but
+        // don't tear down the pipeline or drop the current picture.
+        let retained =
+            state.cache.frames.contains(&frame_key) || state.cache.ram.contains(&frame_key);
         let through = replaced
-            && !state.followed
-            && playing(range, rate)
             && state.demand.as_ref().is_some_and(|d| {
-                playing(d.range, d.rate)
-                    && d.scene.key.same_view(&key)
-                    && stage.changes_since(d.scene.key.revision).is_some()
+                d.scene.key.same_view(&key)
+                    && (retained
+                        || (!state.followed
+                            && playing(range, rate)
+                            && playing(d.range, d.rate)
+                            && stage.changes_since(d.scene.key.revision).is_some()))
             });
+        if retained && through && state.followed {
+            // Current frame survived. Do not present a prefetched frame
+            // beyond a trim boundary that did not survive the same edit.
+            let Mailbox { ready, cache, .. } = &mut *state;
+            ready.retain(|s| {
+                let frame = key.frame(s.time);
+                cache.frames.contains(&frame) || cache.ram.contains(&frame)
+            });
+        }
         if replaced {
             state.followed = false;
         }
@@ -1042,6 +1095,7 @@ impl PlaybackPreview {
                 ready.current = false;
             }
             let scene = Arc::new(Scene {
+                reads: Default::default(),
                 key,
                 files,
                 snapshot: PreviewSnapshot::take(stage),
@@ -1066,6 +1120,7 @@ impl PlaybackPreview {
             self.shown = None;
             state.demand = Some(Demand {
                 scene: Arc::new(Scene {
+                    reads: Default::default(),
                     key,
                     files,
                     snapshot: PreviewSnapshot::take(stage),
@@ -1293,14 +1348,6 @@ struct Job {
     dynamic: bool,
 }
 
-/// Recognizes only the numeric/time subset needed for dependency tracking.
-fn time_arithmetic(source: &str) -> bool {
-    source.split("time").all(|part| {
-        part.bytes()
-            .all(|b| b.is_ascii_digit() || b.is_ascii_whitespace() || b"+-*/%().".contains(&b))
-    })
-}
-
 /// The pipeline's first stage: evaluates and converts frames ahead.
 struct Evaluate {
     disk_revision: u64,
@@ -1316,26 +1363,6 @@ struct Evaluate {
     dynamic: bool,
 }
 
-/// Whether frames of `stage` can depend on more than their own time. Pure
-/// arithmetic over time has no project reads; general JavaScript can look up
-/// other compositions or sample outside this frame.
-fn dynamic(stage: &Stage) -> bool {
-    stage
-        .sublayers()
-        .any(|l| l.paths().any(|p| dynamic_spec(l.spec(p))))
-        || stage.attached_projects().next().is_some()
-}
-
-fn dynamic_spec(spec: Option<&bae_model::PrimSpec>) -> bool {
-    spec.is_some_and(|s| {
-        s.attrs.values().any(|a| {
-            a.expression
-                .as_ref()
-                .is_some_and(|e| e.enabled && !time_arithmetic(&e.source))
-        })
-    })
-}
-
 /// Rounds of `sampleImage` read-backs per frame (a sampled layer whose own
 /// pixels come from samples needs one more).
 const SAMPLE_ROUNDS: usize = 4;
@@ -1343,7 +1370,10 @@ const SAMPLE_ROUNDS: usize = 4;
 impl Evaluate {
     fn new(scene: Arc<Scene>, gpu: Arc<GpuContext>) -> Result<Self, String> {
         let stage = scene.snapshot.restore()?;
-        let dynamic = dynamic(&stage);
+        let dynamic = scene
+            .reads
+            .get_or_init(|| Arc::new(Reads::collect(&stage, &scene.key.path)))
+            .dynamic;
         let samples = Arc::new(bae_anim::ImageSamples::new());
         let mut eval = Evaluator::new();
         eval.set_image_samples(Some(samples.clone()));
@@ -1392,17 +1422,12 @@ impl Evaluate {
             self.eval.invalidate(event);
             bae_render::CompEvaluator::invalidate(&mut self.anim, event);
         }
-        // A scan of every prim takes tens of milliseconds on a large
-        // project: while there is no dynamic expression, only the edited
-        // prims can have brought one.
-        self.dynamic = if self.dynamic {
-            dynamic(stage)
-        } else {
-            events
-                .iter()
-                .flat_map(|e| &e.changes)
-                .any(|c| stage.sublayers().any(|l| dynamic_spec(l.spec(c.path()))))
-        };
+        if scene.key.path == self.scene.key.path
+            && let Some(old) = self.scene.reads.get()
+            && old.stable(stage, &events)
+        {
+            let _ = scene.reads.set(old.clone());
+        }
         self.disk_revision = scene.snapshot.disk_revision();
         self.sampler = None;
         self.samples = Arc::new(bae_anim::ImageSamples::new());
@@ -1425,6 +1450,10 @@ impl Evaluate {
             self.samples = Arc::new(bae_anim::ImageSamples::new());
             self.eval.set_image_samples(Some(self.samples.clone()));
         }
+        self.dynamic = scene
+            .reads
+            .get_or_init(|| Arc::new(Reads::collect(&self.stage, &new.path)))
+            .dynamic;
         self.anim.set_preview_files(scene.files.files.clone());
         self.anim.set_nested_switches(new.nested_switches);
         self.scene = scene;
