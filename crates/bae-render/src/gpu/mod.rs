@@ -157,6 +157,18 @@ impl SampleData {
 }
 
 impl DrawData {
+    /// Interpolating UVs across a quad far larger than its backing image
+    /// loses subpixel precision, even when the draw is scissored to a tile.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn is_contained_translation(&self) -> bool {
+        self.inv_x[..2] == [1., 0.]
+            && self.inv_y[..2] == [0., 1.]
+            && self.rect[0] >= 0.
+            && self.rect[1] >= 0.
+            && self.rect[2] * self.src[0] <= 1.
+            && self.rect[3] * self.src[1] <= 1.
+    }
+
     /// Fills the geometry from `transform` (input texels → target texels), the
     /// content rectangle in input texels and the target size. `None` when the
     /// transform is degenerate.
@@ -507,6 +519,7 @@ impl Shared {
             #[cfg(target_os = "macos")]
             if blendable {
                 self.warm_one((format, BlendKind::Normal, Variant::AffineImage));
+                self.warm_one((format, BlendKind::Screen, Variant::AffineImage));
                 self.warm_one((format, BlendKind::Normal, Variant::MotionImage));
             }
             for &kind in kinds {
@@ -1347,6 +1360,21 @@ mod tests {
         let composite: &str = wgsl!("composite.wgsl");
         assert!(!composite.contains("//") && composite.contains("fn fs_main"));
         assert!(composite.len() < include_str!("composite.wgsl").len() * 3 / 4);
+    }
+
+    #[test]
+    fn screen_image_rejects_overscan_and_scaling() {
+        let contained = |transform, rect| {
+            let mut d = DrawData::geometry(&transform, rect, [3840, 2160]).unwrap();
+            d.src[..2].copy_from_slice(&[1. / 3840., 1. / 2176.]);
+            d.is_contained_translation()
+        };
+        let t = DAffine2::from_translation(DVec2::new(1., -1.));
+        let rect = [0., 0., 3840., 2160.];
+        assert!(contained(t, rect));
+        assert!(!contained(t, [-900_000., -900_000., 900_000., 900_000.]));
+        assert!(!contained(t, [0., 0., 3840., 2177.]));
+        assert!(!contained(DAffine2::from_scale(DVec2::splat(2.)), rect));
     }
 
     #[test]

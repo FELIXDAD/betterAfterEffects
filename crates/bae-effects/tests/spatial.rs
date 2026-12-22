@@ -452,3 +452,26 @@ fn radial_shadow_resize_preserves_projection_outside_the_layer() {
     let shadow = Pixels::new(ray, |_, _| [0., 0., 0., 127. / 255.]);
     assert_close(&got, &shadow, ray, 0.001, "projected outside source bounds");
 }
+
+#[test]
+fn radial_filter_matches_bilinear_on_offset_tiles() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-47, 23, 270, 212);
+    let tile = IRect::new(-44, 28, 255, 205);
+    let input = Pixels::new(rect, |x, y| {
+        let a = if (x + y) & 1 == 0 { 1. } else { 0. };
+        [a, if x > 0 { a } else { 0. }, 0., a]
+    });
+    let fx = builtin("ADBE Radial Blur");
+    for (kind, amount, quality, scale) in [(1, 200., 1, 1.), (1, 6., 2, 1.), (2, 124., 2, 0.5)] {
+        let params = vec![
+            (1, Value::Float(amount)),
+            (2, Value::Vec2([28.5, 94.5])),
+            (3, Value::Int(kind)),
+            (4, Value::Int(quality)),
+        ];
+        let full = run_depth(&gpu, F32, fx, params.clone(), &input, rect, scale, false);
+        let part = run_depth(&gpu, F16, fx, params, &input, tile, scale, false);
+        assert_close(&part, &full, tile, 2. / 255., "half float radial blur");
+    }
+}

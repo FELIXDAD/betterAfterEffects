@@ -275,9 +275,20 @@ impl Spatial {
                         }
                     }
                 };
+                // The hardware filter preserves the sample pattern. The CC
+                // modes use a different kernel with their own blend rules.
+                let entry = if cfg!(target_os = "macos")
+                    && target.gpu().adapter_info().backend == bae_gpu::wgpu::Backend::Metal
+                    && target.format() == bae_gpu::wgpu::TextureFormat::Rgba16Float
+                    && input.texture.format() == bae_gpu::wgpu::TextureFormat::Rgba16Float
+                {
+                    "radial_linear"
+                } else {
+                    "radial"
+                };
                 dispatch(
                     target,
-                    "radial",
+                    entry,
                     &input,
                     &input,
                     out,

@@ -182,6 +182,46 @@ fn rotated_layer_coverage_sums_to_its_area() {
 }
 
 #[test]
+fn screened_precomps_keep_their_individual_bounds_and_opacity() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut sub = RenderComp::new(p("/comps/sub"), 9, 7);
+    sub.layers = vec![solid("tile", [0.5, 0.25, 1., 0.5], [9, 7], [0., 0.])];
+    let sub = Arc::new(sub);
+    let screen = |name: &str, x, opacity| {
+        let mut l = RenderLayer::new(
+            p(&format!("/comps/main/layers/{name}")),
+            LayerContent::Comp(sub.clone()),
+        );
+        l.transform = DAffine2::from_translation(DVec2::new(x, 0.));
+        l.opacity = opacity;
+        l.blend_mode = BlendMode::Screen;
+        l
+    };
+    let mut c = RenderComp::new(p("/comps/main"), 17, 7);
+    c.layers = vec![
+        screen("a", 1., 0.5),
+        screen("b", 7., 1.),
+        solid("back", [0.25, 0., 0.5, 1.], [17, 7], [0., 0.]),
+    ];
+    let img = render(
+        &mut r,
+        &c,
+        &RenderRequest::full(),
+        OutputAlpha::Premultiplied,
+    );
+    for x in 0..17 {
+        let a = if (1..10).contains(&x) { 0.25 } else { 0. };
+        let b = if (7..16).contains(&x) { 0.5 } else { 0. };
+        let expected = 1. - 0.5 * (1. - a) * (1. - b);
+        assert!(
+            (f64::from(img.px(x, 3)[2]) - 255. * expected).abs() <= 1.,
+            "x={x}"
+        );
+    }
+}
+
+#[test]
 fn blend_modes_match_the_reference() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu.clone());

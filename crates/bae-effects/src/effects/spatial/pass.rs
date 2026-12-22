@@ -46,23 +46,39 @@ fn pipeline(
         variant: gpu::format_key(format),
     };
     rt.kernel(&key, || {
+        let filtered = entry == "radial_linear";
+        let mut bindings = vec![
+            (0, Binding::Uniform(UNIFORM_SIZE)),
+            (
+                1,
+                if filtered {
+                    Binding::FilterableTexture
+                } else {
+                    Binding::Texture
+                },
+            ),
+            (2, Binding::Texture),
+            (3, Binding::Storage(format)),
+        ];
+        if filtered {
+            bindings.push((4, Binding::LinearSampler));
+        }
         Ok(KernelSource {
             label: "bae.effects.spatial",
             wgsl: format!("{SOURCE}\n{}", bae_gpu::wgsl!("stylize/stylize.wgsl"))
                 .replace("WORKING_FORMAT", blur::format_name(format)?),
             entry,
-            bindings: vec![
-                (0, Binding::Uniform(UNIFORM_SIZE)),
-                (1, Binding::Texture),
-                (2, Binding::Texture),
-                (3, Binding::Storage(format)),
-            ],
+            bindings,
             workgroup: [8, 8, 1],
         })
     })
 }
 
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
+    #[cfg(target_os = "macos")]
+    if format == wgpu::TextureFormat::Rgba16Float {
+        pipeline(rt, format, "radial_linear")?;
+    }
     for &entry in ENTRIES {
         pipeline(rt, format, entry)?;
     }
@@ -106,15 +122,14 @@ pub(super) fn dispatch_to(
         }
     }
     let offset = gpu::push_uniform(&rt, &w);
-    let group = rt.bind_group(
-        &kernel,
-        &[
-            Resource::Uniform,
-            Resource::View(&input.view),
-            Resource::View(&aux.view),
-            Resource::View(&image.view),
-        ],
-    );
+    let resources = [
+        Resource::Uniform,
+        Resource::View(&input.view),
+        Resource::View(&aux.view),
+        Resource::View(&image.view),
+        Resource::LinearSampler,
+    ];
+    let group = rt.bind_group(&kernel, &resources[..kernel.bindings.len()]);
     let pass = target.compute_pass();
     gpu::dispatch(pass, &kernel, &group, &[offset], out.size());
     Ok(())

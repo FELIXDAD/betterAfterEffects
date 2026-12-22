@@ -1868,7 +1868,9 @@ impl ExecCtx<'_> {
             #[cfg(target_os = "macos")]
             let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Plain
-                && kind == BlendKind::Normal
+                // Screen also consumes the premultiplied source directly.
+                && (kind == BlendKind::Normal
+                    || (kind == BlendKind::Screen && data.is_contained_translation()))
                 && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP) == flags::TEXTURE
                 && data.extra[0] == 0
             {

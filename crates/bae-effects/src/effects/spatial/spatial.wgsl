@@ -69,10 +69,16 @@ fn directional(@builtin(global_invocation_id) id: vec3<u32>) {
     store(p,sum/norm);
 }
 
-@compute @workgroup_size(8,8)
-fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw){return;}
+struct Radial {
+    center: vec2f,
+    v: vec2f,
+    spin: bool,
+    span: f32,
+    n: i32,
+    phase: f32,
+}
+
+fn radial_params(p: vec2i) -> Radial {
     let center=f.arg[0].xy-0.5;
     let v=vec2<f32>(p)-center;
     let spin=f.arg[0].w==1.0;
@@ -86,19 +92,52 @@ fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
     let capped=ae_spin && f.arg[1].x!=2.0 && n>20;
     if capped {n=20;}
     let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || kind==6u || capped);
+    return Radial(center, v, spin, span, n, phase);
+}
+
+fn radial_position(r: Radial, offset: f32) -> vec2f {
+    var ray = r.v * (1.0 + r.span * offset);
+    if r.spin {
+        let a = offset * r.span;
+        ray = vec2f(r.v.x*cos(a)-r.v.y*sin(a), r.v.x*sin(a)+r.v.y*cos(a));
+    }
+    return clamp(r.center+ray, vec2f(f.src.xy), vec2f(f.src.zw-1));
+}
+
+@group(0) @binding(4) var linear_sampler: sampler;
+
+// One hardware bilinear lookup per original sample. Clamp to the image
+// before normalising by the backing texture, which can have pool padding.
+@compute @workgroup_size(8,8)
+fn radial_linear(@builtin(global_invocation_id) id: vec3u) {
+    let p = f.out.xy + vec2i(id.xy);
+    if any(p >= f.out.zw) { return; }
+    let r = radial_params(p);
+    let inv_size = 1.0 / vec2f(textureDimensions(src));
+    var sum = vec4f(0);
+    for (var i = 0; i < r.n; i++) {
+        let t = (f32(i) + r.phase) / f32(r.n);
+        let pos = radial_position(r, t - 0.5);
+        let uv = (pos - vec2f(f.src.xy) + 0.5) * inv_size;
+        sum += textureSampleLevel(src, linear_sampler, uv, 0.0);
+    }
+    store(p, sum / f32(r.n));
+}
+
+@compute @workgroup_size(8,8)
+fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    let r = radial_params(p);
+    let kind=u32(f.arg[1].w);
     let blend=u32(f.arg[2].x);
     var sum=vec4f(0);
     var norm=0.0;
-    for(var i=0;i<n;i++){
-        let t=(f32(i)+phase)/f32(n);
+    for(var i=0;i<r.n;i++){
+        let t=(f32(i)+r.phase)/f32(r.n);
         var offset=t-0.5;
         if kind==1u || kind==2u {offset=-t;}
-        var ray=v*(1.0+span*offset);
-        if spin{
-            var a=offset*span;
-            ray=vec2f(v.x*cos(a)-v.y*sin(a),v.x*sin(a)+v.y*cos(a));
-        }
-        let c=bilinear(src,f.src,clamp(center+ray, vec2f(f.src.xy), vec2f(f.src.zw-1)));
+        let c=bilinear(src,f.src,radial_position(r, offset));
         let weight=select(1.0,1.0-t,kind==2u || kind==7u);
         if blend==2u {sum=max(sum,c);}
         else if blend==3u {sum=select(min(sum,c),c,i==0);}

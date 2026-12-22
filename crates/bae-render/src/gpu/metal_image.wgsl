@@ -1,4 +1,4 @@
-// Affine, source-over RGBA images without masks or layer intersections.
+// Affine RGBA images with fixed-function blending without masks or layer intersections.
 // Compute the sampling footprint once per vertex and pass the small draw
 // constants directly to the fragment stage on Apple's tile-based GPU.
 struct ImageVertex {
