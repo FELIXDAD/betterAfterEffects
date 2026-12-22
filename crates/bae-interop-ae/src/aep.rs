@@ -2903,15 +2903,23 @@ impl Effects<'_> {
     fn read(&self, parade: &Chunk<'_>, report: &mut Vec<ReportItem>) -> Vec<PrimTree> {
         let mut out: Vec<PrimTree> = Vec::new();
         let mut current: Option<String> = None;
+        let mut engine = 0;
         for c in &parade.children {
             if c.is(b"tdmn") {
                 let mn = Fields(c.data).cstr(0, c.data.len());
                 current = (mn != "ADBE Group End").then_some(mn);
+                engine = 0;
+            } else if c.is(b"engv") {
+                engine = Fields(c.data).u32(0).unwrap_or(0);
             } else if c.is_list(b"sspc")
                 && let Some(mn) = current.take()
             {
                 let taken: Vec<String> = out.iter().map(|t| t.name.clone()).collect();
-                out.push(self.effect(&mn, c, &taken, report));
+                let mut effect = self.effect(&mn, c, &taken, report);
+                if mn == puppet::EFFECT && engine < 2 {
+                    puppet::from_before_the_advanced_engine(&mut effect.spec);
+                }
+                out.push(effect);
             }
         }
         out

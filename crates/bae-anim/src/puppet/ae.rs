@@ -71,9 +71,38 @@ pub fn made_for(chunks: &[u8]) -> Option<[f64; 2]> {
     None
 }
 
+/// The outlines AE traced (`fpol`), as polygons in layer pixels.
+pub fn outlines_of_ae(data: &[u8]) -> Vec<Vec<DVec2>> {
+    let mut at = Reader(data);
+    let mut out = vec![];
+    for _ in 0..at.count().unwrap_or(0).min(MOST) {
+        // Two flags and the bounds.
+        let points = at.take(18).and_then(|_| at.count());
+        let Some(points) = points.and_then(|n| at.take(n.checked_mul(8)?)) else {
+            break;
+        };
+        // Each vertex with the handles towards the next one.
+        let single = |b: &[u8]| f64::from(f32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+        out.push(
+            points
+                .as_chunks::<24>()
+                .0
+                .iter()
+                .map(|p| DVec2::new(single(p), single(&p[4..])))
+                .collect(),
+        );
+    }
+    out
+}
+
 /// A mesh without the solver's data (a project from before the Advanced
 /// engine): the pins are the ones on its vertices.
 fn bind(rig: &mut Rig, mesh: Mesh, pins: &[Pin], used: &mut [bool]) -> Option<()> {
+    // Coarser than any of AE's: only there to say where the pins are, for AE
+    // to make a mesh of (BAE's `.aep` writer).
+    if mesh.tris.len() < 20 {
+        return None;
+    }
     let mut on = vec![];
     for (i, p) in pins.iter().enumerate() {
         if p.kind.deforms() && !used[i] {
