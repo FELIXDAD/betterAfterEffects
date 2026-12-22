@@ -1507,10 +1507,10 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
     }
 }
 
-/// The settings of what wiggles that AE takes from their first keyframe for
-/// the whole time (measured in 26.2.1 on the Wiggly Selector and on Wiggle
-/// Transform; the phases and amounts do follow their keyframes).
-fn set_once(attr: &str) -> bool {
+/// The settings of what wiggles that hold each keyframe's value until the
+/// next one, whatever its interpolation (measured in AE 26.2.1 on the Wiggly
+/// Selector and Wiggle Paths; the phases and amounts move).
+fn holds(attr: &str) -> bool {
     matches!(
         attr,
         "wiggles_per_second"
@@ -1550,7 +1550,7 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
                 None => Prop::Static(default_of(prim_type.as_ref(), name)?),
             };
             let prop = match prop {
-                Prop::Curve(c) if set_once(name) => Prop::Static(c.keys().next()?.1.clone()),
+                Prop::Curve(c) if holds(name) => Prop::Curve(Box::new(c.held())),
                 prop => prop,
             };
             Some((name.to_owned(), prop))
@@ -1650,7 +1650,7 @@ fn finish_selectors(
                 match ts::selector_type(&s) {
                     "wiggly" => {
                         let mut attrs = (*s.attrs).clone();
-                        attrs.insert("time".into(), Value::Float(cx.ct.as_seconds()));
+                        attrs.insert("time".into(), Value::Float(cx.lt.as_seconds()));
                         s.attrs = Arc::new(attrs);
                     }
                     "expression" => {
@@ -1843,6 +1843,7 @@ impl CompiledComp {
                     path: layer.path.clone(),
                     name: layer.name.clone(),
                     kind: layer.kind,
+                    index: i,
                     timing: layer.timing,
                     layer_time: lt,
                     active,

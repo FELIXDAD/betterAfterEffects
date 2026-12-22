@@ -67,6 +67,8 @@ pub struct EvaluatedLayer {
     /// Display name (`name` attribute, falling back to the prim name).
     pub name: Arc<str>,
     pub kind: LayerKind,
+    /// Its place in the comp, 0 on top.
+    pub index: usize,
     pub timing: LayerTiming,
     /// The layer time that was evaluated (keyframe time base, see [`crate::time`]).
     pub layer_time: Time,

@@ -147,6 +147,14 @@ impl Curve {
         self
     }
 
+    /// Each key's value until the next key.
+    pub(crate) fn held(mut self) -> Self {
+        for k in &mut self.keys {
+            k.interp_out = Interpolation::Hold;
+        }
+        self
+    }
+
     pub fn kind(&self) -> CurveKind {
         self.kind
     }
