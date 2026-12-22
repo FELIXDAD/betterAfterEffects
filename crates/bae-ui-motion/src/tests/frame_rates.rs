@@ -284,3 +284,236 @@ fn only_edits_one_hears_make_another_mix() {
         assert_eq!(differs(&mut h, "attr.set", edit), heard, "{name}");
     }
 }
+
+/// A stereo WAV of `seconds`: a tone on the left, another on the right.
+fn tones(path: &Path, seconds: f64, left: f64, right: f64) {
+    const RATE: u32 = 48_000;
+    let mut data = Vec::new();
+    for i in 0..(seconds * f64::from(RATE)) as u32 {
+        for hz in [left, right] {
+            let t = f64::from(i) / f64::from(RATE);
+            let v = (t * hz * std::f64::consts::TAU).sin() * 0.5;
+            data.extend(((v * 32767.0) as i16).to_le_bytes());
+        }
+    }
+    let mut wav = Vec::from(*b"RIFF");
+    wav.extend((36 + data.len() as u32).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    wav.extend(RATE.to_le_bytes());
+    wav.extend((RATE * 4).to_le_bytes());
+    wav.extend(b"\x04\0\x10\0data");
+    wav.extend((data.len() as u32).to_le_bytes());
+    wav.extend(data);
+    std::fs::write(path, wav).unwrap();
+}
+
+/// How loud a tone of `hz` is in `samples` (its amplitude).
+fn loud(samples: &[f32], rate: f64, hz: f64) -> f64 {
+    let (mut re, mut im) = (0.0, 0.0);
+    for (i, s) in samples.iter().enumerate() {
+        let angle = i as f64 / rate * hz * std::f64::consts::TAU;
+        re += f64::from(*s) * angle.cos();
+        im += f64::from(*s) * angle.sin();
+    }
+    2.0 * re.hypot(im) / samples.len() as f64
+}
+
+/// The mix of `comp` over `seconds` from `at`, rendered as the preview and
+/// the export do, in blocks: left and right.
+fn mixed(h: &Harness, comp: &PrimPath, at: f64, seconds: f64, block: usize) -> [Vec<f32>; 2] {
+    const RATE: f64 = 44_100.0;
+    let mut mix = bae_media::mix::AudioMix::from_stage(&h.stage, comp);
+    let (mut start, count) = ((at * RATE) as i64, (seconds * RATE) as usize);
+    let mut out = [Vec::new(), Vec::new()];
+    let mut buffer = vec![[0.0; 2]; block];
+    while out[0].len() < count {
+        mix.render(start, RATE as u32, &mut buffer).unwrap();
+        start += block as i64;
+        for frame in &buffer {
+            out[0].push(frame[0]);
+            out[1].push(frame[1]);
+        }
+    }
+    out
+}
+
+/// A pre-comp layer is heard (it was silent, in the preview and in exports),
+/// with its own start, level and switch, through any number of comps.
+#[test]
+fn a_pre_comp_layer_plays_its_composition() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("tones.wav");
+    tones(&file, 4.0, 440.0, 1000.0);
+    let mut h = Harness::new();
+    h.run(
+        "item.import",
+        json!({"files": [{"path": file, "name": "tones.wav", "attrs": {
+            "has_audio": {"type": "bool", "value": true},
+            "duration": {"type": "time", "value": Time::from_seconds(4.0)}}}]}),
+    );
+    let assets = PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap();
+    let asset = h.stage.children(&assets)[0].clone();
+    let comp = |h: &mut Harness, name: &str, fps: f64| {
+        Scene::path(&h.run(
+            "comp.create",
+            json!({"name": name, "width": 64, "height": 64, "fps": fps,
+                   "duration": Time::from_seconds(4.0)}),
+        ))
+    };
+    let layer = |h: &mut Harness, comp: &PrimPath, kind: &str, source: &PrimPath| {
+        Scene::path(&h.run(
+            "layer.create",
+            json!({"comp": comp, "kind": kind, "source": source}),
+        ))
+    };
+    let inner = comp(&mut h, "Inner", 25.0);
+    layer(&mut h, &inner, "audio", &asset);
+    let middle = comp(&mut h, "Middle", 120.0);
+    let nested = layer(&mut h, &middle, "pre_comp", &inner);
+    let outer = comp(&mut h, "Outer", 29.97);
+    layer(&mut h, &outer, "pre_comp", &middle);
+
+    const RATE: f64 = 44_100.0;
+    for block in [512, 441, 4096] {
+        let direct = mixed(&h, &inner, 1.0, 0.5, block);
+        let through = mixed(&h, &outer, 1.0, 0.5, block);
+        for (a, b) in direct.iter().zip(&through) {
+            let off = a
+                .iter()
+                .zip(b)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            assert!(
+                off < 1e-3,
+                "{off} from the comp itself, in blocks of {block}"
+            );
+        }
+        assert!((loud(&through[0], RATE, 440.0) - 0.5).abs() < 0.01);
+        assert!((loud(&through[1], RATE, 1000.0) - 0.5).abs() < 0.01);
+    }
+    // Half a second later, at half the level.
+    let set = |h: &mut Harness, attr: &str, value: serde_json::Value| {
+        h.run(
+            "attr.set",
+            json!({"path": nested, "attr": attr, "value": value}),
+        );
+    };
+    let time = |s: f64| json!({"type": "time", "value": Time::from_seconds(s)});
+    set(&mut h, "start_time", time(0.5));
+    set(&mut h, "in_point", time(0.5));
+    set(
+        &mut h,
+        "audio:levels",
+        json!({"type": "vec2", "value": [-6.0206, -6.0206]}),
+    );
+    let silent = mixed(&h, &outer, 0.0, 0.45, 512);
+    assert!(silent[0].iter().all(|s| *s == 0.0));
+    let half = mixed(&h, &outer, 1.0, 0.5, 512);
+    assert!((loud(&half[0], RATE, 440.0) - 0.25).abs() < 0.01);
+    // Its Audio switch, and a comp that contains itself.
+    set(
+        &mut h,
+        "audio_enabled",
+        json!({"type": "bool", "value": false}),
+    );
+    assert!(bae_media::mix::AudioMix::from_stage(&h.stage, &outer).is_empty());
+    set(
+        &mut h,
+        "audio_enabled",
+        json!({"type": "bool", "value": true}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path": nested, "attr": "source",
+               "value": {"type": "prim_ref", "value": outer}}),
+    );
+    assert!(bae_media::mix::AudioMix::from_stage(&h.stage, &outer).is_empty());
+}
+
+/// Time Stretch and Time Remap change the speed of the sound, and its pitch
+/// with it, on a file and on a pre-comp layer.
+#[test]
+fn sound_follows_the_speed_of_its_layer() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("tones.wav");
+    tones(&file, 4.0, 440.0, 1000.0);
+    const RATE: f64 = 44_100.0;
+    for pre_comp in [false, true] {
+        let mut h = Harness::new();
+        h.run(
+            "item.import",
+            json!({"files": [{"path": file, "name": "tones.wav", "attrs": {
+                "has_audio": {"type": "bool", "value": true},
+                "duration": {"type": "time", "value": Time::from_seconds(4.0)}}}]}),
+        );
+        let assets = PrimPath::new(bae_motion::query::ASSETS_FOLDER).unwrap();
+        let mut source = h.stage.children(&assets)[0].clone();
+        let mut kind = "footage";
+        let mut comps = Vec::new();
+        for name in ["Inner", "Main"] {
+            comps.push(Scene::path(&h.run(
+                "comp.create",
+                json!({"name": name, "width": 64, "height": 64, "fps": 30,
+                       "duration": Time::from_seconds(8.0)}),
+            )));
+        }
+        let layer = |h: &mut Harness, comp: &PrimPath, kind: &str, source: &PrimPath| {
+            Scene::path(&h.run(
+                "layer.create",
+                json!({"comp": comp, "kind": kind, "source": source}),
+            ))
+        };
+        if pre_comp {
+            layer(&mut h, &comps[0], "audio", &source);
+            (kind, source) = ("pre_comp", comps[0].clone());
+        }
+        let main = comps[1].clone();
+        let remapped = layer(&mut h, &main, kind, &source);
+        let what = |s: &str| format!("{kind}, {s}");
+        let check = |h: &Harness, what: &str, at: f64, speed: f64| {
+            let [left, right] = mixed(h, &main, at, 0.4, 512);
+            for (side, hz) in [(&left, 440.0), (&right, 1000.0)] {
+                let heard = loud(side, RATE, hz * speed);
+                assert!(
+                    (heard - 0.5).abs() < 0.03,
+                    "{what}: {} Hz at {heard}, not 0.5",
+                    hz * speed
+                );
+            }
+        };
+        check(&h, &what("as it is"), 0.5, 1.0);
+        h.run(
+            "layer.time_stretch",
+            json!({"layers": [remapped], "stretch": 200.0}),
+        );
+        check(&h, &what("stretched to 200 %"), 1.0, 0.5);
+        h.run(
+            "layer.time_stretch",
+            json!({"layers": [remapped], "stretch": 100.0}),
+        );
+
+        h.run(
+            "layer.time_remap",
+            json!({"layers": [remapped], "enabled": true}),
+        );
+        check(&h, &what("remapped to itself"), 0.5, 1.0);
+        // Double speed for the first second, held for one, then backwards.
+        let end = Time::from_seconds(if pre_comp { 8.0 } else { 4.0 });
+        for (at, value) in [(0.0, 0.0), (1.0, 2.0), (2.0, 2.0), (3.0, 1.0)] {
+            h.run(
+                "attr.set_at",
+                json!({"path": remapped, "attr": "time_remap", "time": Time::from_seconds(at),
+                       "value": {"type": "time", "value": Time::from_seconds(value)}}),
+            );
+        }
+        h.run(
+            "attr.set_at",
+            json!({"path": remapped, "attr": "time_remap", "time": end,
+                   "value": {"type": "time", "value": Time::from_seconds(1.0)}}),
+        );
+        check(&h, &what("remapped to double speed"), 0.3, 2.0);
+        let held = mixed(&h, &main, 1.1, 0.8, 512);
+        assert!(held[0].iter().all(|s| s.abs() < 1e-3), "{}", what("held"));
+        check(&h, &what("remapped backwards"), 2.3, 1.0);
+    }
+}
