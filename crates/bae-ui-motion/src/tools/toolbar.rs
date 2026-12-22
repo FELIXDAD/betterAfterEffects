@@ -456,7 +456,7 @@ fn puppet_options(
     layers: &[PrimPath],
     o: &mut ToolOptions,
 ) {
-    use bae_effects::effects::puppet::{DENSITY, ENGINE, EXPANSION};
+    use bae_effects::effects::puppet::{DENSITY, EXPANSION};
     let param = bae_model::effect::param_attr;
     let stage = cx.stage;
     let now = session.lock().active_time();
@@ -470,7 +470,7 @@ fn puppet_options(
     };
     let legacy = effects
         .iter()
-        .any(|e| number(e, &param(ENGINE)) == Some(1.0));
+        .any(|e| bae_motion::puppet::is_legacy(stage, e));
     let kind = match tool {
         Tool::PuppetOverlap => "overlap",
         // The Advanced engine's Starch pins have no strength.

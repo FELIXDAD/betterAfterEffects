@@ -1467,7 +1467,11 @@ impl TimelinePanel {
                     .prim(path)
                     .and_then(|v| v.prim_type().cloned())
                     .and_then(|t| bae_model::schema::attr_def(&t, attr))
-                    .map(|d| d.options)
+                    .map(|d| match attr {
+                        // Overlap pins are not one of a pin's types to AE.
+                        "pin_type" => d.options.strip_suffix(&["overlap"]).unwrap_or(d.options),
+                        _ => d.options,
+                    })
                     .unwrap_or_default(),
                 _ => &[],
             };
@@ -1897,9 +1901,9 @@ fn insert_expression(
 /// these words read differently elsewhere in AE's Chinese UI (a text selector's
 /// Intersect is 相交, a mask's 交集; its Add is 相加, the shape tools' 添加).
 fn option_label(attr: &str, token: &str) -> &'static str {
-    /// Shape paints' menus, by property: some of their tokens have another
-    /// name elsewhere.
-    const SHAPES: [(&str, &str, &str, &str); 13] = [
+    /// Shape paints' and puppet pins' menus, by property: some of their
+    /// tokens have another name elsewhere.
+    const SHAPES: [(&str, &str, &str, &str); 17] = [
         (
             "composite",
             "below",
@@ -1923,6 +1927,11 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("taper:units", "percent", "Percent", "百分比"),
         ("", "pixels", "Pixels", "像素"),
         ("wave:units", "cycles", "Cycles", "周期"),
+        // A puppet pin's Pin Type ($$$/AE/FreePin/Param/PinType/Types).
+        ("pin_type", "position", "Position", "位置"),
+        ("pin_type", "starch", "Starch", "扑粉"),
+        ("pin_type", "bend", "Bend", "弯曲"),
+        ("pin_type", "advanced", "Advanced", "高级"),
     ];
     const NAMES: [(&str, &str, &str); 41] = [
         // A paint stroke's Channels.

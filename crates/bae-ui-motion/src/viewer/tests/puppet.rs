@@ -42,7 +42,8 @@ fn puppet_pins_are_added_on_a_click_and_dragged_in_one_step() {
         close(vec2v(h.value(&pin, "rest")), [100.0, 50.0]),
         "rest stays"
     );
-    // The Timeline shows Puppet ▸ Mesh 1 ▸ Deform ▸ Puppet Pin 1 ▸ Position.
+    // The Timeline shows Puppet ▸ Mesh 1 ▸ Density, Expansion, Deform ▸
+    // Puppet Pin 1 ▸ Pin Type, Position.
     let labels = |n: &crate::props::Node| match n {
         crate::props::Node::Group {
             label, children, ..
@@ -53,11 +54,14 @@ fn puppet_pins_are_added_on_a_click_and_dragged_in_one_step() {
     let (_, fx_children) = labels(&fx[0]);
     let (mesh, mesh_children) = labels(fx_children.last().unwrap());
     assert_eq!(mesh, "Mesh 1");
-    let (deform, pin_rows) = labels(&mesh_children[0]);
+    let names: Vec<String> = mesh_children.iter().map(|n| labels(n).0).collect();
+    assert_eq!(names, ["Density", "Expansion", "Deform"]);
+    let (deform, pin_rows) = labels(&mesh_children[2]);
     assert_eq!(deform, "Deform");
     let (first, props) = labels(&pin_rows[0]);
     assert_eq!(first, "Puppet Pin 1");
-    assert_eq!(labels(&props[0]).0, "Position");
+    let names: Vec<String> = props.iter().map(|n| labels(n).0).collect();
+    assert_eq!(names, ["Pin Type", "Position"]);
     // Shift adds the second pin; a drag moves both; Delete removes both in
     // one step (the effect stays).
     let second = bae_motion::puppet::pins_of(&h.stage, &effects[0])[1].clone();
