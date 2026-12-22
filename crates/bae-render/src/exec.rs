@@ -1184,6 +1184,7 @@ fn effect_params<'a>(
     graph: &RenderGraph,
 ) -> crate::EffectParams<'a> {
     let mut params = fx.frame.params(&fx.instance);
+    params.aligned_layer_roi = fx.aligned_layer_roi;
     params.scene = fx.scene.as_deref();
     params.comp_layers = fx.comp_layers.as_deref().unwrap_or(&[]);
     params.comp = fx.comp_facts.as_deref();
@@ -1875,6 +1876,17 @@ impl ExecCtx<'_> {
                 // original region in the unused matte slot.
                 data.matte = [bounds.x0, bounds.y0, bounds.x1, bounds.y1].map(|v| v as f32);
                 Variant::AffineImage
+            } else if self.gpu.adapter_info().backend == wgpu::Backend::Metal
+                && variant == Variant::Motion
+                && kind == BlendKind::Normal
+                && data.mode[1] & !flags::CLAMP == flags::TEXTURE | flags::MOTION
+                && data.extra[0] == 0
+                && data.extra[2] > 0
+                && samples[samples.len() - data.extra[2] as usize..]
+                    .iter()
+                    .all(|s| s.inv_w[0] >= 1.0 && s.inv_w[1] >= 1.0)
+            {
+                Variant::MotionImage
             } else {
                 variant
             };

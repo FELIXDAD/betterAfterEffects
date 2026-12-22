@@ -44,7 +44,10 @@ fn value_noise(q: vec2<f32>, footprint: vec2<f32>, e: Evolution) -> f32 {
         let offset = fract(q) - 0.5;
         let neighbor = vec2<i32>(sign(offset));
         let weight = saturate(0.5 - (0.5 - abs(offset)) / max(footprint, vec2<f32>(1e-6)));
-        let a = mix(lattice(cell,e), lattice(cell+vec2<i32>(neighbor.x,0),e), weight.x);
+        // Block noise only crosses a cell edge inside its filter footprint.
+        let value = lattice(cell,e);
+        if all(weight == vec2<f32>(0.0)) { return value; }
+        let a = mix(value, lattice(cell+vec2<i32>(neighbor.x,0),e), weight.x);
         let b = mix(lattice(cell+vec2<i32>(0,neighbor.y),e), lattice(cell+neighbor,e), weight.x);
         return mix(a,b,weight.y);
     }

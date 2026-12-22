@@ -100,6 +100,36 @@ fn translated_corners_and_transform_bounds() {
 }
 
 #[test]
+fn mirror_trims_grown_bounds_without_clipping_reflected_texels() {
+    let bounds = IRect::from_size(3840, 2160);
+    let available = bounds.inflate(1080);
+    let roi = IRect::new(480, 0, 4320, 2160);
+    let mirror = builtin("ADBE Mirror").effect();
+    for angle in [0., 90., -30., 135.] {
+        let instance = instance(
+            "ADBE Mirror",
+            vec![(1, Value::Vec2([1600.25, 750.5])), (2, Value::Float(angle))],
+        );
+        let params = EffectParams {
+            layer_bounds: bounds,
+            ..EffectParams::new(&instance)
+        };
+        let required = mirror.required_input(&params, roi, available);
+        assert!(required.area() < available.area());
+        let (s, c) = angle.to_radians().sin_cos();
+        for x in (roi.x0..roi.x1).step_by(37) {
+            for y in (roi.y0..roi.y1).step_by(29) {
+                let d = ((x as f64 - 1600.25) * c + (y as f64 - 750.5) * s).max(0.);
+                let i = (x as f64 - 2. * d * c).floor() as i32;
+                let j = (y as f64 - 2. * d * s).floor() as i32;
+                let taps = IRect::new(i, j, i + 2, j + 2).intersect(&available);
+                assert!(required.contains(&taps), "{angle} at {x}, {y}");
+            }
+        }
+    }
+}
+
+#[test]
 fn wrap_reflection_and_hdr_opacity() {
     let Some(gpu) = context() else { return };
     let r = IRect::from_size(32, 16);

@@ -60,6 +60,9 @@ pub(crate) enum Variant {
     /// Ordinary textured 2D draws on Metal.
     #[cfg(target_os = "macos")]
     AffineImage,
+    /// Affine image shutter samples that all use bilinear filtering.
+    #[cfg(target_os = "macos")]
+    MotionImage,
     /// `fs_lit`: 3D layers lit by the comp's lights.
     Lit,
     /// `fs_motion`: motion-blurred layers (lit or not).
@@ -504,6 +507,7 @@ impl Shared {
             #[cfg(target_os = "macos")]
             if blendable {
                 self.warm_one((format, BlendKind::Normal, Variant::AffineImage));
+                self.warm_one((format, BlendKind::Normal, Variant::MotionImage));
             }
             for &kind in kinds {
                 for variant in [Variant::Plain, Variant::Lit, Variant::Motion] {
@@ -1292,6 +1296,8 @@ fn composite_pipeline(
         Variant::Motion => ("vs_main", "fs_motion"),
         #[cfg(target_os = "macos")]
         Variant::AffineImage => ("vs_image", "fs_image"),
+        #[cfg(target_os = "macos")]
+        Variant::MotionImage => ("vs_main", "fs_motion_image"),
     };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("bae-render.composite"),

@@ -552,6 +552,7 @@ pub struct EffectNode {
     pub input: NodeId,
     /// Layer images the effect reads ([`Effect::layer_dependencies`]).
     pub layers: Vec<(LayerDependency, NodeId)>,
+    pub(crate) aligned_layer_roi: bool,
     /// Mask coverage images it reads ([`Effect::mask_dependencies`]).
     pub masks: Vec<(MaskSelect, NodeId)>,
     /// Raw mask paths and historical parameters, for effects that read them.
@@ -1064,7 +1065,7 @@ pub fn build_layer_image(
 ) -> Result<Option<RenderGraph>, RenderError> {
     let scale = f64::from(request.resolution.factor());
     let mut builder = Builder::new(comp, request, sources, effects, frames);
-    let Some(layer) = builder.layer_input(comp, dep, None, scale, 0)? else {
+    let Some((layer, _)) = builder.layer_input(comp, dep, None, None, scale, 0)? else {
         return Ok(None);
     };
     let node = &builder.nodes[layer.index()];
@@ -3899,8 +3900,16 @@ impl Builder<'_, '_> {
             scene: scene.as_deref(),
             ..params
         };
-        for dep in effect.layer_dependencies(&with_scene) {
-            if let Some(node) = self.layer_input(comp, &dep, Some(&layer.path), scale, depth)? {
+        let dependencies = effect.layer_dependencies(&with_scene);
+        let region = (dependencies.len() == 1 && effect.accepts_aligned_layer_roi())
+            .then_some((frame.layer_bounds, rect));
+        let mut aligned_layer_roi = false;
+        for dep in dependencies {
+            if let Some((node, cropped)) =
+                self.layer_input(comp, &dep, Some(&layer.path), region, scale, depth)?
+            {
+                aligned_layer_roi = cropped;
+                cropped.hash(&mut h);
                 dep.hash(&mut h);
                 self.nodes[node.index()].key.hash(&mut h);
                 layers.push((dep, node));
@@ -3998,6 +4007,7 @@ impl Builder<'_, '_> {
                 frame,
                 input,
                 layers,
+                aligned_layer_roi,
                 masks,
                 samples,
             })),
@@ -4057,9 +4067,10 @@ impl Builder<'_, '_> {
         comp: &RenderComp,
         dep: &LayerDependency,
         by: Option<&PrimPath>,
+        region: Option<(IRect, IRect)>,
         scale: f64,
         depth: usize,
-    ) -> Result<Option<NodeId>, RenderError> {
+    ) -> Result<Option<(NodeId, bool)>, RenderError> {
         let other;
         let at = if dep.time == comp.time {
             comp
@@ -4095,6 +4106,20 @@ impl Builder<'_, '_> {
             };
             layer = &read;
         }
+        // Resolve Essential Properties first. A matching crop then shares the
+        // ordinary precomp node, even when a different layer requested it.
+        if let Some((bounds, roi)) = region
+            && dep.stage == LayerStage::Source
+            && let LayerContent::Comp(nested) = &layer.content
+            && scale == 1.0
+            && bounds == units(&nested.rect(), scale)
+            && bounds != roi
+            && bounds.contains(&roi)
+            && !roi.is_empty()
+        {
+            let id = self.composite(nested, roi, scale, depth + 1, true)?;
+            return Ok(Some((id, true)));
+        }
         if matches!(dep.stage, LayerStage::BeforeEffect { .. }) && !layer.active {
             return Ok(None);
         }
@@ -4116,7 +4141,7 @@ impl Builder<'_, '_> {
         );
         let result = self.layer_image(at, layer, stage, scale, depth);
         self.native_motion_blur = native;
-        result
+        Ok(result?.map(|id| (id, false)))
     }
 
     /// `layer`'s pixels in its layer space at `stage` (its source, with masks,

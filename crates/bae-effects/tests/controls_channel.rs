@@ -203,6 +203,70 @@ fn choker_spreads_fractional_pixels_and_has_an_opaque_matte_view() {
 }
 
 #[test]
+fn set_matte_reuses_a_matching_precomp_tile_only_for_the_source() {
+    use bae_render::graph::{self, NoSources, NodeKind};
+    use std::sync::Arc;
+
+    let mut src = RenderComp::new(PrimPath::new("/src").unwrap(), 128, 96);
+    src.layers.push(RenderLayer::new(
+        PrimPath::new("/src/layers/patch").unwrap(),
+        LayerContent::Solid {
+            color: [1.0; 4],
+            width: 78,
+            height: 96,
+        },
+    ));
+    let mut main = RenderComp::new(PrimPath::new("/comps/main").unwrap(), 128, 96);
+    let content = LayerContent::Comp(Arc::new(src));
+    let mut matte = RenderLayer::new(
+        PrimPath::new("/comps/main/layers/m").unwrap(),
+        content.clone(),
+    );
+    matte.visible = false;
+    let mut layer = RenderLayer::new(PrimPath::new("/comps/main/layers/a").unwrap(), content);
+    layer.effects.push(instance(
+        "ADBE Set Matte3",
+        vec![(1, Value::PrimRef(matte.path.clone()))],
+    ));
+    main.layers = vec![layer, matte];
+    let mut effects = bae_render::EffectLibrary::new();
+    effects.register(get("ADBE Set Matte3").unwrap().effect());
+    let request = RenderRequest {
+        roi: Some(IRect::new(61, 28, 92, 64)),
+        ..RenderRequest::full()
+    };
+    let check = |main: &RenderComp, shared: bool| {
+        let g = graph::build(main, &request, &mut NoSources, &effects).unwrap();
+        let fx = g
+            .nodes
+            .iter()
+            .find_map(|node| match &node.kind {
+                NodeKind::Effect(fx) => Some(fx),
+                _ => None,
+            })
+            .unwrap();
+        let aux = fx.layers[0].1;
+        assert_eq!(fx.input == aux, shared);
+        assert_eq!(
+            g.nodes[aux.index()].rect == IRect::from_size(128, 96),
+            !shared
+        );
+    };
+    check(&main, true);
+    main.layers[0].effects[0]
+        .params
+        .push((0x10001, Value::Int(2)));
+    check(&main, false);
+    main.layers[0].effects[0].params.pop();
+    main.layers[0].content = LayerContent::Solid {
+        color: [1.0; 4],
+        width: 112,
+        height: 96,
+    };
+    check(&main, false);
+}
+
+#[test]
 fn set_matte_checks_out_the_source_of_a_hidden_layer_in_layer_space() {
     let inst = instance("ADBE Set Matte3", vec![]);
     let params = bae_render::EffectParams {
