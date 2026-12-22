@@ -507,9 +507,9 @@ impl TextLayout {
         })
     }
 
-    /// Where the outlines of character `index` end to the right, from its
-    /// origin.
-    fn ink_end(&self, index: usize) -> Option<f64> {
+    /// Where the outlines of character `index` start and end from left to
+    /// right, from its origin.
+    pub(crate) fn ink_span(&self, index: usize) -> Option<(f64, f64)> {
         self.runs
             .iter()
             .filter(|run| run.glyphs.iter().any(|g| g.char_index == index))
@@ -523,11 +523,12 @@ impl TextLayout {
                         let b = b?.map(f64::from);
                         let r = Rect::new(b[0], -b[3], b[2], -b[1]);
                         let r = run.basis.transform_rect_bbox(r);
-                        Some(f64::from(g.x) + r.x1 - self.chars[index].origin.x)
+                        let x = f64::from(g.x) - self.chars[index].origin.x;
+                        Some((x + r.x0, x + r.x1))
                     })
                     .collect::<Vec<_>>()
             })
-            .reduce(f64::max)
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
     }
 
     fn ink_bounds(&self, matrix: Affine, stroke: impl Fn(&TextPaint) -> f64) -> Option<Rect> {
@@ -861,7 +862,7 @@ pub(crate) fn keep_room(layout: &mut TextLayout, rooms: &Rooms<'_>) {
         line.width += gain;
         if let Some(i) = last.filter(|i| of(&original.chars[*i]) == own_room && !vertical) {
             // From the drawn end of the character to the end of its advance.
-            let rest = |l: &TextLayout| Some(l.chars[i].advance - l.ink_end(i)?);
+            let rest = |l: &TextLayout| Some(l.chars[i].advance - l.ink_span(i)?.1);
             if let (Some(old), Some(new)) = (rest(unkerned), rest(placed)) {
                 gain += old - new;
             }

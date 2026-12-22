@@ -747,7 +747,7 @@ Conventions used in this file:
   - Open and closed masks both work. A closed mask still cuts the layer unless its mode is set to None (AE does not change the mode automatically; the help recommends None). Open masks do not mask the layer.
   - Deleting the mask resets Path to None; renaming it keeps the reference (references are by mask identity, not name).
   - Path Options has an eye (visibility) switch: when off, text renders as if Path = None (useful for editing), without losing settings.
-  - With a path set, paragraph text: UNVERIFIED — AE flows the text as a single stream on the path (box width ignored); BAE decision: compose lines as point text (hard returns only) and stack additional lines perpendicular to the path by the leading.
+  - With a path set, paragraph text keeps the lines its box makes (AE 26.2); where they lie: AE-TXT-047.
 - **Priority:** P1 — common for motion designers, not daily for every user.
 - **Owner:** bae-text (+ bae-model)
 - **Notes:** Mask path data and modes: compositing-3d-color.md (Masks). Lottie: `t.p.m` = mask index (0-based into `masksProperties`), absent `t.p` or no `m` = no path. Scripting: `text.pathOption.path` is not scriptable as a value in old versions; matchName of the Path menu: UNVERIFIED `ADBE Text Path` (not listed in the docsforadobe tables).
@@ -772,19 +772,22 @@ Conventions used in this file:
   L = total arc length (closed path includes the closing segment).
   For each line, lineW = composed line width (AE-TXT-043, without trailing spaces):
     Left:   s0 = FirstMargin
-    Right:  s0 = L - lineW + LastMargin    // Skottie adds Last Margin as a signed offset; UNVERIFIED sign in AE (help: "relative to the end of the path")
-    Center: s0 = L/2 - lineW/2 + FirstMargin + LastMargin           // Skottie model (both margins shift the centred line); UNVERIFIED in AE
+    Right:  s0 = L - lineW + LastMargin
+    Center: s0 = (L - lineW)/2 + FirstMargin + LastMargin
     (First Margin is ignored for Right with Force Alignment off; Last Margin is ignored for Left with Force Alignment off.)
+    (AE 26.2, measured on 89 set-ups: a positive Last Margin moves the end on, past the path's end.)
   For each character c with advance a_c and pen offset x_c within the line (after tracking/kerning):
-    s_c = s0 + x_c + a_c/2  (+ animator Position.x and Tracking, which move along the path)
-    if Force Alignment: characters are spread so the first character's centre is at FirstMargin + a_first/2
-       and the last character's centre at L - LastMargin - a_last/2, with equal centre spacing in between
-       (UNVERIFIED: AE spreads equal gaps; lottie-web spreads centres equally and ignores Last Margin)
+    s_c = s0 + x_c + a_c/2 + along_c      // along_c: animator Position.x and Tracking (with its line anchor); the character
+                                          // also turns with the path there
+    if Force Alignment (any alignment): what is drawn of the line reaches from FirstMargin to L + LastMargin (the first
+       character's ink starts there, the last one's ends there; spaces at the end hang outside), and the same amount
+       is added to every gap between characters, so wide characters take more room than narrow ones
     closed path: s_c wraps modulo L (negative margins wrap backwards)
     open path:   s_c < 0 or s_c > L extrapolates along the tangent line of the first / last segment end
     character placement: baseline-centre point of c := P(s_c); 
        rotation := Perpendicular ? atan2(T(s_c)) : 0     // glyph's baseline aligned to the tangent
-  Additional lines (point text with hard returns) are offset from the path along the character's local -y (perpendicular) by the line's baseline offset (AE-TXT-041).
+  Additional lines are offset from the path along the character's local -y (perpendicular) by the line's baseline offset (AE-TXT-041).
+  Paragraph text keeps its lines, and the top edge of its box lies on the path: the first line's baseline is as far below the path as below that edge.
   Animator Position.y moves the character perpendicular to the path (in its rotated frame); Position.z along z.
   Baseline shift moves perpendicular to the path.
   ```

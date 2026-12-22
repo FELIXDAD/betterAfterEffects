@@ -328,7 +328,7 @@ impl TextFx {
                 perpendicular: style.perpendicular,
                 force_alignment: style.force,
                 first_margin: style.first,
-                last_margin: style.last,
+                last_margin: -style.last,
             };
             bae_text::path::place_on_path(
                 &mut layout,
