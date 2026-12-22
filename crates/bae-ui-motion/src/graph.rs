@@ -220,6 +220,9 @@ pub(crate) struct Prop {
     pub dims: usize,
     /// Colours: one shared ease, no per-channel handles.
     pub shared: bool,
+    /// Orientation: one ease of a turn, no handles; its speed graph is the
+    /// angle per second.
+    pub turn: bool,
     /// Drawn as a speed graph.
     pub speed: bool,
     pub clamp: Option<(f64, f64)>,
@@ -256,10 +259,10 @@ impl Prop {
     }
 
     fn curve(&self) -> Option<Curve> {
-        let kind = if self.spatial {
-            CurveKind::Spatial
-        } else {
-            CurveKind::PerDimension
+        let kind = match self.turn {
+            true => CurveKind::Turn,
+            false if self.spatial => CurveKind::Spatial,
+            false => CurveKind::PerDimension,
         };
         let c = Curve::new(&self.spec.keyframes, kind)?;
         Some(match self.clamp {
@@ -268,9 +271,14 @@ impl Prop {
         })
     }
 
-    /// Stored ease entries per side (1 for spatial properties and colours).
+    /// Whether one ease moves the whole value.
+    fn one_ease(&self) -> bool {
+        self.spatial || self.shared || self.turn
+    }
+
+    /// Stored ease entries per side.
     fn ease_dims(&self) -> usize {
-        if self.spatial || self.shared {
+        if self.one_ease() {
             1
         } else {
             self.spec
@@ -283,12 +291,12 @@ impl Prop {
 
     /// Whether handles of this property can be edited in the current graph.
     fn has_handles(&self) -> bool {
-        !self.shared && (self.speed || !self.spatial)
+        !self.shared && !self.turn && (self.speed || !self.spatial)
     }
 
     /// Number of curves drawn for the current graph type.
     fn curves(&self) -> usize {
-        if self.speed && (self.spatial || self.shared) {
+        if self.speed && self.one_ease() {
             1
         } else {
             self.dims
@@ -423,7 +431,8 @@ fn make_prop(
     let spec = query::attr_spec(stage, path, attr)?.clone();
     let first = spec.keyframes.values().next()?;
     let n = comps(&first.value)?.len();
-    let spatial = bae_anim::schema::curve_kind(attr, &spec) == CurveKind::Spatial;
+    let kind = bae_anim::schema::curve_kind(attr, &spec);
+    let spatial = kind == CurveKind::Spatial;
     let shared = matches!(first.value, Value::Color(_));
     let three_d = crate::common::is_3d(stage, layer);
     let dims = if n == 3 && !three_d && attr.starts_with("transform:") {
@@ -444,6 +453,7 @@ fn make_prop(
         spatial,
         dims,
         shared,
+        turn: kind == CurveKind::Turn && n == 3,
         speed,
         clamp: bae_anim::schema::clamp_range(ty.as_ref(), attr),
         timing: query::key_timing(stage, path),
@@ -538,7 +548,11 @@ fn speed_at(p: &Prop, curve: &Curve, t: Time, ta: Time, tb: Time) -> Vec<f64> {
     let a = value_at(curve, lo, p.dims);
     let b = value_at(curve, hi, p.dims);
     let rate = p.rate();
-    if p.spatial || p.shared {
+    if p.turn {
+        let of = |v: &[f64]| [v[0], v[1], v[2]];
+        let turned = bae_anim::turn_angle(of(&a), of(&b));
+        vec![turned / dt * rate]
+    } else if p.spatial || p.shared {
         let d: f64 = (0..p.dims.min(a.len()))
             .map(|i| {
                 let k = if p.shared { 255.0 } else { 1.0 };
@@ -745,11 +759,7 @@ fn ease_of(k: &Keyframe, side: Side, d: usize) -> Ease {
 /// speed leaving the key, arriving for the last key, 0 next to Hold).
 fn key_values(p: &Prop, curve: &Curve, speed: bool) -> Vec<(Time, Vec<f64>)> {
     let keys: Vec<(Time, &Keyframe)> = p.spec.keyframes.iter().map(|(t, k)| (*t, k)).collect();
-    let n = if speed && (p.spatial || p.shared) {
-        1
-    } else {
-        p.dims
-    };
+    let n = if speed && p.one_ease() { 1 } else { p.dims };
     let mut out = Vec::with_capacity(keys.len());
     for (i, (t, k)) in keys.iter().enumerate() {
         let ys: Vec<f64> = if speed {
@@ -3245,6 +3255,7 @@ mod tests {
             spatial,
             dims,
             shared: false,
+            turn: false,
             speed,
             clamp: None,
             timing: LayerTiming::default(),

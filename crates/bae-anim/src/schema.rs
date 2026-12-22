@@ -178,7 +178,12 @@ pub fn default_value(prim_type: &PrimType, attr: &str) -> Option<Value> {
 /// Layer Anchor Point, Position and Point of Interest are spatial; so is any other
 /// `vec2`/`vec3` attribute whose keyframes carry spatial tangents (AE exports tangents
 /// only for spatial properties, e.g. point effect parameters, shape positions).
+///
+/// Orientation takes the shortest turn from key to key.
 pub fn curve_kind(attr: &str, spec: &AttrSpec) -> CurveKind {
+    if attr == transform::ORIENTATION {
+        return CurveKind::Turn;
+    }
     let known = matches!(
         attr,
         transform::ANCHOR_POINT | transform::POSITION | transform::POINT_OF_INTEREST

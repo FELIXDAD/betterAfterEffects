@@ -452,10 +452,10 @@ pub(crate) fn name_number(name: &str, base: &str) -> Option<u32> {
 }
 
 /// Number of interpolated dimensions of an attribute's values (used for per-dimension
-/// ease arrays). Spatial properties (position, anchor point) have one.
+/// ease arrays). Spatial properties (position, anchor point) and Orientation have one.
 pub fn ease_dimensions(attr: &str, spec: &AttrSpec, value: &Value) -> usize {
     match bae_anim::schema::curve_kind(attr, spec) {
-        bae_anim::CurveKind::Spatial => 1,
+        bae_anim::CurveKind::Spatial | bae_anim::CurveKind::Turn => 1,
         bae_anim::CurveKind::PerDimension => value.dimensions().max(1),
     }
 }

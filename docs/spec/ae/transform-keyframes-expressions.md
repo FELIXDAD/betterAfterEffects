@@ -1075,11 +1075,12 @@ Conventions used in this file (apply to every item unless an item says otherwise
   // Orientation segment k0 -> k1
   q0 = quat(Rx(o0.x) * Ry(o0.y) * Rz(o0.z));  q1 = quat(Rx(o1.x) * Ry(o1.y) * Rz(o1.z))
   if dot(q0, q1) < 0: q1 = -q1
-  p  = ease(t)            // single temporal ease of the Orientation property (UNVERIFIED: AE applies the ease; lottie-web uses linear p)
-  q  = slerp(q0, q1, p)   // nlerp when 1 - dot < 1e-6
-  orientation(t) = euler_xyz(q) wrapped to [0,360)   // as reported to expressions; the renderer can use q directly
+  p  = ease(t)            // the property's one temporal ease; its speed is dp/du, u = (t - t0)/(t1 - t0): 1 is linear
+  q  = slerp(q0, q1, p)
+  orientation(t) = euler_xyz(q) wrapped to [0,360)   // Y from asin, so X and Z flip by 180 past Y = ±90; at ±90 X = 0
   ```
 
+  - Measured in AE 26.2.1 on 28 set-ups (one to three axes, past 180°, at Y = 90°, eased, hold, two to four keys): equal within 0.001°. Auto Bezier keys keep speed 1 (each segment linear). `velocityAtTime` and `speedAtTime` are errors on Orientation. `isSpatial` is true.
   - A turn larger than 180° between two Orientation keys goes the short way; use X/Y/Z Rotation for multi-turn spins.
   - X/Y/Z Rotation and 2D Rotation interpolate as plain numbers (AE-ANI-033): 0 → 720 makes two turns.
   - Effect Angle controls behave like Rotation (numeric, multi-revolution, `nx+deg` display).

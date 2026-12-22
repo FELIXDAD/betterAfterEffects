@@ -63,7 +63,7 @@ pub use samples::{
     ImageSamples, LayerPixels, SAMPLE_ROUNDS, SampleKey, SampleRequests, SampleSource,
 };
 pub use time::{LayerTiming, MotionBlur};
-pub use transform::{AutoOrientRotation, Transform, default_camera};
+pub use transform::{AutoOrientRotation, Transform, default_camera, turn_angle};
 
 /// Re-exported so consumers use the same `glam` as the matrices in [`EvaluatedLayer`].
 pub use glam;
