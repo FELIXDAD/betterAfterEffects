@@ -427,10 +427,7 @@ impl AvSource {
             MediaError::DecoderComponentRequired
         })?;
         let video = source.info.video.as_ref().expect("movies have a picture");
-        if video.codec == "h264"
-            && video.bit_depth > 8
-            && native_yuv_bits(&first) != Some(video.bit_depth)
-        {
+        if video.codec == "h264" && video.bit_depth > 8 && native_yuv_bits(&first) != Some(10) {
             return Err(MediaError::DecoderComponentRequired);
         }
         Ok(source)
@@ -523,13 +520,13 @@ impl AvSource {
             .and_then(crate::mp4::orientation)
             .unwrap_or_default();
         // BitsPerComponent can be absent or report 8 for High 10 AVC.
-        // Only 4:2:0 has a native 10-bit plane path here. Preserve the
-        // other layouts through the component instead of subsampling them.
-        if video.codec == "h264"
-            && let Some((chroma, depth)) = moov.as_deref().and_then(crate::mp4::avc_layout)
-        {
-            video.bit_depth = depth;
-            if depth > 8 && (depth != 10 || chroma != 1) {
+        // AVFoundation can deliver 10-bit bi-planar 4:2:0 for all AVC
+        // chroma layouts. Verify the actual first buffer in open_checked.
+        if video.codec == "h264" {
+            if let Some((_, depth)) = moov.as_deref().and_then(crate::mp4::avc_layout) {
+                video.bit_depth = depth;
+            }
+            if video.bit_depth > 10 {
                 return Err(MediaError::DecoderComponentRequired);
             }
         }
@@ -539,7 +536,7 @@ impl AvSource {
             video.alpha = alpha;
             video.matte = matte;
         }
-        // H.264 and HEVC come as the decoder's own 4:2:0 and convert in
+        // Request 4:2:0 output for H.264 and HEVC and convert it in
         // BAE's shader, as After Effects converts them (chroma position,
         // precision: #1138): VideoToolbox's conversion of 10-bit HEVC to half
         // floats also gave one of two results under load (#1082), its 8-bit

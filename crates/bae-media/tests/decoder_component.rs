@@ -205,9 +205,9 @@ fn movie_decoder_selection_at_open() {
 }
 
 #[test]
-#[ignore = "requires the generated 10-bit AVC samples and an offline component"]
+#[ignore = "requires generated 10-bit AVC samples and a decoder component on Windows"]
 fn h264_high_depth_survives_import() {
-    let root = samples();
+    let root = PathBuf::from(std::env::var_os("BAE_DECODER_SAMPLES").unwrap());
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(false);
     let formats = MediaFormats::builtin();
@@ -217,6 +217,8 @@ fn h264_high_depth_survives_import() {
             .unwrap();
         let info = src.info();
         assert_eq!(info.video.as_ref().unwrap().bit_depth, 10, "{name}");
+        #[cfg(target_os = "macos")]
+        assert_eq!(info.format, "avfoundation", "{name}");
         println!("{name} via {}", info.format);
         let frame = src.decode_cpu(&FrameRequest::new(0)).unwrap();
         assert!(
