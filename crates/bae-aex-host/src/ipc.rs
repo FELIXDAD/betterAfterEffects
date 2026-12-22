@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::caps::EffectCaps;
 use crate::params::{ParamDescriptor, ParamValue};
+use crate::ui::{Rgba, UiAnswer, UiEvent};
 
 /// How long loading (global and parameter setup) may take.
 pub const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -782,7 +783,7 @@ pub struct EffectInfo {
 pub type ScriptOutcome = (Result<String, String>, u64);
 
 /// A UI selector. Buttons use the parameter index during IPC.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub enum DialogAction {
     /// PF_Cmd_USER_CHANGED_PARAM for a button: it may open a window.
     Button(u32),
@@ -792,6 +793,8 @@ pub enum DialogAction {
     /// Only PF_Cmd_UPDATE_PARAMS_UI: which controls it shows with the values
     /// there are.
     Update,
+    /// PF_Cmd_EVENT on a control the plug-in draws itself.
+    Event(UiEvent),
     /// PF_Cmd_DO_DIALOG.
     Options,
     /// PF_Cmd_ABOUT.
@@ -802,7 +805,10 @@ impl DialogAction {
     /// No window belongs to it: a runner that stays does it, and the user is
     /// not told that a plug-in is at work.
     pub fn is_quiet(self) -> bool {
-        matches!(self, DialogAction::Changed(_) | DialogAction::Update)
+        matches!(
+            self,
+            DialogAction::Changed(_) | DialogAction::Update | DialogAction::Event(_)
+        )
     }
 }
 
@@ -829,6 +835,9 @@ pub type ParamControls = std::collections::BTreeMap<u32, ParamUi>;
 pub struct Dialog {
     /// Action at the current layer time.
     pub action: DialogAction,
+    /// Which use of the effect it is: what the plug-in keeps for a control from
+    /// one [`DialogAction::Event`] to the next.
+    pub instance: u64,
     /// Win32 owner HWND. Never pass process-local Cocoa pointers.
     pub owner: usize,
     /// Layer time.
@@ -854,7 +863,13 @@ pub struct DialogResult {
     pub controls: ParamControls,
     /// About text or a message for the user.
     pub message: String,
+    /// After a [`DialogAction::Event`].
+    pub ui: Option<UiAnswer>,
 }
+
+/// Asks the user for a colour, with this title and starting from this one
+/// (PF_AppColorPickerDialog): `None` if they cancel.
+pub type PickColor<'a> = &'a mut dyn FnMut(&str, Rgba) -> Option<Rgba>;
 
 /// A request to the runner.
 #[derive(Debug, Serialize, Deserialize)]
@@ -944,6 +959,8 @@ pub enum Request {
         /// changed the project).
         stamp: u64,
     },
+    /// The answer to [`Reply::PickColor`].
+    Picked(Option<Rgba>),
     /// An instance is no longer used.
     Forget {
         /// Which.
@@ -960,6 +977,13 @@ pub enum Reply {
     Loaded(EffectInfo),
     /// The editor wants its input at this comp time and downsample factor.
     DialogFrame(LayerTime, u32),
+    /// The plug-in wants the user to pick a colour ([`PickColor`]).
+    PickColor {
+        /// What the picker says it is for.
+        title: String,
+        /// The colour it starts from.
+        color: Rgba,
+    },
     /// The user closed the dialog.
     Dialog(DialogResult),
     /// The output is in the shared memory.
@@ -1295,6 +1319,7 @@ impl Runner {
         effect: u32,
         dialog: Dialog,
         mut input: impl FnMut(LayerTime, u32) -> Option<([u32; 2], Vec<u8>)>,
+        pick: PickColor<'_>,
     ) -> Result<DialogResult, RunnerError> {
         self.send(&Request::Dialog {
             plugin,
@@ -1305,6 +1330,10 @@ impl Runner {
             let message = self.replies.recv().map_err(|_| self.crashed())?;
             match self.reply(message)? {
                 Reply::Dialog(result) => return Ok(result),
+                Reply::PickColor { title, color } => {
+                    let picked = pick(&title, color);
+                    self.send(&Request::Picked(picked))?;
+                }
                 Reply::DialogFrame(at, scale) => {
                     let (size, shm) = if let Some((size, pixels)) = input(at, scale) {
                         self.frame_memory(pixels.len())?;

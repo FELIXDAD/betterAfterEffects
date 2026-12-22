@@ -10,14 +10,16 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
-    Depth, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, LayerInfo, LayerKind, Rect,
-    Reply, Request,
+    Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime, IDENTITY, LayerInfo,
+    LayerKind, Rect, Reply, Request,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_runner::host::{
-    Instance, Module, When, World, corner_to_world, layer_corner, moved_point, read_plugin,
+    Asks, Editors, Instance, Module, Pick, When, World, corner_to_world, layer_corner, moved_point,
+    read_plugin,
 };
 use bae_ipc::shm::Mapping;
 use bae_ipc::{protocol_output, read_message, write_message};
@@ -160,6 +162,9 @@ fn describe_cli(path: &Path) -> u8 {
                                 p.name.as_str(),
                                 p.kind
                             );
+                            if let Some((width, height)) = p.custom_ui_size {
+                                println!("    own control {width} x {height} {:?}", p.ui);
+                            }
                         }
                     }
                     Err(e) => println!("{e}"),
@@ -465,7 +470,7 @@ impl State {
                 }
                 Err(e) => Reply::Failed(e.to_string()),
             },
-            Request::Dialog { .. } | Request::DialogPixels { .. } => {
+            Request::Dialog { .. } | Request::DialogPixels { .. } | Request::Picked(_) => {
                 Reply::Failed("unexpected dialog request".into())
             }
             Request::Render {
@@ -694,7 +699,7 @@ fn serve() -> u8 {
         std::fs::File::from(handle)
     };
     let mut state = State::default();
-    let mut quiet: Option<((std::path::PathBuf, u32), Module)> = None;
+    let mut quiet: Option<((std::path::PathBuf, u32), Module, Editors)> = None;
     loop {
         let Ok(bytes) = read_message(&mut input) else {
             return 0;
@@ -714,10 +719,12 @@ fn serve() -> u8 {
                 dialog,
             } if dialog.action.is_quiet() => {
                 let key = (plugin, effect);
-                if quiet.as_ref().is_none_or(|(k, _)| *k != key) {
-                    quiet = None;
+                if quiet.as_ref().is_none_or(|(k, ..)| *k != key) {
+                    if let Some((_, module, editors)) = quiet.take() {
+                        module.close_all(editors);
+                    }
                     match Module::load(&key.0, effect as usize) {
-                        Ok(module) => quiet = Some((key, module)),
+                        Ok(module) => quiet = Some((key, module, Editors::default())),
                         Err(e) => {
                             let failed = write_message(&mut output, &failure(e)).is_err();
                             if failed {
@@ -727,8 +734,19 @@ fn serve() -> u8 {
                         }
                     }
                 }
-                let (_, module) = quiet.as_ref().expect("loaded above");
-                match module.answer(*dialog, Box::new(|_, _| None)) {
+                let (_, module, editors) = quiet.as_mut().expect("loaded above");
+                let answer = match dialog.action {
+                    DialogAction::Event(event) => {
+                        let (Ok(pipe), Ok(input)) = (output.try_clone(), input.try_clone()) else {
+                            return 1;
+                        };
+                        let pick = pick_through(Arc::new(Mutex::new((pipe, input))));
+                        let frames = Asks::none().frames;
+                        module.event(editors, *dialog, event, Asks { frames, pick })
+                    }
+                    _ => module.answer(*dialog, Asks::none()),
+                };
+                match answer {
                     Ok(r) => Reply::Dialog(r),
                     Err(e) => failure(e),
                 }
@@ -740,13 +758,17 @@ fn serve() -> u8 {
                 effect,
                 dialog,
             } => {
-                let Ok(mut pipe) = output.try_clone() else {
+                let Ok(pipe) = output.try_clone() else {
                     return 1;
                 };
+                let line = Arc::new(Mutex::new((pipe, input)));
+                let pick = pick_through(line.clone());
                 let mut mapping: Option<Mapping> = None;
                 let frames = move |at, scale| {
-                    write_message(&mut pipe, &Reply::DialogFrame(at, scale)).ok()?;
-                    let bytes = read_message(&mut input).ok()?;
+                    let mut line = line.lock().ok()?;
+                    let (pipe, input) = &mut *line;
+                    write_message(pipe, &Reply::DialogFrame(at, scale)).ok()?;
+                    let bytes = read_message(input).ok()?;
                     let Request::DialogPixels { size: [w, h], shm } =
                         serde_json::from_slice(&bytes).ok()?
                     else {
@@ -761,11 +783,14 @@ fn serve() -> u8 {
                     }
                     Some(([w, h], mapping.as_ref()?.get(..len)?.to_vec()))
                 };
-                let reply =
-                    match Module::dialog(&plugin, effect as usize, *dialog, Box::new(frames)) {
-                        Ok(r) => Reply::Dialog(r),
-                        Err(e) => failure(e),
-                    };
+                let asks = Asks {
+                    frames: Box::new(frames),
+                    pick,
+                };
+                let reply = match Module::dialog(&plugin, effect as usize, *dialog, asks) {
+                    Ok(r) => Reply::Dialog(r),
+                    Err(e) => failure(e),
+                };
                 return u8::from(write_message(&mut output, &reply).is_err());
             }
             // Scripts the idle hooks run go to BAE and back meanwhile.
@@ -794,6 +819,27 @@ fn serve() -> u8 {
             return 0;
         }
     }
+}
+
+/// Asks BAE for a colour the user picks, over the pipes requests come through.
+fn pick_through(
+    line: Arc<
+        Mutex<(
+            impl io::Write + Send + 'static,
+            impl io::Read + Send + 'static,
+        )>,
+    >,
+) -> Pick {
+    Box::new(move |title, color| {
+        let mut line = line.lock().ok()?;
+        let (pipe, input) = &mut *line;
+        let title = title.to_owned();
+        write_message(pipe, &Reply::PickColor { title, color }).ok()?;
+        match serde_json::from_slice(&read_message(input).ok()?).ok()? {
+            Request::Picked(color) => color,
+            _ => None,
+        }
+    })
 }
 
 /// `r` moved by `by` pixels.

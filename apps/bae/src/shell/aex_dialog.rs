@@ -2,16 +2,19 @@
 
 use super::*;
 use bae_aex::effect::dialog::{self, DialogAction};
+use bae_aex::effect::drawn;
 use bae_model::{BY_ITSELF, PREVIEW, PrimPath, UNDO_GROUP, UndoGroup};
 
 /// A question to an AE plug-in no window belongs to: what a change of the user's
 /// means for its other parameters and which controls it shows.
 pub(super) struct Question {
+    /// Its `step` is the undo step the answer belongs to (`None`: no step of the
+    /// user's).
     request: dialog::Request,
-    stage: Box<dyn FnOnce() -> bae_model::Result<bae_model::Stage> + Send>,
+    stage: bae_model::Stage,
     base: Option<std::path::PathBuf>,
-    /// The undo step the answer belongs to (`None`: no step of the user's).
-    step: Option<UndoGroup>,
+    /// The window a plug-in's own one belongs to (Windows).
+    owner: usize,
 }
 
 /// Whether the user changes values with command `id`: not Reset, a preset or a
@@ -68,10 +71,11 @@ impl Shell {
                 effect,
                 time,
                 action,
+                step,
             },
-            stage: self.document.stage().snapshot_reader(),
+            stage: self.document.stage().reading_copy(),
             base: self.project_folder(),
-            step,
+            owner: self.owner_window().unwrap_or_default(),
         };
         let questions = self.aex_questions.get_or_insert_with(|| {
             let (send, receive) = std::sync::mpsc::channel();
@@ -87,6 +91,16 @@ impl Shell {
         let _ = questions.send(question);
     }
 
+    /// The window a plug-in's own one belongs to; only Windows has such a thing
+    /// between programs. `None`: there is none yet.
+    fn owner_window(&self) -> Option<usize> {
+        let _view = self.view.as_ref()?;
+        #[cfg(windows)]
+        return dialogs::hwnd(&_view.window).map(|h| h.0 as usize);
+        #[cfg(not(windows))]
+        Some(0)
+    }
+
     fn project_folder(&self) -> Option<std::path::PathBuf> {
         let folder = self.document.location()?.parent()?;
         Some(folder.to_owned())
@@ -98,14 +112,27 @@ impl Shell {
         result: Result<dialog::Changes, String>,
         step: Option<UndoGroup>,
     ) {
+        let mut control = None;
         let answer = match result {
-            Ok(changes) => changes.prepare(self.document.stage()),
+            Ok(mut changes) => {
+                control = changes.take_ui();
+                changes.prepare(self.document.stage())
+            }
             Err(e) => {
                 tracing::warn!("an AE plug-in did not answer a change: {e}");
                 None
             }
         };
+        if let Some((effect, param, answer)) = control {
+            if answer.window
+                && let Some(view) = &self.view
+            {
+                view.window.focus_window();
+            }
+            drawn::answered(effect, param, Ok(answer));
+        }
         let Some(answer) = answer else {
+            self.request_redraw();
             return;
         };
         if !answer.edits.is_empty() {
@@ -136,7 +163,7 @@ impl Shell {
         if let Ok(request) = serde_json::from_value::<dialog::Request>(params.clone())
             && request.action.is_quiet()
         {
-            self.ask_aex(request.effect, request.action, None);
+            self.ask_aex(request.effect, request.action, request.step);
             return;
         }
         if self.aex_dialog {
@@ -153,14 +180,11 @@ impl Shell {
         let Some(view) = self.view.as_ref() else {
             return;
         };
-        #[cfg(windows)]
-        let Some(owner) = dialogs::hwnd(&view.window).map(|h| h.0 as usize) else {
+        let gpu = view.gpu.clone();
+        let Some(owner) = self.owner_window() else {
             self.set_notice(tr("Could not get the parent window for the plug-in.").to_owned());
             return;
         };
-        #[cfg(not(windows))]
-        let owner = 0;
-        let gpu = view.gpu.clone();
         let sources = self.app.get_registry::<dyn bae_render::SourceProvider>();
         let effects = self.app.get_registry::<dyn bae_render::Effect>();
         let media = self.app.resource::<Arc<bae_media::MediaLibrary>>().cloned();
@@ -200,7 +224,7 @@ impl Shell {
                         base,
                     )
                 });
-                let _ = proxy.send_event(UserEvent::AexDialog(result));
+                let _ = proxy.send_event(UserEvent::AexDialog(Box::new(result)));
             });
         match started {
             Ok(_) => {
@@ -274,24 +298,30 @@ fn answer(questions: &std::sync::mpsc::Receiver<Question>, proxy: &Proxy) {
     while let Some(question) = waiting.pop_front().or_else(|| questions.recv().ok()) {
         waiting.extend(questions.try_iter());
         // A later one about the same effect says which controls to show too.
-        let later = |q: &Question| q.request.effect == question.request.effect;
+        let later = |q: &Question| {
+            q.request.effect == question.request.effect
+                && !matches!(q.request.action, DialogAction::Event(_))
+        };
         if question.request.action == DialogAction::Update && waiting.iter().any(later) {
             continue;
         }
-        let result = (question.stage)()
-            .map_err(|e| e.to_string())
-            .and_then(|stage| {
-                let no_pixels = || unreachable!("no pixels are read for a quiet question");
-                dialog::run(
-                    &stage,
-                    question.request,
-                    0,
-                    |_| {},
-                    no_pixels,
-                    question.base,
-                )
-            });
-        let event = UserEvent::AexAnswer(Box::new(result), question.step);
+        let step = question.request.step;
+        let control = match question.request.action {
+            DialogAction::Event(event) => Some((question.request.effect.clone(), event.param)),
+            _ => None,
+        };
+        let result = dialog::run(
+            &question.stage,
+            question.request,
+            question.owner,
+            allow_foreground,
+            || unreachable!("no pixels are read for a quiet question"),
+            question.base,
+        );
+        if let (Err(e), Some((effect, param))) = (&result, control) {
+            drawn::answered(effect, param, Err(e.clone()));
+        }
+        let event = UserEvent::AexAnswer(Box::new(result), step);
         if proxy.send_event(event).is_err() {
             break;
         }

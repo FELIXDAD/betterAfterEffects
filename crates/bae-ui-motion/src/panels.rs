@@ -567,6 +567,7 @@ impl Panel for EffectControlsPanel {
         // Pointers on the property rows (others', agents'), this user's
         // for them.
         crate::presence::row_pointers(ui, cx, None, None);
+        crate::effects::plugin_color_picker(ui);
     }
 }
 
