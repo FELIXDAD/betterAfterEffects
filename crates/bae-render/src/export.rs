@@ -863,6 +863,8 @@ pub enum ExportFormat {
     Png,
     /// TIFF sequence (8 or 16 bit; uncompressed by default, as AE).
     Tiff,
+    /// JPEG sequence (8 bit, no alpha).
+    Jpeg,
     /// OpenEXR sequence (half or float, premultiplied).
     Exr,
     /// Stereo 48 kHz PCM WAV.
@@ -886,11 +888,16 @@ pub enum ExportFormat {
     QuickTimeAnimation,
 }
 
+/// The quality JPEG files are written with when none is given.
+#[cfg_attr(not(feature = "media"), allow(dead_code))]
+const JPEG_QUALITY: u8 = 90;
+
 impl ExportFormat {
     /// Names accepted by [`Self::parse`] (`bae render --format`).
-    pub const NAMES: [&'static str; 12] = [
+    pub const NAMES: [&'static str; 13] = [
         "png",
         "tiff",
+        "jpeg",
         "exr",
         "h264",
         "hevc",
@@ -909,6 +916,7 @@ impl ExportFormat {
             "wav" => Self::Wav,
             "png" => Self::Png,
             "tiff" | "tif" => Self::Tiff,
+            "jpeg" | "jpg" => Self::Jpeg,
             "exr" => Self::Exr,
             "h264" | "mp4" => Self::H264,
             "hevc" => Self::Hevc,
@@ -934,6 +942,7 @@ impl ExportFormat {
             Self::Wav => "wav",
             Self::Png => "png",
             Self::Tiff => "tiff",
+            Self::Jpeg => "jpeg",
             Self::Exr => "exr",
             Self::H264 => "h264",
             Self::Hevc => "hevc",
@@ -952,6 +961,7 @@ impl ExportFormat {
             Self::Wav => "wav",
             Self::Png => "png",
             Self::Tiff => "tif",
+            Self::Jpeg => "jpg",
             Self::Exr => "exr",
             Self::H264 | Self::Hevc => "mp4",
             Self::ProRes
@@ -974,6 +984,7 @@ impl ExportFormat {
             #[cfg(not(feature = "media"))]
             Self::QuickTimeHevc => false,
             Self::Wav
+            | Self::Jpeg
             | Self::H264
             | Self::Hevc
             | Self::QuickTimeH264
@@ -990,7 +1001,7 @@ impl ExportFormat {
 
     /// One file per frame.
     pub fn is_image(self) -> bool {
-        matches!(self, Self::Png | Self::Tiff | Self::Exr)
+        matches!(self, Self::Png | Self::Tiff | Self::Jpeg | Self::Exr)
     }
 
     /// The compression used when none is given.
@@ -998,6 +1009,7 @@ impl ExportFormat {
         match self {
             Self::Png => "fast",
             Self::Tiff => "none",
+            Self::Jpeg => "90",
             Self::Exr => "zip",
             _ => "default",
         }
@@ -1274,7 +1286,7 @@ pub struct ExportSettings {
     /// `_####` is added.
     pub path: PathBuf,
     /// Format-specific compression: png `none | fastest | fast | balanced |
-    /// high | 0-9`, tiff `none | lzw | deflate`, exr `none | rle | zips | zip |
+    /// high | 0-9`, tiff `none | lzw | deflate`, jpeg its quality `1-100`, exr `none | rle | zips | zip |
     /// piz | pxr24 | b44 | b44a | dwaa | dwab`. `None`:
     /// [`ExportFormat::default_compression`].
     pub compression: Option<String>,
@@ -1537,6 +1549,13 @@ fn encode_settings(
             Some("deflate" | "zip") => TiffCompression::Deflate,
             Some(_) => return Err(bad("tiff (none | lzw | deflate)")),
         }),
+        ExportFormat::Jpeg => VideoCodec::Jpeg(
+            level
+                .map_or(Some(JPEG_QUALITY), |l| {
+                    l.parse().ok().filter(|q| (1..=100).contains(q))
+                })
+                .ok_or_else(|| bad("jpeg (quality 1-100)"))?,
+        ),
         ExportFormat::Exr => VideoCodec::Exr(match level {
             None => ExrCompression::default(),
             Some("none") => ExrCompression::None,
@@ -1580,7 +1599,7 @@ fn encode_settings(
         }
         (format, Some(_)) if !format.is_image() => {
             return Err(RenderError::Other(
-                "compression applies to png, tiff and exr".into(),
+                "compression applies to png, tiff, jpeg and exr".into(),
             ));
         }
         _ => {}

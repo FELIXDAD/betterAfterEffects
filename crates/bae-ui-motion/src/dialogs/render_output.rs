@@ -603,7 +603,7 @@ const AE_FORMATS: &[(&str, AeFormat)] = &[
     ("DPX/Cineon Sequence", AeFormat::Missing),
     ("H.264", AeFormat::Is(ExportFormat::H264)),
     ("IFF Sequence", AeFormat::Missing),
-    ("JPEG Sequence", AeFormat::Missing),
+    ("JPEG Sequence", AeFormat::Is(ExportFormat::Jpeg)),
     ("MP3", AeFormat::Missing),
     ("OpenEXR Sequence", AeFormat::Is(ExportFormat::Exr)),
     ("PNG Sequence", AeFormat::Is(ExportFormat::Png)),
@@ -621,6 +621,7 @@ fn ae_format_label(format: ExportFormat) -> &'static str {
     match format {
         ExportFormat::Png => "PNG Sequence",
         ExportFormat::Tiff => "TIFF Sequence",
+        ExportFormat::Jpeg => "JPEG Sequence",
         ExportFormat::Exr => "OpenEXR Sequence",
         ExportFormat::Wav => "WAV",
         ExportFormat::H264 => "H.264",
@@ -706,6 +707,7 @@ fn video_options(format: ExportFormat) -> Option<SubDialog> {
     match format {
         ExportFormat::H264 | ExportFormat::Hevc => Some(SubDialog::H264 { tab: 0 }),
         ExportFormat::Tiff => Some(SubDialog::Tiff),
+        ExportFormat::Jpeg => Some(SubDialog::Jpeg),
         ExportFormat::Png => Some(SubDialog::Png),
         ExportFormat::Exr => Some(SubDialog::Exr),
         f if f.is_quicktime() => Some(SubDialog::QuickTime { tab: 0 }),
@@ -762,6 +764,8 @@ enum SubDialog {
     QuickTime { tab: usize },
     /// TIFF Options.
     Tiff,
+    /// JPEG Options.
+    Jpeg,
     /// PNG Options.
     Png,
     /// OpenEXR Options.
@@ -1617,6 +1621,7 @@ fn sub_dialog(
         SubDialog::H264 { .. } => tr("H.264 Options"),
         SubDialog::QuickTime { .. } => tr("QuickTime Options"),
         SubDialog::Tiff => tr("TIFF Options"),
+        SubDialog::Jpeg => tr("JPEG Options"),
         SubDialog::Png => tr("PNG Options"),
         SubDialog::Exr => "OpenEXR Options",
         SubDialog::Wav => "WAV Options",
@@ -1639,6 +1644,7 @@ fn sub_dialog(
                     dialog::fixed_check(ui, false, tr("IBM PC Byte Order"))
                 });
             }
+            SubDialog::Jpeg => jpeg_options(ui, opts),
             SubDialog::Png => png_options(ui),
             SubDialog::Exr => exr_options(ui, opts),
             SubDialog::Wav => {
@@ -1721,6 +1727,28 @@ fn sub_dialog(
         Some(Outcome::None) => None,
         None => dialog::closed_by_title_bar(ctx, id).then_some(false),
     }
+}
+
+/// JPEG Options: the quality, 0 to 10.
+fn jpeg_options(ui: &mut Ui, opts: &mut Opts) {
+    ui.set_width(330.0);
+    dialog::group_box(ui, GroupTitle::Text(tr("Image Options")), |ui| {
+        option_row(ui, 60.0, tr("Quality:"), |ui| {
+            let mut quality = render_queue::jpeg_quality(opts.compression.as_deref())
+                .map_or(render_queue::DEFAULT_JPEG_QUALITY, f64::from);
+            let before = quality;
+            ui.add(
+                egui::Slider::new(&mut quality, 0.0..=10.0)
+                    .step_by(1.0)
+                    .show_value(false),
+            );
+            ui.add_space(8.0);
+            super::fields::number(ui, &mut quality, 0.0..=10.0, 0, "", tr("Quality:"));
+            if quality != before {
+                opts.compression = Some(format!("q{}", quality.round()));
+            }
+        });
+    });
 }
 
 /// One "Label: control" row of the exporter options, the label ending at
@@ -2138,6 +2166,8 @@ pub(crate) const STRINGS: &[&str] = &[
     "This format does not support embedded profiles.",
     "The output color space will not be embedded.",
     "TIFF Options",
+    "JPEG Options",
+    "Image Options",
     "LZW Compression",
     "IBM PC Byte Order",
     "H.264 Options",

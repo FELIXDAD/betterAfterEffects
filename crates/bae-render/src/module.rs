@@ -213,7 +213,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("FORMAT")
             .value_parser(ExportFormat::NAMES)
             .help(
-                "png | tiff | exr image sequences, wav, h264 | hevc | mov-h264 | mov-hevc | mov-animation movies, or prores (422 HQ) | \
+                "png | tiff | jpeg | exr image sequences, wav, h264 | hevc | mov-h264 | mov-hevc | mov-animation movies, or prores (422 HQ) | \
                  prores4444 on macOS. Default: from the -o extension, else png",
             ),
     )
@@ -223,7 +223,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("LEVEL")
             .help(
                 "png: none | fastest | fast (default) | balanced | high | 0-9; \
-                 tiff: none (default) | lzw | deflate; exr: none | rle | zips | zip (default) | piz",
+                 tiff: none (default) | lzw | deflate; jpeg: quality 1-100 (default 90); exr: none | rle | zips | zip (default) | piz",
             ),
     )
     .arg(
@@ -1776,7 +1776,11 @@ mod tests {
             ExportFormat::from_path(Path::new("a.mov")),
             Some(ExportFormat::ProRes)
         );
-        assert_eq!(ExportFormat::from_path(Path::new("a.jpg")), None);
+        assert_eq!(
+            ExportFormat::from_path(Path::new("a.jpg")),
+            Some(ExportFormat::Jpeg)
+        );
+        assert_eq!(ExportFormat::from_path(Path::new("a.gif")), None);
         assert_eq!(
             parse_roi("10,20,30,40").unwrap(),
             IRect::new(10, 20, 40, 60)
