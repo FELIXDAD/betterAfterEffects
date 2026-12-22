@@ -1,5 +1,7 @@
 use super::*;
 use bae_model::effect::{ParamKind, param_attr};
+use bae_ui::dialog::{self, Choice, Outcome};
+use bae_ui::widgets::HotNumber;
 #[derive(Default)]
 pub(super) struct Target {
     layer: Option<PrimPath>,
@@ -16,6 +18,8 @@ pub(super) struct Options {
     enhance: String,
     policy: String,
     threshold: f64,
+    /// The name field took the focus when the dialog opened.
+    focused: bool,
 }
 pub(super) enum Dialog {
     Target(Target),
@@ -50,8 +54,10 @@ impl Dialog {
             threshold: model::setting(stage, track, "threshold")
                 .and_then(|v| v.as_f64())
                 .unwrap_or(80.),
+            focused: false,
         })
     }
+    /// Draws the dialog; `false` once it closed.
     pub fn show(
         &mut self,
         ctx: &egui::Context,
@@ -63,11 +69,8 @@ impl Dialog {
             Self::Options(_) => "Motion Tracker Options",
             Self::Apply(_) => "Motion Tracker Apply Options",
         };
-        let mut keep = true;
-        let response = egui::Modal::new(egui::Id::new("motion_tracker_dialog")).show(ctx, |ui| {
-            ui.set_min_width(290.);
-            ui.heading(tr(title));
-            ui.separator();
+        let id = egui::Id::new("motion_tracker_dialog");
+        let shown = dialog::window(ctx, id, tr(title), |ui| {
             let valid = match self {
                 Self::Target(target) => target.draw(ui, cx, track),
                 Self::Options(opts) => {
@@ -75,51 +78,83 @@ impl Dialog {
                     !opts.name.trim().is_empty()
                 }
                 Self::Apply(axes) => {
-                    ui.horizontal(|ui| {
-                        ui.label(tr("Apply Dimensions:"));
-                        combo(
-                            ui,
-                            "axes",
-                            axes,
-                            &[("xy", "X and Y"), ("x", "X Only"), ("y", "Y Only")],
-                        );
-                    });
+                    ui.set_width(290.);
+                    apply_dimensions(ui, axes);
                     true
                 }
             };
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() {
-                    keep = false;
-                }
-                if ui.add_enabled(valid, egui::Button::new(tr("OK"))).clicked() {
-                    match self {
-                        Self::Target(t) => {
-                            let (dest, prop) = if t.effect {
-                                t.point.clone().expect("selected effect point")
-                            } else {
-                                (t.layer.clone().expect("selected layer"), String::new())
-                            };
-                            configure(
-                                cx,
-                                track,
-                                BTreeMap::from([
-                                    ("target".into(), Value::PrimRef(dest)),
-                                    ("target_property".into(), Value::String(prop)),
-                                ]),
-                            );
-                        }
-                        Self::Options(opts) => configure(cx, track, opts.values()),
-                        Self::Apply(axes) => {
-                            cx.invoke_with("tracker.apply", json!({"tracker":track,"axes":axes}))
-                        }
-                    }
-                    keep = false;
-                }
-            });
+            dialog::buttons(ui, valid)
         });
-        keep && !response.should_close()
+        match shown {
+            Some(Outcome::Ok) => {
+                self.commit(cx, track);
+                false
+            }
+            Some(Outcome::Cancel) => false,
+            Some(Outcome::None) => true,
+            None => !dialog::closed_by_title_bar(ctx, id),
+        }
     }
+    fn commit(&self, cx: &mut PanelContext<'_>, track: &PrimPath) {
+        match self {
+            Self::Target(t) => {
+                let (dest, prop) = if t.effect {
+                    t.point.clone().expect("selected effect point")
+                } else {
+                    (t.layer.clone().expect("selected layer"), String::new())
+                };
+                configure(
+                    cx,
+                    track,
+                    BTreeMap::from([
+                        ("target".into(), Value::PrimRef(dest)),
+                        ("target_property".into(), Value::String(prop)),
+                    ]),
+                );
+            }
+            Self::Options(opts) => configure(cx, track, opts.values()),
+            Self::Apply(axes) => {
+                cx.invoke_with("tracker.apply", json!({"tracker":track,"axes":axes}));
+            }
+        }
+    }
+}
+/// A dropdown of tokens in a dialog; `selected` becomes the one chosen.
+fn choose(ui: &mut Ui, id: &str, selected: &mut String, items: &[(&str, &str)], width: f32) {
+    let choices: Vec<Choice<'_>> = items.iter().map(|(_, n)| Choice::Item(tr(n))).collect();
+    let mut index = items
+        .iter()
+        .position(|(key, _)| *key == *selected)
+        .unwrap_or(usize::MAX);
+    if dialog::dropdown(ui, id, &mut index, &choices, width).changed()
+        && let Some((key, _)) = items.get(index)
+    {
+        *selected = (*key).to_owned();
+    }
+}
+/// A dropdown of names with nothing chosen yet possible; returns the index
+/// chosen.
+fn choose_name(
+    ui: &mut Ui,
+    id: &str,
+    names: &[String],
+    current: Option<usize>,
+    width: f32,
+) -> Option<usize> {
+    let choices: Vec<Choice<'_>> = names.iter().map(|n| Choice::Item(n)).collect();
+    let mut index = current.unwrap_or(usize::MAX);
+    dialog::dropdown(ui, id, &mut index, &choices, width)
+        .changed()
+        .then_some(index)
+}
+fn apply_dimensions(ui: &mut Ui, axes: &mut String) {
+    let label = tr("Apply Dimensions:");
+    dialog::line(ui, dialog::CONTROL_H, |ui| {
+        ui.label(label);
+        ui.add_space(8.);
+        let items = [("xy", "X and Y"), ("x", "X Only"), ("y", "Y Only")];
+        choose(ui, "axes", axes, &items, 150.);
+    });
 }
 impl Target {
     fn draw(&mut self, ui: &mut Ui, cx: &PanelContext<'_>, track: &PrimPath) -> bool {
@@ -134,9 +169,6 @@ impl Target {
                 .as_ref()
                 .and_then(|s| bae_motion::tracker::layer_above(stage, s));
         }
-        ui.label(tr("Apply Motion To:"));
-        bae_ui::widgets::radio_value(ui, &mut self.effect, false, tr("Layer"));
-        choose_path(ui, stage, "Layer:", &mut self.layer, &layers);
         let mut choices = Vec::new();
         if let Some(layer) = &self.layer
             && let Some(reg) = crate::effects::registries(cx.resources)
@@ -164,19 +196,51 @@ impl Target {
         if !choices.iter().any(|(v, _)| Some(v) == self.point.as_ref()) {
             self.point = choices.first().map(|(v, _)| v.clone());
         }
-        ui.add_enabled_ui(permitted, |ui| {
-            bae_ui::widgets::radio_value(ui, &mut self.effect, true, tr("Effect Point Control:"));
-            let label = choices
+        // AE 26: the two targets in one group, the dropdowns lined up.
+        ui.set_width(316.);
+        dialog::group(ui, tr("Apply Motion To:"), |ui| {
+            ui.spacing_mut().item_spacing.y = 7.;
+            let rows = [("Layer:", false), ("Effect Point Control:", true)];
+            let start = rows
                 .iter()
-                .find(|(v, _)| Some(v) == self.point.as_ref())
-                .map_or(tr("None"), |(_, s)| s.as_str());
-            egui::ComboBox::from_id_salt("epc")
-                .selected_text(label)
-                .show_ui(ui, |ui| {
-                    for (v, name) in choices {
-                        ui.selectable_value(&mut self.point, Some(v), name);
-                    }
+                .map(|(label, _)| widgets::checkbox_width(ui, tr(label)))
+                .fold(90., f32::max)
+                + 12.;
+            let width = ui.available_width() - start;
+            for (label, effect) in rows {
+                dialog::enabled_ui(ui, !effect || permitted, |ui| {
+                    dialog::line(ui, dialog::CONTROL_H, |ui| {
+                        widgets::radio_value(ui, &mut self.effect, effect, tr(label));
+                        dialog::at_x(ui, start);
+                        if effect {
+                            let names: Vec<String> =
+                                choices.iter().map(|(_, name)| name.clone()).collect();
+                            let current = choices
+                                .iter()
+                                .position(|(v, _)| Some(v) == self.point.as_ref());
+                            if let Some(k) = choose_name(ui, "epc", &names, current, width) {
+                                self.point = Some(choices[k].0.clone());
+                                self.effect = true;
+                            }
+                        } else {
+                            // AE writes the layers with their numbers.
+                            let names: Vec<String> = layers
+                                .iter()
+                                .enumerate()
+                                .map(|(k, l)| {
+                                    format!("{}. {}", k + 1, query::display_name_of(stage, l))
+                                })
+                                .collect();
+                            let current =
+                                layers.iter().position(|l| Some(l) == self.layer.as_ref());
+                            if let Some(k) = choose_name(ui, "layer", &names, current, width) {
+                                self.layer = Some(layers[k].clone());
+                                self.effect = false;
+                            }
+                        }
+                    });
                 });
+            }
         });
         self.layer
             .as_ref()
@@ -185,43 +249,76 @@ impl Target {
 }
 impl Options {
     fn draw(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.label(tr("Track Name:"));
-            ui.text_edit_singleline(&mut self.name);
+        const WIDTH: f32 = 318.;
+        ui.set_width(WIDTH);
+        ui.spacing_mut().item_spacing.y = 10.;
+        let labels = [tr("Track Name:"), tr("Tracker Plug-in:")];
+        let label = labels
+            .iter()
+            .map(|l| {
+                let font = bae_ui::theme::body();
+                let ink = egui::Color32::WHITE;
+                let galley = ui.painter().layout_no_wrap((*l).to_owned(), font, ink);
+                galley.size().x
+            })
+            .fold(0., f32::max)
+            .ceil();
+        let start = label + 8.;
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::label_to(ui, label, labels[0]);
+            dialog::at_x(ui, start);
+            let id = ui.id().with("track_name");
+            crate::dialogs::fields::name_field(
+                ui,
+                id,
+                &mut self.name,
+                WIDTH - start,
+                labels[0],
+                &mut self.focused,
+            );
         });
-        ui.horizontal(|ui| {
-            ui.label(tr("Tracker Plug-in:"));
-            ui.label(tr("Built-in"));
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::label_to(ui, label, labels[1]);
+            dialog::at_x(ui, start);
+            dialog::fixed_dropdown(ui, "plug_in", tr("Built-in"), 120.);
         });
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr("Channel"));
-            for (k, l) in [
+        dialog::group(ui, tr("Channel"), |ui| {
+            ui.spacing_mut().item_spacing.y = 10.;
+            for (key, name) in [
                 ("rgb", "RGB"),
                 ("luminance", "Luminance"),
                 ("saturation", "Saturation"),
             ] {
-                bae_ui::widgets::radio_value(ui, &mut self.channel, k.into(), tr(l));
+                widgets::radio_value(ui, &mut self.channel, key.into(), tr(name));
             }
         });
-        ui.horizontal(|ui| {
-            ui.label(tr("Enhance Before Match"));
-            combo(
-                ui,
-                "enhance",
-                &mut self.enhance,
-                &[("none", "None"), ("blur", "Blur"), ("sharpen", "Sharpen")],
-            );
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            let mut on = self.enhance != "none";
+            if widgets::checkbox(ui, &mut on, tr("Enhance Before Match")).changed() {
+                self.enhance = if on { "blur" } else { "none" }.into();
+            }
+            if on {
+                ui.add_space(12.);
+                let items = [("blur", "Blur"), ("sharpen", "Sharpen")];
+                choose(ui, "enhance", &mut self.enhance, &items, 90.);
+                ui.add_space(8.);
+                ui.add(
+                    HotNumber::new(&mut self.radius)
+                        .label(tr("Enhance Before Match"))
+                        .range(1.0..=32.0)
+                        .suffix(&format!(" {}", tr("px"))),
+                );
+            }
         });
-        if self.enhance != "none" {
-            ui.add(
-                egui::DragValue::new(&mut self.radius)
-                    .range(1.0..=32.0)
-                    .suffix(tr("px")),
-            );
+        for (on, name) in [
+            (&mut self.fields, "Track Fields"),
+            (&mut self.subpixel, "Subpixel Positioning"),
+            (&mut self.adapt, "Adapt Feature On Every Frame"),
+        ] {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                widgets::checkbox(ui, on, tr(name));
+            });
         }
-        bae_ui::widgets::checkbox(ui, &mut self.fields, tr("Track Fields"));
-        bae_ui::widgets::checkbox(ui, &mut self.subpixel, tr("Subpixel Positioning"));
-        bae_ui::widgets::checkbox(ui, &mut self.adapt, tr("Adapt Feature On Every Frame"));
         if self.adapt && self.policy == "adapt" {
             self.policy = "continue".into();
         }
@@ -231,22 +328,18 @@ impl Options {
             ("extrapolate", "Extrapolate Motion"),
             ("adapt", "Adapt Feature"),
         ];
-        ui.horizontal_wrapped(|ui| {
-            combo(
-                ui,
-                "low_confidence",
-                &mut self.policy,
-                if self.adapt {
-                    &policies[..3]
-                } else {
-                    &policies
-                },
-            );
-            ui.label(tr("If Confidence Is Below"));
+        let policies = &policies[..if self.adapt { 3 } else { 4 }];
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            choose(ui, "low_confidence", &mut self.policy, policies, 160.);
+            ui.add_space(12.);
+            let below = tr("If Confidence Is Below");
+            ui.label(below);
+            ui.add_space(8.);
             ui.add(
-                egui::DragValue::new(&mut self.threshold)
+                HotNumber::new(&mut self.threshold)
+                    .label(below)
                     .range(0.0..=100.0)
-                    .suffix("%"),
+                    .suffix(" %"),
             );
         });
     }
@@ -283,6 +376,7 @@ pub(super) const ZH: &[(&str, &str)] = &[
     ("Motion Tracker Options", "动态跟踪器选项"),
     ("Motion Tracker Apply Options", "动态跟踪器应用选项"),
     ("Apply Motion To:", "将运动应用于:"),
+    ("Layer:", "图层:"),
     ("Effect Point Control:", "效果点控制:"),
     ("Apply Dimensions:", "应用维度:"),
     ("X and Y", "X 和 Y"),

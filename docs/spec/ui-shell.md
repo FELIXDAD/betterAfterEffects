@@ -94,6 +94,8 @@ AE 的模态对话框（合成设置、纯色设置、预合成、首选项…�
 - **拾色器**：`color_picker::color_button(ui, id, &mut rgba, 大小, 标题, 读屏名称)` 是色块按钮，点击打开 AE 拾色器（颜色场 + 滑块，H/S/B/R/G/B 单选决定滑块编辑哪个通道，默认色相；H、S、B、R、G、B 数值，十六进制，新 / 原始颜色，仅限 Web 颜色，吸管），确定返回 `ColorEdit::Commit`，编辑中返回 `ColorEdit::Live`（面板可以实时预览），取消返回 `ColorEdit::Cancel`。`color_picker::eyedropper_button` 是色块旁边单独的吸管。颜色是工程里的直通 RGBA（0–1），数值显示 8 位（0–255）。
 - **吸管**：点吸管后在窗口任意位置点击取色。实现方式是 egui 的 `ViewportCommand::Screenshot`：外壳把这一帧再离屏画一遍、回读，在下一帧以 `Event::Screenshot` 交回；不支持截图的宿主不改颜色。
 - **测试**：`BAE_SMOKE_INVOKE=<动作 id>[,…]` 让无窗口冒烟测试在第一帧后执行这些动作（例如 `motion.comp.composition_settings`），配合 `BAE_SMOKE_SCREENSHOT` 截对话框。`BAE_SMOKE_SIZE=1920x1080` 指定窗口大小（点；默认 1280×720），配 `BAE_SMOKE_SCALE=2` 出 3840×2160 的截图；动作 `smoke.time{"frame":n}` 把当前合成的时间指针放到第 n 帧，截某一时刻的画面（README 的主图就是这样截的）。
+- **面板截图**：`BAE_SMOKE_PANELS=<面板 id>@<宽>x<高>[,…]` 把指定的面板按给定大小并排画出来，不画整个窗口，用来对照排版（窄、宽各画一个）。`BAE_SMOKE_SCALE` 可以是小数（1.5），`BAE_LANG=zh-CN` 换语言。
+- **表单式面板**（跟踪器、平滑器等）用 `bae_ui::form`：标签右对齐成一列，控件从同一条线开始，并排的按钮等宽，灰掉的颜色和 AE 一致。各面板不要自己写一套列宽和间距。
 
 ## 无障碍（accesskit）
 

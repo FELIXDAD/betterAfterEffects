@@ -415,7 +415,7 @@ pub fn pill_width(
     if !ui.is_rect_visible(rect) {
         return resp;
     }
-    let p = unfaded(ui);
+    let p = widgets::unfaded(ui);
     let hovered = enabled && resp.hovered();
     let ink = if default {
         let fill = match (enabled, hovered) {
@@ -465,22 +465,11 @@ pub fn button(ui: &mut Ui, label: &str, width: f32) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
     let resp = resp.labeled(egui::WidgetType::Button, label);
     if ui.is_rect_visible(rect) {
-        let p = unfaded(ui);
+        let p = widgets::unfaded(ui);
         let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), false);
         p.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, ink);
     }
     resp
-}
-
-/// The painter of `ui` without egui's fading of disabled controls: AE keeps a
-/// disabled control's dark well and dims only its text, so the widgets here
-/// draw their disabled colors as they are.
-fn unfaded(ui: &Ui) -> egui::Painter {
-    let mut p = ui.painter().clone();
-    if !ui.is_enabled() {
-        p.set_opacity(1.0);
-    }
-    p
 }
 
 /// Paints AE's dark well (dropdowns, square buttons) in `rect`; returns the
@@ -917,6 +906,19 @@ pub fn dropdown(
     choices: &[Choice<'_>],
     width: f32,
 ) -> egui::Response {
+    dropdown_sized(ui, id_salt, selected, choices, vec2(width, CONTROL_H))
+}
+
+/// [`dropdown`] of another height (a panel form's rows are lower than a
+/// dialog's).
+pub fn dropdown_sized(
+    ui: &mut Ui,
+    id_salt: impl std::hash::Hash + std::fmt::Debug,
+    selected: &mut usize,
+    choices: &[Choice<'_>],
+    size: Vec2,
+) -> egui::Response {
+    let width = size.x;
     let entries: Vec<(&str, bool)> = choices
         .iter()
         .filter_map(|c| match *c {
@@ -926,12 +928,12 @@ pub fn dropdown(
         })
         .collect();
     let id = ui.id().with(id_salt);
-    let (rect, mut resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    let (rect, mut resp) = ui.allocate_exact_size(size, Sense::click());
     let current = entries.get(*selected).map_or("", |e| e.0);
     resp = resp.labeled_value(egui::WidgetType::ComboBox, current, current);
     let open = egui::Popup::is_id_open(ui.ctx(), id);
     if ui.is_rect_visible(rect) {
-        let p = unfaded(ui);
+        let p = widgets::unfaded(ui);
         let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), open);
         p.with_clip_rect(rect.with_max_x(rect.right() - 24.0)).text(
             pos2(rect.left() + 8.0, rect.center().y),
@@ -1041,7 +1043,7 @@ pub fn dropdown(
 }
 
 /// AE's dropdown chevron: an 8 × 4 pt "v" centered on `c`.
-fn chevron(p: &egui::Painter, c: Pos2, ink: Color32) {
+pub(crate) fn chevron(p: &egui::Painter, c: Pos2, ink: Color32) {
     crate::icons::path(
         p,
         vec![
