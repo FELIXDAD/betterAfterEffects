@@ -553,9 +553,11 @@ impl State {
                                 &comp,
                                 &context,
                                 &mut output,
-                            )
+                            )?;
+                            Ok(instance.take_asked_values())
                         }) {
-                        Ok(()) => Reply::Rendered,
+                        Ok(asked) if asked.is_empty() => Reply::Rendered,
+                        Ok(asked) => Reply::RenderedAsking(asked),
                         Err(e) => failure(e),
                     };
                     if let Some(began) = began {
@@ -790,6 +792,11 @@ fn to_layer_corner(
     let by = [-f64::from(c[0]), -f64::from(c[1])];
     for v in values.iter_mut() {
         moved_point(v, by);
+    }
+    for p in &mut context.animation.params {
+        for (_, value) in &mut p.samples {
+            moved_point(value, by);
+        }
     }
     for key in context
         .animation

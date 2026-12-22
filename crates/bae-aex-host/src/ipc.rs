@@ -402,6 +402,10 @@ pub struct ParamKeys {
     pub keys: Vec<ParamKey>,
     /// The expression that drives it, if one does.
     pub expression: Option<String>,
+    /// With an expression: its values at the layer times (seconds) the plug-in
+    /// asked for before ([`PreRendered::values_at`]).
+    #[serde(default)]
+    pub samples: Vec<(f64, ParamValue)>,
     /// Its keyframes as BAE evaluates them, for its value between them
     /// (none for a layer parameter).
     pub curve: Option<ParamCurve>,
@@ -653,6 +657,10 @@ pub struct PreRendered {
     /// The layer renders it asks for (AEGP_RenderAndCheckoutLayerFrame).
     #[serde(default)]
     pub renders: Vec<LayerRender>,
+    /// The layer times (seconds) it asks for the value of a parameter with an
+    /// expression at, that BAE did not send ([`ParamKeys::samples`]).
+    #[serde(default)]
+    pub values_at: Vec<f64>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -942,6 +950,9 @@ pub enum Reply {
     Dialog(DialogResult),
     /// The output is in the shared memory.
     Rendered,
+    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, at
+    /// these times ([`PreRendered::values_at`]): it got the nearest ones.
+    RenderedAsking(Vec<f64>),
     /// [`Request::Bounds`].
     Bounds(PreRendered),
     /// Done.
@@ -1163,6 +1174,8 @@ pub struct Runner {
     /// Tells whether the frame it renders is still wanted
     /// ([`Runner::set_wanted`]).
     wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// [`Runner::take_asked`].
+    asked: Vec<f64>,
     /// How long a plug-in may take to load.
     load_timeout: Duration,
 }
@@ -1228,6 +1241,7 @@ impl Runner {
             cpu: None,
             patience: Patience::FRAME,
             wanted: None,
+            asked: Vec::new(),
             load_timeout: LOAD_TIMEOUT,
         })
     }
@@ -1551,12 +1565,23 @@ impl Runner {
                 self.mapped = true;
                 Ok(())
             }
+            Reply::RenderedAsking(times) => {
+                self.mapped = true;
+                self.asked = times;
+                Ok(())
+            }
             Reply::NeedsLayerTrees => {
                 self.mapped = true;
                 Err(RunnerError::NeedsLayerTrees)
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
+    }
+
+    /// The times the last frame asked for values at that it did not get
+    /// ([`Reply::RenderedAsking`]).
+    pub fn take_asked(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.asked)
     }
 
     /// Renders `input` (`frame.input_len()` bytes) and `others` for

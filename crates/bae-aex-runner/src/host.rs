@@ -20,7 +20,7 @@ use bae_aex_host::caps::{AudioCaps, EffectCaps};
 use bae_aex_host::geometry::Fixed;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, FrameContext, FrameTime, LayerInfo, LayerKind,
-    LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, PreRendered, Rect,
+    LayerRender, LayerTime, MaskPath, NOT_PROVIDED, ParamKey, ParamKeys, PreRendered, Rect,
 };
 use bae_aex_host::params::{
     DiskId, ParamDescriptor, ParamFlags, ParamKind, ParamName, ParamUiFlags, ParamValue,
@@ -669,6 +669,7 @@ impl Call {
                 layer_ids: Vec::new(),
                 input_asked: None,
                 wanted: Vec::new(),
+                asked_values: std::sync::Mutex::default(),
                 arbitrary: Vec::new(),
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
                 other_effects: Vec::new(),
@@ -842,6 +843,9 @@ pub(crate) struct FrameCall {
     /// The layers asked for at other times that BAE did not send: the
     /// parameter (0: the effect's own layer) and when.
     wanted: Vec<(u32, LayerTime)>,
+    /// The layer times (seconds) it asked for the value of a parameter with an
+    /// expression at, that BAE did not send.
+    asked_values: std::sync::Mutex<Vec<f64>>,
     /// Arbitrary data made for this frame: the parameter, its handle.
     arbitrary: Vec<(usize, ae::PF_ArbitraryH)>,
     /// The comp's layers, top first (none for an effect rendered on its
@@ -968,6 +972,11 @@ impl FrameCall {
     /// keyframe (within `eps`) or in a hold keyframe's span.
     pub(crate) fn def_at(&self, index: usize, t: f64, eps: f64) -> Option<ae::PF_ParamDef> {
         let def = self.defs.get(index)?;
+        // Before it renders: whichever parameter it asks for then, it will
+        // ask for those with expressions there too (a simulation's steps).
+        if !self.rendering {
+            self.ask_values(t);
+        }
         let keys = index
             .checked_sub(1)
             .and_then(|p| self.animation.params.iter().find(|k| k.param as usize == p));
@@ -975,7 +984,7 @@ impl FrameCall {
             return Some(*def);
         };
         if k.expression.is_some() {
-            return None;
+            return Some(self.expression_at(*def, k, t));
         }
         let value = match &k.curve {
             Some(c) => {
@@ -992,6 +1001,54 @@ impl FrameCall {
         let mut copy = *def;
         set_value(&mut copy, &value);
         Some(copy)
+    }
+
+    /// `def`, a parameter driven by an expression, at layer seconds `t`: BAE
+    /// evaluated it at the times the plug-in asked for before. Another time
+    /// is noted for the next frame and gets the nearest value there is.
+    fn expression_at(&self, def: ae::PF_ParamDef, k: &ParamKeys, t: f64) -> ae::PF_ParamDef {
+        self.ask_values(t);
+        let now = self.now();
+        match nearest_sample(&k.samples, t) {
+            Some((at, value)) if (at - t).abs() < (now - t).abs() => {
+                let mut copy = def;
+                set_value(&mut copy, value);
+                copy
+            }
+            _ => def,
+        }
+    }
+
+    /// The frame's layer seconds.
+    fn now(&self) -> f64 {
+        f64::from(self.when.at.time) / f64::from(self.when.at.scale.max(1))
+    }
+
+    /// Notes that the plug-in asked for a parameter at layer seconds `t`, unless
+    /// BAE sent the values of those with expressions then.
+    fn ask_values(&self, t: f64) {
+        // Times go through BAE's own unit, some nanoseconds.
+        let there = |at: f64| (at - t).abs() <= 1e-6;
+        let Some(k) = self
+            .animation
+            .params
+            .iter()
+            .find(|k| k.expression.is_some())
+        else {
+            return;
+        };
+        if there(self.now()) || nearest_sample(&k.samples, t).is_some_and(|s| there(s.0)) {
+            return;
+        }
+        let mut asked = self.asked_values.lock().unwrap_or_else(|e| e.into_inner());
+        if !asked.iter().rev().any(|a| there(*a)) {
+            asked.push(t);
+        }
+    }
+
+    /// The times [`Self::ask_values`] noted.
+    pub(crate) fn take_asked_values(&self) -> Vec<f64> {
+        std::mem::take(&mut self.asked_values.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
     fn curves(&self) -> &[(u32, bae_anim::Curve)] {
@@ -1187,6 +1244,14 @@ unsafe extern "C" fn register_ui(
     }
 }
 
+/// Of `samples` (in time order) the one nearest to `t`.
+fn nearest_sample(samples: &[(f64, ParamValue)], t: f64) -> Option<&(f64, ParamValue)> {
+    let next = samples.partition_point(|(at, _)| *at < t);
+    let near = &samples[next.saturating_sub(1)..samples.len().min(next + 1)];
+    near.iter()
+        .min_by(|a, b| (a.0 - t).abs().total_cmp(&(b.0 - t).abs()))
+}
+
 /// The keyframe whose value parameter keys `keys` hold at layer seconds
 /// `t`, when that is known without interpolating: before the first, after
 /// the last, at a keyframe, or after a hold keyframe.
@@ -1252,7 +1317,7 @@ pub(crate) unsafe extern "C" fn checkout_param(
         let scale = f64::from(time_scale.max(1));
         match frame.def_at(index, f64::from(what_time) / scale, 0.5 / scale) {
             Some(def) => Some(def),
-            None => return unsupported(call, "an expression's value at another time"),
+            None => return unsupported(call, "a parameter's value at another time"),
         }
     };
     // SAFETY: `param` is the plug-in's out definition.
@@ -1444,6 +1509,10 @@ unsafe extern "C" fn checkout_layer(
         time: what_time,
         scale: time_scale,
     };
+    // At the steps of a simulation it reads its parameters too.
+    if !frame.rendering && time_scale > 0 {
+        frame.ask_values(asked_time.seconds());
+    }
     let checkout = if !frame.own_layer(index as usize) {
         match frame.param_layer(index as usize) {
             _ if frame.layer_id(index as usize).is_none() => Checkout::Nothing,
@@ -4091,6 +4160,7 @@ impl Module {
             id,
             sequence: out.sequence_data,
             pre_renders: Vec::new(),
+            asked_values: Vec::new(),
         })
     }
 
@@ -4203,6 +4273,7 @@ impl Module {
                 layer_ids,
                 input_asked: None,
                 wanted: Vec::new(),
+                asked_values: std::sync::Mutex::default(),
                 arbitrary,
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
                 other_effects: Vec::new(),
@@ -4293,6 +4364,7 @@ impl Module {
                 times: Vec::new(),
                 input: Some(input),
                 renders: Vec::new(),
+                values_at: Vec::new(),
             });
         }
         let r = asked.unwrap_or(input);
@@ -4337,13 +4409,14 @@ impl Module {
         };
         let pre = self.pre_render(&mut in_data, request, depth, None);
         // SAFETY: the pre-render is over; `call` is live.
-        let (times, asked, renders, checkouts) = unsafe { (*call).frame.as_mut() }
+        let (times, asked, renders, checkouts, values_at) = unsafe { (*call).frame.as_mut() }
             .map(|f| {
                 (
                     std::mem::take(&mut f.wanted),
                     f.input_asked,
                     std::mem::take(&mut f.renders_wanted),
                     std::mem::take(&mut f.checkouts),
+                    f.take_asked_values(),
                 )
             })
             .unwrap_or_default();
@@ -4369,8 +4442,10 @@ impl Module {
                 bottom: a.bottom,
             }),
             renders,
+            values_at,
         };
         let own = rendered.times.is_empty()
+            && rendered.values_at.is_empty()
             && rendered.renders.is_empty()
             && checkouts
                 .iter()
@@ -4460,6 +4535,8 @@ impl Module {
                 trace::pixels(&raw const f.output)
             );
         }
+        // SAFETY: `frame` is the live call's frame.
+        instance.asked_values = unsafe { (*frame).take_asked_values() };
         self.end_frame(call, rendered)
     }
 
@@ -5054,6 +5131,8 @@ pub struct Instance {
     /// the same inputs: AE pre-renders a frame once, where BAE asks for its
     /// bounds, the layers it needs (over the whole layer) and then renders it.
     pre_renders: Vec<LastPreRender>,
+    /// [`Self::take_asked_values`].
+    asked_values: Vec<f64>,
 }
 
 /// Pre-renders an instance keeps.
@@ -5061,6 +5140,11 @@ const KEPT_PRE_RENDERS: usize = 4;
 
 impl Instance {
     /// Keeps `last` (letting the plug-in delete the oldest it replaces).
+    /// [`PreRendered::values_at`] of the last frame rendered.
+    pub fn take_asked_values(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.asked_values)
+    }
+
     fn keep_pre_render(&mut self, last: LastPreRender) {
         if self.pre_renders.len() == KEPT_PRE_RENDERS {
             delete_pre_render(&self.pre_renders.remove(0).output);

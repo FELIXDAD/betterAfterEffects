@@ -171,7 +171,14 @@ struct AheadFrame {
 
 /// A frame rendered ahead, done: the runner back (`None`: it died), its
 /// output still in the runner's frame memory until the frame is taken.
-type Rendered = (Option<(Runner, MemoryBuffer)>, Result<(), String>);
+/// The times it asked for values at that it did not get ([`Runner::take_asked`]).
+type Rendered = (Option<(Runner, MemoryBuffer)>, Result<Vec<f64>, String>);
+
+/// Times at which a frame gets the values of parameters with expressions: a
+/// simulation's steps up to it.
+const MOST_VALUE_TIMES: usize = 4096;
+/// Those learned from the frames before ([`AexEffect::learn_values`]).
+const MOST_LEARNED_TIMES: usize = 64;
 
 /// Bytes of a frame's pixels that are never too many ([`too_large`]).
 const ROOM_FOR_ANY_FRAME: u64 = 512 << 20;
@@ -955,6 +962,12 @@ pub struct AexEffect {
     params: Vec<ParamDescriptor>,
     caps: EffectCaps,
     pub(crate) options_button: Option<String>,
+    /// How far from the frame's (layer seconds) the plug-in asked for the
+    /// value of a parameter with an expression while it rendered
+    /// ([`Self::learn_values`]).
+    values_off: Mutex<Vec<f64>>,
+    /// It was tried for them once ([`Self::try_values`]).
+    values_tried: std::sync::atomic::AtomicBool,
 }
 
 impl AexEffect {
@@ -978,6 +991,45 @@ impl AexEffect {
             params,
             caps,
             options_button: None,
+            values_off: Mutex::default(),
+            values_tried: Default::default(),
+        }
+    }
+
+    /// Whether an expression drives one of its parameters.
+    fn has_expression(params: &EffectParams<'_>) -> bool {
+        params.parameter_keys.iter().any(|k| k.expression.is_some())
+    }
+
+    /// Before the first frame with an expression: where the plug-in asks for
+    /// values while it renders, from a small frame, so that one has them too.
+    fn try_values(&self, params: &EffectParams<'_>) {
+        if self
+            .values_tried
+            .swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let trial = self.warm_up(params, self.depth(params));
+        let asked = self.plugin.with_runner(|runner| {
+            trial.run(runner);
+            Ok(runner.take_asked())
+        });
+        if let Ok(asked) = asked {
+            self.learn_values(params.time.as_seconds(), &asked);
+        }
+    }
+
+    /// The plug-in asked for the values of parameters with expressions at
+    /// `times` (layer seconds) while it rendered the frame at `now`, and got the
+    /// nearest ones: the next frames get them at the times as far from theirs.
+    fn learn_values(&self, now: f64, times: &[f64]) {
+        let mut off = self.values_off.lock();
+        for t in times {
+            let new = t - now;
+            if off.len() < MOST_LEARNED_TIMES && !off.iter().any(|o| (o - new).abs() < 1e-6) {
+                off.push(new);
+            }
         }
     }
 
@@ -1027,6 +1079,10 @@ impl AexEffect {
                             })
                             .collect(),
                         expression: k.expression.clone(),
+                        samples: match k.expression {
+                            Some(_) => Self::samples(params, p, k.id, s),
+                            None => Vec::new(),
+                        },
                         curve: (!layer).then(|| ParamCurve {
                             keys: k
                                 .keys
@@ -1040,6 +1096,24 @@ impl AexEffect {
                 })
                 .collect(),
         }
+    }
+
+    /// Parameter `p`'s values at the times of [`Effect::parameter_times`].
+    fn samples(
+        params: &EffectParams<'_>,
+        p: &ParamDescriptor,
+        id: u32,
+        s: f64,
+    ) -> Vec<(f64, ParamValue)> {
+        params
+            .parameter_samples
+            .iter()
+            .filter_map(|sample| {
+                let (_, value) = sample.values.iter().find(|(i, _)| *i == id)?;
+                let value = Self::value(params, p, Some(value), s);
+                Some((sample.time.as_seconds(), value))
+            })
+            .collect()
     }
 
     /// A parameter's value as the plug-in gets it (`s`: layer pixels per
@@ -1153,6 +1227,17 @@ impl AexEffect {
             step: rate.den as i32,
             scale: rate.num,
         }
+    }
+
+    /// The whole layer, in its pixels at the render scale.
+    fn whole_input(params: &EffectParams<'_>) -> IRect {
+        let (s, b) = (params.scale, params.layer_bounds);
+        IRect::new(
+            (f64::from(b.x0) * s).floor() as i32,
+            (f64::from(b.y0) * s).floor() as i32,
+            (f64::from(b.x1) * s).ceil() as i32,
+            (f64::from(b.y1) * s).ceil() as i32,
+        )
     }
 
     /// SMART_PRE_RENDER for all of `input` (layer pixels at the render
@@ -1304,6 +1389,8 @@ impl AexEffect {
             || params.ahead.is_empty()
             || params.translated_values.is_some()
             || self.layer_inputs(params.effect).next().is_some()
+            // Nor other values of parameters with expressions.
+            || (Self::has_expression(params) && !self.values_off.lock().is_empty())
         {
             return Vec::new();
         }
@@ -1422,12 +1509,18 @@ impl AexEffect {
             );
             let out = if self.caps.smart_render {
                 match self.pre_render(&p, input, None) {
-                    Ok(pre) if pre.times.is_empty() && pre.renders.is_empty() => IRect::new(
-                        pre.bounds.left,
-                        pre.bounds.top,
-                        pre.bounds.right,
-                        pre.bounds.bottom,
-                    ),
+                    Ok(pre)
+                        if pre.times.is_empty()
+                            && pre.renders.is_empty()
+                            && pre.values_at.is_empty() =>
+                    {
+                        IRect::new(
+                            pre.bounds.left,
+                            pre.bounds.top,
+                            pre.bounds.right,
+                            pre.bounds.bottom,
+                        )
+                    }
                     _ => continue,
                 }
             } else {
@@ -1512,6 +1605,7 @@ impl AexEffect {
             let job = std::thread::spawn(move || {
                 let result = runner
                     .render_in_place(seed, at, &job_values, frame, &[], &comp, &context)
+                    .map(|()| runner.take_asked())
                     .map_err(|e| e.to_string());
                 let runner = runner.alive().then_some((runner, memory));
                 (runner, result)
@@ -1560,10 +1654,14 @@ impl AexEffect {
         };
         let why = match &result {
             Err(e) => format!("the plug-in failed: {e}"),
-            Ok(()) if f.values != values => "its parameters changed".into(),
-            Ok(()) if f.frame != expected => "its input or layer changed".into(),
-            Ok(()) if !f.output.contains(&out) => "it covers less than asked".into(),
-            Ok(()) => String::new(),
+            Ok(asked) if !asked.is_empty() => {
+                self.learn_values(params.time.as_seconds(), asked);
+                "it asked for parameters at other times".into()
+            }
+            Ok(_) if f.values != values => "its parameters changed".into(),
+            Ok(_) if f.frame != expected => "its input or layer changed".into(),
+            Ok(_) if !f.output.contains(&out) => "it covers less than asked".into(),
+            Ok(_) => String::new(),
         };
         let at = f.time.as_seconds();
         let mut runner = runner;
@@ -1572,7 +1670,7 @@ impl AexEffect {
             Some((frames, r.frame_memory(0).ok()?))
         });
         let taken = match (result, frames) {
-            (Ok(()), Some((frames, frame_memory))) if why.is_empty() => {
+            (Ok(_), Some((frames, frame_memory))) if why.is_empty() => {
                 ahead.used += 1;
                 tracing::debug!(
                     "{}: frame at {at} s rendered ahead used ({} used, {} discarded)",
@@ -1816,6 +1914,7 @@ impl AexEffect {
                 .map_err(RunnerError::Failed)?;
             steps[1] = Instant::now();
             runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)?;
+            self.learn_values(params.time.as_seconds(), &runner.take_asked());
             steps[2] = Instant::now();
             Ok((frames, frame_memory))
         })?;
@@ -1886,6 +1985,20 @@ fn flush(ctx: &mut EncodeContext<'_>) -> Result<(), String> {
         })
         .map(drop)
         .map_err(|e| format!("waiting for the GPU: {e}"))
+}
+
+/// The times (seconds) a plug-in asks for before it renders the frame at
+/// `now`, and one step more before the first: a simulation moves by the
+/// difference to the step before.
+fn with_step_before(mut times: Vec<f64>, now: f64) -> Vec<f64> {
+    times.sort_unstable_by(f64::total_cmp);
+    if let Some(&first) = times.first() {
+        let next = times.get(1).copied().unwrap_or(now);
+        if next > first {
+            times.push(first - (next - first));
+        }
+    }
+    times
 }
 
 /// Whether two layers at other times are the same pixels: one image of the
@@ -2282,14 +2395,7 @@ impl Effect for AexEffect {
                 )
                 .collect();
         }
-        let s = params.scale;
-        let b = params.layer_bounds;
-        let input = IRect::new(
-            (f64::from(b.x0) * s).floor() as i32,
-            (f64::from(b.y0) * s).floor() as i32,
-            (f64::from(b.x1) * s).ceil() as i32,
-            (f64::from(b.y1) * s).ceil() as i32,
-        );
+        let input = Self::whole_input(params);
         let mut layers: Vec<LayerDependency> = match self.pre_render(params, input, None) {
             Ok(p) => p
                 .times
@@ -2313,6 +2419,30 @@ impl Effect for AexEffect {
                 .filter_map(|t| Self::before_at(params, t)),
         );
         layers
+    }
+
+    /// Where to evaluate the expressions of its parameters (in layer time)
+    /// besides the frame's time: where the plug-in asks for them before it
+    /// renders this frame, and as far from it as it asked while it rendered
+    /// others.
+    fn parameter_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
+        if !Self::has_expression(params) {
+            return Vec::new();
+        }
+        self.try_values(params);
+        let now = params.time.as_seconds();
+        let mut times: Vec<f64> = self.values_off.lock().iter().map(|o| now + o).collect();
+        if self.caps.smart_render {
+            match self.pre_render(params, Self::whole_input(params), None) {
+                Ok(pre) => times.extend(with_step_before(pre.values_at, now)),
+                Err(e) => tracing::debug!("{}: {e}", self.def.name),
+            }
+        }
+        let mut times: Vec<Time> = times.into_iter().map(Time::from_seconds).collect();
+        times.sort_unstable();
+        times.dedup();
+        times.truncate(MOST_VALUE_TIMES);
+        times
     }
 
     /// The parameters at the times rendered ahead.
@@ -2496,7 +2626,8 @@ mod tests {
                 1
             );
             ahead.runners = 3;
-            let job = std::thread::spawn(|| -> Rendered { (Some((stand_in(), None)), Ok(())) });
+            let job =
+                std::thread::spawn(|| -> Rendered { (Some((stand_in(), None)), Ok(Vec::new())) });
             while !job.is_finished() {
                 std::thread::sleep(Duration::from_millis(5));
             }
@@ -2686,6 +2817,55 @@ mod tests {
         assert!(!same_image(Some(&a), Some(&moved)));
         assert!(!same_image(Some(&a), None));
         assert!(same_image(None, None));
+    }
+
+    /// The expressions of a parameter are evaluated where the plug-in asked for
+    /// them, as far from each frame; nothing is without an expression.
+    #[test]
+    fn values_asked_for_are_evaluated_for_the_next_frames() {
+        let def = EffectDef {
+            match_name: "TEST Slow".into(),
+            name: "Slow".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let effect = AexEffect::new(def, unstartable("Slow"), Vec::new(), EffectCaps::default());
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/slow").unwrap(),
+            effect: "TEST Slow".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let keys = |expression: Option<&str>| {
+            [bae_render::effect::ParameterKeys {
+                id: 1,
+                keys: Vec::new(),
+                spatial: false,
+                expression: expression.map(str::to_owned),
+            }]
+        };
+        let (driven, still) = (keys(Some("wiggle(2, 9)")), keys(None));
+        let times = |keys: &[bae_render::effect::ParameterKeys], at: f64| {
+            let params = EffectParams {
+                parameter_keys: keys,
+                time: Time::from_seconds(at),
+                ..EffectParams::new(&instance)
+            };
+            effect.parameter_times(&params)
+        };
+        assert_eq!(times(&driven, 2.0), []);
+        effect.learn_values(2.0, &[1.5, 1.75, 1.5]);
+        effect.learn_values(3.0, &[2.5]);
+        assert_eq!(times(&driven, 4.0), [3.5, 3.75].map(Time::from_seconds));
+        assert_eq!(times(&still, 4.0), []);
+
+        let grid = with_step_before(vec![1.0, 0.5, 0.75], 1.25);
+        assert_eq!(grid, [0.5, 0.75, 1.0, 0.25]);
+        assert_eq!(with_step_before(vec![1.0], 1.25), [1.0, 0.75]);
+        assert_eq!(with_step_before(Vec::new(), 1.25), [0.0; 0]);
     }
 
     /// A plug-in whose runner cannot start (its files are not there).
