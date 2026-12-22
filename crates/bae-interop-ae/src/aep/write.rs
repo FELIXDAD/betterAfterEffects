@@ -1424,6 +1424,10 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         s[73] = importer.alpha;
         s[79] = 1;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
+        // When the file was modified: AE reads one of another time again.
+        if let Some(Value::Int(ms)) = value(t, "file:mtime") {
+            word(&mut s, 118, (ms.div_euclid(1000) + super::MAC_EPOCH) as u32);
+        }
         // Whether the file (a sequence: its folder) is there as the project
         // is saved, as AE records it. AE looks every file up again when it
         // opens the project and does not go by this (AE 26.2.1).

@@ -16,6 +16,11 @@ pub struct ImportReport {
     pub counts: Counts,
     /// What did not map, by kind and place.
     pub entries: Vec<ReportEntry>,
+    /// The footage items whose file may not be as the project last saw it: its
+    /// length is not the recorded one, or none was recorded. AE reads those
+    /// again once its window is active, and the item takes the file's size.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed_footage: Vec<PrimPath>,
 }
 
 /// How much was imported.
@@ -68,6 +73,7 @@ impl ImportReport {
             assets: Vec::new(),
             counts: Counts::default(),
             entries: Vec::new(),
+            changed_footage: Vec::new(),
         }
     }
 

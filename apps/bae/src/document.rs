@@ -1010,6 +1010,34 @@ impl Document {
                         Err(error) => (Outcome::Failed(error), output),
                     };
                 }
+                // What BAE does by itself: the system's step, nobody's change.
+                if bae_model::take_by_itself(&mut params) {
+                    let saved = !self.project_changed();
+                    let title = &cmd.info().title;
+                    let author = AuthorId::system();
+                    let stage = &mut self.project.stage;
+                    let done = stage
+                        .transact_guarded(&author, title, allow, |tx| cmd.run_json(tx, params));
+                    return match done {
+                        Ok((output, event)) => {
+                            if saved {
+                                self.saved = self.save_points();
+                            }
+                            let outcome = if event.changes.is_empty() {
+                                Outcome::Unchanged
+                            } else {
+                                Outcome::Changed
+                            };
+                            (outcome, output)
+                        }
+                        Err(CommandError::Model(bae_model::ModelError::WriteDenied(_)))
+                            if read_only =>
+                        {
+                            (Outcome::ReadOnly, output)
+                        }
+                        Err(error) => (Outcome::Failed(error), output),
+                    };
+                }
                 // The commands of a dialog's OK: one step (and one History entry).
                 let group_id = params[UNDO_GROUP].as_u64();
                 let group = bae_model::take_undo_group(&mut params);
@@ -5602,6 +5630,29 @@ mod tests {
         assert_eq!(doc.undo_state(), (None, None));
         assert!(log.entries().is_empty());
         assert!(has(&doc, "/Comp1") && !has(&doc, "/Comp2"));
+    }
+
+    /// What BAE does by itself ([`bae_model::BY_ITSELF`]) is no step of the
+    /// user's and leaves a saved project saved; unsaved changes stay unsaved.
+    #[test]
+    fn what_bae_does_by_itself_is_no_change_of_the_users() {
+        let mut doc = Document::new(None);
+        let make = |doc: &mut Document, path: &str| {
+            let params = serde_json::json!({
+                "path": path, "prim_type": "Comp", bae_model::BY_ITSELF: true,
+            });
+            let outcome = doc.run(&Invocation::with_params("prim.create", params));
+            assert!(matches!(outcome, Outcome::Changed));
+        };
+        make(&mut doc, "/Comp1");
+        assert!(has(&doc, "/Comp1") && !doc.is_dirty());
+        assert!(!doc.stage().can_undo(doc.author()));
+        create(&mut doc, "/Comp2");
+        make(&mut doc, "/Comp3");
+        assert!(doc.is_dirty());
+        // Undo takes back the user's step alone.
+        doc.run(&Invocation::new(ids::UNDO));
+        assert!(!has(&doc, "/Comp2") && has(&doc, "/Comp1") && has(&doc, "/Comp3"));
     }
 
     #[test]

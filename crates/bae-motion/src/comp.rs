@@ -447,6 +447,8 @@ impl Command for SetCompSettings {
                 (f64::from(height) - f64::from(info.height)) * f[1],
             ];
             move_top_layers(tx, &p.comp, d)?;
+            let old = [f64::from(info.width), f64::from(info.height)];
+            crate::source_size::resized(tx, &p.comp, Some(old))?;
         }
         if let Some(a) = p.pixel_aspect {
             if !(a.is_finite() && (0.01..=100.0).contains(&a)) {
@@ -653,7 +655,8 @@ impl Command for CropComp {
     const DESCRIPTION: &'static str = "Composition > Crop Comp to Region of Interest / to Selected Layer(s) Bounds: the comp becomes the size of `rect` and the top-level layers move so that what was inside it stays in place on screen.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
-        query::comp_info(tx.stage(), &p.comp)
+        let old = query::comp_info(tx.stage(), &p.comp)
+            .map(|c| [f64::from(c.width), f64::from(c.height)])
             .ok_or_else(|| fail(format!("{} is not a comp", p.comp)))?;
         let [l, t, r, b] = p.rect;
         let (l, t, r, b) = (l.floor(), t.floor(), r.ceil(), b.ceil());
@@ -663,7 +666,8 @@ impl Command for CropComp {
         }
         set(tx, &p.comp, "width", Value::Int(w as i64))?;
         set(tx, &p.comp, "height", Value::Int(h as i64))?;
-        move_top_layers(tx, &p.comp, [-l, -t])
+        move_top_layers(tx, &p.comp, [-l, -t])?;
+        crate::source_size::resized(tx, &p.comp, Some(old))
     }
 }
 

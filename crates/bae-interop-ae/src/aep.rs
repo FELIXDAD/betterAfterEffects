@@ -377,7 +377,14 @@ struct Footage {
 struct FootageFile {
     path: String,
     sequence: Option<(u32, String)>,
+    /// The file as AE last read it: when it was modified (seconds since 1970)
+    /// and its length. AE reads one that differs again.
+    modified: Option<i64>,
+    length: Option<i64>,
 }
+
+/// The seconds from AE's epoch (1904) to 1970.
+const MAC_EPOCH: i64 = 2_082_844_800;
 
 fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
@@ -385,9 +392,15 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
     let path = alias.get("fullpath")?.as_str()?;
     if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
+        let number = |high: Option<u32>, low: usize| {
+            let v = (i64::from(high?) << 32) | i64::from(sspc.u32(low)?);
+            (v > 0).then_some(v)
+        };
         return Some(FootageFile {
             path: path.to_owned(),
             sequence: None,
+            modified: number(sspc.u16(116).map(u32::from), 118).map(|t| t - MAC_EPOCH),
+            length: number(sspc.u32(204), 208),
         });
     }
 
@@ -415,6 +428,8 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     Some(FootageFile {
         path: format!("{folder}{separator}{prefix}{first:0digits$}{suffix}"),
         sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+        modified: None,
+        length: None,
     })
 }
 
@@ -807,6 +822,12 @@ impl<'a> Reader<'a> {
                                 "file:original",
                                 Value::String(file.path.clone()),
                             );
+                            if let Some(length) = file.length {
+                                set(&mut t.spec, "file:size", Value::Int(length));
+                            }
+                            if let Some(time) = file.modified {
+                                set(&mut t.spec, "file:mtime", Value::Int(time * 1000));
+                            }
                         }
                         // BAE's key of a layer by its index (`bae_model::psd`).
                         if let Some((index, name, canvas)) = &f.psd_layer {
