@@ -184,6 +184,21 @@ impl Prop {
         }
     }
 
+    /// With the keyframes of an effect's whole-number slider passing through the
+    /// numbers ([`Curve::counting`]).
+    fn counting(self, view: &PrimView<'_>, attr: &str) -> Prop {
+        match self {
+            Prop::Curve(curve) if crate::effect_params::counts(view, attr) => {
+                Prop::Curve(Box::new(curve.counting()))
+            }
+            Prop::Expr(mut e) => {
+                e.base = e.base.counting(view, attr);
+                Prop::Expr(e)
+            }
+            other => other,
+        }
+    }
+
     fn from_spec_no_expr(
         spec: &AttrSpec,
         prim_type: Option<&PrimType>,
@@ -1390,7 +1405,8 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .filter_map(|name| {
                 let id = name.strip_prefix(fx::PARAM_PREFIX)?;
                 let spec = spec_of(&ev, name)?;
-                Some((id.to_owned(), Prop::from_spec(&spec, Some(et), &ep, name)?))
+                let prop = Prop::from_spec(&spec, Some(et), &ep, name)?;
+                Some((id.to_owned(), prop.counting(&ev, name)))
             })
             .collect();
         // A parameter left at its default is not stored: it reads as the
@@ -3383,7 +3399,9 @@ impl Evaluator {
         };
         let prim_type = view.prim_type();
         let prop = match with_overrides(&self.overrides, || spec_of(&view, attr)) {
-            Some(spec) => Prop::from_spec(&spec, prim_type, prim, attr),
+            Some(spec) => {
+                Prop::from_spec(&spec, prim_type, prim, attr).map(|prop| prop.counting(&view, attr))
+            }
             None => None,
         }
         .or_else(|| default_of(prim_type, attr).map(Prop::Static))
@@ -3429,7 +3447,7 @@ impl Evaluator {
         let spec = spec_of(&view, attr)?;
         spec.expression.as_ref().filter(|e| e.enabled)?;
         let (layer, comp) = enclosing_layer(stage, prim)?;
-        let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?;
+        let prop = Prop::from_spec(&spec, view.prim_type(), prim, attr)?.counting(&view, attr);
         let (_, result) =
             self.run_expression_attribute(stage, &comp, &layer, prim, attr, time, &prop, false);
         result?

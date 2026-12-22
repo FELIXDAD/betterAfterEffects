@@ -153,8 +153,7 @@ impl crate::graph::CompFrames for EvaluatorFrames<'_> {
             if !attr.is_animated() && attr.expression.is_none() {
                 continue;
             }
-            let curve =
-                bae_anim::Curve::new(&attr.keyframes, bae_anim::schema::curve_kind(&name, attr));
+            let curve = bae_anim::curve_of(&view, &name, attr);
             for sample in &mut samples {
                 let value = if attr.expression.is_some() {
                     self.evaluator.attribute(
