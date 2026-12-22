@@ -96,21 +96,14 @@ impl Builder<'_, '_> {
             .content
             .transformed_bounds(&source.transform)
             .round_out();
-        let mut key = FxHasher::default();
-        "style silhouette".hash(&mut key);
-        layer.hash_composite(&mut key, Some(self.effects));
-        if let OpInput::Image(node) = source.input {
-            self.nodes[node.index()].key.hash(&mut key);
-        }
-        if let Some(mask) = source.mask {
-            self.nodes[mask.node.index()].key.hash(&mut key);
-        }
-        rect.hash(&mut key);
-        scale.to_bits().hash(&mut key);
-        comp.time.hash(&mut key);
         source.opacity = 1.;
         source.blend = BlendMode::Normal;
+        source.dissolve_seed = 0;
         source.preserve_transparency = false;
+        let mut key = FxHasher::default();
+        ("style silhouette", rect, scale.to_bits(), self.clamp).hash(&mut key);
+        let whole = source.hash_draw(|id| Some(self.nodes[id.index()].key), &mut key);
+        debug_assert!(whole.is_some(), "styled layers are not in a 3D group");
         let input = self.push(Node {
             kind: NodeKind::Composite(CompositeNode {
                 prim: layer.path.clone(),
@@ -134,9 +127,15 @@ impl Builder<'_, '_> {
             bounds
         } else {
             let mut key = FxHasher::default();
-            "style backdrop".hash(&mut key);
-            comp.hash_content(&mut key, Some(self.effects));
-            (index, canvas, scale.to_bits(), self.clamp).hash(&mut key);
+            ("style backdrop", canvas, scale.to_bits(), self.clamp).hash(&mut key);
+            let node = |id: NodeId| Some(self.nodes[id.index()].key);
+            for op in below.iter() {
+                if op.hash_draw(node, &mut key).is_none() {
+                    // Among 3D models.
+                    comp.hash_content(&mut key, Some(self.effects));
+                    index.hash(&mut key);
+                }
+            }
             let backdrop = self.push(Node {
                 kind: NodeKind::Composite(CompositeNode {
                     prim: comp.path.clone(),
@@ -167,15 +166,17 @@ impl Builder<'_, '_> {
             ),
         ]);
         let mut key = FxHasher::default();
-        "layer styles".hash(&mut key);
+        ("layer styles", output_rect, layers.len()).hash(&mut key);
         instance.hash_into(&mut key);
+        frame.hash_into(effect.varies_with_time(&frame.params(&instance)), &mut key);
+        let settings = key.finish();
         self.nodes[input.index()].key.hash(&mut key);
         for (_, id) in &layers {
             self.nodes[id.index()].key.hash(&mut key);
         }
-        (output_rect, comp.time, scale.to_bits(), self.clamp).hash(&mut key);
         let out = self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
+                settings,
                 aligned_layer_roi: false,
                 feedback: None,
                 layer: layer.path.clone(),

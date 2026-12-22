@@ -484,3 +484,134 @@ fn a_probe_reads_the_histogram_of_an_effects_input() {
     assert!(!r.histogram_pending());
     assert!(pixels(&mut r, &comp).1);
 }
+
+/// Shape layers: an opaque card.
+struct Cards;
+
+impl bae_render::source::SourceProvider for Cards {
+    fn id(&self) -> &str {
+        bae_render::anim::SHAPE_PROVIDER
+    }
+
+    fn source(
+        &self,
+        content: &bae_render::CustomContent,
+    ) -> Result<Arc<dyn bae_render::LayerSource>, RenderError> {
+        let size = content.size.unwrap();
+        Ok(Arc::new(bae_render::bars::ColorBars::new(size, None)))
+    }
+}
+
+impl Setup {
+    /// [`Self::layer`] as a shape, whose effects run on its picture in the comp.
+    fn shape(&self, i: usize, grey: f64) -> RenderLayer {
+        let mut l = self.layer(i, grey, "test.tint");
+        l.content = LayerContent::Custom(bae_render::CustomContent {
+            provider: bae_render::anim::SHAPE_PROVIDER.into(),
+            prim: l.path.clone(),
+            size: Some([24, 24]),
+            hash: 7,
+            data: Arc::new(()),
+        });
+        l
+    }
+}
+
+/// The effects of a shape or text layer start from its picture in the comp.
+/// Its opacity, a later effect, or another layer does not change that one:
+/// the effects are not drawn again.
+#[test]
+fn a_shapes_effects_are_kept_while_their_input_is_the_same() {
+    use bae_render::light::{Light, LightKind};
+    let Some(s) = Setup::new("/comps/shape") else {
+        return;
+    };
+    let mut r = s.renderer(0, true);
+    // Its own: a new source clears the cache the other tests share.
+    r.set_layer_cache(Some(bae_render::LayerCache::private(64 << 20)));
+    r.providers_mut().register(Arc::new(Cards));
+    let reference = |comp: &RenderComp| {
+        let before = s.renders();
+        let mut r = s.renderer(0, false);
+        r.providers_mut().register(Arc::new(Cards));
+        let data = pixels(&mut r, comp).0;
+        s.renders.fetch_sub(s.renders() - before, Ordering::Relaxed);
+        data
+    };
+    let mut comp = s.comp(vec![s.shape(0, 0.2), s.layer(3, 0.6, "test.tint")]);
+    let mut second = comp.layers[0].effects[0].clone();
+    second.path = p(&format!("{}/layers/l0/effects/second", s.comp));
+    comp.layers[0].effects.push(second);
+    let mut light = Light {
+        kind: LightKind::Point,
+        world: glam::DMat4::from_translation(glam::DVec3::new(20.0, 10.0, -80.0)),
+        point_of_interest: glam::DVec3::ZERO,
+        color: [1.0; 3],
+        intensity: 100.0,
+        cone_angle: 90.0,
+        cone_feather: 50.0,
+        falloff: bae_render::light::Falloff::None,
+        radius: 500.0,
+        falloff_distance: 500.0,
+        casts_shadows: false,
+        shadow_darkness: 100.0,
+        shadow_diffusion: 0.0,
+        scope_below: None,
+        environment: None,
+    };
+    for three_d in [false, true] {
+        if three_d {
+            comp.layers[0].matrix_3d = Some(
+                glam::DMat4::from_translation(glam::DVec3::new(10.0, 4.0, 3.0))
+                    * glam::DMat4::from_rotation_y(0.3),
+            );
+            comp.lights = vec![light];
+        }
+        assert_eq!(pixels(&mut r, &comp).0, reference(&comp));
+        let drawn = s.renders();
+        comp.layers[0].opacity -= 0.2;
+        assert_eq!(pixels(&mut r, &comp).0, reference(&comp));
+        assert_eq!(s.renders(), drawn, "its opacity (3D: {three_d})");
+        comp.layers[1].transform.translation.y += 1.0;
+        assert_eq!(pixels(&mut r, &comp).0, reference(&comp));
+        assert_eq!(s.renders(), drawn, "another layer (3D: {three_d})");
+        let last = &mut comp.layers[0].effects[1].params[0].1;
+        *last = Value::Float(if three_d { 0.7 } else { 0.8 });
+        assert_eq!(pixels(&mut r, &comp).0, reference(&comp));
+        assert_eq!(s.renders(), drawn + 1, "its last effect (3D: {three_d})");
+        comp.layers[0].transform.translation.x += 1.0;
+        if let Some(m) = &mut comp.layers[0].matrix_3d {
+            m.w_axis.x += 1.0;
+        }
+        assert_eq!(pixels(&mut r, &comp).0, reference(&comp));
+        assert_eq!(s.renders(), drawn + 3, "the shape (3D: {three_d})");
+    }
+    // The light: it lights the picture the effects start from.
+    let drawn = s.renders();
+    light.intensity = 40.0;
+    comp.lights = vec![light];
+    assert_eq!(pixels(&mut r, &comp).0, reference(&comp));
+    assert_eq!(s.renders(), drawn + 2, "the light");
+}
+
+/// Layer styles on a still layer are drawn once, not at every time.
+#[test]
+fn still_layer_styles_are_drawn_once() {
+    let Some(s) = Setup::new("/comps/styles") else {
+        return;
+    };
+    let mut r = s.renderer(0, true);
+    let mut styled = s.layer(1, 0.4, "test.tint");
+    styled.layer_styles = styled.effects.pop();
+    let mut comp = s.comp(vec![styled, s.layer(0, 0.6, "test.tint")]);
+    assert_eq!(pixels(&mut r, &comp).0, reference(&s, &comp));
+    assert_eq!(s.renders(), 2);
+    comp.time = Time::from_seconds(1.0);
+    comp.layers[1].opacity = 0.75;
+    assert_eq!(pixels(&mut r, &comp).0, reference(&s, &comp));
+    assert_eq!(s.renders(), 2);
+    // What is under them is part of their picture.
+    comp.layers[1].transform.translation.y += 2.0;
+    assert_eq!(pixels(&mut r, &comp).0, reference(&s, &comp));
+    assert_eq!(s.renders(), 3);
+}

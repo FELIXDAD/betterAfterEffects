@@ -565,6 +565,7 @@ fn still_shadows_come_from_a_cached_map() {
         gpu,
         bae_render::RendererConfig {
             frame_cache_bytes: 0,
+            layer_cache: false,
             ..bae_render::RendererConfig::default()
         },
     );

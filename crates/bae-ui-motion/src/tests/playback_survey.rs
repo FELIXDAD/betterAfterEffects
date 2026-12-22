@@ -507,6 +507,56 @@ fn common_effects() -> Vec<CommonEffect> {
     ]
 }
 
+/// Scene 9: effects whose input stays the same: only what is drawn over or
+/// after them changes from frame to frame.
+fn kept(s: &mut Survey, variant: &str) {
+    let comp = s.comp.clone();
+    let k = s.k();
+    if variant == "lit" {
+        let light = s.run("layer.create", json!({"comp": comp, "kind": "light"}));
+        s.set(
+            &path(&light["path"]),
+            "transform:position",
+            Value::Vec3([600.0 * k, 200.0 * k, -900.0 * k]),
+        );
+    }
+    for i in 1..=10 {
+        let position = s.cell(i - 1, 10);
+        let layer = path(
+            &s.run(
+                "text.create",
+                json!({"comp": comp, "text": format!("Title {i}"), "position": position,
+                    "style": {"font_size": 60.0 * k, "fill_color": [0.8, 0.9, 0.7, 1.0]}}),
+            )["path"],
+        );
+        match variant {
+            "styles" => {
+                for style in ["dropShadow", "frameFX"] {
+                    s.run(
+                        "layer.styles",
+                        json!({"layers": [layer], "operation": "add", "style": style}),
+                    );
+                }
+            }
+            _ => s.effect(&layer, "ADBE Turbulent Displace", &[]),
+        }
+        match variant {
+            "fading" => s.expression(
+                &layer,
+                "transform:opacity",
+                &format!("60 + 30 * Math.sin(time * 3 + {i})"),
+            ),
+            "lit" => {
+                s.layer_attr(std::slice::from_ref(&layer), "three_d", Value::Bool(true));
+                s.set(&layer, "transform:rotation_y", Value::Float(20.0));
+            }
+            _ => {}
+        }
+    }
+    // Something always moves in front.
+    s.shape(&comp, 0, [300.0 * k, 200.0 * k]);
+}
+
 type Build = Box<dyn Fn(&mut Survey)>;
 
 /// Every group: (scene, variant, builder).
@@ -576,6 +626,9 @@ fn groups() -> Vec<(&'static str, String, Build)> {
             "none".into(),
             Box::new(|s| effect_layers(s, "", &[])),
         ),
+        ("kept", "fading".into(), Box::new(|s| kept(s, "fading"))),
+        ("kept", "lit".into(), Box::new(|s| kept(s, "lit"))),
+        ("kept", "styles".into(), Box::new(|s| kept(s, "styles"))),
     ];
     for (label, match_name, params) in common_effects() {
         out.push((

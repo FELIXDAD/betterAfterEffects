@@ -605,23 +605,7 @@ impl RenderLayer {
         self.adjustment.hash(h);
         if let Some(m) = &self.matrix_3d {
             hash_mat4(m, h);
-            let mat = &self.material;
-            (
-                mat.casts_shadows,
-                mat.accepts_shadows,
-                mat.accepts_lights,
-                [
-                    mat.light_transmission,
-                    mat.ambient,
-                    mat.diffuse,
-                    mat.specular_intensity,
-                    mat.specular_shininess,
-                    mat.metal,
-                ]
-                .map(f32::to_bits),
-                mat.shadow_color.map(f32::to_bits),
-            )
-                .hash(h);
+            self.material.hash_into(h);
         }
         self.motion_samples.len().hash(h);
         for s in self.motion_samples.iter() {
