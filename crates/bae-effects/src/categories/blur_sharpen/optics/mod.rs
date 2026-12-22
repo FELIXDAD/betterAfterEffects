@@ -423,10 +423,8 @@ impl Optics {
                 Ok(image)
             }
             Mode::Radial => {
-                let fast = false;
-                let center_id = if fast { 1 } else { 4 };
                 let center = p
-                    .point(center_id)
+                    .point(4)
                     .map(|pt| pt.map(|x| (x * p.scale) as f32))
                     .unwrap_or_else(|| {
                         let r = if p.layer_bounds.is_empty() {
@@ -440,19 +438,17 @@ impl Optics {
                 if amount == 0. {
                     return Ok(input);
                 }
-                let kind = if fast { 1 } else { v.popup(1) };
+                let kind = v.popup(1);
                 let zoom = u32::from(kind < 5) + 1;
-                let quality = if fast { 0.35 } else { v.f(3) as f32 * 0.01 };
                 dispatch(
                     target,
-                    "radial",
+                    "cc_radial",
                     &input,
                     &input,
                     roi,
                     &[
                         [center[0], center[1], amount, zoom as f32],
-                        [1., 0., quality, kind as f32],
-                        [if fast { v.popup(3) as f32 } else { 1. }, 0., 0., 0.],
+                        [1., 0., v.f(3) as f32 * 0.01, kind as f32],
                     ],
                     p.float,
                 )

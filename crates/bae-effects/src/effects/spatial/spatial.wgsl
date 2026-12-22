@@ -2,7 +2,9 @@ struct Frame {
     src: vec4<i32>,
     aux: vec4<i32>,
     out: vec4<i32>,
-    flags: vec4<u32>,
+    flags: vec2<u32>,
+    // 1 over the size of `src`'s texture.
+    texel: vec2<f32>,
     arg: array<vec4<f32>, 6>,
 }
 @group(0) @binding(0) var<uniform> f: Frame;
@@ -21,6 +23,17 @@ fn bilinear(tex: texture_2d<f32>, rect: vec4<i32>, pos: vec2<f32>) -> vec4<f32> 
     let top = mix(load(tex,rect,p),load(tex,rect,p+vec2<i32>(1,0)),t.x);
     let bottom = mix(load(tex,rect,p+vec2<i32>(0,1)),load(tex,rect,p+1),t.x);
     return mix(top,bottom,t.y);
+}
+
+// `src` between its pixels: repeating its edge pixels, or fading to nothing
+// within a pixel beyond them. `pass.rs` has `src_inside`: `bilinear` where the
+// texture cannot be filtered, or one read by the hardware.
+fn src_at(pos: vec2<f32>, repeats: bool) -> vec4<f32> {
+    let inside = clamp(pos, vec2<f32>(f.src.xy), vec2<f32>(f.src.zw - 1));
+    let color = src_inside(inside);
+    if repeats { return color; }
+    let near = saturate(1.0 - abs(pos - inside));
+    return color * (near.x * near.y);
 }
 
 fn store(p: vec2<i32>, color: vec4<f32>) {
@@ -53,31 +66,31 @@ fn directional(@builtin(global_invocation_id) id: vec3<u32>) {
     let step_px = radius / f32(taps);
     var sum = load(src,f.src,p);
     var norm = 1.0;
+    // exp(-0.5 (i step_px / sigma)^2), each from the one before.
+    let fall = exp(-0.5 * step_px * step_px / (sigma * sigma));
+    var ratio = fall;
+    var w = 1.0;
+    let repeats = f.arg[0].w > 0.0;
     for (var i = 1; i <= taps; i++) {
-        let x = f32(i) * step_px;
-        let w = exp(-0.5 * x * x / (sigma * sigma));
-        let d = x * f.arg[0].xy;
-        var a=vec2f(p)-d;
-        var b=vec2f(p)+d;
-        if f.arg[0].w>0.0 {
-            a=clamp(a,vec2f(f.src.xy),vec2f(f.src.zw-1));
-            b=clamp(b,vec2f(f.src.xy),vec2f(f.src.zw-1));
-        }
-        sum+=w*(bilinear(src,f.src,a)+bilinear(src,f.src,b));
+        w *= ratio;
+        ratio *= fall * fall;
+        let d = f32(i) * step_px * f.arg[0].xy;
+        sum += w * (src_at(vec2<f32>(p) - d, repeats) + src_at(vec2<f32>(p) + d, repeats));
         norm += 2.0 * w;
     }
     store(p,sum/norm);
 }
 
-@compute @workgroup_size(8,8)
-fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw){return;}
+fn turned(v:vec2f, by:vec2f) -> vec2f {
+    return vec2f(v.x*by.x-v.y*by.y, v.x*by.y+v.y*by.x);
+}
+
+// Radial Blur (kind 0) and CC Radial Blur's Types.
+fn swept(p:vec2i, kind:u32) -> vec4f {
     let center=f.arg[0].xy-0.5;
     let v=vec2<f32>(p)-center;
     let spin=f.arg[0].w==1.0;
     let span=select(f.arg[0].z/200.0,radians(f.arg[0].z),spin);
-    let kind=u32(f.arg[1].w);
     // AE's Spin (26.2 impulse responses) takes a sample per pixel of arc in
     // both qualities; Low at most 20, at positions jittered per pixel.
     let ae_spin=kind==0u && spin;
@@ -86,25 +99,43 @@ fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
     let capped=ae_spin && f.arg[1].x!=2.0 && n>20;
     if capped {n=20;}
     let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || kind==6u || capped);
-    let blend=u32(f.arg[2].x);
+    // Each sample's place from the one before: turned about the centre, or
+    // moved along the ray.
+    let trails=kind==1u || kind==2u;
+    let first=select(phase/f32(n)-0.5,-phase/f32(n),trails)*span;
+    let step=select(1.0,-1.0,trails)*span/f32(n);
+    var ray=v*(1.0+first);
+    var turn=vec2f(1.0,0.0);
+    var slide=v*step;
+    if spin {
+        ray=turned(v,vec2f(cos(first),sin(first)));
+        turn=vec2f(cos(step),sin(step));
+        slide=vec2f(0);
+    }
+    let fades=kind==2u || kind==7u;
     var sum=vec4f(0);
     var norm=0.0;
     for(var i=0;i<n;i++){
-        let t=(f32(i)+phase)/f32(n);
-        var offset=t-0.5;
-        if kind==1u || kind==2u {offset=-t;}
-        var ray=v*(1.0+span*offset);
-        if spin{
-            var a=offset*span;
-            ray=vec2f(v.x*cos(a)-v.y*sin(a),v.x*sin(a)+v.y*cos(a));
-        }
-        let c=bilinear(src,f.src,clamp(center+ray, vec2f(f.src.xy), vec2f(f.src.zw-1)));
-        let weight=select(1.0,1.0-t,kind==2u || kind==7u);
-        if blend==2u {sum=max(sum,c);}
-        else if blend==3u {sum=select(min(sum,c),c,i==0);}
-        else {sum+=c*weight;norm+=weight;}
+        let weight=select(1.0,1.0-(f32(i)+phase)/f32(n),fades);
+        sum+=weight*src_at(center+ray,true);
+        norm+=weight;
+        ray=turned(ray,turn)+slide;
     }
-    store(p,sum/select(max(norm,1e-6),1.0,blend==2u || blend==3u));
+    return sum/max(norm,1e-6);
+}
+
+@compute @workgroup_size(8,8)
+fn radial(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    store(p,swept(p,0u));
+}
+
+@compute @workgroup_size(8,8)
+fn cc_radial(@builtin(global_invocation_id) id:vec3<u32>) {
+    let p=f.out.xy+vec2<i32>(id.xy);
+    if any(p>=f.out.zw){return;}
+    store(p,swept(p,u32(f.arg[1].w)));
 }
 
 // Integrate fractional coverage on each axis before expanding the block grid.

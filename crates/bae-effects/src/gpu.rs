@@ -27,6 +27,9 @@ pub(crate) enum Binding {
     Uniform(u32),
     /// A sampled float texture (read with `textureLoad`, never filtered).
     Texture,
+    /// A filterable 2D image and its bilinear sampler.
+    FilterableTexture,
+    LinearSampler,
     /// Read-only structured data used by a compute kernel.
     ReadBuffer,
     /// An unfiltered 3D lookup texture.
@@ -91,6 +94,7 @@ pub(crate) enum Resource<'a> {
     /// Ring uniform (the dynamic offset is passed at dispatch).
     Uniform,
     View(&'a wgpu::TextureView),
+    LinearSampler,
     Buffer(&'a wgpu::Buffer),
 }
 
@@ -123,6 +127,7 @@ pub(crate) struct Runtime {
     pub mesh_upload: OnceLock<Mutex<wgpu::util::StagingBelt>>,
     ring: UniformRing,
     placeholder: wgpu::TextureView,
+    linear: OnceLock<wgpu::Sampler>,
     kernels: Mutex<FxHashMap<KernelKey, Arc<Kernel>>>,
     /// Kernels being compiled in the background for the UI thread, and the
     /// ones that failed there.
@@ -201,6 +206,7 @@ impl Runtime {
                 cursor: AtomicU64::new(0),
             },
             placeholder,
+            linear: OnceLock::new(),
             kernels: Mutex::new(FxHashMap::default()),
             pending: Mutex::new(FxHashMap::default()),
             this,
@@ -325,15 +331,22 @@ impl Runtime {
                         view_dimension: wgpu::TextureViewDimension::D2Array,
                         multisampled: false,
                     },
-                    Binding::Texture | Binding::Texture3d => wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: if matches!(kind, Binding::Texture3d) {
-                            wgpu::TextureViewDimension::D3
-                        } else {
-                            wgpu::TextureViewDimension::D2
-                        },
-                        multisampled: false,
-                    },
+                    Binding::LinearSampler => {
+                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
+                    }
+                    Binding::Texture | Binding::FilterableTexture | Binding::Texture3d => {
+                        wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float {
+                                filterable: matches!(kind, Binding::FilterableTexture),
+                            },
+                            view_dimension: if matches!(kind, Binding::Texture3d) {
+                                wgpu::TextureViewDimension::D3
+                            } else {
+                                wgpu::TextureViewDimension::D2
+                            },
+                            multisampled: false,
+                        }
+                    }
                     Binding::ReadBuffer | Binding::ReadWriteBuffer => wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Storage {
                             read_only: matches!(kind, Binding::ReadBuffer),
@@ -397,6 +410,16 @@ impl Runtime {
                 binding,
                 resource: match (kind, res) {
                     (Binding::Uniform(size), _) => self.uniform_binding(u64::from(size)),
+                    (_, Resource::LinearSampler) => {
+                        wgpu::BindingResource::Sampler(self.linear.get_or_init(|| {
+                            self.device.create_sampler(&wgpu::SamplerDescriptor {
+                                label: Some("bae.effects.linear"),
+                                mag_filter: wgpu::FilterMode::Linear,
+                                min_filter: wgpu::FilterMode::Linear,
+                                ..Default::default()
+                            })
+                        }))
+                    }
                     (_, Resource::Buffer(b)) => b.as_entire_binding(),
                     (_, Resource::View(v)) => wgpu::BindingResource::TextureView(v),
                     (_, Resource::Uniform) => wgpu::BindingResource::TextureView(&self.placeholder),
