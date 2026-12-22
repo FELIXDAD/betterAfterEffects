@@ -224,6 +224,29 @@ const DIRECTION: &[&str] = &["normal", "reversed"];
 const SHAPE_BLEND: &[&str] = BLEND_MODES;
 const COMPOSITE: &[&str] = &["above", "below"];
 
+/// The attributes of a stroke (solid or gradient): `$own`, then its dashes,
+/// then `$last`.
+macro_rules! stroke_attrs {
+    ([$($own:expr),* $(,)?], [$($last:expr),* $(,)?]) => {
+        &[
+            $($own,)*
+            dash("dash_1", "Dash"),
+            dash("gap_1", "Gap"),
+            dash("dash_2", "Dash 2"),
+            dash("gap_2", "Gap 2"),
+            dash("dash_3", "Dash 3"),
+            dash("gap_3", "Gap 3"),
+            float("dash_offset", 0.0),
+            $($last,)*
+        ]
+    };
+}
+
+/// One entry of a stroke's dash pattern: absent until it is added.
+const fn dash(n: &'static str, doc: &'static str) -> AttrDef {
+    AttrDef::new(n, ValueType::Float, DefaultValue::None, true).doc(doc)
+}
+
 /// Attributes of a built-in prim type.
 #[derive(Debug)]
 pub struct PrimSchema {
@@ -662,19 +685,24 @@ pub static SCHEMAS: &[PrimSchema] = &[
     PrimSchema {
         prim_type: PrimType::STROKE,
         doc: "Stroke of the paths above it in the group.",
-        attrs: &[
-            color("color", WHITE),
-            float("opacity", 100.0),
-            float("width", 2.0),
-            choice("line_cap", "butt", &["butt", "round", "projecting"]),
-            choice("line_join", "miter", &["miter", "round", "bevel"]),
-            float("miter_limit", 4.0),
-            AttrDef::new("dashes", ValueType::FloatList, DefaultValue::None, true)
-                .doc("dash, gap, dash, gap …"),
-            float("dash_offset", 0.0),
-            choice("blend_mode", "normal", SHAPE_BLEND),
-            choice("composite", "below", COMPOSITE),
-        ],
+        attrs: stroke_attrs!(
+            [
+                color("color", WHITE),
+                float("opacity", 100.0),
+                float("width", 2.0),
+                choice("line_cap", "butt", &["butt", "round", "projecting"]),
+                choice("line_join", "miter", &["miter", "round", "bevel"]),
+                float("miter_limit", 4.0),
+                AttrDef::new("dashes", ValueType::FloatList, DefaultValue::None, true).doc(
+                    "dash, gap, dash, gap …: a pattern longer than dash_1 to gap_3 hold; those \
+                     win when set."
+                ),
+            ],
+            [
+                choice("blend_mode", "normal", SHAPE_BLEND),
+                choice("composite", "below", COMPOSITE),
+            ]
+        ),
     },
     PrimSchema {
         prim_type: PrimType::GRADIENT_FILL,
@@ -702,22 +730,24 @@ pub static SCHEMAS: &[PrimSchema] = &[
     PrimSchema {
         prim_type: PrimType::GRADIENT_STROKE,
         doc: "Gradient stroke.",
-        attrs: &[
-            choice("gradient_type", "linear", &["linear", "radial"]),
-            vec2("start_point", [0.0, 0.0]),
-            vec2("end_point", [100.0, 0.0]),
-            float("highlight_length", 0.0),
-            float("highlight_angle", 0.0),
-            AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true),
-            int("color_stops", 2),
-            int("opacity_stops", 0),
-            float("opacity", 100.0),
-            float("width", 2.0),
-            choice("line_cap", "butt", &["butt", "round", "projecting"]),
-            choice("line_join", "miter", &["miter", "round", "bevel"]),
-            float("miter_limit", 4.0),
-            choice("blend_mode", "normal", SHAPE_BLEND),
-        ],
+        attrs: stroke_attrs!(
+            [
+                choice("gradient_type", "linear", &["linear", "radial"]),
+                vec2("start_point", [0.0, 0.0]),
+                vec2("end_point", [100.0, 0.0]),
+                float("highlight_length", 0.0),
+                float("highlight_angle", 0.0),
+                AttrDef::new("colors", ValueType::FloatList, DefaultValue::None, true),
+                int("color_stops", 2),
+                int("opacity_stops", 0),
+                float("opacity", 100.0),
+                float("width", 2.0),
+                choice("line_cap", "butt", &["butt", "round", "projecting"]),
+                choice("line_join", "miter", &["miter", "round", "bevel"]),
+                float("miter_limit", 4.0),
+            ],
+            [choice("blend_mode", "normal", SHAPE_BLEND)]
+        ),
     },
     PrimSchema {
         prim_type: PrimType::SHAPE_OPERATOR,

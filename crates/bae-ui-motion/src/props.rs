@@ -233,6 +233,23 @@ fn shape_item_attrs(ty: &PrimType) -> &'static [&'static str] {
     }
 }
 
+/// A stroke's Dashes group: the dashes and gaps added, then the Offset (AE
+/// keeps the group, empty, on a solid stroke). `id` is the stroke's own row.
+fn dashes_group(stage: &Stage, stroke: &PrimPath, id: &str) -> Node {
+    let mut attrs = bae_motion::shape_dash::dashes(stage, stroke);
+    if !attrs.is_empty() {
+        attrs.push("dash_offset");
+    }
+    Node::Group {
+        id: format!("{id}#dashes"),
+        label: tr("Dashes").to_owned(),
+        children: attrs
+            .into_iter()
+            .map(|a| prop(stage, stroke, a, false))
+            .collect(),
+    }
+}
+
 const SHAPE_TRANSFORM: &[&str] = &[
     "transform:anchor_point",
     "transform:position",
@@ -292,6 +309,9 @@ fn shape_nodes(stage: &Stage, parent: &PrimPath, layer: &PrimPath, out: &mut Vec
                     continue;
                 }
                 children.push(prop(stage, &c, a, false));
+            }
+            if ty == PrimType::STROKE || ty == PrimType::GRADIENT_STROKE {
+                children.push(dashes_group(stage, &c, &id));
             }
         }
         out.push(Node::Group {

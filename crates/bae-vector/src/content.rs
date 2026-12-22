@@ -543,7 +543,13 @@ impl Attrs<'_> {
     }
 
     fn stroke_style(&self) -> StrokeStyle {
+        // The dashes and gaps added, in AE's order; else a longer pattern.
+        let added: Vec<f64> = ["dash_1", "gap_1", "dash_2", "gap_2", "dash_3", "gap_3"]
+            .iter()
+            .filter_map(|a| self.0.f64(a))
+            .collect();
         let dashes = match self.0.get("dashes") {
+            _ if !added.is_empty() => added,
             Some(Value::FloatList(l)) => l.clone(),
             _ => Vec::new(),
         };
@@ -628,6 +634,96 @@ mod tests {
         };
         let q = s.matrix() * Point::new(0.0, -10.0);
         assert!((q.x - 10.0).abs() < 1e-9, "{q:?}");
+    }
+
+    /// Where AE 26.2.1 draws the dashes of a line from x 20 to 280 (its
+    /// butt caps, read off its renders): the pattern starts at the path's
+    /// start, a positive Offset moves it back, an odd one repeats.
+    #[test]
+    fn dashes_fall_where_after_effects_draws_them() {
+        let line = {
+            let mut p = BezPath::new();
+            p.move_to((20.0, 50.0));
+            p.line_to((280.0, 50.0));
+            p
+        };
+        let f = Value::Float;
+        for (attrs, want) in [
+            (
+                vec![("dash_1", f(40.0)), ("gap_1", f(20.0))],
+                vec![(20, 60), (80, 120), (140, 180), (200, 240), (260, 280)],
+            ),
+            (
+                vec![
+                    ("dash_1", f(40.0)),
+                    ("gap_1", f(20.0)),
+                    ("dash_offset", f(10.0)),
+                ],
+                vec![(20, 50), (70, 110), (130, 170), (190, 230), (250, 280)],
+            ),
+            (
+                vec![
+                    ("dash_1", f(40.0)),
+                    ("gap_1", f(20.0)),
+                    ("dash_offset", f(-25.0)),
+                ],
+                vec![(20, 25), (45, 85), (105, 145), (165, 205), (225, 265)],
+            ),
+            (
+                vec![("dash_1", f(40.0))],
+                vec![(20, 60), (100, 140), (180, 220), (260, 280)],
+            ),
+            (
+                vec![("dash_1", f(40.0)), ("gap_1", f(10.0)), ("dash_2", f(5.0))],
+                vec![
+                    (20, 60),
+                    (70, 75),
+                    (115, 125),
+                    (130, 170),
+                    (180, 185),
+                    (225, 235),
+                    (240, 280),
+                ],
+            ),
+            // An older project's pattern, kept as one list.
+            (
+                vec![("dashes", Value::FloatList(vec![40.0, 20.0]))],
+                vec![(20, 60), (80, 120), (140, 180), (200, 240), (260, 280)],
+            ),
+        ] {
+            let stroke = prim("/c/l/contents/s", PrimType::STROKE, &attrs);
+            let root = ShapeGroup::from_evaluated(&[stroke], &mut Vec::new());
+            let ShapeItem::Paint(Paint {
+                kind: PaintKind::Stroke(style),
+                ..
+            }) = &root.items[0]
+            else {
+                panic!("expected a stroke")
+            };
+            let mut drawn: Vec<(i32, i32)> = Vec::new();
+            let pattern = style.effective_dashes();
+            for el in kurbo::dash(line.iter(), style.dash_offset, &pattern) {
+                match el {
+                    kurbo::PathEl::MoveTo(p) => drawn.push((p.x.round() as i32, 0)),
+                    kurbo::PathEl::LineTo(p) => {
+                        drawn.last_mut().unwrap().1 = p.x.round() as i32;
+                    }
+                    _ => {}
+                }
+            }
+            drawn.retain(|(a, b)| a != b);
+            drawn.sort();
+            drawn.dedup();
+            // Pieces of one dash drawn end to end.
+            let mut joined: Vec<(i32, i32)> = Vec::new();
+            for (a, b) in drawn {
+                match joined.last_mut() {
+                    Some(last) if last.1 == a => last.1 = b,
+                    _ => joined.push((a, b)),
+                }
+            }
+            assert_eq!(joined, want, "{attrs:?}");
+        }
     }
 
     #[test]

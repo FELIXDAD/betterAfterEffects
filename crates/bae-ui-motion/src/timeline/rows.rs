@@ -971,6 +971,58 @@ impl TimelinePanel {
                         color::TEXT,
                     );
                 }
+                // A stroke's Dashes: + and − (AE).
+                if let Some(stroke) = id
+                    .strip_suffix("#dashes")
+                    .and_then(crate::session::group_prim)
+                    && !query::is_locked(stage, layer)
+                {
+                    let has = bae_motion::shape_dash::dashes(stage, &stroke).len();
+                    let left = l + cols.x(Column::Switches) + 4.0;
+                    for (i, (sign, command, title, on)) in [
+                        (
+                            "+",
+                            "shape.add_dash",
+                            "Add a Dash or Gap",
+                            has < bae_motion::shape_dash::DASHES.len(),
+                        ),
+                        ("−", "shape.remove_dash", "Remove a Dash or Gap", has > 0),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let b = Rect::from_min_size(
+                            pos2(left + 18.0 * i as f32, rect.top() + 2.0),
+                            vec2(16.0, ROW_H - 4.0),
+                        );
+                        let sense = if on { Sense::click() } else { Sense::hover() };
+                        let bresp = ui
+                            .interact(b, rid(command), sense)
+                            .labeled(
+                                egui::WidgetType::Button,
+                                &bae_ui::a11y::context(&[&layer_ctx, label, tr(title)]),
+                            )
+                            .on_hover_text(tr(title));
+                        ui.painter().text(
+                            b.center(),
+                            Align2::CENTER_CENTER,
+                            sign,
+                            theme::body(),
+                            if !on {
+                                color::TEXT_DISABLED
+                            } else if bresp.hovered() {
+                                color::TEXT_STRONG
+                            } else {
+                                color::TEXT_DIM
+                            },
+                        );
+                        if bresp.clicked() {
+                            // Twirled open, so what was added shows (AE).
+                            self.expanded.insert(id.clone());
+                            cx.invoke_with(command, json!({ "strokes": [stroke] }));
+                        }
+                    }
+                }
                 // Text: "Animate:" (a new animator); an animator, a shape
                 // layer's Contents: "Add:" (AE).
                 let animator = id.strip_suffix("#animator");

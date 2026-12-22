@@ -845,8 +845,42 @@ var __SHAPE_MEMBERS = (function () {
                 "ADBE Vector Repeater Offset": "offset" },
   };
 })();
+// A stroke's Dashes: `content("Stroke 1").dash.offset`,
+// `("Dashes")("Offset")`; each property's expression name, attribute,
+// AE name, Chinese name and match name, in AE's order (numbers count them).
+var __STROKE_GROUPS = {
+  dash: { names: ["Dashes", "虚线", "ADBE Vector Stroke Dashes", 9], props: [
+    ["dash", "dash_1", "Dash", "虚线", "ADBE Vector Stroke Dash 1"],
+    ["gap", "gap_1", "Gap", "间隙", "ADBE Vector Stroke Gap 1"],
+    ["dash2", "dash_2", "Dash 2", "虚线 2", "ADBE Vector Stroke Dash 2"],
+    ["gap2", "gap_2", "Gap 2", "间隙 2", "ADBE Vector Stroke Gap 2"],
+    ["dash3", "dash_3", "Dash 3", "虚线 3", "ADBE Vector Stroke Dash 3"],
+    ["gap3", "gap_3", "Gap 3", "间隙 3", "ADBE Vector Stroke Gap 3"],
+    ["offset", "dash_offset", "Offset", "偏移", "ADBE Vector Stroke Offset"]] },
+};
+function __isStroke(item) { return item.__t === "Stroke" || item.__t === "GradientStroke"; }
+function __strokeGroup(item, key) {
+  var props = __STROKE_GROUPS[key].props;
+  function prop(attr) { return __prop(item.__c, item.__l, item.__p, attr); }
+  var g = __callableGroup(__STROKE_GROUPS[key].names[0], function (which) {
+    for (var i = 0; i < props.length; i++) {
+      var p = props[i];
+      if (which === i + 1 || which && (which === p[2] || which === p[3] || which === p[4])) return prop(p[1]);
+    }
+    throw __noMember(which, "Group");
+  });
+  props.forEach(function (p) {
+    if (p[0]) Object.defineProperty(g, p[0], { get: function () { return prop(p[1]); } });
+  });
+  return g;
+}
 function __shapeMember(item, which) {
   var own = Object.prototype.hasOwnProperty;
+  if (__isStroke(item)) {
+    for (var key in __STROKE_GROUPS) {
+      if (__STROKE_GROUPS[key].names.indexOf(which) >= 0) return __strokeGroup(item, key);
+    }
+  }
   if (item.__t === "ShapeGroup") {
     switch (own.call(__SHAPE_GROUP_MEMBERS, which) ? __SHAPE_GROUP_MEMBERS[which] : undefined) {
       case "contents": return __callableGroup("Contents", function (x) { return item.content(x); });
@@ -887,6 +921,11 @@ __ShapeItem.prototype = {
     return t;
   },
 };
+Object.keys(__STROKE_GROUPS).forEach(function (key) {
+  Object.defineProperty(__ShapeItem.prototype, key, {
+    get: function () { return __isStroke(this) ? __strokeGroup(this, key) : undefined; },
+  });
+});
 // AE's property names by item type (and by operator).
 var __SHAPE_PROPS = {
   Rect: { size: "size", position: "position", roundness: "roundness" },

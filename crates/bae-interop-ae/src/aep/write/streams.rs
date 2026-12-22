@@ -5,6 +5,13 @@ use crate::export::{GRAD_COLORS, GRAD_OPACITY_STOPS, GRAD_STOPS};
 use bae_model::gradient::GradientColors;
 use bae_model::{Keyframe, Time};
 
+/// A stroke's Dashes group, and the ends of its properties' match names in
+/// AE's order.
+const DASHES: &str = "ADBE Vector Stroke Dashes";
+const DASH_ORDER: [&str; 7] = [
+    "Dash 1", "Gap 1", "Dash 2", "Gap 2", "Dash 3", "Gap 3", "Offset",
+];
+
 /// The id of `t`'s mask at `path` (its place among the masks, as `masks`
 /// writes them).
 pub(super) fn mask_id(t: &PrimTree, path: &str) -> Option<u32> {
@@ -587,7 +594,16 @@ impl Chunks {
         prefix: &[&str],
     ) -> Result<()> {
         let mut groups = std::collections::BTreeSet::new();
-        for (k, a) in &t.spec.attrs {
+        let mut attrs: Vec<_> = t.spec.attrs.iter().collect();
+        // A stroke's dashes in the order AE adds them (Dash, Gap, Dash 2 …).
+        if prefix == [DASHES] {
+            attrs.sort_by_key(|(k, _)| {
+                let path = names::decode(k).unwrap_or_default();
+                let mn = path.last().map_or("", |s| s.match_name.as_str());
+                DASH_ORDER.iter().position(|d| mn.ends_with(d))
+            });
+        }
+        for (k, a) in attrs {
             let Some(path) = names::decode(k) else {
                 continue;
             };

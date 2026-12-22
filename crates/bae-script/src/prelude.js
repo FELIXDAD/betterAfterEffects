@@ -940,6 +940,7 @@
     "ADBE Vector Stroke Width": "Stroke Width", "ADBE Vector Repeater Opacity 1": "Start Opacity",
     "ADBE Vector Repeater Opacity 2": "End Opacity", "ADBE Text Range Advanced": "Advanced",
     "ADBE Text Selector Max Amount": "Amount", "ADBE Text Range Type2": "Based On",
+    "ADBE Vector Stroke Dash 1": "Dash", "ADBE Vector Stroke Gap 1": "Gap",
   };
   // "ADBE Vector Rect Size" → "Size".
   function aeName(matchName) {
@@ -959,6 +960,25 @@
   function aeItem(parent, path) {
     return aeItems(parent).filter(function (it) { return it.path === path; })[0];
   }
+  // A stroke's Dashes: Add gives it a dash, a gap (10 px) or the offset (0),
+  // which stay as they are when it has them.
+  function dashes(path, entries, owner) {
+    function entry(name) {
+      return entries.filter(function (e) { return e.ae[0] === "ADBE Vector Stroke Dashes" && e.ae[1] === name; })[0];
+    }
+    return {
+      get propertyType() { return g.PropertyType.NAMED_GROUP; },
+      canAddProperty: function (name) { return !!entry(name); },
+      addProperty: function (name) {
+        var e = entry(name);
+        if (!e) throw new Error("unknown dash " + name);
+        var p = new Property(path, e.attr, aeName(name), name, owner());
+        if (p.value === undefined || p.value === null)
+          H("invoke", { id: "attr.set", params: { path: path, attr: e.attr, value: { type: "float", value: 10 } } });
+        return p;
+      },
+    };
+  }
   // The properties `entries` of prim `path` as AE nests them under `prefix`.
   function nested(path, entries, prefix, owner) {
     var out = [], groups = [];
@@ -969,7 +989,8 @@
       else if (groups.indexOf(rest[0]) < 0) groups.push(rest[0]);
     });
     groups.forEach(function (mn) {
-      var gr = group(aeName(mn), mn, owner, function () { return nested(path, entries, prefix.concat([mn]), gr); }, namedGroup);
+      var gr = group(aeName(mn), mn, owner, function () { return nested(path, entries, prefix.concat([mn]), gr); },
+        mn === "ADBE Vector Stroke Dashes" ? dashes(path, entries, function () { return gr; }) : namedGroup);
       out.push(gr);
     });
     return out;

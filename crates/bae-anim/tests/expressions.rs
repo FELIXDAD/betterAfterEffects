@@ -1433,6 +1433,37 @@ fn shape_contents_in_expressions() {
     assert_eq!(ec.layers[0].transform.rotation.z, 300.0 + 500.0 + 1.0 + 1.0);
 }
 
+/// A stroke's dashes by AE's names (26.2.1): `dash.offset`, the Dashes group
+/// by name, match name and number.
+#[test]
+fn stroke_dashes_in_expressions() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "S", "shape");
+        let k = format!("{l}/contents/k");
+        let mut offset = AttrSpec::default();
+        offset.keyframes.insert(secs(0.0), Keyframe::linear(0.0));
+        offset.keyframes.insert(secs(1.0), Keyframe::linear(100.0));
+        b.prim(&format!("{l}/contents"), PrimType::FOLDER)
+            .prim(&k, PrimType::GRADIENT_STROKE)
+            .set(&k, "name", "Stroke 1")
+            .set(&k, "dash_1", 7.0)
+            .set(&k, "gap_1", 3.0)
+            .spec(&k, "dash_offset", offset)
+            .expr(
+                &l,
+                "transform:rotation",
+                0.0,
+                r#"var k = content("Stroke 1");
+                   k.dash.offset + k.dash.dash * 1000 + k("Dashes")("Gap") * 10000
+                   + k("ADBE Vector Stroke Dashes")("ADBE Vector Stroke Dash 1") * 100000
+                   + k("虚线")(2) * 1000000"#,
+            );
+    });
+    let ec = eval(&s, 0.5);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 3_737_050.0);
+}
+
 /// Shape contents as AE's pick whip writes them in projects: groups called
 /// like functions by match name (`("ADBE Vector Group")` is the first
 /// group), properties by match name or name, the group's transform too; a

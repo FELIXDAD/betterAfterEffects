@@ -2277,6 +2277,14 @@ fn shape_item(
                     spec.attrs.insert(names::encode_names(&[&m]), a);
                 }
             }
+            // Dashes and gaps not added are hidden, whatever they hold.
+            "ADBE Vector Stroke Dashes" if p.is_list(b"tdgp") => {
+                for (d, value) in items(p) {
+                    if !hidden(value) {
+                        at.member(&d, value, &[&m], &mut spec, report);
+                    }
+                }
+            }
             _ if p.is_list(b"tdgp") => at.group(p, &[&m], &mut spec, report),
             _ => unsupported(report, &path, Some(&m), NOT_READ_YET),
         }

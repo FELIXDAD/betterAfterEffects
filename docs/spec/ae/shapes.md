@@ -396,27 +396,29 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 ### AE-SHP-020 · Stroke dashes (虚线)
 
 - **What it does:** Turns a stroke into a repeating pattern of up to three dash/gap pairs with an animatable offset.
-- **Exact semantics:**
+- **Exact semantics** (checked against AE 26.2.1 on 2026-12-22):
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Dash (虚线) | scalar | UNVERIFIED (10) | ≥ 0 | px | `ADBE Vector Stroke Dash 1`, Lottie `{n:"d"}` |
-  | Gap (间隙) | scalar | UNVERIFIED (= Dash when added) | ≥ 0 | px | `ADBE Vector Stroke Gap 1`, Lottie `{n:"g"}` |
-  | Dash 2 / Gap 2 / Dash 3 / Gap 3 | scalar | — | ≥ 0 | px | `… Dash 2`, `… Gap 2`, `… Dash 3`, `… Gap 3` |
-  | Offset (偏移) | scalar | 0 | any | px | `ADBE Vector Stroke Offset`, Lottie `{n:"o"}` |
+  | Dash (虚线) | scalar | 10 when added | ≥ 0 | px | `ADBE Vector Stroke Dash 1`, `dash_1`, Lottie `{n:"d"}`, expression `dash.dash` |
+  | Gap (间隙) | scalar | 10 when added | ≥ 0 | px | `ADBE Vector Stroke Gap 1`, `gap_1`, Lottie `{n:"g"}`, `dash.gap` |
+  | Dash 2 / Gap 2 / Dash 3 / Gap 3 | scalar | 10 when added | ≥ 0 | px | `… Dash 2`, `… Gap 2`, `… Dash 3`, `… Gap 3`; `dash.dash2` … `dash.gap3` |
+  | Offset (偏移) | scalar | 0 | any | px | `ADBE Vector Stroke Offset`, `dash_offset`, Lottie `{n:"o"}`, `dash.offset` |
   - UI: the Dashes group has "+" (Add a Dash or Gap, 添加虚线或间隙) and "−" buttons; each "+" adds the next element in the sequence Dash(+Offset on first click), Gap, Dash 2, Gap 2, Dash 3, Gap 3; maximum 3 dashes and 3 gaps. "−" removes the last one.
-  - Pattern = [Dash, Gap, Dash 2, Gap 2, …] in the order present; if the pattern has an odd number of entries it is repeated twice to make it even (SVG semantics; UNVERIFIED for AE, best understanding: missing Gap behaves as Gap = Dash).
-  - Distance is measured along the path's arc length in the stroke's group space, starting at vertex 0 of each sub-path (each sub-path restarts the pattern; UNVERIFIED — lottie-web/canvas restart per sub-path).
+  - Pattern = [Dash, Gap, Dash 2, Gap 2, …] in the order present; if the pattern has an odd number of entries it is repeated twice to make it even (SVG semantics; a missing Gap behaves as Gap = Dash, and Dash 40, Gap 10, Dash 2 5 draws 40, 10, 5, 40, 10, 5).
+  - Distance is measured along the path's arc length in the stroke's group space, starting at vertex 0 of each sub-path (each sub-path restarts the pattern).
     ```
-    phase(s) = (s + Offset) mod patternLength        // SVG stroke-dashoffset semantics (lottie-web)
+    phase(s) = (s + Offset) mod patternLength        // SVG stroke-dashoffset semantics
     // a point at arc length s is "on" if phase(s) falls in a dash interval
     ```
-    So increasing Offset moves dashes toward the path start (against path direction). UNVERIFIED for AE's visual direction (lottie-web passes Offset to stroke-dashoffset unchanged).
-  - Each dash is an independent open sub-stroke with the stroke's Line Cap; a zero-length dash with Round or Projecting cap still draws a dot/square (used for dotted lines).
+    So increasing Offset moves dashes toward the path start (against path direction).
+  - Each dash is an independent open sub-stroke with the stroke's Line Cap; a zero-length dash with Round or Projecting cap still draws a dot/square (used for dotted lines), with Butt Cap next to nothing.
   - Closed paths: the pattern runs from vertex 0 around and is cut at the end (no wrap-around continuity unless the length is an exact multiple).
-  - All-zero pattern → stroke drawn solid (UNVERIFIED; SVG treats an all-zero dasharray as solid).
+  - All-zero pattern, or a Gap of 0 → stroke drawn solid.
+  - After Trim Paths the pattern starts at the trimmed start.
+  - In an `.aep` a dash is there once it was added, at 10 px too; a stroke without any has an empty Dashes group. `crates/bae-interop-ae/tests/aep/build_t37.jsx` builds a project with each case.
 - **Priority:** P0
 - **Owner:** bae-vector
-- **Notes:** Lottie stroke `d: [{n,nm,v}]`. Gradient Stroke has the same Dashes group. Dashes are computed after Trim Paths (trim is a path operator, dashing is part of paint), so trimming does not shift the dash phase relative to the original start? — UNVERIFIED: in AE the dash pattern is anchored to the start of the trimmed path (dashes "crawl" while trimming); Skottie applies dashing to the already-trimmed geometry (`AdjustStrokeGeometry`), which implies anchoring at the trimmed start.
+- **Notes:** Lottie stroke `d: [{n,nm,v}]`. Gradient Stroke has the same Dashes group. BAE draws AE's reference frames within anti-aliasing (16/255 on straight lines); along curves a dash can sit up to 0.4 px from AE's.
 
 ### AE-SHP-021 · Stroke taper (锥度)
 

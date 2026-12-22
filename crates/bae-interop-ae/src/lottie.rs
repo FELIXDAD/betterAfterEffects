@@ -776,13 +776,26 @@ impl<'a> Exporter<'a> {
                     if gradient {
                         self.gradient(item, &ipath, clock, &mut s);
                     }
-                    if item
-                        .spec
-                        .attrs
-                        .keys()
-                        .any(|k| k.starts_with("ae:ADBE_Vector_Stroke_Dashes"))
-                    {
-                        self.left_out(&ipath, "stroke dashes");
+                    let mut dashes = Vec::new();
+                    for (kind, name, mn) in [
+                        ("d", "dash", "ADBE Vector Stroke Dash 1"),
+                        ("g", "gap", "ADBE Vector Stroke Gap 1"),
+                        ("d", "dash2", "ADBE Vector Stroke Dash 2"),
+                        ("g", "gap2", "ADBE Vector Stroke Gap 2"),
+                        ("d", "dash3", "ADBE Vector Stroke Dash 3"),
+                        ("g", "gap3", "ADBE Vector Stroke Gap 3"),
+                        ("o", "offset", "ADBE Vector Stroke Offset"),
+                    ] {
+                        // An offset alone does nothing.
+                        if (kind != "o" || !dashes.is_empty())
+                            && let Some(p) = prop(item, &["ADBE Vector Stroke Dashes", mn])
+                        {
+                            let v = self.animated(&p, clock, Kind::Plain, &ipath);
+                            dashes.push(json!({"n": kind, "nm": name, "v": v}));
+                        }
+                    }
+                    if !dashes.is_empty() {
+                        s.insert("d".into(), Json::Array(dashes));
                     }
                     if gradient {
                         &[
