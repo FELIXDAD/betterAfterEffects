@@ -214,6 +214,11 @@ impl DefBuilder {
         self.def.params.last_mut().unwrap().flags.hidden = true;
     }
 
+    /// The last parameter's default is a fraction of the layer.
+    pub(crate) fn relative_last(&mut self) {
+        self.def.params.last_mut().unwrap().flags.relative_default = true;
+    }
+
     /// Marks the last parameter as static, as for AE path selectors.
     pub(crate) fn static_param(mut self) -> Self {
         let flags = &mut self.def.params.last_mut().unwrap().flags;
@@ -381,6 +386,9 @@ pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static 
         ],
         _ => {
             return crate::categories::keying::keyer::definitions::options(match_name, param_id)
+                .or_else(|| {
+                    crate::categories::noise_grain::fractal::options_zh(match_name, param_id)
+                })
                 .or_else(|| {
                     crate::categories::noise_grain::grain::definitions::options(
                         match_name, param_id,
