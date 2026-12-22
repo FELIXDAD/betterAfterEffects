@@ -65,6 +65,9 @@ fn gradient_points_stay_with_layer_across_tiles() {
     }
 }
 
+/// A pixel and AE's colour there.
+type Measured = (i32, i32, [f32; 3]);
+
 /// AE 26.2.1 at 16 bits on black: the glow, the rings and discs of each lens,
 /// and two more brightnesses.
 #[test]
@@ -73,7 +76,7 @@ fn lens_flare_is_after_effects_flare() {
     let rect = IRect::from_size(960, 540);
     let input = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
     #[rustfmt::skip]
-    let cases: [(i64, f64, [f64; 2], &[(i32, i32, [f32; 3])]); 5] = [
+    let cases: [(i64, f64, [f64; 2], &[Measured]); 5] = [
         (1, 100., [240., 270.], &[
             (240, 270, [1.000, 1.000, 1.000]), (262, 285, [0.855, 0.674, 0.678]),
             (321, 270, [0.580, 0.274, 0.267]), (300, 340, [0.361, 0.192, 0.192]),
