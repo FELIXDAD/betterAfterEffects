@@ -10,11 +10,13 @@ pub fn total_bytes() -> Option<u64> {
 
 pub use platform::{available_bytes, resident_bytes, under_pressure};
 
-/// Minimum headroom shared by previews and movie decoders. Only a
-/// user-selected reserve overrides the machine-size rule.
+/// Minimum headroom shared by previews and movie decoders: 2 GiB, 4 GiB on a
+/// machine with 64 and more. Only a user-selected reserve asks for more: with
+/// a share of a large machine's memory kept free, another large program (a
+/// 3D renderer with tens of gigabytes) left the preview nothing.
 pub fn reserve(installed: Option<u64>, requested: u64) -> u64 {
-    (2 << 30)
-        .max(installed.unwrap_or_default().div_ceil(8))
+    (installed.unwrap_or_default() / 16)
+        .clamp(2 << 30, 4 << 30)
         .max(requested)
 }
 
@@ -272,7 +274,7 @@ mod tests {
     fn preview_reserve_and_pressure_thresholds() {
         use super::{Pressure::*, classify, reserve};
         let gib = 1 << 30;
-        for (total, kept) in [(8, 2), (16, 2), (32, 4), (64, 8), (128, 16)] {
+        for (total, kept) in [(8, 2), (16, 2), (32, 2), (64, 4), (128, 4)] {
             let limit = reserve(Some(total * gib), 0);
             assert_eq!(limit, kept * gib);
             assert_eq!(classify(Some(limit / 2), limit, 0, true), Normal);

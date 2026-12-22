@@ -2627,7 +2627,7 @@ fn memory_sample() -> MemorySample {
         other_resident: bae_platform::memory::resident_bytes()
             .map(|rss| rss.saturating_sub(cached)),
         available: bae_platform::memory::available_bytes()
-            .map(|a| a.saturating_sub(bae_platform::memory::helpers().unused())),
+            .map(|a| less_helpers(a, bae_platform::memory::helpers().unused())),
     };
     // A line whenever the cache or the rest of the process moved by 512 MB,
     // so a log tells growth inside the cache from growth outside it.
@@ -2650,6 +2650,13 @@ fn memory_sample() -> MemorySample {
         *logged = s;
     }
     s
+}
+
+/// What is free without the part of the AE plug-in runners' share they do not
+/// hold yet: at most a quarter of it. Their whole share is an eighth of the
+/// memory installed, all there is on a machine busy with other programs.
+fn less_helpers(available: u64, unused: u64) -> u64 {
+    available - unused.min(available / 4)
 }
 
 /// The RAM preview's budget: installed RAM less the reserve for other
@@ -2683,16 +2690,22 @@ fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) ->
 const RAM_BLOCK: u64 = 256 << 20;
 
 /// What the RAM preview may hold with `reserve` left free. Its own bytes
-/// are already missing from the available memory. With less than the
-/// reserve free, a few frames all the same: up to [`RAM_FLOOR`], and no more
-/// than half of what is there beyond half the reserve, so holding them does
-/// not make memory short ([`bae_platform::memory::pressure`]).
-fn preview_room(reserve: u64, sample: MemorySample) -> u64 {
+/// are already missing from the available memory. It keeps a few seconds of
+/// frames ([`preview_floor`]) when other programs leave less than that, but
+/// no more than they leave.
+fn preview_room(reserve: u64, installed: Option<u64>, sample: MemorySample) -> u64 {
     sample.available.map_or(u64::MAX, |free| {
         let all = sample.cached.saturating_add(free);
-        let few = all.saturating_sub(reserve.div_ceil(2)) / 2;
-        all.saturating_sub(reserve).max(few.min(RAM_FLOOR))
+        all.saturating_sub(reserve)
+            .max(preview_floor(installed).min(all / 2))
     })
+}
+
+/// What other programs cannot take from the RAM preview: 512 MiB on a machine
+/// with 16 GiB, 4 GiB (120 frames of 8-bit 4K) with 128. Without it playback
+/// draws every frame again on each loop, just when the machine is busy.
+fn preview_floor(installed: Option<u64>) -> u64 {
+    (installed.unwrap_or_default() / 32).clamp(RAM_FLOOR, 4 << 30)
 }
 
 fn preview_reserve(reserved_gb: i64, explicit: bool, installed: Option<u64>) -> u64 {
@@ -2704,8 +2717,8 @@ fn preview_reserve(reserved_gb: i64, explicit: bool, installed: Option<u64>) -> 
     bae_platform::memory::reserve(installed, requested.saturating_mul(1 << 30))
 }
 
-/// Keep the default quarter on smaller machines if there is room.
-/// Neither it nor the preferred floor may consume the system reserve.
+/// The default quarter of the memory (or more by the reserve's rule), if there
+/// is room for it.
 fn preview_ram_budget(
     reserved_gb: i64,
     explicit: bool,
@@ -2724,7 +2737,7 @@ fn preview_ram_budget(
                 .saturating_sub(sample.other_resident.unwrap_or(0)),
         );
     }
-    target.min(preview_room(reserve, sample)) / RAM_BLOCK * RAM_BLOCK
+    target.min(preview_room(reserve, installed, sample)) / RAM_BLOCK * RAM_BLOCK
 }
 
 /// The RAM preview's budget now: [`preview_ram_budget`] held steady by the
@@ -2777,11 +2790,11 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
 
 /// After it shrank, the RAM preview's budget grows again only this much
 /// later, so memory coming and going does not empty and refill the cache.
-const REGROW_AFTER: Duration = Duration::from_secs(60);
+const REGROW_AFTER: Duration = Duration::from_secs(10);
 
 /// The RAM preview's budget grows only when the memory allowed more for
 /// this long (a moment of free memory is not a reason).
-const GROW_AFTER: Duration = Duration::from_secs(10);
+const GROW_AFTER: Duration = Duration::from_secs(2);
 
 /// Holds the RAM preview's budget steady while the memory the system has
 /// free moves: a budget that follows it drops cached frames, which then have
@@ -2791,7 +2804,8 @@ const GROW_AFTER: Duration = Duration::from_secs(10);
 /// - With less than the reserve free, the cache stops growing; what is
 ///   cached stays.
 /// - Under pressure (less than half the reserve free, or the system says so)
-///   it gives back what the whole reserve needs; at a critical level, all.
+///   it gives back what the whole reserve needs; at a critical level, all but
+///   [`RAM_FLOOR`].
 /// - It grows only by a tenth or more, once the memory allowed that for
 ///   [`GROW_AFTER`], and not within [`REGROW_AFTER`] of shrinking.
 /// - A changed setting (Preferences' reserve) applies at once.
@@ -2827,11 +2841,10 @@ impl RamGovernor {
     ) -> u64 {
         use bae_platform::memory::Pressure;
         let (gb, explicit) = settings;
-        let target = if pressure == Pressure::Critical {
-            0
-        } else {
-            preview_ram_budget(gb, explicit, installed, sample)
-        };
+        let mut target = preview_ram_budget(gb, explicit, installed, sample);
+        if pressure == Pressure::Critical {
+            target = target.min(RAM_FLOOR);
+        }
         let short = pressure != Pressure::Normal;
         let mut kept = self.next(target, short, settings, now);
         let reserve = preview_reserve(gb, explicit, installed);
@@ -2956,13 +2969,13 @@ mod tests {
         ] {
             assert_eq!(g.next(target, false, settings, at(s)), 4 * gib, "{s} s");
         }
-        // A tenth more for a moment: stays; for 10 s: grows.
+        // A tenth more for a moment: stays; for 2 s: grows.
         assert_eq!(g.next(5 * gib, false, settings, at(5)), 4 * gib);
-        assert_eq!(g.next(5 * gib, false, settings, at(10)), 4 * gib);
-        assert_eq!(g.next(5 * gib, false, settings, at(15)), 5 * gib);
+        assert_eq!(g.next(5 * gib, false, settings, at(6)), 4 * gib);
+        assert_eq!(g.next(5 * gib, false, settings, at(7)), 5 * gib);
     }
 
-    /// Short of memory, it shrinks at once; it grows again only a minute
+    /// Short of memory, it shrinks at once; it grows again only ten seconds
     /// later, and not while the system is still short.
     #[test]
     fn the_ram_budget_shrinks_under_pressure_and_grows_back_late() {
@@ -2974,13 +2987,13 @@ mod tests {
         let settings = (0, false);
         g.next(4 * gib, false, settings, at(0));
         assert_eq!(g.next(2 * gib, true, settings, at(1)), 2 * gib);
-        assert_eq!(g.next(4 * gib, false, settings, at(30)), 2 * gib);
-        assert_eq!(g.next(4 * gib, true, settings, at(70)), 2 * gib);
-        assert_eq!(g.next(4 * gib, false, settings, at(71)), 2 * gib);
-        assert_eq!(g.next(4 * gib, false, settings, at(81)), 4 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(5)), 2 * gib);
+        assert_eq!(g.next(4 * gib, true, settings, at(12)), 2 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(13)), 2 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(15)), 4 * gib);
         // Preferences' reserve changed: at once, either way.
-        assert_eq!(g.next(gib, false, (6, true), at(72)), gib);
-        assert_eq!(g.next(3 * gib, false, (6, false), at(73)), 3 * gib);
+        assert_eq!(g.next(gib, false, (6, true), at(16)), gib);
+        assert_eq!(g.next(3 * gib, false, (6, false), at(17)), 3 * gib);
     }
 
     #[test]
@@ -3065,8 +3078,8 @@ mod tests {
         assert_eq!(default(sample(4 * gib, 5 * gib / 2)), 4 * gib);
         // Under pressure it gives back down to what leaves 2 GiB free...
         assert_eq!(default(sample(4 * gib, gib)), 3 * gib);
-        // No room for the preferred floor.
-        assert_eq!(default(sample(0, gib)), 0);
+        // ...and to the floor.
+        assert_eq!(default(sample(0, gib)), super::RAM_FLOOR);
         assert_eq!(
             default(sample(0, 4 * gib + (300 << 20))),
             2 * gib + (256 << 20)
@@ -3122,12 +3135,58 @@ mod tests {
         assert_eq!(budget(sample(0, 2 * gib - mib), 10_016), gib);
         // The memory came back, and stayed.
         assert_eq!(budget(sample(gib, 5 * gib), 11_000), gib);
-        assert_eq!(budget(sample(gib, 5 * gib), 21_000), 4 * gib);
+        assert_eq!(budget(sample(gib, 5 * gib), 13_000), 4 * gib);
 
         let mut g = super::RamGovernor::new();
         let mut full = |s| g.allowed((3, false), Some(16 * gib), s, Normal, start);
-        assert_eq!(full(sample(0, 3 * gib / 2)), 256 * mib);
-        assert_eq!(full(sample(256 * mib, 5 * gib / 4)), 256 * mib);
+        assert_eq!(full(sample(0, 3 * gib / 2)), 512 * mib);
+        assert_eq!(full(sample(512 * mib, gib)), 512 * mib);
+    }
+
+    /// The 5090 with a renderer next to it (the user's log): 41 GiB free when
+    /// BAE started, then between 13 and 23 as the renderer worked. An eighth
+    /// of the memory kept free left the preview 512 MiB, then none.
+    #[test]
+    fn another_large_program_leaves_the_preview_its_frames() {
+        use bae_platform::memory::Pressure;
+        let (gib, mib) = (1u64 << 30, 1u64 << 20);
+        let start = std::time::Instant::now();
+        let mut g = super::RamGovernor::new();
+        let mut cached = 0;
+        let mut seen = Vec::new();
+        for (i, free) in [
+            41_511, 23_018, 23_261, 21_315, 23_084, 21_322, 13_559, 5_000,
+        ]
+        .into_iter()
+        .chain([1_500, 900, 1_500, 13_000, 20_000, 20_000, 20_000])
+        .enumerate()
+        {
+            let sample = super::MemorySample {
+                cached,
+                available: Some(free * mib),
+                other_resident: Some(gib),
+            };
+            let reserve = bae_platform::memory::reserve(Some(128 * gib), 0);
+            let pressure = if free * mib < reserve / 2 {
+                Pressure::Warning
+            } else {
+                Pressure::Normal
+            };
+            let now = start + Duration::from_secs(5 * i as u64);
+            let budget = g.allowed((24, false), Some(128 * gib), sample, pressure, now);
+            seen.push(budget / mib);
+            // It fills up in the meantime.
+            cached = budget.min(cached + 3 * gib);
+        }
+        // A plug-in in use: its runners' 16 GiB were taken off as well.
+        assert_eq!(
+            super::less_helpers(27_166 * mib, 16 * gib),
+            20_375 * mib - mib / 2
+        );
+        assert_eq!(super::less_helpers(60 * gib, 4 * gib), 56 * gib);
+        assert!(seen[..8].iter().all(|b| *b == 32 << 10), "{seen:?}");
+        assert!(seen.iter().all(|b| *b >= 4 << 10), "{seen:?}");
+        assert!(*seen.last().unwrap() >= 16 << 10, "{seen:?}");
     }
 
     #[test]
@@ -3143,8 +3202,9 @@ mod tests {
         let now = std::time::Instant::now();
         let mut limit = |s, pressure| g.allowed((24, false), Some(128 * gib), s, pressure, now);
         assert_eq!(limit(sample(0, 56 * gib), Normal), 32 * gib);
-        assert_eq!(limit(sample(31 * gib, gib), Warning), 16 * gib);
-        assert_eq!(limit(sample(16 * gib, 16 * gib), Critical), 0);
+        assert_eq!(limit(sample(31 * gib, gib), Warning), 28 * gib);
+        // Never all of it: what is on screen would be drawn again and again.
+        assert_eq!(limit(sample(16 * gib, gib / 4), Critical), super::RAM_FLOOR);
         let mut g = super::RamGovernor::new();
         let mut small = |s, p| g.allowed((3, false), Some(16 * gib), s, p, now);
         assert_eq!(small(sample(0, 6 * gib), Normal), 4 * gib);
