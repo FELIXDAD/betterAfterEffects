@@ -29,6 +29,7 @@
 mod audio_input;
 mod direct;
 mod encode;
+mod timecode;
 mod trim;
 
 pub use encode::{AvWriterEncoder, AvWriterFormat, EncoderWarmUp, default_movie_path};

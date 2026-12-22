@@ -720,6 +720,14 @@ impl Segments {
             name.push_str(&ext.to_string_lossy());
         }
         self.next += 1;
+        // The next file goes on where this one stops.
+        let done = current.frames_written();
+        let rate = self.settings.frame_rate;
+        if let Some(start) = &mut self.settings.start_timecode {
+            let frame = start.to_frame_number(rate) + done;
+            *start = bae_media::time::Timecode::from_frame_number(frame, rate, start.drop_frame);
+        }
+        self.settings.frames = self.settings.frames.map(|n| n.saturating_sub(done));
         let settings = bae_media::EncodeSettings {
             path: first.with_file_name(name),
             ..self.settings.clone()
@@ -1662,6 +1670,23 @@ struct SinkReport {
     copy: Duration,
 }
 
+/// The timecode the composition shows at the first frame of `job`, which a
+/// QuickTime movie starts with (AE).
+#[cfg(feature = "media")]
+fn start_timecode(job: &ExportJob<'_>) -> Option<bae_media::time::Timecode> {
+    let comp = job.stage.prim(job.comp)?;
+    let shown = |attr| comp.value(attr).cloned();
+    let start = shown("display_start_time").and_then(|v| v.as_time());
+    let frame = job
+        .rate
+        .time_to_frame(start.unwrap_or(Time::ZERO) + job.times.first()?.1);
+    Some(bae_media::time::Timecode::from_frame_number(
+        u64::try_from(frame).unwrap_or(0),
+        job.rate,
+        shown("drop_frame").and_then(|v| v.as_bool()) == Some(true),
+    ))
+}
+
 impl Sink {
     /// The sink for frames of `size` (texels) whose first file is numbered
     /// `first`.
@@ -1724,6 +1749,10 @@ impl Sink {
             };
             let mut encode =
                 encode_settings(settings, float_project, &path, size, job.rate, first)?;
+            if settings.format.is_quicktime() {
+                encode.start_timecode = start_timecode(job);
+                encode.frames = Some(job.times.len() as u64);
+            }
             let output = settings.audio.output;
             let audio = if settings.format.is_image() || output == AudioOutput::Off {
                 None
