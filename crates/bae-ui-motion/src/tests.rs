@@ -4834,7 +4834,11 @@ fn paint_and_brushes_panels_show_for_each_paint_tool() {
         crate::tools::Tool::Eraser,
     ] {
         tools.lock().set(tool);
-        h.frame("paint", &mut crate::paint_panels::PaintPanel, Vec::new());
+        h.frame(
+            "paint",
+            &mut crate::paint_panels::PaintPanel::default(),
+            Vec::new(),
+        );
         h.frame(
             "brushes",
             &mut crate::paint_panels::BrushesPanel::default(),
