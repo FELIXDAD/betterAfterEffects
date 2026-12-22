@@ -43,6 +43,13 @@ pub const UNSENT_QUESTION: &str = "Some changes to “{}” may not have reached
 /// shared folder or hub project).
 pub const WRITING_QUESTION: &str = "BAE is still writing the last changes to the shared project “{}”. If you quit now, they may not arrive.";
 
+/// The question before the project goes away while the render queue renders
+/// (`{}`: the composition).
+pub const RENDERING_QUESTION: &str = "BAE is still rendering “{}”. If you go on, the render stops. What has been rendered so far is kept.";
+
+/// Go on although the render queue renders.
+pub const STOP_RENDERING: &str = "Stop Rendering";
+
 /// Quit although a link is still writing.
 pub const QUIT_ANYWAY: &str = "Quit Anyway";
 
@@ -123,6 +130,12 @@ pub trait FileDialogs {
         tracing::warn!("{place} is still being written and no dialog can ask");
         false
     }
+    /// Before the project goes away (quit, close, open, new) while the render
+    /// queue renders `comp` ([`RENDERING_QUESTION`]). `true` = go on.
+    fn confirm_stop_rendering(&mut self, comp: &str) -> bool {
+        tracing::warn!("{comp} is still being rendered and no dialog can ask");
+        false
+    }
     /// Tell the user something failed.
     fn error(&mut self, message: &str);
 }
@@ -172,6 +185,7 @@ pub enum Answer {
     Revert,
     SaveAs,
     QuitAnyway,
+    StopRendering,
 }
 
 /// The question a run stopped at.
@@ -187,6 +201,8 @@ pub enum Question {
     Unsent(String),
     /// Quit while a link is still writing to this shared place?
     Writing(String),
+    /// Stop the render of this composition?
+    Rendering(String),
 }
 
 /// The parameter that carries a command's [`Answer`]s.
@@ -317,6 +333,11 @@ impl<'a> Asking<'a> {
                 ],
                 vec![Some(Answer::QuitAnyway), None],
             ),
+            Question::Rendering(comp) => (
+                tr(RENDERING_QUESTION).replace("{}", comp),
+                vec![AlertButton::new(tr(STOP_RENDERING)), cancel().default()],
+                vec![Some(Answer::StopRendering), None],
+            ),
         };
         let then = answers
             .into_iter()
@@ -383,6 +404,12 @@ impl FileDialogs for Asking<'_> {
     fn confirm_quit_writing(&mut self, place: &str) -> bool {
         let question = Question::Writing(place.to_owned());
         self.answer(question, |a| *a == Answer::QuitAnyway)
+            .is_some()
+    }
+
+    fn confirm_stop_rendering(&mut self, comp: &str) -> bool {
+        let question = Question::Rendering(comp.to_owned());
+        self.answer(question, |a| *a == Answer::StopRendering)
             .is_some()
     }
 
