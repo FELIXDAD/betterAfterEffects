@@ -283,6 +283,71 @@ fn delete_and_undo_restore_the_whole_subtree() {
     assert!(!stage.has_prim(&p("/comps/main")));
 }
 
+/// Up and down the whole history again and again: each step leads to the same
+/// state every time. What a step brings back is another node than before, and
+/// the steps around it still find it.
+#[test]
+fn undo_and_redo_lead_through_the_same_states_every_time() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let layers = "/comps/main/layers";
+    let steps = [
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg"), "prim_type": "Layer"}),
+        ),
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg/effects"), "prim_type": "Folder"}),
+        ),
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg/effects/blur"), "prim_type": "Effect"}),
+        ),
+        (
+            "attr.set",
+            json!({"path": format!("{layers}/bg/effects/blur"), "attr": "name",
+                   "value": {"type": "string", "value": "Blur"}}),
+        ),
+        (
+            "prim.delete",
+            json!({"path": format!("{layers}/bg/effects/blur")}),
+        ),
+        (
+            "prim.create",
+            json!({"path": format!("{layers}/bg/effects/blur"), "prim_type": "Effect"}),
+        ),
+        (
+            "prim.rename",
+            json!({"path": format!("{layers}/bg"), "name": "back"}),
+        ),
+        (
+            "prim.delete",
+            json!({"path": format!("{layers}/back/effects/blur")}),
+        ),
+        ("prim.delete", json!({"path": format!("{layers}/back")})),
+        ("prim.delete", json!({"path": "/comps/main"})),
+    ];
+    let who = author("user:a");
+    let state = |stage: &Stage| trees_json(stage, &SublayerId::root());
+    let mut states = vec![state(&stage)];
+    for (id, params) in steps {
+        run(&reg, &mut stage, "user:a", id, params);
+        states.push(state(&stage));
+    }
+    let last = states.len() - 1;
+    for round in 0..3 {
+        for at in (0..last).rev() {
+            stage.undo(&who).unwrap();
+            assert_eq!(state(&stage), states[at], "round {round}, back to {at}");
+        }
+        for (at, there) in states.iter().enumerate().skip(1) {
+            stage.redo(&who).unwrap();
+            assert_eq!(&state(&stage), there, "round {round}, on to {at}");
+        }
+    }
+}
+
 #[test]
 fn rename_moves_overrides_in_every_sublayer() {
     let reg = CommandRegistry::with_builtins();
