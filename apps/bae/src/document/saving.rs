@@ -14,6 +14,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
+use bae_model::asset::Place;
 use bae_model::project::{Saved, sublayer_file};
 use bae_model::{ProjectContents, ProjectError, WriteJob};
 use bae_package::embed::{self, Carried, Footage, Preparation};
@@ -87,6 +88,7 @@ impl std::error::Error for SaveCanceled {}
 pub(super) struct Written {
     saved: Saved,
     assets: AssetLocator,
+    place: Place,
     /// The project is (still) a `.bae` folder.
     folder: bool,
     /// For a project that carries its footage: what is not in it.
@@ -173,6 +175,7 @@ impl Job {
         Ok(Box::new(Written {
             saved,
             assets: AssetLocator::for_location(Some(target), mappings)?,
+            place: Place::of(target),
             folder,
             left_out: self.left_out,
         }))
@@ -369,15 +372,18 @@ impl Document {
         }
     }
 
-    /// Another project is open, or this one was saved.
-    pub(super) fn note_footage(&mut self, opened: bool) {
+    /// Another project is open, or this one was saved, at `place`.
+    pub(super) fn note_footage(&mut self, opened: bool, place: Option<Place>) {
         self.saves.carried = embed::carried(self.main_stage());
-        self.saves.outside = embed::outside(self.main_stage());
+        self.saves.outside = match self.project.location().is_some_and(is_baez) {
+            true => embed::outside(self.main_stage()),
+            false => HashSet::new(),
+        };
         if opened {
             self.saves.said = LeftOut::default();
             self.saves.left_out = None;
         }
-        bae_model::asset::project_is_at(self.project.location());
+        bae_model::asset::project_is_at(place);
     }
 
     /// Notes what a save left out, for [`Document::take_left_out`]. Saving in
@@ -745,8 +751,11 @@ impl Document {
         }
         self.folder = written.folder;
         self.assets = written.assets;
-        self.note_footage(false);
-        self.aep = None;
+        self.note_footage(false, Some(written.place));
+        // The whole After Effects project: milliseconds.
+        if let Some(aep) = self.aep.take() {
+            std::thread::spawn(move || drop(aep));
+        }
         let versions = &written.saved.versions;
         self.saved = begun.points;
         for (line, SavePoint(layers)) in &mut self.saved {

@@ -221,6 +221,8 @@ enum UserEvent {
     AexDialog(Result<bae_aex::effect::dialog::Changes, String>),
     /// An action from another thread (a script's `app.quit()`).
     Invoke(Invocation),
+    /// The recent projects that exist, for File ▸ Open Recent.
+    Recent(Vec<std::path::PathBuf>),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -647,6 +649,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         return ExitCode::FAILURE;
     }
     muda::MenuEvent::set_event_handler(None::<fn(muda::MenuEvent)>);
+    crate::recent::finish();
     let exit_code = shell.exit_code;
     if shell.restart || shell.restart_safe {
         let safe = shell.restart_safe;
@@ -1270,6 +1273,18 @@ impl Shell {
         outcome
     }
 
+    /// Has File ▸ Open Recent list the recent projects, `opened` on top
+    /// ([`UserEvent::Recent`]).
+    fn list_recent(&self, opened: Option<&std::path::Path>) {
+        let Some(dirs) = self.app.resource::<AppDirs>() else {
+            return;
+        };
+        let proxy = self.proxy.clone();
+        crate::recent::note_aside(dirs, opened, move |paths| {
+            let _ = proxy.send_event(UserEvent::Recent(paths));
+        });
+    }
+
     /// After a file command or a save written on another thread. `placed`:
     /// the project was opened or saved (`before`: where it was).
     fn after_file_command(&mut self, placed: bool, before: Option<&std::path::Path>) {
@@ -1277,12 +1292,7 @@ impl Shell {
             if self.smoke.is_none()
                 && let Some(path) = self.document.location()
             {
-                if let Some(dirs) = self.app.resource::<AppDirs>() {
-                    crate::recent::note(dirs, path);
-                    if let Some(menu) = &mut self.menu {
-                        menu.set_recent(crate::recent::paths(dirs));
-                    }
-                }
+                self.list_recent(Some(path));
                 #[cfg(target_os = "macos")]
                 open_documents::note_recent(path);
             }
@@ -1595,17 +1605,12 @@ impl Shell {
 
     /// The project's file has another name: the panels, scripts and the lists
     /// of recent projects know it by that (the title follows by itself).
-    fn project_renamed(&mut self) {
+    fn project_renamed(&self) {
         let Some(path) = self.document.location().map(std::path::Path::to_owned) else {
             return;
         };
-        if self.smoke.is_none()
-            && let Some(dirs) = self.app.resource::<AppDirs>()
-        {
-            crate::recent::note(dirs, &path);
-            if let Some(menu) = &mut self.menu {
-                menu.set_recent(crate::recent::paths(dirs));
-            }
+        if self.smoke.is_none() {
+            self.list_recent(Some(&path));
         }
         if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
             file.set(Some(path));
@@ -2215,9 +2220,7 @@ impl Shell {
         match menu::AppMenu::new(contributed, actions) {
             Ok(mut menu) => {
                 menu.set_undo_state(self.document.undo_state());
-                if let Some(dirs) = self.app.resource::<AppDirs>() {
-                    menu.set_recent(crate::recent::paths(dirs));
-                }
+                self.list_recent(None);
                 self.lines_menu = None;
                 #[cfg(target_os = "macos")]
                 if let Some(old) = self.menu.take() {
@@ -3053,12 +3056,7 @@ impl Shell {
                 if self.smoke.is_none() {
                     // A BAE project by its folder or package, an AE one by its file.
                     let recent = self.document.location().unwrap_or(&job.path).to_owned();
-                    if let Some(dirs) = self.app.resource::<AppDirs>() {
-                        crate::recent::note(dirs, &recent);
-                        if let Some(menu) = &mut self.menu {
-                            menu.set_recent(crate::recent::paths(dirs));
-                        }
-                    }
+                    self.list_recent(Some(&recent));
                     #[cfg(target_os = "macos")]
                     open_documents::note_recent(&recent);
                 }
@@ -4355,6 +4353,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
+            }
+            UserEvent::Recent(paths) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.set_recent(paths);
+                }
             }
             UserEvent::CacheVolume { dir, free } => {
                 if self
