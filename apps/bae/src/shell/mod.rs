@@ -1307,6 +1307,10 @@ impl Shell {
                 Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
             );
         self.after_file_command(placed, before.as_deref());
+        let notes = self.document.take_save_notes();
+        if !notes.is_empty() {
+            self.set_notice(notes.join("  "));
+        }
         outcome
     }
 

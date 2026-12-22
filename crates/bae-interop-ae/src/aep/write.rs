@@ -11,6 +11,7 @@ mod definitions;
 mod effects;
 mod essential;
 mod layer_styles;
+mod leave_out;
 mod paint;
 mod property;
 mod puppet;
@@ -22,6 +23,7 @@ use definitions::Definitions;
 pub use check::{NotWritable, Unwritable, unwritable};
 pub(super) use effects::new_state;
 pub use effects::{EffectDefs, missing_ae_params};
+pub use leave_out::without_unwritable;
 type Result<T> = std::result::Result<T, Error>;
 
 /// Whether parameter `id` of effect `mn` shows what the effect's data has.
@@ -1096,7 +1098,10 @@ impl<'a> Index<'a> {
         // (hidden when the layer has no styles).
         if layer_styles::has_group(kind) {
             let aspect = f64::from(fx_size.0) / f64::from(fx_size.1);
-            root.layer_styles(layer_styles::of(t), timing, aspect)?;
+            let styles = layer_styles::of(t);
+            self.or_mark(&mut root, "ADBE Layer Styles", &styles, |root| {
+                root.layer_styles(styles, timing, aspect)
+            })?;
         }
         for mn in OPTION_GROUPS {
             let prefix =
