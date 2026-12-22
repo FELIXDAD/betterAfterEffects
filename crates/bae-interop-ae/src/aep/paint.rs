@@ -197,6 +197,9 @@ fn stroke(
     });
     let path = format!("{}/{name}", cx.path);
     set(s, "name", Value::String(display));
+    if !group_enabled(group) {
+        set(s, "enabled", Value::Bool(false));
+    }
     set(s, "tool", Value::Enum(tool.into()));
     if kind == ERASER {
         set(s, "erase", Value::Enum("paint".into()));

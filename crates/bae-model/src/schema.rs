@@ -1005,6 +1005,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
               in effect input pixels, shown from `in_point` to `out_point` (layer time).",
         attrs: &[
             string("name"),
+            boolean("enabled", true).fixed(),
             choice("tool", "brush", &["brush", "clone", "eraser"]).fixed(),
             bezier("path").doc("The stroke's path in composition pixels for shapes and text, layer pixels otherwise."),
             float("start", 0.0).doc("Percent of the path drawn from."),

@@ -3610,6 +3610,7 @@ impl CompiledLayer {
             .iter()
             .chain(&self.text_animators)
             .chain(&self.trackers)
+            .chain(self.effects.iter().flat_map(|e| &e.children))
             .find_map(|c| c.find(prim, attr))
     }
 
@@ -3675,7 +3676,9 @@ impl CompiledLayer {
             }
         }
         let below = self.contents.iter().chain(&self.text_animators);
-        for c in below.chain(&self.trackers) {
+        // Paint strokes and Puppet pins are below their effect.
+        let of_effects = self.effects.iter().flat_map(|e| &e.children);
+        for c in below.chain(&self.trackers).chain(of_effects) {
             walk(c, &mut visit);
         }
         if let Some(c) = &self.camera {

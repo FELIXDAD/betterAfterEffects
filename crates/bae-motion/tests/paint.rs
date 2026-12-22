@@ -133,7 +133,13 @@ fn strokes_round_trip_through_an_aep() {
         json!({"tool": "clone", "clone_lock_time": true, "clone_time": sec(1.0)}),
     );
     stroke(170.0, json!({"tool": "eraser"}));
-    stroke(40.0, json!({"tool": "eraser", "erase": "paint"}));
+    let hidden = stroke(40.0, json!({"tool": "eraser", "erase": "paint"}));
+    run(
+        &reg,
+        &mut stage,
+        "attr.set",
+        json!({"path": hidden, "attr": "enabled", "value": Value::Bool(false)}),
+    );
     let pressure = Value::FloatList(vec![0.0, 0.25, 0.5, 1.0, 1.0, 0.5]);
     run(
         &reg,

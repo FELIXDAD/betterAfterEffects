@@ -440,6 +440,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
     // out (`aep::paint`).
     const STROKE: &[&str] = &[
         "name",
+        "enabled",
         "tool",
         "erase",
         "in_point",
