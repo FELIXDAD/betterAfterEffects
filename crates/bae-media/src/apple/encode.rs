@@ -3,9 +3,9 @@
 //! software).
 //!
 //! Frames arrive as [`CpuFrame`]s (read back from the renderer) and are copied
-//! into IOSurface-backed pixel buffers from the writer's pool: `32BGRA` for
-//! 8-bit H.264 / HEVC, `64RGBAHalf` for ProRes and 10-bit HEVC so precision and
-//! alpha survive. Color tags come from the settings' H.273 code points; alpha is
+//! into IOSurface-backed pixel buffers from the writer's pool: `420v` for 8-bit
+//! H.264 / HEVC (`32BGRA` with alpha), `64RGBAHalf` for ProRes and 10-bit HEVC
+//! so precision and alpha survive. Color tags come from the settings' H.273 code points; alpha is
 //! written straight or premultiplied as requested (HEVC tags the mode, ProRes
 //! has no flag for it, so readers must be told or guess).
 
@@ -29,13 +29,16 @@ use objc2_av_foundation::{
 use objc2_core_foundation::{CFRetained, CFString};
 use objc2_core_media::CMTime;
 use objc2_core_video::{
-    CVColorPrimariesGetStringForIntegerCodePoint, CVPixelBuffer, CVPixelBufferGetBaseAddress,
-    CVPixelBufferGetBytesPerRow, CVPixelBufferGetHeight, CVPixelBufferGetWidth,
-    CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
+    CVAttachmentMode, CVColorPrimariesGetStringForIntegerCodePoint, CVPixelBuffer,
+    CVPixelBufferGetBaseAddress, CVPixelBufferGetBaseAddressOfPlane, CVPixelBufferGetBytesPerRow,
+    CVPixelBufferGetBytesPerRowOfPlane, CVPixelBufferGetHeight, CVPixelBufferGetHeightOfPlane,
+    CVPixelBufferGetWidth, CVPixelBufferLockBaseAddress, CVPixelBufferLockFlags, CVPixelBufferPool,
     CVPixelBufferUnlockBaseAddress, CVTransferFunctionGetStringForIntegerCodePoint,
-    CVYCbCrMatrixGetStringForIntegerCodePoint, kCVPixelBufferHeightKey,
+    CVYCbCrMatrixGetStringForIntegerCodePoint, kCVImageBufferColorPrimariesKey,
+    kCVImageBufferTransferFunctionKey, kCVImageBufferYCbCrMatrixKey, kCVPixelBufferHeightKey,
     kCVPixelBufferIOSurfacePropertiesKey, kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
-    kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf, kCVReturnSuccess,
+    kCVPixelFormatType_32BGRA, kCVPixelFormatType_64RGBAHalf,
+    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVReturnSuccess,
 };
 use objc2_foundation::{NSDictionary, NSError, NSNumber, NSString, NSURL, NSUnderlyingErrorKey};
 use objc2_video_toolbox::{
@@ -49,7 +52,7 @@ use crate::export::{
     convert_frame_cow,
 };
 use crate::frame::{CpuFrame, PixelFormat};
-use crate::meta::{AlphaMode, ColorPrimaries, MatrixCoefficients};
+use crate::meta::{AlphaMode, ColorInfo, ColorPrimaries, MatrixCoefficients};
 use crate::source::MediaError;
 
 pub(super) fn writer_error(writer: &AVAssetWriter, what: &str) -> MediaError {
@@ -261,7 +264,10 @@ pub struct AvWriterEncoder {
     audio: Option<super::audio_input::AudioInput>,
     adaptor: Retained<AVAssetWriterInputPixelBufferAdaptor>,
     pixel_format: PixelFormat,
+    /// The pool's buffers are 8-bit 4:2:0, not `pixel_format`.
+    planar: bool,
     frame_alpha: AlphaMode,
+    tags: ColorTags,
     frames: u64,
     /// Audio handed over but not yet taken by the writer: appended as soon as
     /// its input is ready, never waited for (#793).
@@ -303,8 +309,14 @@ impl AvWriterEncoder {
         let (pixel_format, cv_format) =
             if matches!(settings.codec, VideoCodec::ProRes(_)) || ten_bit {
                 (PixelFormat::Rgba16Float, kCVPixelFormatType_64RGBAHalf)
-            } else {
+            } else if settings.has_alpha() {
                 (PixelFormat::Bgra8, kCVPixelFormatType_32BGRA)
+            } else {
+                // Converted here: VideoToolbox rounds codes down.
+                (
+                    PixelFormat::Bgra8,
+                    kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                )
             };
         // ProRes carries no alpha-mode flag: write what was asked (AE's
         // default for "High Quality with Alpha" is premultiplied); HEVC tags it.
@@ -371,7 +383,9 @@ impl AvWriterEncoder {
                 input,
                 adaptor,
                 pixel_format,
+                planar: cv_format == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
                 frame_alpha,
+                tags: ColorTags::of(&settings.color),
                 audio,
                 frames: 0,
                 pending_audio: Default::default(),
@@ -412,6 +426,13 @@ impl AvWriterEncoder {
             {
                 return Err(writer_error(&self.writer, "cannot lock pixel buffer"));
             }
+            if self.planar {
+                let filled = self.fill_planes(&buffer, bytes, source_stride);
+                CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
+                filled?;
+                self.tags.attach(&buffer);
+                return Ok(buffer);
+            }
             let base = CVPixelBufferGetBaseAddress(&buffer).cast::<u8>();
             let stride = CVPixelBufferGetBytesPerRow(&buffer);
             if base.is_null() || stride < row {
@@ -430,8 +451,52 @@ impl AvWriterEncoder {
                 }
             }
             CVPixelBufferUnlockBaseAddress(&buffer, CVPixelBufferLockFlags(0));
+            self.tags.attach(&buffer);
             Ok(buffer)
         }
+    }
+
+    /// Converts BGRA rows into the two planes of `buffer`.
+    ///
+    /// # Safety
+    ///
+    /// `buffer` is locked for writing and used by nobody else.
+    unsafe fn fill_planes(
+        &self,
+        buffer: &CVPixelBuffer,
+        bytes: &[u8],
+        source_stride: usize,
+    ) -> Result<(), MediaError> {
+        let (width, height) = (self.settings.width, self.settings.height);
+        // SAFETY: a locked plane is `rows` rows of `stride` bytes.
+        let plane = |index: usize, rows: usize| unsafe {
+            let base = CVPixelBufferGetBaseAddressOfPlane(buffer, index).cast::<u8>();
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, index);
+            if base.is_null()
+                || stride < width as usize
+                || CVPixelBufferGetHeightOfPlane(buffer, index) < rows
+            {
+                return Err(writer_error(&self.writer, "invalid pixel buffer layout"));
+            }
+            // The last row may end with the picture.
+            let len = stride * (rows - 1) + width as usize;
+            Ok((std::slice::from_raw_parts_mut(base, len), stride))
+        };
+        let (luma, luma_stride) = plane(0, height as usize)?;
+        let (chroma, chroma_stride) = plane(1, height as usize / 2)?;
+        crate::yuv::nv12_from_bgra(
+            bytes,
+            source_stride,
+            [width, height],
+            matrix_of(&self.settings.color),
+            crate::yuv::Nv12 {
+                luma,
+                luma_stride,
+                chroma,
+                chroma_stride,
+            },
+        );
+        Ok(())
     }
 
     fn append_rows(&mut self, bytes: &[u8], stride: usize) -> Result<(), MediaError> {
@@ -545,6 +610,59 @@ fn color_string(
         .expect("CoreVideo knows BT.709")
 }
 
+/// The movie's matrix: it follows the primaries when `color` leaves it open
+/// (frames are RGB).
+fn matrix_of(color: &ColorInfo) -> MatrixCoefficients {
+    match color.matrix {
+        MatrixCoefficients::Identity | MatrixCoefficients::Unspecified => match color.primaries {
+            ColorPrimaries::Bt2020 => MatrixCoefficients::Bt2020Ncl,
+            ColorPrimaries::Bt601Pal | ColorPrimaries::Bt601Ntsc => MatrixCoefficients::Bt601,
+            _ => MatrixCoefficients::Bt709,
+        },
+        other => other,
+    }
+}
+
+/// The code points of a movie's colours as CoreVideo and AVFoundation name
+/// them.
+struct ColorTags {
+    primaries: CFRetained<CFString>,
+    transfer: CFRetained<CFString>,
+    matrix: CFRetained<CFString>,
+}
+
+impl ColorTags {
+    fn of(color: &ColorInfo) -> Self {
+        let matrix = matrix_of(color);
+        ColorTags {
+            primaries: color_string(
+                color.primaries.to_cicp(),
+                CVColorPrimariesGetStringForIntegerCodePoint,
+            ),
+            transfer: color_string(
+                color.transfer.to_cicp(),
+                CVTransferFunctionGetStringForIntegerCodePoint,
+            ),
+            matrix: color_string(matrix.to_cicp(), CVYCbCrMatrixGetStringForIntegerCodePoint),
+        }
+    }
+
+    /// Tags a picture handed to the encoder. An untagged RGB one is converted
+    /// with the BT.709 matrix whatever the movie is tagged with.
+    fn attach(&self, buffer: &CVPixelBuffer) {
+        // SAFETY: the keys take these CoreVideo strings.
+        unsafe {
+            for (key, value) in [
+                (kCVImageBufferColorPrimariesKey, &self.primaries),
+                (kCVImageBufferTransferFunctionKey, &self.transfer),
+                (kCVImageBufferYCbCrMatrixKey, &self.matrix),
+            ] {
+                buffer.set_attachment(key, value, CVAttachmentMode::ShouldPropagate);
+            }
+        }
+    }
+}
+
 /// The `outputSettings` dictionary of the video input.
 fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, AnyObject>> {
     // SAFETY: extern statics provided by AVFoundation / VideoToolbox.
@@ -562,27 +680,11 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
         let width = NSNumber::new_u32(settings.width);
         let height = NSNumber::new_u32(settings.height);
 
-        // Color: the code points of the settings; the matrix follows the
-        // primaries when the settings leave it open (frames are RGB).
-        let color = &settings.color;
-        let matrix = match color.matrix {
-            MatrixCoefficients::Identity | MatrixCoefficients::Unspecified => match color.primaries
-            {
-                ColorPrimaries::Bt2020 => MatrixCoefficients::Bt2020Ncl,
-                ColorPrimaries::Bt601Pal | ColorPrimaries::Bt601Ntsc => MatrixCoefficients::Bt601,
-                _ => MatrixCoefficients::Bt709,
-            },
-            other => other,
-        };
-        let primaries = color_string(
-            color.primaries.to_cicp(),
-            CVColorPrimariesGetStringForIntegerCodePoint,
-        );
-        let transfer = color_string(
-            color.transfer.to_cicp(),
-            CVTransferFunctionGetStringForIntegerCodePoint,
-        );
-        let matrix = color_string(matrix.to_cicp(), CVYCbCrMatrixGetStringForIntegerCodePoint);
+        let ColorTags {
+            primaries,
+            transfer,
+            matrix,
+        } = ColorTags::of(&settings.color);
         let color_properties = dict(&[
             (AVVideoColorPrimariesKey.unwrap(), any(ns(&primaries))),
             (AVVideoTransferFunctionKey.unwrap(), any(ns(&transfer))),

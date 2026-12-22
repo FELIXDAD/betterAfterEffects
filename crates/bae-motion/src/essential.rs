@@ -481,6 +481,27 @@ pub(crate) fn forget_deleted(
     Ok(())
 }
 
+/// Shape contents of a layer went to other places in it (`moved`: old and new
+/// paths, one by one): what is published of them follows.
+pub(crate) fn follow_within(
+    tx: &mut Transaction<'_>,
+    moved: &[(PrimPath, PrimPath)],
+) -> Result<(), CommandError> {
+    let Some(comp) = moved
+        .first()
+        .and_then(|(from, _)| comp_of(tx.stage(), from))
+    else {
+        return Ok(());
+    };
+    for p in essential::properties(tx.stage(), &comp) {
+        let new = moved.iter().find_map(|(a, b)| p.target.reparent(a, b));
+        if let Some(target) = new {
+            set(tx, &p.path, "target", Value::PrimRef(target))?;
+        }
+    }
+    Ok(())
+}
+
 /// Layers of `from` moved into the new comp `to` (`moved`: their old and new
 /// paths): their published properties are now `to`'s, in the same order. AE
 /// also publishes them again from `from`, which BAE cannot; the values

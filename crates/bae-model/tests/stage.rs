@@ -202,6 +202,20 @@ fn undo_is_per_author() {
     assert!(stage.undo(&author("user:nobody")).is_none());
 }
 
+/// A merge that brought nothing: Undo takes back the last thing that did.
+#[test]
+fn a_step_without_edits_is_no_step() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let alice = author("user:alice");
+    let title = "/comps/main/layers/title";
+    let set = json!({"path": title, "attr": "opacity", "value": {"type": "float", "value": 7.0}});
+    run(&reg, &mut stage, "user:alice", "attr.set", set);
+    let label = stage.undo_label(&alice).map(str::to_owned);
+    stage.push_undo(&alice, "Merge", Vec::new());
+    assert_eq!(stage.undo_label(&alice).map(str::to_owned), label);
+}
+
 /// AE: Preferences > General > Levels of Undo.
 #[test]
 fn undo_limit_drops_the_oldest_steps() {

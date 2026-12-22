@@ -71,6 +71,8 @@ pub(crate) struct LiveFrame {
     /// untouched.
     pub source: Option<bae_render::GpuImage>,
     pub layer_times: Option<(PrimPath, Vec<(PrimPath, Duration)>)>,
+    /// How long it took to put together, without the GPU's part.
+    pub work: Duration,
 }
 
 #[derive(Default)]
@@ -296,6 +298,7 @@ fn worker(gpu: Arc<GpuContext>, shared: Arc<Shared>) {
             size: out.size(),
             source,
             layer_times: engine.layer_times.take(),
+            work: took.elapsed().saturating_sub(prepared),
         };
         target = Some(out);
         // The next request starts once the GPU finished this frame: a slow

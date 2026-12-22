@@ -704,8 +704,13 @@ impl Stage {
     /// An undo step for `author` that this stage did not make as a transaction:
     /// `edits` revert it (in order), e.g. what puts the project back from a
     /// merge imported from another line (`bae-sync`). Undo and redo treat it
-    /// like any other step; the redo stack is cleared as by a new step.
+    /// like any other step; the redo stack is cleared as by a new step. Without
+    /// `edits` (a merge that brought nothing) there is nothing to undo.
     pub fn push_undo(&mut self, author: &AuthorId, label: &str, edits: Vec<Edit>) {
+        if edits.is_empty() {
+            self.redo.remove(author);
+            return;
+        }
         let stack = self.undo.entry(author.clone()).or_default();
         let edits = edits.into_iter().map(|e| (e.sublayer, e.op.into()));
         stack.push(UndoEntry {
