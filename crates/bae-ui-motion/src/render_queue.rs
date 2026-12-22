@@ -44,6 +44,7 @@ use templates::{Library, NameDialog, Span, Store, Template};
 pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::Png,
     ExportFormat::Tiff,
+    ExportFormat::Jpeg,
     ExportFormat::Exr,
     ExportFormat::H264,
     ExportFormat::Hevc,
@@ -370,6 +371,16 @@ pub const EXR_COMPRESSIONS: [(&str, &str); 10] = [
     ("DWAA", "dwaa"),
     ("DWAB", "dwab"),
 ];
+
+/// A new JPEG output module's quality.
+pub(crate) const DEFAULT_JPEG_QUALITY: f64 = 9.0;
+
+/// The JPEG Options quality, 0 to 10 as AE's, an output module's
+/// `compression` holds (`q7`); `None` for another format's compression.
+pub(crate) fn jpeg_quality(compression: Option<&str>) -> Option<u8> {
+    let quality = compression?.strip_prefix('q')?.parse().ok()?;
+    (quality <= 10).then_some(quality)
+}
 
 /// A new OpenEXR output module's compression (AE: Piz).
 pub const DEFAULT_EXR_COMPRESSION: &str = "piz";
@@ -1516,6 +1527,8 @@ fn export_settings(
     }
     settings.compression = match job.format {
         ExportFormat::Tiff => job.compression.clone().filter(|c| c == "lzw"),
+        ExportFormat::Jpeg => jpeg_quality(job.compression.as_deref())
+            .map(|quality| (quality * 10).max(1).to_string()),
         ExportFormat::Exr => Some(
             job.compression
                 .clone()
@@ -3447,6 +3460,7 @@ pub(crate) fn format_label(format: ExportFormat) -> &'static str {
     match format {
         ExportFormat::Png => "PNG Sequence",
         ExportFormat::Tiff => "TIFF Sequence",
+        ExportFormat::Jpeg => "JPEG Sequence",
         ExportFormat::Wav => "Waveform Audio (WAV)",
         ExportFormat::Exr => "OpenEXR Sequence",
         ExportFormat::H264 => "H.264",
@@ -4797,6 +4811,70 @@ mod tests {
             let len = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
             assert!(len > 0, "{} not written", file.display());
         }
+    }
+
+    /// JPEG Sequence: RGB over the background, the quality of JPEG Options.
+    #[test]
+    fn jpeg_sequences_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            for (name, quality) in [("high", None), ("low", Some("q1"))] {
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Jpeg);
+                let item = q.item_mut(id).unwrap();
+                (item.start, item.end) = (0, 1);
+                let module = &mut item.outputs[0];
+                assert_eq!(module.channels, Channels::Rgb);
+                assert!(module.output.ends_with("_[####].jpg"), "{}", module.output);
+                module.output = dir
+                    .path()
+                    .join(format!("{name}_[####].jpg"))
+                    .to_string_lossy()
+                    .into();
+                module.compression = quality.map(str::to_owned);
+            }
+            // What is left of another format's options is not a quality.
+            let stale = &mut q.items[0].outputs[0];
+            stale.compression = Some("lzw".into());
+            assert_eq!(
+                export_settings(stale, "a.jpg".into(), None, None).compression,
+                None
+            );
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            None,
+        );
+        for item in queue.lock().items() {
+            assert!(
+                matches!(item.status, ItemStatus::Done { files: 2, .. }),
+                "{:?}",
+                item.status
+            );
+        }
+        let read = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+        for name in ["high_0000.jpg", "high_0001.jpg", "low_0001.jpg"] {
+            assert_eq!(read(name)[..3], [0xFF, 0xD8, 0xFF], "{name}");
+        }
+        assert!(read("low_0001.jpg").len() <= read("high_0001.jpg").len());
+        let mut source = bae_media::MediaFormats::builtin()
+            .open(&dir.path().join("high_0000.jpg"), &Default::default())
+            .unwrap();
+        let frame = source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap();
+        assert_eq!((frame.width, frame.height), (info.width, info.height));
     }
 
     /// #225: a new PNG item writes RGB (opaque, transparent areas over the

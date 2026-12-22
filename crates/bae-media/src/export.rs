@@ -145,12 +145,17 @@ pub enum VideoCodec {
     Exr(ExrCompression),
     /// TIFF image sequence (8 or 16 bit, or 32-bit float).
     Tiff(TiffCompression),
+    /// JPEG image sequence (8 bit, no alpha) with this quality, 1–100.
+    Jpeg(u8),
 }
 
 impl VideoCodec {
     /// `true` for image-sequence codecs (one file per frame).
     pub fn is_image_sequence(self) -> bool {
-        matches!(self, Self::Png | Self::Exr(_) | Self::Tiff(_))
+        matches!(
+            self,
+            Self::Png | Self::Exr(_) | Self::Tiff(_) | Self::Jpeg(_)
+        )
     }
 
     /// Whether frames need an even width and height (4:2:0 chroma). ProRes
@@ -162,7 +167,7 @@ impl VideoCodec {
     /// Whether the codec can carry alpha.
     pub fn supports_alpha(self) -> bool {
         match self {
-            Self::H264 => false,
+            Self::H264 | Self::Jpeg(_) => false,
             Self::Hevc => cfg!(target_vendor = "apple"),
             Self::Png | Self::Animation | Self::Exr(_) | Self::Tiff(_) => true,
             Self::ProRes(profile) => profile.supports_alpha(),
@@ -306,7 +311,9 @@ impl EncodeSettings {
     ) -> Self {
         let color = match codec {
             VideoCodec::Exr(_) => ColorInfo::linear_bt709(),
-            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Tiff(_) => ColorInfo::srgb(),
+            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Tiff(_) | VideoCodec::Jpeg(_) => {
+                ColorInfo::srgb()
+            }
             // Same tags as AE's H.264 / QuickTime output (checked against AE
             // 2026 renders): BT.709 for HD and larger, SMPTE-C primaries with
             // the BT.601 matrix below 720 lines; BT.709 transfer either way.
@@ -378,7 +385,7 @@ impl EncodeSettings {
         let depth_ok = match self.codec {
             VideoCodec::Png => matches!(self.bit_depth, 8 | 16),
             VideoCodec::Tiff(_) => matches!(self.bit_depth, 8 | 16 | 32),
-            VideoCodec::Animation => self.bit_depth == 8,
+            VideoCodec::Animation | VideoCodec::Jpeg(_) => self.bit_depth == 8,
             VideoCodec::Exr(_) => matches!(self.bit_depth, 16 | 32),
             VideoCodec::Hevc => matches!(self.bit_depth, 8 | 10),
             // The H.264 encoders write 8 bits whatever is asked.
@@ -858,7 +865,7 @@ pub fn sequence_input_format(s: &EncodeSettings) -> (PixelFormat, AlphaMode) {
     let format = match (s.codec, s.bit_depth) {
         (VideoCodec::Png | VideoCodec::Tiff(_), 16) => PixelFormat::Rgba16,
         (VideoCodec::Tiff(_), 32) => PixelFormat::Rgba32Float,
-        (VideoCodec::Png | VideoCodec::Tiff(_), _) => PixelFormat::Rgba8,
+        (VideoCodec::Png | VideoCodec::Tiff(_) | VideoCodec::Jpeg(_), _) => PixelFormat::Rgba8,
         (VideoCodec::Exr(_), 16) => PixelFormat::Rgba16Float,
         _ => PixelFormat::Rgba32Float,
     };
@@ -1022,6 +1029,7 @@ impl SequenceWriter {
             VideoCodec::Png => self.encode_png(path, frame)?,
             VideoCodec::Exr(compression) => self.encode_exr(path, frame, compression, index)?,
             VideoCodec::Tiff(compression) => self.encode_tiff(path, frame, compression)?,
+            VideoCodec::Jpeg(quality) => self.encode_jpeg(path, frame, quality)?,
             other => unreachable!("checked in ImageSequenceEncoder::new: {other:?}"),
         };
         let encoded = Instant::now();
@@ -1036,6 +1044,26 @@ impl SequenceWriter {
             bytes: bytes.len() as u64,
             threads: 0,
         })
+    }
+
+    fn encode_jpeg(
+        &self,
+        path: &Path,
+        frame: &CpuFrame,
+        quality: u8,
+    ) -> Result<Vec<u8>, MediaError> {
+        let frame = convert_frame_cow(frame, PixelFormat::Rgba8, AlphaMode::Opaque);
+        let rgb = drop_alpha(&frame.data);
+        let mut out = Vec::with_capacity(rgb.len() / 8);
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(1, 100))
+            .encode(
+                &rgb,
+                frame.width,
+                frame.height,
+                image::ExtendedColorType::Rgb8,
+            )
+            .map_err(|e| MediaError::decode(path, e))?;
+        Ok(out)
     }
 
     fn encode_png(&self, path: &Path, frame: &CpuFrame) -> Result<Vec<u8>, MediaError> {
