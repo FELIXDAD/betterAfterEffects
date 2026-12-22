@@ -379,6 +379,39 @@ impl<T> FrameCache<T> {
             }
             self.account();
         }
+        self.store(key, value, bytes, deps, content_hash, history);
+    }
+
+    /// Append a frame only to free space. A second viewer may claim the
+    /// remaining shared bytes while this viewer is reading back a frame.
+    pub fn insert_if_room(
+        &mut self,
+        key: FrameKey,
+        value: T,
+        bytes: u64,
+        deps: Vec<Dependency>,
+        content_hash: u64,
+    ) -> bool {
+        if self.entries.contains_key(&key)
+            || self.stats.bytes.saturating_add(bytes) > self.limit()
+            || !self.reserve(bytes)
+        {
+            return false;
+        }
+        self.clock += 1;
+        self.store(key, value, bytes, deps, content_hash, false);
+        true
+    }
+
+    fn store(
+        &mut self,
+        key: FrameKey,
+        value: T,
+        bytes: u64,
+        deps: Vec<Dependency>,
+        content_hash: u64,
+        history: bool,
+    ) {
         self.stats.bytes += bytes;
         self.entries.insert(
             key,
@@ -743,6 +776,33 @@ mod tests {
         drop(a);
         drop(b);
         assert_eq!(SHARED.bytes(), 0);
+    }
+
+    #[test]
+    fn preview_keeps_the_resident_segment_when_full() {
+        let mut cache = FrameCache::new(200);
+        for t in 0..20 {
+            assert_eq!(cache.insert_if_room(key(t), t, 100, Vec::new(), 0), t < 2);
+        }
+        assert_eq!(cache.get(&key(1)), Some(&1));
+        assert_eq!(cache.get(&key(0)), Some(&0));
+        assert_eq!(cache.stats().bytes, 200);
+    }
+
+    #[cfg(feature = "media")]
+    #[test]
+    fn preview_keeps_frames_when_another_viewer_takes_the_last_bytes() {
+        static SHARED: bae_media::memory::SharedBudget = bae_media::memory::SharedBudget::new(200);
+        let mut a = FrameCache::shared_in(200, &SHARED);
+        let mut b = FrameCache::shared_in(200, &SHARED);
+        assert!(a.insert_if_room(key(0), 1, 100, Vec::new(), 0));
+        assert!(b.insert_if_room(key(0), 2, 100, Vec::new(), 0));
+        assert!(!a.insert_if_room(key(1), 3, 100, Vec::new(), 0));
+        assert_eq!(a.get(&key(0)), Some(&1));
+        assert_eq!(SHARED.bytes(), 200);
+        b.clear();
+        assert!(a.insert_if_room(key(1), 3, 100, Vec::new(), 0));
+        assert_eq!(a.stats().entries, 2);
     }
 
     #[cfg(feature = "media")]

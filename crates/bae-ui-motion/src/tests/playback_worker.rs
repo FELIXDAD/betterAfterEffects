@@ -75,8 +75,18 @@ fn playhead_has_priority_after_preview_stops() {
             .data
     };
     let original = read(&worker);
+    // Live playback may display a fast frame without a RAM copy. A
+    // subsequent explicit pass must still cache that very frame.
+    let mut pass = crate::session::CachePass {
+        first: 5,
+        next: 5,
+        step: 1,
+        base: 5,
+        frames: 1,
+    };
     let deadline = Instant::now() + Duration::from_secs(5);
     while !worker.saved_in_ram(rate.frame_to_time(5)) {
+        worker.fill_cache(&mut pass, rate, 640 * 360 * 4);
         assert!(Instant::now() < deadline, "frame 5 never reached RAM");
         std::thread::sleep(Duration::from_millis(1));
     }
@@ -474,6 +484,9 @@ fn cache_before_playback_renders_the_skipped_range_from_current_time() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert_eq!(pass.next, 12);
+    // A normal display frame stores four bytes per pixel. Scopes are
+    // off, so there is no additional working-space half-float copy.
+    assert_eq!(worker.ram_bytes(), 4 * 160 * 90 * 4);
     let mut longer = crate::session::CachePass {
         frames: 16,
         ..pass.clone()
