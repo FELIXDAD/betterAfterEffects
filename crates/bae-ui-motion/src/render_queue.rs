@@ -1885,6 +1885,7 @@ pub(crate) fn render_job(
                             .iter()
                             .map(bae_render::FailedFootage::warning),
                     )
+                    .chain(report.short_effects.iter().map(|e| short_effect(stage, e)))
                 {
                     if !warnings.contains(&w) {
                         warnings.push(w);
@@ -1903,6 +1904,17 @@ pub(crate) fn render_job(
         seconds: started.elapsed().as_secs_f64(),
         warnings,
     })
+}
+
+/// The warning for an effect that drew frames with fewer pictures than its
+/// settings ask for.
+fn short_effect(stage: &Stage, short: &bae_render::ShortEffect) -> String {
+    let shortage = &short.shortage;
+    tr("Effect “{effect}” used {used} of the {asked} pictures its settings ask for (frames {frames}): GPU memory has no room for more")
+        .replace("{effect}", &crate::effects::instance_name(stage, &shortage.path))
+        .replace("{used}", &shortage.used.to_string())
+        .replace("{asked}", &shortage.asked.to_string())
+        .replace("{frames}", &bae_render::frame_spans(&short.frames))
 }
 
 /// How often a render checks that the GPU still draws ([`gpu_runs_work`]).
@@ -3652,6 +3664,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Queued", "已加入队列"),
     ("Done", "完成"),
     ("Done (with Warnings)", "完成（有警告）"),
+    (
+        "Effect “{effect}” used {used} of the {asked} pictures its settings ask for (frames {frames}): GPU memory has no room for more",
+        "效果“{effect}”需要 {asked} 幅画面，显存放不下，只用了 {used} 幅（第 {frames} 帧）",
+    ),
     ("Failed", "失败"),
     (
         "Stopped ({done}/{total} frames)",
