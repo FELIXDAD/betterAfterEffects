@@ -812,7 +812,7 @@ Conventions used in this file:
   ```
   group(c) = c itself | the word containing c (separated by spaces) | its line | all characters
   Character, Word, Line:
-    W = the group's advances, without the tracking after its last character and without spaces at its ends
+    W = the group's advances, without the tracking and kerning after its last character and without spaces at its ends
     x = left of the group + W/2 + GroupingAlignment.x/100 * W/2
     y = baseline + GroupingAlignment.y/100 * (font size + height of its capital H)/2 * vertical scale
         (the largest of the group's characters; Arial: 0.858 of the size)          // y down
