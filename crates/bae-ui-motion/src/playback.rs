@@ -2668,7 +2668,10 @@ fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) ->
         })
     });
     sample.available.map_or(installed, |available| {
-        let room = (sample.cached + available).saturating_sub(reserved.max(1 << 30));
+        let room = sample
+            .cached
+            .saturating_add(available)
+            .saturating_sub(reserved.max(1 << 30));
         installed.min((room / BLOCK * BLOCK).max(RAM_FLOOR))
     })
 }
@@ -2677,38 +2680,44 @@ fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) ->
 /// so small fluctuations do not cause repeated eviction.
 const RAM_BLOCK: u64 = 256 << 20;
 
-/// Enforce the system reserve even when the default quarter or the
-/// minimum cache size would otherwise retain more. Count existing preview
-/// bytes once, since they are already missing from the available figure.
+/// The hard limit counts preview bytes once: they have already been
+/// subtracted from available memory. It applies even between warnings.
+fn preview_room(reserve: u64, sample: MemorySample) -> u64 {
+    sample.available.map_or(u64::MAX, |free| {
+        sample.cached.saturating_add(free).saturating_sub(reserve)
+    })
+}
+
+fn preview_reserve(reserved_gb: i64, explicit: bool, installed: Option<u64>) -> u64 {
+    let requested = if explicit {
+        reserved_gb.max(0) as u64
+    } else {
+        0
+    };
+    bae_platform::memory::reserve(installed, requested.saturating_mul(1 << 30))
+}
+
+/// Keep the default quarter on smaller machines if there is room.
+/// Neither it nor the preferred floor may consume the system reserve.
 fn preview_ram_budget(
     reserved_gb: i64,
     explicit: bool,
     installed: Option<u64>,
     sample: MemorySample,
 ) -> u64 {
-    let requested = (reserved_gb.max(0) as u64).saturating_mul(1 << 30);
-    let total = installed.unwrap_or_default();
-    let reserve = KEEP_FREE.max(total.div_ceil(5)).max(requested);
+    let reserve = preview_reserve(reserved_gb, explicit, installed);
     let mut target = ram_budget(reserved_gb, installed, sample);
-    if !explicit && sample.available.is_some() {
-        target = target.max(total / 4);
-    }
     if let Some(total) = installed {
+        if !explicit && sample.available.is_some() {
+            target = target.max(total / 4);
+        }
         target = target.min(
             total
                 .saturating_sub(reserve)
                 .saturating_sub(sample.other_resident.unwrap_or(0)),
         );
     }
-    if let Some(available) = sample.available {
-        target = target.min(
-            sample
-                .cached
-                .saturating_add(available)
-                .saturating_sub(reserve),
-        );
-    }
-    target / RAM_BLOCK * RAM_BLOCK
+    target.min(preview_room(reserve, sample)) / RAM_BLOCK * RAM_BLOCK
 }
 
 /// The RAM preview's budget now: [`preview_ram_budget`] held steady by the
@@ -2723,38 +2732,41 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
             return set;
         }
         if let Some(sim) = shared.test_memory.lock().unwrap().as_mut() {
-            let target = preview_ram_budget(reserved_gb, explicit, Some(sim.installed), sim.sample);
-            let pressure = sim.pressure || under_pressure(sim.sample);
-            return sim
-                .governor
-                .next(target, pressure, (reserved_gb, explicit), sim.now);
+            let reserve = preview_reserve(reserved_gb, explicit, Some(sim.installed));
+            let pressure = if sim.pressure
+                || sim
+                    .sample
+                    .available
+                    .is_some_and(|n| n < reserve.div_ceil(2))
+            {
+                bae_platform::memory::Pressure::Warning
+            } else {
+                bae_platform::memory::Pressure::Normal
+            };
+            return sim.governor.allowed(
+                (reserved_gb, explicit),
+                Some(sim.installed),
+                sim.sample,
+                pressure,
+                sim.now,
+            );
         }
     }
     #[cfg(not(test))]
     let _ = shared;
     static GOVERNOR: Mutex<RamGovernor> = Mutex::new(RamGovernor::new());
     let sample = memory_sample();
-    let target = preview_ram_budget(
-        reserved_gb,
-        explicit,
-        bae_platform::memory::total_bytes(),
+    let installed = bae_platform::memory::total_bytes();
+    let reserve = preview_reserve(reserved_gb, explicit, installed);
+    let pressure = bae_platform::memory::pressure(sample.available, reserve);
+    GOVERNOR.lock().unwrap().allowed(
+        (reserved_gb, explicit),
+        installed,
         sample,
-    );
-    let pressure = bae_platform::memory::under_pressure() || under_pressure(sample);
-    GOVERNOR
-        .lock()
-        .unwrap()
-        .next(target, pressure, (reserved_gb, explicit), Instant::now())
+        pressure,
+        Instant::now(),
+    )
 }
-
-/// The system is short of memory by the sample: less than [`PRESSURE_FREE`]
-/// free beyond the plug-in runners' share.
-fn under_pressure(sample: MemorySample) -> bool {
-    sample.available.is_some_and(|a| a < PRESSURE_FREE)
-}
-
-/// A system warning releases all preview frames before visible decoders.
-const PRESSURE_FREE: u64 = 2 << 30;
 
 /// After it shrank, the RAM preview's budget grows again only this much
 /// later, so memory coming and going does not empty and refill the cache.
@@ -2764,9 +2776,8 @@ const REGROW_AFTER: Duration = Duration::from_secs(60);
 /// this long (a moment of free memory is not a reason).
 const GROW_AFTER: Duration = Duration::from_secs(10);
 
-/// Give memory back immediately, including when another process grows
-/// before the OS reports pressure. Only growth needs sustained headroom.
-/// Changes to the reserve in Preferences apply in either direction.
+/// Keep a stable target through small fluctuations. The current hard
+/// limit still bounds actual allocations without resetting the growth timer.
 #[derive(Debug)]
 struct RamGovernor {
     budget: Option<u64>,
@@ -2786,11 +2797,32 @@ impl RamGovernor {
         }
     }
 
+    fn allowed(
+        &mut self,
+        settings: (i64, bool),
+        installed: Option<u64>,
+        sample: MemorySample,
+        pressure: bae_platform::memory::Pressure,
+        now: Instant,
+    ) -> u64 {
+        use bae_platform::memory::Pressure;
+        let (gb, explicit) = settings;
+        let target = if pressure == Pressure::Critical {
+            0
+        } else {
+            preview_ram_budget(gb, explicit, installed, sample)
+        };
+        let kept = self.next(target, pressure != Pressure::Normal, settings, now);
+        kept.min(preview_room(
+            preview_reserve(gb, explicit, installed),
+            sample,
+        ))
+    }
+
     /// The budget to keep, given the one the memory allows now (`target`),
     /// whether the system is short of memory, the settings it follows
     /// (reserve, set explicitly) and the time.
     fn next(&mut self, target: u64, pressure: bool, settings: (i64, bool), now: Instant) -> u64 {
-        let target = if pressure { 0 } else { target };
         let budget = match self.budget {
             Some(budget) if self.settings == Some(settings) => budget,
             _ => {
@@ -2800,14 +2832,14 @@ impl RamGovernor {
                 return target;
             }
         };
-        let more = target >= budget.saturating_add((budget / 10).max(RAM_BLOCK));
+        let more = !pressure && target >= budget.saturating_add((budget / 10).max(RAM_BLOCK));
         if !more {
             self.more_since = None;
         }
         let since = |t: Option<Instant>, d: Duration| {
             t.is_none_or(|t| now.saturating_duration_since(t) >= d)
         };
-        let kept = if target < budget {
+        let kept = if target < budget && pressure {
             self.shrunk = Some(now);
             target
         } else if more {
@@ -2836,9 +2868,6 @@ pub(crate) struct SimulatedMemory {
     now: Instant,
     governor: RamGovernor,
 }
-
-/// Minimum system reserve, in addition to any unused helper allowance.
-const KEEP_FREE: u64 = 4 << 30;
 
 /// Preferred cache floor before enforcing the system reserve.
 const RAM_FLOOR: u64 = 512 << 20;
@@ -2882,26 +2911,29 @@ mod tests {
         assert_eq!(super::Pace::default().reach(period), (0, 1));
     }
 
+    /// Free memory going up and down by a gigabyte or two (an AE plug-in's
+    /// runners starting and stopping) leaves the budget where it is.
     #[test]
-    fn the_ram_budget_shrinks_before_an_os_warning() {
+    fn the_ram_budget_stays_while_free_memory_swings() {
         use std::time::{Duration, Instant};
         let gib = 1u64 << 30;
         let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
         let mut g = super::RamGovernor::new();
-        let mut next = |target, seconds| {
-            g.next(
-                target,
-                false,
-                (0, false),
-                start + Duration::from_secs(seconds),
-            )
-        };
-        assert_eq!(next(4 * gib, 0), 4 * gib);
-        assert_eq!(next(3 * gib, 1), 3 * gib);
-        assert_eq!(next(4 * gib, 2), 3 * gib);
-        assert_eq!(next(2 * gib, 3), 2 * gib);
-        assert_eq!(next(5 * gib, 15), 2 * gib);
-        assert_eq!(next(5 * gib, 65), 5 * gib);
+        let settings = (0, false);
+        assert_eq!(g.next(4 * gib, false, settings, at(0)), 4 * gib);
+        for (s, target) in [
+            (1, 3 * gib),
+            (2, 7 * gib / 2),
+            (3, 2 * gib),
+            (4, 17 * gib / 4),
+        ] {
+            assert_eq!(g.next(target, false, settings, at(s)), 4 * gib, "{s} s");
+        }
+        // A tenth more for a moment: stays; for 10 s: grows.
+        assert_eq!(g.next(5 * gib, false, settings, at(5)), 4 * gib);
+        assert_eq!(g.next(5 * gib, false, settings, at(10)), 4 * gib);
+        assert_eq!(g.next(5 * gib, false, settings, at(15)), 5 * gib);
     }
 
     /// Short of memory, it shrinks at once; it grows again only a minute
@@ -2915,10 +2947,10 @@ mod tests {
         let mut g = super::RamGovernor::new();
         let settings = (0, false);
         g.next(4 * gib, false, settings, at(0));
-        assert_eq!(g.next(2 * gib, true, settings, at(1)), 0);
-        assert_eq!(g.next(4 * gib, false, settings, at(30)), 0);
-        assert_eq!(g.next(4 * gib, true, settings, at(70)), 0);
-        assert_eq!(g.next(4 * gib, false, settings, at(71)), 0);
+        assert_eq!(g.next(2 * gib, true, settings, at(1)), 2 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(30)), 2 * gib);
+        assert_eq!(g.next(4 * gib, true, settings, at(70)), 2 * gib);
+        assert_eq!(g.next(4 * gib, false, settings, at(71)), 2 * gib);
         assert_eq!(g.next(4 * gib, false, settings, at(81)), 4 * gib);
         // Preferences' reserve changed: at once, either way.
         assert_eq!(g.next(gib, false, (6, true), at(72)), gib);
@@ -2979,35 +3011,85 @@ mod tests {
         assert_eq!(super::ram_budget(64, Some(16 * gib), sample(0, gib)), 0);
     }
 
+    /// With Preferences' default reserve the cache may hold a quarter of the
+    /// memory (16 GB: 4 GiB) while 2 GiB stay free, never less than the
+    /// reserve's rule; it shrinks as the system runs short. A reserve the
+    /// user set is the only rule.
     #[test]
-    fn preview_ram_budget_protects_system_and_user_reserves() {
+    fn the_default_cache_holds_a_quarter_of_the_memory() {
         let gib = 1u64 << 30;
-        let sample = |cached, available| super::MemorySample {
+        let sample = |cached: u64, available: u64| super::MemorySample {
             cached,
             other_resident: Some(gib),
             available: Some(available),
         };
-        let budget = |s| super::preview_ram_budget(3, false, Some(16 * gib), s);
-        assert_eq!(budget(sample(0, 6 * gib)), 2 * gib);
-        assert_eq!(budget(sample(4 * gib, 5 * gib / 2)), 5 * gib / 2);
-        assert_eq!(budget(sample(0, gib)), 0);
-        // A small explicit reserve cannot bypass the system minimum.
+        let default = |s| super::preview_ram_budget(3, false, Some(16 * gib), s);
+        // The machine measured: 4.3 GB free gave 1280 MiB.
         assert_eq!(
-            super::preview_ram_budget(1, true, Some(16 * gib), sample(0, 5 * gib)),
-            gib
+            super::ram_budget(3, Some(16 * gib), sample(0, 4 * gib + (300 << 20))),
+            gib + (256 << 20)
         );
+        // 6 GB free: the reserve's rule gives 3 GiB, the default 4.
+        assert_eq!(
+            super::ram_budget(3, Some(16 * gib), sample(0, 6 * gib)),
+            3 * gib
+        );
+        assert_eq!(default(sample(0, 6 * gib)), 4 * gib);
+        // Holding 4 GiB, 2.5 GB still free: it keeps them.
+        assert_eq!(default(sample(4 * gib, 5 * gib / 2)), 4 * gib);
+        // Under pressure it gives back down to what leaves 2 GiB free...
+        assert_eq!(default(sample(4 * gib, gib)), 3 * gib);
+        // No room for the preferred floor.
+        assert_eq!(default(sample(0, gib)), 0);
+        assert_eq!(
+            default(sample(0, 4 * gib + (300 << 20))),
+            2 * gib + (256 << 20)
+        );
+        // More than the quarter where the reserve's rule allows it.
+        assert_eq!(
+            super::preview_ram_budget(24, false, Some(128 * gib), sample(10 * gib, 70 * gib)),
+            56 * gib
+        );
+        // A reserve the user set: its rule alone (1280 MiB here).
+        assert_eq!(
+            super::preview_ram_budget(3, true, Some(16 * gib), sample(0, 4 * gib + (300 << 20))),
+            gib + (256 << 20)
+        );
+        // No figure for the free memory: the reserve's rule.
+        let unknown = super::MemorySample {
+            cached: 0,
+            other_resident: Some(gib),
+            available: None,
+        };
+        assert_eq!(
+            super::preview_ram_budget(3, false, Some(16 * gib), unknown),
+            super::ram_budget(3, Some(16 * gib), unknown)
+        );
+    }
+
+    #[test]
+    fn preview_ram_budget_returns_memory_with_only_one_gib_free() {
+        use bae_platform::memory::Pressure::*;
+        let gib = 1 << 30;
+        let sample = |cached, available| super::MemorySample {
+            cached,
+            available: Some(available),
+            other_resident: Some(gib),
+        };
+        let mut g = super::RamGovernor::new();
+        let now = std::time::Instant::now();
+        let mut limit = |s, pressure| g.allowed((24, false), Some(128 * gib), s, pressure, now);
+        assert_eq!(limit(sample(0, 56 * gib), Normal), 32 * gib);
+        assert_eq!(limit(sample(31 * gib, gib), Warning), 16 * gib);
+        assert_eq!(limit(sample(16 * gib, 16 * gib), Critical), 0);
+        let mut g = super::RamGovernor::new();
+        let mut small = |s, p| g.allowed((3, false), Some(16 * gib), s, p, now);
+        assert_eq!(small(sample(0, 6 * gib), Normal), 4 * gib);
+        assert_eq!(small(sample(4 * gib, 3 * gib / 2), Normal), 7 * gib / 2);
+        assert_eq!(small(sample(4 * gib, 3 * gib), Warning), 4 * gib);
         assert_eq!(
             super::preview_ram_budget(6, true, Some(16 * gib), sample(0, 7 * gib)),
             gib
-        );
-        // The default quarter must not overrun the remaining commit limit.
-        let large = |s| super::preview_ram_budget(24, false, Some(128 * gib), s);
-        assert_eq!(large(sample(0, 32 * gib)), 6 * gib + gib / 4);
-        assert_eq!(large(sample(31 * gib, gib)), 6 * gib + gib / 4);
-        assert_eq!(large(sample(4 * gib, 20 * gib)), 0);
-        assert_eq!(
-            super::preview_ram_budget(0, false, Some(4 * gib), sample(0, 4 * gib)),
-            0
         );
     }
 

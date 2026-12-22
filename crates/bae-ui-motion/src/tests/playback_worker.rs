@@ -587,10 +587,12 @@ fn a_smaller_ram_budget_while_playing_keeps_the_frames_ahead() {
     );
 }
 
-/// Cached frames survive a changing allowance while they still fit.
-/// Another application can reclaim the entire budget before an OS warning.
+/// The RAM preview's budget, which follows the memory the system has free,
+/// stays put while free memory swings by a gigabyte or so (an AE plug-in's
+/// runners starting and stopping), so no cached frame is dropped; it shrinks
+/// when the system is short of memory, and grows back only a minute later.
 #[test]
-fn the_ram_budget_yields_to_other_applications() {
+fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
     let Some(gpu) = bae_gpu::testing::shared_context() else {
         return;
     };
@@ -637,10 +639,24 @@ fn the_ram_budget_yields_to_other_applications() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let budget = worker.ram_budget();
-    assert_eq!(budget, gib);
-    worker.simulate_memory(16 * gib, 4 * gib + gib / 2, false, secs(5));
+    assert!(budget >= 2 * gib, "{budget}");
+    // Free memory swings (the budget it allows moves by gigabytes).
+    for (free, at) in [
+        (4 * gib, 5),
+        (6 * gib, 10),
+        (7 * gib / 2, 15),
+        (5 * gib, 20),
+    ] {
+        worker.simulate_memory(16 * gib, free, false, secs(at));
+        poll(&mut worker, &h);
+        let room = worker.ram_bytes() + free - 2 * gib;
+        assert_eq!(worker.ram_budget(), budget.min(room), "{at} s");
+        assert_eq!(worker.cached_in_ram(), FRAMES as usize);
+    }
+    // Short of memory: less than a gigabyte free, or the system says so.
+    worker.simulate_memory(16 * gib, 4 * gib, true, secs(25));
     poll(&mut worker, &h);
-    assert_eq!(worker.ram_budget(), gib / 2);
+    assert!(worker.ram_budget() < budget);
     assert_eq!(worker.cached_in_ram(), FRAMES as usize);
     worker.simulate_memory(16 * gib, gib / 2, false, secs(30));
     poll(&mut worker, &h);
