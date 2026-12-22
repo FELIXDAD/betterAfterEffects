@@ -13,6 +13,9 @@ use bae_model::essential::OVERRIDE_PREFIX;
 
 /// AE's "no place in a list".
 const NO_INDEX: u32 = u32::MAX;
+/// The title of BAE's comments: in AE a comment has one besides its text, and
+/// one that has another keeps it.
+const COMMENT: &str = "Comment";
 /// The property holding a media layer's replacement.
 const MEDIA: &str = "ADBE Layer Source Alternate";
 
@@ -245,8 +248,8 @@ impl<'a> Index<'a> {
     ) -> Result<()> {
         for t in group {
             let mut line = Chunks::default();
-            let mut formatting = |kind: u32| {
-                line.titles(super::name(t));
+            let mut formatting = |title: &str, kind: u32| {
+                line.titles(title);
                 line.text(&entry_id(path, t));
                 line.number(b"CTyp", kind);
             };
@@ -258,7 +261,7 @@ impl<'a> Index<'a> {
                     out.push(self.controller(c, comp)?);
                 }
                 Some("EssentialGroup") => {
-                    formatting(10);
+                    formatting(super::name(t), 10);
                     let mut members = Chunks::default();
                     members.leaf(b"StVS", &(t.children.len() as u32).to_le_bytes());
                     for m in &t.children {
@@ -272,7 +275,7 @@ impl<'a> Index<'a> {
                     self.lines(path, comp, &t.children, properties, out)?;
                 }
                 Some("EssentialComment") => {
-                    formatting(8);
+                    formatting(COMMENT, 8);
                     // Its text, and the text it goes back to.
                     line.text(super::name(t));
                     line.text(super::name(t));
@@ -534,7 +537,7 @@ impl<'a> Index<'a> {
                     ids.push(entry_id(on.path, t));
                     out.match_name("ADBE Layer Overrides Comment");
                     out.text(super::name(t));
-                    out.list(b"tdgp", Chunks::group(super::name(t)).end());
+                    out.list(b"tdgp", Chunks::group(COMMENT).end());
                 }
                 _ => {}
             }

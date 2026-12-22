@@ -2641,6 +2641,42 @@ fn essential_groups_and_comments_round_trip() {
     }
 }
 
+/// Another text for a comment of AE's goes into its text; its title in AE
+/// stays.
+#[test]
+fn a_comments_text_changes_and_its_title_stays() {
+    use bae_interop_ae::{aep, export};
+    let original = fixture_bytes("essential_groups");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "x.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("x.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        r
+    };
+    let mut r = open(&original);
+    let before = export::export(&r.stage, &Default::default());
+    let comment = "/Kinds/essential/Comment_2";
+    let was = Some(Value::String("结尾的注释".into()));
+    assert_eq!(r.value(comment, "name"), was);
+    let new = Value::String("Changed".into());
+    let params = serde_json::json!({"path": comment, "attr": "name", "value": new});
+    r.reg
+        .execute(&mut r.stage, &r.author, "attr.set", params)
+        .unwrap();
+    let after = export::export(&r.stage, &Default::default());
+    let bytes = aep::encode_edits(&original, &before, &after, &ae_defs(&original)).unwrap();
+    assert_eq!(open(&bytes).value(comment, "name"), Some(new));
+    let count = |bytes: &[u8]| {
+        let title = "结尾的注释".as_bytes();
+        bytes.windows(title.len()).filter(|w| *w == title).count()
+    };
+    // Its text is twice in the list, and once in each of the two layers
+    // showing the comp; the titles are left.
+    assert_eq!(count(&original) - count(&bytes), 4);
+    assert!(count(&bytes) > 0);
+}
+
 /// A list with groups and comments as AE saves it: what is in a group is in
 /// it, and the values the layers give it are read (AE nests them by group).
 #[test]
