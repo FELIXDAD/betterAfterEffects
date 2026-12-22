@@ -129,7 +129,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         let name = format!("{BUNDLE_NAME}-{version}-{}-macos", target.arch());
         let stage = dist.join(&name);
         recreate_dir(&stage)?;
-        let app = assemble_macos_bundle(&ws, binaries, &version, &stage)?;
+        let app = assemble_macos_bundle(&ws, binaries, &version, build_time(), &stage)?;
         sign_bundle_ad_hoc(&app)?;
         // The disk image holds BAE.app and a link to /Applications to drag it
         // onto, as Mac installers do, in a window that says so.
@@ -178,7 +178,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             &version,
             &target,
             &dist,
-            zip_timestamp(),
+            dos_datetime(build_time()),
             shaders.as_ref().map(|dir| dir.path()),
         )?
     };
@@ -246,6 +246,7 @@ fn assemble_macos_bundle(
     ws: &Workspace,
     binaries: Binaries<'_>,
     version: &str,
+    built: u64,
     stage: &Path,
 ) -> Result<PathBuf> {
     let app = stage.join(format!("{BUNDLE_NAME}.app"));
@@ -255,7 +256,10 @@ fn assemble_macos_bundle(
     for dir in [&macos, &resources] {
         fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
     }
-    write_file(&contents.join("Info.plist"), info_plist(version).as_bytes())?;
+    write_file(
+        &contents.join("Info.plist"),
+        info_plist(version, built).as_bytes(),
+    )?;
     copy_file(binaries.app, &macos.join(APP_BIN))?;
     copy_file(binaries.runner, &macos.join(AEX_RUNNER_BIN))?;
     copy_file(
@@ -442,10 +446,12 @@ fn exported_type<'a>(
     ])
 }
 
-/// The bundle's `Info.plist` (XML property list).
-pub fn info_plist(version: &str) -> String {
+/// The bundle's `Info.plist` (XML property list), of a package made at `built`
+/// (seconds since 1970).
+pub fn info_plist(version: &str, built: u64) -> String {
     use Plist::{Array, Bool, String as Str};
     let bundle_version = bundle_version(version);
+    let build = bundle_build(built);
     let entries = [
         ("CFBundleName", Str(BUNDLE_NAME)),
         ("CFBundleDisplayName", Str(BUNDLE_NAME)),
@@ -453,7 +459,7 @@ pub fn info_plist(version: &str) -> String {
         ("CFBundleExecutable", Str(APP_BIN)),
         ("CFBundlePackageType", Str("APPL")),
         ("CFBundleShortVersionString", Str(bundle_version)),
-        ("CFBundleVersion", Str(bundle_version)),
+        ("CFBundleVersion", Str(&build)),
         ("CFBundleInfoDictionaryVersion", Str("6.0")),
         ("CFBundleIconFile", Str(ICON_NAME)),
         ("LSMinimumSystemVersion", Str(MIN_MACOS)),
@@ -573,6 +579,19 @@ fn bundle_version(version: &str) -> &str {
     version.split(['-', '+']).next().unwrap_or(version)
 }
 
+/// The build number of a package: when it was made (UTC), as `2026.1222.955`.
+/// Of several BAEs of one version, macOS keeps opening projects in the first
+/// one it saw; it moves to a higher build number once that one was started.
+fn bundle_build(built: u64) -> String {
+    let (year, month, day) = civil_from_days(built / 86_400);
+    let minutes = built % 86_400 / 60;
+    format!(
+        "{year}.{}.{}",
+        u32::from(month) * 100 + u32::from(day),
+        minutes / 60 * 100 + minutes % 60
+    )
+}
+
 fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -648,17 +667,17 @@ fn collect_entries(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf, bool)>
     Ok(())
 }
 
-/// Entry timestamp: `SOURCE_DATE_EPOCH` when set (reproducible builds), otherwise now (UTC).
-fn zip_timestamp() -> DateTime {
-    let secs = std::env::var("SOURCE_DATE_EPOCH")
+/// When the package is made, in seconds since 1970: `SOURCE_DATE_EPOCH` when set
+/// (reproducible builds), otherwise now.
+fn build_time() -> u64 {
+    std::env::var("SOURCE_DATE_EPOCH")
         .ok()
         .and_then(|s| s.trim().parse::<u64>().ok())
         .unwrap_or_else(|| {
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs())
-        });
-    dos_datetime(secs)
+        })
 }
 
 /// Unix seconds to a zip (MS-DOS) timestamp; out-of-range times become 1980-01-01.
@@ -696,9 +715,12 @@ fn civil_from_days(days: u64) -> (u64, u8, u8) {
 mod tests {
     use super::*;
 
+    /// 2023-11-14 22:13:20 UTC.
+    const BUILT: u64 = 1_700_000_000;
+
     #[test]
     fn plist_has_every_required_key() {
-        let xml = info_plist("0.1.0");
+        let xml = info_plist("0.1.0", BUILT);
         assert!(xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist"));
         assert!(xml.ends_with("</dict>\n</plist>\n"));
         for (key, value) in [
@@ -711,7 +733,7 @@ mod tests {
             ("CFBundleExecutable", "<string>bae</string>"),
             ("CFBundlePackageType", "<string>APPL</string>"),
             ("CFBundleShortVersionString", "<string>0.1.0</string>"),
-            ("CFBundleVersion", "<string>0.1.0</string>"),
+            ("CFBundleVersion", "<string>2023.1114.2213</string>"),
             ("CFBundleInfoDictionaryVersion", "<string>6.0</string>"),
             ("CFBundleIconFile", "<string>bae</string>"),
             ("LSMinimumSystemVersion", "<string>12.0</string>"),
@@ -744,7 +766,7 @@ mod tests {
     #[test]
     fn plutil_reads_the_document_types() {
         let path = scratch_dir("plist").join("Info.plist");
-        fs::write(&path, info_plist("0.1.0")).unwrap();
+        fs::write(&path, info_plist("0.1.0", BUILT)).unwrap();
         let plutil = |args: &[&str]| {
             let out = Command::new("plutil")
                 .args(args)
@@ -803,7 +825,30 @@ mod tests {
         assert_eq!(bundle_version("0.1.0"), "0.1.0");
         assert_eq!(bundle_version("1.2.3-alpha.1"), "1.2.3");
         assert_eq!(bundle_version("1.2.3+build.5"), "1.2.3");
-        assert!(info_plist("1.0.0-rc.1").contains("<string>1.0.0</string>"));
+        assert!(info_plist("1.0.0-rc.1", BUILT).contains("<string>1.0.0</string>"));
+    }
+
+    /// Higher with every later package, and than the 0.1.1 and 0.2.0 that had
+    /// their version here; no leading zeros.
+    #[test]
+    fn bundle_builds_grow() {
+        let day = 86_400;
+        let new_year = 1_798_761_600; // 2027-01-01 00:00 UTC
+        let builds = [
+            (new_year - 60, "2026.1231.2359"),
+            (new_year, "2027.101.0"),
+            (new_year + 5 * 60, "2027.101.5"),
+            (new_year + 9 * 3_600 + 5 * 60, "2027.101.905"),
+            (new_year + 31 * day, "2027.201.0"),
+        ];
+        let mut last = vec![0, 2, 0];
+        for (built, expected) in builds {
+            let build = bundle_build(built);
+            assert_eq!(build, expected);
+            let numbers: Vec<u32> = build.split('.').map(|n| n.parse().unwrap()).collect();
+            assert!(numbers > last, "{build}");
+            last = numbers;
+        }
     }
 
     #[test]
@@ -883,7 +928,8 @@ mod tests {
             app: &binary,
             runner: &runner,
         };
-        let app = assemble_macos_bundle(&test_workspace(&tmp), binaries, "0.1.0", &tmp).unwrap();
+        let app =
+            assemble_macos_bundle(&test_workspace(&tmp), binaries, "0.1.0", BUILT, &tmp).unwrap();
         assert_eq!(file_name(&app), "BAE.app");
         let contents = app.join("Contents");
         assert_eq!(fs::read(contents.join("MacOS/bae")).unwrap(), b"binary");
@@ -893,7 +939,7 @@ mod tests {
         );
         assert_eq!(
             fs::read_to_string(contents.join("Info.plist")).unwrap(),
-            info_plist("0.1.0")
+            info_plist("0.1.0", BUILT)
         );
         let resources = contents.join("Resources");
         assert!(resources.join("bae.icns").is_file());
