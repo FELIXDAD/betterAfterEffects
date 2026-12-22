@@ -94,7 +94,8 @@ impl AppModule for McpCliModule {
             }
             // The named versions too when a shared folder's logs hold some
             // (the workspace reads only `history.loro` otherwise).
-            let (project, history) = match m.get_one::<PathBuf>("project") {
+            let existed = (m.get_one::<PathBuf>("project")).is_some_and(|path| path.exists());
+            let (mut project, history) = match m.get_one::<PathBuf>("project") {
                 Some(path) if !path.exists() && m.get_flag("create") => {
                     let mut project = Project::new();
                     if let Some(parent) = path.parent() {
@@ -123,6 +124,12 @@ impl AppModule for McpCliModule {
                 }
             };
             bae_model::asset::project_is_at(project.location().map(bae_model::asset::Place::of));
+            // Somebody else may have it open, another agent too: a save takes in
+            // what they wrote, and two new layers of one name would become one.
+            // (Of a project made here the server tells when somebody comes.)
+            if existed {
+                project.stage.set_names_apart(true);
+            }
             let permission: Permission = m
                 .get_one::<String>("permission")
                 .expect("has default")

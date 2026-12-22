@@ -885,6 +885,7 @@ impl BaeMcpServer {
         label: Option<&str>,
         steps: Vec<Step>,
     ) -> Result<Done, AgentError> {
+        self.keep_names_apart(ws);
         let mut session = self.session.lock();
         let session = session.as_mut().expect("bound");
         let outcome = session.execute(ws, label, &steps)?;
@@ -913,6 +914,20 @@ impl BaeMcpServer {
             reply: Reply::Json(reply),
             event: Some(outcome.event),
         })
+    }
+
+    /// Once somebody has the project open that this server saves into, new prims
+    /// get names of their own: two of one name would become one when a save takes
+    /// in what they wrote. (The app, which has the project itself, does not save
+    /// here and tells its stage.)
+    fn keep_names_apart(&self, ws: &mut WorkspaceMut<'_>) {
+        let saves = self.options.autosave && ws.project.stage.name_tag().is_none();
+        if saves
+            && let Some(path) = ws.project.location()
+            && bae_model::project::team_folder(path).is_dir()
+        {
+            ws.project.stage.set_names_apart(true);
+        }
     }
 
     /// Save after an edit if configured; returns a status for the reply.
