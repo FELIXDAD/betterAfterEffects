@@ -804,14 +804,15 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   - Vertex number j of the path, the ones Detail adds included, moves to the left of the path's direction by (measured in AE 26.2.1, `sourceRectAtTime`):
     ```
     Size/2 * N(w, v, u)                                      // N: the noise of the noise() expression without its offsets
-    u = (comp time + 0.761234) * WigglesPerSecond + TemporalPhase/360 + 2.3070587183818174e-5 * (n*n mod 2^32)
+    u = (layer time + 0.761234) * WigglesPerSecond + TemporalPhase/360 + 2.3070587183818174e-5 * (n*n mod 2^32)
     v = 0.47512 + SpatialPhase/360 + 3*j * step(Correlation)   // step: text.md, AE-TXT-075
     w = 0.17312 + 0.13527589518823643 * n                    // n is a 32-bit number and wraps
     n = seed + 1;   on copy c (from 0) of a Repeater above:  n = seed + 2566 * (26 + c)
     Random Seed 0:  seed = g + own index in the group;  u += 0.15423 + 0.39812 * layer;  v += 0.56423 + 1.20816 * layer
     g = 1128400;  for each group around it, from outside:  g = (g + the group's index) * 2500 + 670300      // indices from 0
     ```
-    Every path of the group starts at j = 0 with the same n. Seeds other than 0 give the same wiggle everywhere. As in the Wiggly Selector, Wiggles/Second and Correlation keep their first keyframe's value.
+    Detail (rounded) adds that many points to every segment, evenly by length. A point goes across the line from the control point before it to the one after it; a control point that lies on it (no handle) is passed over for the next one. With Points = Smooth a curve keeps its shape: its handles are cut with it, and only a point without a handle gets one, half the piece's length long, on that line (vertices read with `sourceRectAtTime`, handles fitted to rendered frames; 60 frames compared). Zig Zag places its points the same way.
+    Every path of the group starts at j = 0 with the same n. Seeds other than 0 give the same wiggle everywhere. As in the Wiggly Selector, Wiggles/Second and Correlation hold each keyframe's value until the next one.
 - **Priority:** P1 — widely used for organic motion
 - **Owner:** bae-vector (+ bae-anim)
 - **Notes:** Not exported to Lottie (no `ty`); lottie-web/Skottie do not support it. The timing parameters behave like the text Wiggly selector (text.md, Wiggly selector).
@@ -831,11 +832,11 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   | › Position (位置) | 2D | (0,0) | any | px | wiggle magnitude |
   | › Scale (缩放) | 2D % | (0,0) (UNVERIFIED) | any | % | wiggle magnitude |
   | › Rotation (旋转) | angle | 0 | any | degrees | wiggle magnitude |
-  - Every path of the group (path p from 0), and every copy of it by a Repeater above, gets its own (x, y); Scale and Rotation use x (Scale on both axes), Position and Anchor Point both. The Anchor Point only sets what Scale and Rotation turn about: alone it does nothing (measured in AE 26.2.1):
+  - Every path, also those of groups inside, and every copy of it by a Repeater above, gets its own (x, y); Scale and Rotation use x (Scale on both axes), Position and Anchor Point both. The Anchor Point only sets what Scale and Rotation turn about: alone it does nothing (measured in AE 26.2.1):
     ```
     x = N(u, v, w);  y = N(w, u, v)                          // u, v, w as for Wiggle Paths (AE-SHP-038), but
     v = 0.47512 + SpatialPhase/360 + i * step(Correlation)     // i = 1;  on copy c (from 0) of a Repeater above:  i = 1874 + c
-    n = g + seed + p                                         // also for Random Seed 0, where seed = g + own index
+    n = g' + index' + seed                                   // g': g of the group the path is in, index': the path's index there
     point' = R(Rotation*x) · S(1 + Scale/100*x) · (point − Anchor*(x, y)) + Anchor*(x, y) + Position*(x, y)
     ```
   - Ordering semantics (Adobe): Wiggle Transform above a Repeater → all copies wiggle identically; below a Repeater → each copy gets its own random transform, with Correlation 100 % = all copies the same.
@@ -852,7 +853,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   | Size (大小) | scalar | 10 (UNVERIFIED) | any | px | amplitude; `ADBE Vector Zigzag Size`, Lottie `s` |
   | Ridges per segment (每段的背脊（译名待核）) | scalar | 5 (UNVERIFIED) | ≥ 0, rounded to integer | count | `ADBE Vector Zigzag Detail`, Lottie `r` |
   | Points (点) | enum | Corner (UNVERIFIED) | 1 Corner (边角), 2 Smooth (平滑) | — | `ADBE Vector Zigzag Points`, Lottie `pt` |
-  - Algorithm (lottie-web `ZigZagModifier`):
+  - AE 26.2.1 places the points, their direction and their handles as in Wiggle Paths (AE-SHP-038): by length, not by the Bezier parameter. For comparison, lottie-web's algorithm (`ZigZagModifier`):
     ```
     f = max(0, round(Ridges)); A = Size; dir = -1 initially
     for each sub-path (count = #segments):
@@ -871,7 +872,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
     Original vertices are also displaced (they are ridges).
 - **Priority:** P1
 - **Owner:** bae-vector
-- **Notes:** Lottie `ty: "zz"`. UNVERIFIED: whether AE spaces ridges by arc length (likely) rather than Bezier parameter (lottie-web); on curved segments the ridges differ. Adobe's help mentions "absolute or relative size", which does not match the current property list (legacy wording).
+- **Notes:** Lottie `ty: "zz"`. Adobe's help mentions "absolute or relative size", which does not match the current property list (legacy wording).
 
 ## Bezier path model
 

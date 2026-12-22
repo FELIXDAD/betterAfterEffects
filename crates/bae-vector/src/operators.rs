@@ -7,7 +7,8 @@ use crate::{
 };
 use bae_model::BezierPath;
 use kurbo::{
-    Affine, BezPath, Cap, Join, ParamCurve, ParamCurveArclen, ParamCurveDeriv, Point, Stroke, Vec2,
+    Affine, BezPath, Cap, CubicBez, Join, ParamCurve, ParamCurveArclen, ParamCurveDeriv, Point,
+    Stroke, Vec2,
 };
 use linesweeper::{BinaryOp, FillRule, binary_op};
 
@@ -63,7 +64,7 @@ pub struct Offset {
     pub copy_offset: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Wiggle {
     pub size: f64,
     pub detail: f64,
@@ -72,7 +73,20 @@ pub struct Wiggle {
     pub correlation: f64,
     pub temporal_phase: f64,
     pub spatial_phase: f64,
-    pub seed: i32,
+    pub seed: f64,
+    /// The groups around it and its own place among their items
+    /// ([`bae_anim::wiggle::Operator`]).
+    pub groups: Box<[usize]>,
+    pub index: usize,
+}
+
+/// What wiggles by itself reads beside the contents.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Clock {
+    /// Layer time.
+    pub seconds: f64,
+    /// The layer's place in its comp, 0 on top.
+    pub layer: usize,
 }
 
 fn boolean(a: &BezPath, b: &BezPath, op: BinaryOp) -> BezPath {
@@ -203,31 +217,19 @@ pub(crate) fn round(p: &BezierPath, radius: f64) -> BezierPath {
     out
 }
 
-// Value noise with smooth interpolation in time and along the contour.
-fn noise(x: f64, y: f64, seed: i32) -> f64 {
-    let lattice = |i: i32, j: i32| {
-        let mut bits =
-            (i as u32).wrapping_mul(0x9e3779b9) ^ (j as u32).wrapping_mul(0x85ebca6b) ^ seed as u32;
-        bits = (bits ^ bits >> 16).wrapping_mul(0x7feb352d);
-        bits = (bits ^ bits >> 15).wrapping_mul(0x846ca68b);
-        (bits ^ bits >> 16) as f64 / u32::MAX as f64 * 2.0 - 1.0
-    };
-    let (i, j) = (x.floor() as i32, y.floor() as i32);
-    let mix = |a, b, t: f64| a + (b - a) * t * t * (3.0 - 2.0 * t);
-    let fx = x - x.floor();
-    mix(
-        mix(lattice(i, j), lattice(i.wrapping_add(1), j), fx),
-        mix(
-            lattice(i, j.wrapping_add(1)),
-            lattice(i.wrapping_add(1), j.wrapping_add(1)),
-            fx,
-        ),
-        y - y.floor(),
-    )
+/// A handle of a point [`ridges`] places, in the path's direction.
+#[derive(Clone, Copy)]
+enum Handle {
+    Own(Vec2),
+    /// This long on the line across which the point goes.
+    Along(f64),
 }
 
 /// Zig Zag and Wiggle Paths place Detail intermediate points on each segment,
-/// independent of its length. At original corners AE uses the neighbour chord.
+/// independent of its length, and move every point across the path. As AE
+/// 26.2.1 does it (`sourceRectAtTime` of single vertices): a vertex goes
+/// across the line between the control points before and after it; one that
+/// falls on it (no handle) is passed over for the next.
 fn ridges(
     p: &BezierPath,
     detail: f64,
@@ -239,59 +241,91 @@ fn ridges(
         closed: p.closed,
         ..Default::default()
     };
-    let n = p.vertices.len();
-    for (k, seg) in to_bez_path(p).segments().enumerate() {
-        let length = seg.arclen(0.01);
-        if length == 0.0 {
-            continue;
+    // Each segment with its length.
+    let segments: Vec<(CubicBez, f64)> = to_bez_path(p)
+        .segments()
+        .map(|s| s.to_cubic())
+        .map(|s| (s, s.arclen(0.01)))
+        .filter(|(_, length)| *length > 0.0)
+        .collect();
+    let after = |s: &CubicBez| if s.p1 != s.p0 { s.p1 } else { s.p2 };
+    let before = |s: &CubicBez| if s.p2 != s.p3 { s.p2 } else { s.p1 };
+    // Where point `j` of a segment is on it.
+    let at = |(s, length): &(CubicBez, f64), j: usize| match j {
+        0 => 0.0,
+        j if j == steps => 1.0,
+        j => s.inv_arclen(length * j as f64 / steps as f64, 0.01),
+    };
+    // The handle at `t` of the piece of a segment from `t0` to `t1`: the
+    // curve's own, or half the piece's length along the line across which
+    // the point goes where the curve has none.
+    let handle = |(s, length): &(CubicBez, f64), t0: f64, t1: f64, t: f64| {
+        let own = s.deriv().eval(t).to_vec2() * ((t1 - t0) / 3.0);
+        if (s.p1 == s.p0 && s.p2 == s.p3) || own.hypot2() < 1e-18 {
+            Handle::Along(length / (2 * steps) as f64)
+        } else {
+            Handle::Own(own)
         }
-        let here = seg.start();
-        let next = seg.end();
-        let prev = point(
-            p.vertices[if k == 0 && !p.closed {
-                0
+    };
+    let mut add = |at: Point, line: Vec2, incoming: Handle, outgoing: Handle| {
+        let d = if line.hypot2() > 0.0 {
+            line.normalize()
+        } else {
+            Vec2::ZERO
+        };
+        let tip = at + Vec2::new(-d.y, d.x) * displacement(out.vertices.len());
+        let vector = |h| match h {
+            _ if !smooth => Vec2::ZERO,
+            Handle::Own(v) => v,
+            Handle::Along(length) => d * length,
+        };
+        vertex(&mut out, tip, -vector(incoming), vector(outgoing));
+    };
+    // The segment before, and the handle its last piece ends with.
+    let mut last = segments.last().filter(|_| p.closed);
+    let mut incoming = last.map_or(Handle::Along(0.0), |s| {
+        handle(s, at(s, steps - 1), 1.0, 1.0)
+    });
+    for segment in &segments {
+        let (s, _) = segment;
+        for j in 0..steps {
+            let (t, next) = (at(segment, j), at(segment, j + 1));
+            let line = if j == 0 {
+                after(s) - last.map_or(s.p0, |(l, _)| before(l))
             } else {
-                (k + n - 1) % n
-            }],
-        );
-        let chord = here.distance(next);
-        let last_open = !p.closed && k + 2 == n;
-        for j in 0..steps + usize::from(last_open) {
-            let t = seg.inv_arclen(length * j as f64 / steps as f64, 0.01);
-            let direction = if j == 0 && prev != next {
-                next - prev
-            } else if j == steps {
-                next - here
-            } else {
-                seg.to_cubic().deriv().eval(t).to_vec2()
+                s.deriv().eval(t).to_vec2()
             };
-            let d = if direction.hypot2() > 0.0 {
-                direction.normalize()
-            } else {
-                Vec2::ZERO
-            };
-            let tip = seg.eval(t) + Vec2::new(-d.y, d.x) * displacement(k * steps + j);
-            let handle = if smooth {
-                d / (2 * steps) as f64
-            } else {
-                Vec2::ZERO
-            };
-            let incoming = if j == 0 { prev.distance(here) } else { chord };
-            vertex(&mut out, tip, -handle * incoming, handle * chord);
+            add(s.eval(t), line, incoming, handle(segment, t, next, t));
+            incoming = handle(segment, t, next, next);
         }
+        last = Some(segment);
+    }
+    if let Some((s, _)) = last.filter(|_| !p.closed) {
+        add(s.p3, s.p3 - before(s), incoming, Handle::Along(0.0));
     }
     out
 }
 
 impl Wiggle {
-    pub(crate) fn apply(&self, p: &BezierPath, time: f64) -> BezierPath {
+    /// `p` wiggled, or the `copy` of it a Repeater above makes (AE-SHP-038).
+    pub(crate) fn apply(&self, p: &BezierPath, clock: Clock, copy: Option<usize>) -> BezierPath {
         if self.size == 0.0 {
             return p.clone();
         }
-        let time = time * self.frequency + self.temporal_phase / 360.0;
+        let wiggle = bae_anim::wiggle::Operator {
+            seconds: clock.seconds,
+            per_second: self.frequency,
+            correlation: self.correlation,
+            temporal_phase: self.temporal_phase,
+            spatial_phase: self.spatial_phase,
+            random_seed: self.seed,
+            layer: clock.layer,
+            groups: &self.groups,
+            index: self.index,
+        };
+        // To the path's left, `ridges`' displacement being to its right.
         ridges(p, self.detail, self.smooth, |i| {
-            let phase = i as f64 * (1.0 - self.correlation / 100.0) + self.spatial_phase / 360.0;
-            0.5 * self.size * noise(time, phase, self.seed)
+            -0.5 * self.size * wiggle.vertex(i, copy)
         })
     }
 }
@@ -387,4 +421,150 @@ pub fn parameter_attr(match_name: &str) -> String {
         _ => "ae:",
     };
     format!("{prefix}{}", match_name.replace(' ', "_"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wiggle(size: f64, detail: f64, smooth: bool) -> Wiggle {
+        Wiggle {
+            size,
+            detail,
+            smooth,
+            frequency: 0.0,
+            correlation: 100.0,
+            temporal_phase: 0.0,
+            spatial_phase: 0.0,
+            seed: 1.0,
+            groups: [0].into(),
+            index: 1,
+        }
+    }
+
+    /// Where the vertices go, by the bounds AE 26.2.1 gives (`sourceRectAtTime`)
+    /// for paths with and without handles. With this seed and Correlation
+    /// 100 % every vertex moves 48.27 to the path's right.
+    #[test]
+    fn vertices_go_across_the_line_between_control_points() {
+        const Z: [f64; 2] = [0.0; 2];
+        const DOWN: [[f64; 2]; 2] = [[0.0, 0.0], [1000.0, 1000.0]];
+        const MID: [[f64; 2]; 3] = [[0.0, 1000.0], [1000.0, 0.0], [900.0, 3000.0]];
+        const FIRST: [[f64; 2]; 3] = [[1000.0, 0.0], [900.0, 3000.0], [0.0, 1000.0]];
+        type Case<'a> = (
+            &'a str,
+            (&'a [[f64; 2]], &'a [[f64; 2]], &'a [[f64; 2]]),
+            f64,
+            bool,
+            [f64; 4],
+        );
+        let cases: [Case<'_>; 10] = [
+            (
+                "line",
+                (&DOWN, &[Z, Z], &[Z, Z]),
+                0.0,
+                false,
+                [-34.1323, 34.1323, 1000.0, 1000.0],
+            ),
+            (
+                "handle out",
+                (&DOWN, &[[300.0, 0.0], Z], &[Z, Z]),
+                0.0,
+                false,
+                [0.0, 48.2704, 960.4554, 979.4109],
+            ),
+            (
+                "handle in",
+                (&DOWN, &[Z, Z], &[Z, [0.0, -300.0]]),
+                0.0,
+                false,
+                [-27.6812, 39.5446, 979.4109, 960.4554],
+            ),
+            (
+                "no handle in the middle",
+                (&MID, &[Z; 3], &[Z; 3]),
+                0.0,
+                false,
+                [34.1323, 19.8085, 921.8488, 2978.5834],
+            ),
+            (
+                "one in",
+                (&MID, &[Z; 3], &[Z, [-300.0, 0.0], Z]),
+                0.0,
+                false,
+                [39.5446, 3.2109, 912.2919, 2995.181],
+            ),
+            (
+                "one out",
+                (&MID, &[Z, [0.0, 300.0], Z], &[Z; 3]),
+                0.0,
+                false,
+                [34.1323, 39.5446, 993.549, 2958.6688],
+            ),
+            (
+                "both",
+                (&MID, &[Z, [0.0, 600.0], Z], &[Z, [-300.0, 0.0], Z]),
+                0.0,
+                false,
+                [39.5446, 21.5871, 917.2811, 2976.4033],
+            ),
+            (
+                "closed",
+                (&FIRST, &[Z; 3], &[Z; 3]),
+                0.0,
+                true,
+                [48.2436, 19.8085, 907.7376, 2946.0592],
+            ),
+            (
+                "closed, handles",
+                (&FIRST, &[[0.0, 300.0], Z, Z], &[[-300.0, 0.0], Z, Z]),
+                0.0,
+                true,
+                [48.1635, 34.1323, 917.7042, 2926.323],
+            ),
+            (
+                "a point on a curve",
+                (&DOWN, &[[1600.0, -200.0], Z], &[Z, [0.0, -300.0]]),
+                1.0,
+                false,
+                [5.9872, 47.8976, 945.7424, 952.1024],
+            ),
+        ];
+        for (name, (vertices, out_tangents, in_tangents), detail, closed, ae) in cases {
+            let path = BezierPath {
+                vertices: vertices.to_vec(),
+                in_tangents: in_tangents.to_vec(),
+                out_tangents: out_tangents.to_vec(),
+                closed,
+                feather: Vec::new(),
+            };
+            let got = wiggle(200.0, detail, false).apply(&path, Clock::default(), None);
+            let edge = |d: usize, pick: fn(f64, f64) -> f64| {
+                got.vertices.iter().map(|v| v[d]).reduce(pick).unwrap()
+            };
+            let (x, y) = (edge(0, f64::min), edge(1, f64::min));
+            let rect = [x, y, edge(0, f64::max) - x, edge(1, f64::max) - y];
+            for (got, ae) in rect.iter().zip(ae) {
+                assert!((got - ae).abs() < 2e-3, "{name}: {rect:?}, AE {ae}");
+            }
+        }
+    }
+
+    /// Points = Smooth keeps a curve's shape: its handles are cut with it.
+    /// Only where it has none a handle of half the piece's length is added
+    /// (120 here; fitted to AE 26.2.1's frames).
+    #[test]
+    fn smooth_points_keep_the_curves_handles() {
+        let path = BezierPath {
+            vertices: vec![[-110.0, 0.0], [110.0, 0.0]],
+            in_tangents: vec![[0.0; 2]; 2],
+            out_tangents: vec![[60.0, -90.0], [0.0; 2]],
+            closed: false,
+            feather: Vec::new(),
+        };
+        let got = wiggle(1e-6, 0.0, true).apply(&path, Clock::default(), None);
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.2;
+        assert!(near(got.out_tangents[0], [60.0, -90.0]), "{got:?}");
+        assert!(near(got.in_tangents[1], [-104.7, -58.9]), "{got:?}");
+    }
 }

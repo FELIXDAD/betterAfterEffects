@@ -226,35 +226,36 @@ impl ShapeGroup {
     /// (`enabled = false`) are skipped; problems are appended to `warnings`.
     pub fn from_evaluated(contents: &[EvaluatedPrim], warnings: &mut Vec<String>) -> Self {
         let mut root = ShapeGroup::new();
-        parse_items(contents, &mut root.items, warnings, 0);
+        parse_items(contents, &mut root.items, warnings, &mut Vec::new());
         root
     }
 }
 
 const MAX_DEPTH: usize = 64;
 
+/// `groups`: the way here, each group by its place among its parent's items.
 fn parse_items(
     prims: &[EvaluatedPrim],
     out: &mut Vec<ShapeItem>,
     warnings: &mut Vec<String>,
-    depth: usize,
+    groups: &mut Vec<usize>,
 ) {
-    if depth > MAX_DEPTH {
+    if groups.len() > MAX_DEPTH {
         warnings.push("shape groups nested too deeply".to_owned());
         return;
     }
-    for prim in prims {
+    for (index, prim) in prims.iter().enumerate() {
         if prim.get("enabled").and_then(Value::as_bool) == Some(false) {
             continue;
         }
         let a = Attrs(prim);
         let Some(ty) = &prim.prim_type else {
             // Untyped prims are folders of items (e.g. a group's `contents`).
-            parse_items(&prim.children, out, warnings, depth + 1);
+            parse_items(&prim.children, out, warnings, groups);
             continue;
         };
         let item = if *ty == PrimType::FOLDER {
-            parse_items(&prim.children, out, warnings, depth + 1);
+            parse_items(&prim.children, out, warnings, groups);
             continue;
         } else if *ty == PrimType::SHAPE_GROUP {
             let mut group = ShapeGroup {
@@ -271,7 +272,9 @@ fn parse_items(
                 blend: a.blend(warnings),
                 items: Vec::new(),
             };
-            parse_items(&prim.children, &mut group.items, warnings, depth + 1);
+            groups.push(index);
+            parse_items(&prim.children, &mut group.items, warnings, groups);
+            groups.pop();
             ShapeItem::Group(group)
         } else if *ty == PrimType::PATH {
             let source = match prim.get("path") {
@@ -346,7 +349,7 @@ fn parse_items(
                 composite: a.composite(),
             })
         } else if *ty == PrimType::SHAPE_OPERATOR {
-            ShapeItem::Operator(parse_operator(&a, warnings))
+            ShapeItem::Operator(parse_operator(&a, warnings, groups, index))
         } else {
             warnings.push(format!(
                 "{}: `{}` is not a shape item",
@@ -359,7 +362,12 @@ fn parse_items(
     }
 }
 
-fn parse_operator(a: &Attrs<'_>, warnings: &mut Vec<String>) -> Operator {
+fn parse_operator(
+    a: &Attrs<'_>,
+    warnings: &mut Vec<String>,
+    groups: &[usize],
+    index: usize,
+) -> Operator {
     let token = a
         .token("match_name")
         .or_else(|| a.token("operator"))
@@ -462,7 +470,9 @@ fn parse_operator(a: &Attrs<'_>, warnings: &mut Vec<String>) -> Operator {
                 "wiggle_paths:spatial_phase",
                 0.0,
             ),
-            seed: number("ADBE Vector Random Seed", "wiggle_paths:seed", 0.0) as i32,
+            seed: number("ADBE Vector Random Seed", "wiggle_paths:seed", 0.0),
+            groups: groups.into(),
+            index,
         }),
         "ADBE Vector Filter - Zigzag" | "zig_zag" => Operator::Zigzag {
             size: number("ADBE Vector Zigzag Size", "zig_zag:size", 5.0),

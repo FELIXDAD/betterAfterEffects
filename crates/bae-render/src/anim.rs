@@ -969,9 +969,7 @@ impl AnimEvaluator {
             LayerSource::None if l.kind == LayerKind::Shape => Ok(self.reuse(l, |l| {
                 custom(SHAPE_PROVIDER, l, |h| {
                     hash_prims(&l.contents, h);
-                    if has_wiggle(&l.contents) {
-                        l.layer_time.hash(h);
-                    }
+                    wiggle_clock(l).hash(h);
                 })
             })),
             // A Photoshop text layer retains original footage for its inherited styles.
@@ -1293,10 +1291,7 @@ fn custom(provider: &str, l: &EvaluatedLayer, hash: impl FnOnce(&mut FxHasher)) 
 fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
     a.kind == b.kind
         && match b.kind {
-            LayerKind::Shape => {
-                a.contents == b.contents
-                    && (a.layer_time == b.layer_time || !has_wiggle(&b.contents))
-            }
+            LayerKind::Shape => a.contents == b.contents && wiggle_clock(a) == wiggle_clock(b),
             LayerKind::Text => {
                 a.text == b.text
                     && a.text_fill_and_stroke == b.text_fill_and_stroke
@@ -1310,19 +1305,32 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
         }
 }
 
-fn has_wiggle(prims: &[EvaluatedPrim]) -> bool {
-    prims.iter().any(|p| {
-        matches!(
-            p.get("match_name")
-                .or_else(|| p.get("operator"))
-                .and_then(bae_model::Value::as_str),
-            Some("ADBE Vector Filter - Roughen" | "wiggle_paths" | "roughen")
-        ) && p
-            .f64("ae:ADBE_Vector_Temporal_Freq")
-            .or_else(|| p.f64("wiggle_paths:frequency"))
-            != Some(0.0)
-            || has_wiggle(&p.children)
-    })
+/// What a shape layer's Wiggle Paths read beside its contents: the layer time
+/// (`None`: they stand still) and the layer's place in the comp. `None`: it
+/// has none.
+fn wiggle_clock(l: &EvaluatedLayer) -> Option<(Option<Time>, usize)> {
+    /// Whether they move.
+    fn wiggles(prims: &[EvaluatedPrim]) -> Option<bool> {
+        prims
+            .iter()
+            .filter_map(|p| {
+                let own = matches!(
+                    p.get("match_name")
+                        .or_else(|| p.get("operator"))
+                        .and_then(bae_model::Value::as_str),
+                    Some("ADBE Vector Filter - Roughen" | "wiggle_paths" | "roughen")
+                )
+                .then(|| {
+                    p.f64("ae:ADBE_Vector_Temporal_Freq")
+                        .or_else(|| p.f64("wiggle_paths:frequency"))
+                        != Some(0.0)
+                });
+                own.max(wiggles(&p.children))
+            })
+            .max()
+    }
+    let moves = wiggles(&l.contents)?;
+    Some((moves.then_some(l.layer_time), l.index))
 }
 
 fn hash_prims(prims: &[EvaluatedPrim], h: &mut FxHasher) {

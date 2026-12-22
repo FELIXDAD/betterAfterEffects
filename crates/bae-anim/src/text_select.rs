@@ -258,7 +258,7 @@ impl Ease {
 }
 
 /// Wiggly Selector (AE-TXT-075): AE's noise between Min and Max Amount.
-/// `time` (the comp time, seconds) is set by the evaluator.
+/// `time` (the layer time, seconds) is set by the evaluator.
 fn wiggly(s: &EvaluatedPrim, place: Place, count: usize) -> Vec<[f64; 3]> {
     let f = |a: &str, d: f64| s.f64(a).unwrap_or(d);
     let (lo, hi) = (
@@ -406,7 +406,7 @@ mod tests {
         };
         let still = ("wiggles_per_second", 0.0);
         for (attrs, place, unit, ae) in [
-            // Two a second, on the comp's clock.
+            // Two a second.
             (
                 &[("random_seed", 1.0), ("time", 0.0)][..],
                 (0, 0),

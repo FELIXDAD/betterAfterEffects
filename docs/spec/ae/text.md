@@ -1343,7 +1343,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 
   ```
   // N(a, b, c): the noise of the noise() expression without its offsets (expressions-compat.md)
-  u = (comp time + 0.761234) * WigglesPerSecond + TemporalPhase/360
+  u = (layer time + 0.761234) * WigglesPerSecond + TemporalPhase/360
   v = 0.47512 + SpatialPhase/360 + i * step(Correlation)                // unit i from 0
   w = 0.17312 + 0.1352758951882704 * seed
   Random Seed 0:  u += 0.56423;  v += 0.15423;  seed = 1769968 + 2500 * animator + selector   // both from 0
@@ -1354,8 +1354,8 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   ```
   - Measured in AE 26.2.1 by where `sourceRectAtTime` finds a character whose Position the selector moves: rate, both phases, Correlation 0–100 %, characters 1, 2, 3 and 6, seeds 1–10000, seed 0 of five animators with four selectors, Amounts, Lock Dimensions, all within 1e-10. z from rendered frames of per-character 3D text (within 1e-3, the measurement's).
   - The noise is mostly within ±1 but reaches about ±1.3: a Wiggly Selector alone goes past its Min and Max Amount.
-  - The clock is the comp's: the layer's start, in point and stretch do not matter.
-  - Wiggles/Second and Correlation keep their first keyframe's value for the whole time. The phases, Amounts and Random Seed (rounded) follow their keyframes.
+  - The clock is the layer's: moving the layer moves its wiggle along, and stretch slows it (seen in rendered frames; the time `sourceRectAtTime` takes is on that clock too).
+  - Wiggles/Second and Correlation hold each keyframe's value until the next one, whatever its interpolation. The phases, Amounts and Random Seed (rounded) follow their keyframes.
   - The layer does not matter for seed 0.
 - **Priority:** P1
 - **Owner:** bae-text (+ bae-anim)

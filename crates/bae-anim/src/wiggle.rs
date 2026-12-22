@@ -8,7 +8,7 @@
 use crate::expr::noise::lattice;
 use crate::text_select::Place;
 
-/// Seconds AE adds to the comp time.
+/// Seconds AE adds to the layer time.
 const TIME_START: f64 = 0.761234;
 /// Between two dimensions, across the noise.
 const DIMENSIONS_APART: f64 = 0.395_710_498_2;
@@ -30,7 +30,7 @@ pub fn noise(time: f64, space: f64, seed: f64, apart: f64) -> [f64; 3] {
     ]
 }
 
-/// Along the noise's time axis: Wiggles/Second at the comp time `seconds`,
+/// Along the noise's time axis: Wiggles/Second at the layer time `seconds`,
 /// and the Temporal Phase in degrees.
 pub fn time(seconds: f64, per_second: f64, phase: f64) -> f64 {
     (seconds + TIME_START) * per_second + phase / 360.0
@@ -49,7 +49,7 @@ pub fn unit_step(correlation: f64) -> f64 {
 /// A Wiggly Selector at one time.
 #[derive(Clone, Copy, Debug)]
 pub struct Selector {
-    /// Comp time, seconds.
+    /// Layer time, seconds.
     pub seconds: f64,
     pub per_second: f64,
     /// Percent.
@@ -81,11 +81,21 @@ impl Selector {
     }
 }
 
+/// The number AE makes of the way into a group (it wraps).
+fn group_number(groups: &[usize]) -> u32 {
+    groups.iter().fold(1_128_400, |number: u32, &group| {
+        number
+            .wrapping_add(group as u32)
+            .wrapping_mul(2500)
+            .wrapping_add(670_300)
+    })
+}
+
 /// A Wiggle Paths or Wiggle Transform at one time, with its place in the
 /// layer (every index from 0).
 #[derive(Clone, Copy, Debug)]
 pub struct Operator<'a> {
-    /// Comp time, seconds.
+    /// Layer time, seconds.
     pub seconds: f64,
     pub per_second: f64,
     /// Percent.
@@ -97,21 +107,22 @@ pub struct Operator<'a> {
     /// The layer in its comp; only Random Seed 0 depends on it.
     pub layer: usize,
     /// The groups around it, outermost first, each by its index in the one
-    /// around it.
+    /// around it (every item counts, turned off or not).
     pub groups: &'a [usize],
     /// Its own index in its group; only Random Seed 0 depends on it.
     pub index: usize,
 }
 
 impl Operator<'_> {
-    /// Wiggle Transform on the group's `path`, or on the `copy` of it that a
-    /// Repeater above makes: x and y. Position and Anchor Point take both,
-    /// Scale and Rotation x; the path turns and scales about the anchor.
-    pub fn transform(&self, path: usize, copy: Option<usize>) -> [f64; 2] {
-        let group = self.group();
-        let number = group
-            .wrapping_add(self.seed(group))
-            .wrapping_add(path as u32);
+    /// Wiggle Transform on the path item at `index` of the group that
+    /// `groups` lead to (as in [`Operator`]; it may be inside the operator's
+    /// own), or on the `copy` of it that a Repeater above makes: x and y.
+    /// Position and Anchor Point take both, Scale and Rotation x; the path
+    /// turns and scales about the anchor.
+    pub fn transform(&self, groups: &[usize], index: usize, copy: Option<usize>) -> [f64; 2] {
+        let number = group_number(groups)
+            .wrapping_add(index as u32)
+            .wrapping_add(self.seed());
         let unit = copy.map_or(1, |copy| 1874 + copy);
         let [x, y, _] = self.noise(number, unit);
         [x, y]
@@ -122,25 +133,15 @@ impl Operator<'_> {
     /// makes: how far to its left it goes, in half Sizes.
     pub fn vertex(&self, vertex: usize, copy: Option<usize>) -> f64 {
         let number = self
-            .seed(self.group())
+            .seed()
             .wrapping_add(copy.map_or(1, |copy| 2566 * (copy as u32 + 26)));
         self.noise(number, 3 * vertex)[2]
     }
 
-    /// The number AE makes of the groups around it (it wraps).
-    fn group(&self) -> u32 {
-        self.groups.iter().fold(1_128_400, |number: u32, &group| {
-            number
-                .wrapping_add(group as u32)
-                .wrapping_mul(2500)
-                .wrapping_add(670_300)
-        })
-    }
-
     /// Random Seed, or its own number for 0.
-    fn seed(&self, group: u32) -> u32 {
+    fn seed(&self) -> u32 {
         match self.random_seed.round() as u32 {
-            0 => group.wrapping_add(self.index as u32),
+            0 => group_number(self.groups).wrapping_add(self.index as u32),
             seed => seed,
         }
     }
@@ -197,7 +198,7 @@ mod tests {
             (place(0, &[2], 1, 2.0), -0.39458804, 0.3149848),
             (place(0, &[], 1, 1.0), 0.64995239, 0.15609529),
         ] {
-            let [gx, gy] = o.transform(0, None);
+            let [gx, gy] = o.transform(o.groups, 0, None);
             near(gx, x, &format!("{o:?} x"));
             near(gy, y, &format!("{o:?} y"));
         }
@@ -211,7 +212,7 @@ mod tests {
         ] {
             near(o.vertex(0, None), left, &format!("{o:?}"));
         }
-        // The comp's clock, two a second.
+        // Two a second.
         let running = Operator {
             seconds: 0.63,
             per_second: 2.0,
@@ -219,7 +220,11 @@ mod tests {
             random_seed: 1.0,
             ..STILL
         };
-        near(running.transform(0, None)[0], -0.29692447, "transform");
+        near(
+            running.transform(&[0], 0, None)[0],
+            -0.29692447,
+            "transform",
+        );
         near(running.vertex(0, None), -0.10216024, "paths");
         // A group's second path; a Repeater's second and third copy.
         let one = |correlation, temporal_phase| Operator {
@@ -228,12 +233,27 @@ mod tests {
             random_seed: 1.0,
             ..STILL
         };
-        let [x, y] = one(75.0, 226.8).transform(1, None);
+        let [x, y] = one(75.0, 226.8).transform(&[0], 1, None);
         near(x, 0.2062666, "second path");
         near(y, -0.2305918, "second path");
         // AE keeps 63.7 % in single precision, which shows at unit 1875.
-        let x = one(63.7, 252.0).transform(0, Some(1))[0];
+        let x = one(63.7, 252.0).transform(&[0], 0, Some(1))[0];
         assert!((x + 0.20624805).abs() < 2e-5, "copy: {x}");
         near(one(100.0, 252.0).vertex(0, Some(2)), 0.42656445, "copy");
+        // A path in a group inside the operator's, on seed 1 and on 0.
+        let inside = |random_seed| Operator {
+            random_seed,
+            ..one(50.0, 252.0)
+        };
+        near(
+            inside(1.0).transform(&[0, 0], 0, None)[0],
+            0.32429898,
+            "a group inside",
+        );
+        near(
+            inside(0.0).transform(&[0, 0], 0, None)[0],
+            -0.84450757,
+            "a group inside, seed 0",
+        );
     }
 }

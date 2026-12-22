@@ -24,7 +24,7 @@ use kurbo::{Affine, BezPath, Rect, Shape};
 use rustc_hash::FxHasher;
 
 use crate::content::{Operator, ShapeGroup, ShapeItem};
-use crate::operators;
+use crate::operators::{self, Clock};
 use crate::ops::trim_shapes;
 use crate::paint::{
     BlendMode, Brush, Composite, FillRule, Paint, PaintKind, StrokeStyle, hash_f64,
@@ -234,13 +234,13 @@ impl VectorScene {
     /// Evaluates a shape layer's contents (the root group; its own transform,
     /// opacity and blend mode are applied like any group's).
     pub fn from_group(root: &ShapeGroup) -> Self {
-        Self::at_time(root, 0.0)
+        Self::at(root, Clock::default())
     }
 
-    /// Evaluate auto-animated operators at the specified layer time in seconds.
-    pub fn at_time(root: &ShapeGroup, seconds: f64) -> Self {
+    /// [`Self::from_group`] with what wiggles by itself at `clock`.
+    pub fn at(root: &ShapeGroup, clock: Clock) -> Self {
         let mut b = Builder {
-            seconds,
+            clock,
             slots: Vec::new(),
         };
         let plan = b.plan_group(&root.items, false);
@@ -344,6 +344,8 @@ fn wrap_group(mut items: Vec<DrawItem>, opacity_percent: f64, blend: BlendMode) 
 #[derive(Debug)]
 struct Slot {
     path: BezPath,
+    /// Which copy of a Repeater it belongs to.
+    copy: Option<usize>,
 }
 
 /// A path slot visible in a group: slot index and slot space → group space.
@@ -376,7 +378,7 @@ enum PlanEntry {
 
 #[derive(Default)]
 struct Builder {
-    seconds: f64,
+    clock: Clock,
     slots: Vec<Slot>,
 }
 
@@ -410,6 +412,9 @@ impl Builder {
             let count = r.copies.ceil() as usize;
             for copy in 0..count {
                 let sub = self.plan_group(&items[..i], suppress_at[i]);
+                for &(id, _) in &sub.open {
+                    self.slots[id].copy = Some(copy);
+                }
                 let matrix = r.transform(copy);
                 plan.open
                     .extend(sub.open.iter().map(|&(id, a)| (id, matrix * a)));
@@ -431,6 +436,7 @@ impl Builder {
                 ShapeItem::Path(p) => {
                     self.slots.push(Slot {
                         path: p.to_bez_path(),
+                        copy: None,
                     });
                     plan.open.push((self.slots.len() - 1, Affine::IDENTITY));
                 }
@@ -484,6 +490,7 @@ impl Builder {
                 }
                 self.slots.push(Slot {
                     path: operators::merge(&shapes, *mode),
+                    copy: None,
                 });
                 *open = vec![(self.slots.len() - 1, Affine::IDENTITY)];
             }
@@ -510,7 +517,9 @@ impl Builder {
                                     detail,
                                     smooth,
                                 } => p = operators::zigzag(&p, *size, *detail, *smooth),
-                                Operator::Wiggle(w) => p = w.apply(&p, self.seconds),
+                                Operator::Wiggle(w) => {
+                                    p = w.apply(&p, self.clock, self.slots[id].copy)
+                                }
                                 _ => unreachable!(),
                             }
                             append_bezier(&p, &mut out);

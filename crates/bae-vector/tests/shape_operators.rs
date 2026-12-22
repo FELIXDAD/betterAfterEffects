@@ -52,7 +52,13 @@ fn scene(items: &[EvaluatedPrim], time: f64) -> VectorScene {
     let mut warnings = vec![];
     let group = ShapeGroup::from_evaluated(items, &mut warnings);
     assert!(warnings.is_empty(), "{warnings:?}");
-    VectorScene::at_time(&group, time)
+    VectorScene::at(
+        &group,
+        bae_vector::Clock {
+            seconds: time,
+            layer: 0,
+        },
+    )
 }
 
 fn coverage(items: &[EvaluatedPrim], time: f64) -> Vec<u8> {
@@ -187,7 +193,6 @@ fn ae_operator_frames() {
             / sum;
         eprintln!("{name}: {error:.6}");
         let tolerance = match name.as_str() {
-            "wiggle" => 0.24, // Same distribution and timing; different seeded noise.
             "twist180" => 0.03,
             "pucker" => 0.015,
             _ => 0.01,
@@ -212,7 +217,9 @@ fn wiggle_phase_drives_a_stationary_seeded_contour() {
             time,
         )
     };
-    let frozen = [("Temporal Freq", 0.0), ("Temporal Phase", 180.0)];
+    // AE's clock starts at 0.761234 s: two a second make this phase of 0.25 s.
+    let phase = (0.25 + 0.761234) * 2.0 * 360.0;
+    let frozen = [("Temporal Freq", 0.0), ("Temporal Phase", phase)];
     assert_eq!(render(&frozen, 0.0), render(&frozen, 1.0));
     assert_eq!(render(&frozen, 1.0), render(&[], 0.25));
     for parameter in [
