@@ -15,7 +15,7 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bae_gpu::{GpuContext, GpuError, wgpu};
 use parking_lot::{Condvar, Mutex};
@@ -26,6 +26,11 @@ const PART: usize = 48;
 
 /// Parts finished at the same time.
 const THREADS: usize = 3;
+
+/// A paced part is submitted after this long even if the GPU seems to be at the
+/// ones before it still: waiting only lets the UI's frames in between. Long, as
+/// parts piled up on the GPU would hold the UI's frames back.
+const LONGEST_WAIT: Duration = Duration::from_secs(2);
 
 struct Part {
     /// Parts are submitted in this order.
@@ -57,6 +62,16 @@ struct Shared {
     slice: AtomicUsize,
 }
 
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            state: Mutex::default(),
+            turn: Condvar::new(),
+            slice: AtomicUsize::new(4),
+        }
+    }
+}
+
 /// The threads, started by the first frame that needs them.
 #[derive(Default)]
 pub(crate) struct Submitter(Option<(mpsc::Sender<Part>, Arc<Shared>)>);
@@ -64,11 +79,7 @@ pub(crate) struct Submitter(Option<(mpsc::Sender<Part>, Arc<Shared>)>);
 impl Submitter {
     fn started(&mut self, gpu: &Arc<GpuContext>) -> &(mpsc::Sender<Part>, Arc<Shared>) {
         self.0.get_or_insert_with(|| {
-            let shared = Arc::new(Shared {
-                state: Mutex::default(),
-                turn: Condvar::new(),
-                slice: AtomicUsize::new(4),
-            });
+            let shared = Arc::new(Shared::default());
             let (parts, received) = mpsc::channel();
             let received = Arc::new(Mutex::new(received));
             for _ in 0..THREADS {
@@ -160,7 +171,7 @@ fn run(gpu: &GpuContext, parts: &Mutex<mpsc::Receiver<Part>>, shared: &Shared) {
         let done = finished.and_then(|_| {
             catch(&mut || {
                 let ready = if part.paced {
-                    paced.ready(gpu, part.nodes, &shared.slice)
+                    paced.ready(gpu, part.number, part.nodes, shared)
                 } else {
                     Ok(())
                 };
@@ -193,24 +204,36 @@ struct Paced {
 }
 
 impl Paced {
-    /// `nodes` more are about to be submitted: waits for the ones before, if
-    /// together they are more than the GPU should have at once.
+    /// `nodes` more (part `number`) are about to be submitted: waits for the
+    /// ones before, if together they are more than the GPU should have at once.
     fn ready(
         &mut self,
         gpu: &GpuContext,
+        number: u64,
         nodes: usize,
-        slice: &AtomicUsize,
+        shared: &Shared,
     ) -> Result<(), GpuError> {
+        let slice = &shared.slice;
         let most = slice.load(Ordering::Relaxed);
         if let Some(since) = self.since
             && self.nodes + nodes > most
         {
             let mut end = None;
-            gpu.wait_until(|| {
+            let began = Instant::now();
+            gpu.wait_until_or_idle(|idle| {
                 end = self.done.get().copied();
-                end.is_some()
+                if end.is_none() && !idle && began.elapsed() > LONGEST_WAIT {
+                    tracing::warn!(
+                        "part {number} waited {:?} for the GPU to do {} nodes, {} parts left",
+                        began.elapsed(),
+                        self.nodes,
+                        shared.state.lock().sent - number,
+                    );
+                    end = Some(Instant::now());
+                }
+                end.is_some() || idle
             })?;
-            let took = end.map_or(Default::default(), |end| end.duration_since(since));
+            let took = end.unwrap_or_else(Instant::now).duration_since(since);
             slice.store(adapted(most, took.as_secs_f64() * 1e3), Ordering::Relaxed);
             *self = Self::default();
         }
@@ -253,6 +276,22 @@ mod tests {
         assert!((3.0..=8.0).contains(&(most as f64 * 0.2)), "{most}");
         assert_eq!(adapted(1, 50.0), 1);
         assert_eq!(adapted(512, 0.1), 512);
+    }
+
+    /// A completion that never arrives does not stop the renderer: an idle GPU
+    /// has done everything.
+    #[test]
+    fn a_lost_completion_does_not_stop_the_renderer() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let mut paced = Paced {
+            nodes: 4,
+            since: Some(Instant::now()),
+            done: Arc::default(),
+        };
+        paced.ready(&gpu, 0, 4, &Shared::default()).unwrap();
+        assert_eq!((paced.nodes, paced.done.get()), (4, None));
     }
 
     /// Parts run in the order they were sent, before what is submitted after
