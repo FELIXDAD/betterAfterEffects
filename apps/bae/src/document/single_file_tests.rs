@@ -221,6 +221,24 @@ fn a_project_edited_together_is_all_in_its_file_when_it_is_closed() {
     assert!(has(&again, "/OnBranch") && has(&again, "/C"));
 }
 
+/// Opened and closed again right away, before the link is there: nothing is
+/// left next to the file.
+#[test]
+fn a_project_closed_right_after_it_was_opened_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let mut doc = Document::new(None);
+    create(&mut doc, "/A");
+    doc.save_as(&path).unwrap();
+    for i in 0..20 {
+        let mut doc = opened(&path);
+        link(&mut doc, "alice");
+        std::thread::sleep(Duration::from_micros(300 * i));
+        close(doc);
+        assert_eq!(names(dir.path()), ["Film.bae"], "{i}");
+    }
+}
+
 /// The first save of a `.bae` folder makes it one file, with nobody else in
 /// it; the link goes on, and edits made during the save arrive.
 #[test]

@@ -361,6 +361,22 @@ fn closing_writes_the_last_edits_to_the_folder() {
     });
 }
 
+/// Closed while it still connects (a project opened and closed right away),
+/// the link is done only once it let go of the folder: nobody has the project
+/// open then, and whoever puts it away finds it so.
+#[test]
+fn closed_while_connecting_it_lets_go_of_the_folder_first() {
+    let (_tmp, dir) = project_dir();
+    for i in 0..20 {
+        let mut a = App::join(&dir, config("alice"));
+        std::thread::sleep(Duration::from_micros(200 * i));
+        let result = a.conn.close(&mut a.stage).wait(LONG).map(|r| r.is_ok());
+        assert_eq!(result, Some(true));
+        assert!(!bae_sync::is_open(&dir), "{i}");
+        assert!(dir.join("updates/alice.lock").exists(), "it had connected");
+    }
+}
+
 /// Our log of a document is of a newer format version (a newer BAE ran as
 /// this client ID, then this one): the link writes nothing for it. The app
 /// sees which documents (`link_notes`), its edits to them count as unsynced
