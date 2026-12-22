@@ -277,7 +277,17 @@ impl Command for CreateLayer {
         if !tx.stage().has_prim(&folder) {
             create(tx, &folder, PrimType::FOLDER, None)?;
         }
-        let kind = p.kind;
+        // Footage without a picture is an audio layer (AE): as footage it
+        // would show colour bars.
+        let kind = match (p.kind, &p.source) {
+            (LayerKind::Footage, Some(source))
+                if crate::replace_source::kind_for_item(tx.stage(), source)
+                    == Some(LayerKind::Audio) =>
+            {
+                LayerKind::Audio
+            }
+            (kind, _) => kind,
+        };
         let needs_source = matches!(
             kind,
             LayerKind::PreComp | LayerKind::Footage | LayerKind::Audio

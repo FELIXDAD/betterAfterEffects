@@ -35,7 +35,7 @@ const REACH: u32 = 256;
 const TILE: [u32; 3] = [8, 8, 1];
 /// Every pass: entry point, slots besides the uniform (even: read, odd:
 /// written), workgroup.
-const PASSES: [(&str, &[u32], [u32; 3]); 33] = [
+const PASSES: [(&str, &[u32], [u32; 3]); 36] = [
     ("load", &[1, 3, 27], TILE),
     ("pair", &[20, 30, 32], TILE),
     ("halve_picture", &[2, 3], TILE),
@@ -55,6 +55,9 @@ const PASSES: [(&str, &[u32], [u32; 3]); 33] = [
     ("join", &[25], TILE),
     ("claim", &[5, 6, 22, 25], TILE),
     ("prune", &[5, 15, 25], TILE),
+    ("hold", &[3, 14], TILE),
+    ("differ", &[6, 14, 15, 26], TILE),
+    ("mend", &[5, 15, 25, 26], TILE),
     ("part", &[6, 14, 17], TILE),
     ("alone", &[17, 28], TILE),
     ("row_distance", &[6, 14, 17, 28], TILE),
@@ -734,7 +737,7 @@ impl<'a> Cutter<'a> {
         let longer = self.grid.longer() * f64::from(self.grid.step);
         let quick = strokes.iter().any(|s| s.quick);
         self.reach = if quick {
-            2.
+            4.
         } else {
             (8. - 14. * across / longer).max(2.)
         };
@@ -948,8 +951,21 @@ impl<'a> Cutter<'a> {
         self.prune(true)
     }
 
+    /// Holds the labels of [`Self::advance`] without strokes, for
+    /// [`Self::correct`].
+    pub fn hold(&mut self) -> Result<(), RenderError> {
+        let u = self.uniform(0, 0);
+        let l = &self.space.levels[0];
+        let (size, state) = (l.size, l.states[l.current].clone());
+        // (The brightness of the frame before is done with.)
+        let held = self.space.lumas[1].clone();
+        let buffers = [&held, &state].map(Resource::Buffer);
+        self.run("hold", &u, [&buffers], size, 1)
+    }
+
     /// Learns `image` anew with the strokes of [`Self::advance`] on the
-    /// matte it left: a correction on a frame further on.
+    /// matte it left: a correction on a frame further on. Of what
+    /// [`Self::hold`] has only what a stroke touches changes.
     pub fn correct(&mut self, image: &GpuImage) -> Result<(), RenderError> {
         self.look_again(image, 1..2)?;
         if self.space.looks.len() > 1 {
@@ -975,6 +991,26 @@ impl<'a> Cutter<'a> {
         self.carried = false;
         self.learn(true)?;
         self.carried = true;
+        let mut u = self.uniform(0, 0);
+        u.u32(120, 1);
+        let l = &self.space.levels[0];
+        let size = l.size;
+        let held = self.space.lumas[1].clone();
+        let [state, parts] = [l.current, 1 - l.current].map(|i| l.states[i].clone());
+        let marks = self.space.looks[0].marks.clone();
+        let (links, used) = (self.space.spans.clone(), self.space.votes[0].clone());
+        let forecast = self.space.forecast.clone();
+        let passes: [(&'static str, &[&wgpu::Buffer]); 5] = [
+            ("differ", &[&marks, &state, &parts, &held]),
+            ("link", &[&used, &parts, &links]),
+            ("join", &[&links]),
+            ("claim", &[&used, &marks, &forecast, &links]),
+            ("mend", &[&used, &state, &links, &held]),
+        ];
+        for (entry, buffers) in passes {
+            let buffers: Vec<_> = buffers.iter().map(|b| Resource::Buffer(b)).collect();
+            self.run(entry, &u, [&buffers], size, 1)?;
+        }
         Ok(())
     }
 
