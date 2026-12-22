@@ -295,7 +295,8 @@ fn new_engine(bridge: Bridge) -> Result<Engine, String> {
         .map_err(|err| format!("script prelude: {}", describe(&err, None)))?;
     if interactive {
         e.run_host(
-            "globalThis.confirm = function (m, d, t) { return __scriptQuestion('confirm', m, d, t); };
+            "globalThis.__interactive = true;
+             globalThis.confirm = function (m, d, t) { return __scriptQuestion('confirm', m, d, t); };
              globalThis.prompt = function (m, d, t) { return __scriptQuestion('prompt', m, d, t); };",
             "bae-host.js",
         )

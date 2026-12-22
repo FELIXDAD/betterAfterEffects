@@ -23,6 +23,7 @@ pub(crate) struct Endpoint {
 struct Worker {
     events: mpsc::SyncSender<Value>,
     requests: mpsc::Receiver<Request>,
+    scope: Arc<crate::RunScope>,
 }
 
 #[derive(Clone, Debug)]
@@ -30,6 +31,9 @@ pub struct ScriptWindow {
     pub id: u64,
     pub panel: Option<String>,
     pub tree: Arc<Value>,
+    /// While `tree` waits for the application: what the window showed, and
+    /// still does, without answering.
+    pub behind: Option<Arc<Value>>,
     /// The images of the window's controls by number (`{"data": PNG bytes
     /// as a string}` or `{"path": …}`); trees send each one once.
     pub images: Arc<BTreeMap<u64, Value>>,
@@ -130,9 +134,9 @@ impl ScriptWindows {
             Worker {
                 events: send,
                 requests: receive,
+                scope: state.scope.clone(),
             },
-            id,
-            panel,
+            (id, panel, None),
             limit,
             RunUndo::new(),
             Arc::default(),
@@ -153,29 +157,31 @@ impl ScriptWindows {
         } else {
             RunUndo::new()
         };
+        let behind = match window.tree["type"] == "application" {
+            true => window.behind,
+            false => Some(window.tree),
+        };
         worker.events.send(event).map_err(|_| "script has ended")?;
         self.segment(
             state,
             worker,
-            id,
-            window.panel,
+            (id, window.panel, behind),
             state.env.time_limit.unwrap_or(crate::TIME_LIMIT),
             undo,
             window.images,
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn segment(
         &self,
         state: &mut RunState<'_, '_, '_>,
         worker: Worker,
-        id: u64,
-        panel: Option<String>,
+        (id, panel, behind): (u64, Option<String>, Option<Arc<Value>>),
         limit: Duration,
         undo: RunUndo,
         images: Arc<BTreeMap<u64, Value>>,
     ) -> Reply {
+        state.scope = worker.scope.clone();
         state.tx.join_undo_group(undo.group);
         state.undo = undo.state;
         let start = Instant::now();
@@ -212,6 +218,7 @@ impl ScriptWindows {
                     let window = ScriptWindow {
                         id,
                         panel,
+                        behind: behind.filter(|_| tree["type"] == "application"),
                         tree: Arc::new(tree),
                         images,
                     };

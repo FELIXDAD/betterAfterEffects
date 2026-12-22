@@ -22,6 +22,8 @@ pub(crate) struct RunState<'a, 'e, 't> {
     pub sessions: Option<&'a crate::ScriptSessions>,
     pub engine_name: Option<&'a str>,
     pub application: Option<&'a dyn crate::ScriptApplication>,
+    /// The engine's; that of the window or session the run goes on in.
+    pub scope: std::sync::Arc<crate::RunScope>,
     pub tx: &'a mut Transaction<'t>,
     pub env: &'a ScriptEnv<'e>,
     pub access: crate::ProjectAccess,
@@ -1377,10 +1379,11 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
             match op.as_str() {
-                "folder" | "pickFile" => desktop.call(s.stage(), &op, &args["args"]),
+                "folder" | "pickFile" => desktop.call(&s.scope, s.stage(), &op, &args["args"]),
                 // Menu commands, Save and Render need the app's window: they
                 // run right after this run of the session.
                 "menu" | "save" | "render" => desktop.call(
+                    &s.scope,
                     s.stage(),
                     "post",
                     &json!({"op": op, "args": args["args"].clone()}),
@@ -1402,7 +1405,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
         "application" => {
             let desktop = s.application.ok_or("application services are unavailable for this script")?;
             let op = string(args, "op")?;
-            let value = desktop.call(s.stage(), &op, &args["args"])?;
+            let value = desktop.call(&s.scope, s.stage(), &op, &args["args"])?;
             if op != "import" {
                 return Ok(value);
             }
@@ -1598,7 +1601,7 @@ pub(crate) fn call(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R
             let Some(desktop) = s.application else {
                 return Ok(json!(false));
             };
-            let item = desktop.call(s.stage(), "menuItem", args)?;
+            let item = desktop.call(&s.scope, s.stage(), "menuItem", args)?;
             s.edit_command(item["action"].as_str().unwrap_or_default())
         }
         "selectKey" => {
