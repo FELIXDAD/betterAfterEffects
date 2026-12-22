@@ -197,11 +197,18 @@ pub(crate) fn reach(v: Params<'_>, ink: IRect) -> Option<IRect> {
         "CC Bender" => {
             let axis = point(4) - point(5);
             let unit = if v.b(3) {
-                axis.length() * 0.01
+                axis.length() * 0.005
             } else {
-                v.p.scale
+                DVec2::from_array(size).length() * 0.0025
             };
-            along(axis.normalize_or_zero().perp() * v.f(1) * unit)
+            // Bend goes on past Top, the farthest at a corner of the layer.
+            let up = |x: f64, y: f64| {
+                let corner = DVec2::new(origin[0] + x * size[0], origin[1] + y * size[1]);
+                2. * (corner - point(5)).dot(axis) / axis.length_squared() - 1.
+            };
+            let ups = [up(0., 0.), up(1., 0.), up(0., 1.), up(1., 1.)];
+            let most = ups.into_iter().fold(1., f64::max);
+            along(axis.normalize_or_zero().perp() * v.f(1) * unit * most)
         }
         "CC Ripple Pulse" => {
             let level = |s: &bae_render::effect::ParameterSample| {
