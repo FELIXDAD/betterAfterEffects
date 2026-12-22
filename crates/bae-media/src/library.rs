@@ -44,6 +44,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use bae_platform::memory::Pressure;
 use parking_lot::Mutex;
 
 use crate::cache::{FrameCache, FrameKey, source_id_for};
@@ -167,6 +168,8 @@ struct Session {
     /// Physical cursor of the last successful read, including speculative reads.
     decoded: AtomicI64,
     prefetching: AtomicBool,
+    compact: AtomicBool,
+    native_ahead: u64,
     /// Last use, milliseconds after the library was created.
     used: AtomicU64,
     /// A read-ahead job runs on it.
@@ -193,6 +196,8 @@ impl Session {
             asked: AtomicI64::new(NOT_ASKED),
             decoded: AtomicI64::new(NOT_ASKED),
             prefetching: AtomicBool::new(false),
+            compact: AtomicBool::new(false),
+            native_ahead: decoder.native_read_ahead(),
             used: AtomicU64::new(now),
             reading_ahead: AtomicBool::new(false),
             interrupt: decoder.interrupt_handle(),
@@ -201,6 +206,23 @@ impl Session {
             cost,
             load: load.clone(),
         })
+    }
+
+    /// Keep this playhead open on a small, software-backed session. Mark
+    /// even a failed attempt: retrying a refused codec every sweep would
+    /// repeatedly interrupt the same stream.
+    fn compact(&self) {
+        let Some(mut decoder) = self.decoder.try_lock() else {
+            return;
+        };
+        if self.compact.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        if let Err(error) = decoder.conserve_memory() {
+            tracing::warn!(%error, "cannot reduce decoder memory, retaining current session");
+        } else {
+            self.decoded.store(NOT_ASKED, Ordering::Relaxed);
+        }
     }
 
     /// Decoding or reading ahead right now.
@@ -234,7 +256,7 @@ fn decoder_cost(info: &MediaInfo) -> u64 {
 pub struct DecoderLimits {
     /// Picture samples for off-screen movies and additional playheads.
     /// The first decoder of each visible movie does not compete for these
-    /// slots. Hardware admission separately checks available GPU memory.
+    /// slots. Critical pressure switches them to a compact decoder in place.
     pub budget: u64,
     /// A movie's extra decoders close after this long unused (playback
     /// stopped, a layer moved away).
@@ -275,6 +297,17 @@ const REUSE_IDLE_MS: u64 = 250;
 /// the frames they decode stay cached until playback takes them (an evicted
 /// frame the decoder has passed costs a seek back).
 const READ_AHEAD_SHARE: u64 = 2;
+/// The component already queues native pictures. Do not advance its
+/// decoder into an undersized RGBA cache just to meet the two-picture
+/// minimum: eviction before display would force a seek on every frame.
+fn movie_lookahead(fitting: u64, ceiling: u64, native: u64) -> i64 {
+    match ceiling {
+        0 => 0,
+        u64::MAX => fitting.min(READ_AHEAD_FRAMES) as i64,
+        _ => fitting.clamp(2, READ_AHEAD_FRAMES).saturating_sub(native) as i64,
+    }
+}
+
 /// Most frames one read-ahead job keeps ahead of its playhead.
 const READ_AHEAD_FRAMES: u64 = 8;
 /// Largest step between two asked frames that still counts as playing on
@@ -473,7 +506,7 @@ impl QueueState {
         }
     }
 
-    fn replace(&mut self, jobs: Vec<FrameJob>, cache: &FrameCache) {
+    fn replace(&mut self, jobs: Vec<FrameJob>, cache: &FrameCache, constrained: bool) {
         self.budget = cache.stats().budget;
         self.visible_movies.clear();
         self.visible_movies.extend(
@@ -514,10 +547,17 @@ impl QueueState {
             self.previous.push(key);
             self.schedule(job, cache);
         }
-        remaining = remaining.min(self.budget / READ_AHEAD_SHARE);
-        if crate::memory::under_pressure() {
-            streams.clear();
-        }
+        // The current budget already reflects system and GPU pressure.
+        // Let all streams request two frames before extending any one
+        // stream's horizon. No speculative job can exceed free space.
+        let pair = if constrained {
+            streams.iter().fold(0u64, |total, (job, ..)| {
+                total.saturating_add(job.output_bytes().saturating_mul(2))
+            })
+        } else {
+            0
+        };
+        remaining = remaining.min((self.budget / READ_AHEAD_SHARE).max(pair));
         for distance in 1..=READ_AHEAD_FRAMES as i64 {
             for (job, step, horizon) in &streams {
                 if distance > *horizon
@@ -634,7 +674,11 @@ fn guarded_decode<T>(
 impl DecodeQueue {
     fn submit(self: &Arc<Self>, library: &Arc<MediaLibrary>, jobs: Vec<FrameJob>) {
         let mut state = self.state.lock();
-        state.replace(jobs, &library.cache);
+        state.replace(
+            jobs,
+            &library.cache,
+            library.scale.ceiling.load(Ordering::Relaxed) < u64::MAX,
+        );
         // Reuse workers across layers. Hardware decoders separately
         // reserve their surfaces when the actual stream format is known.
         let cores = std::thread::available_parallelism().map_or(2, usize::from);
@@ -941,7 +985,10 @@ impl MediaLibrary {
     /// picture can disappear before its next use, so the complete graph
     /// (not just the cache misses) determines which files are visible.
     fn admit(&self, file: &OpenFile, required: bool) -> bool {
-        if !required && crate::memory::under_pressure() {
+        if !required
+            && (crate::memory::under_pressure()
+                || crate::memory::decoder_pressure() != Pressure::Normal)
+        {
             return false;
         }
         let visible = self.queue.state.lock().visible_movies.clone();
@@ -961,15 +1008,10 @@ impl MediaLibrary {
                 return true;
             }
             let idle_ms = if required { 0 } else { EVICT_IDLE_MS };
-            if let Some((file, candidate)) =
-                least_recently_used(&files, self.now(), idle_ms, &visible)
-            {
-                // A concurrent request could have acquired it after selection.
-                let mut sessions = file.sessions.lock();
-                if sessions.len() > 1 || !visible.contains(&file.id) {
-                    sessions.retain(|s| !Arc::ptr_eq(s, &candidate) || Arc::strong_count(s) != 2);
-                }
-            } else if required {
+            if reclaim_one(&files, self.now(), idle_ms, &visible) {
+                continue;
+            }
+            if required {
                 // Readers finish without taking the admission lock.
                 std::thread::sleep(Duration::from_millis(2));
             } else {
@@ -1192,6 +1234,9 @@ impl MediaLibrary {
             None => self.formats.open_for_library(path, options)?.0,
         };
         let session = Session::new(decoder, self.now(), &self.load);
+        if movie && crate::memory::decoder_pressure() == Pressure::Critical {
+            session.compact();
+        }
         session.asked.store(index, Ordering::Relaxed);
         file.sessions.lock().push(session.clone());
         Ok(Some((session, NOT_ASKED)))
@@ -1449,7 +1494,15 @@ impl MediaLibrary {
             let share = self.cache.stats().budget / READ_AHEAD_SHARE;
             let allowance = share.saturating_mul(session.cost)
                 / self.load.load(Ordering::Relaxed).max(session.cost).max(1);
-            let count = (allowance / bytes).min(READ_AHEAD_FRAMES) as i64;
+            let count = movie_lookahead(
+                allowance / bytes.max(1),
+                self.scale.ceiling.load(Ordering::Relaxed),
+                if session.compact.load(Ordering::Relaxed) {
+                    0
+                } else {
+                    session.native_ahead
+                },
+            );
             if count == 0 {
                 session.reading_ahead.store(false, Ordering::Relaxed);
                 return Ok(frame);
@@ -1736,7 +1789,7 @@ fn close_idle(
         if s.interrupt.is_some() {
             limit = limit.min(2_000);
         }
-        let keep = now.saturating_sub(used) < limit || s.busy();
+        let keep = now.saturating_sub(used) < limit || s.busy() || Arc::strong_count(s) > 1;
         if !keep {
             closed.push(s.clone());
         }
@@ -1764,6 +1817,53 @@ fn sweep(files: &[Arc<OpenFile>], now: u64, limits: &DecoderLimits) -> Vec<Arc<S
             close_idle(&mut f.sessions.lock(), movie, now, limits)
         })
         .collect()
+}
+
+/// Convert at most one idle visible session per sweep. Never displace a
+/// required decoder to admit another. A compact session stays open until
+/// ordinary idle expiry, even if memory fluctuates.
+fn compact_oldest(files: &[Arc<OpenFile>], visible: &HashSet<u64>) {
+    let candidate = files
+        .iter()
+        .filter(|f| visible.contains(&f.id))
+        .filter_map(|file| {
+            let sessions = file.sessions.lock();
+            let [s] = sessions.as_slice() else {
+                return None;
+            };
+            (s.cost > 0
+                && !s.compact.load(Ordering::Relaxed)
+                && Arc::strong_count(s) == 1
+                && !s.busy())
+            .then(|| (s.used.load(Ordering::Relaxed), file, s.clone()))
+        })
+        .min_by_key(|(used, ..)| *used);
+    if let Some((_, file, session)) = candidate {
+        let sessions = file.sessions.lock();
+        if Arc::strong_count(&session) != 2
+            || sessions.len() != 1
+            || !Arc::ptr_eq(&sessions[0], &session)
+        {
+            return;
+        }
+        drop(sessions);
+        session.compact();
+    }
+}
+
+fn reclaim_one(files: &[Arc<OpenFile>], now: u64, idle_ms: u64, protected: &HashSet<u64>) -> bool {
+    let Some((file, candidate)) = least_recently_used(files, now, idle_ms, protected) else {
+        return false;
+    };
+    let mut sessions = file.sessions.lock();
+    // The list and this candidate must still be the only owners.
+    if Arc::strong_count(&candidate) != 2 || (sessions.len() == 1 && protected.contains(&file.id)) {
+        return false;
+    }
+    let count = sessions.len();
+    sessions.retain(|s| !Arc::ptr_eq(s, &candidate));
+    // Release the list before dropping the decoder, which may join a worker.
+    sessions.len() < count
 }
 
 /// The least recently used movie decoder of `files` that is not at work and
@@ -1801,6 +1901,7 @@ fn least_recently_used(
 struct CacheScale {
     base: u64,
     seen: AtomicU64,
+    ceiling: AtomicU64,
 }
 
 impl CacheScale {
@@ -1808,13 +1909,31 @@ impl CacheScale {
         Arc::new(CacheScale {
             base: cache.stats().budget,
             seen: AtomicU64::new(crate::memory::epoch()),
+            ceiling: AtomicU64::new(u64::MAX),
         })
+    }
+
+    fn set_pressure(&self, cache: &FrameCache, pressure: Pressure) {
+        let ceiling = match pressure {
+            Pressure::Normal => u64::MAX,
+            Pressure::Warning => self.base / 4,
+            Pressure::Critical => 0,
+        };
+        if self.ceiling.swap(ceiling, Ordering::Relaxed) != ceiling {
+            self.resize(cache);
+        }
+        self.apply(cache);
+    }
+
+    fn resize(&self, cache: &FrameCache) {
+        let budget = crate::memory::scaled(self.base);
+        cache.set_budget(budget.min(self.ceiling.load(Ordering::Relaxed)));
     }
 
     fn apply(&self, cache: &FrameCache) {
         let epoch = crate::memory::epoch();
         if self.seen.swap(epoch, Ordering::Relaxed) != epoch {
-            cache.set_budget(crate::memory::scaled(self.base));
+            self.resize(cache);
         }
     }
 }
@@ -1832,8 +1951,8 @@ struct Janitor {
 
 impl Janitor {
     /// Every [`SWEEP_MS`] until the library is gone: closes idle decoders;
-    /// while GPU memory is over the limit, also decoders unused for a second,
-    /// and the cache keeps its budget times [`crate::memory::cache_scale`].
+    /// reclaim spare sessions and cached frames before reducing the memory
+    /// of a visible session under critical pressure.
     /// Logs when the number of open movie decoders changes.
     fn run(self) {
         let mut reported = (0, false);
@@ -1847,19 +1966,24 @@ impl Janitor {
             let files = files_of(&sources);
             drop(sources);
             let now = self.created.elapsed().as_millis() as u64;
-            let mut closed = sweep(&files, now, &self.limits);
-            self.scale.apply(&self.cache);
-            let low = crate::memory::under_pressure();
+            drop(sweep(&files, now, &self.limits));
+            let pressure = crate::memory::decoder_pressure();
+            self.scale.set_pressure(&self.cache, pressure);
+            let low = crate::memory::under_pressure() || pressure != Pressure::Normal;
             if low {
                 let visible = self.queue.state.lock().visible_movies.clone();
-                while let Some((file, session)) =
-                    least_recently_used(&files, now, PRESSURE_IDLE_MS, &visible)
+                let idle = if pressure == Pressure::Normal {
+                    PRESSURE_IDLE_MS
+                } else {
+                    0
+                };
+                while reclaim_one(&files, now, idle, &visible) {}
+                if pressure == Pressure::Critical
+                    && crate::memory::decoder_pressure() == Pressure::Critical
                 {
-                    file.sessions.lock().retain(|s| !Arc::ptr_eq(s, &session));
-                    closed.push(session);
+                    compact_oldest(&files, &visible);
                 }
             }
-            drop(closed);
             let memory = crate::memory::gpu_memory();
             let count: usize = files
                 .iter()
@@ -2023,6 +2147,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn decoder_budget_shrinks_cached_frames_before_touching_playheads() {
+        let cache = FrameCache::new(16 << 20);
+        let scale = CacheScale::new(&cache);
+        scale.set_pressure(&cache, Pressure::Warning);
+        assert_eq!(cache.stats().budget, 4 << 20);
+        let ceiling = scale.ceiling.load(Ordering::Relaxed);
+        assert_eq!(movie_lookahead(0, ceiling, 0), 2);
+        assert_eq!(movie_lookahead(1, ceiling, 2), 0);
+        assert_eq!(movie_lookahead(5, ceiling, 2), 3);
+        scale.set_pressure(&cache, Pressure::Critical);
+        assert_eq!(cache.stats().budget, 0);
+        assert_eq!(
+            movie_lookahead(5, scale.ceiling.load(Ordering::Relaxed), 0),
+            0
+        );
+        scale.set_pressure(&cache, Pressure::Normal);
+        assert_eq!(
+            movie_lookahead(1, scale.ceiling.load(Ordering::Relaxed), 0),
+            1
+        );
+        assert_eq!(cache.stats().budget, 16 << 20);
+    }
+
+    #[test]
     fn decoder_budget_protects_visible_movies_and_reclaims_inactive_ones() {
         use crate::{
             AlphaMode, ColorInfo, CpuFrame, EncodeSettings, FrameRate, MediaEncoders, PixelAspect,
@@ -2071,6 +2219,24 @@ mod tests {
             }
             assert_eq!(library.decoders(), (10, 160));
         }
+        let files = library.files();
+        let visible = library.queue.state.lock().visible_movies.clone();
+        for (i, f) in files.iter().enumerate() {
+            f.sessions.lock()[0].used.store(i as u64, Ordering::Relaxed);
+        }
+        // Warning: no visible file is a spare. Critical: the oldest
+        // idle one changes mode just once without losing its playhead.
+        let reading = files[0].sessions.lock()[0].clone();
+        assert!(!reclaim_one(&files, 100, 0, &visible));
+        compact_oldest(&files, &visible);
+        let compact = |i: usize| files[i].sessions.lock()[0].compact.load(Ordering::Relaxed);
+        assert!(!compact(0));
+        assert!(compact(1));
+        assert!(!compact(2));
+        compact_oldest(&files, &visible);
+        assert!(compact(1) && compact(2));
+        assert_eq!(library.decoders(), (10, 160));
+        drop(reading);
         // Once the graph no longer needs them they share the spare budget.
         library.queue.state.lock().visible_movies.clear();
         let another = directory.path().join("another.mov");
@@ -2278,29 +2444,32 @@ mod tests {
             pixels: Vec::new(),
         };
         let mut state = QueueState::default();
-        state.replace(vec![job(1)], &cache);
-        state.replace(vec![job(2), job(2)], &cache);
+        state.replace(vec![job(1)], &cache, false);
+        state.replace(vec![job(2), job(2)], &cache, false);
         assert_eq!(state.pending[0].request.index, 2);
-        assert_eq!(
-            state.pending.len(),
-            if crate::memory::under_pressure() {
-                1
-            } else {
-                2
-            }
-        );
+        assert_eq!(state.pending.len(), 2);
         let (active, _) = state.take(Stage::Decode).unwrap();
         assert!(state.take(Stage::Decode).is_none());
-        state.replace(vec![job(1)], &cache);
+        state.replace(vec![job(1)], &cache, false);
         assert!(!state.wanted.contains(&active.key()));
         assert!(state.pending.iter().all(|j| j.request.index <= 1));
 
+        // With a three-frame budget, demand and the next two fit. A
+        // critical budget leaves no speculative work queued.
+        let reduced = FrameCache::new(bytes * 3);
+        let mut warning = QueueState::default();
+        warning.replace(vec![job(0)], &reduced, true);
+        warning.replace(vec![job(1)], &reduced, true);
+        assert_eq!(warning.pending.len(), 3);
+        reduced.set_budget(0);
+        warning.replace(vec![job(2)], &reduced, true);
+        assert!(warning.pending.is_empty());
         let large = FrameCache::new(1 << 20);
         let mut state = QueueState {
             readers: 1,
             ..QueueState::default()
         };
-        state.replace(vec![job(0)], &large);
+        state.replace(vec![job(0)], &large, false);
         assert!(state.take(Stage::Decode).is_none());
         let (first, _) = state.take(Stage::Read).unwrap();
         let input = file
@@ -2311,7 +2480,7 @@ mod tests {
             .unwrap();
         state.ready.push_back((first, input));
         assert!(state.working_bytes > 0);
-        state.replace(vec![job(5)], &large);
+        state.replace(vec![job(5)], &large, false);
         assert!(state.ready.is_empty() && state.running.is_empty());
         assert_eq!(state.working_bytes, 0);
 

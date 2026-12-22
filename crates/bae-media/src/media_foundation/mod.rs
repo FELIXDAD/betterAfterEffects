@@ -104,7 +104,8 @@ impl MediaFormat for MediaFoundationFormat {
     fn open_for_library(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
         Ok(Box::new(Source::open_headers(
             path,
-            HARDWARE_DECODE.load(Ordering::Relaxed),
+            HARDWARE_DECODE.load(Ordering::Relaxed)
+                && crate::memory::decoder_pressure() != bae_platform::memory::Pressure::Critical,
         )?))
     }
 }
@@ -854,6 +855,13 @@ fn audio_streams(reader: &IMFSourceReader, path: &Path) -> windows::core::Result
 }
 
 impl MediaSource for Source {
+    fn conserve_memory(&mut self) -> Result<(), MediaError> {
+        if self.hardware {
+            *self = Self::open_with_hardware(&self.info.path, false)?;
+        }
+        Ok(())
+    }
+
     fn info(&self) -> &MediaInfo {
         self.display.info(&self.info)
     }

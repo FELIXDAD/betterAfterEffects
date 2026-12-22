@@ -93,6 +93,7 @@ pub(super) struct DirectDecoder {
     chunk_path: String,
     format: CFRetained<CMFormatDescription>,
     session: CFRetained<VTDecompressionSession>,
+    lookahead: usize,
     /// Track time minus media time of the movie's one edit, in flicks.
     edit_offset: i64,
     /// The track times the edit shows, in flicks (`start..end`).
@@ -249,6 +250,7 @@ impl DirectDecoder {
         path: &Path,
         video: &VideoInfo,
         settings: &NSDictionary<NSString, objc2::runtime::AnyObject>,
+        compact: bool,
     ) -> Result<Self, String> {
         let codec = video.codec.as_str();
         if !(codec == "h264" || codec == "hevc" || codec.starts_with("prores")) {
@@ -326,6 +328,11 @@ impl DirectDecoder {
             decompressionOutputRefCon: ptr::null_mut(),
         };
         let mut out: *mut VTDecompressionSession = ptr::null_mut();
+        let software = compact.then(|| {
+            // SAFETY: the system exports this constant as a CFString.
+            let key = unsafe { objc2_video_toolbox::kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder };
+            CFDictionary::from_slices(&[key], &[objc2_core_foundation::CFBoolean::new(false)])
+        });
         // SAFETY: valid video format description; the attributes dictionary is
         // an NSDictionary (toll-free bridged); VideoToolbox copies the callback
         // record. `out` receives a +1 reference.
@@ -334,7 +341,7 @@ impl DirectDecoder {
             VTDecompressionSession::create(
                 None,
                 &format,
-                None,
+                software.as_deref().map(|dict| dict.as_opaque()),
                 Some(attributes),
                 &callback,
                 NonNull::from(&mut out),
@@ -351,6 +358,7 @@ impl DirectDecoder {
             chunk_path,
             format,
             session,
+            lookahead: if compact { 1 } else { AHEAD },
             edit_offset: target_start - source_start,
             edit_range: target_start..target_start + target_duration,
             run: None,
@@ -466,11 +474,11 @@ impl DirectDecoder {
                     image = played.frames.get(&target_pts).cloned();
                 }
                 let ahead = played.pending + played.frames.len();
-                let done = image.is_some() && (ahead > AHEAD || next.is_none());
+                let done = image.is_some() && (ahead > self.lookahead || next.is_none());
                 if done {
                     break;
                 }
-                if image.is_none() && (next.is_none() || ahead > AHEAD + MAX_RUN) {
+                if image.is_none() && (next.is_none() || ahead > self.lookahead + MAX_RUN) {
                     if played.pending == 0 {
                         if fed_target || next.is_none() {
                             // Fed, decoded, no picture: the decoder dropped it.
@@ -486,7 +494,7 @@ impl DirectDecoder {
                     }
                     continue;
                 }
-                if image.is_none() && played.pending >= AHEAD && fed_target {
+                if image.is_none() && played.pending >= self.lookahead && fed_target {
                     if play
                         .shared
                         .ready

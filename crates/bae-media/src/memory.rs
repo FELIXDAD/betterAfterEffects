@@ -153,7 +153,25 @@ static MAX_PERCENT: AtomicU32 = AtomicU32::new(DEFAULT_MAX_PERCENT);
 /// [`cache_scale`] in 1/1000.
 static SCALE: AtomicU32 = AtomicU32::new(FULL);
 static EPOCH: AtomicU64 = AtomicU64::new(0);
-static OUT_OF_MEMORY: AtomicU64 = AtomicU64::new(0);
+// A configured GPU limit is only a warning. An allocation failure
+// warrants replacing a visible hardware session until memory recovers.
+static OUT_OF_MEMORY: AtomicBool = AtomicBool::new(false);
+static SYSTEM_RESERVE: AtomicU64 = AtomicU64::new(0);
+
+/// The preview and decoder pools use the same reserve, including an
+/// explicit preference. Headless renders use the machine-size default.
+pub fn set_system_reserve(bytes: u64) {
+    SYSTEM_RESERVE.store(bytes, Ordering::Relaxed);
+}
+
+pub(crate) fn decoder_pressure() -> bae_platform::memory::Pressure {
+    use bae_platform::memory::{Pressure, available_bytes, pressure, reserve, total_bytes};
+    if OUT_OF_MEMORY.load(Ordering::Relaxed) {
+        return Pressure::Critical;
+    }
+    let limit = reserve(total_bytes(), SYSTEM_RESERVE.load(Ordering::Relaxed));
+    pressure(available_bytes(), limit)
+}
 static NOTICE: AtomicBool = AtomicBool::new(false);
 static NOTICED: AtomicBool = AtomicBool::new(false);
 static WATCHING: AtomicBool = AtomicBool::new(false);
@@ -209,7 +227,7 @@ pub fn under_pressure() -> bool {
 /// A GPU allocation failed (wgpu reported out of memory): caches shrink at
 /// once, and [`take_notice`] tells the UI once.
 pub fn out_of_memory() {
-    OUT_OF_MEMORY.fetch_add(1, Ordering::Relaxed);
+    OUT_OF_MEMORY.store(true, Ordering::Relaxed);
     NOTICE.store(true, Ordering::Relaxed);
     cut();
 }
@@ -235,6 +253,7 @@ fn cut() -> bool {
 
 /// Doubles the scale (up to 1).
 fn grow() {
+    OUT_OF_MEMORY.store(false, Ordering::Relaxed);
     if SCALE
         .try_update(Ordering::Relaxed, Ordering::Relaxed, |s| {
             (s < FULL).then_some((s * 2).min(FULL))

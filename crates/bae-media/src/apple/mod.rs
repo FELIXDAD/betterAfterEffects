@@ -268,6 +268,7 @@ pub struct AvSource {
     reader: Option<Reader>,
     /// Seeks decoded without a reader ([`direct`]).
     direct: Direct,
+    compact: bool,
     /// The frame the last direct seek delivered (no reader runs then).
     seeked: Option<(i64, CFRetained<CVPixelBuffer>)>,
     /// Texture cache for one Metal device (keyed by the device pointer).
@@ -604,6 +605,7 @@ impl AvSource {
             pixel_format,
             reader: None,
             direct: Direct::Untried,
+            compact: false,
             seeked: None,
             texture_cache: None,
             #[cfg(test)]
@@ -865,6 +867,7 @@ impl AvSource {
                 &self.info.path,
                 video,
                 &settings,
+                self.compact,
             ) {
                 Ok(decoder) => Direct::Ready(Box::new(decoder)),
                 Err(reason) => {
@@ -1496,6 +1499,15 @@ fn reader_error(reader: &AVAssetReader) -> MediaError {
 }
 
 impl MediaSource for AvSource {
+    fn conserve_memory(&mut self) -> Result<(), MediaError> {
+        self.cancel_reader();
+        self.seeked = None;
+        self.texture_cache = None;
+        self.direct = Direct::Untried;
+        self.compact = true;
+        Ok(())
+    }
+
     fn info(&self) -> &MediaInfo {
         self.display.info(&self.info)
     }
