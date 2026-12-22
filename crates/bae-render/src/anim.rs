@@ -649,11 +649,18 @@ impl AnimEvaluator {
                 linear_falloff: m.linear_falloff,
                 motion: Vec::new(),
             };
+            // Effects still draw along them (Stroke's Path): they stay, as
+            // masks of mode None.
             out.masks = l
                 .masks
                 .iter()
-                .filter(|m| text_path != Some(&m.path) && !limits(m))
-                .map(render_mask)
+                .map(|m| {
+                    let mut mask = render_mask(m);
+                    if text_path == Some(&m.path) || limits(m) {
+                        mask.mode = MaskMode::None;
+                    }
+                    mask
+                })
                 .collect();
             out.effect_masks = l
                 .effects

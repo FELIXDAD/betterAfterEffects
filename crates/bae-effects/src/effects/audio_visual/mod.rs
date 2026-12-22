@@ -101,6 +101,12 @@ impl Effect for Display {
     fn def(&self) -> &EffectDef {
         &self.0
     }
+
+    /// AE draws on the whole layer, past what its masks leave of it.
+    fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
+        input.union(&crate::effects::image_grid::layer_rect(p))
+    }
+
     fn render(
         &self,
         ctx: &mut EncodeContext<'_>,
@@ -195,7 +201,7 @@ impl Display {
 }
 
 fn builtin(slug: &str, zh: &str, builder: DefBuilder, fixed: &[u32]) -> Builtin {
-    let (mut def, names) = builder.build();
+    let (mut def, names) = builder.reference_points().build();
     for p in &mut def.params {
         if fixed.contains(&p.id) {
             p.flags.cannot_time_vary = true;

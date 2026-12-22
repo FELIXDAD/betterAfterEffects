@@ -24,7 +24,7 @@
 //! properties…)
 //! is listed in the report, never guessed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bae_model::gradient::{GradientColors, MIDPOINT_RANGE};
 use bae_model::{
@@ -570,6 +570,8 @@ struct Reader<'a> {
     /// The pseudo effects' definitions (by matchName), kept with their
     /// instances.
     pseudo: HashMap<String, bae_model::EffectDef>,
+    /// What the parameters AE left out are, by effect ([`pard::unset`]).
+    unset: HashMap<String, Vec<(String, pard::Unset)>>,
 }
 
 /// Every effect parameter definition (`parT`: `tdmn` + `pard`) in the file.
@@ -673,6 +675,8 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
     let by_id = items.iter().enumerate().map(|(i, it)| (it.id, i)).collect();
     let mut types = HashMap::new();
     param_types(&root, &mut types);
+    let mut unset = HashMap::new();
+    pard::unset(&root, &mut unset);
     let controllers = items
         .iter()
         .filter(|it| it.kind == ItemKind::Comp)
@@ -685,6 +689,7 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         param_types: types,
         controllers,
         pseudo: pard::project_definitions(&root),
+        unset,
     };
     reader.assign_paths();
 
@@ -1370,6 +1375,7 @@ impl<'a> Reader<'a> {
             let fx = Effects {
                 types: &self.param_types,
                 defs: &self.pseudo,
+                unset: &self.unset,
                 layer_path,
                 size: [f64::from(w), f64::from(h), f64::from(h)],
                 layer_ref: &layer_ref,
@@ -2713,6 +2719,8 @@ struct Effects<'r> {
     /// Definitions of the pseudo effects, kept on their instances
     /// (`definition`, JSON): BAE knows them from the file only.
     defs: &'r HashMap<String, bae_model::EffectDef>,
+    /// What the parameters AE left out are, by effect ([`pard::unset`]).
+    unset: &'r HashMap<String, Vec<(String, pard::Unset)>>,
     layer_path: &'r str,
     /// What point parameters are a fraction of (x of the width, y and z of
     /// the height).
@@ -2862,9 +2870,11 @@ impl Effects<'_> {
             .and_then(|g| g.child(b"tdsb"))
             .is_none_or(|sb| Fields(sb.data).u32(0).unwrap_or(1) & 1 != 0);
         set(&mut spec, "enabled", Value::Bool(enabled));
+        let mut written = HashSet::new();
         if let Some(g) = group {
-            self.params(g, &mut spec, &path, report);
+            self.params(g, &mut spec, &path, &mut written, report);
         }
+        self.fill_unset(match_name, &written, &mut spec);
         match match_name {
             "ADBE HUE SATURATION" => hue_saturation_shown(&mut spec),
             "ADBE Easy Levels2" => levels_shown(&mut spec),
@@ -2877,12 +2887,14 @@ impl Effects<'_> {
         }
     }
 
-    /// Parameters of an effect group (and of the parameter groups in it).
+    /// Parameters of an effect group (and of the parameter groups in it);
+    /// `written` gets the matchNames of those the file has a stream for.
     fn params(
         &self,
         group: &Chunk<'_>,
         spec: &mut PrimSpec,
         path: &str,
+        written: &mut HashSet<String>,
         report: &mut Vec<ReportItem>,
     ) {
         let mut current: Option<String> = None;
@@ -2922,9 +2934,10 @@ impl Effects<'_> {
             if mn == "ADBE Effect Built In Params" {
                 self.compositing(c, spec, path, report);
             } else if c.is_list(b"tdgp") {
-                self.params(c, spec, path, report);
+                self.params(c, spec, path, written, report);
             } else if c.is_list(b"tdbs") {
                 self.param(&mn, c, self.types.get(&mn).copied(), spec, path, report);
+                written.insert(mn.clone());
                 last = Some((mn, c));
             }
         }
@@ -3064,11 +3077,18 @@ impl Effects<'_> {
             return;
         }
         let attr = match ty {
+            // None is said where the parameter starts on the effect's own
+            // layer: unset, it is that layer.
             Some(PARAM_LAYER) => tdbs
                 .child(b"tdpi")
                 .and_then(|i| Fields(i.data).u32(0))
                 .and_then(|id| (self.layer_ref)(id))
-                .map(|p| AttrSpec::with_value(Value::PrimRef(p))),
+                .map(Value::PrimRef)
+                .or_else(|| {
+                    self.starts_on_own_layer(mn)
+                        .then(|| Value::String(String::new()))
+                })
+                .map(AttrSpec::with_value),
             Some(t) if PARAM_NO_VALUE.contains(&t) => None,
             Some(t)
                 if PARAM_SCALARS.contains(&t)
@@ -3113,6 +3133,51 @@ impl Effects<'_> {
         };
         if let Some(a) = attr {
             spec.attrs.insert(key, a);
+        }
+    }
+
+    /// Whether layer parameter `mn` starts on the effect's own layer.
+    fn starts_on_own_layer(&self, mn: &str) -> bool {
+        mn.rsplit_once('-')
+            .and_then(|(effect, _)| self.unset.get(effect))
+            .is_some_and(|params| {
+                params
+                    .iter()
+                    .any(|(p, unset)| p == mn && *unset == pard::Unset::OwnLayer)
+            })
+    }
+
+    /// Gives the parameters of effect `match_name` the file has no stream for
+    /// (not in `written`) their default, as AE reads them: numbers, colors,
+    /// points on this layer, this layer itself, or one of its masks by index
+    /// (Stroke's Path: the first; none when the layer has fewer).
+    fn fill_unset(&self, match_name: &str, written: &HashSet<String>, spec: &mut PrimSpec) {
+        for (mn, unset) in self.unset.get(match_name).into_iter().flatten() {
+            if written.contains(mn) {
+                continue;
+            }
+            let Some((_, key)) = param_key(mn) else {
+                continue;
+            };
+            let reference = |path: String| bae_model::PrimPath::new(&path).ok().map(Value::PrimRef);
+            let value = match unset {
+                pard::Unset::Value(v) => Some(v.clone()),
+                pard::Unset::Point(p) => {
+                    let at = |i: usize| p.get(i).copied().unwrap_or(0.0) * self.size[i];
+                    Some(match p.len() {
+                        2 => Value::Vec2([at(0), at(1)]),
+                        _ => Value::Vec3([at(0), at(1), at(2)]),
+                    })
+                }
+                pard::Unset::OwnLayer => reference(self.layer_path.to_owned()),
+                pard::Unset::Mask(index) => usize::try_from(index - 1)
+                    .ok()
+                    .and_then(|i| self.masks.get(i))
+                    .and_then(|(_, m)| reference(format!("{}/masks/{m}", self.layer_path))),
+            };
+            if let Some(value) = value {
+                spec.attrs.insert(key, AttrSpec::with_value(value));
+            }
         }
     }
 

@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use bae_model::{EffectDef, EffectParamDef, ParamFlags, ParamKind, Value};
 
 use super::{Chunk, Fields, nested_utf8};
+use bae_model::effect::OWN_LAYER;
 
 // `PF_Param_*`.
 const LAYER: u8 = 0;
@@ -50,6 +51,26 @@ const DISPLAY_PIXEL: u16 = 2;
 
 pub use bae_model::effect::is_pseudo;
 
+/// One parameter of a `parT`: its matchName, `pard` and `pdnm`.
+type Entry<'d> = (String, Option<&'d [u8]>, Option<String>);
+
+/// The parameters of a `parT`, in its order.
+fn entries<'d>(part: &Chunk<'d>) -> Vec<Entry<'d>> {
+    let mut out: Vec<Entry<'_>> = Vec::new();
+    for c in &part.children {
+        if c.is(b"tdmn") {
+            out.push((Fields(c.data).cstr(0, c.data.len()), None, None));
+        } else if let Some(last) = out.last_mut() {
+            if c.is(b"pard") {
+                last.1 = Some(c.data);
+            } else if c.is(b"pdnm") {
+                last.2 = Some(text(c.data));
+            }
+        }
+    }
+    out
+}
+
 /// The definition of effect `match_name` in `sspc`: its name (`fnam`) and
 /// parameters (`parT`).
 pub(super) fn definition(match_name: &str, sspc: &Chunk<'_>) -> Option<EffectDef> {
@@ -59,21 +80,7 @@ pub(super) fn definition(match_name: &str, sspc: &Chunk<'_>) -> Option<EffectDef
         .map(|f| text(f.data))
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| match_name.to_owned());
-    // matchName, `pard`, `pdnm` per parameter.
-    type Entry<'d> = (String, Option<&'d [u8]>, Option<String>);
-    let mut entries: Vec<Entry<'_>> = Vec::new();
-    for c in &part.children {
-        if c.is(b"tdmn") {
-            entries.push((Fields(c.data).cstr(0, c.data.len()), None, None));
-        } else if let Some(last) = entries.last_mut() {
-            if c.is(b"pard") {
-                last.1 = Some(c.data);
-            } else if c.is(b"pdnm") {
-                last.2 = Some(text(c.data));
-            }
-        }
-    }
-    let params: Vec<EffectParamDef> = entries
+    let params: Vec<EffectParamDef> = entries(part)
         .into_iter()
         .filter_map(|(mn, pard, pdnm)| param(&mn, pard?, pdnm.as_deref()))
         .collect();
@@ -124,6 +131,81 @@ pub(super) fn all_definitions(root: &[Chunk<'_>]) -> HashMap<String, EffectDef> 
     out
 }
 
+/// What a parameter is when an effect in the file has no stream for it: AE
+/// leaves out a parameter that is at its default.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Unset {
+    /// A number (popups and checkboxes too, as AE stores them) or a color.
+    Value(Value),
+    /// A 2D or 3D point, a fraction of the layer's size.
+    Point(Vec<f64>),
+    /// The layer the effect is on (`PF_LayerDefault_MYSELF`).
+    OwnLayer,
+    /// One of the layer's masks, by its 1-based index (Stroke's Path: 1,
+    /// Audio Waveform's: 2).
+    Mask(u32),
+}
+
+/// What each effect's parameters are without a stream, by the effect's
+/// matchName, then the parameter's. Parameters that default to nothing (no
+/// layer, no mask) or have no value (groups, buttons, custom data) are left
+/// out.
+pub(super) fn unset(chunks: &[Chunk<'_>], out: &mut HashMap<String, Vec<(String, Unset)>>) {
+    let mut effect = None;
+    for c in chunks {
+        if c.is(b"tdmn") {
+            effect = Some(Fields(c.data).cstr(0, c.data.len()));
+        } else if c.is_list(b"sspc") {
+            if let (Some(effect), Some(part)) = (effect.take(), c.list_child(b"parT")) {
+                out.entry(effect).or_insert_with(|| {
+                    entries(part)
+                        .into_iter()
+                        .filter_map(|(mn, pard, _)| {
+                            let value = unset_param(&mn, pard?)?;
+                            Some((mn, value))
+                        })
+                        .collect()
+                });
+            }
+        } else if !c.children.is_empty() {
+            unset(&c.children, out);
+        }
+    }
+}
+
+/// [`unset`] for one parameter: the default the project's own definition
+/// says, whatever the plug-in's is now (AE 26, checked with a project whose
+/// definitions were changed). A definition's value field (at 56) is only
+/// what one instance had.
+fn unset_param(mn: &str, pard: &[u8]) -> Option<Unset> {
+    let p = param(mn, pard, None)?;
+    match (&p.kind, p.flags.default_ref) {
+        (ParamKind::Layer, OWN_LAYER) => return Some(Unset::OwnLayer),
+        (ParamKind::Path, mask @ 1..) => return Some(Unset::Mask(mask as u32)),
+        (ParamKind::Popup { .. }, _) => {
+            let f = Fields(pard);
+            let (value, items, default) = (f.u32(56)?, f.u16(60)?, f.u16(62)?);
+            // A menu the plug-in fills while it runs (OCIO's color spaces):
+            // the definition's one item and default say nothing, its value
+            // is where the plug-in starts it.
+            let chosen = if (1..=u32::from(items)).contains(&value) {
+                u32::from(default)
+            } else {
+                value
+            };
+            return Some(Unset::Value(Value::Float(f64::from(chosen))));
+        }
+        _ => {}
+    }
+    Some(match p.default? {
+        Value::Bool(b) => Unset::Value(Value::Float(f64::from(u8::from(b)))),
+        Value::Int(i) => Unset::Value(Value::Float(i as f64)),
+        Value::Vec2(v) => Unset::Point(v.to_vec()),
+        Value::Vec3(v) => Unset::Point(v.to_vec()),
+        v => Unset::Value(v),
+    })
+}
+
 /// A name chunk's text: `Utf8` + length + bytes, or (older files) a
 /// NUL-terminated string.
 pub(super) fn text(data: &[u8]) -> String {
@@ -149,6 +231,13 @@ pub(super) fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectP
         .to_owned()
     };
     let mut relative = false;
+    let default_ref = match f.u8(15)? {
+        // `PF_LayerDef`'s default, at 128: -1 the effect's own layer, 0 none.
+        LAYER => f.i32(128).filter(|d| *d == OWN_LAYER).unwrap_or(0),
+        // `PF_PathDef`'s, at 64: a mask by its 1-based index, 0 none.
+        PATH => f.i32(64).filter(|m| *m > 0).unwrap_or(0),
+        _ => 0,
+    };
     let (kind, default) = match f.u8(15)? {
         LAYER => (ParamKind::Layer, None),
         SLIDER => {
@@ -271,6 +360,7 @@ pub(super) fn param(mn: &str, pard: &[u8], pdnm: Option<&str>) -> Option<EffectP
             reference_point_default: false,
             // Written back as AE wrote it.
             ae_type: f.u8(15),
+            default_ref,
         },
     })
 }
@@ -474,5 +564,83 @@ mod tests {
         assert!(param("X-0000", root[0].data, None).is_none());
         assert!(param("no id", root[0].data, None).is_none());
         assert!(param("X-0003", root[0].data, None).is_some());
+    }
+
+    #[test]
+    fn a_parameter_without_a_stream_is_at_its_default() {
+        // As AE 26 writes them: Stroke's Path picks mask 1, Smear's Source
+        // Mask 2, Liquify's Freeze Area Mask none; a layer parameter is the
+        // effect's own layer or none; numbers, colors, points.
+        let index = |i: u32| i.to_be_bytes();
+        let own = u32::MAX.to_be_bytes();
+        let effect = |mn: &str, params: &[Vec<u8>]| {
+            let mut part = Vec::new();
+            for (i, p) in params.iter().enumerate() {
+                part.push(cstr(b"tdmn", &format!("{mn}-{:04}", i + 1)));
+                part.push(p.clone());
+            }
+            list(
+                b"EfDf",
+                &[
+                    cstr(b"tdmn", mn),
+                    list(b"sspc", &[utf8_in(b"fnam", mn), list(b"parT", &part)]),
+                ],
+            )
+        };
+        let bytes = list(
+            b"EfdG",
+            &[
+                effect(
+                    "Stroke",
+                    &[pard(
+                        PATH,
+                        "Path",
+                        0,
+                        2,
+                        &[(56, &index(3)), (64, &index(1))],
+                    )],
+                ),
+                effect("Liquify", &[pard(PATH, "Freeze", 0, 2, &[])]),
+                effect(
+                    "Mixed",
+                    &[
+                        pard(LAYER, "Map", 0, 2, &[(128, &own)]),
+                        pard(LAYER, "Matte", 0, 2, &[(128, &index(0))]),
+                        pard(ANGLE, "Angle", 0, 0, &[(60, &fixed(30.0))]),
+                        pard(CHECKBOX, "On", 0, 0, &[(60, &[1])]),
+                        pard(
+                            POPUP,
+                            "Menu",
+                            0,
+                            0,
+                            &[(56, &index(3)), (60, &[0, 3]), (62, &[0, 2])],
+                        ),
+                        pard(COLOR, "Color", 0, 0, &[(60, &[255, 255, 0, 51])]),
+                        pard(POINT, "At", 0, 0, &[(68, &fixed(50.0)), (72, &fixed(25.0))]),
+                        pard(GROUP_START, "Group", 0, 0, &[]),
+                        pard(BUTTON, "Go", 0, 0, &[]),
+                    ],
+                ),
+            ],
+        );
+        let mut out = HashMap::new();
+        unset(&parsed(&bytes), &mut out);
+        assert_eq!(out["Stroke"], [("Stroke-0001".to_owned(), Unset::Mask(1))]);
+        assert_eq!(out["Liquify"], []);
+        let number = |v: f64| Unset::Value(Value::Float(v));
+        assert_eq!(
+            out["Mixed"],
+            [
+                ("Mixed-0001".to_owned(), Unset::OwnLayer),
+                ("Mixed-0003".to_owned(), number(30.0)),
+                ("Mixed-0004".to_owned(), number(1.0)),
+                ("Mixed-0005".to_owned(), number(2.0)),
+                (
+                    "Mixed-0006".to_owned(),
+                    Unset::Value(Value::Color([1.0, 0.0, 0.2, 1.0]))
+                ),
+                ("Mixed-0007".to_owned(), Unset::Point(vec![0.5, 0.25])),
+            ]
+        );
     }
 }

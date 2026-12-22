@@ -44,11 +44,6 @@ pub enum ModelGap {
     /// `CANNOT_INTERP` (keyframes always hold) has no flag; numeric params
     /// would interpolate in BAE.
     HoldOnlyFlag,
-    /// A layer param defaulting to "this layer" cannot be told apart from
-    /// "none" in the definition.
-    LayerDefaultSelf,
-    /// A mask param with a non-zero default mask index.
-    MaskDefaultIndex,
     /// `USE_VALUE_FOR_OLD_PROJECTS`: projects saved before the param existed
     /// load a different value than new instances get.
     OldProjectValue,
@@ -84,8 +79,6 @@ impl ModelGap {
         match self {
             ModelGap::NoDataKind => (GapClass::ReserveNow, "R02-01"),
             ModelGap::HoldOnlyFlag => (GapClass::ReserveNow, "R02-01"),
-            ModelGap::LayerDefaultSelf => (GapClass::ReserveNow, "R02-07"),
-            ModelGap::MaskDefaultIndex => (GapClass::Later, "R02-07"),
             ModelGap::OldProjectValue => (GapClass::ReserveNow, "R02-01"),
             ModelGap::UiOnlyControl => (GapClass::Later, "R02-05"),
             ModelGap::CustomUiSize => (GapClass::Later, "R12-01"),
@@ -117,13 +110,13 @@ fn slider_display(d: ValueDisplay) -> String {
 /// Convert one AE param definition.
 pub fn param_def(p: &ParamDescriptor) -> ModelParam {
     let mut gaps = Vec::new();
+    let default_ref = match &p.kind {
+        ParamKind::Layer { default_self: true } => bae_model::effect::OWN_LAYER,
+        ParamKind::Path { default_mask } => i32::try_from(*default_mask).unwrap_or(0),
+        _ => 0,
+    };
     let (kind, default) = match &p.kind {
-        ParamKind::Layer { default_self } => {
-            if *default_self {
-                gaps.push(ModelGap::LayerDefaultSelf);
-            }
-            (ModelKind::Layer, None)
-        }
+        ParamKind::Layer { .. } => (ModelKind::Layer, None),
         ParamKind::IntSlider {
             valid,
             slider,
@@ -226,12 +219,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
             ModelKind::ArbitraryData,
             Some(Value::Bytes(default_flat.clone())),
         ),
-        ParamKind::Path { default_mask } => {
-            if *default_mask != 0 {
-                gaps.push(ModelGap::MaskDefaultIndex);
-            }
-            (ModelKind::Path, None)
-        }
+        ParamKind::Path { .. } => (ModelKind::Path, None),
         ParamKind::GroupStart => (ModelKind::GroupStart, None),
         ParamKind::GroupEnd => (ModelKind::GroupEnd, None),
         ParamKind::Button { label } => {
@@ -250,6 +238,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
     let ui = &p.ui;
     let custom_ui = ui.topic || ui.control || matches!(p.kind, ParamKind::NoData);
     let flags = ModelFlags {
+        default_ref,
         reference_point_default: false,
         hidden: ui.invisible,
         disabled: ui.disabled,
@@ -668,8 +657,6 @@ mod tests {
         for g in [
             ModelGap::NoDataKind,
             ModelGap::HoldOnlyFlag,
-            ModelGap::LayerDefaultSelf,
-            ModelGap::MaskDefaultIndex,
             ModelGap::OldProjectValue,
             ModelGap::UiOnlyControl,
             ModelGap::CustomUiSize,
