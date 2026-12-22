@@ -3867,7 +3867,14 @@ fn new_generation() -> String {
 /// Open another client's log (or a log the cleanup reads) to read what is in
 /// it now, not what this computer remembers of it.
 pub(crate) fn open_log_to_read(path: &Path) -> io::Result<File> {
-    bae_model::durable::open_uncached(path)
+    #[cfg(feature = "test-nas")]
+    {
+        File::open_uncached(path)
+    }
+    #[cfg(not(feature = "test-nas"))]
+    {
+        bae_model::durable::open_uncached(path)
+    }
 }
 
 fn checksum(payload: &[u8]) -> [u8; 8] {
