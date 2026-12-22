@@ -403,12 +403,14 @@ impl Analysis<'_> {
             time: t,
             points: seed,
         });
+        let shown = |t: Time| (self.lo..self.hi).contains(&t);
+        let mut ahead = None;
         while !self.stop.load(Ordering::Relaxed) {
             let next = t + self.stride;
-            if next < self.lo || next >= self.hi {
+            if !shown(next) {
                 break;
             }
-            let image = picture(next)?;
+            let image = ahead.take().unwrap_or_else(|| picture(next))?;
             let mut regions = Vec::new();
             let fallback = low == "adapt" && !adapt && t != self.start;
             for alternate in 0..=usize::from(fallback) {
@@ -445,7 +447,7 @@ impl Analysis<'_> {
                     });
                 }
             }
-            let matches = self.gpu.matcher.analyze(
+            let matching = self.gpu.matcher.begin(
                 &self.gpu.gpu,
                 image.texture(),
                 &regions,
@@ -461,6 +463,11 @@ impl Analysis<'_> {
                     enhance,
                 },
             )?;
+            // The next frame decodes while this one is matched.
+            if !self.single && shown(next + self.stride) {
+                ahead = Some(picture(next + self.stride));
+            }
+            let matches = self.gpu.matcher.finish(&self.gpu.gpu, matching)?;
             let mut samples = Vec::new();
             let n = pts.len();
             for (i, p) in pts.iter_mut().enumerate() {

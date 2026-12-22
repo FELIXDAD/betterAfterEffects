@@ -43,6 +43,13 @@ pub const UNSENT_QUESTION: &str = "Some changes to “{}” may not have reached
 /// shared folder or hub project).
 pub const WRITING_QUESTION: &str = "BAE is still writing the last changes to the shared project “{}”. If you quit now, they may not arrive.";
 
+/// The question before the project goes away while the render queue renders
+/// (`{}`: the composition).
+pub const RENDERING_QUESTION: &str = "BAE is still rendering “{}”. If you go on, the render stops. What has been rendered so far is kept.";
+
+/// Go on although the render queue renders.
+pub const STOP_RENDERING: &str = "Stop Rendering";
+
 /// Quit although a link is still writing.
 pub const QUIT_ANYWAY: &str = "Quit Anyway";
 
@@ -123,6 +130,12 @@ pub trait FileDialogs {
         tracing::warn!("{place} is still being written and no dialog can ask");
         false
     }
+    /// Before the project goes away (quit, close, open, new) while the render
+    /// queue renders `comp` ([`RENDERING_QUESTION`]). `true` = go on.
+    fn confirm_stop_rendering(&mut self, comp: &str) -> bool {
+        tracing::warn!("{comp} is still being rendered and no dialog can ask");
+        false
+    }
     /// Tell the user something failed.
     fn error(&mut self, message: &str);
 }
@@ -172,6 +185,7 @@ pub enum Answer {
     Revert,
     SaveAs,
     QuitAnyway,
+    StopRendering,
 }
 
 /// The question a run stopped at.
@@ -187,6 +201,8 @@ pub enum Question {
     Unsent(String),
     /// Quit while a link is still writing to this shared place?
     Writing(String),
+    /// Stop the render of this composition?
+    Rendering(String),
 }
 
 /// The parameter that carries a command's [`Answer`]s.
@@ -317,6 +333,11 @@ impl<'a> Asking<'a> {
                 ],
                 vec![Some(Answer::QuitAnyway), None],
             ),
+            Question::Rendering(comp) => (
+                tr(RENDERING_QUESTION).replace("{}", comp),
+                vec![AlertButton::new(tr(STOP_RENDERING)), cancel().default()],
+                vec![Some(Answer::StopRendering), None],
+            ),
         };
         let then = answers
             .into_iter()
@@ -383,6 +404,12 @@ impl FileDialogs for Asking<'_> {
     fn confirm_quit_writing(&mut self, place: &str) -> bool {
         let question = Question::Writing(place.to_owned());
         self.answer(question, |a| *a == Answer::QuitAnyway)
+            .is_some()
+    }
+
+    fn confirm_stop_rendering(&mut self, comp: &str) -> bool {
+        let question = Question::Rendering(comp.to_owned());
+        self.answer(question, |a| *a == Answer::StopRendering)
             .is_some()
     }
 
@@ -727,7 +754,7 @@ pub fn read_project(
     path: &Path,
     effects: bae_interop_ae::EffectLookup<'_>,
 ) -> anyhow::Result<(bae_package::OpenedProject, Option<crate::document::AeRead>)> {
-    if is_ae_project(path) {
+    if opens_as_ae(path) {
         let (opened, report) = Document::load_ae(path, effects)?;
         Ok((opened, Some(report)))
     } else {
@@ -749,6 +776,12 @@ pub fn is_ae_project(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
         && !path.is_dir()
+}
+
+/// An After Effects project, or a Motion Graphics template with one in it
+/// (opened only; never a place to save to).
+pub fn opens_as_ae(path: &Path) -> bool {
+    is_ae_project(path) || bae_interop_ae::mogrt::is_template(path)
 }
 
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
@@ -1222,6 +1255,44 @@ mod tests {
             .read_to_end(&mut bytes)
             .unwrap();
         fs::write(path, bytes).unwrap();
+    }
+
+    /// A Motion Graphics template opens the project in it, unpacked next to
+    /// it; Save writes that project, never the template.
+    #[test]
+    fn a_motion_graphics_template_opens_its_project() {
+        use std::io::Write as _;
+        let zip = |files: &[(&str, &[u8])]| {
+            let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in files {
+                let options = zip::write::SimpleFileOptions::default();
+                out.start_file(*name, options).unwrap();
+                out.write_all(data).unwrap();
+            }
+            out.finish().unwrap().into_inner()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("t13.aep");
+        aep_fixture("t13", &aep);
+        let project = zip(&[("Titles.aep", &fs::read(&aep).unwrap())]);
+        let template = dir.path().join("Lower Third.mogrt");
+        fs::write(&template, zip(&[("project.aegraphic", &project)])).unwrap();
+        let bytes = fs::read(&template).unwrap();
+
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        d.open.push_back(Some(template.clone()));
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::Replaced
+        );
+        let project = dir.path().join("Lower Third/Titles.aep");
+        assert_eq!(doc.origin(), Some(project.as_path()));
+        assert_eq!(doc.location(), Some(project.as_path()));
+        assert!(has(&doc, "/Template"));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        assert_eq!(fs::read(&template).unwrap(), bytes);
+        assert!(!is_ae_project(&template) && opens_as_ae(&template));
     }
 
     /// Open, Save in place, Save As a native folder and reopen the recent file.

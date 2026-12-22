@@ -26,10 +26,11 @@ use crate::export::{
 };
 use crate::pcm::Pcm;
 use crate::quicktime::{
-    SoundTrack, atom, chunk_offsets, data_header, file_type, mac_time, matrix, media_header,
-    media_info, put16, put32, sat32, sound_track, track_header,
+    SoundTrack, TimecodeTrack, atom, chunk_offsets, data_header, file_type, mac_time, matrix,
+    media_header, media_info, put16, put32, sat32, sound_track, track_header,
 };
 use crate::source::{check_index, sniff_iso_bmff};
+use crate::time::timecode_base;
 use crate::{
     AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
     MediaInfo, MediaKind, MediaSource, PixelAspect, PixelFormat, SampleType, VideoInfo, mp4,
@@ -192,6 +193,8 @@ pub struct AnimationEncoder {
     /// `(offset, size)` of each frame written.
     video: Vec<(u64, u32)>,
     sound: Option<SoundTrack>,
+    /// Written after the last frame.
+    timecode: Option<TimecodeTrack>,
     workers: Workers,
     queue: VecDeque<Pending>,
     queued_frames: usize,
@@ -243,6 +246,7 @@ impl AnimationEncoder {
             wide_at,
             video: Vec::new(),
             sound,
+            timecode: None,
             workers: Workers::new(settings, threads),
             queue: VecDeque::new(),
             queued_frames: 0,
@@ -371,11 +375,14 @@ impl AnimationEncoder {
                 b.extend_from_slice(&[0; 10]);
                 matrix(b);
                 b.extend_from_slice(&[0; 24]);
-                put32(b, if self.sound.is_some() { 3 } else { 2 });
+                put32(b, 4);
             });
             self.video_track(m, timescale, delta, video_duration, now);
             if let Some(sound) = &self.sound {
                 sound_track(m, sound, sound_duration, now);
+            }
+            if let Some(timecode) = &self.timecode {
+                timecode.track(m, TIMECODE_ID, (timescale, delta), video_duration, now);
             }
         });
         m
@@ -395,6 +402,9 @@ impl AnimationEncoder {
                 display_width,
                 f64::from(s.height),
             );
+            if self.timecode.is_some() {
+                atom(t, b"tref", |r| atom(r, b"tmcd", |b| put32(b, TIMECODE_ID)));
+            }
             atom(t, b"mdia", |d| {
                 media_header(d, timescale, duration, now);
                 media_info(d, true, |b| {
@@ -470,6 +480,9 @@ impl AnimationEncoder {
     }
 }
 
+/// The timecode track's id, after the picture's and the sound's.
+const TIMECODE_ID: u32 = 3;
+
 /// The video track's time scale and frame duration: whole rates in
 /// thousandths (30 fps = 30000 / 1000), NTSC ones as given (30000 / 1001).
 fn video_timescale(rate: FrameRate) -> (u32, u32) {
@@ -542,6 +555,16 @@ impl Encoder for AnimationEncoder {
     fn finish(mut self: Box<Self>) -> Result<EncodeOutput, MediaError> {
         self.drain(0);
         self.workers.join();
+        let rate = self.settings.frame_rate;
+        let start = self.settings.start_timecode;
+        if let Some(start) = start.filter(|_| timecode_base(rate) <= u32::from(u8::MAX)) {
+            let mut track = TimecodeTrack { start, rate, at: 0 };
+            // A failure here shows again with the header.
+            if let Ok(at) = self.write(&track.sample()) {
+                track.at = at;
+                self.timecode = Some(track);
+            }
+        }
         let moov = self.movie_atom();
         let written = self.write(&moov).and_then(|_| {
             let path = self.path.clone();
@@ -1622,5 +1645,85 @@ mod tests {
             (video.alpha, video.matte),
             (AlphaMode::Premultiplied, [255; 3])
         );
+    }
+
+    /// QuickTime movies start with the composition's timecode, whoever writes
+    /// them: one sample in a track the picture refers to.
+    #[test]
+    fn movies_carry_their_start_timecode() {
+        use crate::time::Timecode;
+        let dir = tempfile::tempdir().unwrap();
+        let codecs = [
+            VideoCodec::Animation,
+            #[cfg(target_vendor = "apple")]
+            VideoCodec::ProRes(crate::ProResProfile::Standard),
+            #[cfg(all(target_vendor = "apple", target_arch = "aarch64"))]
+            VideoCodec::H264,
+        ];
+        for codec in codecs {
+            for (rate, frame, drop_frame, frames) in [
+                (FrameRate::FPS_25, 90_000, false, 5_u32),
+                (FrameRate::FPS_29_97, 107_892, true, 1),
+            ] {
+                let path = dir.path().join("t.mov");
+                let mut settings = EncodeSettings::new(&path, codec, 64, 64, rate);
+                settings.start_timecode =
+                    Some(Timecode::from_frame_number(frame, rate, drop_frame));
+                // Stopped before the end the first time.
+                settings.frames = Some(u64::from(frames * frames - frames + 1));
+                let mut encoder = crate::MediaEncoders::builtin().create(&settings).unwrap();
+                for _ in 0..frames {
+                    encoder
+                        .push_frame_owned(CpuFrame {
+                            width: 64,
+                            height: 64,
+                            format: PixelFormat::Rgba8,
+                            data: vec![200; 64 * 64 * 4],
+                            alpha: AlphaMode::Opaque,
+                            color: ColorInfo::srgb(),
+                            pixel_aspect: PixelAspect::SQUARE,
+                        })
+                        .unwrap();
+                }
+                encoder.finish().unwrap();
+                let bytes = std::fs::read(&path).unwrap();
+                let moov = mp4::find(&bytes, b"moov").unwrap();
+                let tracks: Vec<&[u8]> = mp4::children(moov)
+                    .filter(|(kind, _)| kind == b"trak")
+                    .map(|(_, trak)| trak)
+                    .collect();
+                let entry = |trak| {
+                    let table = mp4::find_path(trak, &[b"mdia", b"minf", b"stbl"]).unwrap();
+                    (table, mp4::find(table, b"stsd").unwrap())
+                };
+                let timecode = tracks
+                    .iter()
+                    .find(|t| &entry(t).1[12..16] == b"tmcd")
+                    .unwrap_or_else(|| panic!("{codec:?}: no timecode track"));
+                let (table, stsd) = entry(timecode);
+                let be = |b: &[u8], at| mp4::be_u32(b, at).unwrap();
+                assert_eq!(be(stsd, 28) & 1, u32::from(drop_frame), "{codec:?} flags");
+                assert_eq!(be(stsd, 32) / be(stsd, 36), rate.num / rate.den);
+                assert_eq!(u32::from(stsd[40]), timecode_base(rate));
+                let at = be(mp4::find(table, b"stco").unwrap(), 8) as usize;
+                assert_eq!(be(&bytes, at), frame as u32, "{codec:?}");
+                // It lasts as long as the picture, which refers to it.
+                let scale = be(mp4::find(moov, b"mvhd").unwrap(), 12);
+                let duration =
+                    |trak| f64::from(be(mp4::find(trak, b"tkhd").unwrap(), 20)) / f64::from(scale);
+                let video = tracks
+                    .iter()
+                    .find(|t| mp4::find_path(t, &[b"tref", b"tmcd"]).is_some())
+                    .unwrap();
+                let id = |trak| be(mp4::find(trak, b"tkhd").unwrap(), 12);
+                let reference = mp4::find_path(video, &[b"tref", b"tmcd"]).unwrap();
+                assert_eq!(be(reference, 0), id(timecode));
+                let seconds = f64::from(frames) / rate.as_f64();
+                for trak in [video, timecode] {
+                    let long = duration(trak);
+                    assert!((long - seconds).abs() < 1e-3, "{codec:?}: {long} s");
+                }
+            }
+        }
     }
 }

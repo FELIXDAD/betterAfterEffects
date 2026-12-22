@@ -232,6 +232,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "不会嵌入输出色彩空间。",
     ),
     ("TIFF Options", "TIFF 选项"),
+    ("JPEG Options", "JPEG 选项"),
+    ("Image Options", "图像选项"),
     ("LZW Compression", "LZW 压缩"),
     ("IBM PC Byte Order", "IBM 公司电脑字节顺序"),
     ("H.264 Options", "H.264 选项"),

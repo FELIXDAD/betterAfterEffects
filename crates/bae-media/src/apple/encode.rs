@@ -150,7 +150,11 @@ fn movie_codec(settings: &EncodeSettings) -> bool {
         VideoCodec::H264 | VideoCodec::Hevc => true,
         // ProRes lives in QuickTime files only.
         VideoCodec::ProRes(_) => !mp4,
-        VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => false,
+        VideoCodec::Png
+        | VideoCodec::Animation
+        | VideoCodec::Exr(_)
+        | VideoCodec::Tiff(_)
+        | VideoCodec::Jpeg(_) => false,
     }
 }
 
@@ -358,6 +362,12 @@ impl AvWriterEncoder {
                 .as_ref()
                 .map(|a| super::audio_input::AudioInput::add(&writer, a))
                 .transpose()?;
+            // MPEG-4 files have no such track.
+            let timecode = if is_mp4(path) {
+                None
+            } else {
+                super::timecode::TimecodeInput::add(&writer, &input, settings)?
+            };
 
             let format = NSNumber::new_u32(cv_format);
             let width = NSNumber::new_u32(settings.width);
@@ -377,6 +387,9 @@ impl AvWriterEncoder {
                 return Err(writer_error(&writer, "cannot start writing"));
             }
             writer.startSessionAtSourceTime(CMTime::new(0, settings.frame_rate.num as i32));
+            if let Some(timecode) = timecode {
+                timecode.write(&writer)?;
+            }
             Ok(AvWriterEncoder {
                 settings: settings.clone(),
                 writer,
@@ -672,9 +685,11 @@ fn video_settings(settings: &EncodeSettings) -> Retained<NSDictionary<NSString, 
             VideoCodec::Hevc if settings.has_alpha() => AVVideoCodecTypeHEVCWithAlpha,
             VideoCodec::Hevc => AVVideoCodecTypeHEVC,
             VideoCodec::ProRes(profile) => prores_codec(profile),
-            VideoCodec::Png | VideoCodec::Animation | VideoCodec::Exr(_) | VideoCodec::Tiff(_) => {
-                None
-            }
+            VideoCodec::Png
+            | VideoCodec::Animation
+            | VideoCodec::Exr(_)
+            | VideoCodec::Tiff(_)
+            | VideoCodec::Jpeg(_) => None,
         }
         .expect("AVFoundation codec type");
         let width = NSNumber::new_u32(settings.width);
@@ -848,6 +863,12 @@ impl Encoder for AvWriterEncoder {
             {
                 audio.input.markAsFinished();
             }
+            // Where the last frame and the timecode end: a movie of one frame
+            // would last two without it.
+            let rate = this.settings.frame_rate;
+            let end = this.frames as i64 * i64::from(rate.den);
+            this.writer
+                .endSessionAtSourceTime(CMTime::new(end, rate.num as i32));
             #[allow(deprecated)]
             let finished = this.writer.finishWriting();
             if !finished || this.writer.status() != AVAssetWriterStatus::Completed {

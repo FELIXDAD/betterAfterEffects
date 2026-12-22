@@ -3,7 +3,7 @@
 use super::{AssetLocator, Document, OpenedProject, Project, same_path};
 use crate::i18n::tr;
 use anyhow::Context as _;
-use bae_interop_ae::{EffectLookup, ImportReport, Interchange, aep, export};
+use bae_interop_ae::{EffectLookup, ImportReport, Interchange, aep, export, mogrt};
 use std::path::{Path, PathBuf};
 
 pub struct AepSource {
@@ -19,6 +19,13 @@ impl Document {
         path: &Path,
         effects: EffectLookup<'_>,
     ) -> anyhow::Result<(OpenedProject, AeRead)> {
+        let context = || path.display().to_string();
+        // A Motion Graphics template: the project in it, unpacked next to it.
+        let unpacked = match mogrt::is_template(path) {
+            true => Some(mogrt::unpack(path).with_context(context)?),
+            false => None,
+        };
+        let path = unpacked.as_deref().unwrap_or(path);
         let context = || path.display().to_string();
         let bytes = std::fs::read(path).with_context(context)?;
         let input = bae_interop_ae::read_project_bytes(path, &bytes).with_context(context)?;

@@ -555,6 +555,7 @@ impl Panel for LayerPanel {
                 self.roto.cancel_stroke();
             }
             self.picture(ui, cx, area, &one, min, evaluated, &view, panning);
+            session.lock().drew_layer(&info.path, time, self.ready());
             let frame = render::comp_rect(&view, one.width, one.height);
             let clip = ui.painter_at(area);
             crate::viewer::guides::paint_overlays(
@@ -633,9 +634,7 @@ impl Panel for LayerPanel {
                 &evaluated.effects[i],
                 &info,
                 time,
-                self.gpu
-                    .as_ref()
-                    .is_none_or(|g| !g.preparing && !g.waiting_for_samples()),
+                self.ready(),
             );
         } else {
             self.roto.stop();
@@ -661,6 +660,12 @@ impl LayerPanel {
             .clone()
             .filter(|_| self.locked)
             .or_else(|| shown_layer(session))
+    }
+
+    /// Whether the picture shown is that of the current time.
+    fn ready(&self) -> bool {
+        let late = |g: &GpuPreview| g.preparing || g.waiting_for_samples();
+        !self.gpu.as_ref().is_some_and(late)
     }
 
     pub fn new(state: Option<&serde_json::Value>) -> Self {

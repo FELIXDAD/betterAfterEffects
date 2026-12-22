@@ -14,6 +14,7 @@
 //! * [`cli`] — the `bae` command line with an extensible subcommand registry.
 //! * [`console`] — Windows console attachment for the GUI-subsystem binary.
 
+mod awake;
 pub mod cli;
 #[cfg(windows)]
 pub mod code_page;
@@ -28,6 +29,7 @@ pub mod settings;
 pub mod single_instance;
 mod stack;
 mod time;
+pub use awake::KeepAwake;
 pub use time::utc_label;
 
 pub use cli::{CliSubcommand, GlobalOptions, Invocation};

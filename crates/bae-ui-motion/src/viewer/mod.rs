@@ -1612,6 +1612,9 @@ impl Panel for CompositionViewer {
             if editing {
                 self.idle = None;
                 gpu.playback.stop();
+                if let Some(pass) = playback.as_ref().and_then(|pb| pb.caching.clone()) {
+                    session.lock().keep_caching(pass);
+                }
             } else {
                 let range = playback.as_ref().map_or(
                     bae_model::TimeRange::new(
@@ -1670,9 +1673,7 @@ impl Panel for CompositionViewer {
                         * 4;
                     let done = gpu.playback.fill_cache(&mut pass, info.frame_rate, bytes);
                     let mut s = session.lock();
-                    if let Some(pb) = s.playback.as_mut() {
-                        pb.caching = Some(pass);
-                    }
+                    s.keep_caching(pass);
                     if let Some(report) = done {
                         // An automatic RAM limit leaves the work area intact:
                         // uncached frames still play in sequence on demand.

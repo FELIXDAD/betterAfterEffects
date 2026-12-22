@@ -423,3 +423,90 @@ fn audio_effects_draw_silence() {
     assert_eq!(dots[12..17], dot);
     assert!(dots[7..12].iter().all(|a| *a == 0), "{dots:?}");
 }
+
+/// The right end of a row of AE 26.2.1's own frames (opacity in 255ths, on a
+/// 300 × 300 layer with the waves in its middle).
+#[test]
+fn radio_waves_match_ae() {
+    use bae_model::{BezierPath, PrimPath};
+    use bae_render::{EffectParams, MaskMode, RenderMask};
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(300, 300);
+    let empty = Pixels::new(rect, |_, _| [0.; 4]).upload(&gpu, F32);
+    let fx = builtin("APC Radio Waves");
+    let mask = PrimPath::new("/comps/main/layers/a/masks/m").unwrap();
+    let triangle = RenderMask {
+        path: mask.clone(),
+        shape: BezierPath {
+            vertices: vec![[150., 100.], [200., 190.], [100., 190.]],
+            in_tangents: vec![[0.; 2]; 3],
+            out_tangents: vec![[0.; 2]; 3],
+            closed: true,
+            ..Default::default()
+        },
+        mode: MaskMode::None,
+        inverted: false,
+        opacity: 1.,
+        feather: [0.; 2],
+        expansion: 0.,
+        linear_falloff: false,
+        motion: vec![],
+    };
+    let float = |v: &[(u32, f64)]| -> Vec<(u32, Value)> {
+        v.iter().map(|(id, v)| (*id, Value::Float(*v))).collect()
+    };
+    let check = |what: &str, frame: i64, params: Vec<(u32, Value)>, y, x, ae: &[i32]| {
+        let mut all = vec![(4, Value::Vec2([150.; 2])), (34, Value::Float(0.1))];
+        all.retain(|(id, _)| params.iter().all(|(p, _)| p != id));
+        all.extend(params);
+        let inst = instance("APC Radio Waves", all);
+        let p = EffectParams {
+            time: Time::from_seconds(frame as f64 / 24.),
+            float: false,
+            layer_bounds: rect,
+            mask_paths: std::slice::from_ref(&triangle),
+            ..EffectParams::new(&inst)
+        };
+        // Also outside what the layer's masks leave of it.
+        let masked = IRect::from_size(20, 20);
+        assert_eq!(fx.effect().output_bounds(&p, masked), rect);
+        let mut target = bae_effects::Standalone::new(gpu.clone(), F32);
+        let out = fx.render(&mut target, &p, &empty, rect).unwrap();
+        target.finish().unwrap();
+        let out = Pixels::download(&gpu, &out);
+        let got: Vec<f32> = (x..)
+            .take(ae.len())
+            .map(|x| out.get(x, y)[3] * 255.)
+            .collect();
+        let off = got.iter().zip(ae).map(|(a, b)| (a - *b as f32).abs());
+        assert!(off.fold(0., f32::max) < 2.1, "{what}: {got:?} for {ae:?}");
+    };
+    let ring = [0, 0, 63, 255, 255, 255, 255, 207, 0];
+    check("a wave", 12, vec![], 150, 217, &ring);
+    check("no frequency", 12, float(&[(34, 0.)]), 150, 217, &ring);
+    // A fade-out longer than the wave lives.
+    let fading = float(&[(60, 5.), (56, 2.), (36, 2.)]);
+    let faded = [0, 0, 47, 191, 191, 191, 191, 155, 0];
+    check("fade", 12, fading, 150, 172, &faded);
+    let moved = float(&[(40, 5.), (42, 45.)]);
+    let ae = [0, 143, 255, 255, 255, 255, 255, 31, 0];
+    check("velocity", 10, moved, 120, 200, &ae);
+    let turned = float(&[(8, 3.), (38, -20.), (44, -30.)]);
+    let ae = [0, 95, 255, 255, 255, 255, 255, 15, 0];
+    check("spin", 15, turned, 150, 193, &ae);
+    let mut star = float(&[(8, 5.)]);
+    star.push((14, Value::Bool(true)));
+    let ae = [0, 0, 175, 255, 255, 255, 255, 79, 0];
+    check("star", 15, star, 120, 173, &ae);
+    let curved = float(&[(8, 4.), (10, 0.5), (12, 0.5)]);
+    let ae = [0, 95, 239, 255, 255, 255, 255, 255, 207, 15, 0];
+    check("curves", 15, curved, 120, 205, &ae);
+    let mut mask = vec![
+        (2, Value::Int(3)),
+        (66, Value::PrimRef(mask.clone())),
+        (48, Value::Int(2)),
+    ];
+    mask.extend(float(&[(50, 20.), (52, 20.)]));
+    let ae = [205, 182, 160, 138, 116, 93, 71, 49, 27, 6, 0];
+    check("mask", 15, mask, 150, 181, &ae);
+}

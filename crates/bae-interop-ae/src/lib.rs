@@ -15,6 +15,7 @@
 //! - [`time`]: AE's decimal NTSC rates and comp ↔ layer key times.
 //! - [`plan_import`] / [`ImportAe`] (`ae.import`): a file into the open
 //!   project as one undo step, with an [`ImportReport`] of what did not map.
+//! - [`mogrt`]: the project in a Motion Graphics template, unpacked to open.
 //! - [`export`] / [`jsx`]: a project back into the format, and the AE script
 //!   that rebuilds it in AE (File ▸ Export ▸ AE Script).
 //!
@@ -33,6 +34,7 @@ mod import;
 pub mod jsx;
 pub mod lottie;
 pub mod mapping;
+pub mod mogrt;
 pub mod names;
 mod relink;
 mod report;

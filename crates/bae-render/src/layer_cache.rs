@@ -84,10 +84,14 @@ pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
                             _ => unreachable!(),
                         }
                         let mut complete = true;
-                        node.kind.for_each_input(|id| match keys[id.index()] {
+                        let add = |id: crate::graph::NodeId| match keys[id.index()] {
                             Some(k) => k.hash(&mut h),
                             None => complete = false,
-                        });
+                        };
+                        match &node.kind {
+                            NodeKind::Effect(e) => e.for_each_pixel_input(add),
+                            kind => kind.for_each_input(add),
+                        }
                         if !complete {
                             return None;
                         }

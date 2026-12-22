@@ -6,9 +6,10 @@ use std::path::Path;
 
 use crate::movie_file::renamed;
 use crate::pcm::Pcm;
+use crate::time::{Timecode, timecode_base};
 use crate::{
     AlphaMode, AudioBuffer, CpuFrame, EncodeOutput, EncodeSettings, Encoder, EncoderFormat,
-    MediaError, PixelFormat, VideoCodec, mp4,
+    FrameRate, MediaError, PixelFormat, VideoCodec, mp4,
 };
 
 pub(crate) fn file_type(header: &mut Vec<u8>) {
@@ -90,6 +91,97 @@ impl SoundTrack {
 
     pub(crate) fn frames(&self) -> u64 {
         self.chunks.iter().map(|&(_, n)| u64::from(n)).sum()
+    }
+}
+
+/// The timecode track of a movie: one sample, the number of its first frame.
+pub(crate) struct TimecodeTrack {
+    pub start: Timecode,
+    pub rate: FrameRate,
+    /// Where the sample is in the file.
+    pub at: u64,
+}
+
+impl TimecodeTrack {
+    /// The sample.
+    pub fn sample(&self) -> [u8; 4] {
+        u32::try_from(self.start.to_frame_number(self.rate))
+            .unwrap_or(0)
+            .to_be_bytes()
+    }
+
+    /// The `trak`, `duration` in the movie's (and this track's) `timescale`,
+    /// of which a frame takes `delta`.
+    pub fn track(
+        &self,
+        m: &mut Vec<u8>,
+        id: u32,
+        (timescale, delta): (u32, u32),
+        duration: u64,
+        now: u32,
+    ) {
+        atom(m, b"trak", |t| {
+            track_header(t, id, duration, now, false, 0.0, 0.0);
+            atom(t, b"mdia", |d| {
+                media_header(d, timescale, duration, now);
+                handler(d, b"mhlr", b"tmcd", "TimeCodeHandler");
+                atom(d, b"minf", |i| {
+                    atom(i, b"gmhd", |g| {
+                        atom(g, b"gmin", |b| {
+                            put32(b, 0);
+                            put16(b, 0x40);
+                            for _ in 0..3 {
+                                put16(b, 0x8000);
+                            }
+                            put32(b, 0);
+                        });
+                        // How players would draw it: 12 pt System, black on
+                        // white.
+                        atom(g, b"tmcd", |b| {
+                            atom(b, b"tcmi", |c| {
+                                put32(c, 0);
+                                put32(c, 0);
+                                put16(c, 12);
+                                put16(c, 0);
+                                c.extend_from_slice(&[0; 6]);
+                                c.extend_from_slice(&[0xFF; 6]);
+                                c.push(6);
+                                c.extend_from_slice(b"System");
+                            });
+                        });
+                    });
+                    handler(i, b"dhlr", b"alis", "DataHandler");
+                    data_info(i);
+                    atom(i, b"stbl", |b| {
+                        atom(b, b"stsd", |d| {
+                            put32(d, 0);
+                            put32(d, 1);
+                            atom(d, b"tmcd", |e| {
+                                e.extend_from_slice(&[0; 6]);
+                                put16(e, 1);
+                                put32(e, 0);
+                                put32(e, u32::from(self.start.drop_frame));
+                                put32(e, timescale);
+                                put32(e, delta);
+                                e.push(timecode_base(self.rate) as u8);
+                                e.push(0);
+                            });
+                        });
+                        for (kind, values) in [
+                            (b"stts", &[1, 1, sat32(duration)][..]),
+                            (b"stsc", &[1, 1, 1, 1]),
+                            (b"stsz", &[4, 1]),
+                        ] {
+                            atom(b, kind, |d| {
+                                put32(d, 0);
+                                values.iter().for_each(|v| put32(d, *v));
+                            });
+                        }
+                        chunk_offsets(b, std::iter::once(self.at));
+                    });
+                });
+            });
+        });
     }
 }
 

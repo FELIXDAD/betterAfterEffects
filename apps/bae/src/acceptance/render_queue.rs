@@ -195,6 +195,84 @@ fn long_comp(h: &mut Ui) -> PrimPath {
     comp
 }
 
+/// Frames until item 0 has rendered `frames` of them.
+fn wait_rendered(h: &mut Ui, frames: usize) {
+    let started = Instant::now();
+    loop {
+        frame(h);
+        let status = items(h)[0].status.clone();
+        if matches!(status, ItemStatus::Rendering { done, .. } if done >= frames) {
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(120), "{status:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Quitting, or closing the project, while the queue renders asks first.
+/// Stop Rendering quits when the movie is closed: it plays, as far as it got,
+/// and the next item does not start.
+#[test]
+fn quitting_while_rendering_asks_and_closes_the_movie() {
+    let mut g = Gui::new();
+    if !g.with_gpu() {
+        return;
+    }
+    g.alerts = true;
+    let mut h = gui_with(g);
+    let tmp = tempfile::tempdir().unwrap();
+    long_comp(&mut h);
+    let format = ExportFormat::QuickTimeAnimation;
+    for (i, name) in ["a.mov", "b.mov"].into_iter().enumerate() {
+        key(&mut h, Modifiers::COMMAND | Modifiers::CTRL, Key::M);
+        configure(&h, i, format, &tmp.path().join(name), 0, 1799);
+    }
+    render(&mut h);
+    wait_rendered(&mut h, 5);
+    let question = "BAE is still rendering “Long 长”.";
+    let asked = |h: &Ui| !find_texts(h, |t| t.starts_with(question)).is_empty();
+    // Unsaved changes are asked about first when quitting.
+    let quit = |h: &mut Ui| {
+        h.state_mut()
+            .invoke(Invocation::new(bae_ui::action::ids::QUIT));
+        settle(h);
+        key(h, Modifiers::NONE, Key::D);
+        settle(h);
+    };
+    quit(&mut h);
+    assert!(asked(&h), "quit did not ask");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    settle(&mut h);
+    assert!(!h.state().quit && h.state().render_queue().lock().is_running());
+    h.state_mut()
+        .invoke(Invocation::new(bae_ui::action::ids::CLOSE_PROJECT));
+    settle(&mut h);
+    assert!(asked(&h), "close did not ask");
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    settle(&mut h);
+    assert!(h.state().render_queue().lock().is_running());
+    assert_eq!(items(&h).len(), 2);
+
+    quit(&mut h);
+    assert!(asked(&h));
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "Stop Rendering")
+        .click();
+    settle(&mut h);
+    assert!(h.state().quit);
+    assert!(!h.state().render_queue().lock().is_running());
+    let ItemStatus::Stopped { done, .. } = items(&h)[0].status else {
+        panic!("{:?}", items(&h)[0].status);
+    };
+    assert_eq!(items(&h)[1].status, ItemStatus::Queued);
+    assert!(!tmp.path().join("b.mov").exists());
+    let movie = bae_media::MediaFormats::builtin()
+        .open(&tmp.path().join("a.mov"), &Default::default())
+        .expect("the movie opens");
+    let video = movie.info().video.as_ref().unwrap();
+    assert_eq!(video.frame_count, Some(done as u64));
+    assert!(done >= 5);
+}
+
 #[test]
 fn stop_keeps_the_rendered_frames_and_reports_n_of_m() {
     let Some(mut h) = gpu_gui() else { return };
@@ -1112,6 +1190,7 @@ fn closing_the_project_while_rendering_stops_and_empties_the_queue() {
         .dialogs
         .answers
         .push_back(crate::files::UnsavedChoice::DontSave);
+    h.state_mut().dialogs.stop_rendering.push_back(true);
     assert!(h.state_mut().menu(&close.id));
     settle(&mut h);
     assert!(

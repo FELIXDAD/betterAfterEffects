@@ -13,7 +13,9 @@
 //!
 //! **Box** ([`plan_box`], [`encode_box`]): AE Fast Box Blur, iterated
 //! horizontal/vertical box filters of width 2r+1 (fractional r weights the two
-//! outer taps), each a sliding-window pass (O(1) per pixel).
+//! outer taps). Iterations of an axis share a pass as far as their reach fits
+//! its lines in workgroup memory ([`BOX_REACH`]); wide boxes are
+//! sliding-window passes each.
 //!
 //! Addressing follows AE: transparent outside the input, or clamped to the
 //! input rect with Repeat Edge Pixels (the output then stays inside it).
@@ -36,9 +38,18 @@ const ARGS: u32 = 5;
 pub const DIRECT_MAX_SIGMA: f64 = 6.0;
 /// `conv_line` tile: outputs along the axis, 8 to an invocation.
 const TILE_ALONG: u32 = 128;
-/// Box blurs with more taps per side run as `box_line` (running sums).
+/// Fast Box Blur's one iteration with Repeat Edge Pixels: more taps per side
+/// run as `box_line` (running sums).
 const BOX_TAPS: i32 = 24;
+/// Boxes of up to this many taps per side share a pass (`box_rounds`); wider
+/// ones are faster with a pass each (`box_line`).
+const BOX_SHARED: i32 = 32;
+/// A line of `box_rounds` in workgroup memory (`SPAN` in blur.wgsl), and how
+/// far its iterations reach together at most: the rest of the line are outputs.
+const BOX_SPAN: i32 = 512;
+const BOX_REACH: i32 = 96;
 /// Taps per side `conv_line` takes at most (`MAX_TAPS` in blur.wgsl).
+#[cfg(test)]
 const MAX_TAPS: i32 = 44;
 /// Index of offset 0 in the symmetric weight table (`WPAD` in blur.wgsl).
 const WPAD: usize = 52;
@@ -67,6 +78,13 @@ pub enum Shape {
     ShortGaussian,
     /// Boxes over each other ([`boxes`]).
     Boxes,
+    /// Two boxes over each other, `sqrt(6σ² + 1)` wide each ([`plan_tent`]).
+    Tent,
+}
+
+/// Width of the boxes of [`Shape::Tent`].
+fn tent_width(sigma: f64) -> f64 {
+    (6.0 * sigma * sigma + 1.0).sqrt()
 }
 
 impl Shape {
@@ -83,6 +101,7 @@ impl Shape {
                 let (passes, r) = boxes(sigma);
                 passes as i32 * box_weights(r).0
             }
+            Shape::Tent => tent_taps(tent_width(sigma)),
         }
     }
 
@@ -91,6 +110,7 @@ impl Shape {
         match self {
             Shape::Gaussian | Shape::ShortGaussian => gaussian_weights(sigma, r),
             Shape::AeGaussianBlur if r == 0 => vec![1.0],
+            Shape::Tent => tent_weights(tent_width(sigma), r),
             Shape::AeGaussianBlur => {
                 let w: Vec<f64> = (0..=r).map(|k| ae_gaussian(f64::from(k) / sigma)).collect();
                 let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
@@ -123,7 +143,7 @@ impl Shape {
     /// Variance of the shape in units of σ².
     fn variance(self) -> f64 {
         match self {
-            Shape::Gaussian | Shape::Boxes => 1.0,
+            Shape::Gaussian | Shape::Boxes | Shape::Tent => 1.0,
             Shape::AeGaussianBlur => AE_GAUSSIAN_VARIANCE,
             // A normal distribution cut at ±2.25σ.
             Shape::ShortGaussian => 0.8536,
@@ -195,6 +215,8 @@ pub enum Edge {
 pub(crate) struct Pixels {
     /// Kernel cache owner.
     pub name: &'static str,
+    /// Whether it has a `first` of its own.
+    pub first: bool,
     pub wgsl: &'static [&'static str],
 }
 
@@ -246,7 +268,9 @@ fn kernel(
     entry: &'static str,
     ends: Option<(&Pixels, bool, bool)>,
 ) -> Result<Arc<Kernel>, RenderError> {
-    let ends = ends.filter(|(_, first, last)| *first || *last);
+    let ends = ends
+        .map(|(pixels, first, last)| (pixels, first && pixels.first, last))
+        .filter(|(_, first, last)| *first || *last);
     let fmt = format_name(format)?;
     let key = KernelKey {
         owner: Arc::from(match ends {
@@ -261,12 +285,17 @@ fn kernel(
     };
     let workgroup = match entry {
         "conv_line" => [TILE_ALONG / 8, lines(format), 1],
+        "box_rounds" => [64, lines(format) / 4, 1],
         "box_line" => [64, 1, 1],
         _ => [8, 8, 1],
     };
     rt.kernel(&key, || {
         let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt);
-        wgsl += &format!("const LINES: i32 = {};\n", lines(format));
+        let lines = lines(format);
+        wgsl += &format!(
+            "const LINES: i32 = {lines};\nconst BOX_LINES: i32 = {};\n",
+            lines / 4
+        );
         wgsl += match format {
             wgpu::TextureFormat::Rgba16Float => HALF_CACHE,
             _ => FULL_CACHE,
@@ -333,6 +362,8 @@ struct Step {
     /// [`Edge::Inside`] (box passes).
     inside: bool,
     radius: i32,
+    /// `box_rounds`: boxes over each other.
+    rounds: u32,
     frac: f32,
     seg: i32,
     /// Power applied to the straight colour of what the step reads / writes
@@ -363,6 +394,7 @@ impl Step {
             clamp: false,
             inside: false,
             radius: 0,
+            rounds: 1,
             frac: 0.0,
             seg: 1,
             load_gamma: 1.0,
@@ -392,9 +424,6 @@ impl Step {
 
 /// Normalised Gaussian weights for offsets 0..=r (the kernel spans -r..=r).
 pub fn gaussian_weights(sigma: f64, r: i32) -> Vec<f32> {
-    if r == 0 {
-        return vec![1.0];
-    }
     let w: Vec<f64> = (0..=r)
         .map(|k| (-f64::from(k * k) / (2.0 * sigma * sigma)).exp())
         .collect();
@@ -517,11 +546,23 @@ pub fn plan_gaussian(input: IRect, sigma: [f64; 2], edge: Edge, output: IRect) -
 
 /// [`plan_gaussian`] with another kernel shape.
 pub fn plan_shape(shape: Shape, input: IRect, sigma: [f64; 2], edge: Edge, output: IRect) -> Plan {
-    let clamp = edge == Edge::Repeat;
     let factor = sigma.map(level_factor);
     if factor == [1, 1] {
-        return plan_direct(shape, input, sigma, clamp, output);
+        return plan_direct(shape, input, sigma, edge == Edge::Repeat, output);
     }
+    plan_levels(shape, input, sigma, factor, edge, output)
+}
+
+/// [`plan_shape`] at a pyramid level of `factor`.
+fn plan_levels(
+    shape: Shape,
+    input: IRect,
+    sigma: [f64; 2],
+    factor: [i32; 2],
+    edge: Edge,
+    output: IRect,
+) -> Plan {
+    let clamp = edge == Edge::Repeat;
     let lsigma = [
         level_sigma_of(shape, sigma[0], factor[0]),
         level_sigma_of(shape, sigma[1], factor[1]),
@@ -680,85 +721,72 @@ fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output:
     }
 }
 
-/// Texels per side a tent `width` wide each way reads.
-pub(crate) fn tent_taps(width: f64) -> i32 {
-    (width.ceil() as i32 - 1).max(0)
+/// Texels per side with a weight in a tent `width` wide each way.
+fn tent_taps(width: f64) -> i32 {
+    ((width - 1e-9).ceil() as i32 - 1).max(0)
+}
+
+/// Texels per side [`plan_tent`] reads at most.
+pub(crate) fn tent_margin(width: f64) -> i32 {
+    match tent_factor(width) {
+        1 => tent_taps(width),
+        f => (tent_taps(width / f64::from(f)) + 3) * f,
+    }
+}
+
+/// The pyramid level a tent is planned at: 12 to 24 texels wide there.
+fn tent_factor(width: f64) -> i32 {
+    1 << (width / 24.0).log2().ceil().clamp(0.0, 12.0) as i32
+}
+
+/// Normalised weights of a tent `width` wide each way, for offsets 0..=r.
+fn tent_weights(width: f64, r: i32) -> Vec<f32> {
+    let w: Vec<f64> = (0..=r).map(|k| 1.0 - f64::from(k) / width).collect();
+    let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
+    w.into_iter().map(|x| (x / sum) as f32).collect()
 }
 
 /// Plans two box filters `width` texels wide over each other on both axes: a
 /// tent that wide each way (the layer styles' blur).
 pub(crate) fn plan_tent(input: IRect, width: f64, edge: Edge, output: IRect) -> Plan {
-    let r = tent_taps(width);
-    // `conv_line`'s table; wider, two boxes with halved outer taps are the
-    // same within a ten thousandth.
-    if r > MAX_TAPS {
-        return plan_box(input, [(width - 1.0) / 2.0; 2], 2, edge, output);
+    let sigma = ((width * width - 1.0).max(0.0) / 6.0).sqrt();
+    let factor = tent_factor(width);
+    if factor == 1 {
+        return plan_direct(Shape::Tent, input, [sigma; 2], edge == Edge::Repeat, output);
     }
-    let read = inflate_xy(output, r, r);
-    if r == 0 {
-        return Plan {
-            images: Vec::new(),
-            steps: Vec::new(),
-            output,
-            read,
-        };
-    }
-    let mut middle = inflate_xy(output, 0, r);
-    if edge != Edge::Transparent {
-        middle = IRect::new(
-            middle.x0,
-            middle.y0.max(input.y0),
-            middle.x1,
-            middle.y1.min(input.y1),
-        );
-    }
-    let mut weights: Vec<f32> = (0..=r)
-        .map(|k| (1.0 - f64::from(k) / width) as f32)
-        .collect();
-    let sum = weights[0] + 2.0 * weights[1..].iter().sum::<f32>();
-    weights.iter_mut().for_each(|w| *w /= sum);
-    let step = |src, dst, from, to, axis| {
-        let mut s = Step::new("conv_line", src, dst, from, to);
-        s.axis = axis;
-        s.clamp = edge == Edge::Repeat;
-        s.radius = r;
-        s.weights = weights.clone();
-        s
-    };
-    Plan {
-        steps: vec![
-            step(0, Some(0), input, middle, 0),
-            step(1, None, middle, output, 1),
-        ],
-        images: vec![middle],
-        output,
-        read,
-    }
+    plan_levels(Shape::Tent, input, [sigma; 2], [factor; 2], edge, output)
 }
 
 /// Plans `iterations` rounds of horizontal then vertical box filters of
 /// radius `r` (render px; per-axis, 0 = off).
 pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: IRect) -> Plan {
     let clamp = edge != Edge::Transparent;
+    let taps = r.map(|ra| box_weights(ra).0);
+    // The iterations of an axis that go into one step. The order of the axes
+    // makes no difference.
+    let mut left = r.map(|ra| if ra > 0.0 { iterations.max(1) } else { 0 });
     let mut axes = Vec::new();
-    for _ in 0..iterations.max(1) {
-        for (a, &ra) in r.iter().enumerate() {
-            if ra > 0.0 {
-                axes.push(a as u32);
+    while left != [0, 0] {
+        for (a, left) in left.iter_mut().enumerate() {
+            let together = match edge {
+                Edge::Inside => 1,
+                _ if taps[a] > BOX_SHARED => 1,
+                _ => (BOX_REACH / taps[a].max(1)) as u32,
+            };
+            let rounds = (*left).min(together);
+            if rounds > 0 {
+                axes.push((a, rounds));
+                *left -= rounds;
             }
         }
     }
-    let margin = |ra: f64| {
-        let ri = ra.floor();
-        (ri as i32) + i32::from(ra > ri)
-    };
+    let margin = |(a, rounds): (usize, u32)| taps[a] * rounds as i32;
     // Regions backwards from the output.
     let mut regions = vec![output; axes.len()];
     for k in (0..axes.len().saturating_sub(1)).rev() {
-        let a = axes[k + 1] as usize;
-        let m = margin(r[a]);
+        let m = margin(axes[k + 1]);
         let n = regions[k + 1];
-        let mut g = if a == 0 {
+        let mut g = if axes[k + 1].0 == 0 {
             inflate_xy(n, m, 0)
         } else {
             inflate_xy(n, 0, m)
@@ -769,9 +797,9 @@ pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: 
         regions[k] = g;
     }
     let read = match axes.first() {
-        Some(&a) => {
-            let m = margin(r[a as usize]);
-            if a == 0 {
+        Some(&step) => {
+            let m = margin(step);
+            if step.0 == 0 {
                 inflate_xy(regions[0], m, 0)
             } else {
                 inflate_xy(regions[0], 0, m)
@@ -784,29 +812,37 @@ pub fn plan_box(input: IRect, r: [f64; 2], iterations: u32, edge: Edge, output: 
     let last = axes.len().saturating_sub(1);
     let mut src = 0;
     let mut src_rect = input;
-    for (k, &a) in axes.iter().enumerate() {
-        let ra = r[a as usize];
+    for (k, &(a, rounds)) in axes.iter().enumerate() {
+        let ra = r[a];
         let ri = ra.floor() as i32;
+        let frac = (ra - f64::from(ri)) as f32;
         let dst = if k == last {
             None
         } else {
             images.push(regions[k]);
             Some(images.len() - 1)
         };
-        let (taps, weights) = box_weights(ra);
-        let mut s = if taps <= BOX_TAPS {
-            let mut s = Step::new("conv_line", src, dst, src_rect, regions[k]);
-            s.radius = taps;
-            s.weights = weights;
+        let step = |entry| Step::new(entry, src, dst, src_rect, regions[k]);
+        let mut s = if edge != Edge::Inside && taps[a] <= BOX_SHARED {
+            let mut s = step("box_rounds");
+            s.radius = taps[a];
+            s.rounds = rounds;
+            // The weight of the outermost taps against the others'.
+            s.frac = if frac > 0.0 { frac } else { 1.0 };
+            s.seg = BOX_SPAN - 2 * taps[a] * rounds as i32;
+            s
+        } else if taps[a] <= BOX_TAPS {
+            let mut s = step("conv_line");
+            (s.radius, s.weights) = box_weights(ra);
             s
         } else {
-            let mut s = Step::new("box_line", src, dst, src_rect, regions[k]);
+            let mut s = step("box_line");
             s.radius = ri;
-            s.frac = (ra - f64::from(ri)) as f32;
+            s.frac = frac;
             s.seg = (2 * ri + 1).clamp(32, 512);
             s
         };
-        s.axis = a;
+        s.axis = a as u32;
         s.clamp = edge == Edge::Repeat;
         s.inside = edge == Edge::Inside;
         steps.push(s);
@@ -875,7 +911,7 @@ impl Plan {
         args: &[[f32; 4]],
     ) -> Result<GpuImage, RenderError> {
         if self.steps.is_empty() {
-            let still = Step::conv(Shape::Gaussian, 0, None, input.rect, self.output, 0, 0.0);
+            let still = Step::new("still", 0, None, input.rect, self.output);
             self.steps.push(still);
         }
         self.encode_steps(target, input, Some((pixels, args)))
@@ -951,6 +987,7 @@ impl Plan {
                 .u32(64, s.axis)
                 .u32(68, if s.inside { 2 } else { u32::from(s.clamp) })
                 .i32(72, s.radius)
+                .u32(76, s.rounds)
                 .f32(80, s.frac)
                 .i32(84, s.seg)
                 .f32(88, s.load_gamma)
@@ -986,6 +1023,11 @@ impl Plan {
                         across.div_ceil(lines(format)),
                         1,
                     ]
+                }
+                "box_rounds" => {
+                    let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
+                    let lines = lines(format) / 4;
+                    [along.div_ceil(s.seg as u32), across.div_ceil(lines), 1]
                 }
                 "box_line" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
@@ -1039,25 +1081,42 @@ fn rect4(r: IRect) -> [i32; 4] {
 
 /// Prewarms the blur kernels for `format`.
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
-    for entry in ["conv_line", "downsample", "upsample", "box_line"] {
+    for entry in [
+        "conv_line",
+        "downsample",
+        "upsample",
+        "box_rounds",
+        "box_line",
+    ] {
         kernel(rt, format, entry, None)?;
     }
     Ok(())
 }
 
-/// Prewarms the Gaussian's kernels with `pixels` around it.
+/// Prewarms the kernels with `pixels` around the blur.
 pub(crate) fn prewarm_between(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     pixels: &Pixels,
+    boxes: bool,
 ) -> Result<(), RenderError> {
-    for (entry, first, last) in [
-        ("conv_line", true, false),
-        ("conv_line", false, true),
-        ("conv_line", true, true),
-        ("downsample", true, false),
-        ("upsample", false, true),
-    ] {
+    let entries: &[_] = if boxes {
+        &[
+            ("still", true, true),
+            ("box_rounds", false, true),
+            ("box_line", false, true),
+        ]
+    } else {
+        &[
+            ("conv_line", true, false),
+            ("conv_line", false, true),
+            ("conv_line", true, true),
+            ("still", true, true),
+            ("downsample", true, false),
+            ("upsample", false, true),
+        ]
+    };
+    for &(entry, first, last) in entries {
         kernel(rt, format, entry, Some((pixels, first, last)))?;
     }
     Ok(())
@@ -1077,8 +1136,13 @@ mod tests {
                 plan_box(input, [w; 2], 3, Edge::Transparent, input),
                 plan_gaussian(input, [w; 2], Edge::Transparent, input),
             ] {
-                for s in plan.steps.iter().filter(|s| s.entry == "conv_line") {
-                    assert!(s.radius <= MAX_TAPS, "width {w}: {} taps", s.radius);
+                for s in &plan.steps {
+                    let reach = s.radius * s.rounds as i32;
+                    match s.entry {
+                        "conv_line" => assert!(reach <= MAX_TAPS, "width {w}: {reach} taps"),
+                        "box_rounds" => assert!(reach <= BOX_REACH, "width {w}: {reach} taps"),
+                        _ => {}
+                    }
                 }
             }
         }

@@ -32,6 +32,7 @@ use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use crate::panel_columns::{Column, Columns};
 
 mod chrome;
+mod claims;
 mod filenames;
 mod item_menu;
 pub(crate) use filenames::add as add_to_queue;
@@ -44,6 +45,7 @@ use templates::{Library, NameDialog, Span, Store, Template};
 pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::Png,
     ExportFormat::Tiff,
+    ExportFormat::Jpeg,
     ExportFormat::Exr,
     ExportFormat::H264,
     ExportFormat::Hevc,
@@ -371,6 +373,16 @@ pub const EXR_COMPRESSIONS: [(&str, &str); 10] = [
     ("DWAB", "dwab"),
 ];
 
+/// A new JPEG output module's quality.
+pub(crate) const DEFAULT_JPEG_QUALITY: f64 = 9.0;
+
+/// The JPEG Options quality, 0 to 10 as AE's, an output module's
+/// `compression` holds (`q7`); `None` for another format's compression.
+pub(crate) fn jpeg_quality(compression: Option<&str>) -> Option<u8> {
+    let quality = compression?.strip_prefix('q')?.parse().ok()?;
+    (quality <= 10).then_some(quality)
+}
+
 /// A new OpenEXR output module's compression (AE: Piz).
 pub const DEFAULT_EXR_COMPRESSION: &str = "piz";
 
@@ -389,6 +401,14 @@ pub fn default_channels(format: ExportFormat) -> Channels {
         _ => Channels::Rgb,
     }
 }
+
+/// A new output module's format: AE's Movie Default, "H.264 - Match Render
+/// Settings - 15 Mbps" (systems without an H.264 encoder: PNG Sequence).
+pub(crate) const DEFAULT_FORMAT: ExportFormat = if cfg!(any(target_os = "macos", windows)) {
+    ExportFormat::H264
+} else {
+    ExportFormat::Png
+};
 
 /// Target bit rate of a new H.264 / HEVC output module, in Mbps (AE 26's
 /// Movie Default "H.264 - Match Render Settings - 15 Mbps").
@@ -514,6 +534,8 @@ pub struct QueueItem {
     pub rate: FrameRate,
     /// Render Settings ▸ Frame Rate ▸ Use this frame rate; `None`: the comp's.
     pub(crate) frame_rate: Option<FrameRate>,
+    /// Render Settings ▸ Skip existing files ([`claims`]).
+    pub(crate) skip_existing: bool,
     /// All destinations, in the order shown under this render item.
     pub outputs: Vec<QueueOutput>,
     log: LogMode,
@@ -953,6 +975,26 @@ impl RenderQueue {
         self.running
     }
 
+    /// The name of the comp rendering now, or next.
+    pub fn rendering(&self) -> Option<String> {
+        let mut items = self.items.iter().filter(|_| self.running);
+        let now = items
+            .clone()
+            .find(|i| matches!(i.status, ItemStatus::Rendering { .. }));
+        now.or_else(|| items.find(|i| self.batch.contains(&i.id)))
+            .map(|i| i.comp_name.clone())
+    }
+
+    /// Stops the running render; what it wrote is kept.
+    pub fn stop(&mut self) {
+        let now = |i: &&mut QueueItem| matches!(i.status, ItemStatus::Rendering { .. });
+        for item in self.items.iter_mut().filter(now) {
+            item.cancel.store(true, Ordering::Relaxed);
+        }
+        // The rest stays queued.
+        self.batch.clear();
+    }
+
     /// A render started for this document since the last auto-save poll.
     pub fn take_render_start(&mut self) -> bool {
         std::mem::take(&mut self.started_since_autosave)
@@ -961,14 +1003,7 @@ impl RenderQueue {
     /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        // AE's Movie Default, "H.264 - Match Render Settings - 15 Mbps"
-        // (systems without an H.264 encoder: PNG Sequence).
-        let format = if cfg!(any(target_os = "macos", windows)) {
-            ExportFormat::H264
-        } else {
-            ExportFormat::Png
-        };
-        self.add_with_format(comp, output_dir, format)
+        self.add_with_format(comp, output_dir, DEFAULT_FORMAT)
     }
 
     fn add_with_format(&mut self, comp: &CompInfo, output_dir: &Path, format: ExportFormat) -> u64 {
@@ -988,6 +1023,7 @@ impl RenderQueue {
             comp_name: comp.name.clone(),
             rate,
             frame_rate: None,
+            skip_existing: false,
             render_template: None,
             outputs: vec![QueueOutput::new(
                 format,
@@ -1265,6 +1301,7 @@ impl RenderQueue {
             comp: item.comp.clone(),
             rate: item.rate,
             frame_rate: item.frame_rate,
+            skip_existing: item.skip_existing,
             outputs: item.outputs.clone(),
             log: item.log,
             sequence_files_per_folder: self.sequence_files_per_folder,
@@ -1455,6 +1492,7 @@ pub(crate) struct Job {
     rate: FrameRate,
     /// Another one to write at.
     frame_rate: Option<FrameRate>,
+    skip_existing: bool,
     outputs: Vec<QueueOutput>,
     log: LogMode,
     sequence_files_per_folder: Option<usize>,
@@ -1516,6 +1554,8 @@ fn export_settings(
     }
     settings.compression = match job.format {
         ExportFormat::Tiff => job.compression.clone().filter(|c| c == "lzw"),
+        ExportFormat::Jpeg => jpeg_quality(job.compression.as_deref())
+            .map(|quality| (quality * 10).max(1).to_string()),
         ExportFormat::Exr => Some(
             job.compression
                 .clone()
@@ -1732,9 +1772,30 @@ pub(crate) fn render_job(
                 without_frame_run(&pattern.file_stem().unwrap_or_default().to_string_lossy());
             (pattern, stem)
         });
+        // Skip existing files: the frames keep their numbers whichever of
+        // them are left to render.
+        let skip = job.skip_existing && settings.format.is_image();
+        let mut numbered = std::borrow::Cow::Borrowed(&times);
+        if skip {
+            if let Some(start) = settings.start_number.take() {
+                for ((number, _), n) in numbered.to_mut().iter_mut().zip(start..) {
+                    *number = Some(n);
+                }
+            }
+            if per_output > 1 || bae_render::has_frame_run(&settings.path) {
+                settings.path = bae_render::export::explicit_pattern(&settings.path);
+            }
+        } else if job.skip_existing && path.is_file() {
+            // AE: a movie cannot go on in a file that is there.
+            return Err(RenderError::Other(
+                tr("The file “{file}” already exists. Turn off Skip existing files, or choose another file name.")
+                    .replace("{file}", &path.display().to_string()),
+            ));
+        }
         let start_number = settings.start_number;
         let chunk_len = segment.unwrap_or(per_output);
-        for (index, chunk) in times.chunks(chunk_len).enumerate() {
+        let mut share = claims::Share::new();
+        for (index, chunk) in numbered.chunks(chunk_len).enumerate() {
             if let Some((pattern, stem)) = &segment_name {
                 // Starting # counts on through the folders.
                 settings.start_number = start_number.map(|n| n + (index * chunk_len) as i64);
@@ -1742,58 +1803,86 @@ pub(crate) fn render_job(
                     .with_file_name(format!("{stem}_{:04}", index + 1))
                     .join(pattern.file_name().unwrap());
             }
-            let report = export_frames(
-                renderer,
-                evaluator,
-                &ExportJob {
-                    stage,
-                    comp: &job.comp,
-                    times: chunk,
-                    rate: frames.rate,
-                    request: &request,
-                    settings: &settings,
-                    encoders: None,
-                    preview,
-                },
-                Some(&job.cancel),
-                &mut |frame| {
-                    progress(done + frame.index + 1, total);
-                    if checked.elapsed() >= GPU_CHECK_INTERVAL {
-                        checked = Instant::now();
-                        if !gpu_runs_work(&gpu) {
-                            gpu_failed.store(true, Ordering::Relaxed);
-                            job.cancel.store(true, Ordering::Relaxed);
-                        }
-                    }
-                },
-            )?;
-            if gpu_failed.load(Ordering::Relaxed) || !gpu_runs_work(&gpu) {
-                return Err(gpu_stopped());
-            }
-            if first.is_none() {
-                first = report.frames.first().map(|f| f.file.clone());
-            }
-            done += report.frames.len();
-            files += report.stats.files;
-            // Frames that lack an effect or show colour bars for footage
-            // that could not be read: not a clean render.
-            for w in report
-                .failed_effects
-                .iter()
-                .map(bae_render::FailedEffect::warning)
-                .chain(
-                    report
-                        .failed_footage
-                        .iter()
-                        .map(bae_render::FailedFootage::warning),
-                )
-            {
-                if !warnings.contains(&w) {
-                    warnings.push(w);
+            let mut left = chunk;
+            while !left.is_empty() {
+                let began = Instant::now();
+                // The files of frames that do not get written go when it
+                // ends.
+                let claimed = skip
+                    .then(|| claims::Claims::take(&settings.path, left, share.frames()))
+                    .transpose()?;
+                let (others, count) = claimed
+                    .as_ref()
+                    .map_or((0, left.len()), |(_, others, taken)| (*others, *taken));
+                // Frames others have count as done.
+                if others > 0 {
+                    done += others;
+                    progress(done, total);
+                    let number = left[0].0.unwrap_or_default();
+                    first.get_or_insert_with(|| bae_render::frame_file(&settings.path, number));
                 }
-            }
-            if report.stopped {
-                return Ok(ItemStatus::Stopped { done, total, first });
+                let (part, later) = left[others..].split_at(count);
+                left = later;
+                if part.is_empty() {
+                    if job.cancel.load(Ordering::Relaxed) {
+                        return Ok(ItemStatus::Stopped { done, total, first });
+                    }
+                    continue;
+                }
+                let report = export_frames(
+                    renderer,
+                    evaluator,
+                    &ExportJob {
+                        stage,
+                        comp: &job.comp,
+                        times: part,
+                        rate: frames.rate,
+                        request: &request,
+                        settings: &settings,
+                        encoders: None,
+                        preview,
+                    },
+                    Some(&job.cancel),
+                    &mut |frame| {
+                        progress(done + frame.index + 1, total);
+                        if checked.elapsed() >= GPU_CHECK_INTERVAL {
+                            checked = Instant::now();
+                            if !gpu_runs_work(&gpu) {
+                                gpu_failed.store(true, Ordering::Relaxed);
+                                job.cancel.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    },
+                )?;
+                if gpu_failed.load(Ordering::Relaxed) || !gpu_runs_work(&gpu) {
+                    return Err(gpu_stopped());
+                }
+                if first.is_none() {
+                    first = report.frames.first().map(|f| f.file.clone());
+                }
+                done += report.frames.len();
+                files += report.stats.files;
+                // Frames that lack an effect or show colour bars for footage
+                // that could not be read: not a clean render.
+                for w in report
+                    .failed_effects
+                    .iter()
+                    .map(bae_render::FailedEffect::warning)
+                    .chain(
+                        report
+                            .failed_footage
+                            .iter()
+                            .map(bae_render::FailedFootage::warning),
+                    )
+                {
+                    if !warnings.contains(&w) {
+                        warnings.push(w);
+                    }
+                }
+                if report.stopped {
+                    return Ok(ItemStatus::Stopped { done, total, first });
+                }
+                share.took(began.elapsed());
             }
         }
     }
@@ -1950,7 +2039,8 @@ impl RenderQueue {
     fn existing_files(&self, stage: &Stage) -> Vec<PathBuf> {
         let mut found = Vec::new();
         for item in &self.items {
-            if item.status != ItemStatus::Queued || !item.render {
+            // Skip existing files writes over none.
+            if item.status != ItemStatus::Queued || !item.render || item.skip_existing {
                 continue;
             }
             let Some(info) = bae_motion::query::comp_info(stage, &item.comp) else {
@@ -2098,6 +2188,7 @@ pub(crate) fn run_worker(
             (feedback.0)(event);
         }
     };
+    let _awake = bae_platform::KeepAwake::new("BAE renders the render queue");
     let mut last_percent = 0;
     let mut completed = 0usize;
     let mut succeeded = true;
@@ -2185,7 +2276,10 @@ pub(crate) fn run_worker(
                             .filter_map(move |o| Written::of(o, &name, frames))
                     })
                     .collect();
-                let taken = writes.iter().find(|w| written.iter().any(|o| o.meets(w)));
+                let taken = writes
+                    .iter()
+                    .filter(|_| !job.skip_existing)
+                    .find(|w| written.iter().any(|o| o.meets(w)));
                 let result = match taken {
                     Some(taken) => Err(RenderError::Other(
                         tr("Another item of this render just wrote “{file}”. Choose another file name.")
@@ -2352,16 +2446,7 @@ impl RenderQueuePanel {
                 }
             }
             keys::STOP => {
-                let mut q = queue.lock();
-                let rendering: Vec<u64> = q
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
-                    .map(|i| i.id)
-                    .collect();
-                for id in rendering {
-                    q.cancel(id);
-                }
+                queue.lock().stop();
             }
             keys::SELECT_NEXT | keys::SELECT_PREVIOUS => {
                 let order: Vec<u64> = queue.lock().items.iter().map(|i| i.id).collect();
@@ -2630,16 +2715,7 @@ impl RenderQueuePanel {
                 render(cx);
             }
             Some(chrome::BarAction::Stop) => {
-                let mut q = queue.lock();
-                let rendering: Vec<u64> = q
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
-                    .map(|i| i.id)
-                    .collect();
-                for id in rendering {
-                    q.cancel(id);
-                }
+                queue.lock().stop();
             }
             None => {}
         }
@@ -3126,6 +3202,7 @@ fn item_ui(
                     RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
                         (settings.span == Span::WorkArea
                             && settings.frame_rate.is_none()
+                            && !settings.skip_existing
                             && *resolution == Some(settings.resolution)
                             && *proxies == settings.proxy_use)
                             .then(|| tr(name))
@@ -3156,6 +3233,7 @@ fn item_ui(
                                 resolution,
                                 proxy_use,
                                 frame_rate: None,
+                                skip_existing: false,
                             }
                             .apply(item, comp);
                             item.render_template = None;
@@ -3447,6 +3525,7 @@ pub(crate) fn format_label(format: ExportFormat) -> &'static str {
     match format {
         ExportFormat::Png => "PNG Sequence",
         ExportFormat::Tiff => "TIFF Sequence",
+        ExportFormat::Jpeg => "JPEG Sequence",
         ExportFormat::Wav => "Waveform Audio (WAV)",
         ExportFormat::Exr => "OpenEXR Sequence",
         ExportFormat::H264 => "H.264",
@@ -3641,6 +3720,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "Another item of this render just wrote “{file}”. Choose another file name.",
         "这次渲染里的另一项刚写过“{file}”。请换一个文件名。",
+    ),
+    (
+        "The file “{file}” already exists. Turn off Skip existing files, or choose another file name.",
+        "文件“{file}”已存在。请关掉“跳过现有文件”，或者换一个文件名。",
     ),
     (
         "“{file}” is in use by another program. Close it there, then render again.",
@@ -4799,6 +4882,70 @@ mod tests {
         }
     }
 
+    /// JPEG Sequence: RGB over the background, the quality of JPEG Options.
+    #[test]
+    fn jpeg_sequences_are_written() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            for (name, quality) in [("high", None), ("low", Some("q1"))] {
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Jpeg);
+                let item = q.item_mut(id).unwrap();
+                (item.start, item.end) = (0, 1);
+                let module = &mut item.outputs[0];
+                assert_eq!(module.channels, Channels::Rgb);
+                assert!(module.output.ends_with("_[####].jpg"), "{}", module.output);
+                module.output = dir
+                    .path()
+                    .join(format!("{name}_[####].jpg"))
+                    .to_string_lossy()
+                    .into();
+                module.compression = quality.map(str::to_owned);
+            }
+            // What is left of another format's options is not a quality.
+            let stale = &mut q.items[0].outputs[0];
+            stale.compression = Some("lzw".into());
+            assert_eq!(
+                export_settings(stale, "a.jpg".into(), None, None).compression,
+                None
+            );
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            None,
+        );
+        for item in queue.lock().items() {
+            assert!(
+                matches!(item.status, ItemStatus::Done { files: 2, .. }),
+                "{:?}",
+                item.status
+            );
+        }
+        let read = |name: &str| std::fs::read(dir.path().join(name)).unwrap();
+        for name in ["high_0000.jpg", "high_0001.jpg", "low_0001.jpg"] {
+            assert_eq!(read(name)[..3], [0xFF, 0xD8, 0xFF], "{name}");
+        }
+        assert!(read("low_0001.jpg").len() <= read("high_0001.jpg").len());
+        let mut source = bae_media::MediaFormats::builtin()
+            .open(&dir.path().join("high_0000.jpg"), &Default::default())
+            .unwrap();
+        let frame = source.decode_cpu(&bae_media::FrameRequest::new(0)).unwrap();
+        assert_eq!((frame.width, frame.height), (info.width, info.height));
+    }
+
     /// #225: a new PNG item writes RGB (opaque, transparent areas over the
     /// comp background) like AE; RGB + Alpha keeps them transparent.
     #[test]
@@ -5752,6 +5899,111 @@ mod tests {
         // One second of stereo sound.
         let wav = std::fs::metadata(at("f.wav")).unwrap().len();
         assert_eq!((wav - 44) % 48_000, 0, "{wav}");
+    }
+
+    /// Skip existing files, as AE 26.2.1: a frame whose file is there is left
+    /// alone, an empty file too; a movie that is there is an error. Two
+    /// renders of one sequence share its frames.
+    #[test]
+    fn existing_files_are_skipped_and_shared() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let at = |name: &str| dir.path().join(name);
+        std::fs::write(at("f_0002.png"), b"old").unwrap();
+        std::fs::write(at("f_0005.png"), b"").unwrap();
+        std::fs::write(at("m.mov"), b"old").unwrap();
+        let queues = [(); 2].map(|()| SharedRenderQueue::default());
+        for queue in &queues {
+            let mut q = queue.lock();
+            for (name, format) in [
+                ("f_[####].png", ExportFormat::Png),
+                ("m.mov", ExportFormat::QuickTimeAnimation),
+            ] {
+                let id = q.add_with_format(&info, dir.path(), format);
+                let item = q.item_mut(id).unwrap();
+                item.skip_existing = true;
+                item.outputs[0].output = at(name).to_string_lossy().into();
+            }
+            assert!(q.existing_files(&stage).is_empty(), "nothing to ask");
+            assert!(q.begin());
+        }
+        std::thread::scope(|scope| {
+            for queue in &queues {
+                let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+                let gpu = gpu.clone();
+                scope.spawn(move || {
+                    let evaluator = AnimEvaluator::new(None);
+                    run_worker(queue, &snapshot, gpu, &[], None, evaluator, None);
+                });
+            }
+        });
+        let mut written = 0;
+        for queue in &queues {
+            let q = queue.lock();
+            match &q.items()[0].status {
+                ItemStatus::Done { files, first, .. } => {
+                    written += files;
+                    assert!(first.is_file(), "{first:?}");
+                }
+                other => panic!("{other:?}"),
+            }
+            assert!(
+                matches!(&q.items()[1].status, ItemStatus::Failed(m) if m.contains("m.mov")),
+                "{:?}",
+                q.items()[1].status
+            );
+        }
+        assert_eq!(written, 28, "each frame once");
+        // What a render of its own writes.
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            q.item_mut(id).unwrap().outputs[0].output =
+                at("own_[####].png").to_string_lossy().into();
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        run_worker(&queue, &snapshot, gpu.clone(), &[], None, evaluator, None);
+        let own = |n: i32| std::fs::read(at(&format!("own_{n:04}.png"))).unwrap();
+        assert_ne!(own(0), own(29), "the picture moves");
+        for n in 0..30 {
+            let bytes = std::fs::read(at(&format!("f_{n:04}.png")))
+                .unwrap_or_else(|e| panic!("frame {n}: {e}"));
+            match n {
+                2 => assert_eq!(bytes, b"old"),
+                5 => assert!(bytes.is_empty()),
+                _ => assert!(bytes == own(n), "frame {n} shows another one"),
+            }
+        }
+        assert_eq!(std::fs::read(at("m.mov")).unwrap(), b"old");
+        // Starting # goes with the frame: the second of 7, 8, 9 is there.
+        std::fs::write(at("s_0008.png"), b"old").unwrap();
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            let item = q.item_mut(id).unwrap();
+            (item.start, item.end, item.skip_existing) = (0, 2, true);
+            item.outputs[0].output = at("s_[####].png").to_string_lossy().into();
+            item.outputs[0].start_number = Some(7);
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        run_worker(&queue, &snapshot, gpu, &[], None, evaluator, None);
+        assert!(matches!(
+            queue.lock().items()[0].status,
+            ItemStatus::Done { files: 2, .. }
+        ));
+        assert_eq!(std::fs::read(at("s_0008.png")).unwrap(), b"old");
+        assert!(at("s_0007.png").is_file() && at("s_0009.png").is_file());
+        assert!(!at("s_0010.png").exists() && !at("s_0000.png").exists());
     }
 
     #[test]

@@ -77,7 +77,8 @@ impl Outline {
     /// How far around a pixel it reads what `measures`.
     pub fn margin(&self) -> i32 {
         let [x, y] = self.offset.map(f64::abs);
-        (x.max(y) + self.blur + self.bevel.soften).ceil() as i32 + 1
+        let blurs = blur::tent_margin(self.blur) + blur::tent_margin(self.bevel.soften);
+        x.max(y).ceil() as i32 + blurs + 1
     }
     /// How far from the outline a distance still matters.
     pub fn reach(&self) -> i32 {
@@ -115,35 +116,47 @@ impl Outline {
         r.inflate(self.margin() + distance + 1)
     }
 
+    /// Where the stack's step for `roi` reads the blurred layer.
+    fn sample(&self, roi: IRect) -> IRect {
+        let near = roi.inflate(blur::tent_margin(self.bevel.soften) + 1);
+        let [x, y] = self.offset;
+        IRect::new(
+            near.x0 - x.ceil() as i32,
+            near.y0 - y.ceil() as i32,
+            near.x1 - x.floor() as i32,
+            near.y1 - y.floor() as i32,
+        )
+    }
+
+    /// The blur of the plain layer it needs for `roi`, that other styles may
+    /// need too.
+    pub fn tent(&self, roi: IRect) -> Option<(f64, IRect)> {
+        (self.technique == 1 && self.grow <= 0. && self.blur > 0.)
+            .then(|| (self.blur, self.sample(roi)))
+    }
+
     /// The image whose alpha the stack's step reads: the layer grown and
     /// blurred, or with Soften the light on the bevel. Any image without one.
     /// `offsets`: what the distances are measured to, when it `measures`.
+    #[allow(clippy::too_many_arguments)]
     pub fn soft(
         &self,
         target: &mut dyn EffectTarget,
         params: Params<'_>,
         source: &GpuImage,
         offsets: Option<&GpuImage>,
+        tents: &mut Tents,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let soften = self.bevel.soften;
-        let near = roi.inflate(if soften > 0. {
-            blur::tent_taps(soften) + 1
-        } else {
-            1
-        });
-        let [x, y] = self.offset;
-        let sample = IRect::new(
-            near.x0 - x.ceil() as i32,
-            near.y0 - y.ceil() as i32,
-            near.x1 - x.floor() as i32,
-            near.y1 - y.floor() as i32,
-        );
         let grid = image_grid::grid_scale(params.p, source);
         let mut image = source.clone();
-        if self.technique == 1 {
-            let read = sample.inflate(blur::tent_taps(self.blur));
+        if let Some((width, _)) = self.tent(roi) {
+            image = tents.get(target, params, source, width)?;
+        } else if self.technique == 1 {
+            let sample = self.sample(roi);
             if self.grow > 0. {
+                let read = sample.inflate(blur::tent_margin(self.blur));
                 let invert = u32::from(!self.outside());
                 image = SHADER.dispatch_at(
                     "raw_values",
@@ -157,15 +170,13 @@ impl Outline {
                         w.f32(h, self.grow as f32);
                     },
                 )?;
-            } else if self.blur > 0. {
-                image = coverage(target, params, source, grid, read)?;
             }
             image = tent(target, image, grid, self.blur, sample)?;
         }
         if soften <= 0. {
             return Ok(image);
         }
-        let read = roi.inflate(blur::tent_taps(soften));
+        let read = roi.inflate(blur::tent_margin(soften));
         let [_, _, geometry, light, options, _] = self.values();
         let lit = SHADER.dispatch_at(
             "raw_values",
@@ -215,6 +226,40 @@ impl Outline {
     }
 }
 
+/// The plain layer's blurs, each once for all the styles that need it.
+#[derive(Default)]
+pub(super) struct Tents(Vec<(f64, IRect, Option<GpuImage>)>);
+
+impl Tents {
+    /// A style needs the layer under a tent `width` wide in `region`.
+    pub fn need(&mut self, width: f64, region: IRect) {
+        match self.0.iter_mut().find(|(w, ..)| *w == width) {
+            Some((_, all, _)) => *all = all.union(&region),
+            None => self.0.push((width, region, None)),
+        }
+    }
+    /// One of the blurs asked for with `need`.
+    pub fn get(
+        &mut self,
+        target: &mut dyn EffectTarget,
+        params: Params<'_>,
+        source: &GpuImage,
+        width: f64,
+    ) -> Result<GpuImage, RenderError> {
+        let Some((_, region, image)) = self.0.iter_mut().find(|(w, ..)| *w == width) else {
+            return Ok(source.clone());
+        };
+        if let Some(image) = image {
+            return Ok(image.clone());
+        }
+        let grid = image_grid::grid_scale(params.p, source);
+        let read = region.inflate(blur::tent_margin(width));
+        let layer = coverage(target, params, source, grid, read)?;
+        let blurred = tent(target, layer, grid, width, *region)?;
+        Ok(image.insert(blurred).clone())
+    }
+}
+
 /// `source`'s coverage alone, on the render grid, wherever `read` asks.
 fn coverage(
     target: &mut dyn EffectTarget,
@@ -244,14 +289,14 @@ fn coverage(
 }
 
 /// `image` (of the render grid) under two box filters `width` wide.
-pub(super) fn tent(
+fn tent(
     target: &mut dyn EffectTarget,
     mut image: GpuImage,
     grid: f64,
     width: f64,
     roi: IRect,
 ) -> Result<GpuImage, RenderError> {
-    if blur::tent_taps(width) == 0 {
+    if width <= 1. {
         return Ok(image);
     }
     // The shared blur works in texels. Restore composition coordinates on its

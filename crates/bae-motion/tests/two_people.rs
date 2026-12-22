@@ -212,6 +212,47 @@ fn the_first_of_something_at_once_is_in_one_folder() {
     }
 }
 
+/// Both have closed the project before they saw the other's: whoever opens it
+/// next puts the two folders into one. Two people may do that at once.
+#[test]
+fn folders_left_by_people_who_are_gone_are_joined() {
+    let (_, _, comp, layer) = film();
+    for (id, params, folder) in firsts(&comp, &layer) {
+        let folder = PrimPath::new(folder).unwrap();
+        for round in 0..6 {
+            let (mut a, mut b, ..) = film();
+            a.run(id, params.clone());
+            b.run(id, params.clone());
+            let what = format!("{id} in {folder}, round {round}");
+            let mut later = [Person::new("c"), Person::new("d")];
+            for who in &mut later {
+                who.takes(&a);
+                who.takes(&b);
+                assert!(who.stage.has_twins(), "{what}");
+                assert_eq!(who.stage.children(&folder).len(), 1, "{what}");
+                assert!(who.stage.join_left_twins().is_some(), "{what}");
+                assert_eq!(who.stage.children(&folder).len(), 2, "{what}");
+                assert!(!who.stage.has_twins(), "{what}");
+                assert!(who.stage.join_left_twins().is_none(), "{what}");
+            }
+            let [c, d] = &mut later;
+            exchange(c, d);
+            exchange(c, d);
+            assert_eq!(c.text(), d.text(), "{what}");
+            assert_eq!(c.stage.children(&folder).len(), 2, "{what}");
+            let beside = c.stage.children(&folder.parent().unwrap());
+            let like_it = |p: &&PrimPath| p.name().starts_with(folder.name());
+            assert_eq!(beside.iter().filter(like_it).count(), 1, "{what}");
+            // One of the two is back.
+            for _ in 0..3 {
+                exchange(&mut a, c);
+            }
+            assert_eq!(a.text(), c.text(), "{what}, back");
+            assert_eq!(a.stage.children(&folder).len(), 2, "{what}, back");
+        }
+    }
+}
+
 /// Undoing the step that made a folder leaves what somebody else has put in.
 #[test]
 fn undoing_the_first_of_something_leaves_the_others() {
@@ -301,5 +342,78 @@ fn what_is_made_at_once_refers_to_its_own() {
                 "round {round}"
             );
         }
+    }
+}
+
+/// Both people's agents propose something for the first time at once: each
+/// makes the way to it in the one layer their proposals are in, and both change
+/// one layer. All of it is where it belongs, for both, and one agent's step is
+/// taken back without the other's.
+#[test]
+fn first_proposals_at_once_are_all_there() {
+    let proposal = SublayerId::new("agent/claude").unwrap();
+    let agent = AuthorId::new("agent:claude").unwrap();
+    // Whose way it becomes is up to their documents' numbers.
+    for round in 0..8 {
+        let (mut a, mut b, comp, layer) = film();
+        for who in [&mut a, &mut b] {
+            who.stage.create_sublayer(proposal.clone(), 0).unwrap();
+            who.stage.set_names_apart(true);
+        }
+        let propose = |who: &mut Person, id: &str, p: Json| {
+            who.stage.set_edit_target(&proposal).unwrap();
+            who.reg.execute(&mut who.stage, &agent, id, p).unwrap();
+            who.stage.set_edit_target(&root()).unwrap();
+        };
+        let float = |attr: &str, value: f64| json!({"path": layer, "attr": attr, "value": {"type": "float", "value": value}});
+        let share = |a: &mut Person, b: &mut Person| {
+            let take = |to: &mut Person, from: &Person| {
+                let has = to.stage.sublayer(&proposal).unwrap().version();
+                let from = from.stage.sublayer(&proposal).unwrap();
+                let update = from.export_updates(&has).unwrap();
+                to.stage.import_updates(&proposal, &update).unwrap();
+            };
+            for _ in 0..3 {
+                exchange(a, b);
+                take(a, b);
+                take(b, a);
+            }
+            assert_eq!(a.text(), b.text(), "round {round}");
+        };
+        let new = |name: &str| json!({"comp": comp, "kind": "solid", "name": name});
+        propose(&mut a, "attr.set", float("transform:opacity", 40.0));
+        propose(&mut a, "layer.create", new("from a"));
+        propose(&mut b, "attr.set", float("transform:rotation", 9.0));
+        propose(&mut b, "attr.set", float("transform:opacity", 60.0));
+        propose(&mut b, "layer.create", new("from b"));
+        share(&mut a, &mut b);
+        let comp: PrimPath = serde_json::from_value(comp).unwrap();
+        let layer: PrimPath = serde_json::from_value(layer.clone()).unwrap();
+        let names = |who: &Person| {
+            let layers = bae_motion::query::comp_layers(&who.stage, &comp);
+            let mut names: Vec<_> = (layers.iter())
+                .map(|l| bae_motion::query::display_name_of(&who.stage, l))
+                .filter(|name| name.starts_with("from"))
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(&a), ["from a", "from b"], "round {round}");
+        let view = a.stage.prim(&layer).unwrap();
+        let value = |attr: &str| view.value(attr).and_then(Value::as_f64);
+        assert_eq!(value("transform:rotation"), Some(9.0), "round {round}");
+        let opacity = value("transform:opacity").unwrap();
+        assert!([40.0, 60.0].contains(&opacity), "round {round}: {opacity}");
+        let solids = PrimPath::new(bae_motion::query::SOLIDS_FOLDER).unwrap();
+        assert!(a.stage.children(&solids).len() >= 2, "round {round}");
+        assert_eq!(
+            a.stage.children(&PrimPath::root()).len(),
+            2,
+            "round {round}"
+        );
+
+        a.stage.undo(&agent).unwrap();
+        share(&mut a, &mut b);
+        assert_eq!(names(&b), ["from b"], "round {round}, undone");
     }
 }
