@@ -312,7 +312,7 @@ fn format_of(stage: &Stage) -> Format {
 /// when no layer is active then.
 fn export_frame(
     stage: &Stage,
-    renderer: &mut Renderer,
+    (renderer, footage): (&mut Renderer, bae_render::AssetFiles),
     comp: &PrimPath,
     time: Time,
     stop: &AtomicBool,
@@ -330,7 +330,9 @@ fn export_frame(
     let mut frames = Frames {
         stage,
         renderer,
-        anim: AnimEvaluator::new(None).with_purpose(RenderPurpose::Final),
+        anim: AnimEvaluator::new(None)
+            .with_assets(footage)
+            .with_purpose(RenderPurpose::Final),
         format,
         readback: None,
         stop,
@@ -536,6 +538,7 @@ fn start(
         .resources
         .get::<crate::gpu_preview::PreviewEffects>()
         .cloned();
+    let project = crate::common::project_place(cx.resources);
     let snapshot = cx.stage.snapshot_reader();
     let total = Evaluator::new()
         .evaluate_comp(cx.stage, &info.path, time)
@@ -565,8 +568,10 @@ fn start(
                 if let Some(effects) = effects {
                     renderer.sync_effects(&effects.0);
                 }
+                let footage = bae_render::AssetFiles::open(project.as_deref());
+                let drawing = (&mut *renderer, footage);
                 let Some((bytes, warn)) =
-                    export_frame(&stage, &mut renderer, &comp, time, &stop, &mut |n| {
+                    export_frame(&stage, drawing, &comp, time, &stop, &mut |n| {
                         let _ = tx.send(Update::Layer(n));
                     })?
                 else {
@@ -678,12 +683,16 @@ mod tests {
         let mut renderer = Renderer::new(gpu);
         let stop = AtomicBool::new(false);
         let mut steps = Vec::new();
-        let (bytes, warn) =
-            export_frame(&stage, &mut renderer, &comp, Time::ZERO, &stop, &mut |n| {
-                steps.push(n)
-            })
-            .unwrap()
-            .unwrap();
+        let (bytes, warn) = export_frame(
+            &stage,
+            (&mut renderer, bae_render::AssetFiles::new(None)),
+            &comp,
+            Time::ZERO,
+            &stop,
+            &mut |n| steps.push(n),
+        )
+        .unwrap()
+        .unwrap();
         assert!(!warn);
         assert_eq!(steps, [1, 2, 3, 4, 5]);
         let file = PsdFile::from_bytes(&bytes).unwrap();
@@ -762,9 +771,16 @@ mod tests {
         let stage = Project::from_stage(b.into_stage()).stage;
         let mut renderer = Renderer::new(gpu);
         let stop = AtomicBool::new(false);
-        let (bytes, _) = export_frame(&stage, &mut renderer, &comp, Time::ZERO, &stop, &mut |_| {})
-            .unwrap()
-            .unwrap();
+        let (bytes, _) = export_frame(
+            &stage,
+            (&mut renderer, bae_render::AssetFiles::new(None)),
+            &comp,
+            Time::ZERO,
+            &stop,
+            &mut |_| {},
+        )
+        .unwrap()
+        .unwrap();
         let file = PsdFile::from_bytes(&bytes).unwrap();
         assert_eq!(file.header.depth, 32);
         let r = file.layers()[0].rect;

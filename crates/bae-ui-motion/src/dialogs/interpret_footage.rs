@@ -6,8 +6,6 @@
 //! and go to `footage.interpret` (one undo step); AE's other settings are
 //! shown at their defaults, greyed.
 
-use std::path::Path;
-
 use bae_model::{PrimPath, Stage, Value};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::{PanelContext, tr};
@@ -161,17 +159,16 @@ impl InterpretFootage {
         let spawned = std::thread::Builder::new()
             .name("bae-alpha-guess".into())
             .spawn(move || {
-                let assets = match &project {
-                    Some(path) => bae_render::AssetFiles::for_location(path, vec![]).ok(),
-                    None => Some(bae_render::AssetFiles::new(None)),
-                };
+                let assets = bae_render::AssetFiles::open(project.as_deref());
                 let request = bae_media::FrameRequest {
                     alpha_output: bae_media::AlphaOutput::Straight,
                     alpha_override: Some(bae_media::AlphaMode::Straight),
                     ..bae_media::FrameRequest::new(0)
                 };
                 let answer = assets
-                    .and_then(|a| a.locator().locate(&file).path().map(Path::to_path_buf))
+                    .resolve_file(&file)
+                    .ok()
+                    .flatten()
                     .and_then(|path| {
                         library
                             .frame_cpu(&path, &bae_media::OpenOptions::default(), &request)

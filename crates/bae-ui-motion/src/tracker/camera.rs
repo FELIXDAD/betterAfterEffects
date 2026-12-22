@@ -114,6 +114,7 @@ fn start(
     let read = cx.stage.snapshot_reader();
     let sources = cx.resources.get::<PreviewSources>().cloned();
     let effects = cx.resources.get::<PreviewEffects>().cloned();
+    let project = crate::common::project_place(cx.resources);
     let (send, result) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let step = Arc::new(AtomicU8::new(1));
@@ -211,6 +212,7 @@ fn start(
                             source: &source,
                             duration,
                             fields: false,
+                            project: project.as_deref(),
                             stop: &stop,
                         },
                     );

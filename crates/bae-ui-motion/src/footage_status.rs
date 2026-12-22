@@ -39,6 +39,19 @@ impl Unavailable {
 pub(crate) type Items = Arc<HashMap<PrimPath, Unavailable>>;
 type Stamp = (u64, Option<std::time::SystemTime>);
 
+/// The files of the footage for who has no [`egui::Context`] at hand (the
+/// sound of the previews): what [`FootageStatus`] found last.
+#[derive(Default)]
+pub(crate) struct Found(Mutex<Arc<Snapshot>>);
+
+/// What [`Found`] has.
+pub(crate) fn found(resources: &Resources) -> Arc<Snapshot> {
+    match resources.get::<Arc<Found>>() {
+        Some(found) => found.0.lock().unwrap().clone(),
+        None => Arc::default(),
+    }
+}
+
 /// A complete, immutable view for all the consumers of one preview scene.
 /// Paths, including those of proxies, and their disk-cache stamps are published together.
 #[derive(Default)]
@@ -50,6 +63,11 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    /// Where the file of a footage item is.
+    pub fn file(&self, asset: &bae_model::PrimView<'_>) -> Option<PathBuf> {
+        self.files.get(asset.path()).cloned()
+    }
+
     /// The graph can be gone by the time a change is spotted. Its shared
     /// decoder survives, including a failed open or a cached sequence member.
     fn invalidate_changes(&self, next: &Self, library: &bae_media::MediaLibrary) {
@@ -106,9 +124,30 @@ impl FootageStatus {
             .map_or_else(Items::default, |s| s.items.clone())
     }
 
+    /// What was found last.
+    pub fn latest(&self) -> Arc<Snapshot> {
+        self.state.lock().unwrap().snapshot.clone()
+    }
+
     /// A new set of references needs its first scan before the viewer can
     /// request frames. Periodic scans keep serving the previous snapshot.
     pub fn snapshot(
+        &self,
+        stage: &Stage,
+        resources: &Resources,
+        ctx: &egui::Context,
+    ) -> Option<Arc<Snapshot>> {
+        let snapshot = self.scan(stage, resources, ctx);
+        if let (Some(snapshot), Some(found)) = (&snapshot, resources.get::<Arc<Found>>()) {
+            let mut found = found.0.lock().unwrap();
+            if !Arc::ptr_eq(&found, snapshot) {
+                found.clone_from(snapshot);
+            }
+        }
+        snapshot
+    }
+
+    fn scan(
         &self,
         stage: &Stage,
         resources: &Resources,

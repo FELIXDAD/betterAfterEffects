@@ -10,11 +10,11 @@ use sinc::Sinc;
 
 use crate::conform::ConformedAudio;
 use bae_anim::{Curve, CurveKind, LayerTiming};
-use bae_model::{PrimPath, Stage, Time, Value};
+use bae_model::{PrimPath, PrimView, Stage, Time, Value};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::audio::{layer_file, sample_to_time};
+use crate::audio::{imported_from, layer_footage, sample_to_time};
 use crate::{AudioSource, FileAudio, MediaError};
 
 struct Track {
@@ -73,6 +73,9 @@ impl Input {
     }
 }
 
+/// Where the file of a footage item is ([`AudioMix::with_files`]).
+type Place<'a> = &'a dyn Fn(&PrimView<'_>) -> Option<PathBuf>;
+
 /// A snapshot of layer switches, trims, stretch and stereo dB automation.
 /// Each instance owns independent streaming decoders.
 #[derive(Default)]
@@ -117,24 +120,36 @@ pub fn may_differ(stage: &Stage, since: u64) -> bool {
 }
 
 impl AudioMix {
-    /// Capture the active audio layers without doing disk I/O on the caller's thread.
+    /// [`AudioMix::with_files`] of footage that is where it was imported from.
     pub fn from_stage(stage: &Stage, comp: &PrimPath) -> Self {
-        Self::nested(stage, comp, &mut Vec::new())
+        Self::with_files(stage, comp, &|_| None)
     }
 
-    /// [`AudioMix::from_stage`] of a comp inside those of `outer`.
-    fn nested(stage: &Stage, comp: &PrimPath, outer: &mut Vec<PrimPath>) -> Self {
+    /// Capture the active audio layers without doing disk I/O on the caller's
+    /// thread. `place`: where a footage item's file is (one in the project
+    /// itself, taken out); `None`: where it was imported from.
+    pub fn with_files(stage: &Stage, comp: &PrimPath, place: Place<'_>) -> Self {
+        Self::nested(stage, comp, place, &mut Vec::new())
+    }
+
+    /// [`AudioMix::with_files`] of a comp inside those of `outer`.
+    fn nested(stage: &Stage, comp: &PrimPath, place: Place<'_>, outer: &mut Vec<PrimPath>) -> Self {
         // A comp in itself (a broken project) is silent there.
         if outer.contains(comp) {
             return Self::default();
         }
         outer.push(comp.clone());
-        let mix = Self::layers_of(stage, comp, outer);
+        let mix = Self::layers_of(stage, comp, place, outer);
         outer.pop();
         mix
     }
 
-    fn layers_of(stage: &Stage, comp: &PrimPath, outer: &mut Vec<PrimPath>) -> Self {
+    fn layers_of(
+        stage: &Stage,
+        comp: &PrimPath,
+        place: Place<'_>,
+        outer: &mut Vec<PrimPath>,
+    ) -> Self {
         let layers = stage.children(&comp.child("layers").expect("valid name"));
         let duration = duration_of(stage, comp);
         let flag = |layer: &PrimPath, key, default| {
@@ -153,11 +168,12 @@ impl AudioMix {
                 let effects = crate::audio_fx::Rack::read(stage, l);
                 let input = if effects.generates {
                     Input::Silence
-                } else if let Some(file) = layer_file(stage, l) {
-                    Input::File(file.to_owned(), None)
+                } else if let Some(asset) = layer_footage(stage, l) {
+                    let file = place(&asset).or_else(|| imported_from(&asset))?;
+                    Input::File(file, None)
                 } else {
                     let source = precomp(stage, l)?;
-                    let mix = Self::nested(stage, &source, outer);
+                    let mix = Self::nested(stage, &source, place, outer);
                     if mix.is_empty() {
                         return None;
                     }
@@ -195,12 +211,13 @@ impl AudioMix {
     }
 
     /// One footage item's own sound at its own time (the Footage panel's
-    /// preview): source time 0 at mix time 0, full level.
-    pub fn from_footage(stage: &Stage, asset: &PrimPath) -> Self {
+    /// preview): source time 0 at mix time 0, full level. `place` as for
+    /// [`AudioMix::with_files`].
+    pub fn from_footage(stage: &Stage, asset: &PrimPath, place: Place<'_>) -> Self {
         let file = stage
             .prim(asset)
             .filter(|v| v.value("has_audio").and_then(Value::as_bool) == Some(true))
-            .and_then(|v| v.value("file:original")?.as_str().map(PathBuf::from));
+            .and_then(|v| place(&v).or_else(|| imported_from(&v)));
         Self {
             cache: None,
             tracks: file

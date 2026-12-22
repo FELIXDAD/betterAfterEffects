@@ -447,6 +447,7 @@ fn start(cx: &PanelContext<'_>, ui: &egui::Context, d: &AutoTraceDialog) -> Resu
         .resources
         .get::<crate::gpu_preview::PreviewEffects>()
         .cloned();
+    let project = crate::common::project_place(cx.resources);
     let times = d.times();
     let layers = d.layers.clone();
     let options = d.options();
@@ -482,7 +483,9 @@ fn start(cx: &PanelContext<'_>, ui: &egui::Context, d: &AutoTraceDialog) -> Resu
                     renderer.sync_effects(&effects.0);
                 }
                 let mut eval = Evaluator::new();
-                let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Final);
+                let mut anim = AnimEvaluator::new(None)
+                    .with_assets(bae_render::AssetFiles::open(project.as_deref()))
+                    .with_purpose(RenderPurpose::Final);
                 let mut done = 0;
                 let mut found = false;
                 for layer in &layers {

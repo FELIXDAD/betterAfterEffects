@@ -419,6 +419,7 @@ pub(super) fn start(
     let sixteen = crate::project::project_depth(cx.stage) != "8";
     let sources = cx.resources.get::<PreviewSources>().cloned();
     let effects = cx.resources.get::<PreviewEffects>().cloned();
+    let project = crate::common::project_place(cx.resources);
     let folder = cx
         .resources
         .get::<bae_ui::files::ProjectFile>()
@@ -486,7 +487,9 @@ pub(super) fn start(
                     .tempdir_in(folder)
                     .map_err(|e| e.to_string())?;
                 let mut eval = Evaluator::new();
-                let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Final);
+                let mut anim = AnimEvaluator::new(None)
+                    .with_assets(bae_render::AssetFiles::open(project.as_deref()))
+                    .with_purpose(RenderPurpose::Final);
                 // The layer on frame `n`, or a reference frame layer on its
                 // frame, framed as the layer is (origin, size).
                 let mut read_source =

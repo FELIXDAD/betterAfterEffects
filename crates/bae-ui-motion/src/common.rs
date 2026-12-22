@@ -37,6 +37,13 @@ fn sync_prefs(resources: &Resources) {
     }
 }
 
+/// Where the open project is saved: a worker that draws it finds its footage
+/// from there ([`bae_render::AssetFiles::open`], also what is inside a
+/// `.baez`).
+pub(crate) fn project_place(resources: &Resources) -> Option<std::path::PathBuf> {
+    resources.get::<bae_ui::files::ProjectFile>()?.get()
+}
+
 /// Expression fields (timeline rows, Graph Editor): font size and colours from
 /// Preferences > Scripting & Expressions > Expression Editor (AE defaults without a
 /// preferences store). Returns (font, text colour, background).

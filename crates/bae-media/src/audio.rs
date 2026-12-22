@@ -13,19 +13,22 @@ use crate::meta::AudioInfo;
 use crate::source::MediaError;
 use crate::time::Time;
 
-/// Return the file of an audio-bearing layer without cloning its asset data or opening it.
-pub fn layer_file<'a>(
+/// The footage item whose sound a layer plays: one with sound, and a file.
+/// Nothing is cloned or opened.
+pub fn layer_footage<'a>(
     stage: &'a bae_model::Stage,
     layer: &bae_model::PrimPath,
-) -> Option<&'a std::path::Path> {
+) -> Option<bae_model::PrimView<'a>> {
     let source = stage.prim(layer)?.value("source")?.as_prim_ref()?;
     let asset = stage.prim(source)?;
-    if !asset.value("has_audio")?.as_bool()? {
-        return None;
-    }
-    Some(std::path::Path::new(
-        asset.value("file:original")?.as_str()?,
-    ))
+    let sound = asset.value("has_audio")?.as_bool()? && asset.value("file:original").is_some();
+    sound.then_some(asset)
+}
+
+/// Where a footage item was imported from. Where it is now, the project's
+/// locator knows (`bae-package`): it may be inside the project.
+pub fn imported_from(asset: &bae_model::PrimView<'_>) -> Option<std::path::PathBuf> {
+    Some(asset.value("file:original")?.as_str()?.into())
 }
 
 /// Decoded audio: interleaved 32-bit float samples in `-1..=1`.

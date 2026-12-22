@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,8 @@ pub struct PackagedEntry {
     pub offset: u64,
     /// Stored uncompressed (directly readable in place).
     pub stored: bool,
+    /// CRC-32 of the content.
+    pub crc32: u32,
 }
 
 /// An open `.baez`: the list of embedded assets with their byte ranges.
@@ -57,6 +60,7 @@ fn packaged(entry: &zip::read::ZipFile<'_, impl Read>) -> Result<PackagedEntry, 
         size: entry.size(),
         offset,
         stored: entry.compression() == CompressionMethod::Stored,
+        crc32: entry.crc32(),
     })
 }
 
@@ -170,12 +174,15 @@ impl PackageReader {
         if let Some(parent) = dest.parent() {
             fs::create_dir_all(parent).map_err(io_err(parent))?;
         }
+        // Of its own: two threads may take out the same file at once.
+        static PARTS: AtomicU64 = AtomicU64::new(0);
         let tmp = dest.with_file_name(format!(
-            ".{}.part-{}",
+            ".{}.part-{}-{}",
             dest.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default(),
-            std::process::id()
+            std::process::id(),
+            PARTS.fetch_add(1, Ordering::Relaxed)
         ));
         let mut out = fs::File::create(&tmp).map_err(io_err(&tmp))?;
         let copied = if entry.stored {
