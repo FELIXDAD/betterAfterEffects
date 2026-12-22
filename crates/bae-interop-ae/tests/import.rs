@@ -3608,3 +3608,30 @@ fn expressions_turned_off_stay_off() {
     }
     assert_fresh_aep_round_trip("t41");
 }
+
+/// A stroke that is off keeps its color, there and back (an animator's
+/// Stroke Opacity shows it), as the fill does.
+#[test]
+fn a_stroke_that_is_off_keeps_its_color() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t42");
+    let style = |layer: &str| {
+        let comp = &report.comps[0];
+        let Some(Value::TextDocument(doc)) =
+            r.value(&format!("{comp}/layers/{layer}"), "text:source")
+        else {
+            panic!("no text in {layer}");
+        };
+        doc.style
+    };
+    let near = |c: [f64; 4], want: [f64; 4]| c.iter().zip(want).all(|(c, w)| (c - w).abs() < 1e-3);
+    let fill = style("fill");
+    assert!(near(fill.fill_color, [0.2, 0.6, 1.0, 0.0]), "{fill:?}");
+    let stroke = style("stroke");
+    assert_eq!(stroke.stroke_color, None);
+    assert!(
+        near(stroke.stroke_off_color.unwrap(), [0.0, 1.0, 0.0, 1.0]),
+        "{stroke:?}"
+    );
+    assert_fresh_aep_round_trip("t42");
+}

@@ -162,7 +162,12 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
             write!(out, " /12 {caps} /13 {baseline}").expect("buffer");
             for (id, [r, g, b, a]) in [
                 (53, s.fill_color),
-                (54, s.stroke_color.unwrap_or([0., 0., 0., 1.])),
+                (
+                    54,
+                    s.stroke_color
+                        .or(s.stroke_off_color)
+                        .unwrap_or([0., 0., 0., 1.]),
+                ),
             ] {
                 write!(
                     out,

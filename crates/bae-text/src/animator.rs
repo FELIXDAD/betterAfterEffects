@@ -514,18 +514,14 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
     }
     let mut order: Vec<_> = (0..layout.chars.len()).collect();
     order.sort_by_key(|&i| layout.chars[i].source.start);
-    // Text without a stroke has one to AE that is 0 wide and fully
-    // transparent: Stroke Width and Stroke Opacity together bring it out
-    // (AE-TXT-061).
-    let added_stroke = groups
-        .iter()
-        .any(|g| g.attrs.keys().any(|a| a.starts_with("animator:stroke_")))
-        .then_some(crate::TextStroke {
-            color: [0.0; 4],
-            width: 0.0,
-            join: bae_vector::paint::LineJoin::Miter,
-            miter_limit: 4.0,
-        });
+    // A fill or stroke that is off takes part too when an animator has a
+    // property of it (AE-TXT-062, 063).
+    let has = |prefix: &str| {
+        groups
+            .iter()
+            .any(|g| g.attrs.keys().any(|a| a.starts_with(prefix)))
+    };
+    let (fills, strokes) = (has("animator:fill_"), has("animator:stroke_"));
     let mut adjustments: Vec<_> = layout
         .chars
         .iter()
@@ -544,8 +540,8 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             tracking: 0.0,
             anchored_tracking: 0.0,
             opacity: 1.0,
-            fill: c.paint.fill,
-            stroke: c.paint.stroke.or(added_stroke),
+            fill: c.paint.fill.or(fills.then_some(c.paint.base.fill)),
+            stroke: c.paint.stroke.or(strokes.then_some(c.paint.base.stroke)),
             line_spacing: Vec2::ZERO,
             blur: Vec2::ZERO,
         })
@@ -709,7 +705,7 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
                 ))
         });
         let mut paint = c.paint;
-        paint.fill = adj.fill;
+        paint.fill = adj.fill.filter(|c| c[3] > 0.0);
         paint.stroke = adj.stroke.filter(|s| s.width > 0.0 && s.color[3] > 0.0);
         let opacity = adj.opacity.clamp(0.0, 1.0) as f32;
         layout.styles.push(CharacterStyle {

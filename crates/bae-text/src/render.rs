@@ -780,11 +780,7 @@ impl TextProvider {
         }
         if let Some(layer) = content.data.downcast_ref::<EvaluatedLayer>() {
             if layer.text.is_none() {
-                return Ok(Arc::new(TextLayout::empty(TextPaint {
-                    fill: None,
-                    stroke: None,
-                    stroke_over_fill: false,
-                })));
+                return Ok(Arc::new(TextLayout::empty(TextPaint::NONE)));
             }
             let mut fonts = self.render_fonts()?;
             return Ok(Arc::new(crate::outline::layout_layer(

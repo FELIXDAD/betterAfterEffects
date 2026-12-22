@@ -506,7 +506,8 @@ pub struct TextStyleChange {
     pub horizontal_scale: Option<f64>,
     pub fill_color: Option<[f64; 4]>,
     pub stroke_color: Option<[f64; 4]>,
-    /// `false`: no stroke color (AE: the swatch with the red slash).
+    /// `false`: no stroke (AE: the swatch with the red slash), its color
+    /// kept; `true`: the stroke shows, in that color unless one is given.
     pub stroke: Option<bool>,
     pub stroke_width: Option<f64>,
     pub stroke_over_fill: Option<bool>,
@@ -602,8 +603,20 @@ impl TextStyleChange {
             if let Some(c) = self.stroke_color {
                 doc.stroke_color = Some(c);
             }
-            if self.stroke == Some(false) {
-                doc.stroke_color = None;
+            // Off, the stroke keeps its color, as the fill does.
+            match (self.stroke, doc.stroke_color) {
+                (Some(false), Some(c)) => {
+                    doc.stroke_color = None;
+                    doc.stroke_off_color = Some(c);
+                }
+                (Some(true), None) => {
+                    let black = [0.0, 0.0, 0.0, 1.0];
+                    doc.stroke_color = Some(doc.stroke_off_color.unwrap_or(black));
+                }
+                _ => {}
+            }
+            if doc.stroke_color.is_some() {
+                doc.stroke_off_color = None;
             }
             if let Some(v) = self.stroke_width {
                 doc.stroke_width = v.max(0.0);
@@ -786,6 +799,17 @@ mod style_tests {
             serde_json::from_value(serde_json::json!({"stroke": false})).unwrap();
         none.apply(&mut doc, 0..usize::MAX);
         assert_eq!(doc.style.stroke_color, None);
+        // On again, the stroke has the color it had.
+        let red = Some([1.0, 0.0, 0.0, 1.0]);
+        assert_eq!(doc.style.stroke_off_color, red);
+        let on: TextStyleChange =
+            serde_json::from_value(serde_json::json!({"stroke": true})).unwrap();
+        on.apply(&mut doc, 0..usize::MAX);
+        assert_eq!(
+            (doc.style.stroke_color, doc.style.stroke_off_color),
+            (red, None)
+        );
+        none.apply(&mut doc, 0..usize::MAX);
         // Swap: the fill becomes the stroke, the missing stroke no fill (its
         // color kept, transparent); swapping back restores both.
         let swap: TextStyleChange =

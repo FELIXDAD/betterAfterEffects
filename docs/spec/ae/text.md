@@ -1071,7 +1071,7 @@ Conventions used in this file:
   | Stroke Opacity (描边不透明度) | 1D | 100 | 0 – 100 | % | interpolative; stroke only |
   | Stroke Width (描边宽度) | 1D | 0 | UNVERIFIED: 0 – 1000 | px | additive to the TextDocument stroke width; result clamped ≥ 0 |
 
-  - Text without a stroke (applyStroke off) has one that is 0 px wide, black and fully transparent: Stroke Width alone or Stroke Color alone shows nothing, Stroke Width with Stroke Opacity draws it (AE 26.2.1). The same goes for text without a fill: Fill Opacity brings the document's fill color out; BAE does not do that yet.
+  - Text with its stroke off (applyStroke) has one all the same, 0 px wide and fully transparent, in the color it had (black if it never had one): Stroke Width alone, Stroke Color or Stroke Opacity alone show nothing, Stroke Width and Stroke Opacity together draw it (AE 26.2.1). Fill the same: Fill Opacity brings out the document's fill color, Fill Color alone shows nothing.
 - **Priority:** P1
 - **Owner:** bae-text
 - **Notes:** matchNames `ADBE Text Stroke Color`, `ADBE Text Stroke Hue`, `ADBE Text Stroke Saturation`, `ADBE Text Stroke Brightness`, `ADBE Text Stroke Opacity`, `ADBE Text Stroke Width`. Lottie `sc`, `sh`, `ss`, `sb`, `so`, `sw`.
