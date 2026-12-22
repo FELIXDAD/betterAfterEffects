@@ -317,9 +317,11 @@ impl Command for AddTextSelector {
             },
         )?;
         if kind != "range" {
-            // AE: Wiggly and Expression Selectors start in Intersect mode; the
-            // Expression Selector's Amount has AE's default expression.
             set(tx, &path, "selector_type", Value::Enum(kind.into()))?;
+        }
+        // AE: Wiggly Selectors start in Intersect mode; the Expression
+        // Selector has no Mode, and its Amount has AE's default expression.
+        if kind == "wiggly" {
             set(tx, &path, "mode", Value::Enum("intersect".into()))?;
         }
         if kind == "expression" {
