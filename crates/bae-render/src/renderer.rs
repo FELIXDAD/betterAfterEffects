@@ -866,6 +866,20 @@ impl Renderer {
         crate::layer_cache::content_keys(graph, salt)
     }
 
+    /// The output key for an already prepared, complete picture. Only
+    /// graphs independent of render history may skip a submission.
+    pub fn prepared_content_key(&self, frame: &PreparedFrame) -> Option<u64> {
+        let graph = &frame.plan.graph;
+        if graph.incomplete
+            || graph.time_dependent
+            || !frame.plan.failures.is_empty()
+            || self.histogram_pending()
+        {
+            return None;
+        }
+        self.content_keys(graph, &frame.request)[graph.output.index()]
+    }
+
     /// The content key `comp` would be drawn with under `request`
     /// ([`RenderedFrame::content_key`]), planned without drawing anything: a
     /// frame kept through an edit is the same picture when its key is.

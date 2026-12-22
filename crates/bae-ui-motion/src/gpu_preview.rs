@@ -91,6 +91,12 @@ pub(super) struct PlaybackGraph {
     temporal: bool,
 }
 
+impl PlaybackGraph {
+    pub(super) fn unchanged(&self, engine: &RenderEngine, key: u64) -> bool {
+        !self.temporal && key != 0 && engine.renderer.prepared_content_key(&self.frame) == Some(key)
+    }
+}
+
 pub(super) struct RenderEngine {
     files: Option<u64>,
     pub(super) channels: Option<Arc<ChannelFrame>>,

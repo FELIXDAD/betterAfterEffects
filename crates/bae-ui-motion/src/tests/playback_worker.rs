@@ -243,6 +243,16 @@ fn prepared_frames_follow_time_and_drop_old_expressions_on_edit() {
             std::thread::sleep(Duration::from_millis(1));
         }
     };
+    // One held picture across eight presentation ticks. The time must
+    // advance, but neither the draw nor its output allocation repeats.
+    assert_eq!(pixel(&mut worker, &h, 0), 255);
+    let held = worker.shown_texture().unwrap().hold;
+    for tick in 1..8 {
+        assert_eq!(pixel(&mut worker, &h, tick), 255);
+        assert!(Arc::ptr_eq(&held, &worker.shown_texture().unwrap().hold));
+    }
+    assert_eq!(worker.frames_rendered(), 1);
+    worker.purge();
     // The second and third frames can already be in flight at the edit.
     let opacity = |h: &mut super::Harness, source: &str| {
         run(

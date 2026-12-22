@@ -18,7 +18,7 @@ use bae_gpu::{
 use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange};
 use bae_render::cache::{FrameCache, FrameKey};
 use bae_render::{AnimEvaluator, IRect, OutputTarget, RenderPurpose};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -298,6 +298,9 @@ struct DisplayCache {
     ram_budget: &'static bae_media::memory::SharedBudget,
     /// Requested frames that could be displayed but could not be cached in RAM.
     uncached: Vec<Time>,
+    // Only valid in this scene. A held frame shares both allocations
+    // with its original, without extending the original's lifetime.
+    held: HashMap<Time, Time>,
     scene: Option<SceneKey>,
     revision: u64,
     /// `bae_media::memory::epoch` the cache last followed.
@@ -321,6 +324,7 @@ impl Default for DisplayCache {
             ram: FrameCache::shared_in(0, ram_budget),
             ram_budget,
             uncached: Vec::new(),
+            held: HashMap::new(),
             scene: None,
             revision: 1,
             memory_epoch: 0,
@@ -331,6 +335,35 @@ impl Default for DisplayCache {
 }
 
 impl DisplayCache {
+    fn picture(&self, scene: &SceneKey, time: Time) -> FrameKey {
+        scene.frame(self.held.get(&time).copied().unwrap_or(time))
+    }
+
+    fn cached_times(&self, scene: &SceneKey) -> Vec<Time> {
+        let mut times = self.ram.cached_times(&scene.path);
+        if !self.held.is_empty() {
+            times.extend(self.held.iter().filter_map(|(&t, &original)| {
+                self.ram.contains(&scene.frame(original)).then_some(t)
+            }));
+            times.sort_unstable();
+            times.dedup();
+        }
+        times
+    }
+
+    fn hold(&mut self, scene: &SceneKey, time: Time, original: Time) {
+        if time == original || self.held.insert(time, original) == Some(original) {
+            return;
+        }
+        if self.held.len().is_multiple_of(512) {
+            self.held.retain(|_, &mut t| {
+                let key = scene.frame(t);
+                t == original || self.ram.contains(&key) || self.frames.contains(&key)
+            });
+        }
+        self.revision += 1;
+    }
+
     fn sync(
         &mut self,
         stage: &Stage,
@@ -384,6 +417,7 @@ impl DisplayCache {
             return;
         }
         self.uncached.clear();
+        self.held.clear();
         let previous = self.scene.replace(key.clone());
         // Frames an edit may have changed stay, checked by their content key
         // before they are shown again: an edit that changes nothing drawn
@@ -486,8 +520,10 @@ fn make_room_in_play_order<T>(
     }
 }
 
-/// A frame the viewer can show.
+/// Several presentation times can share one picture and display handle.
+#[derive(Clone)]
 struct Ready {
+    time: Time,
     slot: Arc<Slot>,
     /// Drawn from the project as it is now. When edits follow one another
     /// faster than frames are drawn, one that was on its way is shown in its
@@ -625,7 +661,7 @@ impl Mailbox {
             return Work::Wait;
         }
         let needed = |t: Time, display: bool| {
-            let key = d.scene.key.frame(t);
+            let key = self.cache.picture(&d.scene.key, t);
             let available = if display {
                 self.cache.frames.contains(&key) || self.ready.iter().any(|s| s.time == t)
             } else {
@@ -648,7 +684,10 @@ impl Mailbox {
         // The playhead stayed on a frame from before an edit: as it is now.
         let time = d.at;
         if self.ready.iter().any(|s| s.time == time && !s.current)
-            && !self.cache.frames.contains(&d.scene.key.frame(time))
+            && !self
+                .cache
+                .frames
+                .contains(&self.cache.picture(&d.scene.key, time))
             && !self.queued.contains(&time)
             && !self.failed.contains(&time)
         {
@@ -723,7 +762,7 @@ impl Shared {
 
 pub(super) struct PlaybackPreview {
     shared: Arc<Shared>,
-    shown: Option<Arc<Slot>>,
+    shown: Option<Ready>,
     gpu: Arc<GpuContext>,
     registry: Arc<ViewportTextureRegistry>,
     running: bool,
@@ -773,7 +812,7 @@ impl PlaybackPreview {
             return;
         };
         let mut spans: Vec<TimeRange> = Vec::new();
-        for time in state.cache.ram.cached_times(&scene.path) {
+        for time in state.cache.cached_times(scene) {
             let end = rate.frame_to_time(rate.time_to_frame(time) + 1);
             if let Some(last) = spans.last_mut()
                 && last.end == time
@@ -829,25 +868,26 @@ impl PlaybackPreview {
                 unavailable = true;
                 break;
             }
-            if !ram.contains(&scene.frame(t)) {
+            if !ram.contains(&state.cache.picture(scene, t)) {
                 break;
             }
             pass.next += pass.step;
         }
         // A frame may exceed the RGBA estimate (scopes/EXR) or another
         // viewer may occupy RAM during preparation. Check actual residency.
-        let lost_start =
-            pass.next > pass.first && !ram.contains(&scene.frame(rate.frame_to_time(pass.first)));
+        let lost_start = pass.next > pass.first
+            && !ram.contains(&state.cache.picture(scene, rate.frame_to_time(pass.first)));
         if pass.next >= limit || unavailable || lost_start {
             let requested = pass.frames / pass.step;
-            let retained = ram
-                .cached_times(&scene.path)
+            let retained = state
+                .cache
+                .cached_times(scene)
                 .into_iter()
                 .filter(|&t| {
                     let offset = rate.time_to_frame(t) - pass.base;
                     (0..pass.frames).contains(&offset)
                         && offset % pass.step == 0
-                        && ram.contains(&scene.frame(t))
+                        && ram.contains(&state.cache.picture(scene, t))
                 })
                 .count() as i64;
             let reason = if retained == requested {
@@ -890,6 +930,7 @@ impl PlaybackPreview {
         let mut state = self.shared.state.lock().unwrap();
         state.cache.frames.clear();
         state.cache.ram.clear();
+        state.cache.held.clear();
         state.cache.uncached.clear();
         state.cache.revision += 1;
     }
@@ -994,7 +1035,7 @@ impl PlaybackPreview {
             .cache
             .scene
             .as_ref()
-            .map_or(0, |s| state.cache.ram.cached_times(&s.path).len())
+            .map_or(0, |s| state.cache.cached_times(s).len())
     }
 
     #[cfg(test)]
@@ -1006,13 +1047,18 @@ impl PlaybackPreview {
     #[cfg(test)]
     pub(crate) fn displayed_cached_frame(&self, time: Time) -> bool {
         let mut state = self.shared.state.lock().unwrap();
-        let Some(key) = state.cache.scene.as_ref().map(|s| s.frame(time)) else {
+        let Some(key) = state
+            .cache
+            .scene
+            .as_ref()
+            .map(|s| state.cache.picture(s, time))
+        else {
             return false;
         };
         state.cache.frames.get(&key).is_some_and(|s| {
             self.shown
                 .as_ref()
-                .is_some_and(|shown| Arc::ptr_eq(shown, s))
+                .is_some_and(|shown| Arc::ptr_eq(&shown.slot, s))
         })
     }
 
@@ -1023,7 +1069,7 @@ impl PlaybackPreview {
             .cache
             .scene
             .as_ref()
-            .is_some_and(|s| state.cache.ram.contains(&s.frame(time)))
+            .is_some_and(|s| state.cache.ram.contains(&state.cache.picture(s, time)))
     }
 
     /// Evict every display texture while retaining the RAM preview.
@@ -1042,6 +1088,7 @@ impl PlaybackPreview {
         let mut state = self.shared.state.lock().unwrap();
         state.cache.frames.invalidate(event);
         state.cache.ram.invalidate(event);
+        state.cache.held.clear();
         state.cache.revision += 1;
     }
 
@@ -1162,7 +1209,7 @@ impl PlaybackPreview {
             ram_budget_now(&self.shared, reserved_gb, explicit),
             PlayOrder::playing(time, range, looping, rate),
         );
-        let frame_key = key.frame(time);
+        let frame_key = state.cache.picture(&key, time);
         let replaced = !kept_scene && state.demand.as_ref().is_none_or(|d| d.scene.key != key);
         // While playing, an edit after an edit no frame has followed yet.
         let playing = |range: TimeRange, rate: FrameRate| range.duration() > rate.frame_duration();
@@ -1319,7 +1366,7 @@ impl PlaybackPreview {
             d.rate = rate;
             d.times.clear();
             let have = |t: Time| {
-                let key = d.scene.key.frame(t);
+                let key = cache.picture(&d.scene.key, t);
                 cache.frames.contains(&key)
                     || cache.ram.contains(&key)
                     || ready.iter().any(|s| s.time == t)
@@ -1399,7 +1446,11 @@ impl PlaybackPreview {
             .filter(|s| s.image().is_some())
             .cloned()
         {
-            self.shown = Some(slot);
+            self.shown = Some(Ready {
+                time,
+                slot,
+                current: true,
+            });
             shown_current = true;
         } else if let Some(slot) = state
             .ready
@@ -1413,7 +1464,7 @@ impl PlaybackPreview {
             })
             .max_by_key(|s| s.time)
         {
-            self.shown = Some(slot.slot.clone());
+            self.shown = Some(slot.clone());
             shown_current = slot.current;
         }
         state.followed |= shown_current;
@@ -1440,7 +1491,9 @@ impl PlaybackPreview {
         }
         self.missing = self.shown.is_none();
         if let Some(shown) = &self.shown
-            && before.as_ref().is_none_or(|b| !Arc::ptr_eq(b, shown))
+            && before
+                .as_ref()
+                .is_none_or(|b| !Arc::ptr_eq(&b.slot, &shown.slot))
         {
             // Viewer timing (`--log bae_ui_motion::viewer=debug`): each new
             // picture, the comp time it shows and the project version.
@@ -1499,7 +1552,7 @@ impl PlaybackPreview {
         Some(ShownFrame {
             texture: shown.texture.clone(),
             rect: shown.rect,
-            hold: shown.clone(),
+            hold: shown.slot.clone(),
         })
     }
 }
@@ -1821,8 +1874,10 @@ fn worker(
                 match state.next_frame() {
                     Work::Render(scene, time, stride) => {
                         state.queued.push(time);
-                        let cached = state.cache.ram.get(&scene.key.frame(time)).cloned();
+                        let key = state.cache.picture(&scene.key, time);
+                        let cached = state.cache.ram.get(&key).cloned();
                         if cached.is_none() {
+                            state.cache.held.remove(&time);
                             let alone = state.queued.len() == 1;
                             state.pace.sent(time, alone);
                         }
@@ -2037,6 +2092,8 @@ fn render_worker(
     drop(cache_rx);
     drop(recycle);
     let last_done = Arc::new(Mutex::new(Instant::now()));
+    // Never keep a target alive beyond the display and cache budgets.
+    let mut previous: Option<(u64, std::sync::Weak<Scene>, std::sync::Weak<Slot>)> = None;
     loop {
         let Planned {
             job,
@@ -2148,6 +2205,42 @@ fn render_worker(
         }
         let (epoch, time) = (job.epoch, job.time);
         let scene = job.scene.clone();
+        // A held source frame can cover several composition ticks. Compare
+        // the complete graph (including animated transforms and effects),
+        // never just the movie index. Explicit cache passes need a RAM entry.
+        if let Some((generation, snapshot, picture)) = &previous
+            && *generation == epoch
+            && snapshot.ptr_eq(&Arc::downgrade(&scene))
+            && job.errors.is_empty()
+            && let Some(slot) = picture.upgrade()
+            && graph
+                .as_ref()
+                .is_some_and(|plan| plan.unchanged(&engine, slot.content_key))
+        {
+            let mut state = shared.state.lock().unwrap();
+            if state.epoch == epoch
+                && state.is_current(&scene)
+                && state.demand.as_ref().is_some_and(|d| {
+                    PlayOrder::of(d).is_some()
+                        && d.idle.is_none()
+                        && d.display_times == d.times.len()
+                })
+            {
+                state.cache.hold(&scene.key, time, slot.time);
+                state.pace.done(time, Instant::now());
+                publish(
+                    &shared,
+                    state,
+                    Ready {
+                        time,
+                        slot,
+                        current: true,
+                    },
+                    true,
+                );
+                continue;
+            }
+        }
         // A stored frame that reads back faster than it renders: the disk thread
         // reads it while this one goes on with the next frame.
         if let (Some(d), Some(key)) = (&disk, disk_key)
@@ -2289,6 +2382,8 @@ fn render_worker(
                 shared.changed.notify_one();
             }
             Ok(Some((slot, temporal))) => {
+                previous = (!temporal && slot.errors.is_empty() && slot.content_key != 0)
+                    .then(|| (epoch, Arc::downgrade(&scene), Arc::downgrade(&slot)));
                 shared
                     .rendered
                     .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2355,7 +2450,16 @@ fn render_worker(
                                 );
                                 state.cache.frames.set_reads(&scene.key.frame(time), reads);
                             }
-                            publish(&shared, state, Ready { slot, current }, false);
+                            publish(
+                                &shared,
+                                state,
+                                Ready {
+                                    time: slot.time,
+                                    slot,
+                                    current,
+                                },
+                                false,
+                            );
                         }
                     };
                     // The texture's writer has already submitted to this
@@ -2513,7 +2617,16 @@ fn deliver(
         let wanted = |d: &Demand| d.times.contains(&time);
         if state.demand.as_ref().is_some_and(wanted) {
             let current = false;
-            publish(shared, state, Ready { slot, current }, true);
+            publish(
+                shared,
+                state,
+                Ready {
+                    time: slot.time,
+                    slot,
+                    current,
+                },
+                true,
+            );
         } else {
             state.queued.retain(|t| *t != time);
             shared.changed.notify_all();
@@ -2553,7 +2666,16 @@ fn deliver(
     cache.revision += 1;
     if requested {
         let current = true;
-        publish(shared, state, Ready { slot, current }, true);
+        publish(
+            shared,
+            state,
+            Ready {
+                time: slot.time,
+                slot,
+                current,
+            },
+            true,
+        );
     } else {
         // An older copy may finish after newer frames reached the viewer.
         // Its pixels belong in RAM, outside the display-ready queue.
@@ -2569,7 +2691,16 @@ fn ready(shared: &Shared, epoch: u64, scene: &Scene, slot: Arc<Slot>) {
     let state = shared.state.lock().unwrap();
     if state.epoch == epoch && !state.shutdown {
         let current = state.is_current(scene);
-        publish(shared, state, Ready { slot, current }, true);
+        publish(
+            shared,
+            state,
+            Ready {
+                time: slot.time,
+                slot,
+                current,
+            },
+            true,
+        );
     }
 }
 
