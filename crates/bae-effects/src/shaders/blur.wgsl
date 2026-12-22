@@ -229,14 +229,12 @@ fn conv_line(
         w2 = w1;
         w1 = w0;
     }
-    emit(p, acc0, r);
-    emit(p + step, acc1, r);
-    emit(p + step * 2, acc2, r);
-    emit(p + step * 3, acc3, r);
-    emit(p + step * 4, acc4, r);
-    emit(p + step * 5, acc5, r);
-    emit(p + step * 6, acc6, r);
-    emit(p + step * 7, acc7, r);
+    // One copy of what an effect does to the result (`last`): eight of Glow's
+    // took Windows' FXC seconds and crashed its software adapter (WARP).
+    var made = array<vec4<f32>, OUT>(acc0, acc1, acc2, acc3, acc4, acc5, acc6, acc7);
+    for (var j = 0; j < OUT; j = j + 1) {
+        emit(p + step * j, made[j], r);
+    }
 }
 
 // ---- Block-average downsample -------------------------------------------------
