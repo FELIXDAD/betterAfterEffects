@@ -2931,6 +2931,70 @@ fn parameters_at_their_default_come_in_with_their_value() {
     assert_fresh_aep_round_trip("t36");
 }
 
+/// build_t37.jsx: a stroke's dashes, gaps and offset, solid and gradient,
+/// with their keys, eases and expressions; one not added is absent, one
+/// added at AE's 10 px is there. Nothing is reported, an expression elsewhere
+/// reads them, and BAE's `.aep` brings each back.
+#[test]
+fn stroke_dashes_import_animate_and_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t37");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
+    // Each stroke at 0 s and 0.48 s, as AE 26.2.1 reads it (build_t37.jsx's
+    // return value).
+    let names = ["dash_1", "gap_1", "dash_2", "gap_2", "dash_3", "gap_3"];
+    let at = |frame: i64| {
+        let time = Time::from_seconds(frame as f64 / 25.0);
+        let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+        assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+        ec
+    };
+    let (first, later) = (at(0), at(12));
+    for (layer, dashes, offsets) in [
+        ("pair", vec![(40.0, 40.0), (20.0, 20.0)], (-25.0, -25.0)),
+        ("dash", vec![(10.0, 10.0)], (0.0, 0.0)),
+        (
+            "six",
+            [40.0, 10.0, 20.0, 15.0, 5.0, 8.0].map(|v| (v, v)).to_vec(),
+            (7.0, 7.0),
+        ),
+        (
+            "keys",
+            vec![(10.0, 29.2), (20.0, 24.8)],
+            (0.0, 42.172_411_257_016_7),
+        ),
+        ("gradient", vec![(30.0, 30.0), (12.0, 12.0)], (0.0, -28.8)),
+        ("solid", vec![], (0.0, 0.0)),
+    ] {
+        for (ec, late) in [(&first, false), (&later, true)] {
+            let l = ec.layers.iter().find(|l| l.path.name() == layer).unwrap();
+            let stroke = l.contents.iter().find(|c| c.path.name() == "Stroke");
+            let stroke = stroke.unwrap_or_else(|| panic!("{layer}: no stroke"));
+            let number = |a: &str| stroke.attrs.get(a).and_then(Value::as_f64);
+            let got: Vec<f64> = names.iter().filter_map(|a| number(a)).collect();
+            let pick = |(a, b): (f64, f64)| if late { b } else { a };
+            let want: Vec<f64> = dashes.iter().copied().map(pick).collect();
+            assert_eq!(got.len(), want.len(), "{layer}: {got:?}");
+            for (g, w) in got.iter().zip(&want) {
+                assert!((g - w).abs() < 1e-4, "{layer}: {got:?}, AE {want:?}");
+            }
+            let offset = number("dash_offset").unwrap_or(0.0);
+            assert!(
+                (offset - pick(offsets)).abs() < 1e-3,
+                "{layer} offset {offset}, AE {offsets:?}"
+            );
+        }
+    }
+    let turned = |ec: &bae_anim::EvaluatedComp| {
+        let l = ec.layers.iter().find(|l| l.path.name() == "solid");
+        l.unwrap().transform.rotation.z
+    };
+    assert_eq!(turned(&first), 12.0);
+    assert!((turned(&later) - 54.172_411_257_016_7).abs() < 1e-3);
+    assert_fresh_aep_round_trip("t37");
+}
+
 /// build_t29.jsx: one layer of a PSD as footage (at the canvas's size and
 /// cropped to the layer, a grouped layer among them) is read as BAE's
 /// layer of the file (by its index, as AE finds it) and comes back from

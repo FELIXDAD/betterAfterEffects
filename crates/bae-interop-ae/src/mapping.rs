@@ -124,6 +124,7 @@ const SHAPE_TRANSFORM: &str = "ADBE Vector Transform Group";
 const ANIMATOR: &str = "ADBE Text Animator Properties";
 const SELECTOR_ADVANCED: &str = "ADBE Text Range Advanced";
 const REPEATER: &str = "ADBE Vector Repeater Transform";
+const DASHES: &str = "ADBE Vector Stroke Dashes";
 
 // AE popup menus (1-based menu values).
 const LIGHT_FALLOFF: &[(i64, &str)] = &[(1, "none"), (2, "smooth"), (3, "inverse_square_clamped")];
@@ -898,6 +899,91 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "GradientStroke",
         &["ADBE Vector Stroke Miter Limit"],
         "miter_limit",
+        Same,
+    ),
+    // A stroke's dashes (absent until added).
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Dash 1"],
+        "dash_1",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Gap 1"],
+        "gap_1",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Dash 2"],
+        "dash_2",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Gap 2"],
+        "gap_2",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Dash 3"],
+        "dash_3",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Gap 3"],
+        "gap_3",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[DASHES, "ADBE Vector Stroke Offset"],
+        "dash_offset",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Dash 1"],
+        "dash_1",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Gap 1"],
+        "gap_1",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Dash 2"],
+        "dash_2",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Gap 2"],
+        "gap_2",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Dash 3"],
+        "dash_3",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Gap 3"],
+        "gap_3",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[DASHES, "ADBE Vector Stroke Offset"],
+        "dash_offset",
         Same,
     ),
     // Path operators.

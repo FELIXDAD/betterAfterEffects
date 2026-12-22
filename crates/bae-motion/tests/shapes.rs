@@ -499,6 +499,71 @@ fn add_menu_items_go_after_the_selection() {
     );
 }
 
+/// The + and − of a stroke's Dashes (`shape.add_dash`, `shape.remove_dash`): the
+/// next of Dash, Gap, Dash 2 … Gap 3 at 10 px, the last one away with its
+/// keys; a stroke turned into a gradient keeps them; a pattern stored as a
+/// list becomes dashes first.
+#[test]
+fn dashes_are_added_and_removed_in_order() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let out = fx.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0],
+               "size": [200.0, 100.0], "fill": fill(), "stroke": stroke()}),
+    );
+    let group = p(out["group"].as_str().unwrap());
+    let contents = fx.contents(&group);
+    let (stroke, fill) = (
+        fx.stage.children(&contents)[1].clone(),
+        fx.stage.children(&contents)[2].clone(),
+    );
+    let has = |fx: &Fx, s: &PrimPath| bae_motion::shape_dash::dashes(&fx.stage, s);
+    let on = |s: &PrimPath| json!({ "strokes": [s] });
+    assert!(has(&fx, &stroke).is_empty());
+    for _ in 0..3 {
+        fx.run("shape.add_dash", on(&stroke));
+    }
+    assert_eq!(has(&fx, &stroke), ["dash_1", "gap_1", "dash_2"]);
+    assert_eq!(fx.value(&stroke, "gap_1"), Some(Value::Float(10.0)));
+    fx.run(
+        "attr.set_animated",
+        json!({"path": stroke, "attr": "dash_2", "animated": true, "time": Time::ZERO}),
+    );
+    let out = fx.run(
+        "shape.set_paint",
+        json!({"items": [stroke], "paint": "linear_gradient"}),
+    );
+    let stroke = p(out["items"][0].as_str().unwrap());
+    assert_eq!(has(&fx, &stroke), ["dash_1", "gap_1", "dash_2"]);
+    fx.run("shape.remove_dash", on(&stroke));
+    assert_eq!(has(&fx, &stroke), ["dash_1", "gap_1"]);
+    // Six at most, one undo step each; + on a full stroke leaves none.
+    for _ in 0..6 {
+        fx.run("shape.add_dash", on(&stroke));
+    }
+    assert_eq!(has(&fx, &stroke), bae_motion::shape_dash::DASHES);
+    fx.stage.undo(&fx.author).unwrap();
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(has(&fx, &stroke), ["dash_1", "gap_1", "dash_2", "gap_2"]);
+    assert!(fx.try_run("shape.add_dash", on(&fill)).is_err());
+
+    let out = fx.run(
+        "shape.add_item",
+        json!({"targets": [group], "item": "stroke"}),
+    );
+    let old = p(out["items"][0].as_str().unwrap());
+    let list = Value::FloatList(vec![6.0, 3.0]);
+    fx.run(
+        "attr.set",
+        json!({"path": old, "attr": "dashes", "value": list}),
+    );
+    fx.run("shape.add_dash", on(&old));
+    assert_eq!(has(&fx, &old), ["dash_1", "gap_1", "dash_2"]);
+    assert_eq!(fx.value(&old, "gap_1"), Some(Value::Float(3.0)));
+    assert_eq!(fx.value(&old, "dashes"), None);
+}
+
 /// The Properties panel's paint menu (`shape.set_paint`): None turns a fill
 /// off; Linear Gradient puts a Gradient Fill in its place, keeping its
 /// opacity; Radial switches it in place; one undo step each.

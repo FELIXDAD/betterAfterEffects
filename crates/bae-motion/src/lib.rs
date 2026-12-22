@@ -115,6 +115,7 @@ pub mod replace_source;
 pub mod roto;
 pub mod scene_edit;
 pub mod shape;
+pub mod shape_dash;
 pub mod shape_paint;
 pub mod solid;
 pub mod stereo_rig;
@@ -173,6 +174,7 @@ pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
 pub use precompose::{Precompose, PrecomposeMode, PrecomposeOutput};
 pub use project_settings::SetProjectSettings;
 pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind};
+pub use shape_dash::{AddDash, RemoveDash};
 pub use shape_paint::{Paint, SetShapePaint};
 pub use solid::{SetSolidSettings, SolidInfo, SolidOutput};
 pub use text::{
@@ -286,6 +288,8 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(AddShape),
         r.register(AddShapeItem),
         r.register(SetShapePaint),
+        r.register(AddDash),
+        r.register(RemoveDash),
         r.register(CreateMask),
         r.register(SetVertices),
         r.register(InsertVertex),

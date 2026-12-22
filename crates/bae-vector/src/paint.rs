@@ -129,6 +129,23 @@ impl StrokeStyle {
         }
     }
 
+    /// The dash offset and pattern as strokers draw them: they drop a dash of
+    /// no length, which AE draws as its caps (dots with Round Cap), so it
+    /// gets a hundredth of a pixel of the gap after it, around where it is
+    /// (a dot on the path's very end shows too).
+    fn drawn_dashes(&self) -> (f64, Vec<f64>) {
+        const DOT: f64 = 0.01;
+        let mut dashes = self.effective_dashes();
+        let mut offset = self.dash_offset;
+        for pair in dashes.as_chunks_mut::<2>().0 {
+            if pair[0] == 0.0 && pair[1] > DOT {
+                *pair = [DOT, pair[1] - DOT];
+                offset = self.dash_offset + DOT / 2.0;
+            }
+        }
+        (offset, dashes)
+    }
+
     /// Half the width of the stroke outline beyond the path in the worst case
     /// (miter joins and projecting caps), for bounds.
     pub fn outset(&self) -> f64 {
@@ -157,11 +174,12 @@ impl StrokeStyle {
             LineJoin::Round => kurbo::Join::Round,
             LineJoin::Bevel => kurbo::Join::Bevel,
         };
+        let (dash_offset, dashes) = self.drawn_dashes();
         kurbo::Stroke::new(self.width.max(0.0))
             .with_caps(cap)
             .with_join(join)
             .with_miter_limit(self.miter_limit.max(1.0))
-            .with_dashes(self.dash_offset, self.effective_dashes())
+            .with_dashes(dash_offset, dashes)
     }
 }
 
@@ -428,6 +446,10 @@ mod tests {
         assert!(s.effective_dashes().is_empty());
         s.dashes = vec![0.0, 4.0];
         assert_eq!(s.effective_dashes(), vec![0.0, 4.0]);
+        // A dash of no length still shows its caps.
+        let drawn = s.to_kurbo();
+        assert_eq!(drawn.dash_pattern.as_slice(), [0.01, 3.99]);
+        assert_eq!(drawn.dash_offset, 0.005);
     }
 
     #[test]

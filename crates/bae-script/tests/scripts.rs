@@ -384,6 +384,30 @@ fn keyframe_options_value_types_and_separated_dimensions() {
     );
 }
 
+/// A stroke's Dashes as scripts add them: `addProperty` gives 10 px and keeps
+/// a dash the stroke has.
+#[test]
+fn stroke_dashes_are_added_by_scripts() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var c = app.project.items.addComp("C", 400, 300, 1, 5, 25);
+        var root = c.layers.addShape().property("ADBE Root Vectors Group");
+        var stroke = root.addProperty("ADBE Vector Graphic - Stroke");
+        var dashes = stroke.property("ADBE Vector Stroke Dashes");
+        var added = dashes.addProperty("ADBE Vector Stroke Dash 1").value;
+        dashes.property("ADBE Vector Stroke Dash 1").setValue(40);
+        var kept = dashes.addProperty("ADBE Vector Stroke Dash 1").value;
+        dashes.addProperty("ADBE Vector Stroke Gap 1").setValue(20);
+        var offset = dashes.addProperty("ADBE Vector Stroke Offset");
+        offset.setValueAtTime(0, 0);
+        offset.setValueAtTime(1, 60);
+        [added, kept, dashes.property("ADBE Vector Stroke Gap 1").value, offset.numKeys,
+         offset.valueAtTime(0.5, false), dashes.canAddProperty("ADBE Vector Stroke Gap 3"),
+         dashes.property("ADBE Vector Stroke Dash 1").name]
+    "#);
+    assert_eq!(out, norm(json!([10, 40, 20, 2, 30, true, "Dash"])));
+}
+
 /// AE's property trees for shape contents and text animators, added and
 /// edited through `addProperty`, with AE's values (menu numbers); items and
 /// layers are the same objects each time.

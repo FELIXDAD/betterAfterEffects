@@ -5217,6 +5217,43 @@ fn new_folder_and_open_layer() {
     assert_eq!(h.session().lock().layer_panel, Some(solid));
 }
 
+/// A stroke's Dashes in the Timeline: the group is there on a solid stroke
+/// too (its + adds the first), then lists what was added and the Offset.
+#[test]
+fn a_stroke_lists_its_dashes() {
+    let mut h = Harness::new();
+    let (comp, ..) = h.comp_with_layers();
+    let made = h.run(
+        "shape.add",
+        json!({"comp": comp, "kind": "rect", "position": [0.0, 0.0], "size": [200.0, 100.0],
+               "stroke": {"color": [1.0, 1.0, 1.0, 1.0], "width": 4.0}}),
+    );
+    let layer = PrimPath::new(made["layer"].as_str().unwrap()).unwrap();
+    fn dashes(nodes: &[crate::props::Node]) -> Option<(String, Vec<String>)> {
+        nodes.iter().find_map(|n| match n {
+            crate::props::Node::Group { id, children, .. } if id.ends_with("#dashes") => {
+                let labels = children.iter().map(|c| match c {
+                    crate::props::Node::Prop { label, .. } => label.clone(),
+                    crate::props::Node::Group { label, .. } => label.clone(),
+                });
+                Some((id.clone(), labels.collect()))
+            }
+            crate::props::Node::Group { children, .. } => dashes(children),
+            crate::props::Node::Prop { .. } => None,
+        })
+    }
+    let listed = |h: &Harness| dashes(&crate::props::layer_tree(&h.stage, &layer)).unwrap();
+    let (id, none) = listed(&h);
+    assert!(none.is_empty(), "{none:?}");
+    let stroke = crate::session::group_prim(id.strip_suffix("#dashes").unwrap()).unwrap();
+    for _ in 0..3 {
+        h.run("shape.add_dash", json!({ "strokes": [stroke] }));
+    }
+    assert_eq!(listed(&h).1, ["Dash", "Gap", "Dash 2", "Offset"]);
+    h.run("shape.remove_dash", json!({ "strokes": [stroke] }));
+    assert_eq!(listed(&h).1, ["Dash", "Gap", "Offset"]);
+}
+
 /// Camera Options, Light Options (by light type) and a 3D layer's Material
 /// Options sit after Transform, as in AE's timeline.
 #[test]
