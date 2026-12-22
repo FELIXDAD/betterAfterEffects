@@ -89,10 +89,16 @@ fn main() -> ExitCode {
     startup::run(assemble_modules(builder).build(), dirs)
 }
 
-/// Packaging runs the same shader generators and FXC path as the desktop app.
+/// Packaging runs the same shader generators and FXC path as the desktop app. One
+/// that does not compile here does not on any computer, where only its effect or
+/// the whole picture would be missing: there is no package then.
 #[cfg(windows)]
 fn bake_fxc(directory: &std::path::Path) -> ExitCode {
     use bae_gpu::WarmUp;
+    let _log = bae_platform::logging::init(&bae_platform::logging::LogOptions {
+        filter: Some("warn".into()),
+        ..Default::default()
+    });
     let build = || -> anyhow::Result<()> {
         bae_gpu::bake_fxc_into(directory.to_owned());
         let gpu = bae_gpu::GpuContext::new_headless(bae_gpu::GpuContextDescriptor::default())?;
@@ -102,12 +108,12 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
         bae_vector::render::VectorWarmUp
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
-        // One that fails compiles where it is used, as before.
-        if let Err(error) = bae_effects::prepare_distribution(&gpu) {
-            eprintln!("Windows shader packaging: not every effect: {error}");
-        }
+        let effects = bae_effects::prepare_distribution(&gpu);
         bae_aex::gpu_frame::FramePasses::get(&gpu);
         bae_ui_motion::prepare_distribution(&gpu);
+        effects?;
+        let errors = gpu.uncaptured_error_count();
+        anyhow::ensure!(errors == 0, "{errors} GPU errors");
         Ok(())
     };
     match build() {

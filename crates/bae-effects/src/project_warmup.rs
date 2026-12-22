@@ -23,6 +23,7 @@ static CURRENT: AtomicU64 = AtomicU64::new(0);
 /// Brightness & Contrast, Turbulent Displace or the CC distortions, and the
 /// first one to use them would wait for it.
 pub fn prepare_distribution(gpu: &Arc<GpuContext>) -> Result<(), bae_render::RenderError> {
+    let mut all = Ok(());
     let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
     for format in [
         wgpu::TextureFormat::Rgba16Float,
@@ -35,9 +36,9 @@ pub fn prepare_distribution(gpu: &Arc<GpuContext>) -> Result<(), bae_render::Ren
         {
             continue;
         }
-        crate::compile_all(gpu, format, threads, false)?;
+        all = all.and(crate::compile_all(gpu, format, threads, false));
     }
-    Ok(())
+    all
 }
 
 /// Snapshot the open project. All traversal and pipeline creation run off the UI
