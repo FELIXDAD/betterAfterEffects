@@ -3,6 +3,7 @@
 ["/refine_rb_groupstart/name_zh","Roto 笔刷遮罩","对象遮罩"]
 ["/rmrefinematteenable/name_zh","微调 Roto 笔刷遮罩","微调对象遮罩"]
 ["ADBE FreePin3 ARAP Group/present",true,false]
+["ADBE FreePin3 Mesh/present",false,true]
 ["ADBE FreePin3 Outlines/present",false,true]
 ["ADBE FreePin3-0004/present",false,true]
 ["ADBE FreePin3-0005/present",false,true]
