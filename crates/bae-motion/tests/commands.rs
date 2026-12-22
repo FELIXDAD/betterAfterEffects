@@ -3429,3 +3429,36 @@ fn shifting_a_layer_moves_its_out_point_even_without_one_of_its_own() {
     shift(&mut fx, &pre, -2.5);
     assert_eq!(span(&fx, &pre), [-1.5, -1.5, 2.5]);
 }
+
+/// A puppet pin is pasted into the other layer's Puppet effect, whatever that
+/// is called, and nowhere on a layer that has none. A new Overlap pin brings
+/// its part to the front; a pin can rest elsewhere than where it is.
+#[test]
+fn puppet_pins_go_from_effect_to_effect() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let [a, b, none] = [0; 3].map(|_| fx.layer(&comp, "solid", json!({"size": [200, 100]})));
+    let add = |fx: &mut Fx, layer: &PrimPath, params: Json| {
+        let mut all = json!({"layer": layer, "at": [50.0, 40.0]});
+        all.as_object_mut()
+            .unwrap()
+            .extend(params.as_object().unwrap().clone());
+        let out = fx.run("puppet.add_pin", all);
+        [&out["pin"], &out["effect"]].map(|v| p(v.as_str().unwrap()))
+    };
+    let [pin, _] = add(&mut fx, &a, json!({"rest": [20.0, 30.0]}));
+    let [over, effect] = add(&mut fx, &b, json!({"pin_type": "overlap"}));
+    let value =
+        |fx: &Fx, p: &PrimPath, attr: &str| query::static_value(&fx.stage.prim(p).unwrap(), attr);
+    assert_eq!(value(&fx, &pin, "rest"), Some(Value::Vec2([20.0, 30.0])));
+    assert_eq!(
+        value(&fx, &pin, "position"),
+        Some(Value::Vec2([50.0, 40.0]))
+    );
+    assert_eq!(value(&fx, &over, "in_front"), Some(Value::Float(50.0)));
+    fx.run("prim.rename", json!({"path": effect, "name": "Bones"}));
+    let bones = effect.parent().unwrap().child("Bones").unwrap();
+    let into = |layer: &PrimPath| bae_motion::content::content_container(&fx.stage, layer, &pin);
+    assert_eq!(into(&b), Some(bones));
+    assert_eq!(into(&none), None);
+}

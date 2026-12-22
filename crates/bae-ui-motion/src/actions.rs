@@ -3646,7 +3646,13 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
     if id == ids::PLAY {
         session.retry_audio();
     }
+    if id == ids::DELETE && crate::viewer::puppet_tool::delete_selected(cx, session) {
+        return true;
+    }
     let mut s = session.lock();
+    if id == ids::SELECT_ALL && crate::viewer::puppet_tool::select_all(stage, &mut s) {
+        return true;
+    }
     let now = s.time(&info.path);
     let frame = info.frame_duration();
     let layers = target_layers(stage, &s);

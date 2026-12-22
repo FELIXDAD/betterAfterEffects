@@ -42,7 +42,19 @@ pub struct AddPinParams {
     pub expansion: Option<f64>,
     #[serde(default)]
     pub density: Option<f64>,
+    /// An Overlap pin's In Front (percent; 50 when left out).
+    #[serde(default)]
+    pub in_front: Option<f64>,
+    /// A Starch pin's Amount.
+    #[serde(default)]
+    pub amount: Option<f64>,
+    /// A Starch or Overlap pin's Extent (pixels).
+    #[serde(default)]
+    pub extent: Option<f64>,
 }
+
+/// In Front of a new Overlap pin, as in AE.
+const IN_FRONT: f64 = 50.0;
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct AddPinOutput {
@@ -90,6 +102,19 @@ impl Command for AddPin {
         set(tx, &pin, "pin_type", Value::Enum(p.pin_type.clone()))?;
         set(tx, &pin, "rest", Value::Vec2(p.rest.unwrap_or(p.at)))?;
         set(tx, &pin, "position", Value::Vec2(p.at))?;
+        let own = match p.pin_type.as_str() {
+            "overlap" => [
+                ("in_front", Some(p.in_front.unwrap_or(IN_FRONT))),
+                ("extent", p.extent),
+            ],
+            "starch" => [("amount", p.amount), ("extent", p.extent)],
+            _ => [("in_front", None), ("extent", None)],
+        };
+        for (attr, v) in own {
+            if let Some(v) = v {
+                set(tx, &pin, attr, Value::Float(v))?;
+            }
+        }
         // AE keys a new pin's properties at once: Position, and a Bend or
         // Advanced pin's Rotation and Scale.
         let keyed: &[(&str, Value)] = match p.pin_type.as_str() {
@@ -191,6 +216,14 @@ pub fn is_legacy(stage: &bae_model::Stage, effect: &PrimPath) -> bool {
     engine.as_ref().and_then(Value::as_f64) == Some(1.0)
 }
 
+/// The layer's (first) Puppet effect.
+pub fn effect_on(stage: &bae_model::Stage, layer: &PrimPath) -> Option<PrimPath> {
+    effects_of(stage, layer).into_iter().find(|e| {
+        let name = stage.prim(e).and_then(|v| v.value("match_name").cloned());
+        name.as_ref().and_then(Value::as_str) == Some(PUPPET)
+    })
+}
+
 /// The layer's Puppet effect, added at the bottom of its stack if missing.
 fn puppet_effect(
     tx: &mut Transaction<'_>,
@@ -198,17 +231,7 @@ fn puppet_effect(
     expansion: Option<f64>,
     density: Option<f64>,
 ) -> Result<PrimPath, CommandError> {
-    let existing = effects_of(tx.stage(), layer).into_iter().find(|e| {
-        tx.stage()
-            .prim(e)
-            .and_then(|v| {
-                v.value("match_name")
-                    .and_then(|m| m.as_str().map(str::to_owned))
-            })
-            .as_deref()
-            == Some(PUPPET)
-    });
-    if let Some(e) = existing {
+    if let Some(e) = effect_on(tx.stage(), layer) {
         return Ok(e);
     }
     let folder = child(layer, EFFECTS_FOLDER)?;

@@ -1072,6 +1072,12 @@ pub struct ToolOptions {
     pub puppet_show_mesh: bool,
     pub puppet_expansion: f64,
     pub puppet_density: f64,
+    /// A new Overlap pin's In Front (percent) and Extent (pixels).
+    pub puppet_in_front: f64,
+    pub puppet_overlap_extent: f64,
+    /// A new Starch pin's Amount and Extent (pixels), for the Legacy engine.
+    pub puppet_starch_amount: f64,
+    pub puppet_starch_extent: f64,
     /// Puppet Record Options (Cmd/Ctrl-dragging a pin records it).
     pub puppet_record: PuppetRecord,
 }
@@ -1126,6 +1132,10 @@ impl Default for ToolOptions {
             puppet_show_mesh: false,
             puppet_expansion: 3.0,
             puppet_density: 10.0,
+            puppet_in_front: 50.0,
+            puppet_overlap_extent: 15.0,
+            puppet_starch_amount: 0.3,
+            puppet_starch_extent: 15.0,
             puppet_record: PuppetRecord::default(),
         }
     }
@@ -1611,6 +1621,19 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "Show the underlying structure used by the Puppet tool",
         "显示操控工具使用的基础结构",
+    ),
+    ("In Front:", "置前:"),
+    ("Extent:", "范围:"),
+    ("Amount:", "数量:"),
+    ("Relative occlusion level", "相对闭塞级别"),
+    (
+        "Distance from the pin that In Front reaches",
+        "与受置前度影响的固定点的距离",
+    ),
+    ("Strength of the starch", "硬化剂强度"),
+    (
+        "Distance from the pin that the starch reaches",
+        "与受硬化剂影响的固定点的距离",
     ),
     ("Record Options", "记录选项"),
     // Puppet Record Options (AE's zh_CN dictionary: PuppetRecordOptions).
