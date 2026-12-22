@@ -104,10 +104,39 @@ fn blocked_quarantine(_: &Path) -> Option<String> {
     None
 }
 
+const BLOCKED: &str = "macOS is blocking it";
+const CRASHED: &str = "it crashed BAE's plug-in runner when its effects were read";
+const GAVE_UP: &str = "it crashed BAE's plug-in runner each of the last";
+
+/// The causes this catalog knows for a plug-in file that is not loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotLoaded {
+    /// macOS keeps it from running.
+    Blocked,
+    /// It crashed when its effects were read; tried again at the next start.
+    Crashed,
+    /// It did so at each of the last starts; not tried again.
+    GaveUp,
+}
+
+impl NotLoaded {
+    /// The cause a load failure's notice gives in its `detail`, for a text in
+    /// the user's language.
+    pub fn of(detail: &str) -> Option<Self> {
+        [
+            (BLOCKED, NotLoaded::Blocked),
+            (CRASHED, NotLoaded::Crashed),
+            (GAVE_UP, NotLoaded::GaveUp),
+        ]
+        .into_iter()
+        .find_map(|(text, cause)| detail.contains(text).then_some(cause))
+    }
+}
+
 /// Why a plug-in macOS keeps from running is not loaded, and what to do.
 fn blocked_message(path: &Path) -> String {
     format!(
-        "{0}: macOS is blocking it (it was downloaded and has not been allowed to run): allow it in System Settings > Privacy & Security, or remove its quarantine with xattr -dr com.apple.quarantine \"{0}\", then restart BAE",
+        "{0}: {BLOCKED} (it was downloaded and has not been allowed to run): allow it in System Settings > Privacy & Security, or remove its quarantine with xattr -dr com.apple.quarantine \"{0}\", then restart BAE",
         path.display()
     )
 }
@@ -119,12 +148,12 @@ fn crash_message(path: &Path, why: Option<&str>, times: u32) -> String {
     let why = why.map_or_else(String::new, |w| format!(" ({w})"));
     if times >= CRASHES_BEFORE_GIVING_UP {
         format!(
-            "{}: it crashed BAE's plug-in runner each of the last {times} times its effects were read{why}; tried again when the file or BAE changes",
+            "{}: {GAVE_UP} {times} times its effects were read{why}; tried again when the file or BAE changes",
             path.display()
         )
     } else {
         format!(
-            "{}: it crashed BAE's plug-in runner when its effects were read{why}; tried again when BAE next starts ({times} of {CRASHES_BEFORE_GIVING_UP})",
+            "{}: {CRASHED}{why}; tried again when BAE next starts ({times} of {CRASHES_BEFORE_GIVING_UP})",
             path.display()
         )
     }
@@ -765,6 +794,12 @@ mod tests {
                 (posted[0].kind, posted[0].plugin.as_str()),
                 (NoticeKind::LoadFailed, "Fuse.plugin")
             );
+            let cause = if n < 3 {
+                NotLoaded::Crashed
+            } else {
+                NotLoaded::GaveUp
+            };
+            assert_eq!(NotLoaded::of(&posted[0].detail), Some(cause));
         }
         let (reads, describe) = reading(usize::MAX);
         let (done, posted) = start(describe);
@@ -800,6 +835,8 @@ mod tests {
         assert!(quarantine_blocks("0082;6b22505f;Feishu;"));
         assert!(quarantine_blocks("0081;6b22505f;Safari;"));
         assert!(!quarantine_blocks("00c1;6b22505f;Safari;"));
+        let blocked = blocked_message(Path::new("/plug-ins/Fuse.plugin"));
+        assert_eq!(NotLoaded::of(&blocked), Some(NotLoaded::Blocked));
         assert!(!quarantine_blocks("not a value"));
     }
 

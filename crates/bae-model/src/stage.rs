@@ -181,6 +181,19 @@ impl Stage {
         Self::from_sublayers(vec![Sublayer::new(SublayerId::root())]).expect("one sublayer")
     }
 
+    /// The project as it is now, only for reading, for another thread: the
+    /// prims are shared ([`Sublayer::mirror`]), nothing is decoded, and edits
+    /// here go on meanwhile.
+    pub fn reading_copy(&self) -> Self {
+        let layers = self.sublayers().map(|l| Sublayer::from_mirror(l.mirror()));
+        let mut copy = Self::from_sublayers(layers.collect()).expect("they are a stage's");
+        let attached = self.externals.iter();
+        copy.externals = attached
+            .map(|(key, stage)| (key.clone(), stage.reading_copy()))
+            .collect();
+        copy
+    }
+
     /// A stage over loaded sublayers, strongest first. The weakest one becomes the
     /// edit target.
     pub fn from_sublayers(sublayers: Vec<Sublayer>) -> Result<Self> {

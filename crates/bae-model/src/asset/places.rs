@@ -51,6 +51,7 @@ struct Places {
 pub struct Place(Option<Base>);
 
 impl Place {
+    /// Resolves the path on disk: not on the UI thread.
     pub fn of(location: &Path) -> Self {
         Place(Base::of(location))
     }
@@ -97,11 +98,10 @@ pub fn keep_in(list: &Path) {
     *PLACES.write().unwrap() = Some(places);
 }
 
-/// The open project is at `location` (`None`: not saved yet).
-pub fn project_is_at(location: Option<&Path>) {
-    let base = location.and_then(Base::of);
+/// The open project is at `place` (`None`: not saved yet).
+pub fn project_is_at(place: Option<Place>) {
     if let Some(places) = PLACES.write().unwrap().as_mut() {
-        places.project = base;
+        places.project = place.and_then(|Place(base)| base);
     }
 }
 

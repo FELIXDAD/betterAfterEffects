@@ -2257,7 +2257,7 @@ impl Panel for CompositionViewer {
                 .prefs
                 .handle_color(layer_label_color(cx.stage, &l.path));
             if self.prefs.show_precomp_bounds {
-                overlay::precomp_bounds(&painter, l, &view, &outer, false, c);
+                overlay::precomp_bounds(&painter, l, &view, &outer, &outer, c);
             }
             // A selected shape group shows its own box and anchor instead.
             let group_shown = self

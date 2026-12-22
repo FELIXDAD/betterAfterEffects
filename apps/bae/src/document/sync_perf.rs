@@ -495,7 +495,8 @@ fn env(name: &str, or: &str) -> Vec<usize> {
 /// written as an auto-save copy, left alone, and (shared) while the folder
 /// asks for a whole snapshot of it: the longest of the frames meanwhile, one
 /// every millisecond, so that a short wait for the document is met too.
-/// `BAE_TEST_PROJECT` (a `.bae` or `.aep`) instead of made-up layers.
+/// `BAE_TEST_PROJECT` (a `.bae` or `.aep`) instead of made-up layers, saved as
+/// `BAE_TEST_FILE` (`Test.baez`).
 #[test]
 #[ignore = "timing"]
 fn save_stalls() {
@@ -506,7 +507,8 @@ fn save_stalls() {
     };
     for n in sizes {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("Test.bae");
+        let name = std::env::var("BAE_TEST_FILE");
+        let file = dir.path().join(name.as_deref().unwrap_or("Test.bae"));
         let mut a = doc();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
         a.save_on_worker(wake.clone());

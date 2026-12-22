@@ -49,6 +49,7 @@ use std::time::{Instant, SystemTime};
 pub use stored::StorageNotice;
 
 use anyhow::Context as _;
+use bae_model::asset::Place;
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, CommandError, CommandRegistry, Project, Stage, SublayerId};
 use bae_package::{AssetLocator, OpenedProject};
@@ -1868,7 +1869,7 @@ impl Document {
             log.clear();
         }
         self.watch_history();
-        self.note_footage(true);
+        self.note_footage(true, self.project.location().map(Place::of));
     }
 
     /// Edit ▸ Purge ▸ Undo (and All Memory): no undo or redo steps left; the
@@ -2770,7 +2771,7 @@ impl Document {
     }
 
     fn follow_to(&mut self, now: PathBuf) {
-        bae_model::asset::project_is_at(Some(&now));
+        bae_model::asset::project_is_at(Some(Place::of(&now)));
         if let Some(sharing) = self.sharing.as_mut()
             && let SharedPlace::Folder(place) = &mut sharing.place
         {

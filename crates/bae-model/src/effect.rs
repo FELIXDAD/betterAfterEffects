@@ -187,8 +187,22 @@ fn is_zero(n: &i32) -> bool {
 /// Whether effects on a layer of this kind see a composition-sized image
 /// after placement. This also determines the space of authored point values,
 /// for 2D and 3D layers alike. Mask vertices themselves stay layer-local.
-pub fn effects_in_comp_space(kind: &str) -> bool {
-    matches!(kind, "shape" | "text")
+/// Text and shape layers, and pre-comps with Collapse Transformations on
+/// (`collapsed`; AE 26.2.1).
+pub fn effects_in_comp_space(kind: &str, collapsed: bool) -> bool {
+    matches!(kind, "shape" | "text") || (collapsed && kind == "pre_comp")
+}
+
+/// [`effects_in_comp_space`] for the layer `layer`.
+pub fn layer_effects_in_comp_space(layer: &crate::PrimView<'_>) -> bool {
+    let collapsed = layer
+        .value("collapse_transformation")
+        .and_then(Value::as_bool)
+        == Some(true);
+    layer
+        .value("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| effects_in_comp_space(kind, collapsed))
 }
 
 /// Coordinate system of point controls for a layer or one of its children.
@@ -198,12 +212,9 @@ pub fn point_space(stage: &crate::Stage, path: &crate::PrimPath) -> &'static str
         .chain(path.ancestors())
         .find_map(|p| {
             let layer = stage.prim(&p)?;
-            layer.is_a(&PrimType::LAYER).then(|| {
-                layer
-                    .value("kind")
-                    .and_then(Value::as_str)
-                    .is_some_and(effects_in_comp_space)
-            })
+            layer
+                .is_a(&PrimType::LAYER)
+                .then(|| layer_effects_in_comp_space(&layer))
         });
     if in_comp == Some(true) {
         "composition"

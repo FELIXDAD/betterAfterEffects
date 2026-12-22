@@ -1105,6 +1105,10 @@ impl SyncSession {
     /// shared folders (compaction, takeover, repair: spec 4.3); BAE clients
     /// do not send them over a hub link, but the protocol allows it and the
     /// relay answers them like any other.
+    ///
+    /// A link with a thread of its own exports the snapshot there
+    /// ([`Transport::send_snapshot_of`]). Only the update before it then counts
+    /// as sent: whether the snapshot can be exported is not known yet.
     fn send_snapshot(
         &mut self,
         docs: &dyn DocSet,
@@ -1129,6 +1133,13 @@ impl SyncSession {
             if let Some(Err(e)) = sent {
                 return Err(e);
             }
+        }
+        if let Some(source) = docs.document(&doc)
+            && transport.send_snapshot_of(&doc, &source)
+        {
+            self.stats.messages_sent += 1;
+            out.sent += 1;
+            return Ok(());
         }
         let data = match docs.export_snapshot(&doc) {
             Ok(data) => {

@@ -245,6 +245,13 @@ impl ImageSamples {
         inner.states.insert(key, State::Done(rgba));
     }
 
+    /// Whether an expression sampled `layer`.
+    pub fn reads(&self, layer: &PrimPath) -> bool {
+        let inner = self.lock();
+        inner.asked.iter().any(|s| s.layer == *layer)
+            || inner.requested.iter().any(|k| k.layer == *layer)
+    }
+
     /// Whether any request is still without a value (taken or not).
     pub fn is_waiting(&self) -> bool {
         self.lock()

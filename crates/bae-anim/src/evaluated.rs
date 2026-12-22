@@ -95,6 +95,12 @@ pub struct EvaluatedLayer {
     pub local_matrix: DMat4,
     /// Layer space → comp space, parents applied (AE-ANI-015/016).
     pub world_matrix: DMat4,
+    /// The same as 2D layers see it: the position's x and y, the Z rotation,
+    /// and the scale and anchor point in x and y of the layer and its parents,
+    /// 3D ones too (`world_matrix` for a 2D layer). Its 2D children lie by it,
+    /// and so do the 2D layers of a collapsed 3D pre-comp (AE 26.2.1).
+    #[serde(skip)]
+    pub flat_matrix: DMat4,
     /// 0–1, not inherited from parents.
     pub opacity: f64,
     /// Blend mode token (`bae_model::schema::BLEND_MODES`).
@@ -136,10 +142,18 @@ pub struct EvaluatedLayer {
 }
 
 impl EvaluatedLayer {
+    /// Whether the layer's effects work in composition pixels.
+    pub fn effects_in_comp_space(&self) -> bool {
+        bae_model::effect::effects_in_comp_space(
+            self.kind.as_str(),
+            self.switches.collapse_transformation,
+        )
+    }
+
     /// Effect points to composition pixels. A shape or text raster has
     /// already been placed, including its parents and camera projection.
     pub fn effect_to_comp(&self) -> DMat4 {
-        if bae_model::effect::effects_in_comp_space(self.kind.as_str()) {
+        if self.effects_in_comp_space() {
             DMat4::IDENTITY
         } else {
             self.world_matrix

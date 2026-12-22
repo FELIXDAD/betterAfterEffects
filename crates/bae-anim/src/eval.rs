@@ -1805,6 +1805,7 @@ impl CompiledComp {
                     l.transform.auto_orient = AutoOrientRotation::None;
                     l.local_matrix = DMat4::IDENTITY;
                     l.world_matrix = DMat4::IDENTITY;
+                    l.flat_matrix = DMat4::IDENTITY;
                     l.camera = None;
                     l.light = None;
                     l.material = None;
@@ -1852,6 +1853,7 @@ impl CompiledComp {
                     opacity: (tf.opacity / 100.0).clamp(0.0, 1.0),
                     local_matrix: DMat4::IDENTITY,
                     world_matrix: DMat4::IDENTITY,
+                    flat_matrix: DMat4::IDENTITY,
                     transform: tf,
                     blend_mode: layer.blend_mode.clone(),
                     track_matte: layer.track_matte,
@@ -2188,33 +2190,27 @@ impl CompiledComp {
             },
             camera,
         );
+        // A 2D layer sees every ancestor as a 2D transform (position xy, Z rotation,
+        // scale xy, anchor xy), 3D ones included: orientation, X/Y rotation and z
+        // are ignored (measured in AE 26; AE-ANI-016 guessed an orthographic flatten).
+        let own = if three_d || camera {
+            square.matrix(&tf, tf.matrix(false), false)
+        } else {
+            local
+        };
+        let flat = match (layer.parent, parent_world) {
+            (Some(p), Some(_)) => out[p].flat_matrix * own,
+            _ => own,
+        };
         let m = match parent_world {
             Some(p) if three_d => p * local,
-            // A 2D layer sees every ancestor as a 2D transform (position xy, Z rotation,
-            // scale xy, anchor xy), 3D ones included: orientation, X/Y rotation and z
-            // are ignored (measured in AE 26; AE-ANI-016 guessed an orthographic flatten).
-            Some(_) => {
-                let mut chain = Vec::new();
-                let mut j = layer.parent;
-                while let Some(k) = j {
-                    if k == i || chain.contains(&k) {
-                        break;
-                    }
-                    chain.push(k);
-                    j = self.layers[k].parent;
-                }
-                let mut m2 = DMat4::IDENTITY;
-                for &k in chain.iter().rev() {
-                    let t = &out[k].transform;
-                    m2 *= self.square_pixels(k).matrix(t, t.matrix(false), false);
-                }
-                m2 * local
-            }
+            Some(_) => flat,
             None => local,
         };
         out[i].transform = tf;
         out[i].local_matrix = local;
         out[i].world_matrix = m;
+        out[i].flat_matrix = flat;
         world[i] = Some(m);
         visiting.pop();
         m

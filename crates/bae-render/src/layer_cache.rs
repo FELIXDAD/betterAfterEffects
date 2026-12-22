@@ -37,7 +37,7 @@ use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHasher};
 
 use crate::GpuImage;
-use crate::graph::{LayerOp, NodeKind, OpInput, RenderGraph};
+use crate::graph::{MixCoverage, NodeKind, RenderGraph};
 
 /// Share of the rendered-frame budget the layer cache may hold (the rest is
 /// left to the frame caches of viewers and playback).
@@ -68,10 +68,21 @@ pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
                         fill.color.map(f32::to_bits).hash(&mut h);
                         rect_bits(&fill.rect).hash(&mut h);
                     }
-                    // Their own settings are in the builder's key; what they
-                    // read is added below.
                     NodeKind::Effect(_) | NodeKind::Mix(_) => {
-                        (node.kind.name(), node.key).hash(&mut h);
+                        // Their own settings, not the builder's key: that one
+                        // has the builder's keys of what they read in it,
+                        // which can change while the pixels stay the same.
+                        match &node.kind {
+                            NodeKind::Effect(e) => ("effect", e.settings).hash(&mut h),
+                            NodeKind::Mix(m) => {
+                                let weight = match m.coverage {
+                                    MixCoverage::Alpha(_) => None,
+                                    MixCoverage::Weight(w) => Some(w.to_bits()),
+                                };
+                                ("mix", weight).hash(&mut h);
+                            }
+                            _ => unreachable!(),
+                        }
                         let mut complete = true;
                         node.kind.for_each_input(|id| match keys[id.index()] {
                             Some(k) => k.hash(&mut h),
@@ -85,7 +96,7 @@ pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
                         "composite".hash(&mut h);
                         c.clamp.hash(&mut h);
                         for op in &c.ops {
-                            hash_op(op, &keys, &mut h)?;
+                            op.hash_draw(|id| keys[id.index()], &mut h)?;
                         }
                     }
                     NodeKind::DepthBlur(_)
@@ -99,50 +110,6 @@ pub(crate) fn content_keys(graph: &RenderGraph, salt: u64) -> Vec<Option<u64>> {
         keys.push(key);
     }
     keys
-}
-
-/// Hashes one layer draw: its input's content key and every setting of the
-/// draw. `None` for draws lit by the comp's lights or cut by 3D models.
-fn hash_op(op: &LayerOp, keys: &[Option<u64>], h: &mut FxHasher) -> Option<()> {
-    if op.lighting.is_some() || op.occlusion.is_some() {
-        return None;
-    }
-    match &op.input {
-        OpInput::Solid { color, rect } => {
-            color.map(f32::to_bits).hash(h);
-            rect_bits(rect).hash(h);
-        }
-        OpInput::Image(id) => keys[id.index()]?.hash(h),
-    }
-    op.transform.to_cols_array().map(f64::to_bits).hash(h);
-    op.opacity.to_bits().hash(h);
-    op.blend.hash(h);
-    op.dissolve_seed.hash(h);
-    op.quality.hash(h);
-    op.bicubic.hash(h);
-    op.preserve_transparency.hash(h);
-    if let Some(matte) = &op.matte {
-        keys[matte.node.index()]?.hash(h);
-        matte.mode.hash(h);
-    }
-    if let Some(mask) = &op.mask {
-        keys[mask.node.index()]?.hash(h);
-        mask.value.map(f32::to_bits).hash(h);
-    }
-    op.bounds.hash(h);
-    rect_bits(&op.content).hash(h);
-    if let Some(p) = &op.projection {
-        p.0.to_cols_array().map(f64::to_bits).hash(h);
-    }
-    if let Some(samples) = &op.motion {
-        for s in samples.iter() {
-            s.0.to_cols_array().map(f64::to_bits).hash(h);
-        }
-    }
-    for clip in &op.clips {
-        clip.map(f64::to_bits).hash(h);
-    }
-    Some(())
 }
 
 fn rect_bits(r: &crate::geom::Rect) -> [u64; 4] {

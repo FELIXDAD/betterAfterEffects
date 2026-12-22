@@ -723,7 +723,8 @@ impl CompSettings {
         let (mut w, mut h) = (f64::from(v.width), f64::from(v.height));
         let ratio = frame_aspect_text(v.width, v.height, 1.0);
         let px = |ui: &mut Ui, value: &mut f64, label: &str| {
-            number(ui, Number(value, 1.0..=30000.0, " px", label)).changed()
+            let unit = format!(" {}", tr("px"));
+            number(ui, Number(value, 1.0..=30000.0, &unit, label)).changed()
         };
         row_at(ui, 131.0, 24.0, |ui| {
             labeled(ui, "Width:");
@@ -1418,6 +1419,7 @@ fn fps_question(fps: f64) -> dialog::Alert {
 /// English strings this dialog shows (for the i18n completeness test).
 #[cfg(test)]
 pub(crate) const STRINGS: &[&str] = &[
+    "px",
     "Composition Settings",
     "A frame rate above 240 fps makes previews and renders much slower and uses more memory. Use {fps} fps anyway?",
     "Use",

@@ -122,7 +122,7 @@ impl AppModule for McpCliModule {
                     (Project::new(), None)
                 }
             };
-            bae_model::asset::project_is_at(project.location());
+            bae_model::asset::project_is_at(project.location().map(bae_model::asset::Place::of));
             let permission: Permission = m
                 .get_one::<String>("permission")
                 .expect("has default")

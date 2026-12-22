@@ -511,6 +511,60 @@ impl LayerOp {
     }
 }
 
+impl LayerOp {
+    /// Hashes everything the draw's pixels are made of, and nothing else;
+    /// `key`: the key of a node it reads. `None` when such a key is missing,
+    /// or the draw is cut by 3D models or in their shadow.
+    pub(crate) fn hash_draw(
+        &self,
+        key: impl Fn(NodeId) -> Option<u64>,
+        h: &mut impl Hasher,
+    ) -> Option<()> {
+        if self.occlusion.is_some() {
+            return None;
+        }
+        if let Some(lighting) = &self.lighting {
+            lighting.hash_into(&key, h)?;
+        }
+        match &self.input {
+            OpInput::Solid { color, rect } => {
+                color.map(f32::to_bits).hash(h);
+                rect_bits(rect).hash(h);
+            }
+            OpInput::Image(id) => key(*id)?.hash(h),
+        }
+        self.transform.to_cols_array().map(f64::to_bits).hash(h);
+        self.opacity.to_bits().hash(h);
+        self.blend.hash(h);
+        self.dissolve_seed.hash(h);
+        self.quality.hash(h);
+        self.bicubic.hash(h);
+        self.preserve_transparency.hash(h);
+        if let Some(matte) = &self.matte {
+            key(matte.node)?.hash(h);
+            matte.mode.hash(h);
+        }
+        if let Some(mask) = &self.mask {
+            key(mask.node)?.hash(h);
+            mask.value.map(f32::to_bits).hash(h);
+        }
+        self.bounds.hash(h);
+        rect_bits(&self.content).hash(h);
+        if let Some(p) = &self.projection {
+            p.0.to_cols_array().map(f64::to_bits).hash(h);
+        }
+        if let Some(samples) = &self.motion {
+            for s in samples.iter() {
+                s.0.to_cols_array().map(f64::to_bits).hash(h);
+            }
+        }
+        for clip in &self.clips {
+            clip.map(f64::to_bits).hash(h);
+        }
+        Some(())
+    }
+}
+
 /// The pixels of a layer op.
 #[derive(Clone, Debug)]
 pub enum OpInput {
@@ -581,6 +635,8 @@ pub struct EffectNode {
     pub effect: Arc<dyn Effect>,
     /// Evaluated parameters.
     pub instance: RenderEffect,
+    /// Hash of all that shapes its pixels but the images it reads.
+    pub(crate) settings: u64,
     /// Composition scene when requested.
     pub scene: Option<Box<crate::effect::EffectScene>>,
     /// The comp's layers when requested ([`Effect::uses_comp_layers`]).
@@ -759,7 +815,11 @@ pub fn place_effect_masks(comp: &RenderComp, layer: &RenderLayer, masks: &mut [R
     if masks.is_empty() || !comp_space_effects(layer) {
         return;
     }
-    let map = vector_placement(comp, layer);
+    project_masks(&vector_placement(comp, layer), masks.iter_mut());
+}
+
+/// Moves `masks` by `map`, a layer's pixels to where it is seen.
+pub(crate) fn project_masks<'a>(map: &Homography, masks: impl Iterator<Item = &'a mut RenderMask>) {
     for mask in masks {
         let center = mask.shape.vertices.first().copied().unwrap_or_default();
         let scale = map.axis_scales_at(center.into());
@@ -1506,8 +1566,10 @@ struct Caster {
 }
 
 /// Whether a layer's effect input includes its placement in the composition.
+/// A collapsed pre-comp with effects is already placed (`crate::collapse`).
 pub fn comp_space_effects(layer: &RenderLayer) -> bool {
-    bae_model::effect::effects_in_comp_space(crate::effect::LayerKind::of(&layer.content).as_str())
+    let kind = crate::effect::LayerKind::of(&layer.content);
+    bae_model::effect::effects_in_comp_space(kind.as_str(), false)
 }
 
 /// The content of a layer, planned: its bounds (in layer texel units) and how
@@ -2336,26 +2398,7 @@ impl Builder<'_, '_> {
         }
         let mut h = FxHasher::default();
         "shadow map".hash(&mut h);
-        for v in lighting.matrix.to_cols_array() {
-            v.to_bits().hash(&mut h);
-        }
-        let r = lighting.rect;
-        [r.x0, r.y0, r.x1, r.y1].map(f64::to_bits).hash(&mut h);
-        for c in lighting.casters.iter() {
-            for v in c.matrix.to_cols_array() {
-                v.to_bits().hash(&mut h);
-            }
-            [c.rect.x0, c.rect.y0, c.rect.x1, c.rect.y1]
-                .map(f64::to_bits)
-                .hash(&mut h);
-            c.opacity.to_bits().hash(&mut h);
-            c.transmission.to_bits().hash(&mut h);
-            c.shadow_color.map(f32::to_bits).hash(&mut h);
-            match c.pixels {
-                crate::light::CasterPixels::Solid(color) => color.map(f32::to_bits).hash(&mut h),
-                crate::light::CasterPixels::Image(id) => self.nodes[id.index()].key.hash(&mut h),
-            }
-        }
+        lighting.hash_shadows(|id| Some(self.nodes[id.index()].key), &mut h);
         for m in lighting.models.iter() {
             (Arc::as_ptr(&m.model) as usize).hash(&mut h);
             m.matrix.to_cols_array().map(f64::to_bits).hash(&mut h);
@@ -2889,34 +2932,16 @@ impl Builder<'_, '_> {
             LayerPass::VectorInput,
         )?;
         let mut h = FxHasher::default();
-        (
-            "vector effect input",
-            roi,
-            scale.to_bits(),
-            self.clamp,
-            self.native_motion_blur,
-        )
-            .hash(&mut h);
-        if layer.matrix_3d.is_some() {
-            // Includes camera, lights and their motion samples.
-            comp.hash_content(&mut h, Some(self.effects));
-        } else {
-            comp.motion_blur
-                .as_ref()
-                .map(|mb| mb.adaptive_limit)
-                .hash(&mut h);
-        }
-        layer.hash_composite(&mut h, Some(self.effects));
+        ("vector effect input", roi, scale.to_bits(), self.clamp).hash(&mut h);
         if let Some(op) = &mut op {
             op.opacity = 1.;
             op.blend = BlendMode::Normal;
+            op.dissolve_seed = 0;
             op.preserve_transparency = false;
-            if let OpInput::Image(id) = op.input {
-                self.nodes[id.index()].key.hash(&mut h);
-            }
-            if let Some(mask) = op.mask {
-                self.nodes[mask.node.index()].key.hash(&mut h);
-            }
+            // Only the draw: the layer's opacity, its effects and the other
+            // layers of the comp can change without a new input.
+            let whole = op.hash_draw(|id| Some(self.nodes[id.index()].key), &mut h);
+            debug_assert!(whole.is_some(), "drawn before models and shadows");
         }
         Ok(self.push(Node {
             kind: NodeKind::Composite(CompositeNode {
@@ -4162,7 +4187,6 @@ impl Builder<'_, '_> {
     ) -> Result<NodeId, RenderError> {
         let mut h = FxHasher::default();
         "effect".hash(&mut h);
-        self.nodes[input.index()].key.hash(&mut h);
         // Effects may vary with time on their own (noise evolution, wiggle);
         // the others render the same picture at every time their parameters
         // and input stay the same (one cached image for all those frames).
@@ -4312,7 +4336,6 @@ impl Builder<'_, '_> {
                 aligned_layer_roi = cropped;
                 cropped.hash(&mut h);
                 dep.hash(&mut h);
-                self.nodes[node.index()].key.hash(&mut h);
                 layers.push((dep, node));
             }
         }
@@ -4320,7 +4343,6 @@ impl Builder<'_, '_> {
         for select in effect.mask_dependencies(&params) {
             if let Some(node) = self.mask_input(comp, layer, &select, frame.layer_bounds, scale) {
                 select.hash(&mut h);
-                self.nodes[node.index()].key.hash(&mut h);
                 masks.push((select, node));
             }
         }
@@ -4396,8 +4418,18 @@ impl Builder<'_, '_> {
                 mode: crate::blend::MaskMode::Add,
                 ..mask.clone()
             });
+        let settings = h.finish();
+        let read = layers.iter().map(|(_, n)| n);
+        for id in [input]
+            .iter()
+            .chain(read)
+            .chain(masks.iter().map(|(_, n)| n))
+        {
+            self.nodes[id.index()].key.hash(&mut h);
+        }
         let node = self.push(Node {
             kind: NodeKind::Effect(Box::new(EffectNode {
+                settings,
                 feedback,
                 scene,
                 comp_layers,

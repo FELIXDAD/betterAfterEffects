@@ -12,7 +12,7 @@ use bae_effects::{Builtin, Standalone};
 use bae_gpu::GpuContext;
 use bae_gpu::transfer;
 use bae_gpu::wgpu;
-use bae_model::{PrimPath, Value};
+use bae_model::{ParamKind, PrimPath, Value};
 use bae_render::{EffectParams, GpuImage, IRect, ImageAlpha, RenderEffect};
 
 pub const F32: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
@@ -285,4 +285,70 @@ pub fn premultiply(c: [f32; 4]) -> [f32; 4] {
 
 pub fn color(c: [f64; 4]) -> Value {
     Value::Color(c)
+}
+
+/// xorshift64*, uniform in [0, 1).
+pub struct Rng(pub u64);
+
+impl Rng {
+    /// The same numbers every time for effect `match_name`.
+    pub fn of(match_name: &str) -> Self {
+        Self(match_name.bytes().fold(0x9E37_79B9_7F4A_7C15, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3)
+        }))
+    }
+
+    pub fn next(&mut self) -> f64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    pub fn within(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * self.next()
+    }
+}
+
+/// Every control but a few at some other value, points in a layer of `size`.
+pub fn values(fx: &Builtin, rng: &mut Rng, size: [f64; 2]) -> Vec<(u32, Value)> {
+    let mut out = Vec::new();
+    for p in &fx.def().params {
+        if rng.next() < 0.25 {
+            continue;
+        }
+        let point = |rng: &mut Rng| size.map(|s| rng.within(-0.1, 1.1) * s);
+        let value = match &p.kind {
+            ParamKind::Slider {
+                slider_min,
+                slider_max,
+                integer,
+                ..
+            } => {
+                // As often near the low end as anywhere else.
+                let t = rng.next();
+                let t = if rng.next() < 0.5 { t * t * t } else { t };
+                let v = slider_min + (slider_max - slider_min) * t;
+                if *integer {
+                    Value::Int(v.round() as i64)
+                } else {
+                    Value::Float(v)
+                }
+            }
+            ParamKind::Angle => Value::Float(rng.within(-400.0, 400.0)),
+            ParamKind::Checkbox => Value::Bool(rng.next() < 0.5),
+            ParamKind::Color => Value::Color([rng.next(), rng.next(), rng.next(), 1.0]),
+            ParamKind::Point => Value::Vec2(point(rng)),
+            ParamKind::Point3d => {
+                let [x, y] = point(rng);
+                Value::Vec3([x, y, rng.within(-100.0, 100.0)])
+            }
+            ParamKind::Popup { options } => {
+                Value::Int(1 + (rng.next() * options.len() as f64) as i64)
+            }
+            _ => continue,
+        };
+        out.push((p.id, value));
+    }
+    out
 }
