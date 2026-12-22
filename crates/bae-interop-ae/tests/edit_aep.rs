@@ -671,9 +671,11 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
         }
         out
     }
-    // Folders and footage have none.
-    fn is_comp(item: &[u8]) -> bool {
-        chunks(item).iter().any(|(id, ..)| id == b"cdta")
+    // It has none.
+    fn is_folder(item: &[u8]) -> bool {
+        chunks(item)
+            .iter()
+            .any(|(_, kind, _)| *kind == Some(*b"Sfdr"))
     }
     fn walk(b: &[u8], at: &str) -> Option<String> {
         // How many runs since the last item or layer.
@@ -692,7 +694,7 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
                         return Some(format!("{at}: an item without views"));
                     }
                     runs = Some(0);
-                    without = &k != b"Item" || is_comp(data);
+                    without = &k != b"Item" || !is_folder(data);
                 }
                 Some(k) if matches!(&k, b"Ewst" | b"FEE ") => {}
                 _ if &id == b"fvdv" => match &mut runs {
