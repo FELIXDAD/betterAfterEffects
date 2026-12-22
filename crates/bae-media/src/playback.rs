@@ -39,7 +39,10 @@ struct Monitor {
     clock: clock::Clock,
     gain: AtomicU32,
     muted: AtomicBool,
-    video_wait: AtomicBool,
+    /// Silent, the sound kept at its place ([`AudioOutput::cue`]).
+    held: AtomicBool,
+    /// The epoch the producer has sound for.
+    ready_epoch: AtomicU64,
     /// Stereo peaks (f32 bits; non-negative, so they order like integers) since
     /// the meter last read them: every block raises them, the meter takes them.
     peaks: [AtomicU32; 2],
@@ -65,7 +68,11 @@ impl Sink {
             self.offset = 0;
             self.consumed = 0;
         }
-        if self.monitor.video_wait.load(Ordering::Acquire) {
+        if self.monitor.held.load(Ordering::Acquire) {
+            // The sound from before the seek makes room for the new one.
+            while self.ring.peek().is_ok_and(|block| block.epoch < epoch) {
+                self.ring.pop().expect("peeked block");
+            }
             self.monitor.audible.store(false, Ordering::Relaxed);
             return;
         }
@@ -302,7 +309,30 @@ impl AudioOutput {
     }
     /// Start or seek within the prepared mix; retain its decoders.
     pub fn seek(&self, from: Time, range: TimeRange, repeat: bool) {
-        self.hold_for_video(false);
+        self.hold(false);
+        self.start(from, range, repeat);
+    }
+
+    /// Get the sound from `from` on ready ([`AudioOutput::ready`]) without
+    /// playing it: opening a file and reading its first samples takes a
+    /// while, on a network drive seconds. [`AudioOutput::release`] plays it.
+    pub fn cue(&self, from: Time, range: TimeRange, repeat: bool) {
+        self.hold(true);
+        self.start(from, range, repeat);
+    }
+
+    /// The sound asked for last can be heard at once.
+    pub fn ready(&self) -> bool {
+        self.monitor.ready_epoch.load(Ordering::Acquire)
+            == self.monitor.epoch.load(Ordering::Acquire)
+    }
+
+    /// Play what was [cued](AudioOutput::cue), from its first sample.
+    pub fn release(&self) {
+        self.hold(false);
+    }
+
+    fn start(&self, from: Time, range: TimeRange, repeat: bool) {
         self.set_loop(repeat);
         let epoch = self.monitor.epoch.fetch_add(1, Ordering::AcqRel) + 1;
         let _ = self.commands.send(producer::Command::Seek {
@@ -361,10 +391,9 @@ impl AudioOutput {
         self.monitor.muted.store(muted, Ordering::Relaxed);
     }
 
-    /// Pause consumption of the mix while the requested video frame is late.
-    /// The callback outputs silence and retains its exact position in the ring.
-    pub fn hold_for_video(&self, hold: bool) {
-        self.monitor.video_wait.store(hold, Ordering::Release);
+    /// The callback outputs silence and keeps its exact position in the ring.
+    fn hold(&self, hold: bool) {
+        self.monitor.held.store(hold, Ordering::Release);
     }
 
     /// Change the monitor gain in linear amplitude.
@@ -389,7 +418,7 @@ impl AudioOutput {
 
     /// Silence queued audio while retaining the device and the prepared sources.
     pub fn stop(&self) {
-        self.hold_for_video(false);
+        self.hold(false);
         self.monitor.epoch.fetch_add(1, Ordering::AcqRel);
         let _ = self.commands.send(producer::Command::Stop);
     }
@@ -499,6 +528,50 @@ mod tests {
             sink.pull(&mut stereo, 2, 10_000_000);
             assert_eq!(stereo, expected);
         }
+    }
+
+    /// Cued: silent, the sound from before the seek gives its place in the
+    /// ring to the new one, which then plays from its first sample.
+    #[test]
+    fn a_held_output_keeps_the_new_sound_and_lets_go_of_the_old() {
+        let (mut writer, ring) = RingBuffer::new(2);
+        let monitor = Arc::new(Monitor {
+            gain: AtomicU32::new(1.0_f32.to_bits()),
+            ..Monitor::default()
+        });
+        let mut sink = Sink {
+            ring,
+            monitor: monitor.clone(),
+            epoch: 0,
+            offset: 0,
+            consumed: 0,
+        };
+        let mut write = |epoch, value| {
+            let mut chunk = writer.write_chunk(1).unwrap();
+            let block = &mut chunk.as_mut_slices().0[0];
+            block.epoch = epoch;
+            block.len = 2;
+            block.samples[..2].fill([value; 2]);
+            chunk.commit_all();
+        };
+        // Full of the old sound.
+        write(1, 0.25);
+        write(1, 0.25);
+        monitor.epoch.store(2, Ordering::Release);
+        monitor.held.store(true, Ordering::Release);
+        let mut mono = [1.0; 2];
+        sink.pull(&mut mono, 1, 0);
+        assert_eq!(mono, [0.0; 2]);
+        write(2, 0.5);
+        write(2, 0.75);
+        sink.pull(&mut mono, 1, 1000);
+        assert_eq!(mono, [0.0; 2]);
+        assert_eq!(monitor.clock.heard(2, 1_000_000_000, 1000), 0);
+        monitor.held.store(false, Ordering::Release);
+        sink.pull(&mut mono, 1, 2000);
+        assert_eq!(mono, [0.5; 2]);
+        sink.pull(&mut mono, 1, 3000);
+        assert_eq!(mono, [0.75; 2]);
     }
 
     #[test]

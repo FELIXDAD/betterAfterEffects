@@ -29,6 +29,41 @@ pub struct AudioMix {
     tracks: Vec<Track>,
 }
 
+/// Whether an edit since the project version `since` may change what one
+/// hears: anything but values that are only seen (a layer's transform, its
+/// name, its text, a visual effect's parameters).
+pub fn may_differ(stage: &Stage, since: u64) -> bool {
+    const SEEN: [&str; 8] = [
+        "name",
+        "comment",
+        "label",
+        "shy",
+        "locked",
+        "blend_mode",
+        "quality",
+        "bg_color",
+    ];
+    let Some(mut events) = stage.changes_since(since) else {
+        return true;
+    };
+    events.any(|event| {
+        event.changes.iter().any(|change| {
+            let bae_model::Change::AttrChanged { path, attr, .. } = change else {
+                return true;
+            };
+            let seen = attr.starts_with("transform:")
+                || attr.starts_with("text:")
+                || SEEN.contains(&attr.as_str())
+                || attr.starts_with("param:")
+                    && stage
+                        .prim(path)
+                        .and_then(|v| v.value("match_name").and_then(Value::as_str))
+                        .is_some_and(|name| !crate::audio_fx::is_audio(name));
+            !seen
+        })
+    })
+}
+
 impl AudioMix {
     /// Capture the active audio layers without doing disk I/O on the caller's thread.
     pub fn from_stage(stage: &Stage, comp: &PrimPath) -> Self {

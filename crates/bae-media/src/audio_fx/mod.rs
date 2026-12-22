@@ -136,6 +136,11 @@ impl Instance {
         self.state.prepare(rate, &self.values, animated);
     }
 }
+/// Whether `match_name` is an effect on sound.
+pub(super) fn is_audio(match_name: &str) -> bool {
+    DEFINITIONS.iter().any(|d| d.name == match_name)
+}
+
 #[derive(Default)]
 pub(super) struct Rack {
     effects: Vec<Instance>,
