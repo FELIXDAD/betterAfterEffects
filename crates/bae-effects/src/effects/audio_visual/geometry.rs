@@ -94,12 +94,20 @@ fn tree(lines: &[Line], radius: f32, nodes: &mut Vec<[f32; 12]>) -> [f32; 4] {
 }
 
 pub(super) fn nodes(p: Params<'_>, spectrum: bool, radius: f32, reach: f32) -> Vec<[f32; 12]> {
-    let Some(Value::FloatList(values)) = p.value(bae_render::effect::AUDIO_VISUAL_VALUES) else {
-        return vec![];
+    // Without sound AE draws every band and sample at 0: a flat line.
+    let silence;
+    let values = match p.value(bae_render::effect::AUDIO_VISUAL_VALUES) {
+        Some(Value::FloatList(values)) if !values.is_empty() => values,
+        _ => {
+            let count = if spectrum {
+                p.f(8).round().clamp(1.0, 4096.0)
+            } else {
+                2.0 * p.f(5).round().clamp(1.0, 44100.0)
+            };
+            silence = vec![0.0; count as usize];
+            &silence
+        }
     };
-    if values.is_empty() {
-        return vec![];
-    }
     let scale = p.p.scale as f32;
     // AE's points are pixel centres; one never set is where AE starts it on
     // the layer.
