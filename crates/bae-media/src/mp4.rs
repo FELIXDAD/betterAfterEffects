@@ -409,7 +409,7 @@ pub(crate) fn avc_layout(moov: &[u8]) -> Option<(u8, u8)> {
 
 /// Range Extensions is a family of HEVC profiles, not a bit depth.
 /// Read chromaFormat and bitDepthLumaMinus8 from the configuration record in the visual sample entry.
-#[cfg(windows)]
+#[cfg(any(windows, target_vendor = "apple", test))]
 pub(crate) fn hevc_layout(moov: &[u8]) -> Option<(u8, u8)> {
     let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
     let entry = stsd.get(8..)?;
