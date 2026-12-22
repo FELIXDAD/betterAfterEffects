@@ -212,6 +212,47 @@ fn the_first_of_something_at_once_is_in_one_folder() {
     }
 }
 
+/// Both have closed the project before they saw the other's: whoever opens it
+/// next puts the two folders into one. Two people may do that at once.
+#[test]
+fn folders_left_by_people_who_are_gone_are_joined() {
+    let (_, _, comp, layer) = film();
+    for (id, params, folder) in firsts(&comp, &layer) {
+        let folder = PrimPath::new(folder).unwrap();
+        for round in 0..6 {
+            let (mut a, mut b, ..) = film();
+            a.run(id, params.clone());
+            b.run(id, params.clone());
+            let what = format!("{id} in {folder}, round {round}");
+            let mut later = [Person::new("c"), Person::new("d")];
+            for who in &mut later {
+                who.takes(&a);
+                who.takes(&b);
+                assert!(who.stage.has_twins(), "{what}");
+                assert_eq!(who.stage.children(&folder).len(), 1, "{what}");
+                assert!(who.stage.join_left_twins().is_some(), "{what}");
+                assert_eq!(who.stage.children(&folder).len(), 2, "{what}");
+                assert!(!who.stage.has_twins(), "{what}");
+                assert!(who.stage.join_left_twins().is_none(), "{what}");
+            }
+            let [c, d] = &mut later;
+            exchange(c, d);
+            exchange(c, d);
+            assert_eq!(c.text(), d.text(), "{what}");
+            assert_eq!(c.stage.children(&folder).len(), 2, "{what}");
+            let beside = c.stage.children(&folder.parent().unwrap());
+            let like_it = |p: &&PrimPath| p.name().starts_with(folder.name());
+            assert_eq!(beside.iter().filter(like_it).count(), 1, "{what}");
+            // One of the two is back.
+            for _ in 0..3 {
+                exchange(&mut a, c);
+            }
+            assert_eq!(a.text(), c.text(), "{what}, back");
+            assert_eq!(a.stage.children(&folder).len(), 2, "{what}, back");
+        }
+    }
+}
+
 /// Undoing the step that made a folder leaves what somebody else has put in.
 #[test]
 fn undoing_the_first_of_something_leaves_the_others() {

@@ -141,6 +141,10 @@ pub struct Sublayer {
     /// Prims this client deleted, so an import cannot bring them back by a
     /// side effect (see [`Sublayer::keep_own_deletes`]).
     own_deletes: OwnDeletes,
+    /// Prims that go by another name because a sibling has theirs
+    /// ([`child_path`]), some of which may not any more
+    /// ([`Sublayer::join_twins`]).
+    twins: FxHashSet<TreeID>,
     /// Parents this step took children from or reordered: a sibling left may
     /// have waited for the name ([`Sublayer::settle_names`]).
     loosened: FxHashSet<TreeParentId>,
@@ -290,6 +294,7 @@ impl Sublayer {
             meta: BTreeMap::new(),
             orders: Orders::default(),
             own_deletes: OwnDeletes::default(),
+            twins: FxHashSet::default(),
             loosened: FxHashSet::default(),
             reborn: Reborn::default(),
             preview: None,
@@ -327,6 +332,7 @@ impl Sublayer {
                 meta: BTreeMap::new(),
                 orders: Orders::default(),
                 own_deletes: OwnDeletes::default(),
+                twins: FxHashSet::default(),
                 loosened: FxHashSet::default(),
                 reborn: Reborn::default(),
                 preview: None,
@@ -366,6 +372,7 @@ impl Sublayer {
             orders: mirror.orders,
             meta: BTreeMap::new(),
             own_deletes: OwnDeletes::default(),
+            twins: FxHashSet::default(),
             loosened: FxHashSet::default(),
             reborn: Reborn::default(),
             preview: None,
@@ -832,22 +839,34 @@ impl Sublayer {
     /// other and removes it.
     fn join_twins(&mut self, changes: &mut Vec<Change>) {
         let me = self.doc.peer_id();
-        let mut mine = Vec::new();
-        for change in changes.iter() {
-            let (Change::PrimCreated { path } | Change::PrimMoved { to: path, .. }) = change else {
-                continue;
-            };
-            if let Some(id) = self.by_path.get(path)
-                && id.peer == me
-                && named_apart(path.name(), *id)
-            {
-                mine.push(*id);
-            }
-        }
-        for id in mine {
+        let mine: Vec<TreeID> = self.twins.extract_if(|id| id.peer == me).collect();
+        self.join(mine, changes);
+    }
+
+    /// Some twins may be left whose makers did not join them: they closed the
+    /// project before they saw the other's.
+    pub(crate) fn has_twins(&self) -> bool {
+        !self.twins.is_empty()
+    }
+
+    /// [`Self::join_twins`] for anybody's.
+    pub(crate) fn join_left_twins(&mut self) -> Vec<Change> {
+        let mut changes = Vec::new();
+        let left = self.twins.drain().collect();
+        self.join(left, &mut changes);
+        changes
+    }
+
+    fn join(&mut self, mut twins: Vec<TreeID>, changes: &mut Vec<Change>) {
+        // Everybody in the same order.
+        twins.sort_unstable();
+        for id in twins {
             let Some(from) = self.node_path(id).cloned() else {
                 continue;
             };
+            if !named_apart(from.name(), id) {
+                continue;
+            }
             let name = from.name().strip_suffix(&apart(id));
             let (Some(name), Some(parent)) = (name, from.parent()) else {
                 continue;
@@ -1075,6 +1094,9 @@ impl Sublayer {
                     .and_then(|some| self.place(&parent_path, &some, &names, true))
                     .or_else(|| self.place(&parent_path, self.child_ids(parent), &names, false));
                 for (id, path, read) in placed.unwrap_or_default() {
+                    if named_apart(path.name(), id) {
+                        self.twins.insert(id);
+                    }
                     match (self.nodes.get_mut(&id), read) {
                         (Some(node), _) if node.path == path => continue,
                         (Some(node), _) => {
@@ -1886,6 +1908,7 @@ impl Sublayer {
         self.by_path.clear();
         self.nodes.clear();
         self.kids.clear();
+        self.twins.clear();
         self.read_meta();
         let mut stack: Vec<(PrimPath, TreeParentId)> = vec![(PrimPath::root(), TreeParentId::Root)];
         while let Some((parent_path, parent)) = stack.pop() {
@@ -1896,6 +1919,9 @@ impl Sublayer {
                 };
                 let (name, spec) = read_spec(&meta);
                 let path = child_path(&parent_path, &name, id, |p| self.by_path.contains_key(p));
+                if named_apart(path.name(), id) {
+                    self.twins.insert(id);
+                }
                 self.by_path.insert(path.clone(), id);
                 self.nodes.insert(
                     id,
