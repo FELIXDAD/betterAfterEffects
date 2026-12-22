@@ -143,7 +143,39 @@ pub(crate) fn to_rgb(
     height: u32,
     transform: &YuvTransform,
 ) -> Option<(PixelFormat, Vec<u8>)> {
-    if data.len() < layout.len() || width > layout.width || height > layout.height {
+    convert_rgb(data, layout, width, height, transform, false)
+}
+
+#[cfg(windows)]
+pub(crate) fn y210_to_rgb(
+    data: &[u8],
+    layout: YuvLayout,
+    width: u32,
+    height: u32,
+    transform: &YuvTransform,
+) -> Option<(PixelFormat, Vec<u8>)> {
+    convert_rgb(data, layout, width, height, transform, true)
+}
+
+/// Each Y210 pair is four 16-bit words: Y0, U, Y1, V (10 high bits).
+pub(crate) fn y210_len(layout: YuvLayout) -> usize {
+    layout.width.div_ceil(2) as usize * 8 * layout.height as usize
+}
+
+fn convert_rgb(
+    data: &[u8],
+    layout: YuvLayout,
+    width: u32,
+    height: u32,
+    transform: &YuvTransform,
+    packed_422: bool,
+) -> Option<(PixelFormat, Vec<u8>)> {
+    let expected = if packed_422 {
+        y210_len(layout)
+    } else {
+        layout.len()
+    };
+    if data.len() < expected || width > layout.width || height > layout.height {
         return None;
     }
     let deep = layout.bits > 8;
@@ -157,7 +189,12 @@ pub(crate) fn to_rgb(
     };
     let bytes = layout.sample_bytes();
     let (cw, ch) = layout.chroma_size();
-    let luma_row = layout.width as usize * bytes;
+    let luma_row = if packed_422 {
+        cw as usize * 8
+    } else {
+        layout.width as usize * bytes
+    };
+    let luma_step = if packed_422 { 4 } else { bytes };
     let chroma_row = 2 * cw as usize * bytes;
     let chroma_start = layout.luma_len();
     let format = if deep {
@@ -176,13 +213,17 @@ pub(crate) fn to_rgb(
         for (n, out_row) in band.chunks_exact_mut(row_bytes).enumerate() {
             let y = (first + n) as u32;
             let (a, b, wa) = chroma_rows(y, ch);
+            let luma = y as usize * luma_row;
             for (i, pair) in blended.iter_mut().enumerate() {
+                if packed_422 {
+                    *pair = [sample(luma + 8 * i + 2), sample(luma + 8 * i + 6)];
+                    continue;
+                }
                 let at = |row: u32, c: usize| {
                     sample(chroma_start + row as usize * chroma_row + (2 * i + c) * bytes)
                 };
                 *pair = [0, 1].map(|c| at(a, c) * wa + at(b, c) * (1.0 - wa));
             }
-            let luma = y as usize * luma_row;
             for x in 0..width {
                 let i = (x / 2) as usize;
                 let [cb, cr] = if x.is_multiple_of(2) {
@@ -191,7 +232,7 @@ pub(crate) fn to_rgb(
                     let next = blended[(i + 1).min(cw as usize - 1)];
                     [0, 1].map(|c| (blended[i][c] + next[c]) * 0.5)
                 };
-                let rgb = transform.rgb(sample(luma + x as usize * bytes), cb, cr);
+                let rgb = transform.rgb(sample(luma + x as usize * luma_step), cb, cr);
                 let at = x as usize * format.bytes_per_pixel() as usize;
                 if deep {
                     for (c, v) in rgb.into_iter().enumerate() {
@@ -436,6 +477,28 @@ mod tests {
             range: ColorRange::Limited,
             ..ColorInfo::default()
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn y210_holds_ten_bit_luma_and_distinct_chroma_on_every_row() {
+        let layout = YuvLayout {
+            width: 2,
+            height: 2,
+            bits: 10,
+        };
+        let t = YuvTransform::new(&limited(MatrixCoefficients::Bt709), 10, 2, 2);
+        let data = [64u16, 512, 940, 512, 252, 408, 252, 960]
+            .into_iter()
+            .flat_map(|n| (n << 6).to_le_bytes())
+            .collect::<Vec<_>>();
+        let (format, pixels) = y210_to_rgb(&data, layout, 2, 2, &t).unwrap();
+        assert_eq!(format, PixelFormat::Rgba16);
+        let rgb = |at| u16::from_ne_bytes([pixels[at], pixels[at + 1]]);
+        assert_eq!(rgb(0), 0);
+        assert_eq!(rgb(8), u16::MAX);
+        assert!(rgb(16) > 64000 && rgb(18) < 1024 && rgb(20) < 1024);
+        assert!(y210_to_rgb(&data[..15], layout, 2, 2, &t).is_none());
     }
 
     #[test]
