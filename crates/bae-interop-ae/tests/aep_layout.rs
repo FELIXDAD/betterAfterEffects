@@ -454,7 +454,7 @@ fn every_shape_item_is_laid_out_as_ae() {
 /// puppet and puppet_layers: a Puppet effect's settings and pins.
 #[test]
 fn puppet_pins_are_laid_out_as_ae() {
-    for (name, pins) in [("puppet", 12), ("puppet_layers", 9)] {
+    for (name, pins) in [("puppet", 12), ("puppet_layers", 9), ("puppet_legacy", 3)] {
         let (_, ours) = compare(name);
         let places = |p: &&String| p.ends_with("/ADBE FreePin3 PosPin Position#1");
         assert_eq!(ours.keys().filter(places).count(), pins, "{name}");

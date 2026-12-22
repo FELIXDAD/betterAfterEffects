@@ -1,13 +1,15 @@
 //! The Puppet effect's deformation against After Effects 26.2.1: a 200 × 100
 //! layer whose color says where each pixel came from, with pins at (180, 50),
 //! (100, 50), (20, 50) and, in the second project, (60, 20). The fixtures are
-//! the `fpms` and `PEdt` chunks AE stored for them.
+//! the `fpms` and `PEdt` chunks AE stored for them, the last one the Legacy
+//! engine's `fpms`.
 
-use bae_anim::puppet::{Mesh, Pin, PinKind, Rig, drawing_order, rig_of_ae};
+use bae_anim::puppet::{Mesh, Pin, PinKind, Rig, drawing_order, legacy_mesh_of_ae, rig_of_ae};
 use glam::DVec2;
 
 const THREE: &[u8] = include_bytes!("fixtures/puppet_three_pins.bin");
 const FOUR: &[u8] = include_bytes!("fixtures/puppet_four_pins.bin");
+const LEGACY: &[u8] = include_bytes!("fixtures/puppet_legacy.bin");
 const PLACES: [[f64; 2]; 4] = [[180.0, 50.0], [100.0, 50.0], [20.0, 50.0], [60.0, 20.0]];
 
 fn pins(to: &[[f64; 2]]) -> Vec<Pin> {
@@ -318,5 +320,122 @@ fn folds_cover_each_other_as_in_ae() {
                 "{over:?} {at:?}: {top}"
             );
         }
+    }
+}
+
+/// The Legacy engine: the vertices closest to the pins hold them, Starch pins
+/// stiffen what is around them.
+#[test]
+fn the_legacy_engine_deforms_as_in_ae() {
+    let starch = |amount: f64, extent: f64| Pin {
+        kind: PinKind::Starch,
+        position: DVec2::new(60.0, 50.0),
+        amount,
+        extent,
+        ..pins(&[[0.0; 2]])[0]
+    };
+    let cases: [(Vec<Pin>, Drawn<'_>); 5] = [
+        (
+            vec![],
+            &[
+                ([64.0654, 42.0725], [60.5, 65.5]),
+                ([96.6735, 90.1965], [95.5, 120.5]),
+                ([60.6271, 89.2809], [50.5, 110.5]),
+                ([193.8699, 49.7575], [180.5, 45.5]),
+                ([163.8089, 68.2057], [165.5, 80.5]),
+                ([108.548, 95.1871], [110.5, 125.5]),
+                ([133.335, 66.3923], [135.5, 95.5]),
+                ([120.8648, 85.6523], [125.5, 115.5]),
+            ],
+        ),
+        (
+            vec![starch(1.0, 60.0)],
+            &[
+                ([93.6184, 31.5531], [95.5, 60.5]),
+                ([153.4168, 89.8621], [155.5, 110.5]),
+                ([171.4826, 93.3869], [180.5, 100.5]),
+                ([75.7008, 22.952], [80.5, 45.5]),
+                ([6.0262, 87.7328], [-9.5, 80.5]),
+                ([122.4853, 82.2393], [110.5, 115.5]),
+                ([164.0772, 75.8751], [165.5, 90.5]),
+                ([125.1093, 95.7366], [115.5, 125.5]),
+            ],
+        ),
+        (
+            vec![starch(300.0, 60.0)],
+            &[
+                ([160.7679, 29.3815], [150.5, 60.5]),
+                ([146.6691, 89.8585], [145.5, 115.5]),
+                ([137.6036, 75.6916], [130.5, 105.5]),
+                ([96.7869, 14.1032], [105.5, 45.5]),
+                ([80.9756, 57.3954], [75.5, 80.5]),
+                ([132.4828, 89.4607], [125.5, 120.5]),
+                ([68.0876, 78.5302], [55.5, 95.5]),
+                ([97.3775, 88.3603], [80.5, 115.5]),
+            ],
+        ),
+        (
+            vec![starch(0.3, 15.0)],
+            &[
+                ([132.7238, 26.2432], [125.5, 60.5]),
+                ([113.7406, 86.9176], [110.5, 115.5]),
+                ([87.3425, 81.8107], [75.5, 105.5]),
+                ([95.898, 14.0981], [95.5, 45.5]),
+                ([30.3974, 77.9319], [15.5, 80.5]),
+                ([106.2999, 92.7733], [100.5, 120.5]),
+                ([175.0346, 88.9713], [185.5, 90.5]),
+                ([147.7786, 92.0491], [155.5, 110.5]),
+            ],
+        ),
+        (
+            vec![starch(1.0, 60.0), starch(-1.0, 30.0)],
+            &[
+                ([102.2247, 27.8839], [105.5, 60.5]),
+                ([159.456, 94.4427], [165.5, 110.5]),
+                ([58.4887, 93.0636], [40.5, 105.5]),
+                ([84.0768, 19.2145], [90.5, 45.5]),
+                ([14.9066, 84.0943], [0.5, 80.5]),
+                ([129.1145, 84.0291], [120.5, 115.5]),
+                ([170.8211, 82.1379], [175.5, 90.5]),
+                ([118.1211, 95.8831], [105.5, 125.5]),
+            ],
+        ),
+    ];
+    let mesh = legacy_mesh_of_ae(LEGACY, 200.0).expect("a mesh");
+    for (stiff, drawn) in cases {
+        let mut pins = pins(&[[180.0, 50.0], [100.0, 90.0], [20.0, 50.0]]);
+        // What only the Advanced engine has says nothing here.
+        (pins[1].kind, pins[1].rotation) = (PinKind::Advanced, 40.0);
+        pins.extend(&stiff);
+        let rig = Rig::legacy(&mesh, &pins);
+        let to = rig.pose(&pins, 20.0);
+        for (from, there) in drawn {
+            let off = moved(&rig.mesh, &to, *from).distance((*there).into());
+            assert!(off < 0.005, "{stiff:?} {from:?}: {off} px off");
+        }
+    }
+    assert!(
+        legacy_mesh_of_ae(THREE, 200.0).is_none(),
+        "the Advanced engine's"
+    );
+}
+
+/// One pin moves its part of the mesh as it is, no pin leaves it.
+#[test]
+fn a_legacy_pin_moves_only_its_part() {
+    let mut mesh = grid();
+    mesh.tris
+        .retain(|t| t.iter().all(|v| v % 21 < 8) || t.iter().all(|v| v % 21 > 12));
+    let pin = pins(&[[185.0, 57.0]]);
+    let rig = Rig::legacy(&mesh, &pin);
+    let to = rig.pose(&pin, 20.0);
+    assert_eq!(rig.mesh.tris.len(), mesh.tris.len());
+    for (rest, to) in rig.mesh.rest.iter().zip(&to) {
+        let by = if rest.x > 125.0 {
+            DVec2::new(5.0, 7.0)
+        } else {
+            DVec2::ZERO
+        };
+        assert!(to.distance(*rest + by) < 1e-9, "{rest} went to {to}");
     }
 }

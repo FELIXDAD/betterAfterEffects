@@ -2,13 +2,15 @@
 //! pins (`super::super::puppet` reads them, `docs/spec/ae/puppet.md` has the
 //! formats). Meshes from AE go back as they came while the pins, Density and
 //! Expansion are the ones they were made for. Otherwise AE gets each outline
-//! with its pins on a makeshift mesh and makes its own from them.
+//! with its pins on a makeshift mesh and makes its own from them. The Legacy
+//! engine takes a mesh as it is: it gets the one BAE uses.
 
-use super::super::Fields;
-use super::super::puppet::{self as read, DENSITY, EXPANSION, MESHES, OUTLINES};
+use super::super::puppet::{self as read, DENSITY, EXPANSION, MESHES, OUTLINES, TRIANGLES};
 use super::effects::{FLOAT_SLIDER, POINT_3D};
 use super::*;
+use bae_anim::puppet::{Mesh, legacy_meshes_of_ae, mesh_of, reach};
 use bae_model::{EffectParamDef, ParamKind};
+use glam::DVec2;
 use std::sync::LazyLock;
 
 type Point = [f64; 2];
@@ -51,8 +53,28 @@ const UNSOLVED: [u8; 8] = [0x0a, 0xd0, 0xbe, 0xef, 0, 0, 0, 2];
 /// One mesh and the pins on it, each with its vertex.
 struct Meshed<'a> {
     mesh: Vec<u8>,
+    /// Empty for the Legacy engine.
     solved: Vec<u8>,
-    pins: Vec<(&'a PrimTree, usize)>,
+    pins: Vec<On<'a>>,
+}
+
+/// A pin and its vertex.
+struct On<'a> {
+    pin: &'a PrimTree,
+    vertex: usize,
+    /// From where the pin rests to the vertex (the Legacy engine's need not
+    /// be on it).
+    away: Point,
+}
+
+impl<'a> On<'a> {
+    fn new(pin: &'a PrimTree, vertex: usize) -> Self {
+        On {
+            pin,
+            vertex,
+            away: [0.0; 2],
+        }
+    }
 }
 
 /// The group's content. `size`: the layer's; `source`: whether it has one
@@ -74,10 +96,13 @@ pub(super) fn group(
             .filter(|t| t.spec.prim_type.as_ref() == Some(&PrimType::PUPPET_PIN) && of(&kind(t)))
             .collect()
     };
-    let deforming = pins(&|k| KINDS.contains(&k));
+    let legacy = read::legacy(&effect.spec);
+    let stiffens = |k: &str| legacy && k == "starch";
+    let deforming = pins(&|k| KINDS.contains(&k) && !stiffens(k));
     let overlaps = pins(&|k| k == "overlap");
+    let starch = pins(&stiffens);
     let kept = match value(effect, MESHES) {
-        Some(Value::Bytes(b)) => unchanged(b, &deforming, [density, expansion]),
+        Some(Value::Bytes(b)) if made_with(b, [density, expansion]) => Some(b),
         _ => None,
     };
     let outlines = outlines(value(effect, OUTLINES), size);
@@ -91,7 +116,25 @@ pub(super) fn group(
             out
         }
     };
-    let meshes = kept.unwrap_or_else(|| makeshift(&outlines, &deforming, expansion, size, source));
+    let share = if source { [size[0], size[1]] } else { [1.0; 2] };
+    let long = size[0].max(size[1]);
+    let meshes = if legacy {
+        kept.and_then(|b| unchanged_legacy(b, &deforming, long))
+            .unwrap_or_else(|| {
+                let bounds = [DVec2::ZERO, DVec2::new(size[0], size[1])];
+                let grow = reach(expansion, true);
+                let mesh = mesh_of(value(effect, OUTLINES), bounds, grow, density);
+                of_legacy(&mesh, &outlines, &deforming, share, long)
+            })
+    } else {
+        kept.and_then(|b| unchanged(b, &deforming))
+            .unwrap_or_else(|| makeshift(&outlines, &deforming, expansion, share, long))
+    };
+    // A mesh without pins is nothing by itself, but holds the other kinds.
+    let meshes = match deforming.is_empty() && overlaps.is_empty() && starch.is_empty() {
+        true => Vec::new(),
+        false => meshes,
+    };
 
     let mut arap = Chunks::group("arap");
     arap.match_name("ADBE FreePin3 Outlines");
@@ -108,19 +151,31 @@ pub(super) fn group(
         atom.number(b"fpsz", m.mesh.len() as u32);
         atom.leaf(b"fpms", &m.mesh);
         atom.list(b"tdbs", data_row(timing));
-        for (mn, v, range) in [
-            ("ADBE FreePin3 Mesh Tri Density", density, (0.0, 12.0)),
-            ("ADBE FreePin3 Mesh Expansion", expansion, (-2000.0, 2000.0)),
-        ] {
-            let unset = read::UNSET[usize::from(mn.ends_with("Expansion"))];
+        let [unset, no_expansion] = read::UNSET;
+        let density = if legacy {
+            let triangles = (density * read::BY_DENSITY).round();
+            let mn = "ADBE FreePin3 Mesh Tri Count";
+            (mn, triangles, TRIANGLES, (2.0, 1500.0))
+        } else {
+            let mn = "ADBE FreePin3 Mesh Tri Density";
+            (mn, density, unset, (0.0, 12.0))
+        };
+        let mn = "ADBE FreePin3 Mesh Expansion";
+        let expansion = (mn, expansion, no_expansion, (-2000.0, 2000.0));
+        for (mn, v, unset, range) in [density, expansion] {
             if v != unset {
                 let v = v.clamp(range.0, range.1);
                 atom.slider(mn, &still(v), timing, range, size)?;
             }
         }
         let mut positions = Chunks::group("-_0_/-");
-        for (pin, vertex) in &m.pins {
+        for On { pin, vertex, away } in &m.pins {
             let mut p = Chunks::group(name(pin));
+            if *away != [0.0; 2] {
+                let away = AttrSpec::with_value(Value::Vec2(*away));
+                let mn = "ADBE FreePin3 PosPin Vtx Offset";
+                p.point(mn, &away, timing, [long, long, 1.0])?;
+            }
             let index = still(*vertex as f64);
             p.slider(
                 "ADBE FreePin3 PosPin Vtx Index",
@@ -152,26 +207,39 @@ pub(super) fn group(
             positions.subgroup("ADBE FreePin3 PosPin Atom", p);
         }
         atom.subgroup("ADBE FreePin3 PosPins", positions);
-        // Overlap pins are on no vertex: the first mesh has them.
-        if i == 0 && !overlaps.is_empty() {
-            let mut heights = Chunks::group("-_0_/-");
-            for pin in &overlaps {
+        // The others are on no vertex: the first mesh has them.
+        for (pins, of, what) in [
+            (&starch, "StarchPins", "StrchPin"),
+            (&overlaps, "HghtPins", "HghtPin"),
+        ] {
+            if i > 0 || pins.is_empty() {
+                continue;
+            }
+            let mut group = Chunks::group("-_0_/-");
+            for pin in pins {
                 let mut p = Chunks::group(name(pin));
+                let mn = |property: &str| format!("ADBE FreePin3 {what} {property}");
                 if let Some(a) = set_attr(pin, "position", None) {
-                    p.point("ADBE FreePin3 HghtPin Position", a, timing, size)?;
+                    p.point(&mn("Position"), a, timing, size)?;
                 }
-                for (key, unset, what) in [("in_front", 0.0, "InFront"), ("extent", 15.0, "Extent")]
-                {
-                    let mn = format!("ADBE FreePin3 HghtPin {what}");
+                let strength = match what {
+                    "HghtPin" => ("in_front", 0.0, "InFront"),
+                    _ => ("amount", 0.3, "Amount"),
+                };
+                for (key, unset, property) in [strength, ("extent", 15.0, "Extent")] {
                     let unset = still(unset);
                     let a = pin.spec.attrs.get(key).unwrap_or(&unset);
-                    p.slider(&mn, a, timing, (0.0, 0.0), size)?;
+                    p.slider(&mn(property), a, timing, (0.0, 0.0), size)?;
                 }
-                heights.subgroup("ADBE FreePin3 HghtPin Atom", p);
+                group.subgroup(&mn("Atom"), p);
             }
-            atom.subgroup("ADBE FreePin3 HghtPins", heights);
+            atom.subgroup(&format!("ADBE FreePin3 {of}"), group);
         }
         list.subgroup("ADBE FreePin3 Mesh Atom", atom);
+        if legacy {
+            list.number(b"menv", 0);
+            continue;
+        }
         list.number(b"menv", 1);
         list.number(b"PEvr", 2);
         list.number(b"PEsz", m.solved.len() as u32);
@@ -246,7 +314,7 @@ fn near(a: Point, b: Point) -> bool {
 
 /// The meshes AE made (`kept`, as `super::super::puppet` keeps them) with
 /// `pins`, if they are still the ones for them.
-fn unchanged<'a>(kept: &[u8], pins: &[&'a PrimTree], made: [f64; 2]) -> Option<Vec<Meshed<'a>>> {
+fn unchanged<'a>(kept: &[u8], pins: &[&'a PrimTree]) -> Option<Vec<Meshed<'a>>> {
     let mut left = pins.to_vec();
     let mut out: Vec<Meshed<'a>> = Vec::new();
     for (id, data) in read::kept(kept) {
@@ -263,13 +331,7 @@ fn unchanged<'a>(kept: &[u8], pins: &[&'a PrimTree], made: [f64; 2]) -> Option<V
                 for place in read::pin_places(data)? {
                     let i = left.iter().position(|p| near(rest(p), place))?;
                     let vertex = vertices.iter().position(|v| near(*v, place))?;
-                    mesh.pins.push((left.remove(i), vertex));
-                }
-            }
-            b"made" => {
-                let f = Fields(data);
-                if [f.f64(0)?, f.f64(8)?] != made {
-                    return None;
+                    mesh.pins.push(On::new(left.remove(i), vertex));
                 }
             }
             _ => {}
@@ -279,41 +341,139 @@ fn unchanged<'a>(kept: &[u8], pins: &[&'a PrimTree], made: [f64; 2]) -> Option<V
     (left.is_empty() && whole).then_some(out)
 }
 
+/// The same for the Legacy engine's meshes: any pins will do, each takes hold
+/// of the vertex closest to it.
+fn unchanged_legacy<'a>(kept: &[u8], pins: &[&'a PrimTree], long: f64) -> Option<Vec<Meshed<'a>>> {
+    let meshes = legacy_meshes_of_ae(kept, long)?;
+    let data = read::kept(kept).into_iter();
+    let mut out: Vec<Meshed<'a>> = data
+        .filter(|(id, _)| id == b"fpms")
+        .map(|(_, data)| Meshed {
+            mesh: data.to_vec(),
+            solved: Vec::new(),
+            pins: Vec::new(),
+        })
+        .collect();
+    for pin in pins {
+        let at = DVec2::from(rest(pin));
+        let found = meshes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| Some((i, m.nearest(at)?)));
+        let far = |(i, v): &(usize, usize)| meshes[*i].rest[*v].distance_squared(at);
+        let (i, vertex) = found.min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        out.get_mut(i)?.pins.push(On {
+            pin,
+            vertex,
+            away: (meshes[i].rest[vertex] - at).to_array(),
+        });
+    }
+    Some(out)
+}
+
+/// Whether the meshes in `kept` are for this Density and Expansion.
+fn made_with(kept: &[u8], made: [f64; 2]) -> bool {
+    bae_anim::puppet::made_for(kept).is_none_or(|of| of == made)
+}
+
+/// `mesh`, by parts, as the Legacy engine's meshes with `pins` on them. Parts
+/// without a pin are left out: AE leaves them where they are.
+fn of_legacy<'a>(
+    mesh: &Mesh,
+    outlines: &[Vec<Point>],
+    pins: &[&'a PrimTree],
+    share: Point,
+    long: f64,
+) -> Vec<Meshed<'a>> {
+    let nearest = |(i, pin): (usize, &&PrimTree)| Some((i, mesh.nearest(rest(pin).into())?));
+    let on: Vec<(usize, usize)> = pins.iter().enumerate().filter_map(nearest).collect();
+    let mut parts = mesh.pieces(&on);
+    // Starch and Overlap pins need a mesh all the same.
+    match parts.iter().any(|(_, on)| !on.is_empty()) {
+        true => parts.retain(|(_, on)| !on.is_empty()),
+        false => parts.truncate(1),
+    }
+    parts
+        .into_iter()
+        .map(|(mesh, on)| {
+            let at = on
+                .first()
+                .map_or(mesh.rest[0].into(), |(i, _)| rest(pins[*i]));
+            let outline = closest(outlines, at).map_or(&[][..], |i| &outlines[i]);
+            let vertices: Vec<Point> = mesh.rest.iter().map(|v| v.to_array()).collect();
+            let on = on.into_iter().map(|(i, vertex)| On {
+                pin: pins[i],
+                vertex,
+                away: (mesh.rest[vertex] - DVec2::from(rest(pins[i]))).to_array(),
+            });
+            Meshed {
+                mesh: fpms(outline, &vertices, &mesh.tris, share, long),
+                solved: Vec::new(),
+                pins: on.collect(),
+            }
+        })
+        .collect()
+}
+
+/// The outline `p` is in; off all of them, the one closest.
+fn closest(outlines: &[Vec<Point>], p: Point) -> Option<usize> {
+    let far = |o: &Vec<Point>| match inside(o, p) {
+        true => 0.0,
+        false => o
+            .iter()
+            .map(|v| (v[0] - p[0]).hypot(v[1] - p[1]))
+            .fold(f64::INFINITY, f64::min),
+    };
+    (0..outlines.len()).min_by(|a, b| far(&outlines[*a]).total_cmp(&far(&outlines[*b])))
+}
+
+/// A mesh as AE keeps it: its outline, the vertices in shares of `long`, the
+/// layer's longer side, the triangles.
+fn fpms(
+    outline: &[Point],
+    vertices: &[Point],
+    tris: &[[u32; 3]],
+    share: Point,
+    long: f64,
+) -> Vec<u8> {
+    let mut mesh = path(outline, true, share);
+    mesh.extend([0xad, 0x0b, 0xeb, 0x0a, 0, 0, 0, 1, 0x20]);
+    mesh.extend((vertices.len() as u32).to_be_bytes());
+    for c in vertices.iter().flatten() {
+        mesh.extend((c / long).to_be_bytes());
+    }
+    mesh.extend((tris.len() as u32).to_be_bytes());
+    for v in tris.iter().flatten() {
+        mesh.extend(v.to_be_bytes());
+    }
+    mesh.push(0);
+    mesh
+}
+
 /// Each outline with pins as a mesh of the outline's bounds with the pins on
 /// it: valid, and AE makes a better one of it.
 fn makeshift<'a>(
     outlines: &[Vec<Point>],
     pins: &[&'a PrimTree],
     expansion: f64,
-    size: [f64; 3],
-    source: bool,
+    share: Point,
+    long: f64,
 ) -> Vec<Meshed<'a>> {
     let mut on: Vec<Vec<&'a PrimTree>> = vec![Vec::new(); outlines.len()];
     for pin in pins {
-        let p = rest(pin);
-        // The outline it is in; off all of them, the one closest.
-        let far = |o: &Vec<Point>| match inside(o, p) {
-            true => 0.0,
-            false => o
-                .iter()
-                .map(|v| (v[0] - p[0]).hypot(v[1] - p[1]))
-                .fold(f64::INFINITY, f64::min),
-        };
-        let closest =
-            (0..outlines.len()).min_by(|a, b| far(&outlines[*a]).total_cmp(&far(&outlines[*b])));
-        if let Some(i) = closest {
+        if let Some(i) = closest(outlines, rest(pin)) {
             on[i].push(pin);
         }
     }
-    let share = if source { [size[0], size[1]] } else { [1.0; 2] };
-    let long = size[0].max(size[1]);
     outlines
         .iter()
         .zip(on)
-        .filter(|(_, pins)| !pins.is_empty())
+        .filter(|(_, on)| !on.is_empty() || pins.is_empty())
+        // Without any, one for Overlap pins.
+        .take(if pins.is_empty() { 1 } else { usize::MAX })
         .map(|(outline, pins)| {
             let ([left, top], [right, bottom]) = bounds(outline);
-            let grow = 1.5 * expansion.max(0.0);
+            let grow = reach(expansion, false);
             let mut vertices = vec![
                 [left - grow, top - grow],
                 [right + grow, top - grow],
@@ -321,30 +481,24 @@ fn makeshift<'a>(
                 [left - grow, bottom + grow],
             ];
             let mut tris = vec![[0, 1, 2], [0, 2, 3]];
-            let pins: Vec<_> = pins
+            let pins = pins
                 .into_iter()
-                .map(|pin| (pin, insert(&mut vertices, &mut tris, rest(pin))))
+                .map(|pin| On::new(pin, insert(&mut vertices, &mut tris, rest(pin))))
                 .collect();
-            let mut mesh = path(outline, true, share);
-            mesh.extend([0xad, 0x0b, 0xeb, 0x0a, 0, 0, 0, 1, 0x20]);
-            mesh.extend((vertices.len() as u32).to_be_bytes());
-            for c in vertices.iter().flatten() {
-                mesh.extend((c / long).to_be_bytes());
-            }
-            mesh.extend((tris.len() as u32).to_be_bytes());
-            for v in tris.iter().flatten() {
-                mesh.extend((*v as u32).to_be_bytes());
-            }
             let mut solved = UNSOLVED.to_vec();
             solved.resize(30, 0);
-            Meshed { mesh, solved, pins }
+            Meshed {
+                mesh: fpms(outline, &vertices, &tris, share, long),
+                solved,
+                pins,
+            }
         })
         .collect()
 }
 
 /// Makes `p` a vertex: the triangle it is in falls into three (or, on an
 /// edge, both beside it into two). The number of its vertex.
-fn insert(vertices: &mut Vec<Point>, tris: &mut Vec<[usize; 3]>, p: Point) -> usize {
+fn insert(vertices: &mut Vec<Point>, tris: &mut Vec<[u32; 3]>, p: Point) -> usize {
     if let Some(i) = vertices.iter().position(|v| near(*v, p)) {
         return i;
     }
@@ -355,7 +509,7 @@ fn insert(vertices: &mut Vec<Point>, tris: &mut Vec<[usize; 3]>, p: Point) -> us
     };
     let mut out = Vec::new();
     for t in tris.drain(..) {
-        let c = t.map(|v| vertices[v]);
+        let c = t.map(|v| vertices[v as usize]);
         let whole = area(c[0], c[1], c[2]);
         let parts = [
             area(p, c[1], c[2]) / whole,
@@ -368,7 +522,7 @@ fn insert(vertices: &mut Vec<Point>, tris: &mut Vec<[usize; 3]>, p: Point) -> us
         }
         out.extend((0..3).filter(|i| parts[*i] > 1e-9).map(|i| {
             let mut part = t;
-            part[i] = new;
+            part[i] = new as u32;
             part
         }));
     }

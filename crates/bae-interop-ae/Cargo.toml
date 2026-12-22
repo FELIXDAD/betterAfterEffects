@@ -12,15 +12,16 @@ publish.workspace = true
 [dependencies]
 flate2.workspace = true
 effectcraft-psd.workspace = true
+bae-anim.workspace = true
 bae-model.workspace = true
 bae-interop-psd.workspace = true
+glam.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-bae-anim.workspace = true
 flate2.workspace = true
 tempfile.workspace = true
 

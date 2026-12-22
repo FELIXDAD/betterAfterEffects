@@ -674,7 +674,7 @@ fn effect(
         clock: cx.clock,
         layer: cx.layer,
     };
-    let tree = fx.effect(mn, part, &[], report);
+    let tree = fx.effect(mn, part, 2, &[], report);
     let instance = tree
         .spec
         .attrs

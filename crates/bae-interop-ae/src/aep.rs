@@ -2915,11 +2915,7 @@ impl Effects<'_> {
                 && let Some(mn) = current.take()
             {
                 let taken: Vec<String> = out.iter().map(|t| t.name.clone()).collect();
-                let mut effect = self.effect(&mn, c, &taken, report);
-                if mn == puppet::EFFECT && engine < 2 {
-                    puppet::from_before_the_advanced_engine(&mut effect.spec);
-                }
-                out.push(effect);
+                out.push(self.effect(&mn, c, engine, &taken, report));
             }
         }
         out
@@ -2929,6 +2925,7 @@ impl Effects<'_> {
         &self,
         match_name: &str,
         sspc: &Chunk<'_>,
+        engine: u32,
         taken: &[String],
         report: &mut Vec<ReportItem>,
     ) -> PrimTree {
@@ -2989,6 +2986,9 @@ impl Effects<'_> {
             layer: self.layer,
             path: &path,
         };
+        if match_name == puppet::EFFECT && engine < 2 {
+            puppet::from_before_the_advanced_engine(&mut spec);
+        }
         if let Some(arap) = own(puppet::EFFECT, puppet::GROUP) {
             children = puppet::read(arap, &mut spec, self.size, &cx, report);
         }

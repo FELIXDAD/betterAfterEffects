@@ -3434,19 +3434,7 @@ fn puppet_pins_deform_as_in_ae() {
         assert_eq!(pins.len(), 3, "{name}");
         let rig = rig_of_ae(meshes, &pins, 200.0).expect("the pins the mesh is for");
         let posed = rig.pose(&pins, refinement);
-        let p = from.map(|v| v + 0.5);
-        let at = rig.mesh.tris.iter().find_map(|t| {
-            let [a, b, c] = t.map(|v| rig.mesh.rest[v as usize]);
-            let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
-            let edge = |b: [f64; 2]| [b[0] - a.x, b[1] - a.y];
-            let (u, v, w) = (edge(b.into()), edge(c.into()), edge(p));
-            let area = cross(u, v);
-            let (s, t2) = (cross(w, v) / area, cross(u, w) / area);
-            let [a, b, c] = t.map(|v| posed[v as usize]);
-            let p = a * (1.0 - s - t2) + b * s + c * t2;
-            (s >= 0.0 && t2 >= 0.0 && s + t2 <= 1.0).then_some([p.x - 0.5, p.y - 0.5])
-        });
-        let at = at.expect("a point on the mesh");
+        let at = puppet_point(&rig, &posed, from);
         assert!(
             (at[0] - to[0]).abs() < 0.005 && (at[1] - to[1]).abs() < 0.005,
             "{name}: {from:?} went to {at:?}, in AE to {to:?}"
@@ -3457,6 +3445,90 @@ fn puppet_pins_deform_as_in_ae() {
     assert_eq!(over.kind.token(), "overlap");
     assert_eq!([over.position.x, over.position.y], [170.0, 50.0]);
     assert_eq!([over.in_front, over.extent], [-80.0, 30.0]);
+}
+
+/// Where a point of a Puppet effect's layer goes.
+fn puppet_point(
+    rig: &bae_anim::puppet::Rig,
+    posed: &[impl Copy + Into<[f64; 2]>],
+    from: [f64; 2],
+) -> [f64; 2] {
+    let p = from.map(|v| v + 0.5);
+    let at = rig.mesh.tris.iter().find_map(|t| {
+        let [a, b, c] = t.map(|v| <[f64; 2]>::from(rig.mesh.rest[v as usize]));
+        let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+        let edge = |b: [f64; 2]| [b[0] - a[0], b[1] - a[1]];
+        let (u, v, w) = (edge(b), edge(c), edge(p));
+        let area = cross(u, v);
+        let (s, t2) = (cross(w, v) / area, cross(u, w) / area);
+        let [a, b, c]: [[f64; 2]; 3] = t.map(|v| posed[v as usize].into());
+        let p = [0, 1].map(|k| a[k] * (1.0 - s - t2) + b[k] * s + c[k] * t2 - 0.5);
+        (s >= 0.0 && t2 >= 0.0 && s + t2 <= 1.0).then_some(p)
+    });
+    at.expect("a point on the mesh")
+}
+
+/// puppet_legacy: the first of build_puppet.jsx's layers with Puppet Engine
+/// Legacy and two Starch pins at (60, 50), Amount 1 within 60 pixels and -1
+/// within 30. Its mesh, Starch pins and pins that are not on a vertex arrive,
+/// and it deforms as in AE.
+#[test]
+fn the_legacy_puppet_engine_deforms_as_in_ae() {
+    use bae_anim::puppet::{Rig, legacy_mesh_of_ae, pins};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "puppet_legacy");
+    let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+    assert!(dropped.is_empty(), "{dropped:#?}");
+    let comp = report.comps.iter().find_map(|comp| {
+        let comp = bae_anim::evaluate_comp(&r.stage, comp, Time::from_seconds(1.0)).unwrap();
+        let mut layers = comp.layers.iter();
+        layers.find_map(|l| {
+            l.effects
+                .iter()
+                .find(|e| &*e.match_name == "ADBE FreePin3")
+                .cloned()
+        })
+    });
+    let e = comp.expect("a Puppet effect");
+    assert_eq!(e.param(1).and_then(Value::as_f64), Some(1.0));
+    assert_eq!(e.param(5).and_then(Value::as_f64), Some(50.0 / 35.0));
+    let pins = pins(&e.children);
+    let mut rest: Vec<_> = pins
+        .iter()
+        .map(|p| [p.rest.x.round(), p.rest.y.round()])
+        .collect();
+    rest.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    assert_eq!(
+        rest[..],
+        [
+            [20.0, 50.0],
+            [60.0, 50.0],
+            [60.0, 50.0],
+            [100.0, 50.0],
+            [180.0, 50.0]
+        ]
+    );
+    let starch = pins.iter().filter(|p| p.kind.token() == "starch");
+    let mut starch: Vec<_> = starch.map(|p| [p.amount, p.extent]).collect();
+    starch.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    assert_eq!(starch, [[-1.0, 30.0], [1.0, 60.0]]);
+    let Some(Value::Bytes(meshes)) = e.param(7) else {
+        panic!("no meshes");
+    };
+    let rig = Rig::legacy(&legacy_mesh_of_ae(meshes, 200.0).unwrap(), &pins);
+    let posed = rig.pose(&pins, 20.0);
+    for (from, to) in [
+        ([17.9902, 61.9987], [10.5, 60.5]),
+        ([62.9331, 91.2932], [45.5, 105.5]),
+        ([71.2997, 56.1984], [65.5, 75.5]),
+        ([165.4068, 71.7696], [165.5, 85.5]),
+    ] {
+        let at = puppet_point(&rig, &posed, from);
+        assert!(
+            (at[0] - to[0]).abs() < 0.005 && (at[1] - to[1]).abs() < 0.005,
+            "{from:?} went to {at:?}, in AE to {to:?}"
+        );
+    }
 }
 
 /// Puppet effects as BAE writes them: AE's meshes go back byte for byte, with
@@ -3481,8 +3553,13 @@ fn puppet_effects_go_back_to_ae() {
         doc.prims.iter().for_each(|t| effects(t, &mut out));
         out
     };
+    let others_in = |name: &str| match name {
+        "puppet" => 1,
+        "puppet_legacy" => 2,
+        _ => 0,
+    };
     let dir = tempdir();
-    for (name, count) in [("puppet", 4), ("puppet_layers", 3)] {
+    for (name, count) in [("puppet", 4), ("puppet_layers", 3), ("puppet_legacy", 1)] {
         let bytes = fixture_bytes(name);
         let file = dir.join(format!("{name}.aep"));
         let mut r = Run::new();
@@ -3496,13 +3573,17 @@ fn puppet_effects_go_back_to_ae() {
         assert_eq!(back.len(), count);
         for (sent, back) in sent.iter().zip(&back) {
             for (key, a) in &sent.spec.attrs {
-                if key.starts_with("param:") {
+                // Mesh Rotation Refinement 20 is AE's default.
+                let unset = key == "param:0002" && a.value == Some(Value::Float(20.0));
+                if key.starts_with("param:") && !unset {
                     assert_eq!(back.spec.attrs.get(key), Some(a), "{name}: {key}");
                 }
             }
             assert_eq!(back.children.len(), sent.children.len());
             for (sent, back) in sent.children.iter().zip(&back.children) {
-                for key in ["name", "pin_type", "rest", "position", "scale", "rotation"] {
+                for key in [
+                    "name", "pin_type", "rest", "position", "scale", "rotation", "amount", "extent",
+                ] {
                     let [sent, back] = [sent, back].map(|p| p.spec.attrs.get(key));
                     let (Some(sent), Some(back)) = (sent, back) else {
                         // AE leaves out what is at its default.
@@ -3544,8 +3625,51 @@ fn puppet_effects_go_back_to_ae() {
                 assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6, "{a:?} {b:?}");
             }
         }
-        if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+        let keep = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from);
+        if let Some(keep) = &keep {
             std::fs::copy(&file, keep.join(format!("{name}_less.aep"))).unwrap();
+        }
+        // With only the pins that hold nothing left, those stay.
+        fn others(t: &mut bae_model::PrimTree) {
+            t.children.retain(|t| !t.name.starts_with("pin_"));
+            t.children.iter_mut().for_each(others);
+        }
+        let mut left = doc.clone();
+        left.prims.iter_mut().for_each(others);
+        std::fs::write(&file, bae_interop_ae::aep::encode(&left, &defs).unwrap()).unwrap();
+        let count =
+            |all: Vec<bae_model::PrimTree>| -> usize { all.iter().map(|e| e.children.len()).sum() };
+        let held = count(all(&left));
+        let back = count(all(&bae_interop_ae::read_project(&file).unwrap()));
+        assert_eq!((held, back), (others_in(name), others_in(name)), "{name}");
+        if let Some(keep) = &keep {
+            std::fs::copy(&file, keep.join(format!("{name}_others.aep"))).unwrap();
+        }
+        if name != "puppet_legacy" {
+            continue;
+        }
+        // With a mesh of BAE's own, which the Legacy engine takes as it is.
+        fn finer(t: &mut bae_model::PrimTree) {
+            let mut found = vec![];
+            effects(t, &mut found);
+            if found.first().is_some_and(|e| e.name == t.name) {
+                let density = bae_model::AttrSpec::with_value(Value::Float(4.0));
+                t.spec.attrs.insert("param:0005".into(), density);
+            }
+            t.children.iter_mut().for_each(finer);
+        }
+        doc.prims.iter_mut().for_each(finer);
+        std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+        let effect = &all(&bae_interop_ae::read_project(&file).unwrap())[0];
+        let value = |key: &str| effect.spec.attrs[key].value.clone();
+        assert_eq!(value("param:0005"), Some(Value::Float(4.0)));
+        let Some(Value::Bytes(meshes)) = value("param:0007") else {
+            panic!("no meshes");
+        };
+        let mesh = bae_anim::puppet::legacy_mesh_of_ae(&meshes, 200.0).unwrap();
+        assert!((100..200).contains(&mesh.tris.len()), "{}", mesh.tris.len());
+        if let Some(keep) = &keep {
+            std::fs::copy(&file, keep.join("puppet_legacy_finer.aep")).unwrap();
         }
     }
     std::fs::remove_dir_all(&dir).ok();

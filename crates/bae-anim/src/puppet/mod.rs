@@ -5,14 +5,19 @@
 //! stretch, is found so that the mesh keeps its shape as well as it can.
 //! These are published methods: bounded biharmonic weights (Jacobson et al.
 //! 2011) and fast automatic skinning transformations (Jacobson et al. 2012).
+//! Its Legacy engine is the one of Igarashi et al. 2005 ([`Rig::legacy`]).
 
 mod ae;
+mod envelope;
+mod legacy;
 mod mesh;
 mod rig;
+mod shape;
 mod weights;
 
-pub use ae::{MADE, made_for, outlines_of_ae, rig_of_ae};
+pub use ae::{MADE, legacy_mesh_of_ae, legacy_meshes_of_ae, made_for, outlines_of_ae, rig_of_ae};
 pub use rig::Rig;
+pub use shape::{Mask, TRACE_CELLS, grid, mesh_of, reach, traced};
 
 use bae_model::{PrimType, Value};
 use glam::DVec2;
@@ -101,6 +106,61 @@ pub struct Mesh {
     pub rest: Vec<DVec2>,
     /// Triangles as vertex indices.
     pub tris: Vec<[u32; 3]>,
+}
+
+impl Mesh {
+    /// The vertex closest to `p`, of those in triangles.
+    pub fn nearest(&self, p: DVec2) -> Option<usize> {
+        let far = |v: &usize| self.rest[*v].distance_squared(p);
+        let used = self.tris.iter().flatten().map(|v| *v as usize);
+        used.min_by(|a, b| far(a).total_cmp(&far(b)))
+    }
+
+    /// Its parts that hang together, each with the pins `on` it: whatever
+    /// numbers they have, and the vertex each is on.
+    pub fn pieces(&self, on: &[(usize, usize)]) -> Vec<(Mesh, Vec<(usize, usize)>)> {
+        let mut root: Vec<usize> = (0..self.rest.len()).collect();
+        fn find(root: &mut [usize], mut v: usize) -> usize {
+            while root[v] != v {
+                root[v] = root[root[v]];
+                v = root[v];
+            }
+            v
+        }
+        for t in &self.tris {
+            for v in &t[1..] {
+                let (a, b) = (find(&mut root, t[0] as usize), find(&mut root, *v as usize));
+                root[a.max(b)] = a.min(b);
+            }
+        }
+        let of: Vec<usize> = (0..root.len()).map(|v| find(&mut root, v)).collect();
+        let mut parts = of.clone();
+        parts.sort_unstable();
+        parts.dedup();
+        let mut place = vec![0; of.len()];
+        let split = |part: usize| {
+            let vertices: Vec<usize> = (0..of.len()).filter(|v| of[*v] == part).collect();
+            for (i, v) in vertices.iter().enumerate() {
+                place[*v] = i;
+            }
+            let own = Mesh {
+                rest: vertices.iter().map(|v| self.rest[*v]).collect(),
+                tris: self
+                    .tris
+                    .iter()
+                    .filter(|t| of[t[0] as usize] == part)
+                    .map(|t| t.map(|v| place[v as usize] as u32))
+                    .collect(),
+            };
+            let pins: Vec<(usize, usize)> = on
+                .iter()
+                .filter(|(_, v)| of[*v] == part)
+                .map(|(i, v)| (*i, place[*v]))
+                .collect();
+            (own, pins)
+        };
+        parts.into_iter().map(split).collect()
+    }
 }
 
 /// Twice the area of a triangle, by its turn.

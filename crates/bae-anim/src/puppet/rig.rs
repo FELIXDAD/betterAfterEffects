@@ -22,6 +22,8 @@ const PER_PIN: usize = 3;
 pub struct Rig {
     pub mesh: Mesh,
     parts: Vec<Part>,
+    /// The Legacy engine's instead.
+    pub(super) legacy: Vec<super::legacy::Part>,
 }
 
 /// Vertices that hang together, and the pins on them. A part without pins
@@ -104,6 +106,9 @@ impl Rig {
     /// when the rig was made. `refinement`: Mesh Rotation Refinement.
     pub fn pose(&self, pins: &[Pin], refinement: f64) -> Vec<DVec2> {
         let mut out = self.mesh.rest.clone();
+        for part in &self.legacy {
+            part.pose(pins, &mut out);
+        }
         for part in self.parts.iter().filter(|p| !p.pins.is_empty()) {
             let n = part.pins.len();
             let found = part.solve(pins, rounds(refinement));
