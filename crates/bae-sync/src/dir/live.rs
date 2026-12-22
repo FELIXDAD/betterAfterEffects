@@ -63,7 +63,7 @@ impl Sink {
         if matches!(msg, Ok(Message::Updates { .. } | Message::Snapshot { .. })) {
             *self.2.lock().unwrap() = Some(Instant::now());
         }
-        if self.0.send(msg).is_ok() {
+        if self.0.send(msg.map(Message::in_small_blocks)).is_ok() {
             (self.1)();
         }
     }

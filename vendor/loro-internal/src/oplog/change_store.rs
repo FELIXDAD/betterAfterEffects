@@ -1301,6 +1301,42 @@ impl ChangeStore {
     }
 }
 
+/// BAE patch: writes the changes of `block` as blocks of at most `max_ops`
+/// operations each ([`crate::encoding::update_in_small_blocks`]). `arena`: any,
+/// as no document is involved.
+pub(crate) fn write_small_blocks<W: std::io::Write>(
+    block: Bytes,
+    max_ops: usize,
+    arena: &SharedArena,
+    w: &mut W,
+) -> LoroResult<()> {
+    let changes = ChangeStore::decode_block_bytes(block.clone(), arena)?;
+    if changes.iter().map(|c| c.atom_len()).sum::<usize>() <= max_ops {
+        leb128::write::unsigned(w, block.len() as u64).unwrap();
+        w.write_all(&block).unwrap();
+        return Ok(());
+    }
+    // (Within an interval of -1 nothing is merged: the changes stay as they are.)
+    let store = || ChangeStore::new_mem(arena, Arc::new(AtomicI64::new(-1)));
+    let mut next = store();
+    let mut ops = 0;
+    for change in changes {
+        let mut from = 0;
+        while from < change.atom_len() {
+            if ops == max_ops {
+                encode_blocks_in_store(std::mem::replace(&mut next, store()), arena, w);
+                ops = 0;
+            }
+            let to = change.atom_len().min(from + max_ops - ops);
+            next.insert_change(change.slice(from, to), false, false);
+            ops += to - from;
+            from = to;
+        }
+    }
+    encode_blocks_in_store(next, arena, w);
+    Ok(())
+}
+
 fn encode_blocks_in_store<W: std::io::Write>(
     new_store: ChangeStore,
     arena: &SharedArena,

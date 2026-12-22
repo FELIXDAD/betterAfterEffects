@@ -575,22 +575,29 @@ fn paste_stalls() {
                 let own = ms(sent);
                 let mut worst = 0f64;
                 let mut send = 0f64;
+                // Over how many frames it came in.
+                let mut frames = 0;
+                let held =
+                    |d: &Document| d.stage().sublayer(&SublayerId::root()).unwrap().version();
                 loop {
                     assert!(sent.elapsed() < Duration::from_secs(90), "{id}");
+                    let before = held(&a);
                     let tick = Instant::now();
                     b.pump_sync();
                     send = send.max(ms(tick));
                     let tick = Instant::now();
                     a.pump_sync();
                     worst = worst.max(ms(tick));
-                    if bae_motion::query::comp_layers(a.stage(), &comp).len() == expected {
+                    frames += usize::from(held(&a) != before);
+                    let layers = bae_motion::query::comp_layers(a.stage(), &comp).len();
+                    if layers == expected && held(&a) == held(&b) {
                         break;
                     }
                     pause(tick);
                 }
                 eprintln!(
                     "PASTE base={n} pasted={pasted} {id} own={own:.1} send={send:.1} \
-                     receive={worst:.1} arrived={:.0}",
+                     receive={worst:.1} frames={frames} arrived={:.0}",
                     ms(sent)
                 );
             }

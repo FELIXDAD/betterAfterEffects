@@ -1193,9 +1193,11 @@ impl Connection {
                     }
                     if o.received >= self.session.config().max_messages_per_pump
                         || self.session.pending_snapshot_requests() > 0
+                        || self.session.is_importing()
                     {
                         // More may be waiting (messages, or snapshot requests
-                        // left for later pumps); the link only wakes on news.
+                        // and imports left for later pumps); the link only
+                        // wakes on news.
                         // Woken from the alarm thread, not from in here.
                         self.alarm.set(now);
                     }
@@ -1208,6 +1210,12 @@ impl Connection {
                 }
                 Err(e) => failed = Some(e),
             }
+        } else if self.session.is_importing() {
+            // The link was let go of in between.
+            let o = self.session.finish_import(docs);
+            out.events = o.events;
+            out.unknown_docs = o.unknown_docs;
+            out.errors = o.errors;
         }
         // After the pump: the link's thread copies its notes before it hands
         // on a message, so they are here with every message this pump took
@@ -1308,6 +1316,9 @@ impl Connection {
     /// removed sublayer's, are given up, as [`Closing::unsynced`] does.
     pub fn close(mut self, docs: &mut dyn DocSet) -> Closing {
         let held: BTreeSet<DocKey> = docs.doc_keys().into_iter().collect();
+        // There is no later pump for what is left.
+        self.session.config_mut().import_budget = None;
+        self.session.finish_import(docs);
         let phase = std::mem::replace(&mut self.phase, Phase::Closed);
         let mut transport = match phase {
             Phase::Linked { transport, .. } => transport,
