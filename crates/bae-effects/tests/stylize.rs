@@ -60,7 +60,8 @@ fn input_region_matches_the_sampling_operation() {
     for (name, values, expected) in [
         ("CC Kaleida", vec![], layer),
         ("CC RepeTile", vec![], tile),
-        ("CC Glass", vec![(6, Value::Float(5.))], tile.inflate(5)),
+        // At most 1.25 x 5% of the Height of 25 pixels, and a pixel around it.
+        ("CC Glass", vec![(6, Value::Float(5.))], tile.inflate(3)),
     ] {
         let effect = instance(name, values);
         let params = bae_render::EffectParams {
