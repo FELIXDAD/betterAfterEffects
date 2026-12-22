@@ -4,6 +4,7 @@
 use super::*;
 use bae_aex_host::ipc::{Dialog, DialogResult};
 pub use bae_aex_host::ipc::{DialogAction, ParamControls};
+use bae_aex_host::ui::{UiAnswer, UiEventKind};
 use bae_model::{PrimType, Stage, effect::param_attr};
 use bae_render::{AnimEvaluator, CompEvaluator, graph::CompFrames};
 use serde_json::json;
@@ -17,6 +18,10 @@ pub struct Request {
     pub effect: PrimPath,
     pub time: Time,
     pub action: DialogAction,
+    /// The undo step of what the plug-in changes ([`DialogAction::Event`]: one
+    /// from the click until the button is up).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<bae_model::UndoGroup>,
 }
 
 #[derive(Debug)]
@@ -39,6 +44,8 @@ pub struct Changes {
     /// The plug-in answered a change of the user's ([`DialogAction::is_quiet`]):
     /// what the user changed since stays.
     quiet: bool,
+    /// The control `DialogAction::Event` was about (its parameter's disk id).
+    ui: Option<(u32, UiAnswer)>,
 }
 
 pub struct Writeback {
@@ -48,6 +55,12 @@ pub struct Writeback {
 }
 
 impl Changes {
+    /// The effect, and what became of its own control ([`super::drawn`]).
+    pub fn take_ui(&mut self) -> Option<(PrimPath, u32, UiAnswer)> {
+        let (param, answer) = self.ui.take()?;
+        Some((self.effect.clone(), param, answer))
+    }
+
     /// Merge onto the live instance, preserving other parameters and UI edits.
     /// None means the effect or its layer disappeared while the editor was open.
     pub fn prepare(self, stage: &Stage) -> Option<Writeback> {
@@ -214,7 +227,11 @@ static QUIET: Mutex<Vec<QuietRunner>> = Mutex::new(Vec::new());
 
 /// Asks `plugin` a quiet question in a runner of its own: not the one that
 /// renders, which may be busy with a frame.
-fn ask_quietly(plugin: &Plugin, dialog: Dialog) -> Result<DialogResult, RunnerError> {
+fn ask_quietly(
+    plugin: &Plugin,
+    dialog: Dialog,
+    foreground: impl FnOnce(u32),
+) -> Result<DialogResult, RunnerError> {
     let runner = {
         let mut all = QUIET.lock();
         let first = all.is_empty();
@@ -259,7 +276,12 @@ fn ask_quietly(plugin: &Plugin, dialog: Dialog) -> Result<DialogResult, RunnerEr
         Some(runner) if runner.alive() => runner,
         gone => gone.insert(Runner::start(&plugin.runner_exe)?),
     };
-    runner.dialog(plugin.path.clone(), plugin.effect, dialog, |_, _| None)
+    if matches!(dialog.action, DialogAction::Event(e) if e.kind == UiEventKind::Click) {
+        // It may open a window (a number to type).
+        foreground(runner.pid());
+    }
+    let (path, pick) = (plugin.path.clone(), &mut super::drawn::pick);
+    runner.dialog(path, plugin.effect, dialog, |_, _| None, pick)
 }
 
 pub fn controls(stage: &Stage, effect: &PrimPath) -> ParamControls {
@@ -336,6 +358,7 @@ impl AexEffect {
             controls,
             message: result.message,
             quiet,
+            ui: None,
         })
     }
 }
@@ -354,6 +377,7 @@ pub fn run(
         effect,
         time,
         mut action,
+        step: _,
     } = request;
     let ancestor = |kind: &PrimType| {
         effect
@@ -388,9 +412,18 @@ pub fn run(
             .ok_or("unavailable button")?;
         action = DialogAction::Button(p.index);
     }
-    if let DialogAction::Changed(id) = action {
+    let index_of = |id: u32| {
         let p = fx.params.iter().find(|p| p.disk_id.0 == id);
-        action = DialogAction::Changed(p.ok_or("unknown parameter")?.index);
+        p.map(|p| p.index).ok_or("unknown parameter")
+    };
+    let mut own_control = None;
+    match &mut action {
+        DialogAction::Changed(id) => *id = index_of(*id)?,
+        DialogAction::Event(event) => {
+            own_control = Some(event.param);
+            event.param = index_of(event.param)?;
+        }
+        _ => {}
     }
     let mut frames = bae_render::eval::EvaluatorFrames {
         stage,
@@ -429,8 +462,13 @@ pub fn run(
     let mut layer = AexEffect::layer(&params);
     layer.to_world = Some(layers[index].world.to_cols_array_2d());
     let previous = controls(stage, &effect);
+    let instance = {
+        use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
+        BuildHasherDefault::<DefaultHasher>::default().hash_one(effect.as_str())
+    };
     let dialog = Dialog {
         action,
+        instance,
         owner,
         layer,
         at: AexEffect::at(&params),
@@ -445,8 +483,11 @@ pub fn run(
     };
     let (own, at) = (l.path.clone(), l.time);
     if action.is_quiet() {
-        let result = ask_quietly(&fx.plugin, dialog).map_err(|e| e.to_string())?;
-        return fx.changes(stage, effect, own, at, &previous, result, true);
+        let asked = ask_quietly(&fx.plugin, dialog, foreground);
+        let mut result = asked.map_err(|e| e.to_string())?;
+        let ui = own_control.zip(result.ui.take());
+        let changes = fx.changes(stage, effect, own, at, &previous, result, true)?;
+        return Ok(Changes { ui, ..changes });
     }
     let mut runner = Runner::start(&fx.plugin.runner_exe).map_err(|e| e.to_string())?;
     foreground(runner.pid());
@@ -514,6 +555,7 @@ pub fn run(
                 }
                 Some(([width, height], pixels))
             },
+            &mut super::drawn::pick,
         )
         .map_err(|e| e.to_string())?;
     let result = check_preview(result, preview_error)?;
@@ -606,6 +648,7 @@ mod tests {
             controls: ParamControls::new(),
             message: String::new(),
             quiet: false,
+            ui: None,
         };
         (stage, commands, user, changes)
     }

@@ -43,6 +43,8 @@ bae-media.workspace = true
 roxmltree = "0.21.2"
 # The installed font list of the Character panel (the app links bae-text already).
 bae-text = { workspace = true, features = ["render"] }
+kurbo.workspace = true
+vello_cpu.workspace = true
 egui.workspace = true
 # Illustrator / PDF files imported as vector footage (their artboard size).
 bae-interop-ai.workspace = true

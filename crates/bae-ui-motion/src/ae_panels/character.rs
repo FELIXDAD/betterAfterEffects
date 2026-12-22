@@ -48,6 +48,13 @@ pub(crate) fn prewarm() {
     });
 }
 
+/// Runs `f` with the installed fonts; `None`: they are still being scanned, or
+/// used right now.
+pub(crate) fn with_fonts<T>(f: impl FnOnce(&mut bae_text::FontSystem) -> T) -> Option<T> {
+    let mut fonts = FONTS.get()?.try_lock().ok()?;
+    Some(f(&mut fonts))
+}
+
 /// The installed fonts changed (the app hears it from the OS): they are
 /// scanned again in the background, then text is laid out and drawn again
 /// (a missing font that is now installed draws) and the font menu lists the

@@ -32,6 +32,10 @@ use bae_aex_host::scan::ARCH;
 use crate::trace::{self, trace};
 
 pub(crate) mod dialog;
+pub(crate) mod events;
+
+pub use dialog::{Asks, Frames, Pick};
+pub use events::Editors;
 
 /// What went wrong.
 #[derive(Debug)]
@@ -500,6 +504,22 @@ unsafe extern "C" fn acquire_suite(
         {
             Some((&raw const crate::paths::BATCH_SAMPLING_SUITE).cast())
         }
+        n if n == ae::kPFEffectCustomUISuite => Some((&raw const events::CUSTOM_UI_SUITE).cast()),
+        n if n == ae::kPFHelperSuite => Some((&raw const events::HELPER_SUITE).cast()),
+        n if n == ae::kPFHelperSuite2 => Some((&raw const events::HELPER_SUITE2).cast()),
+        n if n == ae::kPFEffectCustomUIOverlayThemeSuite => {
+            Some((&raw const crate::drawbot::OVERLAY_THEME_SUITE).cast())
+        }
+        n if n == ae::kDRAWBOT_DrawSuite => Some((&raw const crate::drawbot::DRAW_SUITE).cast()),
+        n if n == ae::kDRAWBOT_SupplierSuite => {
+            Some((&raw const crate::drawbot::SUPPLIER_SUITE).cast())
+        }
+        n if n == ae::kDRAWBOT_SurfaceSuite => {
+            Some((&raw const crate::drawbot::SURFACE_SUITE).cast())
+        }
+        n if n == ae::kDRAWBOT_PathSuite => Some((&raw const crate::drawbot::PATH_SUITE).cast()),
+        n if n == ae::kDRAWBOT_PenSuite => Some((&raw const crate::drawbot::PEN_SUITE).cast()),
+        n if n == ae::kDRAWBOT_ImageSuite => Some((&raw const crate::drawbot::IMAGE_SUITE).cast()),
         n if n == ae::kPFParamUtilsSuite && version == ae::kPFParamUtilsSuiteVersion1 as i32 => {
             Some((&raw const crate::param_utils::PARAM_UTILS_SUITE1).cast())
         }
@@ -680,9 +700,9 @@ impl Call {
             }),
             ..Call::default()
         };
-        let outer = RUNNING.swap(&raw mut call, Ordering::Relaxed);
+        let outer = now_running(&raw mut call);
         let r = f(&mut call);
-        RUNNING.store(outer, Ordering::Relaxed);
+        now_running(outer);
         r
     }
 
@@ -1183,15 +1203,34 @@ pub(crate) fn unsupported(call: &mut Call, what: &str) -> ae::PF_Err {
 
 /// The call of the command a plug-in is in, for suite functions that are
 /// given no effect (streams).
+#[cfg(not(test))]
 static RUNNING: AtomicPtr<Call> = AtomicPtr::new(std::ptr::null_mut());
+
+// Tests run plug-ins side by side, which a runner never does.
+#[cfg(test)]
+thread_local! {
+    static RUNNING: AtomicPtr<Call> = const { AtomicPtr::new(std::ptr::null_mut()) };
+}
+
+/// `call` is the running one from now on; the one before.
+fn now_running(call: *mut Call) -> *mut Call {
+    #[cfg(not(test))]
+    return RUNNING.swap(call, Ordering::Relaxed);
+    #[cfg(test)]
+    RUNNING.with(|running| running.swap(call, Ordering::Relaxed))
+}
 
 /// The call of the command a plug-in is in.
 ///
 /// # Safety
 /// Only while the plug-in runs a command, on its thread.
 pub(crate) unsafe fn running<'a>() -> Option<&'a mut Call> {
+    #[cfg(not(test))]
+    let call = RUNNING.load(Ordering::Relaxed);
+    #[cfg(test)]
+    let call = RUNNING.with(|running| running.load(Ordering::Relaxed));
     // SAFETY: `run` sets it for the duration of the command.
-    unsafe { RUNNING.load(Ordering::Relaxed).as_mut() }
+    unsafe { call.as_mut() }
 }
 
 /// # Safety
@@ -1236,6 +1275,7 @@ unsafe extern "C" fn register_ui(
     // SAFETY: the plug-in passes its custom UI description for this call.
     match unsafe { info.as_ref() } {
         Some(info) => {
+            trace!("register_ui {info:?}");
             // SAFETY: `effect_ref` is this command's `Call`.
             unsafe { call(effect_ref).custom_ui = Some(*info) };
             ae::PF_Err_NONE as ae::PF_Err
@@ -4106,7 +4146,7 @@ impl Module {
             trace::in_data(in_data),
             trace::world(output)
         );
-        let outer = RUNNING.swap(in_data.effect_ref.cast(), Ordering::Relaxed);
+        let outer = now_running(in_data.effect_ref.cast());
         let doing = crate::crash::doing(name);
         let began = trace::timing_on().then(std::time::Instant::now);
         // SAFETY: the protocol call; every pointer is valid for its duration.
@@ -4119,7 +4159,7 @@ impl Module {
             );
         }
         drop(doing);
-        RUNNING.store(outer, Ordering::Relaxed);
+        now_running(outer);
         trace!(
             "{name} -> {code} out_flags={:#x} out_flags2={:#x} width={} height={} message={:?}",
             out.out_flags,
@@ -5290,7 +5330,7 @@ pub(crate) fn float_color(def: &ae::PF_ParamDef) -> ae::PF_PixelFloat {
     }
 }
 
-fn c_str(p: *const c_char) -> String {
+pub(crate) fn c_str(p: *const c_char) -> String {
     if p.is_null() {
         return String::new();
     }

@@ -30,6 +30,7 @@ use parking_lot::Mutex;
 use crate::gpu_frame::{FrameBuffers, FramePasses};
 
 pub mod dialog;
+pub mod drawn;
 
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
