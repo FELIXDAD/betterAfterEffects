@@ -63,6 +63,8 @@ pub enum Shape {
     /// exp(−x²/2σ²) with taps only to 2.25σ (Lumetri's HSL Secondary mask
     /// blur in AE 26.2: its blurred mask ends there).
     ShortGaussian,
+    /// A box blurred three times over (Roughen Edges in AE 26.2.1).
+    ThreeBoxes,
 }
 
 impl Shape {
@@ -75,6 +77,7 @@ impl Shape {
             Shape::AeGaussianBlur => (7.0 * sigma + 1e-9).floor() as i32,
             Shape::ShortGaussian if sigma <= 0.0 => 0,
             Shape::ShortGaussian => (2.25 * sigma + 1e-9).floor() as i32,
+            Shape::ThreeBoxes => 3 * box_weights(third_box(sigma)).0,
         }
     }
 
@@ -88,6 +91,14 @@ impl Shape {
                 let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
                 w.into_iter().map(|x| (x / sum) as f32).collect()
             }
+            Shape::ThreeBoxes => {
+                let (taps, w) = box_weights(third_box(sigma));
+                let row = |k: i32| w.get(k.unsigned_abs() as usize).copied().unwrap_or(0.0);
+                let twice = |k: i32| (-taps..=taps).map(|i| row(i) * row(k - i)).sum::<f32>();
+                (0..=r)
+                    .map(|k| (-taps..=taps).map(|i| row(i) * twice(k - i)).sum())
+                    .collect()
+            }
         }
     }
 
@@ -99,7 +110,7 @@ impl Shape {
     /// Variance of the shape in units of σ².
     fn variance(self) -> f64 {
         match self {
-            Shape::Gaussian => 1.0,
+            Shape::Gaussian | Shape::ThreeBoxes => 1.0,
             Shape::AeGaussianBlur => AE_GAUSSIAN_VARIANCE,
             // A normal distribution cut at ±2.25σ.
             Shape::ShortGaussian => 0.8536,
@@ -291,6 +302,23 @@ pub fn gaussian_weights(sigma: f64, r: i32) -> Vec<f32> {
         .collect();
     let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
     w.into_iter().map(|x| (x / sum) as f32).collect()
+}
+
+/// The radius of a box that has a standard deviation of `sigma` after three
+/// passes.
+fn third_box(sigma: f64) -> f64 {
+    let variance = sigma * sigma / 3.0;
+    // With n whole taps and a part f of the next a side:
+    // variance = (n(n+1)(2n+1)/3 + 2f(n+1)²) / (2n+1+2f).
+    let mut n = 0.0;
+    loop {
+        let (width, next) = (2.0 * n + 1.0, (n + 1.0) * (n + 1.0));
+        let f = (variance * width - n * (n + 1.0) * width / 3.0) / (2.0 * (next - variance));
+        if variance < next && f <= 1.0 {
+            return n + f.max(0.0);
+        }
+        n += 1.0;
+    }
 }
 
 /// Normalised box weights for radius `r` (fractional outer taps).
