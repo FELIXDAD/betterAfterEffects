@@ -4,10 +4,13 @@
 
 use std::sync::Arc;
 
+use glam::DVec2;
+
 use bae_model::{EffectDef, PrimPath, Time};
 use bae_render::effect::{LayerDependency, MaskSelect};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderEffect, RenderError};
 
+use crate::categories::distort;
 use crate::effects::color::levels;
 use crate::params::Params;
 
@@ -57,6 +60,13 @@ const FROM_INK: &[&str] = &[
     "ADBE Vibrance",
     "CC Color Offset",
     "CC Toner",
+    // Distort: `cc::reach` has their bounds.
+    "CC Bender",
+    "CC Ripple Pulse",
+    "CC Slant",
+    "CC Smear",
+    "CC Split",
+    "CC Split 2",
     // Generate
     "ADBE 4ColorGradient",
     "ADBE Ramp",
@@ -106,6 +116,106 @@ const FROM_INK: &[&str] = &[
     "CC Overbrights",
 ];
 
+/// A picture's extent while an effect moves it (render pixels, `f64`).
+#[derive(Clone, Copy)]
+pub(crate) struct Area {
+    lo: DVec2,
+    hi: DVec2,
+}
+
+impl Area {
+    pub fn of(r: IRect) -> Self {
+        Self {
+            lo: DVec2::new(r.x0.into(), r.y0.into()),
+            hi: DVec2::new(r.x1.into(), r.y1.into()),
+        }
+    }
+
+    pub fn around(center: DVec2, radii: DVec2) -> Self {
+        Self {
+            lo: center - radii,
+            hi: center + radii,
+        }
+    }
+
+    pub fn corners(self) -> [DVec2; 4] {
+        let Self { lo, hi } = self;
+        [lo, DVec2::new(hi.x, lo.y), DVec2::new(lo.x, hi.y), hi]
+    }
+
+    fn bounds(points: impl IntoIterator<Item = DVec2>) -> Self {
+        let none = Self {
+            lo: DVec2::INFINITY,
+            hi: DVec2::NEG_INFINITY,
+        };
+        points.into_iter().fold(none, |a, q| Self {
+            lo: a.lo.min(q),
+            hi: a.hi.max(q),
+        })
+    }
+
+    /// The bounds after `map`, which keeps lines straight.
+    pub fn mapped(self, map: impl Fn(DVec2) -> DVec2) -> Self {
+        Self::bounds(self.corners().map(map))
+    }
+
+    pub fn grown(self, by: DVec2) -> Self {
+        Self {
+            lo: self.lo - by,
+            hi: self.hi + by,
+        }
+    }
+
+    /// Scaled about `center` by any amount between `by[0]` and `by[1]`.
+    pub fn scaled(self, center: DVec2, by: [f64; 2]) -> Self {
+        let corners = self.corners();
+        Self::bounds(
+            by.iter()
+                .flat_map(|s| corners.map(|q| center + (q - center) * *s)),
+        )
+    }
+
+    /// Turned about `center` by any angle from none to `angle` (radians).
+    pub fn swept(self, center: DVec2, angle: f64) -> Self {
+        use std::f64::consts::{FRAC_PI_2, TAU};
+        let angle = angle.clamp(-TAU, TAU);
+        let (from, to) = (angle.min(0.), angle.max(0.));
+        Self::bounds(self.corners().into_iter().flat_map(|q| {
+            let v = q - center;
+            let start = v.to_angle();
+            // The ends of the arc and where it crosses the axes.
+            let axes = ((start + from) / FRAC_PI_2).ceil() as i32
+                ..=((start + to) / FRAC_PI_2).floor() as i32;
+            [from, to]
+                .into_iter()
+                .map(move |a| start + a)
+                .chain(axes.map(|k| f64::from(k) * FRAC_PI_2))
+                .map(move |a| center + DVec2::from_angle(a) * v.length())
+        }))
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        Self::bounds([self.lo, self.hi, other.lo, other.hi])
+    }
+
+    /// With what `other` covers of `within`.
+    pub fn joined(self, other: Self, within: Self) -> Self {
+        let (lo, hi) = (other.lo.max(within.lo), other.hi.min(within.hi));
+        if lo.cmplt(hi).all() {
+            self.union(Self { lo, hi })
+        } else {
+            self
+        }
+    }
+
+    /// The pixels it touches, with some room for the shaders' rounding.
+    pub fn pixels(self) -> IRect {
+        let whole = |v: f64| v.clamp(-f64::from(1 << 26), f64::from(1 << 26)) as i32;
+        let (lo, hi) = ((self.lo - 0.05).floor(), (self.hi + 0.05).ceil());
+        IRect::new(whole(lo.x), whole(lo.y), whole(hi.x), whole(hi.y))
+    }
+}
+
 pub(crate) fn draws_from_ink(match_name: &str) -> bool {
     FROM_INK.contains(&match_name)
 }
@@ -119,6 +229,8 @@ fn keeps_transparency(def: &EffectDef, params: &EffectParams<'_>) -> bool {
         // The channel is Alpha.
         "ADBE Invert" => p.popup(1) != 16,
         "CC Threshold" => p.popup(2) != 4,
+        // It draws the bump map.
+        "CC Ripple Pulse" => !p.b(5),
         _ => true,
     }
 }
@@ -128,7 +240,10 @@ pub(crate) struct FromInk(pub(crate) Arc<dyn Effect>);
 
 impl Effect for FromInk {
     fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
-        keeps_transparency(self.0.def(), params).then(|| self.0.output_bounds(params, ink))
+        keeps_transparency(self.0.def(), params).then(|| {
+            distort::cc::reach(Params::new(self.0.def(), params), ink)
+                .unwrap_or_else(|| self.0.output_bounds(params, ink))
+        })
     }
 
     fn filters_transformed_vectors(&self, instance: &RenderEffect) -> bool {

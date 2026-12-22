@@ -1,6 +1,7 @@
 //! Inverse-mapped, single-layer distortions. Coordinates refer to pixel edges
 //! in layer space. Most maps need the full input even for an output tile.
 mod catalog;
+mod reach;
 pub(crate) mod warps;
 
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu, params::Params, rust_builtin};
@@ -204,6 +205,13 @@ impl Effect for Distortion {
     fn parameter_ids(&self) -> &'static [u32] {
         // Transform's placement and opacity; the other kinds sample nothing.
         &[1, 2, 3, 4, 5, 6, 7, 8, 11]
+    }
+
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        match self.kind {
+            Kind::Transform => Some(self.output_bounds(params, ink)),
+            _ => self.reach(Params::new(&self.def, params), ink),
+        }
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
