@@ -89,6 +89,8 @@ impl ChannelFrame {
 pub(super) struct PlaybackGraph {
     frame: bae_render::PreparedFrame,
     temporal: bool,
+    /// The content key of the picture, unless it takes other frames too.
+    pub(super) key: Option<u64>,
 }
 
 pub(super) struct RenderEngine {
@@ -180,9 +182,13 @@ impl RenderEngine {
         let frame = self
             .renderer
             .prepare_frame(rc.clone(), request, &mut frames)?;
+        let temporal = frames.sampled;
         Ok(Some(PlaybackGraph {
+            key: (!temporal)
+                .then(|| self.renderer.prepared_key(&frame))
+                .flatten(),
             frame,
-            temporal: frames.sampled,
+            temporal,
         }))
     }
 

@@ -210,6 +210,17 @@ impl Source {
     }
 
     fn open_headers(path: &Path, hardware: bool) -> Result<Self, MediaError> {
+        // Before Media Foundation opens anything: for a stream it cannot
+        // decode that is lost time, for each decoder of the movie again.
+        // The Windows decoder advertises NV12 even for High 10, High 4:2:2
+        // and High 4:4:4, then fails at the first sample.
+        let moov = crate::mp4::read_moov(path);
+        let layout = moov.as_deref().and_then(crate::mp4::avc_layout);
+        match layout {
+            Some((2, 10)) => return Err(MediaError::UnsupportedH264422TenBit),
+            Some((_, 9..)) => return Err(MediaError::DecoderComponentRequired),
+            _ => {}
+        }
         let platform = Platform::new()?;
         let attrs = platform.attributes()?;
         let device = platform::decoder_device(hardware)?;
@@ -237,17 +248,11 @@ impl Source {
             reader.SetStreamSelection(VIDEO, true)?;
             let native = reader.GetNativeMediaType(VIDEO, 0)?;
             let subtype = native.GetGUID(&MF_MT_SUBTYPE)?;
-            let moov = crate::mp4::read_moov(path);
             let codec = if subtype == MFVideoFormat_H264 {
-                let layout = moov.as_deref().and_then(crate::mp4::avc_layout);
-                if layout == Some((2, 10)) || (layout.is_none() && h264_422_10(&native)) {
+                if layout.is_none() && h264_422_10(&native) {
                     return Err(MediaError::UnsupportedH264422TenBit);
                 }
-                // The Windows decoder advertises NV12 even for High 10,
-                // High 4:2:2 and High 4:4:4, then fails at the first sample.
-                if layout.is_some_and(|(_, depth)| depth > 8)
-                    || matches!(native.GetUINT32(&MF_MT_MPEG2_PROFILE), Ok(110 | 122 | 244))
-                {
+                if matches!(native.GetUINT32(&MF_MT_MPEG2_PROFILE), Ok(110 | 122 | 244)) {
                     return Err(MediaError::DecoderComponentRequired);
                 }
                 "h264"

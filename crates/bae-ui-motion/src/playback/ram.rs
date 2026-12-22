@@ -1,7 +1,7 @@
 //! Display-ready preview frames in system memory. Transfers run on playback
 //! workers. The timeline and the UI thread only look up keys and show textures.
 
-use super::{Slot, Spares};
+use super::{Picture, Slot, Spares};
 use bae_gpu::transfer::{self, ImageData, TextureRegion};
 use bae_gpu::{GpuContext, GpuError, viewport::ViewportTextureRegistry, wgpu};
 use bae_render::{GpuImage, IRect, ImageAlpha, OutputTarget};
@@ -214,6 +214,16 @@ impl RamFrame {
                 .map_or(0, |c| c.layers.values().map(|l| l.pick_bytes()).sum())
     }
 
+    /// The frame at `time`, uploaded as `picture`.
+    pub(super) fn slot(&self, time: bae_model::Time, picture: Arc<Picture>) -> Arc<Slot> {
+        Arc::new(Slot {
+            time,
+            errors: self.errors.clone(),
+            same_as: None,
+            picture,
+        })
+    }
+
     pub(super) fn upload(
         &self,
         gpu: &GpuContext,
@@ -266,12 +276,10 @@ impl RamFrame {
             .transpose()
             .map_err(|e| e.to_string())?;
         gpu.queue().submit([]);
-        let slot = Arc::new(Slot {
+        let picture = Picture {
             id: registry.create("RAM preview frame"),
             registry: registry.clone(),
             rect: self.rect,
-            time,
-            errors: self.errors.clone(),
             channels: self.channels.clone(),
             bytes: self.bytes(),
             texture,
@@ -279,7 +287,8 @@ impl RamFrame {
             target: Some(target),
             spares: spares.clone(),
             content_key: 0,
-        });
+        };
+        let slot = self.slot(time, Arc::new(picture));
         registry
             .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
             .map_err(|e| e.to_string())?;
