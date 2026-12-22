@@ -20,13 +20,13 @@ BAE 读 AE 用的插件文件夹，装给 AE 的插件不用再装一次。它�
 | --- | --- |
 | 蓝宝石（S_Glow、S_WarpChroma 等） | 能用，画面上的手柄也能拖。图层面板里还没有手柄；经过摄像机的 3D 图层，手柄的位置不带透视 |
 | Deep Glow 2、FMT Glyph Flow | 能用，自绘的控件和预设菜单也能用 |
-| CC Particle World | 装了 AE 的电脑上用 AE 自己的插件，和 AE 一个样，“不透明度贴图”也能涂。它自己算得慢，1080p 一帧约 80 毫秒，第一遍播放会慢。没装 AE 的，用 BAE 自带的，样子差得远 |
+| 46 个 CC 效果（CC Particle World、CC Lens、CC Glass、CC Light Rays、CC Rain 等） | 装了 AE 的电脑上用 AE 自己的插件，和 AE 一致。插件自己算得慢，1080p 一帧从几毫秒到 200 多毫秒，第一遍播放会慢。没装 AE 的，用 BAE 自带的，和 AE 差别较大。每个效果差多少、多快，见[对照表](../effects/ae-accuracy.md) |
 | Element 3D 等把数据存在参数以外的插件 | 插件能读到工程里的数据，改过的也会存下来，能撤消。Element 3D 本身还没有试过 |
 | L3tt3rM4pp3r2、Pixel Sorter 4、Swarm Builder、FMT Metallic Paint | 12 月 22 日在 Windows 上重测，能渲染 |
 | Optical Flares | 能载入，编辑窗口和画面还没有逐项对过 |
 | Cineware、mocha shape | 不支持。工程里已有的原样保留，画面上没有它们 |
 
-一起编辑同一个项目时，装了 AE 和没装 AE 的电脑，看到的 CC Particle World 不一样。要出成片，在装了 AE 的电脑上导出。
+一起编辑同一个项目时，装了 AE 和没装 AE 的电脑，看到的这些 CC 效果不一样。要出成片，在装了 AE 的电脑上导出。
 
 别的插件用不了时，请把插件名、版本和日志一起[告诉我们](https://github.com/FELIXDAD/betterAfterEffects/issues/new)。
 

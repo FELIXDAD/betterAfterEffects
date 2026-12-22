@@ -2219,6 +2219,8 @@ struct Compositing {
     behind: bool,
     copy: bool,
     premul_add: bool,
+    /// Sums past white count until the pixel is done: Add, not Linear Dodge.
+    past_white: bool,
     opacity: f32,
     straight: bool,
     rgb_only: bool,
@@ -2241,6 +2243,7 @@ impl Compositing {
             behind,
             copy: xfer == ae::PF_Xfer_COPY as i32,
             premul_add,
+            past_white: xfer == ae::PF_Xfer_ADD as i32,
             opacity: if deep && mode.opacitySu > 0 {
                 f32::from(mode.opacitySu) / 32768.0
             } else {
@@ -2306,7 +2309,7 @@ impl Compositing {
             let c = |k: usize| {
                 let cs = if sa > 0.0 { sc[k] / sa } else { 0.0 };
                 let mut v = b(cs, d[k + 1]);
-                if !self.float {
+                if !self.float && !self.past_white {
                     v = v.clamp(0.0, 1.0);
                 }
                 sc[k] * (1.0 - da) + dc[k] * (1.0 - sa) + sa * da * v
@@ -6087,6 +6090,22 @@ mod tests {
             let add = mode(ae::PF_Xfer_ADD as _, 255);
             transfer(&mut call, false, null, &src, &add, no_mask, 0, 0, &mut dst);
             assert_eq!(load_pixel(&dst, 0, 0), [1.0, 0.75, 0.75, 0.75]);
+            free_world(&mut dst);
+            free_world(&mut src);
+
+            // Add at a fifth of the strength adds a fifth, also where the sum
+            // of both colours is past white (CC Light Rays); Linear Dodge has a
+            // fifth of the white.
+            make_world(1, 1, ARGB32, &mut dst);
+            make_world(1, 1, ARGB32, &mut src);
+            store_pixel(&src, 0, 0, [0.2, 0.8, 0.8, 0.8]);
+            for (xfer, sum) in [(ae::PF_Xfer_ADD, 0.76), (ae::PF_Xfer_LINEAR_DODGE, 0.68)] {
+                store_pixel(&dst, 0, 0, [1.0, 0.6, 0.6, 0.6]);
+                let mode = mode(xfer as _, 255);
+                transfer(&mut call, true, null, &src, &mode, no_mask, 0, 0, &mut dst);
+                let [_, red, ..] = load_pixel(&dst, 0, 0);
+                assert!((red - sum).abs() < 0.005, "{red} {sum}");
+            }
             free_world(&mut dst);
             free_world(&mut src);
         }
