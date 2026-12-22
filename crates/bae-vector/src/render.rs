@@ -601,6 +601,8 @@ impl VelloRenderer {
         let height = (f64::from(roi.height()) * scale).ceil() as u32;
         let transform =
             Affine::scale(scale) * Affine::translate((-f64::from(roi.x0), -f64::from(roi.y0)));
+        #[cfg(test)]
+        crate::batch::tests::ALONE.with(|n| n.set(n.get() + 1));
         let (texture, alpha) = match self.backend {
             VectorBackend::Gpu if let Some((vs, own, clip)) = draw.passes() => (
                 crate::passes::render(self, gpu, vs, transform * own, clip, width, height)?,
@@ -908,15 +910,6 @@ impl RenderMemo {
         self.kept(gpu, roi, scale)
     }
 
-    /// Whether [`RenderMemo::get`] has an image for `roi` at `scale`.
-    pub fn has(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> bool {
-        self.once
-            .lock()
-            .as_ref()
-            .is_some_and(|(r, s, _, _)| *r == roi && *s == scale.to_bits())
-            || self.kept(gpu, roi, scale).is_some()
-    }
-
     /// Hands `image` out for `roi` at `scale` to the next `uses`
     /// [`RenderMemo::get`]s, without keeping it.
     pub fn give_once(&self, roi: IRect, scale: f64, image: GpuImage, uses: u32) {
@@ -928,7 +921,8 @@ impl RenderMemo {
         self.drawn.swap(true, std::sync::atomic::Ordering::Relaxed)
     }
 
-    fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
+    /// The remembered image for `roi` at `scale` on `gpu`.
+    pub(crate) fn kept(&self, gpu: &Arc<GpuContext>, roi: IRect, scale: f64) -> Option<GpuImage> {
         use bae_render::cache::RetainedGpuBytes;
         let gpu = Arc::downgrade(gpu);
         let e = self.entry.lock().upgrade()?;
@@ -944,7 +938,8 @@ impl RenderMemo {
         use bae_render::cache::RetainedGpuBytes;
         let gpu = Arc::downgrade(gpu);
         let bytes = image.byte_size();
-        const RASTER_LIMIT: u64 = 128 << 20;
+        // Small in tests: a frame of small rasters is more than it holds.
+        const RASTER_LIMIT: u64 = if cfg!(test) { 256 << 10 } else { 128 << 20 };
         if bytes <= RASTER_LIMIT {
             let mut rasters = RASTERS.lock();
             let mut remembered = self.entry.lock();
