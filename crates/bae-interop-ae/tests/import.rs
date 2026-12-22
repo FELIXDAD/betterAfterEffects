@@ -3287,3 +3287,79 @@ fn text_anchor_grouping_imports_and_round_trips() {
     }
     assert_fresh_aep_round_trip("t39");
 }
+
+/// build_t40.jsx: a stroke's Taper and Wave, a gradient's Scale, Rotation and
+/// Composite, with keys and expressions. Nothing is reported, the values are
+/// AE's, an expression elsewhere reads them, and BAE's `.aep` brings each back.
+#[test]
+fn stroke_taper_and_wave_and_gradient_transform_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t40");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
+    let at = |t: f64| {
+        let time = Time::from_seconds(t);
+        let comp = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+        assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+        comp
+    };
+    let comps = [at(0.0), at(0.48)];
+    // At 0 s and 0.48 s, as AE 26.2.1 reads it (build_t40.jsx's return value).
+    for (layer, attr, want) in [
+        ("percent", "taper:start_length", [60.0, 79.2]),
+        ("percent", "taper:end_length", [30.0; 2]),
+        ("percent", "taper:start_width", [10.0; 2]),
+        ("percent", "taper:end_width", [20.0; 2]),
+        ("percent", "taper:start_ease", [50.0; 2]),
+        ("percent", "taper:end_ease", [-40.0; 2]),
+        ("percent", "wave:amount", [0.0, 24.0]),
+        ("percent", "wave:wavelength", [40.0; 2]),
+        ("percent", "wave:phase", [90.0; 2]),
+        ("pixels", "taper:start_length_px", [80.0; 2]),
+        ("pixels", "taper:end_length_px", [50.0; 2]),
+        ("pixels", "wave:amount", [60.0; 2]),
+        ("pixels", "wave:cycles", [3.0; 2]),
+        ("pixels", "gradient_rotation", [0.0, 43.2]),
+        ("fill", "gradient_rotation", [30.0; 2]),
+    ] {
+        for (comp, want) in comps.iter().zip(want) {
+            let got = paint_of(comp, layer).f64(attr).unwrap();
+            assert!(
+                (got - want).abs() < 1e-3,
+                "{layer} {attr}: {got}, AE {want}"
+            );
+        }
+    }
+    let later = &comps[1];
+    for (layer, attr, want) in [
+        ("pixels", "taper:units", Value::Enum("pixels".into())),
+        ("pixels", "wave:units", Value::Enum("cycles".into())),
+        ("pixels", "composite", Value::Enum("above".into())),
+        ("pixels", "gradient_scale", Value::Vec2([50.0, 200.0])),
+        ("fill", "composite", Value::Enum("above".into())),
+        ("fill", "gradient_scale", Value::Vec2([100.0, 124.0])),
+    ] {
+        assert_eq!(
+            paint_of(later, layer).attrs.get(attr),
+            Some(&want),
+            "{layer} {attr}"
+        );
+    }
+    let plain = later
+        .layers
+        .iter()
+        .find(|l| l.path.name() == "plain")
+        .unwrap();
+    assert!((plain.transform.rotation.z - 30_204_079.2).abs() < 1e-3);
+    assert_fresh_aep_round_trip("t40");
+}
+
+/// The evaluated paint of a shape layer of build_t40.jsx.
+fn paint_of<'c>(comp: &'c bae_anim::EvaluatedComp, layer: &str) -> &'c bae_anim::EvaluatedPrim {
+    let layer = comp.layers.iter().find(|l| l.path.name() == layer).unwrap();
+    layer
+        .contents
+        .iter()
+        .find(|c| c.path.name() == "Paint")
+        .unwrap()
+}

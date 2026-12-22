@@ -1040,6 +1040,7 @@ mod tests {
             kind: GradientKind::Linear,
             start: kurbo::Point::ZERO,
             end: kurbo::Point::new(10.0, 0.0),
+            transform: kurbo::Affine::IDENTITY,
             stops: vec![
                 bae_vector::GradientStop {
                     offset: 0.0,

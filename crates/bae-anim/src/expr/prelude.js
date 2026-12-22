@@ -830,7 +830,9 @@ var __SHAPE_MEMBERS = (function () {
   var gradient = { "Start Point": "startPoint", "End Point": "endPoint", "Highlight Length": "highlightLength",
                    "Highlight Angle": "highlightAngle", "ADBE Vector Grad Start Pt": "startPoint",
                    "ADBE Vector Grad End Pt": "endPoint", "ADBE Vector Grad HiLite Length": "highlightLength",
-                   "ADBE Vector Grad HiLite Angle": "highlightAngle" };
+                   "ADBE Vector Grad HiLite Angle": "highlightAngle", "Scale": "scale", "比例": "scale",
+                   "Rotation": "rotation", "旋转": "rotation", "ADBE Vector Grad Scale": "scale",
+                   "ADBE Vector Grad Rotation": "rotation" };
   function all() { return Object.assign.apply(null, [{}].concat([].slice.call(arguments))); }
   return {
     Rect: all(size, position, { "Roundness": "roundness", "圆度": "roundness", "ADBE Vector Rect Size": "size",
@@ -856,8 +858,8 @@ var __SHAPE_MEMBERS = (function () {
                 "ADBE Vector Repeater Offset": "offset" },
   };
 })();
-// A stroke's Dashes: `content("Stroke 1").dash.offset`,
-// `("Dashes")("Offset")`; each property's expression name, attribute,
+// A stroke's Dashes, Taper and Wave: `content("Stroke 1").dash.offset`,
+// `("Taper")("Start Length")`; each property's expression name, attribute,
 // AE name, Chinese name and match name, in AE's order (numbers count them).
 var __STROKE_GROUPS = {
   dash: { names: ["Dashes", "虚线", "ADBE Vector Stroke Dashes", 9], props: [
@@ -868,6 +870,22 @@ var __STROKE_GROUPS = {
     ["dash3", "dash_3", "Dash 3", "虚线 3", "ADBE Vector Stroke Dash 3"],
     ["gap3", "gap_3", "Gap 3", "间隙 3", "ADBE Vector Stroke Gap 3"],
     ["offset", "dash_offset", "Offset", "偏移", "ADBE Vector Stroke Offset"]] },
+  taper: { names: ["Taper", "锥度", "ADBE Vector Stroke Taper", 10], props: [
+    ["lengthUnits", "taper:units", "Length Units", "长度单位", "ADBE Vector Taper Length Units"],
+    ["startLength", "taper:start_length", "Start Length", "起始长度", "ADBE Vector Taper Start Length"],
+    ["endLength", "taper:end_length", "End Length", "结束长度", "ADBE Vector Taper End Length"],
+    [null, "taper:start_length_px", null, null, "ADBE Vector Taper StartWidthPx"],
+    [null, "taper:end_length_px", null, null, "ADBE Vector Taper EndWidthPx"],
+    ["startWidth", "taper:start_width", "Start Width", "开始宽度", "ADBE Vector Taper Start Width"],
+    ["endWidth", "taper:end_width", "End Width", "末端宽度", "ADBE Vector Taper End Width"],
+    ["startEase", "taper:start_ease", "Start Ease", "开始缓和", "ADBE Vector Taper Start Ease"],
+    ["endEase", "taper:end_ease", "End Ease", "结束缓和", "ADBE Vector Taper End Ease"]] },
+  wave: { names: ["Wave", "波形", "ADBE Vector Stroke Wave", 11], props: [
+    ["amount", "wave:amount", "Amount", "数量", "ADBE Vector Taper Wave Amount"],
+    ["units", "wave:units", "Units", "单位", "ADBE Vector Taper Wave Units"],
+    ["wavelength", "wave:wavelength", "Wavelength", "波长", "ADBE Vector Taper Wavelength"],
+    [null, "wave:cycles", "Cycles", "环形", "ADBE Vector Taper Wave Cycles"],
+    ["phase", "wave:phase", "Phase", "相位", "ADBE Vector Taper Wave Phase"]] },
 };
 function __isStroke(item) { return item.__t === "Stroke" || item.__t === "GradientStroke"; }
 function __strokeGroup(item, key) {
@@ -947,10 +965,11 @@ var __SHAPE_PROPS = {
   Fill: { color: "color", opacity: "opacity" },
   Stroke: { color: "color", opacity: "opacity", strokeWidth: "width", miterLimit: "miter_limit" },
   GradientFill: { startPoint: "start_point", endPoint: "end_point", highlightLength: "highlight_length",
-                  highlightAngle: "highlight_angle", opacity: "opacity" },
+                  highlightAngle: "highlight_angle", opacity: "opacity", scale: "gradient_scale",
+                  rotation: "gradient_rotation" },
   GradientStroke: { startPoint: "start_point", endPoint: "end_point", highlightLength: "highlight_length",
                     highlightAngle: "highlight_angle", opacity: "opacity", strokeWidth: "width",
-                    miterLimit: "miter_limit" },
+                    miterLimit: "miter_limit", scale: "gradient_scale", rotation: "gradient_rotation" },
 };
 var __OPERATOR_PROPS = {
   trim: { start: "trim:start", end: "trim:end", offset: "trim:offset" },

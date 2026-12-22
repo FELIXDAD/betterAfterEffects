@@ -30,6 +30,7 @@ use crate::paint::{
     BlendMode, Brush, Composite, FillRule, Paint, PaintKind, StrokeStyle, hash_f64,
 };
 use crate::path::{append_bezier, from_bez_path, point};
+use crate::variable_stroke;
 
 /// A filled compound path.
 #[derive(Clone, Debug, PartialEq)]
@@ -54,6 +55,10 @@ pub struct StrokeDraw {
     pub style: StrokeStyle,
     pub brush: Brush,
     pub opacity: f32,
+    /// What to fill (non-zero) instead of stroking `path`: a stroke whose
+    /// width changes along it ([`crate::variable_stroke`]). Follows from
+    /// `path` and `style`.
+    pub outline: Option<BezPath>,
 }
 
 /// Items drawn into an isolated transparent layer that is then composited with
@@ -355,7 +360,7 @@ struct GroupPlan {
 #[derive(Debug)]
 enum PlanEntry {
     Paint {
-        paint: Paint,
+        paint: Box<Paint>,
         slots: Vec<OpenSlot>,
     },
     Group {
@@ -448,7 +453,7 @@ impl Builder {
                         PlanEntry::Nothing
                     } else {
                         PlanEntry::Paint {
-                            paint: paint.clone(),
+                            paint: Box::new(paint.clone()),
                             slots: plan.open.clone(),
                         }
                     });
@@ -574,12 +579,17 @@ impl Builder {
                 if style.width <= 0.0 {
                     return Vec::new();
                 }
+                let outline = (!style.profile.is_uniform()).then(|| {
+                    let tolerance = 0.01 / max_scale(&to_layer).max(1e-3);
+                    variable_stroke::outline(&path, style, tolerance)
+                });
                 DrawItem::Stroke(StrokeDraw {
                     path,
                     transform: to_layer,
                     style: style.clone(),
                     brush: paint.brush.clone(),
                     opacity,
+                    outline,
                 })
             }
         };
@@ -835,6 +845,7 @@ mod tests {
                 path: Rect::new(-100.0, -50.0, 100.0, 50.0).to_path(0.1),
                 transform,
                 style,
+                outline: None,
                 brush: Brush::Solid([1.0; 4]),
                 opacity: 1.0,
             })

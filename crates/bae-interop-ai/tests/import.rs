@@ -57,6 +57,7 @@ fn stroke(color: [f32; 4], width: f64) -> Paint {
             miter_limit: 10.0,
             dashes: vec![6.0, 3.0],
             dash_offset: 1.0,
+            ..StrokeStyle::default()
         }),
         brush: Brush::Solid(color),
         opacity: 0.8,
@@ -70,6 +71,7 @@ fn gradient(kind: GradientKind, start: Point, end: Point) -> Brush {
         kind,
         start,
         end,
+        transform: kurbo::Affine::IDENTITY,
         stops: vec![
             GradientStop {
                 offset: 0.0,
@@ -188,7 +190,7 @@ fn p(s: &str) -> PrimPath {
 #[derive(Debug)]
 enum Flat {
     Paint {
-        stroke: Option<StrokeStyle>,
+        stroke: Option<Box<StrokeStyle>>,
         rule: Option<FillRule>,
         points: Vec<Point>,
         brush: Brush,
@@ -237,7 +239,7 @@ fn flatten(items: &[DrawItem]) -> Vec<Flat> {
                 opacity: f.opacity,
             },
             DrawItem::Stroke(s) => Flat::Paint {
-                stroke: Some(s.style.clone()),
+                stroke: Some(Box::new(s.style.clone())),
                 rule: None,
                 points: points(&s.path, s.transform),
                 brush: brush(&s.brush, s.transform),

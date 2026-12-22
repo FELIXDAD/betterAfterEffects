@@ -6,7 +6,9 @@
 use std::hash::{Hash, Hasher};
 
 use bae_model::gradient::GradientColors;
-use kurbo::Point;
+use kurbo::{Affine, Point, Vec2};
+
+use crate::variable_stroke::WidthProfile;
 
 /// Straight RGBA, each channel in `[0, 1]`.
 pub type Rgba = [f32; 4];
@@ -95,6 +97,8 @@ pub struct StrokeStyle {
     pub dashes: Vec<f64>,
     /// Dash offset in pixels (SVG `stroke-dashoffset` semantics).
     pub dash_offset: f64,
+    /// Taper and Wave (AE-SHP-021, AE-SHP-022).
+    pub profile: WidthProfile,
 }
 
 impl Default for StrokeStyle {
@@ -106,6 +110,7 @@ impl Default for StrokeStyle {
             miter_limit: 4.0,
             dashes: Vec::new(),
             dash_offset: 0.0,
+            profile: WidthProfile::default(),
         }
     }
 }
@@ -133,7 +138,7 @@ impl StrokeStyle {
     /// no length, which AE draws as its caps (dots with Round Cap), so it
     /// gets a hundredth of a pixel of the gap after it, around where it is
     /// (a dot on the path's very end shows too).
-    fn drawn_dashes(&self) -> (f64, Vec<f64>) {
+    pub(crate) fn drawn_dashes(&self) -> (f64, Vec<f64>) {
         const DOT: f64 = 0.01;
         let mut dashes = self.effective_dashes();
         let mut offset = self.dash_offset;
@@ -226,9 +231,29 @@ pub struct Gradient {
     pub end: Point,
     /// Sorted by offset; colours beyond the ends extend (pad).
     pub stops: Vec<GradientStop>,
+    /// Its Scale and Rotation (AE 26, AE-SHP-063): the whole gradient,
+    /// points included, about the group's origin.
+    pub transform: Affine,
 }
 
 impl Gradient {
+    /// A linear gradient's ends with its Scale and Rotation. The lines of one
+    /// colour turn with an uneven Scale, so the end is where the last of them
+    /// is nearest to the start, not where the End Point itself goes.
+    pub fn linear_ends(&self) -> (Point, Point) {
+        let start = self.transform * self.start;
+        let along = self.end - self.start;
+        let [a, b, c, d, ..] = self.transform.as_coeffs();
+        let det = a * d - b * c;
+        // How fast the gradient runs, as a vector across its lines.
+        let speed =
+            Vec2::new(d * along.x - b * along.y, a * along.y - c * along.x) / det / along.hypot2();
+        if !speed.is_finite() || speed.hypot2() == 0.0 {
+            return (start, self.transform * self.end);
+        }
+        (start, start + speed / speed.hypot2())
+    }
+
     /// Combines AE's flat gradient data — `[pos, r, g, b]` × `color_stops`, then
     /// `[pos, alpha]` per opacity stop (AE-SHP-025, the `colors` attribute) — into
     /// one ramp with a stop at every colour and opacity stop position. Without
@@ -413,6 +438,9 @@ impl Brush {
                     hash_f64(p.x, h);
                     hash_f64(p.y, h);
                 }
+                for c in g.transform.as_coeffs() {
+                    hash_f64(c, h);
+                }
                 for s in &g.stops {
                     s.offset.to_bits().hash(h);
                     s.color.map(f32::to_bits).hash(h);
@@ -433,6 +461,7 @@ impl StrokeStyle {
             hash_f64(*d, h);
         }
         hash_f64(self.dash_offset, h);
+        self.profile.hash_into(h);
     }
 }
 
@@ -508,5 +537,29 @@ mod tests {
         assert_eq!(LineJoin::from_token("bevel"), LineJoin::Bevel);
         assert_eq!(FillRule::from_token("even_odd"), FillRule::EvenOdd);
         assert_eq!(Composite::from_token("above"), Composite::Above);
+    }
+
+    /// AE 26.2.1's greys (255 at the start) of a white to black gradient from
+    /// 120, 90 to 200, 110 with a Scale of 50, 200 %.
+    #[test]
+    fn an_uneven_scale_slants_a_linear_gradient() {
+        let g = Gradient {
+            kind: GradientKind::Linear,
+            start: Point::new(120.0, 90.0),
+            end: Point::new(200.0, 110.0),
+            stops: Vec::new(),
+            transform: Affine::scale_non_uniform(0.5, 2.0),
+        };
+        let (start, end) = g.linear_ends();
+        for (x, grey) in [(80.0, 165.0), (100.0, 45.0)] {
+            let t = (Point::new(x, 100.0) - start).dot(end - start) / (end - start).hypot2();
+            assert!((255.0 * (1.0 - t) - grey).abs() < 1.0, "{x}: {t}");
+        }
+        let plain = Gradient {
+            transform: Affine::IDENTITY,
+            ..g
+        };
+        let (start, end) = plain.linear_ends();
+        assert!((start - plain.start).hypot() < 1e-9 && (end - plain.end).hypot() < 1e-9);
     }
 }
