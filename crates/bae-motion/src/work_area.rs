@@ -99,7 +99,9 @@ impl Command for LiftWorkArea {
             }
         }
         if !deleted.is_empty() {
+            let comps = crate::essential::comps_around(tx.stage(), &deleted);
             crate::layer::delete_prims(tx, &deleted, a)?;
+            crate::essential::forget_deleted(tx, &comps)?;
         }
         Ok(LayersOutput { paths: pieces })
     }

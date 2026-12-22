@@ -2883,6 +2883,110 @@ fn essential_graphics_list_and_overrides() {
     assert!((nested(&f, ia) - 0.25).abs() < 1e-9);
 }
 
+/// Deleting what a comp publishes takes the published properties with it, and
+/// the values pre-comp layers gave them; the others stay (AE 26.2.1).
+#[test]
+fn deleted_layers_and_effects_leave_essential_graphics() {
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let (inner, main) = (f.comp(), f.comp());
+    let (a, b) = (
+        f.layer(&inner, "solid", json!({})),
+        f.layer(&inner, "solid", json!({})),
+    );
+    let on = f.layer(&main, "pre_comp", json!({"source": inner}));
+    let fill = b.child("effects").unwrap().child("Fill").unwrap();
+    for (path, ty) in [(&fill.parent().unwrap(), "Folder"), (&fill, "Effect")] {
+        f.run("prim.create", json!({"path": path, "prim_type": ty}));
+    }
+    f.run(
+        "attr.set",
+        json!({"path": fill, "attr": "param:0002", "value": Value::Color([1.0, 0.0, 0.0, 1.0])}),
+    );
+    for (path, attr, name) in [
+        (&a, "transform:opacity", "A"),
+        (&b, "transform:opacity", "B"),
+        (&fill, "param:0002", "Color"),
+    ] {
+        f.run(
+            "essential.add",
+            json!({"path": path, "attr": attr, "name": name}),
+        );
+    }
+    let attrs: Vec<String> = essential::properties(&f.stage, &inner)
+        .iter()
+        .map(|p| p.override_attr())
+        .collect();
+    for attr in &attrs[..2] {
+        f.run(
+            "attr.set",
+            json!({"path": on, "attr": attr, "value": Value::Float(30.0)}),
+        );
+    }
+    // The layer showing the comp may be locked.
+    f.run(
+        "layer.set_attr",
+        json!({"layers": [on], "attr": "locked", "value": Value::Bool(true)}),
+    );
+    let names = |f: &Fx| -> Vec<String> {
+        let list = essential::properties(&f.stage, &inner);
+        list.into_iter().map(|p| p.name).collect()
+    };
+    f.run("content.delete", json!({"prims": [fill]}));
+    assert_eq!(names(&f), ["A", "B"]);
+    f.run("layer.delete", json!({"layers": [b]}));
+    assert_eq!(names(&f), ["A"]);
+    assert_eq!(f.value(&on, &attrs[0]), Some(Value::Float(30.0)));
+    assert_eq!(f.value(&on, &attrs[1]), None);
+    // One undo brings back the layer, its property and the value.
+    f.stage.undo(&f.author).unwrap();
+    assert_eq!(names(&f), ["A", "B"]);
+    assert_eq!(f.value(&on, &attrs[1]), Some(Value::Float(30.0)));
+}
+
+/// Pre-composing a layer takes its published properties into the new comp;
+/// the pre-comp layer showing it can give them values.
+#[test]
+fn precomposing_moves_published_properties() {
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let comp = f.comp();
+    let (a, b) = (
+        f.layer(&comp, "solid", json!({})),
+        f.layer(&comp, "solid", json!({})),
+    );
+    for (path, name) in [(&a, "A"), (&b, "B")] {
+        f.run(
+            "essential.add",
+            json!({"path": path, "attr": "transform:opacity", "name": name}),
+        );
+    }
+    let out = f.run("layer.precompose", json!({"layers": [b], "mode": "move"}));
+    let (new, layer) = (
+        p(out["comp"].as_str().unwrap()),
+        p(out["layer"].as_str().unwrap()),
+    );
+    let names = |comp: &PrimPath| -> Vec<String> {
+        let list = essential::properties(&f.stage, comp);
+        list.into_iter().map(|p| p.name).collect()
+    };
+    assert_eq!(names(&comp), ["A"]);
+    assert_eq!(names(&new), ["B"]);
+    let moved = &essential::properties(&f.stage, &new)[0];
+    assert!(f.stage.has_prim(&moved.target) && moved.target.as_str().starts_with(new.as_str()));
+    let attr = moved.override_attr();
+    f.run(
+        "attr.set",
+        json!({"path": layer, "attr": attr, "value": Value::Float(25.0)}),
+    );
+    let e = bae_anim::evaluate_comp(&f.stage, &comp, Time::ZERO).unwrap();
+    let shown = e.layers.iter().find(|l| l.path == layer).unwrap();
+    let bae_anim::LayerSource::Comp { nested, .. } = &shown.source else {
+        panic!("not a comp")
+    };
+    assert!((nested.as_ref().unwrap().layers[0].opacity - 0.25).abs() < 1e-9);
+}
+
 /// Layer > Scene Edit Detection's "Apply Detections": markers at the cuts,
 /// the layer split there (each piece marked at its start), the pieces
 /// pre-composed into a "Scene Edit Detection" folder; one undo step.

@@ -361,6 +361,8 @@ impl Command for RemoveTextAnimators {
             .iter()
             .flat_map(|l| animators_of(tx.stage(), l))
             .collect();
-        crate::layer::delete_prims(tx, &all, bae_model::Time::ZERO)
+        let comps = crate::essential::comps_around(tx.stage(), &all);
+        crate::layer::delete_prims(tx, &all, bae_model::Time::ZERO)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }
