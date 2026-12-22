@@ -282,8 +282,8 @@ enum Key {
 }
 
 /// Chunks that go together: a property's matchName (`tdmn`) and what follows
-/// it up to the next one, an item or layer and its view records, or a single
-/// chunk.
+/// it up to the next one, an item or layer and its view records, a mark and
+/// the JSON it stands for ([`said_next`]), or a single chunk.
 struct Unit<'a> {
     key: Key,
     chunks: &'a [Chunk<'a>],
@@ -299,6 +299,12 @@ fn view(c: &Chunk<'_>) -> bool {
         Some(list) => matches!(list, b"Ewst" | b"FEE "),
         None => c.id[0] == b'f',
     }
+}
+
+/// Whether `next` is what `c`, a mark of the project's color settings, stands
+/// for: a text of JSON.
+fn said_next(c: &Chunk<'_>, next: &Chunk<'_>) -> bool {
+    matches!(&c.id, b"pcms" | b"PwCs" | b"pdvc") && next.is(b"Utf8")
 }
 
 fn units<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Unit<'a>>> {
@@ -323,7 +329,11 @@ fn units<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Unit<'a
                 &tag,
                 b"Item" | b"Layr" | b"DLay" | b"CLay" | b"SLay" | b"SecL"
             );
-            let more = rest.iter().take_while(|v| viewed && view(v)).count();
+            let more = if c.list.is_none() && rest.first().is_some_and(|n| said_next(c, n)) {
+                1
+            } else {
+                rest.iter().take_while(|v| viewed && view(v)).count()
+            };
             if id != 0 {
                 if !ids.insert((tag, id)) {
                     return Err(format_error("duplicate item or layer id"));
@@ -605,6 +615,13 @@ fn change(
     let files = Files { filling, ..files };
     if before.is_some_and(|b| b.raw == after.raw) && !source.chunks.iter().any(|c| files.fills(c)) {
         out.extend_from_slice(source.raw);
+        return Ok(());
+    }
+    // A setting in JSON: as a whole.
+    if let [c, next] = source.chunks
+        && said_next(c, next)
+    {
+        out.extend_from_slice(after.raw);
         return Ok(());
     }
     // What a comp publishes, in another order: its list as it is now.

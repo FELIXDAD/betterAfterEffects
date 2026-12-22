@@ -7,7 +7,8 @@
 //!
 //! The same seed makes the same changes. `BAE_EDIT_SEEDS=1..20`,
 //! `BAE_EDIT_STEPS=300`, `BAE_EDIT_EACH=1` (check after each),
-//! `BAE_EDIT_ONLY=t7` for more; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
+//! `BAE_EDIT_ONLY=t7` for more, `BAE_EDIT_DIR=<folder>` for the projects in
+//! it instead; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
 //! for After Effects to open.
 
 use std::collections::BTreeMap;
@@ -614,10 +615,11 @@ fn check(
     for item in &after.report.unsupported {
         // `cargo test -- --nocapture`: what an AE file has no place for.
         println!(
-            "NO PLACE {} {} {}",
+            "NO PLACE {} {} {} {}",
             item.code,
             item.attr.as_deref().unwrap_or(""),
-            item.match_name.as_deref().unwrap_or("")
+            item.match_name.as_deref().unwrap_or(""),
+            item.message.as_deref().unwrap_or("")
         );
     }
     let defs = |m: &str| project.defs.get(m).cloned();
@@ -708,6 +710,15 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
 }
 
 fn fixtures() -> Vec<(String, Vec<u8>)> {
+    // Projects that are not in the repository.
+    if let Some(dir) = std::env::var_os("BAE_EDIT_DIR") {
+        let files = std::fs::read_dir(dir).unwrap().filter_map(|e| {
+            let path = e.ok()?.path();
+            let name = path.file_name()?.to_str()?.strip_suffix(".aep")?.to_owned();
+            Some((name, std::fs::read(&path).ok()?))
+        });
+        return files.collect();
+    }
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let only = std::env::var("BAE_EDIT_ONLY").unwrap_or_default();
     let mut out: Vec<_> = std::fs::read_dir(dir)

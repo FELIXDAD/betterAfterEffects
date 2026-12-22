@@ -16,6 +16,9 @@ pub fn without_unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Interchan
     for t in &mut out.prims {
         match t.name.as_str() {
             "project" => {
+                if crate::aep::color::written(Some(t)).is_none() {
+                    t.spec.attrs.remove("working_space");
+                }
                 let attrs = &mut t.spec.attrs;
                 attrs.retain(|k, _| k != "ae:workingGamma" || !check::odd_gamma(doc));
             }
