@@ -16,10 +16,36 @@ const DASH_ORDER: [&str; 7] = [
 /// writes them).
 pub(super) fn mask_id(t: &PrimTree, path: &str) -> Option<u32> {
     let name = path.rsplit('/').next()?;
-    children(&t.children, "masks")
+    let at = children(&t.children, "masks")
         .iter()
-        .position(|m| m.name == name)
-        .map(|i| i as u32 + 1)
+        .position(|m| m.name == name)?;
+    mask_ids(t).get(at).copied()
+}
+
+/// The id of each of the layer's masks: AE's where the mask is from an AE
+/// project, else its place, or the next one free.
+fn mask_ids(t: &PrimTree) -> Vec<u32> {
+    let masks = children(&t.children, "masks");
+    let mut used = std::collections::HashSet::new();
+    let theirs = |m: &PrimTree| match value(m, super::super::MASK_ID) {
+        Some(Value::Int(id)) => u32::try_from(*id).ok().filter(|id| *id != 0),
+        _ => None,
+    };
+    let held: Vec<_> = masks
+        .iter()
+        .map(|m| theirs(m).filter(|id| used.insert(*id)))
+        .collect();
+    let mut next = 0;
+    let own = |held: Option<u32>| {
+        held.unwrap_or_else(|| {
+            next += 1;
+            while !used.insert(next) {
+                next += 1;
+            }
+            next
+        })
+    };
+    held.into_iter().map(own).collect()
 }
 
 /// An effect's custom data (`aRbp`) as AE keeps it, from BAE's value:
@@ -373,10 +399,9 @@ impl Chunks {
         let mut table = Self::default();
         let keys = timing.in_layer_order(&a.keyframes);
         let tdbs = if keys.is_empty() {
-            let value = a
-                .value
-                .as_ref()
-                .ok_or_else(|| format_error("missing gradient colors"))?;
+            let Some(value) = a.value.as_ref() else {
+                return Ok(());
+            };
             table.text(&gradient_xml(&parse(value)?));
             let mut prop = Self::gradient_info(timing, false);
             prop.number(b"cdat", 0);
@@ -449,7 +474,7 @@ impl Chunks {
                 .collect();
             word(&mut hd, 4, params.len() as u32);
             timing.pair(&mut hd, 8, timing.ticks(time(m, "duration", 0.))?);
-            hd[16] = number(m, "label", 0.) as u8;
+            hd[16] = label(m, 0.);
             r.leaf(b"NmHd", &hd);
             for k in [
                 "comment",
@@ -536,7 +561,7 @@ impl Chunks {
             return Ok(());
         }
         let mut group = Self::group("-_0_/-");
-        for (i, m) in masks.iter().enumerate() {
+        for (m, id) in masks.iter().zip(mask_ids(t)) {
             let mut mk = [0; 48];
             mk[0] = flag(m, "inverted", false).into();
             mk[1] = flag(m, "locked", false).into();
@@ -548,7 +573,7 @@ impl Chunks {
             mk[2] = choice("ae:maskMotionBlur", MASK_MOTION_BLUR, 0);
             mk[3] = choice("ae:maskFeatherFalloff", MASK_FALLOFF, 0);
             mk[7] = choice("mode", MASK_MODES, 1);
-            word(&mut mk, 8, i as u32 + 1);
+            word(&mut mk, 8, id);
             if let Some(Value::Color(c)) = value(m, "color") {
                 for j in 0..3 {
                     mk[45 + j] = (c[j] * 255.).round() as u8;
@@ -691,6 +716,12 @@ impl Chunks {
                 let count = |k| number(t, k, 0.) as usize;
                 self.gradient_colors(a, timing, (count(GRAD_STOPS), count(GRAD_OPACITY_STOPS)))?;
             } else {
+                // One of a menu's items AE's does not have (a shape group's
+                // Stencil Luma): AE's own.
+                let mut values = a.value.iter().chain(a.keyframes.values().map(|k| &k.value));
+                if values.any(|v| matches!(v, Value::Enum(_) | Value::String(_))) {
+                    continue;
+                }
                 let start = self.0.len();
                 self.property(mn, a, timing, [1.; 3])?;
                 if unlinked(t, k) {
@@ -720,8 +751,11 @@ fn shape(
     roto: bool,
     stroke: Option<&PrimTree>,
 ) -> Result<Chunks> {
-    let Some(Value::Bezier(p)) = v else {
-        return Err(format_error("expected Bezier path"));
+    let empty = bae_model::BezierPath::default();
+    let p = match v {
+        Some(Value::Bezier(p)) => p,
+        None => &empty,
+        _ => return Err(format_error("expected Bezier path")),
     };
     let n = p.vertices.len();
     let mut points = Vec::with_capacity(n * 3);

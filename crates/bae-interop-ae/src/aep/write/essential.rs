@@ -197,10 +197,8 @@ impl<'a> Index<'a> {
     /// (its anchor point), and that or its comp's (its effects').
     fn sizes(&self, layer: &PrimTree, comp: &PrimTree) -> Result<[[f64; 3]; 2]> {
         let pair = |(w, h): (u16, u16)| [f64::from(w), f64::from(h), f64::from(h)];
-        let source = match reference(layer, "source").and_then(|p| self.trees.get(p)) {
-            Some(s) => Some(pair(size(s)?)),
-            None => None,
-        };
+        let source = reference(layer, "source").and_then(|p| self.trees.get(p));
+        let source = source.map(|s| pair(size(s)));
         let kind = string(layer, "kind").unwrap_or("solid");
         let collapsed = flag(layer, "collapse_transformation", false);
         let own = source.filter(|_| !bae_model::effect::effects_in_comp_space(kind, collapsed));
@@ -208,7 +206,7 @@ impl<'a> Index<'a> {
             source.unwrap_or([1.; 3]),
             match own {
                 Some(s) => s,
-                None => pair(size(comp)?),
+                None => pair(size(comp)),
             },
         ])
     }
@@ -475,7 +473,9 @@ impl<'a> Index<'a> {
         let Some(comp) = reference(t, "source").filter(|p| p.starts_with("/comps/")) else {
             return Ok(());
         };
-        let shown = self.trees[comp];
+        let Some(shown) = self.trees.get(comp).copied() else {
+            return Ok(());
+        };
         let entries = children(&shown.children, "essential");
         if entries.is_empty() {
             return Ok(());
@@ -577,11 +577,18 @@ impl<'a> Index<'a> {
             }
             a
         });
-        let Some(a) = merged.as_ref().or(default.as_ref()) else {
-            return Err(format_error(format!("no value for {}", c.name)));
-        };
+        let none = AttrSpec::with_value(Value::Float(0.));
+        let a = merged.as_ref().or(default.as_ref()).unwrap_or(&none);
         let [source, size] = self.sizes(p.layer, comp)?;
+        let given = a
+            .value
+            .as_ref()
+            .or(a.keyframes.values().next().map(|k| &k.value));
         match kind {
+            // The comp's own text was taken away, not the one given here.
+            Kind::Plain if matches!(given, Some(Value::TextDocument(_))) => {
+                out.source_text("ADBE EP Text Document", a, timing, layer)?;
+            }
             Kind::Text => out.source_text("ADBE EP Text Document", a, timing, layer)?,
             Kind::Param(kind, def) => {
                 let a = effects::as_kind(a, kind, def.as_deref());
@@ -659,7 +666,8 @@ impl Index<'_> {
         };
         let size = ([1.; 3], false);
         let none = |_: &str| None;
-        let (mn, stream) = Chunks::effect(&fresh, &fresh, timing, 0, size, &none, self.defs)?;
+        let (mn, stream) =
+            Chunks::effect(&fresh, &fresh, timing, 0, size, &none, self.defs, false)?;
         let mut definition = Chunks::default();
         definition.match_name(mn);
         definition.list(b"sspc", stream);

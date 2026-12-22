@@ -1018,6 +1018,10 @@ impl Exporter {
         if kept_out_of_ae(prim_type, name) {
             return None;
         }
+        // The mask an effect keeps to (its Compositing Options).
+        if prim_type == "Effect" && name == bae_model::effect::MASK_ATTR {
+            return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
+        }
         // A pseudo effect's definition: written as its parameters' `pard`. What
         // a plug-in keeps besides its parameters: as it is.
         if prim_type == "Effect" && ["definition", bae_model::effect::STATE_ATTR].contains(&name) {

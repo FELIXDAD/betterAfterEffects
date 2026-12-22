@@ -181,16 +181,29 @@ fn binary_project_has_no_external_template() {
         Value::Vec3([260., 90., 0.])
     );
 }
+/// A layer whose footage is not in the project any more shows a placeholder:
+/// the project can be saved.
 #[test]
-fn missing_source_is_an_error() {
+fn a_layer_without_its_source_shows_a_placeholder() {
     let mut doc = example();
     doc.prims.remove(0);
-    assert!(
-        aep::encode(&doc, &CONTROLS)
-            .unwrap_err()
-            .to_string()
-            .contains("unresolved source")
-    );
+    let bytes = aep::encode(&doc, &CONTROLS).unwrap();
+    let back = aep::read_aep(&bytes, "x.aep").unwrap();
+    let list = |name: &str| {
+        let list = back.prims.iter().find(|t| t.name == name).unwrap();
+        list.children.clone()
+    };
+    let [asset] = &list("assets")[..] else {
+        panic!("one item");
+    };
+    let value = |t: &bae_model::PrimTree, k: &str| t.spec.attrs[k].value.clone().unwrap();
+    assert_eq!(value(asset, "kind"), Value::Enum("placeholder".into()));
+    let layers = &list("comps")[0].children[0].children;
+    let source = PrimPath::new(&format!("/assets/{}", asset.name)).unwrap();
+    assert!(!layers.is_empty());
+    for layer in layers {
+        assert_eq!(value(layer, "source"), Value::PrimRef(source.clone()));
+    }
 }
 
 #[test]

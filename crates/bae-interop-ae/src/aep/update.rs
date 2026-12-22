@@ -23,23 +23,112 @@ fn body(file: &[u8]) -> Result<&[u8]> {
 /// Apply the difference between two encodings of the imported model to
 /// the actual source. Unchanged chunks, padding and trailing data stay verbatim.
 pub fn patch(original: &[u8], before: &[u8], after: &[u8]) -> Result<Vec<u8>> {
+    patch_filled(original, before, after, &HashSet::new())
+}
+
+/// [`patch`], with everything BAE writes of the items and layers in `fill`, whether AE
+/// had written it or not: what AE leaves out is where the size of the comp or
+/// the source puts it (a position is the comp's centre), and that changed.
+pub(super) fn patch_filled(
+    original: &[u8],
+    before: &[u8],
+    after: &[u8],
+    fill: &HashSet<u32>,
+) -> Result<Vec<u8>> {
     let raw = body(original)?;
-    if before == after {
+    if before == after && fill.is_empty() {
         return Ok(original.to_vec());
     }
     let baseline = body(before)?;
     let current = body(after)?;
     let project = |bytes| parse_chunks(bytes, 0);
+    let (theirs, was, is) = (project(raw)?, project(baseline)?, project(current)?);
+    let (mut source, mut before) = (HashMap::new(), HashMap::new());
+    by_id(&theirs, &mut source);
+    by_id(&was, &mut before);
+    let files = Files {
+        source: &source,
+        before: &before,
+        fill,
+        filling: false,
+    };
     let mut out = original[..12].to_vec();
     merge(
         &mut out,
-        records(raw, &project(raw)?)?,
-        records(baseline, &project(baseline)?)?,
-        records(current, &project(current)?)?,
+        &units(raw, &theirs)?,
+        &units(baseline, &was)?,
+        &units(current, &is)?,
+        files,
     )?;
     finish(&mut out, 4)?;
+    controllers_as_theirs(&mut out, files);
     out.extend_from_slice(&original[12 + raw.len()..]);
     Ok(out)
+}
+
+/// The last id of an item or a layer, AE's own of a comp's views among them.
+pub(super) fn last_id(file: &[u8]) -> u32 {
+    fn last(chunks: &[Chunk<'_>]) -> u32 {
+        let of = |c: &Chunk<'_>| {
+            let id = match &c.id {
+                b"idta" => Fields(c.data).u32(16),
+                b"ldta" => Fields(c.data).u32(0),
+                _ => None,
+            };
+            id.unwrap_or(0).max(last(&c.children))
+        };
+        chunks.iter().map(of).max().unwrap_or(0)
+    }
+    let chunks = body(file).ok().and_then(|b| parse_chunks(b, 0).ok());
+    chunks.map_or(0, |c| last(&c))
+}
+
+/// The properties a comp publishes go by random ids in AE's file, which the
+/// layers showing the comp give their values by. What BAE wrote anew has
+/// BAE's ids for them.
+fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
+    const LEN: usize = 36;
+    let uuids = |comp: &Chunk<'_>| -> Vec<[u8; LEN]> {
+        let list = comp.list_child(b"CIF3").map_or(&[][..], |l| l.data);
+        let is = |w: &[u8]| {
+            let dash = |i| matches!(i, 8 | 13 | 18 | 23);
+            let hex = |b: &u8| b.is_ascii_hexdigit();
+            w.iter()
+                .enumerate()
+                .all(|(i, b)| if dash(i) { *b == b'-' } else { hex(b) })
+        };
+        let mut found: Vec<[u8; LEN]> = Vec::new();
+        for w in list.windows(LEN).filter(|w| is(w)) {
+            let id = w.try_into().expect("its length");
+            if !found.contains(&id) {
+                found.push(id);
+            }
+        }
+        found
+    };
+    let mut theirs: HashMap<Vec<u8>, [u8; LEN]> = HashMap::new();
+    for (key, comp) in files.before {
+        let source = files.source.get(key).copied().flatten();
+        if let (Some(comp), Some(source)) = (comp, source) {
+            let (ours, their) = (uuids(comp), uuids(source));
+            if ours.len() == their.len() {
+                let pairs = ours.into_iter().zip(their).filter(|(a, b)| a != b);
+                theirs.extend(pairs.map(|(a, b)| (a.to_vec(), b)));
+            }
+        }
+    }
+    if theirs.is_empty() {
+        return;
+    }
+    for at in 0..out.len().saturating_sub(LEN) {
+        // Every id has dashes here.
+        if out[at + 8] == b'-'
+            && out[at + 23] == b'-'
+            && let Some(id) = theirs.get(&out[at..at + LEN])
+        {
+            out[at..at + LEN].copy_from_slice(id);
+        }
+    }
 }
 
 /// `file` as AE opens it. What BAE wrote until 0.2 says of a list with more
@@ -180,38 +269,44 @@ fn finish(out: &mut Vec<u8>, size: usize) -> Result<()> {
     Ok(())
 }
 
+/// What a unit is, for telling it from its siblings.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Key {
-    tag: [u8; 4],
-    list: bool,
-    id: u32,
-    property: String,
-    occurrence: usize,
+enum Key {
+    /// An item or a layer, by its id.
+    Id([u8; 4], u32),
+    /// A property, an effect, a mask, a shape …: its matchName. There can be
+    /// many alike.
+    Property(String),
+    /// Any other chunk, by its tag and how many of the tag are before it.
+    Chunk([u8; 4], bool, usize),
 }
 
-struct Record<'a> {
+/// Chunks that go together: a property's matchName (`tdmn`) and what follows
+/// it up to the next one, an item or layer and its view records, or a single
+/// chunk.
+struct Unit<'a> {
     key: Key,
-    chunk: &'a Chunk<'a>,
+    chunks: &'a [Chunk<'a>],
     raw: &'a [u8],
 }
 
-// Include each item's or layer's view records when inserting it. Existing
-// view records are copied verbatim, even if their owner changes.
+/// Whether `c`, after an item or a layer, is of its view records (how the
+/// viewer showed it last): many small chunks `f…`, of which BAE writes a few,
+/// and two lists. They go with the item: left behind, or two runs in a row, AE
+/// takes the file for incomplete.
 fn view(c: &Chunk<'_>) -> bool {
-    c.is_list(b"Ewst")
-        || c.is_list(b"FEE ")
-        || matches!(
-            &c.id,
-            b"fvdv" | b"fiop" | b"ftts" | b"foac" | b"fiac" | b"fipc" | b"fifl"
-        )
+    match kind(c) {
+        Some(list) => matches!(list, b"Ewst" | b"FEE "),
+        None => c.id[0] == b'f',
+    }
 }
 
-fn records<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Record<'a>>> {
-    let mut records = Vec::new();
-    let mut property = String::new();
+fn units<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Unit<'a>>> {
+    let mut units = Vec::new();
     let mut counts = HashMap::new();
-    let mut iter = chunks.iter().peekable();
-    while let Some(c) = iter.next() {
+    let mut ids = HashSet::new();
+    let mut at = 0;
+    while let Some(c) = chunks.get(at) {
         let tag = c.list.unwrap_or(c.id);
         let id = match &tag {
             b"Item" if c.list.is_some() => c.child(b"idta").and_then(|v| Fields(v.data).u32(16)),
@@ -219,172 +314,426 @@ fn records<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Recor
             _ => Some(0),
         }
         .ok_or_else(|| format_error("missing item or layer id"))?;
-        if c.is(b"tdmn") {
-            property = Fields(c.data).cstr(0, c.data.len());
-        }
-        let mut key = Key {
-            tag,
-            list: c.list.is_some(),
-            id,
-            property: property.clone(),
-            occurrence: 0,
-        };
-        let count = counts.entry(key.clone()).or_insert(0);
-        key.occurrence = *count;
-        *count += 1;
-        if id != 0 && key.occurrence != 0 {
-            return Err(format_error("duplicate item or layer id"));
-        }
-        let mut len = span(c);
-        if matches!(
-            &tag,
-            b"Item" | b"Layr" | b"DLay" | b"CLay" | b"SLay" | b"SecL"
-        ) {
-            while let Some(v) = iter.next_if(|v| view(v)) {
-                len += span(v);
+        let rest = &chunks[at + 1..];
+        let (key, more) = if c.is(b"tdmn") {
+            let more = rest.iter().take_while(|c| !c.is(b"tdmn")).count();
+            (Key::Property(Fields(c.data).cstr(0, c.data.len())), more)
+        } else {
+            let viewed = matches!(
+                &tag,
+                b"Item" | b"Layr" | b"DLay" | b"CLay" | b"SLay" | b"SecL"
+            );
+            let more = rest.iter().take_while(|v| viewed && view(v)).count();
+            if id != 0 {
+                if !ids.insert((tag, id)) {
+                    return Err(format_error("duplicate item or layer id"));
+                }
+                (Key::Id(tag, id), more)
+            } else {
+                let count = counts.entry((tag, c.list.is_some())).or_insert(0);
+                *count += 1;
+                (Key::Chunk(tag, c.list.is_some(), *count - 1), more)
             }
-        }
+        };
+        let chunks = &chunks[at..=at + more];
         let (raw, tail) = bytes
-            .split_at_checked(len)
+            .split_at_checked(chunks.iter().map(span).sum())
             .ok_or_else(|| format_error("missing chunk padding"))?;
-        records.push(Record { key, chunk: c, raw });
+        units.push(Unit { key, chunks, raw });
         bytes = tail;
+        at += 1 + more;
     }
     if !bytes.is_empty() {
         return Err(format_error("incomplete chunk header"));
     }
-    Ok(records)
+    Ok(units)
+}
+
+/// A list's type.
+fn kind<'c>(c: &'c Chunk<'_>) -> Option<&'c [u8]> {
+    c.list.as_ref().map(|l| &l[..])
 }
 
 fn span(c: &Chunk<'_>) -> usize {
     8 + 4 * usize::from(c.list.is_some()) + c.data.len().next_multiple_of(2)
 }
 
+/// Which of `theirs` each of `ours` is. Many of a kind are told apart by
+/// what they are in full, then by the name they were given, then by their
+/// order.
+fn matched(ours: &[Unit<'_>], theirs: &[Unit<'_>]) -> Vec<Option<usize>> {
+    let mut by_key: HashMap<&Key, Vec<usize>> = HashMap::new();
+    for (i, u) in theirs.iter().enumerate() {
+        by_key.entry(&u.key).or_default().push(i);
+    }
+    let mut out = vec![None; ours.len()];
+    let same: [fn(&Unit<'_>, &Unit<'_>) -> bool; 3] = [
+        |a, b| a.raw == b.raw,
+        |a, b| given_name(a).is_some_and(|n| Some(n) == given_name(b)),
+        |_, _| true,
+    ];
+    for same in same {
+        for (o, unit) in out.iter_mut().zip(ours) {
+            if o.is_none()
+                && let Some(free) = by_key.get_mut(&unit.key)
+                && let Some(at) = free.iter().position(|&i| same(unit, &theirs[i]))
+            {
+                *o = Some(free.remove(at));
+            }
+        }
+    }
+    out
+}
+
+/// The name a property group was given (`tdsn`), `None` for AE's own.
+fn given_name<'a>(unit: &Unit<'a>) -> Option<&'a [u8]> {
+    fn find<'a>(chunks: &'a [Chunk<'a>]) -> Option<&'a [u8]> {
+        chunks.iter().find_map(|c| match c.list {
+            Some(kind) if &kind == b"tdgp" => c.child(b"tdsn").map(|n| n.data),
+            Some(kind) if &kind == b"sspc" => find(&c.children),
+            _ => None,
+        })
+    }
+    find(unit.chunks).filter(|n| !unnamed(n))
+}
+
+/// Whether a `tdsn` says that a property has no name of its own.
+fn unnamed(tdsn: &[u8]) -> bool {
+    let name = tdsn.get(8..).unwrap_or_default();
+    name.is_empty() || name.starts_with(b"-_0_/-")
+}
+
+/// Every item and layer of a file by its id, where it says which it is.
+type ById<'a> = HashMap<Key, Option<&'a Chunk<'a>>>;
+
+fn by_id<'a>(chunks: &'a [Chunk<'a>], out: &mut ById<'a>) {
+    for c in chunks {
+        let id = match kind(c) {
+            Some(b"Item") => c.child(b"idta").and_then(|v| Fields(v.data).u32(16)),
+            Some(b"Layr") => c.child(b"ldta").and_then(|v| Fields(v.data).u32(0)),
+            _ => None,
+        };
+        if let (Some(tag), Some(id @ 1..)) = (c.list, id) {
+            let at = out.entry(Key::Id(tag, id));
+            at.and_modify(|c| *c = None).or_insert(Some(c));
+        }
+        by_id(&c.children, out);
+    }
+}
+
+/// Where the items and layers of the source and of the projection before are:
+/// one that moved to another folder or comp is changed there, not made anew.
+#[derive(Clone, Copy)]
+struct Files<'a> {
+    source: &'a ById<'a>,
+    before: &'a ById<'a>,
+    /// Items and layers to write in full, and whether this is in one.
+    fill: &'a HashSet<u32>,
+    filling: bool,
+}
+
+impl Files<'_> {
+    /// Whether to go through `c` though BAE has it as it was.
+    fn fills(&self, c: &Chunk<'_>) -> bool {
+        match kind(c) {
+            Some(b"tdgp" | b"sspc" | b"Layr") => self.filling,
+            Some(b"Item" | b"Fold" | b"Sfdr") => !self.fill.is_empty(),
+            // What the comp publishes, and its own name.
+            Some(b"CIF3") => self.filling,
+            None => self.filling && matches!(&c.id, b"Utf8" | b"ldta"),
+            _ => false,
+        }
+    }
+}
+
+/// `source` with the changes from `before` to `after`.
 fn merge(
     out: &mut Vec<u8>,
-    mut source: Vec<Record<'_>>,
-    before: Vec<Record<'_>>,
-    after: Vec<Record<'_>>,
+    source: &[Unit<'_>],
+    before: &[Unit<'_>],
+    after: &[Unit<'_>],
+    files: Files<'_>,
 ) -> Result<()> {
-    let base: HashMap<_, _> = before.iter().map(|r| (&r.key, r)).collect();
-    let next: HashMap<_, _> = after.iter().map(|r| (&r.key, r)).collect();
-    // Reorder whole layer records, including private fields and the views
-    // that travel with them. Unrelated siblings retain their original slots.
-    let retained = |r: &&Record<'_>| {
-        r.chunk.is_list(b"Layr") && base.contains_key(&r.key) && next.contains_key(&r.key)
-    };
-    let order: Vec<_> = after.iter().filter(retained).map(|r| r.key.id).collect();
-    if before
+    // The source has what BAE wrote before in the same order; it can have
+    // more (what AE writes at its default too), or less.
+    let source_of_before = in_order(before, source);
+    let before_of_after = matched(after, before);
+    let mut taken = vec![false; source.len()];
+    for at in source_of_before.iter().flatten() {
+        taken[*at] = true;
+    }
+    let mut source_of_after = Vec::with_capacity(after.len());
+    for (unit, was) in after.iter().zip(&before_of_after) {
+        source_of_after.push(match was {
+            Some(i) => source_of_before[*i],
+            // Not there before, for BAE: the source may have it all the same.
+            None => {
+                let free =
+                    |(i, u): (usize, &Unit<'_>)| (!taken[i] && u.key == unit.key).then_some(i);
+                let at = source.iter().enumerate().find_map(free);
+                if let Some(at) = at {
+                    taken[at] = true;
+                }
+                at
+            }
+        });
+    }
+    // The units in the source's order; where the order changed, those of
+    // `after` in the places they have together.
+    let mut order: Vec<usize> = (0..source.len()).collect();
+    let kept: Vec<(usize, usize)> = before_of_after
         .iter()
-        .filter(retained)
-        .map(|r| r.key.id)
-        .ne(order.iter().copied())
-    {
-        let mut positions: HashMap<_, _> = source
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| retained(r))
-            .map(|(i, r)| (r.key.id, i))
-            .collect();
-        let slots: Vec<_> = source
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| retained(r))
-            .map(|(i, _)| i)
-            .collect();
-        if slots.len() != order.len() {
-            return Err(format_error("cannot reorder missing layers"));
-        }
-        for (slot, id) in slots.into_iter().zip(order) {
-            let other = positions[&id];
-            positions.insert(source[slot].key.id, other);
-            source.swap(slot, other);
+        .zip(&source_of_after)
+        .filter_map(|(b, s)| Some(((*b)?, (*s)?)))
+        .collect();
+    if !kept.is_sorted_by_key(|(b, _)| *b) {
+        let mut places: Vec<usize> = kept.iter().map(|(_, s)| *s).collect();
+        places.sort_unstable();
+        for (place, (_, s)) in places.into_iter().zip(&kept) {
+            order[place] = *s;
         }
     }
-    let present: HashSet<_> = source.iter().map(|r| &r.key).collect();
-    let mut insertions: HashMap<_, Vec<_>> = HashMap::new();
-    let has_layer_views = source.iter().any(|r| {
-        r.chunk.is_list(b"DLay") && r.raw[span(r.chunk)..].starts_with(b"LIST\0\0\0\x04Ewst")
+    let after_of_source: HashMap<usize, usize> = source_of_after
+        .iter()
+        .enumerate()
+        .filter_map(|(a, s)| Some(((*s)?, a)))
+        .collect();
+    let deleted: HashSet<usize> = source_of_before
+        .iter()
+        .flatten()
+        .copied()
+        .filter(|s| !after_of_source.contains_key(s))
+        .collect();
+    let has_layer_views = source.iter().any(|u| {
+        u.chunks[0].is_list(b"DLay") && u.chunks.get(1).is_some_and(|v| v.is_list(b"Ewst"))
     });
-    // Insert before the next surviving sibling, e.g. before DLay for layers
-    // and before ADBE Group End for properties.
-    let mut anchor = None;
-    let mut missing_group = false;
-    for record in after.iter().rev() {
-        let key = &record.key;
-        if present.contains(key) {
-            anchor = Some(key);
-            if !base.contains_key(key) && key.id != 0 {
-                return Err(format_error("new id already present in source"));
+    let mut written = vec![false; after.len()];
+    // What is new goes before what follows it: layers before `DLay`,
+    // properties before "ADBE Group End".
+    let mut new_before = |out: &mut Vec<u8>, end: usize| -> Result<()> {
+        let from = (0..end).rev().take_while(|a| source_of_after[*a].is_none());
+        let from = from.last().unwrap_or(end);
+        for a in from..end {
+            let unit = &after[a];
+            let unchanged = before_of_after[a].is_some_and(|b| before[b].raw == unit.raw);
+            // AE left it out where BAE writes it: it is as it was.
+            if std::mem::replace(&mut written[a], true)
+                || unchanged && !files.filling && !matches!(unit.key, Key::Id(..))
+            {
+                continue;
             }
-            missing_group = false;
-        } else if base.get(key).is_none_or(|old| old.raw != record.raw)
-            || (missing_group && record.chunk.is(b"tdmn"))
-        {
-            if base.contains_key(key) && key.id != 0 {
-                return Err(format_error("source item or layer not found"));
-            }
-            insertions.entry(anchor).or_default().push(record);
-            missing_group = !record.chunk.is(b"tdmn");
+            insert(out, unit, files, has_layer_views)?;
         }
-    }
-    let insert = |out: &mut Vec<u8>, key: Option<&Key>| {
-        if let Some(parts) = insertions.get(&key) {
-            for r in parts.iter().rev() {
-                let n = span(r.chunk);
-                out.extend_from_slice(&r.raw[..n]);
-                if has_layer_views && r.chunk.is_list(b"Layr") && r.raw[n..].starts_with(b"fvdv") {
-                    out.extend_from_slice(b"LIST\0\0\0\x04Ewst");
-                }
-                out.extend_from_slice(&r.raw[n..]);
-            }
-        }
+        Ok(())
     };
-    for original in source {
-        let key = &original.key;
-        insert(out, Some(key));
-        match (base.get(key), next.get(key)) {
-            (Some(old), Some(new)) if old.raw != new.raw => {
-                let c = original.chunk;
-                let a = old.chunk;
-                let b = new.chunk;
-                out.extend_from_slice(&c.id);
-                let size = out.len();
-                out.extend_from_slice(&[0; 4]);
-                if let Some(ty) = c.list {
-                    out.extend_from_slice(&ty);
-                    if &ty == b"btdk" {
-                        out.extend_from_slice(b.data);
-                    } else {
-                        merge(
-                            out,
-                            records(c.data, &c.children)?,
-                            records(a.data, &a.children)?,
-                            records(b.data, &b.children)?,
-                        )?;
-                    }
-                } else {
-                    leaf(out, &c.id, c.data, a.data, b.data)?;
-                }
-                finish(out, size)?;
-                out.extend_from_slice(&original.raw[span(c)..]);
+    for at in order {
+        let unit = &source[at];
+        match after_of_source.get(&at) {
+            Some(&a) => {
+                new_before(out, a)?;
+                let was = before_of_after[a].map(|b| &before[b]);
+                change(out, unit, was, &after[a], files)?;
             }
-            (Some(_), None) => {}
-            (None, Some(_)) => return Err(format_error(format!("ambiguous insertion: {key:?}"))),
-            _ => out.extend_from_slice(original.raw),
+            None if deleted.contains(&at) => {}
+            None => out.extend_from_slice(unit.raw),
         }
     }
-    insert(out, None);
+    new_before(out, after.len())
+}
+
+/// Which of `source` each of `before` is: AE's file has them in the order
+/// BAE read them.
+fn in_order(before: &[Unit<'_>], source: &[Unit<'_>]) -> Vec<Option<usize>> {
+    let mut places: HashMap<&Key, std::collections::VecDeque<usize>> = HashMap::new();
+    for (i, u) in source.iter().enumerate() {
+        places.entry(&u.key).or_default().push_back(i);
+    }
+    let next = |u: &Unit<'_>| places.get_mut(&u.key)?.pop_front();
+    before.iter().map(next).collect()
+}
+
+/// `unit`, which the source does not have here: as BAE writes it, or, for an
+/// item or layer the source has somewhere else, that one with its changes.
+fn insert(
+    out: &mut Vec<u8>,
+    unit: &Unit<'_>,
+    files: Files<'_>,
+    has_layer_views: bool,
+) -> Result<()> {
+    let first = &unit.chunks[0];
+    let theirs = files.source.get(&unit.key).copied().flatten();
+    let was = files.before.get(&unit.key).copied().flatten();
+    if let (Some(theirs), Some(was)) = (theirs, was) {
+        let filling = matches!(&unit.key, Key::Id(_, id) if files.fill.contains(id));
+        change_chunk(out, theirs, Some(was), first, Files { filling, ..files })?;
+    } else if matches!(kind(first), Some(b"Item" | b"Sfdr")) {
+        // A new folder or comp: what is in it can be from somewhere else.
+        out.extend_from_slice(b"LIST");
+        let size = out.len();
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(kind(first).unwrap_or_default());
+        for inside in units(first.data, &first.children)? {
+            insert(out, &inside, files, false)?;
+        }
+        finish(out, size)?;
+    } else {
+        out.extend_from_slice(&unit.raw[..span(first)]);
+    }
+    if has_layer_views
+        && first.is_list(b"Layr")
+        && unit.chunks.get(1).is_some_and(|c| c.is(b"fvdv"))
+    {
+        out.extend_from_slice(b"LIST\0\0\0\x04Ewst");
+    }
+    out.extend_from_slice(&unit.raw[span(first)..]);
     Ok(())
+}
+
+/// `source` changed as from `before` (`None`: BAE did not write it, it is at
+/// its default) to `after`.
+fn change(
+    out: &mut Vec<u8>,
+    source: &Unit<'_>,
+    before: Option<&Unit<'_>>,
+    after: &Unit<'_>,
+    files: Files<'_>,
+) -> Result<()> {
+    let filling = match &source.key {
+        Key::Id(_, id) => files.fill.contains(id),
+        _ => files.filling,
+    };
+    let files = Files { filling, ..files };
+    if before.is_some_and(|b| b.raw == after.raw) && !source.chunks.iter().any(|c| files.fills(c)) {
+        out.extend_from_slice(source.raw);
+        return Ok(());
+    }
+    // What a comp publishes, in another order: its list as it is now.
+    if files.filling && source.chunks[0].is_list(b"CIF3") {
+        out.extend_from_slice(after.raw);
+        return Ok(());
+    }
+    if let Key::Property(name) = &source.key {
+        // The values a layer gives what its comp publishes go by the comp's
+        // list, and are named by it.
+        if files.filling && name == "ADBE Layer Overrides" {
+            out.extend_from_slice(after.raw);
+            return Ok(());
+        }
+        // The chunks after the name, each by its kind.
+        let single = |u: &Unit<'_>| -> Vec<(Key, usize)> {
+            let mut counts = HashMap::new();
+            let chunks = u.chunks.iter().enumerate();
+            chunks
+                .map(|(i, c)| {
+                    let tag = c.list.unwrap_or(c.id);
+                    let count = counts.entry(tag).or_insert(0);
+                    *count += 1;
+                    (Key::Chunk(tag, c.list.is_some(), *count - 1), i)
+                })
+                .collect()
+        };
+        let theirs: HashMap<_, _> = single(source).into_iter().collect();
+        let was: HashMap<_, _> = before.map(single).into_iter().flatten().collect();
+        for (key, i) in single(after) {
+            let c = &after.chunks[i];
+            let old = was.get(&key).map(|i| &before.expect("has it").chunks[*i]);
+            match theirs.get(&key) {
+                Some(t) => change_chunk(out, &source.chunks[*t], old, c, files)?,
+                None => write(out, c),
+            }
+        }
+        return Ok(());
+    }
+    let first = before.map(|b| &b.chunks[0]);
+    change_chunk(out, &source.chunks[0], first, &after.chunks[0], files)?;
+    out.extend_from_slice(&source.raw[span(&source.chunks[0])..]);
+    Ok(())
+}
+
+/// `c` as it is.
+fn write(out: &mut Vec<u8>, c: &Chunk<'_>) {
+    out.extend_from_slice(&c.id);
+    let size = out.len();
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(c.list.as_ref().map_or(&[][..], |l| l));
+    out.extend_from_slice(c.data);
+    let len = (out.len() - size - 4) as u32;
+    out[size..size + 4].copy_from_slice(&len.to_be_bytes());
+    if len & 1 != 0 {
+        out.push(0);
+    }
+}
+
+fn change_chunk(
+    out: &mut Vec<u8>,
+    source: &Chunk<'_>,
+    before: Option<&Chunk<'_>>,
+    after: &Chunk<'_>,
+    files: Files<'_>,
+) -> Result<()> {
+    let unchanged = before.is_some_and(|b| b.data == after.data && b.list == after.list);
+    if unchanged && !files.fills(source) {
+        write(out, source);
+        return Ok(());
+    }
+    // BAE could not write it before and can now: all of it anew.
+    if before.is_some_and(|b| b.data.starts_with(super::write::MARK)) && !unchanged {
+        write(out, after);
+        return Ok(());
+    }
+    // Groups, items and layers have more in them than BAE knows. A single
+    // property (`tdbs` and the lists around it), text and what BAE did not
+    // write before are written as they are now.
+    let grouped = match kind(source) {
+        Some(b"tdgp") => true,
+        Some(b"tdbs" | b"om-s" | b"otst" | b"btds" | b"GCst" | b"aRbs" | b"btdk") => false,
+        Some(_) => before.is_some(),
+        None => false,
+    };
+    if !grouped || source.list != after.list {
+        match (before, source.list) {
+            (Some(before), None) if after.list.is_none() => {
+                let mut data = Vec::with_capacity(source.data.len());
+                leaf(&mut data, &source.id, source.data, before.data, after.data);
+                write(
+                    out,
+                    &Chunk {
+                        data: &data,
+                        ..source.clone()
+                    },
+                );
+            }
+            // A property's name in AE's language, and what is on or off in a
+            // group whose switches are as they always are.
+            (None, None) if source.is(b"tdsn") && unnamed(after.data) => write(out, source),
+            (None, None) if source.is(b"tdsb") && after.data == [0, 0, 0, 1] => write(out, source),
+            _ => write(out, after),
+        }
+        return Ok(());
+    }
+    out.extend_from_slice(&source.id);
+    let size = out.len();
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(source.list.as_ref().map_or(&[][..], |l| l));
+    let was = before.map_or((&[][..], &[][..]), |b| (b.data, &b.children[..]));
+    merge(
+        out,
+        &units(source.data, &source.children)?,
+        &units(was.0, was.1)?,
+        &units(after.data, &after.children)?,
+        files,
+    )?;
+    finish(out, size)
 }
 
 // These structures mix model fields with private AE fields. Copy whole
 // numbers (including zero bytes) but only changed bits of packed switches.
-fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8]) -> Result<()> {
+fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8]) {
     let ranges: &[(usize, usize)] = match tag {
         b"head" => &[(12, 4), (16, 4)],
         b"idta" => &[(58, 1)],
         b"ldta" => &[
+            (139, 1),
             (5, 1),
             (8, 4),
             (12, 8),
@@ -401,6 +750,9 @@ fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8
             (160, 4),
         ],
         b"cdta" => &[
+            (0, 2),
+            (2, 2),
+            (164, 8),
             (4, 8),
             (28, 8),
             (36, 8),
@@ -422,31 +774,31 @@ fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8
             (38, 8),
             (50, 4),
             (58, 4),
-            (63, 1),
-            (73, 1),
-            (97, 1),
-            (99, 1),
             (100, 2),
-            (112, 1),
+            (116, 6),
             (136, 8),
-            (150, 4),
-            (159, 1),
+            (152, 4),
             (160, 8),
-            (208, 4),
+            (168, 4),
+            (172, 4),
+            (176, 4),
+            (180, 4),
+            (188, 4),
+            (192, 4),
+            (204, 8),
         ],
         b"opti" if after.starts_with(b"Soli") => &[(10, 4), (14, 4), (18, 4), (22, 4), (26, 256)],
         b"opti" if after.starts_with(b"png!") => &[(18, 4), (22, 4), (58, 264)],
-        b"tdb4" => &[(12, 4)],
         b"nhed" => &[(15, 1)],
         b"nnhd" => &[(24, 1)],
         b"lhd3" => &[(8, 4), (12, 4), (16, 4), (20, 4), (24, 4), (28, 4)],
-        _ => {
-            out.extend_from_slice(after);
-            return Ok(());
-        }
+        _ => &[],
     };
-    if raw.len() < after.len() || before.len() != after.len() {
-        return Err(format_error("incompatible AE record layout"));
+    // Another kind of record than it was (a footage item's importer), or one
+    // that is BAE's throughout.
+    if ranges.is_empty() || raw.len() < after.len() || before.len() != after.len() {
+        out.extend_from_slice(after);
+        return;
     }
     let at = out.len();
     out.extend_from_slice(raw);
@@ -454,9 +806,12 @@ fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8
     for &(start, len) in ranges {
         let range = start..start + len;
         if after.len() < range.end {
-            return Err(format_error("short AE record"));
+            continue;
         }
-        if before[range.clone()] != after[range.clone()]
+        // All numbers of a comp or a layer go together: the end of a comp's
+        // work area is its duration in AE's file until it is set, a layer's
+        // stretch and AE's way to write it as a fraction are two of them.
+        if (before[range.clone()] != after[range.clone()] || matches!(tag, b"cdta" | b"ldta"))
             && (tag != b"head" || raw[range.clone()] < after[range.clone()])
         {
             dst[range.clone()].copy_from_slice(&after[range]);
@@ -464,18 +819,32 @@ fn leaf(out: &mut Vec<u8>, tag: &[u8; 4], raw: &[u8], before: &[u8], after: &[u8
     }
     let flags: &[usize] = match tag {
         b"idta" => &[23],
-        b"ldta" => &[37, 38, 39],
+        b"ldta" => &[37, 38, 39, 103],
         b"cdta" => &[139],
-        b"tdb4" => &[5, 68, 79, 120],
         _ => &[],
     };
     for &i in flags {
-        if i >= after.len() {
-            return Err(format_error("short flag field"));
+        if i < after.len() {
+            dst[i] ^= (dst[i] ^ after[i]) & (before[i] ^ after[i]);
         }
-        dst[i] ^= (dst[i] ^ after[i]) & (before[i] ^ after[i]);
     }
-    Ok(())
+    // The rest: single bytes.
+    let known = |i: usize| {
+        // Never the id: a comp's own views have other ones here.
+        let id = match tag {
+            b"ldta" => 0..4,
+            b"idta" => 16..20,
+            _ => 0..0,
+        };
+        id.contains(&i)
+            || flags.contains(&i)
+            || ranges.iter().any(|(at, len)| (*at..at + len).contains(&i))
+    };
+    for i in 0..after.len() {
+        if before[i] != after[i] && !known(i) {
+            dst[i] = after[i];
+        }
+    }
 }
 
 /// Stage in the destination directory. On overwrite, back up the exact
