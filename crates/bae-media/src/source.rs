@@ -73,6 +73,9 @@ pub enum MediaError {
         "BAE cannot yet decode H.264 4:2:2 10-bit on Windows. Convert the footage to ProRes or H.264 4:2:0 first."
     )]
     UnsupportedH264422TenBit,
+    /// The selected stream requires the optional shared decoder.
+    #[error("This media requires the optional FFmpeg decoder component.")]
+    DecoderComponentRequired,
     /// The system cannot decode the requested HEVC video.
     #[error(
         "HEVC decoding is unsupported. Check that Windows HEVC Video Extensions are installed."
@@ -386,7 +389,14 @@ impl MediaFormats {
             let source = ImageSequenceSource::open(format, seq, options.sequence_frame_rate)?;
             return Ok(Box::new(source));
         }
-        open(format.as_ref())
+        let result = open(format.as_ref());
+        #[cfg(windows)]
+        if matches!(&result, Err(MediaError::UnsupportedH264422TenBit))
+            && crate::component::installed()
+        {
+            return crate::component::Movies.open(path);
+        }
+        result
     }
 }
 

@@ -46,6 +46,10 @@ use crate::{
 
 static HARDWARE_DECODE: AtomicBool = AtomicBool::new(true);
 
+pub(crate) fn hardware_enabled() -> bool {
+    HARDWARE_DECODE.load(Ordering::Relaxed)
+}
+
 /// The import preference takes effect at the next app launch.
 pub fn set_hardware_decoding(enabled: bool) {
     HARDWARE_DECODE.store(enabled, Ordering::Relaxed);
