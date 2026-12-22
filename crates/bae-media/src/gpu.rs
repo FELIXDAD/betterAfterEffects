@@ -723,16 +723,21 @@ impl MediaGpu {
                 usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            self.ctx.queue().write_texture(
-                tex.as_image_copy(),
-                data,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(stride),
-                    rows_per_image: None,
-                },
-                size,
-            );
+            if stride == row {
+                let full = transfer::TextureRegion::full(&tex);
+                transfer::upload_texture(&self.ctx, &tex, full, &data[..(height * row) as usize])?;
+            } else {
+                self.ctx.queue().write_texture(
+                    tex.as_image_copy(),
+                    data,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(stride),
+                        rows_per_image: None,
+                    },
+                    size,
+                );
+            }
             Ok(tex.create_view(&Default::default()))
         };
         let y = upload(0, fmt, if packed { cw } else { video.width }, video.height)?;
