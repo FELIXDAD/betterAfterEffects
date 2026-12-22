@@ -129,7 +129,7 @@ pub(super) struct NewWindows<'a> {
     /// window only then).
     pub active: bool,
     /// Screen readers' requests come back through the event loop.
-    pub proxy: winit::event_loop::EventLoopProxy<super::UserEvent>,
+    pub proxy: super::Proxy,
 }
 
 #[derive(Default)]
@@ -511,7 +511,7 @@ fn make_window(
         window.theme(),
         Some(new.gpu.limits().max_texture_dimension_2d as usize),
     );
-    state.init_accesskit(event_loop, &window, new.proxy.clone());
+    state.init_accesskit(event_loop, &window, new.proxy.for_window());
     window.set_visible(true);
     let mut info = ViewportInfo::default();
     egui_winit::update_viewport_info(&mut info, ctx, &window, true);

@@ -71,7 +71,7 @@ use bae_platform::single_instance::SingleInstanceError;
 use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, crash};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopClosed, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
 use crate::document::{Document, Outcome};
@@ -253,7 +253,7 @@ fn restart_in_safe_mode() -> Invocation {
     Invocation::with_params(ids::QUIT, serde_json::json!({ "restart_safe": true }))
 }
 
-fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBuf) {
+fn measure_cache_volume(proxy: Proxy, dir: std::path::PathBuf) {
     let _ = std::thread::Builder::new()
         .name("bae-cache-volume".into())
         .spawn(move || {
@@ -528,7 +528,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         });
         app.insert_resource(cache);
         measure_cache_volume(
-            proxy.clone(),
+            Proxy::new(proxy.clone()),
             prefs.current().preview_cache_dir(&dirs.cache),
         );
         app.insert_resource(bae_ui_motion::disk_frames::DiskFrames::new(
@@ -566,7 +566,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     let mut shell = Shell {
         aex_dialog: false,
         app,
-        proxy,
+        proxy: Proxy::new(proxy),
         smoke: global.smoke_test.map(SmokeTest::new),
         window_file,
         window_state,
@@ -691,6 +691,28 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     exit_code
 }
 
+/// Wakes the event loop from anywhere. Clones share winit's own proxy: on
+/// macOS each clone of that one wakes the loop and leaves a run loop source
+/// behind for good, so the loop never slept while something cloned it in
+/// every round.
+#[derive(Clone)]
+struct Proxy(Arc<std::sync::Mutex<EventLoopProxy<UserEvent>>>);
+
+impl Proxy {
+    fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
+        Proxy(Arc::new(std::sync::Mutex::new(proxy)))
+    }
+
+    fn send_event(&self, event: UserEvent) -> Result<(), EventLoopClosed<UserEvent>> {
+        self.0.lock().unwrap().send_event(event)
+    }
+
+    /// For AccessKit, once for each window.
+    fn for_window(&self) -> EventLoopProxy<UserEvent> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
 struct SmokeTest {
     target: u32,
     rendered: u32,
@@ -752,7 +774,7 @@ struct Shell {
     /// The crash recovery copy of the open project (not for smoke tests).
     emergency: Option<crate::emergency::Emergency>,
     app: App,
-    proxy: EventLoopProxy<UserEvent>,
+    proxy: Proxy,
     smoke: Option<SmokeTest>,
     window_file: Option<SettingsFile<WindowState>>,
     window_state: WindowState,
@@ -4137,7 +4159,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // Screen readers (VoiceOver, Narrator) and UI automation read the
                 // labelled widgets through accesskit (issue #116).
                 view.egui_state
-                    .init_accesskit(event_loop, &view.window, self.proxy.clone());
+                    .init_accesskit(event_loop, &view.window, self.proxy.for_window());
                 #[cfg(not(windows))]
                 {
                     view.window.set_visible(true);
