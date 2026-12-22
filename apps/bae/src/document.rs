@@ -2696,9 +2696,11 @@ impl Document {
         let confirmed = online && has_all_of(connection.session().remote_versions(), &docs);
         let hub = online && matches!(sharing.place, SharedPlace::Hub { .. });
         let file = connection.link_notes().file.clone();
+        let alone = !sharing.others_here;
         if online {
             sharing.others_here = !connection.presence().is_empty();
         }
+        let first_came = alone && sharing.others_here;
         sharing.others_unsaved = file.others_unsaved;
         // The folder's edits are all here: is there something nobody saved?
         let recovered = sharing.recovering && online && connection.behind(&docs).is_empty();
@@ -2735,6 +2737,9 @@ impl Document {
                 &versions.line,
                 &mut self.lines,
             ));
+        if first_came {
+            self.project.merge_ahead();
+        }
         // Branches someone made or deleted, sublayers added to them.
         let refreshed =
             self.lines

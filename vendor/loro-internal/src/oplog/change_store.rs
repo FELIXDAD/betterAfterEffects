@@ -880,6 +880,35 @@ impl ChangeStore {
         }
     }
 
+    // BAE patch: see BAE-PATCH.md (9).
+    /// [`Self::visit_all_changes`] for the next `limit` blocks, from the start or
+    /// from where the last call says to go on.
+    pub(crate) fn visit_some(
+        &self,
+        from: Option<ID>,
+        limit: usize,
+        mut f: impl FnMut(&Change),
+    ) -> Option<ID> {
+        if from.is_none() {
+            self.ensure_block_loaded_in_range(Bound::Unbounded, Bound::Unbounded);
+        }
+        let mut inner = self.inner.lock();
+        let blocks = from.map_or(Bound::Unbounded, Bound::Included);
+        let blocks = inner.mem_parsed_kv.range_mut((blocks, Bound::Unbounded));
+        for (i, (id, block)) in blocks.enumerate() {
+            if i == limit {
+                return Some(*id);
+            }
+            if let Err(err) = block.ensure_changes(&self.arena) {
+                warn!(block_id = ?id, ?err, "failed to parse change block");
+                self.parse_failures.record(*id, &err);
+                continue;
+            }
+            block.content.try_changes().unwrap().iter().for_each(&mut f);
+        }
+        None
+    }
+
     fn build_root_history_names(&self) -> RootHistoryNamesState {
         let mut names = FxHashSet::default();
         let mut name_bytes = 0;

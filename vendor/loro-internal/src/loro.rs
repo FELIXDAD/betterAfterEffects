@@ -3891,6 +3891,31 @@ impl LoroDoc {
         self.oplog.lock().free_history_cache();
     }
 
+    // BAE patch: see BAE-PATCH.md (9).
+    /// Builds, a step at a time, what the first import of changes made beside
+    /// this document's own needs of its whole history (who set each key of a map,
+    /// the operations on trees in order), which that import would otherwise stop
+    /// for. For a thread of its own: each step holds the document for no longer
+    /// than `max_blocks` change blocks or `max_ops` operations on trees take. What
+    /// is built stays, and takes in every change made from then on.
+    ///
+    /// [`ExportFlushStep::Busy`]: a transaction has operations, call again later.
+    pub fn prepare_to_merge_step(&self, max_blocks: usize, max_ops: usize) -> ExportFlushStep {
+        let txn = self.txn.lock();
+        if txn.as_ref().is_some_and(|txn| !txn.is_empty()) {
+            return ExportFlushStep::Busy;
+        }
+        let oplog = self.oplog.lock();
+        if self.is_detached() || oplog.is_shallow() {
+            return ExportFlushStep::Done;
+        }
+        if oplog.prepare_to_merge_step(max_blocks, max_ops) {
+            ExportFlushStep::More
+        } else {
+            ExportFlushStep::Done
+        }
+    }
+
     /// Free the cached diff calculator that is used for checkout.
     pub fn free_diff_calculator(&self) {
         *self.diff_calculator.lock() = DiffCalculator::new(true);
