@@ -2568,6 +2568,12 @@ impl Effect for AexEffect {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // (A frame planned before the plug-in failed.)
+        if let Some(own) = &self.own
+            && self.gave_up.load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return own.effect.item().render(ctx, params, input, output_roi);
+        }
         match self.render_cpu(ctx, params, input, output_roi) {
             Ok(image) => Ok(image),
             Err(e) => {
@@ -2978,6 +2984,10 @@ mod tests {
         let registered = definitions.snapshot().get(&id).unwrap().clone();
         assert!(registered.plugin.is_none());
         assert!(effects.snapshot().get(&id).unwrap().def().plugin.is_none());
+        // A frame that was planned with the plug-in's: it is not started again.
+        bae_render::testing::render_effect(&gpu, &*effect, &params, &input, rect).unwrap();
+        assert_eq!(RENDERED.load(Ordering::Relaxed), 2);
+        assert!(bae_render::effect::take_effect_failures().is_empty());
         // Whoever has the plug-in's still, gets it too.
         let (now, same) = effect.resolve_alias(&instance).unwrap();
         assert!(now.def().plugin.is_none() && same == instance);

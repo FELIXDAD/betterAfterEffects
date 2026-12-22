@@ -558,9 +558,58 @@ impl Scan {
     }
 }
 
-/// Effects BAE has of its own that do not look like AE's: where AE is installed,
-/// its plug-in renders them (`docs/effects/ae-accuracy.md` has the numbers).
-const PLUGIN_FIRST: &[&str] = &["CC Particle World"];
+/// Effects BAE has of its own that do not look like AE's, and that AE's plug-ins
+/// draw in BAE as they do in AE: where AE is installed, those render them
+/// (`docs/effects/ae-accuracy.md` has the numbers and the times). Not here: CC
+/// Light Burst 2.5 and CC Mr. Mercury, whose plug-ins take seconds a frame.
+const PLUGIN_FIRST: &[&str] = &[
+    "CC Ball Action",
+    "CC Bend It",
+    "CC Bender",
+    "CC Blobbylize",
+    "CC Bubbles",
+    "CC Burn Film",
+    "CC Cylinder",
+    "CC Drizzle",
+    "CC Environment",
+    "CC Flo Motion",
+    "CC Glass",
+    "CC Glass Wipe",
+    "CC Glue Gun",
+    "CC Griddler",
+    "CC Hair",
+    "CC Kaleida",
+    "CC Lens",
+    "CC Light Rays",
+    "CC Light Wipe",
+    "CC Mr. Smoothie",
+    "CC PS Classic",
+    "CC PS LE Classic",
+    "CC Page Turn",
+    "CC Particle Systems II",
+    "CC Particle World",
+    "CC Pixel Polly",
+    "CC Plastic",
+    "CC Radial Blur",
+    "CC Rain",
+    "CC Scale Wipe",
+    "CC Scatterize",
+    "CC Smear",
+    "CC Snow",
+    "CC Sphere",
+    "CC Split",
+    "CC Split 2",
+    "CC Spotlight",
+    "CC Star Burst",
+    "CC Vector Blur",
+    "CS BlockLoad",
+    "CS Color Neutralizer",
+    "CS HexTile",
+    "CS Threads",
+    "CS Vignette",
+    "CSRainfall",
+    "CSSnowfall",
+];
 
 /// Registers one effect; `false` when BAE has its own.
 fn register(
