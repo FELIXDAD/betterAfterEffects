@@ -114,7 +114,9 @@ AE 工程能进来，也能回去。让团队里只用 AE 的人照常工作，�
 - 带“分组对齐”的预设以前套用失败（值是三维的，属性是二维的），现在能套。
 - 预设里单独保存的文字动画属性（路径里有动画器和选择器的编号）放进新的动画器，和 AE 一样每次新建；AE 26.2.1 自己套 Blue Flash、Twisty Ribbons 会报错并丢掉一部分属性。
 - 三维文字之前的属性名 `ADBE Text Position`、`ADBE Text Scale`、`ADBE Text Anchor Point` 按现在的读（AE 26.2.1 也这样，缩放的 Z 是 100）。
-- Legacy 文件夹 25 个文字预设和 AE 逐帧对过，10 个一致，其余 15 个还有差别没查（Contract - Expand、Front - Back、Frontside - Backside、Outgoing - Incoming、Twisty Ribbons 等）。
+- CS6 以前的预设把文字和表达式存成另一种写法（带名字的键、`expr` 块），现在都读：每段文字的样式、段落、文本框、描边、表达式。以前只读第一段的几样，表达式全丢。
+- 关键帧按第一个对齐到播放头，文字动画器里的也算；时间不再吸到整帧（AE 26.2.1 也不吸）。
+- Legacy 文件夹 25 个文字预设和 AE 逐帧对过：18 个一致；Bars Blinky、Green Dots 用 `wiggle()`，种子不公开，图案不同；其余 5 个只在边缘差几十到三百多个像素（Inflammation 是很粗的描边，见描边）。
 
 ### 工程旁边的素材（2026-12-22）
 
