@@ -188,7 +188,7 @@ impl Command for AddStroke {
         for (attr, v) in values {
             set(tx, &stroke, attr, v)?;
         }
-        if let Some(timing) = timing(&p.times, n_points) {
+        if let Some(timing) = drawn_timing(&p.times, n_points) {
             set(tx, &stroke, "timing", Value::FloatList(timing))?;
         }
         for (attr, v) in [
@@ -235,7 +235,7 @@ impl Command for AddStroke {
 /// The `timing` of a stroke of `n` points drawn at `times`: pairs of the part
 /// of the time and the point. `None` where an even speed says the same, or the
 /// times do not go with the points.
-fn timing(times: &[f64], n: usize) -> Option<Vec<f64>> {
+fn drawn_timing(times: &[f64], n: usize) -> Option<Vec<f64>> {
     let total = *times.last()?;
     let ordered = times.is_sorted() && times.first() == Some(&0.0);
     (n > 2 && times.len() == n && ordered && total > 0.0 && total.is_finite()).then(|| {
