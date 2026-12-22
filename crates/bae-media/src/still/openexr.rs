@@ -319,7 +319,7 @@ fn zip_half_rows_overwrite_reused_pixels_including_partial_blocks() {
         let ptr = old.as_ptr();
         let (frame, _) = decode(&path, Cursor::new(&bytes), None, old).unwrap();
         assert_eq!(ptr, frame.data.as_ptr());
-        for (i, pixel) in frame.data.chunks_exact(8).enumerate() {
+        for (i, pixel) in frame.data.as_chunks::<8>().0.iter().enumerate() {
             let (r, g, b, a) = sample(Vec2(i % size.0, i / size.0));
             let values = [r, g, b, if alpha { a } else { f16::ONE }];
             assert_eq!(pixel, bytemuck::bytes_of(&values));
