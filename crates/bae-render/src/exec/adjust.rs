@@ -3,6 +3,7 @@
 //! the adjustment layer's coverage.
 
 use bae_gpu::wgpu;
+use bae_gpu::wgpu::util::DeviceExt;
 use rustc_hash::FxHashMap;
 
 use crate::source::{GpuImage, ImageAlpha};
@@ -127,7 +128,7 @@ fn image_params(image: &GpuImage) -> [f32; 8] {
 pub(crate) fn encode(
     pipelines: &mut Option<MixPipelines>,
     device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    weight: Option<f32>,
     encoder: &mut wgpu::CommandEncoder,
     format: wgpu::TextureFormat,
     target: &GpuImage,
@@ -138,19 +139,16 @@ pub(crate) fn encode(
         target.rect.x0 as f32,
         target.rect.y0 as f32,
         target.pixel_scale as f32,
-        0.0,
+        weight.unwrap_or(-1.),
     ];
     for image in [base, over, cover] {
         params.extend(image_params(image));
     }
-    let bytes: Vec<u8> = params.iter().flat_map(|v| v.to_le_bytes()).collect();
-    let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+    let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("bae-render.adjust"),
-        size: bytes.len() as u64,
-        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
+        contents: bytemuck::cast_slice(&params),
+        usage: wgpu::BufferUsages::UNIFORM,
     });
-    queue.write_buffer(&uniform, 0, &bytes);
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bae-render.adjust"),
         layout: &pipelines.layout,

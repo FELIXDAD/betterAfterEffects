@@ -87,6 +87,67 @@ struct GpuModel {
     materials: Vec<GpuMaterial>,
 }
 
+/// Single-pass attachments. Only the resolved colour and depth data survive
+/// the pass. On tile GPUs the multisampled textures can stay in tile memory.
+struct Attachments {
+    size: [u32; 2],
+    format: wgpu::TextureFormat,
+    count: u32,
+    depth: wgpu::TextureView,
+    msaa: Option<[wgpu::TextureView; 2]>,
+}
+
+impl Attachments {
+    fn new(device: &wgpu::Device, size: [u32; 2], format: wgpu::TextureFormat, count: u32) -> Self {
+        let attachment = |format| {
+            device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some("bae-render.mesh.transient"),
+                    size: wgpu::Extent3d {
+                        width: size[0],
+                        height: size[1],
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: count,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::TRANSIENT_ATTACHMENT,
+                    view_formats: &[],
+                })
+                .create_view(&Default::default())
+        };
+        Self {
+            size,
+            format,
+            count,
+            depth: attachment(DEPTH),
+            msaa: (count > 1).then(|| [attachment(format), attachment(DEPTH_OUT)]),
+        }
+    }
+
+    fn color<'a>(
+        &'a self,
+        slot: usize,
+        output: &'a wgpu::TextureView,
+    ) -> Option<wgpu::RenderPassColorAttachment<'a>> {
+        let (view, resolve_target, store) = match &self.msaa {
+            Some(msaa) => (&msaa[slot], Some(output), wgpu::StoreOp::Discard),
+            None => (output, None, wgpu::StoreOp::Store),
+        };
+        Some(wgpu::RenderPassColorAttachment {
+            view,
+            depth_slice: None,
+            resolve_target,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                store,
+            },
+        })
+    }
+}
+
 /// The mesh pipelines (per working format) and the models uploaded.
 pub(crate) struct MeshPipelines {
     module: wgpu::ShaderModule,
@@ -94,12 +155,12 @@ pub(crate) struct MeshPipelines {
     material_layout: wgpu::BindGroupLayout,
     env_layout: wgpu::BindGroupLayout,
     pipeline_layout: wgpu::PipelineLayout,
-    pipelines: FxHashMap<(wgpu::TextureFormat, Option<wgpu::Face>), wgpu::RenderPipeline>,
+    pipelines: FxHashMap<(wgpu::TextureFormat, Option<wgpu::Face>, u32), wgpu::RenderPipeline>,
     sampler: wgpu::Sampler,
     /// Untextured materials sample it.
     white: Option<wgpu::TextureView>,
     models: FxHashMap<usize, GpuModel>,
-    depth: Option<([u32; 2], wgpu::TextureView)>,
+    attachments: Option<Attachments>,
     env: EnvPipelines,
     /// Bound when no environment light has a picture.
     no_env: wgpu::TextureView,
@@ -274,7 +335,7 @@ impl MeshPipelines {
             sampler,
             white: None,
             models: FxHashMap::default(),
-            depth: None,
+            attachments: None,
             env: EnvPipelines::new(device),
             no_env,
             shadow: None,
@@ -289,7 +350,10 @@ impl MeshPipelines {
 
     /// Compiles the pipelines for `format` (the warm-up).
     pub(crate) fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        self.pipeline(device, format, None);
+        self.pipeline(device, format, None, 1);
+        if format == wgpu::TextureFormat::Rgba16Float {
+            self.pipeline(device, format, None, 4);
+        }
         self.env.warm(device, format);
         self.shadow_pipeline(device);
         self.caster_pipeline(device);
@@ -587,51 +651,57 @@ impl MeshPipelines {
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         cull: Option<wgpu::Face>,
+        count: u32,
     ) -> &wgpu::RenderPipeline {
         let (module, layout) = (&self.module, &self.pipeline_layout);
-        self.pipelines.entry((format, cull)).or_insert_with(|| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("bae-render.mesh"),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module,
-                    entry_point: Some("vs_mesh"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(vertex_layout())],
-                },
-                primitive: wgpu::PrimitiveState {
-                    cull_mode: cull,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH,
-                    depth_write_enabled: Some(cull.is_none()),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
-                }),
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some("fs_mesh"),
-                    compilation_options: Default::default(),
-                    targets: &[
-                        Some(wgpu::ColorTargetState {
-                            format,
-                            blend: cull.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                        Some(wgpu::ColorTargetState {
-                            format: DEPTH_OUT,
-                            blend: None,
-                            write_mask: wgpu::ColorWrites::ALL,
-                        }),
-                    ],
-                }),
-                multiview_mask: None,
-                cache: None,
+        self.pipelines
+            .entry((format, cull, count))
+            .or_insert_with(|| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some("bae-render.mesh"),
+                    layout: Some(layout),
+                    vertex: wgpu::VertexState {
+                        module,
+                        entry_point: Some("vs_mesh"),
+                        compilation_options: Default::default(),
+                        buffers: &[Some(vertex_layout())],
+                    },
+                    primitive: wgpu::PrimitiveState {
+                        cull_mode: cull,
+                        ..Default::default()
+                    },
+                    depth_stencil: Some(wgpu::DepthStencilState {
+                        format: DEPTH,
+                        depth_write_enabled: Some(cull.is_none()),
+                        depth_compare: Some(wgpu::CompareFunction::Greater),
+                        stencil: wgpu::StencilState::default(),
+                        bias: wgpu::DepthBiasState::default(),
+                    }),
+                    multisample: wgpu::MultisampleState {
+                        count,
+                        ..Default::default()
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module,
+                        entry_point: Some("fs_mesh"),
+                        compilation_options: Default::default(),
+                        targets: &[
+                            Some(wgpu::ColorTargetState {
+                                format,
+                                blend: cull.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            }),
+                            Some(wgpu::ColorTargetState {
+                                format: DEPTH_OUT,
+                                blend: None,
+                                write_mask: wgpu::ColorWrites::ALL,
+                            }),
+                        ],
+                    }),
+                    multiview_mask: None,
+                    cache: None,
+                })
             })
-        })
     }
 
     /// The model's GPU data (uploaded on first use; models gone are dropped).
@@ -795,33 +865,6 @@ impl MeshPipelines {
             },
         );
         key
-    }
-
-    /// A depth texture as large as `size` (reused while it fits).
-    fn depth(&mut self, device: &wgpu::Device, size: [u32; 2]) -> wgpu::TextureView {
-        if let Some((s, view)) = &self.depth
-            && *s == size
-        {
-            return view.clone();
-        }
-        let view = device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("bae-render.mesh.depth"),
-                size: wgpu::Extent3d {
-                    width: size[0],
-                    height: size[1],
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: DEPTH,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            })
-            .create_view(&Default::default());
-        self.depth = Some((size, view.clone()));
-        view
     }
 }
 
@@ -1098,8 +1141,14 @@ pub(crate) fn encode(
 ) -> usize {
     let p = pipelines.get_or_insert_with(|| MeshPipelines::new(device));
     let size = target.texture_size();
-    let depth = p.depth(device, size);
-    p.pipeline(device, format, None);
+    // RGBA32F has no portable hardware resolve. The graph supersamples
+    // those projects at four subpixel positions instead.
+    let samples = if node.msaa && format == wgpu::TextureFormat::Rgba16Float {
+        4
+    } else {
+        1
+    };
+    p.pipeline(device, format, None, samples);
     let shadows = light_shadows(node);
     let (light_maps, map_draws) = if shadows.is_empty() {
         (p.no_light_map.clone(), 0)
@@ -1182,26 +1231,25 @@ pub(crate) fn encode(
     if !transparent.is_empty() {
         transparent.sort_by(|a, b| b.0.total_cmp(&a.0));
         for face in [wgpu::Face::Front, wgpu::Face::Back] {
-            p.pipeline(device, format, Some(face));
+            p.pipeline(device, format, Some(face), samples);
         }
     }
     let [w, h] = target.texel_size();
-    let attachment = |view| {
-        Some(wgpu::RenderPassColorAttachment {
-            view,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations {
-                load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                store: wgpu::StoreOp::Store,
-            },
-        })
-    };
+    if p.attachments
+        .as_ref()
+        .is_none_or(|a| (a.size, a.format, a.count) != (size, format, samples))
+    {
+        p.attachments = Some(Attachments::new(device, size, format, samples));
+    }
+    let attachments = p.attachments.as_ref().unwrap();
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("bae-render.mesh"),
-        color_attachments: &[attachment(&target.view), attachment(&depth_out.view)],
+        color_attachments: &[
+            attachments.color(0, &target.view),
+            attachments.color(1, &depth_out.view),
+        ],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-            view: &depth,
+            view: &attachments.depth,
             depth_ops: Some(wgpu::Operations {
                 load: wgpu::LoadOp::Clear(0.0),
                 store: wgpu::StoreOp::Discard,
@@ -1214,7 +1262,7 @@ pub(crate) fn encode(
     });
     pass.set_viewport(0.0, 0.0, w.max(1) as f32, h.max(1) as f32, 0.0, 1.0);
     pass.set_scissor_rect(0, 0, w.max(1), h.max(1));
-    pass.set_pipeline(&p.pipelines[&(format, None)]);
+    pass.set_pipeline(&p.pipelines[&(format, None, samples)]);
     let mut count = map_draws;
     for (key, frame, env_group) in &draws {
         pass.set_bind_group(0, frame, &[]);
@@ -1246,7 +1294,7 @@ pub(crate) fn encode(
             } else {
                 wgpu::Face::Back
             };
-            pass.set_pipeline(&p.pipelines[&(format, Some(cull))]);
+            pass.set_pipeline(&p.pipelines[&(format, Some(cull), samples)]);
             draw_part(&mut pass, part, material);
             count += 1;
         }

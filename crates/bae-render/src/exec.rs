@@ -722,13 +722,18 @@ pub(crate) fn execute(
                         .clone()
                         .ok_or_else(|| RenderError::Other("mix input missing".into()))
                 };
-                let images = [input(mix.base)?, input(mix.over)?, input(mix.coverage)?];
+                use crate::graph::MixCoverage;
+                let (cover, weight) = match mix.coverage {
+                    MixCoverage::Alpha(id) => (id, None),
+                    MixCoverage::Weight(w) => (mix.base, Some(w)),
+                };
+                let images = [input(mix.base)?, input(mix.over)?, input(cover)?];
                 let target = pool.acquire(device, format, node_pixels(node), node.pixel_scale)?;
                 let mix = ctx.pipelines.mix();
                 adjust::encode(
                     &mut mix.lock(),
                     device,
-                    gpu.queue(),
+                    weight,
                     &mut encoder,
                     format,
                     &target,
@@ -1064,6 +1069,7 @@ pub(crate) fn execute(
             *u = u.saturating_sub(1);
             if *u == 0 {
                 outputs[id.index()] = None;
+                ctx.mesh_depths.remove(&id.index());
             }
         });
     }
@@ -1786,7 +1792,7 @@ impl ExecCtx<'_> {
                     (a * s) as f32,
                     (b * s) as f32,
                     ((a * x0 + b * y0) * s + c) as f32,
-                    if o.orthographic { 2.0 } else { 1.0 },
+                    (if o.orthographic { 2.0 } else { 1.0 }) * if o.behind { -1.0 } else { 1.0 },
                 ];
                 let [dw, dh] = depth.texel_size();
                 data.matte = [
