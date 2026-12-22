@@ -150,11 +150,29 @@ struct OwnDelete {
 
 /// The latest [`OwnDeletes::KEEP`] deletes this client made since the
 /// sublayer was loaded, by node.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct OwnDeletes {
     by_node: FxHashMap<TreeID, OwnDelete>,
     /// Oldest first, to forget the oldest.
     order: std::collections::VecDeque<TreeID>,
+}
+
+/// A remote batch merged into a private fork, for atomic publication by
+/// [crate::Stage::install_import]. The live document stays editable.
+#[derive(Debug)]
+pub struct PreparedImport {
+    pub(crate) layer: Sublayer,
+    pub(crate) changes: Vec<Change>,
+    base: VersionVector,
+    peer: u64,
+}
+
+impl PreparedImport {
+    pub(crate) fn matches(&self, live: &Sublayer) -> bool {
+        live.doc.peer_id() == self.peer
+            && live.version() == self.base
+            && matches!(live.doc.export_pending_updates(), Ok(None))
+    }
 }
 
 impl OwnDeletes {
@@ -567,6 +585,43 @@ impl Sublayer {
                     self.meta.insert(k.clone(), v.to_string());
                 }
             }
+        }
+    }
+
+    /// Pin the indexes cheaply. Both Loro import and the structural mirror
+    /// rebuild run on the caller's worker. Loro forks omit causally pending
+    /// updates: never replace a document that still has any.
+    pub fn prepare_import(
+        &self,
+    ) -> impl FnOnce(&[Vec<u8>]) -> Result<PreparedImport> + Send + use<> {
+        let base = self.version();
+        let peer = self.doc.peer_id();
+        let doc = self.doc.clone();
+        let version = doc.state_frontiers();
+        let mirror = self.mirror();
+        let meta = self.meta.clone();
+        let own_deletes = self.own_deletes.clone();
+        move |blobs| {
+            let doc = doc.fork_at(&version)?;
+            doc.set_record_timestamp(true);
+            let mut layer = Self {
+                tree: doc.get_tree(TREE),
+                doc,
+                id: mirror.id,
+                by_path: mirror.by_path,
+                nodes: mirror.nodes,
+                kids: mirror.kids,
+                orders: mirror.orders,
+                meta,
+                own_deletes,
+            };
+            let changes = layer.import_batch(blobs)?;
+            Ok(PreparedImport {
+                layer,
+                changes,
+                base,
+                peer,
+            })
         }
     }
 

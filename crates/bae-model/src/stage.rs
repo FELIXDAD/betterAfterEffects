@@ -750,6 +750,31 @@ impl Stage {
         }))
     }
 
+    /// Publish a prepared batch only against its original sublayer. A local
+    /// edit racing preparation needs another merge, never a replacement.
+    /// The caller can release the old tree off the UI thread.
+    pub fn install_import(
+        &mut self,
+        prepared: &mut crate::PreparedImport,
+    ) -> Result<Option<StageEvent>> {
+        let id = prepared.layer.id().clone();
+        let Some(live) = self.sublayers.get_mut(&id) else {
+            return Ok(None);
+        };
+        if !prepared.matches(live) {
+            return Ok(None);
+        }
+        prepared.layer.doc().set_peer_id(live.doc().peer_id())?;
+        std::mem::swap(live, &mut prepared.layer);
+        Ok(Some(self.publish(StageEvent {
+            origin: EventOrigin::Remote,
+            author: None,
+            sublayers: vec![id],
+            changes: std::mem::take(&mut prepared.changes),
+            notes: Vec::new(),
+        })))
+    }
+
     /// Moves a stage built from mirrors ([`crate::Sublayer::from_mirror`],
     /// a background reader's) to `mirror`, a later or earlier mirror of the
     /// same sublayer, and publishes what changed.

@@ -270,6 +270,7 @@ pub struct Sharing {
     connection: Option<Connection>,
     client: ClientId,
     wake: Arc<dyn Fn() + Send + Sync>,
+    imports: bae_sync::history::BackgroundImports,
     /// Others' edits meeting ours, online and after a reconnect (spec 6.4).
     conflicts: ConflictTracker,
     /// An online hub has had more of some document than the link gets for
@@ -2178,6 +2179,7 @@ impl Document {
             connection: Some(connection),
             client,
             wake,
+            imports: Default::default(),
             conflicts: ConflictTracker::new(&self.project.stage, conflict_config(self.catch_up)),
             online: false,
             online_since: None,
@@ -2536,7 +2538,23 @@ impl Document {
             &versions.line,
             &mut self.lines,
         );
+        let completed = sharing.imports.poll(&mut docs);
+        docs.defer_imports(&mut sharing.imports);
         let mut outcome = connection.pump(&mut docs);
+        match completed {
+            Ok(Some(event)) if !event.is_empty() => outcome.events.insert(0, event),
+            Ok(_) => {}
+            Err(error) => outcome.errors.push(error),
+        }
+        let mut docs = ProjectDocs::with_lines(
+            &mut self.project.stage,
+            &mut versions.history,
+            &versions.line,
+            &mut self.lines,
+        );
+        sharing
+            .imports
+            .start(&mut docs, sharing.wake.clone(), &mut outcome);
         if connection.access() != Access::Unknown {
             sharing.access = connection.access();
         }

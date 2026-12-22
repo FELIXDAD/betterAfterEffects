@@ -35,6 +35,8 @@ use crate::ops::Walker;
 use crate::protocol::DocKey;
 
 mod auto;
+mod imports;
+pub use imports::BackgroundImports;
 
 pub use auto::{AutoSnapshotStats, AutoSnapshots, Retention, RetentionTier, auto_snapshot_name};
 
@@ -2198,6 +2200,7 @@ impl Placement {
 /// [`crate::SyncSession`]; with [`ProjectDocs::with_lines`], every branch too.
 #[derive(Debug)]
 pub struct ProjectDocs<'a> {
+    imports: Option<&'a mut BackgroundImports>,
     pub stage: &'a mut Stage,
     pub history: &'a mut History,
     /// The line in `stage` and the idle ones.
@@ -2221,6 +2224,7 @@ impl<'a> ProjectDocs<'a> {
             stage,
             history,
             lines: None,
+            imports: None,
         }
     }
 
@@ -2235,7 +2239,14 @@ impl<'a> ProjectDocs<'a> {
             stage,
             history,
             lines: Some((line, lines)),
+            imports: None,
         }
+    }
+
+    /// Leave expensive active-line merges for a desktop worker. Other users
+    /// of DocSet (relay, command-line and shutdown) stay synchronous.
+    pub fn defer_imports(&mut self, imports: &'a mut BackgroundImports) {
+        self.imports = Some(imports);
     }
 
     fn active(&self) -> &Line {
@@ -2335,6 +2346,13 @@ impl DocSet for ProjectDocs<'_> {
         doc: &DocKey,
         batch: &[(VersionVector, Vec<u8>)],
     ) -> Result<Imported, SyncError> {
+        if let Route::Stage(id) = self.route(doc)
+            && let Some(imports) = &mut self.imports
+            && let Some(layer) = self.stage.sublayer(id)
+            && imports.defer(doc, &layer.version(), batch)
+        {
+            return Ok(Imported::Done(None));
+        }
         let blobs: Vec<Vec<u8>> = batch.iter().map(|(_, d)| d.clone()).collect();
         match self.route(doc) {
             Route::History => {

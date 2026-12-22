@@ -181,7 +181,11 @@ fn shared_folder_matrix() {
     if let Ok(ms) = std::env::var("BAE_TEST_POINTER_MS") {
         return cadence(&mut a, &mut b, y, ms.parse().unwrap());
     }
+    let paste_only = std::env::var_os("BAE_TEST_PASTE_ONLY").is_some();
     for (k, kind) in ["A", "B", "C"].into_iter().enumerate() {
+        if paste_only {
+            break;
+        }
         let mut measurements = Samples::default();
         let mut c = cache(&a, &comp);
         let base = 100 * (k + 1);
@@ -255,6 +259,11 @@ fn shared_folder_matrix() {
         d.latencies.push(ms(start));
     }
     d.print("D");
+    if paste_only {
+        a.stop_sharing();
+        b.stop_sharing();
+        return;
+    }
     a.work_offline();
     b.work_offline();
     let mut c = cache(&a, &comp);
