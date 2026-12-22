@@ -1568,8 +1568,10 @@ struct Caster {
 /// Whether a layer's effect input includes its placement in the composition.
 /// A collapsed pre-comp with effects is already placed (`crate::collapse`).
 pub fn comp_space_effects(layer: &RenderLayer) -> bool {
+    let vector = matches!(&layer.content, LayerContent::Custom(c)
+        if c.provider == crate::input::VECTOR_FOOTAGE_PROVIDER);
     let kind = crate::effect::LayerKind::of(&layer.content);
-    bae_model::effect::effects_in_comp_space(kind.as_str(), false)
+    bae_model::effect::effects_in_comp_space(kind.as_str(), vector && layer.continuous)
 }
 
 /// The content of a layer, planned: its bounds (in layer texel units) and how

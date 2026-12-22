@@ -1729,7 +1729,11 @@ impl Command for SetLayerAttr {
             };
         for l in &p.layers {
             tx.stage().require_prim(l)?;
+            let in_comp = crate::effect::effects_in_comp_space(tx.stage(), l);
             set(tx, l, &p.attr, p.value.clone())?;
+            if p.attr == "collapse_transformation" {
+                crate::source_size::collapsed(tx, l, in_comp)?;
+            }
             if enable_master && let Some(comp) = query::owning_comp(tx.stage(), l) {
                 set(tx, &comp, &p.attr, Value::Bool(true))?;
             }

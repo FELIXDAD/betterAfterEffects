@@ -2977,6 +2977,68 @@ fn eased_anchor_and_effect_points_move_as_in_ae() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_collapsed_points.jsx: AE keeps the effect points of a pre-comp layer
+/// as fractions of the pre-comp's size, and of the comp's when the layer is
+/// collapsed. They come in with AE's numbers, and come back from BAE's own
+/// `.aep`. Values from AE.
+#[test]
+fn effect_points_of_collapsed_pre_comps_are_aes() {
+    fn check(r: &Run, report: &ImportReport) {
+        let mut seen = 0;
+        for comp in &report.comps {
+            for layer in r.stage.children(&comp.child("layers").unwrap()) {
+                let Some(Value::String(name)) = r.value(layer.as_str(), "name") else {
+                    continue;
+                };
+                if !["collapsed", "plain"].contains(&name.as_str()) {
+                    continue;
+                }
+                seen += 1;
+                let collapsed = r.value(layer.as_str(), "collapse_transformation");
+                assert_eq!(collapsed == Some(Value::Bool(true)), name == "collapsed");
+                let effects = r.stage.children(&layer.child("effects").unwrap());
+                let point = |n: usize| {
+                    let view = r.stage.prim(&effects[n]).unwrap();
+                    view.attr("param:0001").cloned().unwrap()
+                };
+                let keys: Vec<_> = point(0)
+                    .keyframes
+                    .values()
+                    .map(|k| k.value.clone())
+                    .collect();
+                let still = point(1).value.unwrap();
+                for (v, ae) in keys.iter().chain([&still]).zip([
+                    [300.0, 120.0],
+                    [1200.0, 700.0],
+                    [1500.0, 90.0],
+                ]) {
+                    let Value::Vec2([x, y]) = v else {
+                        panic!("{v:?}")
+                    };
+                    let near = (x - ae[0]).abs() < 1e-3 && (y - ae[1]).abs() < 1e-3;
+                    assert!(near, "{name}: {v:?}, AE {ae:?}");
+                }
+            }
+        }
+        assert_eq!(seen, 2);
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "collapsed_points");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("collapsed_points"));
+    let dir = tempdir();
+    let file = dir.join("collapsed_points_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+        std::fs::copy(&file, keep.join("collapsed_points_bae.aep")).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.

@@ -551,12 +551,13 @@ pub fn instance_default(
     }
 }
 
-/// A layer's effect input is comp-sized for shapes, text and collapsed
-/// pre-comps, even when an imported layer also carries a source reference.
+/// A layer's effect input is comp-sized for shapes, text, collapsed pre-comps
+/// and continuously rasterized vector footage, even when an imported layer
+/// also carries a source reference.
 pub fn effects_in_comp_space(stage: &Stage, layer: &PrimPath) -> bool {
     stage
         .prim(layer)
-        .is_some_and(|v| bae_model::effect::layer_effects_in_comp_space(&v))
+        .is_some_and(|v| bae_model::effect::layer_effects_in_comp_space(stage, &v))
 }
 
 /// Dimensions used to resolve relative effect point defaults.

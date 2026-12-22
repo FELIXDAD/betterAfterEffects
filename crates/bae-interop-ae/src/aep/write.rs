@@ -785,9 +785,15 @@ impl<'a> Index<'a> {
             root.trackers(t, timing, id, &|p| self.tracker_target(p))?;
         }
         // Effects' points are a fraction of the source's size (the comp's
-        // for text and shape layers).
+        // for text, shapes and collapsed layers).
+        let collapsed = flag(t, "collapse_transformation", false);
         let fx_size = match reference(t, "source") {
-            Some(p) if kind != "audio" => size(self.trees[p])?,
+            Some(p)
+                if kind != "audio"
+                    && !bae_model::effect::effects_in_comp_space(kind, collapsed) =>
+            {
+                size(self.trees[p])?
+            }
             _ => comp_size,
         };
         if changed("effects") {

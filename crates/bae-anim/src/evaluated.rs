@@ -144,10 +144,13 @@ pub struct EvaluatedLayer {
 impl EvaluatedLayer {
     /// Whether the layer's effects work in composition pixels.
     pub fn effects_in_comp_space(&self) -> bool {
-        bae_model::effect::effects_in_comp_space(
-            self.kind.as_str(),
-            self.switches.collapse_transformation,
-        )
+        let collapsed = self.switches.collapse_transformation
+            && match &self.source {
+                LayerSource::Comp { .. } => true,
+                LayerSource::Asset { info, .. } => info.kind == "vector",
+                LayerSource::None => false,
+            };
+        bae_model::effect::effects_in_comp_space(self.kind.as_str(), collapsed)
     }
 
     /// Effect points to composition pixels. A shape or text raster has
