@@ -217,13 +217,25 @@
     this.encoding = "ASCII";
     this.error = "";
   }
+  // In a run with windows only what is done at once is done here: for the
+  // rest the script waits as it does for a save, and the windows go on.
   function socketCall(client, op, args) {
-    args.id = client._id;
+    if (op !== "socketOpen") args.id = client._id;
     args.timeout = Math.floor(client.timeout * 1000);
     args.binary = /^(binary|ascii)$/i.test(client.encoding);
+    args.now = g.__interactive === true;
     client.error = "";
-    try { return host(op, args); }
-    catch (e) { client.error = e.message; return null; }
+    try {
+      var result = host(op, args);
+      if (result && result.waits) {
+        args.now = false;
+        // It is in the client's hands already.
+        delete args.text;
+        if (result.id) args.id = result.id;
+        result = desktop(op, args);
+      }
+      return result;
+    } catch (e) { client.error = e.message; return null; }
   }
   Socket.prototype.open = function (address, encoding) {
     if (this.connected) this.close();

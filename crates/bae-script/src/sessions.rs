@@ -23,6 +23,7 @@ const ENDED: &str = "the script session has ended";
 struct Session {
     code: mpsc::SyncSender<String>,
     requests: mpsc::Receiver<Request>,
+    scope: Arc<crate::RunScope>,
 }
 
 /// The open sessions, by name (an app resource).
@@ -138,12 +139,17 @@ impl Session {
             .name("bae-jsx-session".into())
             .spawn(move || crate::engine::session(receive, send, limit))
             .map_err(|e| e.to_string())?;
-        Ok(Self { code, requests })
+        Ok(Self {
+            code,
+            requests,
+            scope: Arc::default(),
+        })
     }
 
     /// Serves the run's host calls against this command's transaction until
     /// the run ends.
     fn serve(&self, state: &mut RunState<'_, '_, '_>, limit: Duration) -> Reply {
+        state.scope = self.scope.clone();
         let start = Instant::now();
         loop {
             let request = self

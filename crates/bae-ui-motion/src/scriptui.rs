@@ -87,7 +87,10 @@ struct Host(ScriptWindows);
 
 impl bae_ui::DialogHost for Host {
     fn is_open(&self, _: &Resources) -> bool {
-        self.0.windows().iter().any(|w| w.tree["type"] == "dialog")
+        self.0
+            .windows()
+            .iter()
+            .any(|w| shown(w)["type"] == "dialog")
     }
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         if let Some(sessions) = cx.resources.get::<bae_script::ScriptSessions>() {
@@ -101,27 +104,27 @@ impl bae_ui::DialogHost for Host {
             }
         }
         for window in self.0.windows() {
-            let root = window.tree.as_ref();
+            let waits = window.tree["type"] == "application";
+            // The script may wait for a render. The render queue wakes the UI
+            // when it ends only once its panel was shown (or on macOS through
+            // the Dock feedback), so look again soon.
+            if waits
+                && let Some(requests) = cx
+                    .resources
+                    .get::<super::script_services::Requests>()
+                    .cloned()
+                && requests.draw(cx, &window)
+            {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            let root = shown(&window);
             let title = label(root);
             let id = egui::Id::new(("scriptui", window.id));
             match root["type"].as_str() {
-                Some("application") => {
-                    // The script may wait for a render. The render queue wakes
-                    // the UI when it ends only once its panel was shown (or on
-                    // macOS through the Dock feedback), so look again soon.
-                    if let Some(requests) = cx
-                        .resources
-                        .get::<super::script_services::Requests>()
-                        .cloned()
-                        && requests.draw(cx, &window)
-                    {
-                        ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                    }
-                }
                 Some("dialog") => {
                     let result =
-                        bae_ui::dialog::window(ctx, id, title, |ui| draw(ui, cx, &window, root));
-                    if result.is_none() && bae_ui::dialog::closed_by_title_bar(ctx, id) {
+                        bae_ui::dialog::window(ctx, id, title, |ui| draw_window(ui, cx, &window));
+                    if result.is_none() && bae_ui::dialog::closed_by_title_bar(ctx, id) && !waits {
                         send(cx, &window, json!({"close": true}));
                     }
                 }
@@ -130,8 +133,8 @@ impl bae_ui::DialogHost for Host {
                     egui::Window::new(title)
                         .id(id)
                         .open(&mut open)
-                        .show(ctx, |ui| draw(ui, cx, &window, root));
-                    if !open {
+                        .show(ctx, |ui| draw_window(ui, cx, &window));
+                    if !open && !waits {
                         send(cx, &window, json!({"close": true}));
                     }
                 }
@@ -165,8 +168,8 @@ impl Panel for Dock {
             cx.invoke(super::scripts::REPORT);
         }
         for w in self.windows.windows() {
-            if w.panel.as_ref() == Some(&self.panel) && w.tree["type"] == "panel" {
-                draw(ui, cx, &w, &w.tree);
+            if w.panel.as_ref() == Some(&self.panel) && shown(&w)["type"] == "panel" {
+                draw_window(ui, cx, &w);
             }
         }
     }
@@ -177,6 +180,27 @@ impl Panel for Dock {
             }
         }
     }
+}
+
+/// The window's controls: those it had before its script began to wait for the
+/// application, while it does.
+fn shown(w: &ScriptWindow) -> &Value {
+    match w.tree["type"] == "application" {
+        true => w.behind.as_deref().unwrap_or(&Value::Null),
+        false => &w.tree,
+    }
+}
+
+/// Draws what [`shown`] says. While the script waits it looks as before, but
+/// does not answer: nobody hears the events.
+fn draw_window(ui: &mut egui::Ui, cx: &mut PanelContext<'_>, w: &ScriptWindow) {
+    ui.scope(|ui| {
+        if w.tree["type"] == "application" {
+            ui.visuals_mut().disabled_alpha = 1.0;
+            ui.disable();
+        }
+        draw(ui, cx, w, shown(w));
+    });
 }
 
 fn send(cx: &mut PanelContext<'_>, w: &ScriptWindow, event: Value) {
