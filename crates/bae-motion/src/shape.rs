@@ -807,6 +807,7 @@ impl Command for ConvertToPath {
     ) -> Result<crate::content::ContentOutput, CommandError> {
         ensure_unlocked(tx.stage(), &p.items)?;
         let t = p.time.unwrap_or(bae_model::Time::ZERO);
+        let comps = crate::essential::comps_around(tx.stage(), &p.items);
         let mut prims = Vec::new();
         for item in &p.items {
             let outline = parametric_outline(tx.stage(), item, t).ok_or_else(|| {
@@ -829,6 +830,8 @@ impl Command for ConvertToPath {
             set(tx, &path, "path", Value::Bezier(outline))?;
             prims.push(path);
         }
+        // A size or a corner radius published is gone with the shape.
+        crate::essential::forget_deleted(tx, &comps)?;
         Ok(crate::content::ContentOutput { prims })
     }
 }
