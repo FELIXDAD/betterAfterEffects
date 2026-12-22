@@ -55,9 +55,14 @@ pub fn is_pseudo(match_name: &str) -> bool {
 /// only Effect Controls says so. An instance keeps its data like any effect
 /// BAE does not have.
 ///
-/// Cineware renders Cinema 4D files with Maxon's own programs.
+/// Cineware renders Cinema 4D files with Maxon's own programs. mocha shape
+/// needs a suite Adobe does not publish (PF AE Private Effect Suite).
 pub fn left_out(match_name: &str) -> Option<&'static str> {
-    (match_name == "CINEMA 4D Effect").then_some("Cineware")
+    match match_name {
+        "CINEMA 4D Effect" => Some("Cineware"),
+        "ISL MochaShapeImporter" => Some("mocha shape"),
+        _ => None,
+    }
 }
 
 /// Parameter kinds (AE `PF_Param_*` superset).

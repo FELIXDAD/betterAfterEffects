@@ -241,7 +241,7 @@ runner 起停插件时另外守三条（2026-12-22）：
 - Windows 上，载入插件之前先启动 GDI+（`gdiplus.rs`），和 AE 一样；有的插件直接用它画自己的窗口，不自己启动（Optical Flares）。
 - `GLOBAL_SETUP` 失败的效果不发 `GLOBAL_SETDOWN`：它没有全局数据，发了会空指针崩溃（Cineware）。失败原因后面写明它要了哪些 BAE 没有的 suite（`ipc::NOT_PROVIDED`），界面据此用中英文提示。
 - 插件的代码载入后不再卸载，进程直接结束：各个库的退出处理函数会互相调用，先卸载的那个就成了空地址（蓝宝石）。扫描时读完参数也不发 `GLOBAL_SETDOWN`，结果传回后进程就结束。
-- 不支持 Cineware（2026-12-22 用户决定）：扫描时按文件名 `Cineware_AE_*` 和 match name `CINEMA 4D Effect` 跳过，不启动 runner，不提示（`bae_model::effect::left_out`）。工程里的实例原样保留、按没有这个效果渲染，打开工程的缺失列表里不列，只有效果控件写一行“BAE 不支持 Cineware”。
+- 不支持 Cineware（2026-12-22 用户决定）：扫描时按文件名 `Cineware_AE_*` 和 match name `CINEMA 4D Effect` 跳过，不启动 runner，不提示（`bae_model::effect::left_out`）。工程里的实例原样保留、按没有这个效果渲染，打开工程的缺失列表里不列，只有效果控件写一行“BAE 不支持 Cineware”。mocha shape（match name `ISL MochaShapeImporter`）同样处理：它要 Adobe 没有公开的 `PF AE Private Effect Suite`，没有就报 515。
 
 启动时在后台读插件的参数（`catalog::register_installed`）不和用户抢处理器：
 
