@@ -224,10 +224,16 @@ pub fn run(
     let layers = bae_render::graph::scene_layers(&scene, Some(&frames), true);
     let facts = frames.comp_facts(&comp);
     let keys = frames.parameter_keys(&effect, &[]);
-    let [w, h] = l
-        .content
-        .known_size()
-        .unwrap_or([scene.width, scene.height]);
+    // BeforeEffect already places text and shapes in the composition. Use
+    // that same space for the host bounds, point defaults and every checkout.
+    let comp_size = [scene.width, scene.height];
+    let [w, h] = if bae_render::graph::comp_space_effects(l) {
+        comp_size
+    } else {
+        l.content.known_size().unwrap_or(comp_size)
+    };
+    let mut masks = l.masks.clone();
+    bae_render::graph::place_effect_masks(&scene, l, &mut masks);
     let mut params = EffectParams::new(instance);
     params.time = l.time;
     params.comp_time = time;
@@ -242,7 +248,7 @@ pub fn run(
     params.comp_background = scene.background;
     params.comp_layers = &layers;
     params.comp = facts.as_ref();
-    params.mask_paths = &l.masks;
+    params.mask_paths = &masks;
     params.parameter_keys = &keys;
     params.document = stage.revision();
     let mut layer = AexEffect::layer(&params);
@@ -301,7 +307,7 @@ pub fn run(
                     .read_rgba8(&frame, bae_render::OutputAlpha::Premultiplied)
                     .inspect_err(|err| tracing::warn!("plug-in dialog readback: {err}"))
                     .ok()?;
-                // The graph clips to available pixels. AE expects the complete layer.
+                // The graph clips to available pixels. Return the full input canvas.
                 for (y, row) in image
                     .data
                     .chunks_exact(image.bytes_per_row as usize)

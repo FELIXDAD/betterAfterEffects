@@ -713,7 +713,7 @@ fn vector_placement(comp: &RenderComp, layer: &RenderLayer) -> Homography {
 
 /// Paths exposed to an effect use the same full-resolution coordinates as
 /// its points. Project the control points too, then restore relative handles.
-fn place_effect_masks(comp: &RenderComp, layer: &RenderLayer, masks: &mut [RenderMask]) {
+pub fn place_effect_masks(comp: &RenderComp, layer: &RenderLayer, masks: &mut [RenderMask]) {
     if masks.is_empty() || !comp_space_effects(layer) {
         return;
     }
@@ -1308,7 +1308,8 @@ enum LayerPass {
     VectorInput,
 }
 
-fn comp_space_effects(layer: &RenderLayer) -> bool {
+/// Whether a layer's effect input includes its placement in the composition.
+pub fn comp_space_effects(layer: &RenderLayer) -> bool {
     bae_model::effect::effects_in_comp_space(crate::effect::LayerKind::of(&layer.content).as_str())
 }
 
