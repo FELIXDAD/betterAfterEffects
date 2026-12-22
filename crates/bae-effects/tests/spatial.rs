@@ -214,7 +214,13 @@ fn all_spatial_filters_render_consistent_tiles() {
         let crop = Pixels::new(read, |x, y| input.get(x, y));
         let full = run_depth(&gpu, F32, fx, params.clone(), &input, rect, 1., false);
         let part = run_depth(&gpu, F32, fx, params, &crop, tile, 1., false);
-        assert_close(&part, &full, tile, 0.00001, name);
+        // These two read between pixels with the hardware's filter, whose
+        // weights have 8 bits on D3D: half a level of 255.
+        let tolerance = match name {
+            "ADBE Motion Blur" | "ADBE Radial Blur" => 0.002,
+            _ => 0.00001,
+        };
+        assert_close(&part, &full, tile, tolerance, name);
         assert!(
             full.data
                 .iter()
