@@ -75,12 +75,14 @@ fn turned(v:vec2f, by:vec2f) -> vec2f {
     return vec2f(v.x*by.x-v.y*by.y, v.x*by.y+v.y*by.x);
 }
 
-// Radial Blur (kind 0) and CC Radial Blur's Types.
+// Radial Blur (kind 0) and CC Radial Blur's Types: 1 and 2 zoom to one side, 5 and
+// 7 turn to one side (half a turn at 100), 3 and 6 do so to both; 2 and 7 fade.
+// Those find nothing past the edges.
 fn swept(p:vec2i, kind:u32) -> vec4f {
     let center=f.arg[0].xy-0.5;
     let v=vec2<f32>(p)-center;
     let spin=f.arg[0].w==1.0;
-    let span=select(f.arg[0].z/200.0,radians(f.arg[0].z),spin);
+    let span=select(f.arg[0].z/200.0,radians(f.arg[0].z)*select(1.8,1.0,kind==0u),spin);
     // AE's Spin (26.2 impulse responses) takes a sample per pixel of arc in
     // both qualities; Low at most 20, at positions jittered per pixel.
     let ae_spin=kind==0u && spin;
@@ -88,10 +90,10 @@ fn swept(p:vec2i, kind:u32) -> vec4f {
     var n=clamp(i32(ceil(length(v)*abs(span)*density)),1,256);
     let capped=ae_spin && f.arg[1].x!=2.0 && n>20;
     if capped {n=20;}
-    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || kind==6u || capped);
+    let phase=select(0.5,random(p,u32(f.arg[1].y)),f.arg[1].y!=0.0 || capped);
     // Each sample's place from the one before: turned about the centre, or
     // moved along the ray.
-    let trails=kind==1u || kind==2u;
+    let trails=kind==1u || kind==2u || kind==5u || kind==7u;
     let first=select(phase/f32(n)-0.5,-phase/f32(n),trails)*span;
     let step=select(1.0,-1.0,trails)*span/f32(n);
     var ray=v*(1.0+first);
@@ -107,7 +109,7 @@ fn swept(p:vec2i, kind:u32) -> vec4f {
     var norm=0.0;
     for(var i=0;i<n;i++){
         let weight=select(1.0,1.0-(f32(i)+phase)/f32(n),fades);
-        sum+=weight*src_at(center+ray,true);
+        sum+=weight*src_at(center+ray,kind==0u);
         norm+=weight;
         ray=turned(ray,turn)+slide;
     }
