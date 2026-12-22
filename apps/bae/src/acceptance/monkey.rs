@@ -515,6 +515,9 @@ fn run(seed: u64, steps: usize) {
         for i in 1..=steps {
             monkey.step();
             assert!(monkey.slowest.0 < HANGS, "{:?} hangs", monkey.slowest);
+            if i % 300 == 0 {
+                println!("seed {seed}: {i} things in {:?}", began.elapsed());
+            }
             if i % 60 == 0 {
                 monkey.check();
             }
