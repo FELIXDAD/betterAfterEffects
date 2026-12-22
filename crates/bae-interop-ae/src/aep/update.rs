@@ -42,6 +42,107 @@ pub fn patch(original: &[u8], before: &[u8], after: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// `file` as AE opens it. What BAE wrote until 0.2 says of a list with more
+/// than 4 records that there is room for 4, and leaves a plug-in's sliders
+/// without a range: AE takes the file for damaged or incomplete. `None` when
+/// there is nothing to mend, as in every file of AE's.
+pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
+    let chunks = body(file).ok()?;
+    let mut out = file[..12].to_vec();
+    if !mend(chunks, &mut out, &[], 0) {
+        return None;
+    }
+    finish(&mut out, 4).ok()?;
+    out.extend_from_slice(&file[12 + chunks.len()..]);
+    Some(out)
+}
+
+/// The chunks `raw` written to `out`, mended; whether any was. `sliders`:
+/// the parameters of the effect they are in that are sliders.
+fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize) -> bool {
+    let (mut at, mut mended, mut name) = (0, false, &[][..]);
+    while depth < 64
+        && let Some(len) = Fields(raw).u32(at + 4)
+        && let start = at + 8
+        && let end = start.saturating_add(len as usize)
+        && let Some(data) = raw.get(start..end)
+    {
+        let id = &raw[at..at + 4];
+        let from = out.len();
+        out.extend_from_slice(&raw[at..start]);
+        if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
+            let (kind, inside) = data.split_at(4);
+            out.extend_from_slice(kind);
+            if kind == b"sspc" {
+                mended |= mend(inside, out, &sliders_of(inside), depth + 1);
+            } else {
+                mended |= mend(inside, out, sliders, depth + 1);
+            }
+            if kind == b"tdbs"
+                && sliders.contains(&name)
+                && let Some((min, max)) = range_without(inside)
+            {
+                for (id, v) in [(b"tdum", min), (b"tduM", max)] {
+                    out.extend_from_slice(id);
+                    out.extend_from_slice(&8u32.to_be_bytes());
+                    out.extend_from_slice(&v.to_be_bytes());
+                }
+                mended = true;
+            }
+            let size = (out.len() - from - 8) as u32;
+            out[from + 4..from + 8].copy_from_slice(&size.to_be_bytes());
+        } else {
+            out.extend_from_slice(data);
+            if id == b"tdmn" {
+                name = data;
+            }
+            let head = Fields(data);
+            if id == b"lhd3"
+                && let (Some(count), Some(step)) = (head.u32(8), head.u32(20))
+                && head.u32(28).is_some_and(|room| room < count)
+                && step > 0
+                && let groups = count.div_ceil(step)
+                && let Some(room) = groups.checked_mul(step)
+            {
+                let head = &mut out[from + 8..];
+                head[12..16].copy_from_slice(&groups.to_be_bytes());
+                head[28..32].copy_from_slice(&room.to_be_bytes());
+                mended = true;
+            }
+        }
+        // The byte after an odd length, as it was.
+        at = (end + (len as usize & 1)).min(raw.len());
+        out.extend_from_slice(&raw[end..at]);
+    }
+    out.extend_from_slice(&raw[at..]);
+    mended
+}
+
+/// The names (`tdmn`) of an effect's parameters that are sliders, by its
+/// parameter list.
+fn sliders_of(sspc: &[u8]) -> Vec<&[u8]> {
+    let chunks = parse_chunks(sspc, 0).unwrap_or_default();
+    let part = chunks.iter().find(|c| c.is_list(b"parT"));
+    let list = part.map_or(&[][..], |p| &p.children);
+    list.windows(2)
+        .filter(|w| w[0].is(b"tdmn") && w[1].is(b"pard"))
+        .filter(|w| matches!(w[1].data.get(15), Some(1 | 2 | 10)))
+        .map(|w| w[0].data)
+        .collect()
+}
+
+/// The range to give a slider's stream (`tdbs`), `None` when it has one.
+fn range_without(stream: &[u8]) -> Option<(f64, f64)> {
+    let chunks = parse_chunks(stream, 0).ok()?;
+    let find = |id: &[u8; 4]| chunks.iter().find(|c| c.is(id));
+    if find(b"tdum").is_some() {
+        return None;
+    }
+    let value = find(b"cdat").and_then(|c| Fields(c.data).f64(0));
+    let value = value.filter(|v| v.is_finite()).unwrap_or(0.0);
+    Some((value.min(0.0), value.max(100.0)))
+}
+
 fn finish(out: &mut Vec<u8>, size: usize) -> Result<()> {
     let len =
         u32::try_from(out.len() - size - 4).map_err(|_| format_error("RIFX size exceeds 4 GiB"))?;

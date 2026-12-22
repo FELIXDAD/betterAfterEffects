@@ -52,7 +52,7 @@ impl Document {
         let resources = bae_app::Resources::default();
         let effects = AppEffects(bae_ui_motion::ae_effect_lookup(&resources));
         let source = source.filter(|s| aep::is_aep(&s.bytes));
-        let bytes = match source {
+        let mut bytes = match source {
             Some(prev)
                 if prev.model.prims == model.prims
                     && prev.model.report.unsupported == model.report.unsupported =>
@@ -72,6 +72,10 @@ impl Document {
                 }
             }
         };
+        // What BAE wrote before 0.2 opens in AE once saved again.
+        if let Some(mended) = aep::mended(&bytes) {
+            bytes = mended;
+        }
         let expected = source
             .filter(|s| same_path(&s.path, path))
             .map(|s| s.bytes.as_slice());
@@ -407,5 +411,51 @@ mod tests {
         doc.save_as(&bae).unwrap();
         assert_eq!(doc.location(), Some(bae.as_path()));
         assert!(doc.origin().is_none());
+    }
+
+    /// A `.aep` BAE wrote before 0.2, whose keyframe lists say there is room
+    /// for 4: opened and saved as it is, AE opens it again.
+    #[test]
+    fn saving_an_old_aep_again_mends_its_keyframe_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Old.aep");
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        let mut commands = vec![
+            (
+                "comp.create",
+                json!({"name":"Main","width":320,"height":180,"fps":25}),
+            ),
+            (
+                "layer.create",
+                json!({"comp":"/comps/Main","kind":"solid","name":"Tile","size":[80,60],"color":[1.,0.25,0.,1.]}),
+            ),
+        ];
+        commands.extend((0..9).map(|i| {
+            (
+                "key.set",
+                json!({"path":"/comps/Main/layers/Tile","attr":"transform:opacity","time":i * 28_224_000,"keyframe":{"value":{"type":"float","value":f64::from(i)}}}),
+            )
+        }));
+        for (command, args) in commands {
+            assert!(matches!(
+                doc.run(&Invocation::with_params(command, args)),
+                Outcome::Changed
+            ));
+        }
+        doc.save_as(&aep).unwrap();
+        let good = std::fs::read(&aep).unwrap();
+        let mut old = good.clone();
+        let nine = [b"\0\xd0\x0b\xee\0\0\0\0".as_slice(), &9u32.to_be_bytes()].concat();
+        let at = (0..old.len())
+            .find(|&i| old[i..].starts_with(&nine))
+            .unwrap();
+        assert_eq!(old[at + 12..at + 16], 3u32.to_be_bytes());
+        old[at + 12..at + 16].copy_from_slice(&1u32.to_be_bytes());
+        old[at + 28..at + 32].copy_from_slice(&4u32.to_be_bytes());
+        std::fs::write(&aep, &old).unwrap();
+        doc.open(&aep).unwrap();
+        doc.save().unwrap();
+        assert!(std::fs::read(&aep).unwrap() == good);
     }
 }

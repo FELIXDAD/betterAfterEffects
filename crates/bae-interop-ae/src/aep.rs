@@ -49,7 +49,7 @@ use crate::names;
 pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
 pub(crate) use pard::is_kept;
 pub use pard::is_pseudo;
-pub use update::{patch, save_aep};
+pub use update::{mended, patch, save_aep};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[
