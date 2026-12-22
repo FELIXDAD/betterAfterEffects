@@ -66,6 +66,8 @@ fn repeated_group_shortcuts_cycle() {
     assert_eq!(press(&mut t, ids::PUPPET), Tool::PuppetPosition);
     assert_eq!(press(&mut t, ids::PUPPET), Tool::PuppetStarch);
     assert_eq!(press(&mut t, ids::ROTO_BRUSH), Tool::RotoBrush);
+    assert_eq!(press(&mut t, ids::ROTO_BRUSH), Tool::QuickSelection);
+    assert_eq!(press(&mut t, ids::ROTO_BRUSH), Tool::SelectionBrush);
     assert_eq!(press(&mut t, ids::ROTO_BRUSH), Tool::RefineEdge);
     assert_eq!(press(&mut t, ids::PARAMETRIC_MESH), Tool::Cube);
     assert_eq!(press(&mut t, ids::PARAMETRIC_MESH), Tool::Sphere);
@@ -188,8 +190,11 @@ fn every_tool_is_in_one_group_and_named_in_chinese() {
             seen.push(t);
         }
     }
-    assert_eq!(seen.len(), 41);
-    bae_ui::i18n::register(ZH);
+    assert_eq!(seen.len(), 43);
+    // Tool actions also use strings from the viewer and the menu catalog.
+    // Register them even when running this test on its own.
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(crate::MotionUiModule);
     for t in seen {
         assert!(
             bae_ui::i18n::has_translation(t.name()),

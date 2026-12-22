@@ -25,6 +25,9 @@ pub const VIEW_OVERLAY: i64 = 2;
 pub const VIEW_COLOR: u32 = 50_008;
 /// Refine Edge X-ray: the refined region shows its matte in grey (`Bool`).
 pub const XRAY: u32 = 50_009;
+/// A mode per STROKES segment. 0 (also absent) is Object Matte, 1 is
+/// the exact Selection Brush and 2 is local Quick Selection.
+pub const STROKE_MODES: u32 = 50_010;
 pub const SEGMENT_SHADER: &str = include_str!("segment.wgsl");
 
 /// Consecutive segments preserve pen order and the source time of each seed.
@@ -44,11 +47,77 @@ pub fn segments(value: Option<&Value>) -> &[[f64; SEGMENT_LEN]] {
     }
 }
 
+/// Endpoints of a single span, including the legacy encoding. Multiple
+/// independent ranges must be queried with `spans` to preserve their gaps.
 pub fn span(value: Option<&Value>) -> Option<[Time; 2]> {
     match value {
         Some(Value::Vec2([a, b])) => Some([Time(*a as i64), Time(*b as i64)]),
+        Some(Value::FloatList(data)) if data.len() == 3 => {
+            Some([Time(data[0] as i64), Time(data[2] as i64)])
+        }
         _ => None,
     }
+}
+
+/// Inclusive layer times. An edit on either side of the base travels only
+/// away from it. Thus corrections never affect frames already worked on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Span {
+    pub start: Time,
+    pub base: Time,
+    pub end: Time,
+}
+
+impl Span {
+    pub fn contains(self, t: Time) -> bool {
+        (self.start..=self.end).contains(&t)
+    }
+
+    pub fn reaches(self, seed: Time, target: Time) -> bool {
+        self.contains(target) && (self.base.min(target)..=self.base.max(target)).contains(&seed)
+    }
+}
+
+/// Old projects have one pair of endpoints and an implicit first base.
+/// New projects store disjoint [start, base, end] triples in time order.
+pub fn spans(value: Option<&Value>, strokes: Option<&Value>) -> Vec<Span> {
+    if let Some(Value::FloatList(data)) = value {
+        return data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter_map(|v| {
+                let t = Span {
+                    start: Time(v[0] as i64),
+                    base: Time(v[1] as i64),
+                    end: Time(v[2] as i64),
+                };
+                t.contains(t.base).then_some(t)
+            })
+            .collect();
+    }
+    let Some(first) = segments(strokes).first() else {
+        return Vec::new();
+    };
+    let [start, end] = span(value).unwrap_or([Time::MIN, Time::MAX]);
+    if start > end {
+        return Vec::new();
+    }
+    // A legacy trim could exclude the seed. Keep its original influence.
+    vec![Span {
+        start,
+        base: Time(first[0] as i64),
+        end,
+    }]
+}
+
+pub fn span_value(spans: &[Span]) -> Value {
+    Value::FloatList(
+        spans
+            .iter()
+            .flat_map(|s| [s.start, s.base, s.end].map(|t| t.0 as f64))
+            .collect(),
+    )
 }
 
 /// Sampling policies for reconstructing the transparent part of a layer.
@@ -73,3 +142,28 @@ pub struct FillSettings {
 /// Fill follows the reference frames above the layer it fills.
 pub const REFERENCE_FRAME: &str = "vision:reference_frame";
 pub const FILL_SHADER: &str = include_str!("fill.wgsl");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_range_uses_the_first_stroke_as_its_base() {
+        let mut data = Vec::new();
+        for time in [5, 2, 7] {
+            append_stroke(&mut data, Time(time), 3., &[[2., 1.]]);
+        }
+        let strokes = Value::FloatList(data);
+        let legacy = Value::Vec2([1., 9.]);
+        let ranges = spans(Some(&legacy), Some(&strokes));
+        assert_eq!(ranges.len(), 1);
+        let r = ranges[0];
+        assert_eq!(r.base, Time(5));
+        assert!(r.reaches(Time(5), Time(1)) && r.reaches(Time(5), Time(9)));
+        assert!(r.reaches(Time(2), Time(1)) && !r.reaches(Time(2), Time(7)));
+        assert!(!r.reaches(Time(7), Time(10)));
+        let saved = span_value(&ranges);
+        assert_eq!(span(Some(&legacy)), span(Some(&saved)));
+        assert_eq!(spans(Some(&saved), Some(&strokes)), ranges);
+    }
+}

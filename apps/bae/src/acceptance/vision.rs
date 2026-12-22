@@ -42,7 +42,10 @@ fn roto_brush_layer_strokes_and_undo() {
     let (modifiers, key_z) = cmd(Key::Z);
     key(&mut h, modifiers, key_z);
     assert_eq!(read(&h), Some(fg));
-    key(&mut h, Modifiers::ALT, Key::W);
+    // Quick Selection, Selection Brush, Refine Edge.
+    for _ in 0..3 {
+        key(&mut h, Modifiers::ALT, Key::W);
+    }
     let edge = h.get_by_label("Refine Edge Canvas").rect().center();
     drag(&mut h, edge, edge + egui::vec2(15., 20.), Modifiers::NONE);
     let effect = bae_motion::effect::effects_of(h.state().stage(), &layer)[0].clone();

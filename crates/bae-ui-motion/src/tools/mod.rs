@@ -59,6 +59,8 @@ pub enum Tool {
     CloneStamp,
     Eraser,
     RotoBrush,
+    QuickSelection,
+    SelectionBrush,
     RefineEdge,
     PuppetPosition,
     PuppetStarch,
@@ -130,7 +132,7 @@ impl Group {
             Group::Brush => &[Brush],
             Group::CloneStamp => &[CloneStamp],
             Group::Eraser => &[Eraser],
-            Group::Roto => &[RotoBrush, RefineEdge],
+            Group::Roto => &[RotoBrush, QuickSelection, SelectionBrush, RefineEdge],
             Group::Puppet => &[
                 PuppetPosition,
                 PuppetStarch,
@@ -155,7 +157,13 @@ impl Tool {
     pub(crate) fn is_layer_paint(self) -> bool {
         matches!(
             self,
-            Self::Brush | Self::CloneStamp | Self::Eraser | Self::RotoBrush | Self::RefineEdge
+            Self::Brush
+                | Self::CloneStamp
+                | Self::Eraser
+                | Self::RotoBrush
+                | Self::QuickSelection
+                | Self::SelectionBrush
+                | Self::RefineEdge
         )
     }
 
@@ -205,6 +213,8 @@ impl Tool {
             CloneStamp => "Clone Stamp Tool",
             Eraser => "Eraser Tool",
             RotoBrush => "Object Matte Tool",
+            QuickSelection => "Quick Selection Tool",
+            SelectionBrush => "Selection Brush Tool",
             RefineEdge => "Refine Edge Tool",
             PuppetPosition => "Puppet Position Pin Tool",
             PuppetStarch => "Puppet Starch Pin Tool",
@@ -247,6 +257,8 @@ impl Tool {
             CloneStamp => Icon::CloneStamp,
             Eraser => Icon::Eraser,
             RotoBrush => Icon::RotoBrush,
+            QuickSelection => Icon::RotoBrush,
+            SelectionBrush => Icon::Brush,
             RefineEdge => Icon::RefineEdge,
             PuppetPosition => Icon::Puppet,
             PuppetStarch => Icon::PuppetStarch,
@@ -1520,6 +1532,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Convert Vertex Tool", "转换“顶点”工具"),
     ("Mask Feather Tool", "蒙版羽化工具"),
     ("Vertical Type Tool", "直排文字工具"),
+    ("Quick Selection Tool", "快速选择工具"),
+    ("Selection Brush Tool", "选择画笔工具"),
     ("Refine Edge Tool", "调整边缘工具"),
     ("Puppet Starch Pin Tool", "人偶固化控点工具"),
     ("Puppet Bend Pin Tool", "人偶弯曲控点工具"),

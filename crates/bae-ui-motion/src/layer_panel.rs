@@ -278,10 +278,36 @@ impl Panel for LayerPanel {
 
     /// / (AE: Zoom to 100%): the layer at 100%, centred.
     fn tool_scopes(&self, resources: &bae_app::Resources) -> &'static [&'static str] {
-        crate::paint_panels::tool_scopes(resources)
+        if crate::tools::shared(resources).current().group() == crate::tools::Group::Roto {
+            &["paint_tool"]
+        } else {
+            crate::paint_panels::tool_scopes(resources)
+        }
     }
 
     fn on_action(&mut self, action: &bae_ui::Invocation, cx: &mut PanelContext<'_>) -> bool {
+        if action.id == crate::actions::ids::PLAY && self.roto.toggle_play() {
+            return true;
+        }
+        if action.id == crate::paint_panels::ids::STEP
+            && crate::tools::shared(cx.resources).current().group() == crate::tools::Group::Roto
+        {
+            self.roto.stop();
+            let session = common::session(cx.resources);
+            if let Some(info) = common::active_comp(cx.stage, &session) {
+                let mut s = session.lock();
+                let sign = action
+                    .params
+                    .get("frames")
+                    .and_then(|f| f.as_i64())
+                    .unwrap_or(1)
+                    .signum();
+                let at = s.time(&info.path) + Time(info.frame_duration().0 * sign);
+                s.stop();
+                s.set_time(&info, at);
+            }
+            return true;
+        }
         if action.id == crate::viewer::ZOOM_100 {
             self.zoom = Some(1.0);
             self.pan = egui::Vec2::ZERO;
@@ -337,38 +363,17 @@ impl Panel for LayerPanel {
         let full = ui.available_rect_before_wrap();
         let bar_h = 28.0;
         let ruler_h = 22.0;
-        let roto_tool = matches!(
-            crate::tools::shared(cx.resources).current(),
-            crate::tools::Tool::RotoBrush | crate::tools::Tool::RefineEdge
-        );
-        let span_h = if roto_tool { 24.0 } else { 0.0 };
-        let area = Rect::from_min_max(
-            full.min,
-            pos2(full.right(), full.bottom() - bar_h - ruler_h - span_h),
-        );
-        let ruler = Rect::from_min_max(
-            pos2(full.left(), area.bottom() + span_h),
-            pos2(full.right(), area.bottom() + span_h + ruler_h),
-        );
-        let bar = Rect::from_min_max(pos2(full.left(), ruler.bottom()), full.max);
-        // Choose Grid and Guide Options: this viewer's own; guides belong to
-        // the layer's source item.
-        let item = self.layer(&session).and_then(|l| {
-            cx.stage
-                .prim(&l)
-                .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
-        });
-        let mut opts =
-            crate::viewer::guides::source_view(cx.resources, cx.panel.as_str(), item.as_ref());
-        let (rulers, area) = crate::viewer::guides::layout(area, opts.rulers);
+        let roto_tool =
+            crate::tools::shared(cx.resources).current().group() == crate::tools::Group::Roto;
+        self.roto.stops.clear();
         ui.allocate_rect(full, Sense::hover());
-        ui.painter()
-            .rect_filled(area, 0.0, self.display.background(ui));
         let info = common::active_comp(cx.stage, &session);
         let layer = self.layer(&session).filter(|l| cx.stage.prim(l).is_some());
         let (Some(info), Some(layer)) = (info, layer) else {
+            self.roto.stop();
+            self.roto.cancel_stroke();
             // AE 26 offers the empty Composition panel's buttons and tip here.
-            crate::viewer::start::show(ui, area, cx, &session);
+            crate::viewer::start::show(ui, full, cx, &session);
             return;
         };
         let time = session.lock().time(&info.path);
@@ -391,7 +396,33 @@ impl Panel for LayerPanel {
             .effects
             .iter()
             .position(|e| e.match_name == bae_vision::ROTO);
-        if roto_tool && let Some(i) = roto_index {
+        let span_h = if roto_index.is_some() { 44.0 } else { 0.0 };
+        let area = Rect::from_min_max(
+            full.min,
+            pos2(full.right(), full.bottom() - bar_h - ruler_h - span_h),
+        );
+        let ruler = Rect::from_min_max(
+            pos2(full.left(), area.bottom()),
+            pos2(full.right(), area.bottom() + ruler_h),
+        );
+        let bar = Rect::from_min_max(pos2(full.left(), ruler.bottom() + span_h), full.max);
+        // Choose Grid and Guide Options: this viewer's own; guides belong to
+        // the layer's source item.
+        let item = self.layer(&session).and_then(|l| {
+            cx.stage
+                .prim(&l)
+                .and_then(|v| v.value("source").and_then(|v| v.as_prim_ref()).cloned())
+        });
+        let mut opts =
+            crate::viewer::guides::source_view(cx.resources, cx.panel.as_str(), item.as_ref());
+        let (rulers, area) = crate::viewer::guides::layout(area, opts.rulers);
+        ui.painter()
+            .rect_filled(area, 0.0, self.display.background(ui));
+        if self
+            .roto
+            .select_preview(roto_index.map(|i| &evaluated.effects[i].path), roto_tool)
+            && let Some(i) = roto_index
+        {
             self.show = Show::Effect(i);
         }
         if let Some(effect) = session.lock().open_liquify.take()
@@ -437,16 +468,8 @@ impl Panel for LayerPanel {
             view.aspect = aspect;
             if !panning && roto_tool {
                 let tool = crate::tools::shared(cx.resources);
-                self.roto.paint(
-                    ui,
-                    cx,
-                    area,
-                    &view,
-                    min,
-                    evaluated,
-                    &mut one.layers[0],
-                    tool.current(),
-                );
+                self.roto
+                    .paint(ui, cx, area, &view, min, evaluated, tool.current());
             } else {
                 self.roto.cancel_stroke();
             }
@@ -474,7 +497,7 @@ impl Panel for LayerPanel {
                 &opts,
                 selection && !roto_tool && !panning,
             );
-            self.roto.cursor(ui, area);
+            self.roto.cursor(ui, area, &view, min);
             // Space pans whatever the tool (AE); a paint tool paints, a
             // Puppet tool places pins, otherwise a shown Liquify effect brushes.
             if !roto_tool
@@ -491,18 +514,22 @@ impl Panel for LayerPanel {
             }
         }
         self.liquify.update(ui, cx, &session);
-        self.roto.stops.clear();
-        if roto_tool && let Some(i) = roto_index {
+        if let Some(i) = roto_index {
             self.roto.span(
                 ui,
                 cx,
                 &session,
-                Rect::from_min_max(area.left_bottom(), ruler.right_top()),
+                Rect::from_min_max(ruler.left_bottom(), bar.right_top()),
                 evaluated,
                 &evaluated.effects[i],
                 &info,
                 time,
+                self.gpu
+                    .as_ref()
+                    .is_none_or(|g| !g.preparing && !g.waiting_for_samples()),
             );
+        } else {
+            self.roto.stop();
         }
         let in_out = (evaluated.timing.in_point, evaluated.timing.out_point);
         if let Some(edit) = self.time_ruler(ui, &session, &info, ruler, time, in_out) {
@@ -1345,6 +1372,36 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // AE's verb (LayerWindow/WarningBanner/RotoBrushIsFrozen: “请解冻以更新”).
     ("Unfreeze", "解冻"),
     ("Propagation Span", "传播范围"),
+    ("Mark foreground first", "请先标记前景"),
+    (
+        "Object Matte propagation is frozen. Unfreeze to update.",
+        "对象遮罩传播已冻结。请解冻以更新。",
+    ),
+    (
+        "Freezing Object Matte. Cancel to edit.",
+        "正在冻结对象遮罩。取消冻结后可继续编辑。",
+    ),
+    (
+        "Unfreeze to edit strokes and spans",
+        "解冻以编辑笔触和传播范围",
+    ),
+    ("Edit Propagation Span", "编辑传播范围"),
+    ("Remove Span", "移除范围"),
+    ("New Base Frame", "新建基准帧"),
+    (
+        "Draw a foreground stroke to start a new span.",
+        "绘制前景笔触以开始新范围。",
+    ),
+    ("Propagate Backward", "向后传播"),
+    ("Propagate Forward", "向前传播"),
+    ("Propagate Both Directions", "从基准帧双向传播"),
+    ("Stop Propagation", "停止传播"),
+    ("Previous Frame (1)", "上一帧 (1)"),
+    ("Next Frame (2)", "下一帧 (2)"),
+    (
+        "Drag either end to resize. Arrows point away from the base frame.",
+        "拖动两端可修改传播范围。箭头指示从基准帧向外传播的方向。",
+    ),
     // AE 26: ItemButtonBar/ChannelPopup and LayerItemButtonBar/Tooltip.
     ("Alpha Boundary", "Alpha 边界"),
     ("Alpha Overlay", "Alpha 叠加"),
