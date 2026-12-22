@@ -59,5 +59,7 @@ fn levels(@builtin(global_invocation_id) id: vec3<u32>) {
     // Alpha: transparent pixels can become visible, with the colour levels
     // of black.
     let a = clamp(levels_map(c.a, u.channels[4]), 0.0, 1.0);
-    textureStore(dst, vec2<i32>(id.xy), vec4<f32>(s * a, a));
+    // (Without clipping a low gamma makes black infinite, and times 0 NaN.)
+    let rgb = select(vec3<f32>(0.0), s * a, a > 0.0);
+    textureStore(dst, vec2<i32>(id.xy), vec4<f32>(rgb, a));
 }

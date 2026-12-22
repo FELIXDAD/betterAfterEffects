@@ -2051,7 +2051,7 @@ impl Builder<'_, '_> {
                 Some(op) => op,
                 None => {
                     let planned = self.owned(comp, index, depth, |b| {
-                        let (canvas, pass) = (IRect::EMPTY, LayerPass::Shadow);
+                        let (canvas, pass) = (EVERYWHERE, LayerPass::Shadow);
                         b.plan_layer(comp, index, canvas, scale, depth, &mut vec![index], pass)
                     })?;
                     match planned {
@@ -2959,6 +2959,38 @@ impl Builder<'_, '_> {
         }))
     }
 
+    /// Where `layer`, a shape or text with effects, can have pixels on the
+    /// composition-sized surface they run on.
+    fn surface_ink(
+        &mut self,
+        comp: &RenderComp,
+        layer: &RenderLayer,
+        motion_samples: &[crate::LayerSample],
+        scale: f64,
+    ) -> Result<IRect, RenderError> {
+        let surface = units(&comp.rect(), scale);
+        // An extruded one is drawn as a solid.
+        if layer.extrusion > 0.0 {
+            return Ok(surface);
+        }
+        let Some(Content::Source(source, _)) = self.plan_content(layer, false)? else {
+            return Ok(surface);
+        };
+        let rect = source.bounds().to_rect();
+        let visible = match MaskStack::new(&layer.masks).and_then(|masks| masks.support()) {
+            Some(support) => crate::mask::intersect(&rect, &support),
+            None => rect,
+        };
+        if visible.is_empty() {
+            return Ok(IRect::EMPTY);
+        }
+        let placement = placement(comp, layer, motion_samples, &rect, scale);
+        Ok(
+            placed_bounds(&placement, units(&visible, scale), surface, scale)
+                .map_or(IRect::EMPTY, |(bounds, ..)| bounds),
+        )
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn plan_layer(
         &mut self,
@@ -3211,7 +3243,15 @@ impl Builder<'_, '_> {
             (None, _) if whole => source_rect,
             (None, _) => visible,
         };
-        let mut bounds_chain = vec![units(&visible, scale)];
+        // What each effect gets and gives. On a surface that is where the shape
+        // or text has pixels, up to the first effect that has to see all of it
+        // (`uncropped`: the bounds without that).
+        let mut uncropped = units(&visible, scale);
+        let mut bounds_chain = vec![if surface {
+            self.surface_ink(comp, layer, motion_samples, scale)?
+        } else {
+            uncropped
+        }];
         for (effect, instance) in &effects {
             let table = effect
                 .uses_comp_layers()
@@ -3236,8 +3276,21 @@ impl Builder<'_, '_> {
                 parameter_samples: &samples,
                 ..params
             };
-            let prev = *bounds_chain.last().unwrap_or(&IRect::EMPTY);
-            bounds_chain.push(effect.output_bounds(&params, prev));
+            let input = bounds_chain.last_mut().expect("starts with the content");
+            let from_ink = (*input != uncropped && !effect.uses_comp_layers())
+                .then(|| effect.ink_output(&params, *input))
+                .flatten();
+            let output = effect.output_bounds(&params, uncropped);
+            let drawn = match from_ink {
+                Some(_) if input.is_empty() => IRect::EMPTY,
+                Some(bounds) => bounds,
+                None => {
+                    *input = uncropped;
+                    output
+                }
+            };
+            uncropped = output;
+            bounds_chain.push(drawn);
         }
         let layer_bounds = *bounds_chain.last().unwrap_or(&IRect::EMPTY);
         let content_px = if effects.is_empty() {
@@ -3264,57 +3317,10 @@ impl Builder<'_, '_> {
                 return self.plan_layer(comp, index, canvas, scale, depth, visiting, pass);
             }
         }
-        // Destination bounds in composite units, grown by the edge ramp: one
-        // target texel, or one layer texel when the layer is magnified.
-        let (bounds, general_roi, magnification) = match &placement {
-            Placement::Affine(t) => {
-                let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
-                let magnification = crate::geom::axis_scales(&to_units).max_element();
-                let margin = 1 + (magnification.min(1e4) / 2.0).ceil() as i32;
-                let mut bounds = layer_bounds
-                    .to_rect()
-                    .transformed_bounds(&to_units)
-                    .round_out()
-                    .inflate(margin);
-                // A shadow is cut from the whole layer.
-                if pass != LayerPass::Shadow {
-                    bounds = bounds.intersect(&canvas);
-                }
-                (bounds, None, magnification)
-            }
-            Placement::General {
-                frame,
-                motion,
-                three_d,
-            } => {
-                // The part of the layer in front of the camera that lands in
-                // the canvas, over every placement.
-                let near = if *three_d { NEAR } else { 0.0 };
-                let maps = motion.as_deref().unwrap_or(std::slice::from_ref(frame));
-                let (lb, cr) = (layer_bounds.to_rect(), canvas.to_rect());
-                let (mut dst, mut src, mut mag) = (None::<Rect>, None::<Rect>, 0.0f64);
-                for h in maps {
-                    let hu = h
-                        .followed_by(&scale_affine(1.0 / scale))
-                        .preceded_by(&scale_affine(scale));
-                    let poly = hu.visible(&lb, &cr, near);
-                    if poly.len() < 3 {
-                        continue;
-                    }
-                    dst = Some(rect_union(dst, hu.image_bounds(&poly)));
-                    src = Some(rect_union(src, points_bounds(&poly)));
-                    mag = mag.max(hu.max_scale(&poly));
-                }
-                let (Some(dst), Some(src)) = (dst, src) else {
-                    return Ok(None);
-                };
-                let margin = 1 + (mag.min(1e4) / 2.0).ceil() as i32;
-                (
-                    dst.round_out().inflate(margin).intersect(&canvas),
-                    Some(src.round_out().inflate(1).intersect(&layer_bounds)),
-                    mag,
-                )
-            }
+        let Some((bounds, general_roi, magnification)) =
+            placed_bounds(&placement, layer_bounds, canvas, scale)
+        else {
+            return Ok(None);
         };
         if bounds.is_empty() {
             return Ok(None);
@@ -5112,6 +5118,8 @@ pub fn source_density(transform: &DAffine2, resolution_scale: f64, roi: IRect) -
 /// Sources up to this many texels are rendered whole (see the source node).
 const WHOLE_SOURCE_TEXELS: f64 = 2048.0 * 2048.0;
 const MAX_SOURCE_SIDE: f64 = 8192.0;
+/// A canvas that crops nothing.
+const EVERYWHERE: IRect = IRect::new(-1 << 29, -1 << 29, 1 << 29, 1 << 29);
 /// The most texels a layer that casts a shadow is drawn at for it.
 const SHADOW_TEXELS: f64 = 4096.0 * 4096.0;
 
@@ -5193,6 +5201,65 @@ fn placement(
         };
     }
     Placement::Affine(layer.transform)
+}
+
+/// Where a layer covering `layer_bounds` (layer texels) lands on `canvas`, in
+/// composite texels grown by the edge ramp: one target texel, or one layer
+/// texel when the layer is magnified. Also the layer texels seen there, for a
+/// general placement, and the magnification. `None`: out of sight.
+fn placed_bounds(
+    placement: &Placement,
+    layer_bounds: IRect,
+    canvas: IRect,
+    scale: f64,
+) -> Option<(IRect, Option<IRect>, f64)> {
+    match placement {
+        Placement::Affine(t) => {
+            let to_units = scale_affine(1.0 / scale) * *t * scale_affine(scale);
+            let magnification = crate::geom::axis_scales(&to_units).max_element();
+            let margin = 1 + (magnification.min(1e4) / 2.0).ceil() as i32;
+            let bounds = layer_bounds
+                .to_rect()
+                .transformed_bounds(&to_units)
+                .round_out()
+                .inflate(margin)
+                .intersect(&canvas);
+            Some((bounds, None, magnification))
+        }
+        Placement::General {
+            frame,
+            motion,
+            three_d,
+        } => {
+            // The part of the layer in front of the camera that lands in
+            // the canvas, over every placement.
+            let near = if *three_d { NEAR } else { 0.0 };
+            let maps = motion.as_deref().unwrap_or(std::slice::from_ref(frame));
+            let (lb, cr) = (layer_bounds.to_rect(), canvas.to_rect());
+            let (mut dst, mut src, mut mag) = (None::<Rect>, None::<Rect>, 0.0f64);
+            for h in maps {
+                let hu = h
+                    .followed_by(&scale_affine(1.0 / scale))
+                    .preceded_by(&scale_affine(scale));
+                let poly = hu.visible(&lb, &cr, near);
+                if poly.len() < 3 {
+                    continue;
+                }
+                dst = Some(rect_union(dst, hu.image_bounds(&poly)));
+                src = Some(rect_union(src, points_bounds(&poly)));
+                mag = mag.max(hu.max_scale(&poly));
+            }
+            let (Some(dst), Some(src)) = (dst, src) else {
+                return None;
+            };
+            let margin = 1 + (mag.min(1e4) / 2.0).ceil() as i32;
+            Some((
+                dst.round_out().inflate(margin).intersect(&canvas),
+                Some(src.round_out().inflate(1).intersect(&layer_bounds)),
+                mag,
+            ))
+        }
+    }
 }
 
 /// Shadows inside one 3D group (AE-CMP-437): every lit layer that accepts
