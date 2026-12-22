@@ -29,7 +29,7 @@ fn coord(slot: u32, uv: vec4<f32>) -> vec2<f32> {
 fn albedo(uv: vec4<f32>, color: vec4<f32>) -> vec4<f32> {
     var base = m.base * color;
     if m.maps[0].y.w > 0.5 {
-        base *= textureSampleLevel(t_base, s_mat, coord(0u,uv), 0.0);
+        base *= textureSample(t_base, s_mat, coord(0u,uv));
     }
     return base;
 }
@@ -37,7 +37,7 @@ fn albedo(uv: vec4<f32>, color: vec4<f32>) -> vec4<f32> {
 fn metal_rough(uv: vec4<f32>) -> vec2<f32> {
     var mr = m.pbr.xy;
     if m.maps[1].y.w > 0.5 {
-        mr *= textureSampleLevel(t_mr, s_mat, coord(1u,uv), 0.0).bg;
+        mr *= textureSample(t_mr, s_mat, coord(1u,uv)).bg;
     }
     return mr;
 }
@@ -46,13 +46,13 @@ fn coverage(uv: vec4<f32>, alpha: f32, metallic: f32) -> f32 {
     var a = 1.0;
     if m.surface.x < -1.5 {
         a = alpha;
-    } else if m.surface.x >= 0.0 && alpha < m.surface.x {
-        return 0.0;
+    } else if m.surface.x >= 0.0 {
+        a = select(1.0, 0.0, alpha < m.surface.x);
     }
     // Thin straight-through approximation, no refraction. Metallic areas
     // cannot transmit. Retain the normal-incidence dielectric reflection.
     if m.surface.y > 0.0 {
-        let transmit = m.surface.y * textureSampleLevel(t_transmission, s_mat, coord(5u,uv), 0.0).r;
+        let transmit = m.surface.y * textureSample(t_transmission, s_mat, coord(5u,uv)).r;
         let f0 = (m.emissive.w - 1.0) / (m.emissive.w + 1.0);
         a *= 1.0 - transmit * (1.0 - metallic) * (1.0 - f0 * f0);
     }

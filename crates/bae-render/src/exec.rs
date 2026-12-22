@@ -40,6 +40,7 @@ mod dof_tests;
 pub(crate) mod env;
 mod masks;
 pub(crate) mod mesh;
+mod mips;
 #[cfg(test)]
 mod pass_through_tests;
 mod shadow;

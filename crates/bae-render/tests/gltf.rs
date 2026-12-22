@@ -338,6 +338,56 @@ fn imported_material_chart() {
     assert!((270..330).any(|x| rgba.get_pixel(x, 100)[0] > 140));
 }
 
+/// Shading once per pixel stays close to the average of 8 × 8 pixels each
+/// shaded: outlines, minified textures and highlights finer than a pixel.
+#[test]
+fn small_models_are_close_to_supersampled_ones() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const N: u32 = 8;
+    let dir = tempfile::tempdir().unwrap();
+    let file = chart(dir.path());
+    let mut r = Renderer::new(gpu);
+    let request = RenderRequest {
+        purpose: bae_render::RenderPurpose::Final,
+        ..RenderRequest::full()
+    };
+    let mut worst = 0f64;
+    for turn in [0.1, 0.6, 1.1] {
+        let mut at = |k: u32| {
+            let (w, h) = (210 * k, 66 * k);
+            let mut comp = scene(&file, w, h);
+            let base = comp.layers[0].matrix_3d.unwrap();
+            comp.layers[0].matrix_3d =
+                Some(base * DMat4::from_rotation_z(0.05) * DMat4::from_rotation_y(turn));
+            let mut lamp = light(LightKind::Point);
+            let place = DVec3::new(-50., -80., -190.) * f64::from(k);
+            lamp.world = DMat4::from_translation(place);
+            comp.lights.push(lamp);
+            pixels(&mut r, &comp, &request)
+        };
+        let (small, large) = (at(1), at(N));
+        // By object, from left to right.
+        let mut sums = [0f64; 6];
+        for (x, y, p) in small.enumerate_pixels() {
+            for (c, &got) in p.0.iter().enumerate() {
+                let cell = (0..N * N)
+                    .map(|i| f64::from(large.get_pixel(x * N + i % N, y * N + i / N)[c]))
+                    .sum::<f64>();
+                sums[(x * 6 / small.width()) as usize] +=
+                    (f64::from(got) - cell / f64::from(N * N)).powi(2);
+            }
+        }
+        let of = f64::from(4 * small.width() * small.height());
+        let error = (sums.iter().sum::<f64>() / of).sqrt();
+        let each = sums.map(|s| (6. * s / of).sqrt().round());
+        println!("turned {turn}: {error:.2} of 255 from supersampling, {each:?}");
+        worst = worst.max(error);
+    }
+    assert!(worst < 8., "{worst}");
+}
+
 /// GPU throughput, including graph construction and submission, without readback.
 #[test]
 #[ignore = "manual GPU benchmark"]
