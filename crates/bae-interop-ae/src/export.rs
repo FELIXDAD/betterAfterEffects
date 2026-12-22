@@ -303,8 +303,11 @@ fn kept_out_of_ae(prim_type: &str, attr: &str) -> bool {
             | ("Asset", "guides")
             | ("Layer", "markers_locked" | "hide_locked_masks")
             // The plug-in providing an effect: AE finds it by the effect's
-            // matchName.
-            | ("Effect", "plugin:id" | "plugin:version")
+            // matchName. And which controls it shows, which AE asks it.
+            | (
+                "Effect",
+                "plugin:id" | "plugin:version" | bae_model::effect::AEX_CONTROLS_ATTR
+            )
     )
 }
 
@@ -961,8 +964,9 @@ impl Exporter {
         if kept_out_of_ae(prim_type, name) {
             return None;
         }
-        // A pseudo effect's definition: written as its parameters' `pard`.
-        if prim_type == "Effect" && name == "definition" {
+        // A pseudo effect's definition: written as its parameters' `pard`. What
+        // a plug-in keeps besides its parameters: as it is.
+        if prim_type == "Effect" && ["definition", bae_model::effect::STATE_ATTR].contains(&name) {
             return Some((name.to_owned(), spec.clone()));
         }
         // A text selector's kind is its matchName (`ae_match_name`).
@@ -1233,6 +1237,8 @@ mod tests {
     fn a_plugin_effects_provider_is_left_to_its_match_name() {
         assert!(kept_out_of_ae("Effect", "plugin:id"));
         assert!(kept_out_of_ae("Effect", "plugin:version"));
+        assert!(kept_out_of_ae("Effect", "aex:controls"));
+        assert!(!kept_out_of_ae("Effect", "state"));
         assert!(!kept_out_of_ae("Effect", "param:0050"));
         assert!(!kept_out_of_ae("Layer", "plugin:id"));
     }

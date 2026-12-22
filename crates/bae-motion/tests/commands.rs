@@ -3927,3 +3927,68 @@ fn a_circle_of_parents_can_be_deleted() {
     assert!(!fx.stage.has_prim(&a) && !fx.stage.has_prim(&b));
     assert_eq!(fx.value(&child, "parent"), None);
 }
+
+/// What a plug-in keeps besides its parameters (`state`) goes wherever its
+/// effect goes: a copy, another layer, both halves of a split layer, a preset,
+/// a saved project. Undo brings it back.
+#[test]
+fn what_a_plug_in_keeps_goes_with_its_effect() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    let def = bae_model::EffectDef {
+        match_name: "Plugin/Scene".into(),
+        name: "Scene".into(),
+        category: String::new(),
+        plugin: None,
+        params: Vec::new(),
+        thread_safe: true,
+        gpu: false,
+    };
+    let owner = bae_app::Owner::plugin("test");
+    defs.register(owner, "plugin/scene".to_owned(), def)
+        .unwrap();
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let layer = fx.layer(&comp, "solid", json!({}));
+    let other = fx.layer(&comp, "solid", json!({}));
+    let state = Value::Bytes((0..=255).collect());
+    // As an AE preset brings it.
+    let preset = json!([{"match_name": "Plugin/Scene", "values": {"state": state}}]);
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [layer], "time": 0, "effects": preset}),
+    );
+    let effect = p(out["effects"][0].as_str().unwrap());
+    let keeps = |fx: &Fx, layer: &PrimPath| -> Vec<Option<Value>> {
+        let effects = bae_motion::effect::effects_of(&fx.stage, layer);
+        effects.iter().map(|e| fx.value(e, "state")).collect()
+    };
+    let one = vec![Some(state.clone())];
+    assert_eq!(keeps(&fx, &layer), one);
+
+    fx.run("effect.duplicate", json!({"effects": [effect]}));
+    assert_eq!(keeps(&fx, &layer), [one.clone(), one.clone()].concat());
+    fx.stage.undo(&fx.author).unwrap();
+
+    let sublayer = fx.stage.sublayers().next().unwrap();
+    let tree = sublayer.subtree(&effect).unwrap();
+    fx.run(
+        "effect.paste",
+        json!({"layers": [other], "effects": [tree]}),
+    );
+    assert_eq!(keeps(&fx, &other), one);
+
+    let out = fx.run("layer.duplicate", json!({"layers": [layer]}));
+    assert_eq!(keeps(&fx, &p(out["paths"][0].as_str().unwrap())), one);
+    let out = fx.run("layer.split", json!({"layers": [layer], "time": 4 * SEC}));
+    assert_eq!(keeps(&fx, &p(out["paths"][0].as_str().unwrap())), one);
+    assert_eq!(keeps(&fx, &layer), one);
+
+    fx.run(
+        "attr.set",
+        json!({"path": effect, "attr": "state", "value": {"type": "bytes", "value": "AAA="}}),
+    );
+    assert_ne!(keeps(&fx, &layer), one);
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(keeps(&fx, &layer), one);
+}

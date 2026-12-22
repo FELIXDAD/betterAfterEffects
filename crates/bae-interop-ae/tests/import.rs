@@ -5358,6 +5358,137 @@ fn a_plug_ins_definition_is_written_as_the_project_had_it() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// `chunk` put into `bytes` at `at`, the lists around it that much longer.
+fn insert_chunk(bytes: &mut Vec<u8>, at: usize, chunk: &[u8]) {
+    let size =
+        |b: &[u8], i: usize| u32::from_be_bytes(b[i + 4..i + 8].try_into().unwrap()) as usize;
+    let mut list = 0;
+    loop {
+        let len = size(bytes, list);
+        let grown = (len + chunk.len()) as u32;
+        bytes[list + 4..list + 8].copy_from_slice(&grown.to_be_bytes());
+        let end = list + 8 + len;
+        let mut child = list + 12;
+        let within = loop {
+            let next = child + 8 + size(bytes, child).next_multiple_of(2);
+            if child == at || child >= end {
+                break None;
+            }
+            if at < next {
+                break Some(child);
+            }
+            child = next;
+        };
+        match within {
+            Some(child) => list = child,
+            None => break,
+        }
+    }
+    bytes.splice(at..at, chunk.iter().copied());
+}
+
+/// What a plug-in keeps besides its parameters (AE's sequence data, `sdat`: an
+/// Element 3D scene, whose mocha project it is): it stays with the effect, the
+/// plug-in installed or not, and goes back into an .aep as it was.
+#[test]
+fn what_a_plug_in_keeps_besides_its_parameters_stays() {
+    let mut bytes = with_a_plug_in();
+    // An odd number of bytes: chunks are padded, and the data does not say so.
+    let state = b"F2485A7B-B8B8-42D2-89D9-26BF68A0792F\0";
+    let mut chunk = b"sdat\0\0\0\x25".to_vec();
+    chunk.extend(state);
+    chunk.push(0);
+    // After the parameters of each `LIST` `sspc` that follows its matchName.
+    let named = |i: &usize| bytes[i - 48..].starts_with(b"Plugin/");
+    let is_effect = bytes.windows(4).enumerate().filter(|(_, w)| w == b"sspc");
+    let lists: Vec<usize> = is_effect.map(|(i, _)| i).filter(named).collect();
+    assert!(!lists.is_empty());
+    for effect in lists.into_iter().rev() {
+        let pgui = bytes[effect..].windows(4).position(|w| w == b"pgui");
+        insert_chunk(&mut bytes, effect + pgui.unwrap(), &chunk);
+    }
+    let dir = tempdir();
+    let file = dir.join("keeps.aep");
+    std::fs::write(&file, &bytes).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&file);
+    let all = r.stage.traverse().into_iter();
+    let keeps: Vec<PrimPath> = all
+        .filter(|p| {
+            let name = r.value(p.as_str(), "match_name");
+            name.is_some_and(|n| n.as_str().is_some_and(|n| n.starts_with("Plugin/")))
+        })
+        .collect();
+    let [effect] = &keeps[..] else {
+        panic!("one effect: {keeps:?}");
+    };
+    let value = |r: &Run| r.value(effect.as_str(), "state");
+    assert_eq!(value(&r), Some(Value::Bytes(state.to_vec())));
+
+    let aes = ae_defs(&bytes);
+    let write = |r: &Run| {
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let none = |m: &str| Some(m).filter(|m| !m.starts_with("Plugin/")).and_then(&aes);
+        bae_interop_ae::aep::encode(&doc, &none).unwrap()
+    };
+    let ours = write(&r);
+    let at = |b: &[u8], what: &[u8]| -> Vec<usize> {
+        let found = b.windows(what.len()).enumerate();
+        found.filter(|(_, w)| *w == what).map(|(i, _)| i).collect()
+    };
+    // Once: the definition of the effect in the project's list has none.
+    let [once] = at(&ours, &chunk)[..] else {
+        panic!("{:?}", at(&ours, &chunk));
+    };
+    assert_eq!(&ours[once + chunk.len()..][..4], b"pgui");
+    let again = dir.join("again.aep");
+    std::fs::write(&again, &ours).unwrap();
+    let mut read = Run::new();
+    let comp = read.import(&again).comps[0].clone();
+    let there = effect
+        .as_str()
+        .replacen(report.comps[0].as_str(), comp.as_str(), 1);
+    assert_eq!(
+        read.value(&there, "state"),
+        Some(Value::Bytes(state.to_vec()))
+    );
+
+    // The project opened and saved into its file: untouched with another edit,
+    // else what the plug-in keeps now.
+    let mut open = Run::new();
+    let doc = bae_interop_ae::aep::read_aep(&bytes, "keeps.aep").unwrap();
+    bae_interop_ae::open_document_into(&doc, &file, &mut open.stage, &effects).unwrap();
+    let export = |r: &Run| bae_interop_ae::export::export(&r.stage, &Default::default());
+    let before = export(&open);
+    let mut all = open.stage.traverse().into_iter();
+    let effect = all
+        .find(|p| {
+            let name = open.value(p.as_str(), "match_name");
+            name.is_some_and(|n| n.as_str().is_some_and(|n| n.starts_with("Plugin/")))
+        })
+        .unwrap();
+    let set = |r: &mut Run, attr: &str, value| {
+        let op = bae_model::Op::SetValue {
+            path: effect.clone(),
+            attr: attr.to_owned(),
+            value: Some(value),
+        };
+        r.stage
+            .transact(&r.author, "Edit", |tx| tx.apply(op))
+            .unwrap();
+    };
+    let saved =
+        |r: &Run| bae_interop_ae::aep::encode_edits(&bytes, &before, &export(r), &aes).unwrap();
+    let there = at(&bytes, &chunk).len();
+    set(&mut open, "enabled", Value::Bool(false));
+    assert_eq!(at(&saved(&open), &chunk).len(), there);
+    set(&mut open, "state", Value::Bytes(b"another scene".to_vec()));
+    let saved = saved(&open);
+    assert_eq!(at(&saved, b"sdat\0\0\0\x0danother scene").len(), 1);
+    assert_eq!(at(&saved, &chunk).len(), there - 1);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// Custom data an installed plug-in has: its default is in the effect's
 /// parameter list, as AE writes it.
 #[test]

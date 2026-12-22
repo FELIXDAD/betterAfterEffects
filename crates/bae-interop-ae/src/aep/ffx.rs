@@ -71,7 +71,7 @@ pub struct FfxEffect {
     /// them: points are fractions of [`Ffx::size`], checkboxes and popups
     /// numbers; key times from the preset's start. Also the Compositing
     /// Options ([`super::compositing_attr`]), whose Effect Opacity can have
-    /// an expression too.
+    /// an expression too, and [`bae_model::effect::STATE_ATTR`].
     pub params: BTreeMap<String, AttrSpec>,
 }
 
@@ -686,7 +686,11 @@ fn effect(
         .spec
         .attrs
         .into_iter()
-        .filter(|(k, _)| k.starts_with("param:") || super::is_compositing_attr(k))
+        .filter(|(k, _)| {
+            k.starts_with("param:")
+                || super::is_compositing_attr(k)
+                || k == bae_model::effect::STATE_ATTR
+        })
         .collect();
     FfxEffect {
         match_name: mn.to_owned(),

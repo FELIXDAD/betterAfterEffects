@@ -948,7 +948,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             ),
             string("plugin:id").doc("Plugin that provides the effect (none = built-in)."),
             string("plugin:version"),
-            AttrDef::new("state", ValueType::Bytes, DefaultValue::None, false)
+            AttrDef::new(crate::effect::STATE_ATTR, ValueType::Bytes, DefaultValue::None, false)
                 .doc("Opaque per-instance plugin state (AE sequence data)."),
             string(crate::effect::DEFINITION_ATTR)
                 .fixed()

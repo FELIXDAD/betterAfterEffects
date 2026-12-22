@@ -40,6 +40,11 @@ pub const MASK_ATTR: &str = "compositing:mask";
 /// (an [`EffectDef`] as JSON), from the project or preset that brought it.
 pub const DEFINITION_ATTR: &str = "definition";
 
+/// Attribute of an effect instance holding what its plug-in keeps besides the
+/// parameters (AE's sequence data: an Element 3D scene, which mocha project is
+/// its own), as an AE project has it. Only the plug-in knows what it is.
+pub const STATE_ATTR: &str = "state";
+
 /// Per-instance AE control labels, popup choices and UI flags by parameter ID.
 pub const AEX_CONTROLS_ATTR: &str = "aex:controls";
 

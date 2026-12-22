@@ -3145,6 +3145,11 @@ impl Effects<'_> {
                 Value::String(json),
             );
         }
+        // What the plug-in keeps besides its parameters: written back as it is.
+        if let Some(state) = sspc.child(b"sdat").filter(|s| !s.data.is_empty()) {
+            let state = Value::Bytes(state.data.to_vec());
+            set(&mut spec, bae_model::effect::STATE_ATTR, state);
+        }
         let enabled = group
             .and_then(|g| g.child(b"tdsb"))
             .is_none_or(|sb| Fields(sb.data).u32(0).unwrap_or(1) & 1 != 0);
