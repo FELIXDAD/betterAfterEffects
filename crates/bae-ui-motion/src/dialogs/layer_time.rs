@@ -5,6 +5,7 @@
 
 use bae_model::{PrimPath, Stage, Time, Value};
 use bae_motion::query::{self, CompInfo};
+use bae_ui::Accessible as _;
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
@@ -96,24 +97,21 @@ impl TimeStretch {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, _id: Id) -> Outcome {
-        ui.set_width(380.0);
+    fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
+        ui.set_width(381.0);
         // AE: one Stretch group, Hold in Place a group inside it.
         dialog::group_box(ui, dialog::GroupTitle::Text(tr("Stretch")), |ui| {
-            dialog::row(ui, 120.0, tr("Original Duration:"), |ui| {
+            dialog::tall(ui);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            let labels = ["Original Duration:", "Stretch Factor:", "New Duration:"].map(tr);
+            let column = dialog::widest(ui, &labels).max(63.0);
+            dialog::row(ui, column, labels[0], |ui| {
                 ui.label(code(&self.comp, self.original));
             });
-            dialog::row(ui, 120.0, tr("Stretch Factor:"), |ui| {
-                if fields::value(
-                    ui,
-                    &mut self.stretch,
-                    -9900.0..=9900.0,
-                    4,
-                    "",
-                    tr("Stretch Factor"),
-                    &mut self.first,
-                )
-                .changed()
+            dialog::row(ui, column, labels[1], |ui| {
+                let (label, range) = (tr("Stretch Factor"), -9900.0..=9900.0);
+                let first = &mut self.first;
+                if fields::value(ui, &mut self.stretch, range, 4, "", label, first, 82.0).changed()
                 {
                     // AE: (−1, 1) becomes ±1 %.
                     if self.stretch.abs() < 1.0 {
@@ -122,9 +120,10 @@ impl TimeStretch {
                     self.duration_text = code(&self.comp, self.duration());
                 }
             });
-            dialog::row(ui, 120.0, tr("New Duration:"), |ui| {
-                let r =
-                    ui.add(egui::TextEdit::singleline(&mut self.duration_text).desired_width(90.0));
+            dialog::row(ui, column, labels[2], |ui| {
+                let r = ui
+                    .add(dialog::text_edit(&mut self.duration_text, 82.0).id(id.with("duration")))
+                    .labeled(egui::WidgetType::TextEdit, labels[2]);
                 if r.lost_focus()
                     && let Some(f) =
                         bae_ui::widgets::TimeFormat::timecode(self.comp.frame_rate.as_f64())
@@ -136,31 +135,39 @@ impl TimeStretch {
                     let sign = if self.stretch < 0.0 { -1.0 } else { 1.0 };
                     self.stretch = sign * d.0 as f64 / self.original.0 as f64 * 100.0;
                 }
+                let base = bae_ui::widgets::timecode_base(self.comp.frame_rate.as_f64());
                 ui.label(
                     tr("is {time}  Base {base}")
                         .replace("{time}", &code(&self.comp, self.duration()))
-                        .replace(
-                            "{base}",
-                            &bae_ui::widgets::timecode_base(self.comp.frame_rate.as_f64())
-                                .to_string(),
-                        ),
+                        .replace("{base}", &base.to_string()),
                 );
             });
-            ui.add_space(4.0);
-            dialog::group_box(ui, dialog::GroupTitle::Text(tr("Hold in Place")), |ui| {
-                for (hold, label) in [
-                    (Hold::InPoint, "Layer In-point"),
-                    (Hold::CurrentFrame, "Current Frame"),
-                    (Hold::OutPoint, "Layer Out-point"),
-                ] {
-                    if bae_ui::widgets::radio(ui, self.hold == hold, tr(label)).clicked() {
-                        self.hold = hold;
+            let holds = [
+                (Hold::InPoint, "Layer In-point"),
+                (Hold::CurrentFrame, "Current Frame"),
+                (Hold::OutPoint, "Layer Out-point"),
+            ];
+            // As wide as its choices (AE).
+            let title = tr("Hold in Place");
+            let widest = dialog::widest(
+                ui,
+                &[&holds.map(|(_, label)| tr(label))[..], &[title]].concat(),
+            );
+            ui.scope(|ui| {
+                ui.set_max_width(widest + 43.0);
+                dialog::group_box(ui, dialog::GroupTitle::Text(title), |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    for (hold, label) in holds {
+                        if bae_ui::widgets::radio(ui, self.hold == hold, tr(label)).clicked() {
+                            self.hold = hold;
+                        }
                     }
-                }
+                });
             });
         });
-        ui.add_space(6.0);
-        dialog::buttons(ui, self.stretch != 0.0)
+        ui.spacing_mut().item_spacing.y = 12.0;
+        ui.add_space(12.0 - 4.0);
+        fields::buttons(ui, self.stretch != 0.0)
     }
 }
 
@@ -221,34 +228,36 @@ impl AutoOrient {
     }
 
     fn body(&mut self, ui: &mut Ui) -> Outcome {
-        ui.set_width(300.0);
-        let mut radio = |ui: &mut Ui, value: &str, label: &str| {
-            if bae_ui::widgets::radio(ui, self.mode == value, tr(label)).clicked() {
-                self.mode = value.to_owned();
+        let each = tr("Orient Each Character Independently (requires Per-character 3D)");
+        let widest = dialog::widest(ui, &[each]) + 41.0;
+        ui.set_width(if self.three_d {
+            widest.max(272.0)
+        } else {
+            272.0
+        });
+        dialog::group_box(ui, dialog::GroupTitle::Text(tr("Auto-Orientation")), |ui| {
+            dialog::tall(ui);
+            ui.spacing_mut().item_spacing.y = 5.0;
+            // As high as with all its choices (AE).
+            ui.set_min_height(113.0);
+            let mut radio = |ui: &mut Ui, value: &str, label: &str| {
+                if bae_ui::widgets::radio(ui, self.mode == value, tr(label)).clicked() {
+                    self.mode = value.to_owned();
+                }
+            };
+            radio(ui, "off", "Off");
+            radio(ui, "along_path", "Orient Along Path");
+            let towards = "towards_point_of_interest";
+            if self.camera {
+                radio(ui, towards, "Orient Towards Point of Interest");
+            } else if self.three_d {
+                radio(ui, towards, "Orient Towards Camera");
+                // (Not in BAE yet.)
+                dialog::fixed_check(ui, false, each);
             }
-        };
-        radio(ui, "off", "Off");
-        radio(ui, "along_path", "Orient Along Path");
-        if self.camera {
-            radio(
-                ui,
-                "towards_point_of_interest",
-                "Orient Towards Point of Interest",
-            );
-        } else if self.three_d {
-            radio(ui, "towards_point_of_interest", "Orient Towards Camera");
-            // (Not in BAE yet.)
-            ui.add_enabled_ui(false, |ui| {
-                let mut each = false;
-                bae_ui::widgets::checkbox(
-                    ui,
-                    &mut each,
-                    tr("Orient Each Character Independently (requires Per-character 3D)"),
-                );
-            });
-        }
-        ui.add_space(6.0);
-        dialog::buttons(ui, true)
+        });
+        ui.add_space(12.0 - 4.0);
+        fields::buttons(ui, true)
     }
 }
 

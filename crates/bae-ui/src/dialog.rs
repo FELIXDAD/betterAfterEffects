@@ -364,8 +364,14 @@ pub fn buttons(ui: &mut Ui, ok_enabled: bool) -> Outcome {
 
 /// [`buttons`] with other labels (e.g. "Import" / "Cancel").
 pub fn buttons_labeled(ui: &mut Ui, ok_enabled: bool, ok: &str, cancel: &str) -> Outcome {
-    let mut out = Outcome::None;
     ui.add_space(9.0);
+    button_row(ui, ok_enabled, ok, cancel)
+}
+
+/// [`buttons_labeled`] without the space above, for a row that has something
+/// at its left.
+pub fn button_row(ui: &mut Ui, ok_enabled: bool, ok: &str, cancel: &str) -> Outcome {
+    let mut out = Outcome::None;
     // One row high: a right-to-left layout straight in a vertical one would
     // take all the height the window offers and leave a gap above the row.
     let row = vec2(ui.available_width(), CONTROL_H);

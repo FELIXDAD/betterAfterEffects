@@ -29,6 +29,7 @@ pub struct HotNumber<'a> {
     suffix: &'a str,
     range: RangeInclusive<f64>,
     width: Option<f32>,
+    boxed: Option<f32>,
     font: FontId,
     /// Accessibility name (the property, e.g. "Position X").
     label: &'a str,
@@ -49,6 +50,7 @@ impl<'a> HotNumber<'a> {
             suffix: "",
             range: f64::NEG_INFINITY..=f64::INFINITY,
             width: None,
+            boxed: None,
             font: theme::body(),
             label: "",
             tint: color::ACCENT,
@@ -121,6 +123,13 @@ impl<'a> HotNumber<'a> {
     /// Fixed field width with the gray underline used in the Properties panel.
     pub fn field_width(mut self, width: f32) -> Self {
         self.width = Some(width);
+        self
+    }
+
+    /// AE's number in a dialog: `width` pt for the number and its unit, and
+    /// a field that big when it is edited.
+    pub fn boxed(mut self, width: f32) -> Self {
+        self.boxed = Some(width);
         self
     }
 
@@ -306,12 +315,15 @@ impl Widget for HotNumber<'_> {
                     buf = self.format(v);
                     stepped = Some(v);
                 }
-                let width = self.width.unwrap_or(48.0);
+                let (width, margin) = match self.boxed {
+                    Some(width) => (width, vec2(10.0, 5.0)),
+                    None => (self.width.unwrap_or(48.0), vec2(1.0, 0.0)),
+                };
                 let edit = TextEdit::singleline(&mut buf)
                     .id(edit_id)
                     .font(self.font.clone())
                     .desired_width(width)
-                    .margin(vec2(1.0, 0.0))
+                    .margin(margin)
                     .text_color(color::TEXT_STRONG);
                 // The open field keeps the number's name (screen readers, tests).
                 let mut resp = ui.add(edit).labeled(egui::WidgetType::TextEdit, self.label);
@@ -377,7 +389,8 @@ impl Widget for HotNumber<'_> {
             };
             let galley = layout(self.tint);
             let width = self
-                .width
+                .boxed
+                .or(self.width)
                 .unwrap_or(0.0)
                 .max(galley.size().x + 3.0)
                 .max(if self.mixed { 32.0 } else { 8.0 });

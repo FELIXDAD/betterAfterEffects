@@ -36,8 +36,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Minimum Area:", "最小区域:"),
     ("Corner Roundness:", "圆角值:"),
     ("Apply to new layer", "应用到新图层"),
-    ("1 layer will be auto-traced.", "将自动追踪 1 图层。"),
-    ("{} layers will be auto-traced.", "将自动追踪 {} 图层。"),
+    ("1 layer will be auto-traced.", "将自动追踪 1 个图层。"),
+    ("{} layers will be auto-traced.", "将自动追踪 {} 个图层。"),
     ("Auto-trace...", "自动跟踪..."),
     ("Tracing frames...", "正在跟踪帧..."),
     ("Auto-trace found no outlines.", "自动追踪没有找到轮廓。"),
@@ -181,7 +181,9 @@ impl AutoTraceDialog {
             return self.progress(ctx, cx, &job);
         }
         let id = Id::new("bae-ui-motion.auto-trace");
-        let shown = dialog::window(ctx, id, tr("Auto-trace"), |ui| self.body(ui, id));
+        // AE: 15 pt from the edges, not the usual 20.
+        let inset = egui::Margin::same(15);
+        let shown = dialog::window_inset(ctx, id, tr("Auto-trace"), inset, |ui| self.body(ui, id));
         match shown {
             Some(Outcome::Ok) => match start(cx, ctx, self) {
                 Ok(job) => {
@@ -204,124 +206,14 @@ impl AutoTraceDialog {
     /// values in two columns, Apply to new layer); Preview and the layer count
     /// at the bottom left, Cancel and OK at the right.
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        use egui::{Align, Layout};
-        ui.set_width(330.0);
+        ui.set_width(326.0);
+        ui.spacing_mut().item_spacing.y = 12.0;
         dialog::group_box(ui, dialog::GroupTitle::Text(tr("Time Span")), |ui| {
-            ui.horizontal(|ui| {
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 12.0;
-                    bae_ui::widgets::radio_value(
-                        ui,
-                        &mut self.work_area,
-                        false,
-                        tr("Current Frame"),
-                    );
-                    bae_ui::widgets::radio_value(ui, &mut self.work_area, true, tr("Work Area"));
-                });
-                let (start, end, duration) = self.span();
-                // Right-aligned rows: the timecodes line up, and so do the
-                // colons before them.
-                ui.with_layout(Layout::top_down(Align::Max), |ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
-                    for (label, t) in [("Start:", start), ("End:", end), ("Duration:", duration)] {
-                        ui.horizontal(|ui| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(crate::common::timecode(&self.info, t));
-                                ui.label(tr(label));
-                            });
-                        });
-                    }
-                });
-            });
+            self.time_span(ui);
         });
         dialog::group_box(ui, dialog::GroupTitle::Text(tr("Options")), |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr("Channel:"));
-                let items: Vec<Option<String>> = CHANNELS
-                    .iter()
-                    .map(|(_, n)| Some(tr(n).to_owned()))
-                    .collect();
-                if let Some(i) = menu_dropdown(
-                    ui,
-                    id.with("channel"),
-                    tr(CHANNELS[self.channel].1),
-                    &items,
-                    170.0,
-                    tr("Channel:"),
-                ) {
-                    self.channel = i;
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    bae_ui::widgets::checkbox(ui, &mut self.invert, tr("Invert"));
-                });
-            });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add_space(60.0);
-                bae_ui::widgets::checkbox(ui, &mut self.blur, tr("Blur"));
-                ui.add_enabled_ui(self.blur, |ui| {
-                    fields::value(
-                        ui,
-                        &mut self.blur_px,
-                        0.0..=100.0,
-                        0,
-                        "",
-                        tr("Blur"),
-                        &mut self.first,
-                    );
-                    ui.label(tr("pixels before auto-trace"));
-                });
-            });
-            ui.add_space(6.0);
-            egui::Grid::new(id.with("values"))
-                .num_columns(4)
-                .spacing([6.0, 8.0])
-                .show(ui, |ui| {
-                    let mut none = false;
-                    let mut cell =
-                        |ui: &mut Ui, label: &str, value: &mut f64, range, decimals, unit: &str| {
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                ui.label(tr(label));
-                            });
-                            ui.horizontal(|ui| {
-                                fields::value_sized(
-                                    ui,
-                                    value,
-                                    range,
-                                    decimals,
-                                    unit,
-                                    tr(label),
-                                    &mut none,
-                                    36.0,
-                                );
-                            });
-                        };
-                    cell(ui, "Tolerance:", &mut self.tolerance, 0.1..=100.0, 1, "px");
-                    cell(
-                        ui,
-                        "Minimum Area:",
-                        &mut self.min_area,
-                        0.0..=100_000.0,
-                        0,
-                        "px",
-                    );
-                    ui.end_row();
-                    cell(ui, "Threshold:", &mut self.threshold, 0.0..=100.0, 0, "%");
-                    cell(
-                        ui,
-                        "Corner Roundness:",
-                        &mut self.roundness,
-                        0.0..=100.0,
-                        0,
-                        "%",
-                    );
-                    ui.end_row();
-                });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add_space(60.0);
-                bae_ui::widgets::checkbox(ui, &mut self.new_layer, tr("Apply to new layer"));
-            });
+            fields::rows(ui);
+            self.option_rows(ui, id);
         });
         let n = self.layers.len();
         let count = if n == 1 {
@@ -330,19 +222,121 @@ impl AutoTraceDialog {
             tr("{} layers will be auto-traced.").replace("{}", &n.to_string())
         };
         let mut out = Outcome::None;
-        ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                // Live preview comes with the dialogs' shared preview.
-                ui.add_enabled_ui(false, |ui| {
-                    bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
-                });
-                ui.label(count);
+        let top = ui.cursor().top();
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().interact_size.y = 22.0;
+            // Live preview comes with the dialogs' shared preview.
+            dialog::enabled_ui(ui, false, |ui| {
+                bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
             });
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                out = dialog::buttons(ui, true);
-            });
+            ui.label(count);
+        });
+        let row = egui::Rect::from_min_size(
+            egui::pos2(ui.min_rect().left(), top + 19.0),
+            egui::vec2(ui.min_rect().width(), dialog::CONTROL_H),
+        );
+        ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
+            out = fields::buttons(ui, true);
         });
         out
+    }
+
+    /// The two choices, and the span's Start, End and Duration at the right.
+    fn time_span(&mut self, ui: &mut Ui) {
+        let rows = egui::Rect::from_min_size(
+            ui.cursor().left_top(),
+            egui::vec2(ui.available_width(), 60.0),
+        );
+        let (start, end, duration) = self.span();
+        ui.scope(|ui| {
+            dialog::tall(ui);
+            ui.spacing_mut().item_spacing.y = 10.0;
+            for (work_area, label) in [(false, "Current Frame"), (true, "Work Area")] {
+                dialog::line(ui, dialog::CONTROL_H, |ui| {
+                    dialog::at_x(ui, 15.0);
+                    bae_ui::widgets::radio_value(ui, &mut self.work_area, work_area, tr(label));
+                });
+            }
+        });
+        // The timecodes line up, and so do the colons before them.
+        let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(rows));
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let spans = [("Start:", start), ("End:", end), ("Duration:", duration)];
+        for (label, t) in spans {
+            let code = crate::common::timecode(&self.info, t);
+            dialog::line(&mut ui, 20.0, |ui| {
+                let right = ui.available_width() - 16.0 - 64.0;
+                dialog::label_to(ui, right, tr(label));
+                dialog::at_x(ui, right + dialog::LABEL_GAP);
+                ui.label(code);
+            });
+        }
+    }
+
+    fn option_rows(&mut self, ui: &mut Ui, id: Id) {
+        const GAP: f32 = dialog::LABEL_GAP;
+        let labels = ["Channel:", "Tolerance:", "Threshold:"].map(tr);
+        let left = dialog::widest(ui, &labels).max(41.0);
+        let names: Vec<&str> = CHANNELS.iter().map(|(_, name)| tr(name)).collect();
+        let items: Vec<Option<String>> = names.iter().map(|n| Some((*n).to_owned())).collect();
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::label_to(ui, left, tr("Channel:"));
+            dialog::at_x(ui, left + GAP);
+            let (id, shown) = (id.with("channel"), names[self.channel]);
+            let invert = dialog::widest(ui, &[tr("Invert")]) + 26.0;
+            let width = (ui.available_width() - invert - 15.0).min(175.0);
+            if let Some(i) = menu_dropdown(ui, id, shown, &items, width, tr("Channel:")) {
+                self.channel = i;
+            }
+            ui.add_space(15.0);
+            bae_ui::widgets::checkbox(ui, &mut self.invert, tr("Invert"));
+        });
+        let inset = left + GAP + 4.0;
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::at_x(ui, inset);
+            bae_ui::widgets::checkbox(ui, &mut self.blur, tr("Blur"));
+            dialog::enabled_ui(ui, self.blur, |ui| {
+                ui.add_space(8.0);
+                let (value, first) = (&mut self.blur_px, &mut self.first);
+                fields::value(ui, value, 0.0..=100.0, 0, "", tr("Blur"), first, 57.0);
+                ui.add_space(4.0);
+                ui.label(tr("pixels before auto-trace"));
+            });
+        });
+        let (px, percent) = (format!(" {}", tr("px")), " %");
+        let second = ["Minimum Area:", "Corner Roundness:"].map(tr);
+        let second = (left + GAP + 60.0 + GAP + dialog::widest(ui, &second)).max(172.0);
+        let cell = |ui: &mut Ui, right, label: &str, value: &mut f64, range, decimals, unit| {
+            dialog::label_to(ui, right, tr(label));
+            dialog::at_x(ui, right + GAP);
+            let first = &mut false;
+            fields::value(ui, value, range, decimals, unit, tr(label), first, 60.0);
+        };
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            let value = &mut self.tolerance;
+            cell(ui, left, "Tolerance:", value, 0.1..=100.0, 1, &px);
+            let value = &mut self.min_area;
+            cell(ui, second, "Minimum Area:", value, 0.0..=100_000.0, 0, &px);
+        });
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            let value = &mut self.threshold;
+            cell(ui, left, "Threshold:", value, 0.0..=100.0, 0, percent);
+            let value = &mut self.roundness;
+            cell(
+                ui,
+                second,
+                "Corner Roundness:",
+                value,
+                0.0..=100.0,
+                0,
+                percent,
+            );
+        });
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::at_x(ui, inset);
+            bae_ui::widgets::checkbox(ui, &mut self.new_layer, tr("Apply to new layer"));
+        });
     }
 
     fn progress(
