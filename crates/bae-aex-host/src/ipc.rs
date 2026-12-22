@@ -268,12 +268,12 @@ pub struct OtherFrame {
 }
 
 impl OtherFrame {
-    /// The effect's own layer at `at`, when it has no pixels then (it has not
-    /// started, or is over).
-    pub fn empty(at: LayerTime) -> OtherFrame {
+    /// Layer parameter `param`'s layer (0: the effect's own) at `at`, when it
+    /// has no pixels then (it has not started, or is over).
+    pub fn empty(param: u32, at: LayerTime) -> OtherFrame {
         OtherFrame {
             at,
-            param: 0,
+            param,
             render: None,
             width: 0,
             height: 0,
@@ -297,6 +297,11 @@ pub struct FrameContext {
     pub comp: Option<CompInfo>,
     /// The masks of the effect's layer, top first.
     pub masks: Vec<MaskPath>,
+    /// More times and layer parameters that the frame's other layers are the
+    /// pixels of (a still layer looks the same at all times): which one, not
+    /// counting layer renders, then as [`OtherFrame::param`] and `at`.
+    #[serde(default)]
+    pub same: Vec<(u32, u32, LayerTime)>,
 }
 
 /// A mask of the effect's layer as the PF Path suites see it.
@@ -638,8 +643,9 @@ pub struct LayerRender {
 pub struct PreRendered {
     /// What the output covers.
     pub bounds: Rect,
-    /// The other times of its own layer the plug-in asks for.
-    pub times: Vec<LayerTime>,
+    /// The layers at other times the plug-in asks for: its own (0) or a
+    /// layer parameter's, and when.
+    pub times: Vec<(u32, LayerTime)>,
     /// What of its input (its layer at the frame's time) the plug-in checks
     /// out for the asked output; `None` when it checks none out.
     #[serde(default)]
@@ -688,6 +694,9 @@ impl Frame {
 /// largest page size BAE runs on (Apple silicon), so the GPU can bind a
 /// region (and wrap it as a buffer of its own).
 pub const REGION_ALIGN: usize = 16384;
+
+/// Bytes of frame memory that stay when later frames need less.
+const KEPT_FRAME_MEMORY: usize = 512 << 20;
 
 /// Where a frame's pixels are in the frame memory: the input, the other
 /// frames in their order, the output; each region aligned.
@@ -1480,8 +1489,9 @@ impl Runner {
     /// pixels into it as [`FrameLayout`] places them, then
     /// [`Self::render_in_place`].
     pub fn frame_memory(&mut self, len: usize) -> Result<FrameMemory, RunnerError> {
+        let fits = self.frame_memory_fits(len);
         let len = len.next_multiple_of(REGION_ALIGN).max(REGION_ALIGN);
-        if self.shm.as_ref().is_none_or(|s| s.map.len() < len) {
+        if !fits {
             let shm = Shm::create(len)
                 .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
             self.shm = Some(shm);
@@ -1498,9 +1508,14 @@ impl Runner {
         })
     }
 
-    /// Bytes of the frame memory there is now (0 before the first frame).
-    pub fn frame_memory_len(&self) -> usize {
-        self.shm.as_ref().map_or(0, |s| s.map.len())
+    /// Whether the frame memory there is stays for a frame of `len` bytes (0:
+    /// any): it is large enough, and not many times that, left from a frame
+    /// with many layers.
+    pub fn frame_memory_fits(&self, len: usize) -> bool {
+        self.shm.as_ref().is_some_and(|s| {
+            let there = s.map.len();
+            len == 0 || (there >= len && (there <= KEPT_FRAME_MEMORY || there / 4 <= len))
+        })
     }
 
     /// Renders the frame in the frame memory ([`Self::frame_memory`], laid
