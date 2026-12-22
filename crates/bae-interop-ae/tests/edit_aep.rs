@@ -671,9 +671,15 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
         }
         out
     }
+    // Folders and footage have none.
+    fn is_comp(item: &[u8]) -> bool {
+        chunks(item).iter().any(|(id, ..)| id == b"cdta")
+    }
     fn walk(b: &[u8], at: &str) -> Option<String> {
         // How many runs since the last item or layer.
         let mut runs = None;
+        // The last one has to have one, and has none yet.
+        let mut without = false;
         for (id, kind, data) in chunks(b) {
             match kind {
                 Some(k)
@@ -682,11 +688,18 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
                         b"Item" | b"Layr" | b"DLay" | b"SLay" | b"CLay" | b"SecL"
                     ) =>
                 {
+                    if without {
+                        return Some(format!("{at}: an item without views"));
+                    }
                     runs = Some(0);
+                    without = &k != b"Item" || is_comp(data);
                 }
                 Some(k) if matches!(&k, b"Ewst" | b"FEE ") => {}
                 _ if &id == b"fvdv" => match &mut runs {
-                    Some(n) if *n < 1 || at.ends_with("Item") && *n < 2 => *n += 1,
+                    Some(n) if *n < 1 || at.ends_with("Item") && *n < 2 => {
+                        *n += 1;
+                        without = false;
+                    }
                     _ => return Some(format!("{at}: views without an item")),
                 },
                 _ => {}
@@ -700,7 +713,7 @@ fn views_out_of_place(file: &[u8]) -> Option<String> {
                 }
             }
         }
-        None
+        without.then(|| format!("{at}: an item without views"))
     }
     // AE's metadata comes after the end.
     let len = u32::from_be_bytes(file[4..8].try_into().unwrap()) as usize;
@@ -795,6 +808,51 @@ fn any_change_goes_into_the_file_it_was_opened_from() {
         failures.join("\n\n")
     );
     assert!(checked > 0);
+}
+
+/// The folder BAE makes comps in has an id only in the file. A comp made after
+/// a save got the same, was taken for the folder and had no views, as folders
+/// (AE: "file data missing").
+#[test]
+fn comps_made_after_a_save_do_not_take_their_folders_place() {
+    let original = fixtures().into_iter().find(|(name, _)| name == "t32");
+    let Some((name, original)) = original else {
+        return;
+    };
+    let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+    let mut project = Project::open(&original, &defs);
+    let (mut file, mut before) = (original, project.export());
+    let mut ids = vec![];
+    // In the folder, which the first one makes, and beside it as Pre-compose
+    // does.
+    for made in ["/comps/A", "/B", "/comps/C", "/comps/D", "/E"] {
+        let made = PrimPath::new(made).unwrap();
+        let author = project.author.clone();
+        let new = |path: PrimPath, prim_type| Op::CreatePrim {
+            path,
+            specifier: Default::default(),
+            prim_type: Some(prim_type),
+            index: None,
+        };
+        project
+            .stage
+            .transact(&author, "New Comp", |tx| {
+                let folder = PrimPath::new("/comps").unwrap();
+                if folder.is_ancestor_of(&made) && !tx.stage().has_prim(&folder) {
+                    tx.apply(new(folder, PrimType::FOLDER))?;
+                }
+                tx.apply(new(made, PrimType::COMP))
+            })
+            .unwrap();
+        (file, before) = check(&name, &file, &before, &project).unwrap().unwrap();
+        let folders = before.prims.iter().filter(|t| t.name == "folders");
+        let folder = folders
+            .flat_map(|t| &t.children)
+            .find(|t| t.name == "comps")
+            .unwrap();
+        ids.push(folder.spec.attrs["ae:id"].value.clone());
+    }
+    assert!(ids.windows(2).all(|w| w[0] == w[1]), "{ids:?}");
 }
 
 impl Project {
