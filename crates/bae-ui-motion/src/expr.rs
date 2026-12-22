@@ -58,12 +58,21 @@ fn property_ref(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) ->
         return Some(shape);
     }
     let name = js(&query::display_name_of(stage, path));
+    if prim.is_a(&PrimType::PUPPET_PIN) {
+        return puppet_ref(stage, path, &name, attr);
+    }
     if prim.is_a(&PrimType::EFFECT) {
         // The parameter's position as AE numbers it (`effect("Magnify")(6)`
         // is Feather): the same in every UI language and unambiguous where
         // names repeat; `effect(…)(n)` reads it back. An effect the app has
         // no definition of reads its parameter id.
         let id: u32 = attr.strip_prefix("param:")?.parse().ok()?;
+        let of = query::static_value(&prim, "match_name");
+        if of.as_ref().and_then(Value::as_str) == Some(bae_motion::puppet::PUPPET)
+            && let Some(number) = ["expansion", "density"].get((id as usize).wrapping_sub(4))
+        {
+            return Some(format!("effect({name}).arap.mesh(1).{number}"));
+        }
         let index = query::static_value(&prim, "match_name")
             .and_then(|m| m.as_str().map(str::to_owned))
             .and_then(|m| crate::effects::definition(&m))
@@ -83,6 +92,38 @@ fn property_ref(stage: &Stage, layer: &PrimPath, path: &PrimPath, attr: &str) ->
         return Some(format!("mask({name}).{prop}"));
     }
     None
+}
+
+/// A puppet pin's property as AE's pick whip writes it: `effect("Puppet").
+/// arap.mesh("Mesh 1").deform("Puppet Pin 1").position`.
+fn puppet_ref(stage: &Stage, pin: &PrimPath, name: &str, attr: &str) -> Option<String> {
+    let text = |attr: &str| {
+        let v = query::static_value(&stage.prim(pin)?, attr)?;
+        v.as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+    };
+    let effect = pin.parent()?;
+    let starch = text("pin_type").as_deref() == Some("starch");
+    let list = match text("pin_type").as_deref() {
+        Some("overlap") => ".overlap",
+        // AE has no expression name for this group.
+        Some("starch") if bae_motion::puppet::is_legacy(stage, &effect) => "(\"Starch\")",
+        _ => ".deform",
+    };
+    let property = match attr {
+        "position" => "position",
+        "scale" => "scale",
+        "rotation" => "rotation",
+        "pin_type" => "pinType",
+        "in_front" => "inFront",
+        "extent" => "extent",
+        "amount" if starch => "amount",
+        _ => return None,
+    };
+    let effect = js(&query::display_name_of(stage, &effect));
+    let mesh = js(&text("mesh").unwrap_or_else(|| "Mesh 1".to_owned()));
+    Some(format!(
+        "effect({effect}).arap.mesh({mesh}){list}({name}).{property}"
+    ))
 }
 
 /// A shape layer content property: `content("Group 1").content("Rectangle

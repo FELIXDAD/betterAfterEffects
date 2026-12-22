@@ -1834,6 +1834,37 @@ fn property_chain(
                 .and_then(|id| crate::effect_params::effect_params()?.name(&e.match_name, id))
                 .unwrap_or_else(|| attr.to_owned()),
         }
+    } else if let Some((e, pin)) = layer.effects.iter().find_map(|e| {
+        let pin = e.children.iter().find(|p| p.path.as_str() == prim)?;
+        (e.match_name == PUPPET).then_some((e, pin))
+    }) {
+        // A puppet pin: Deform ▸ Mesh 1 ▸ Mesh ▸ arap ▸ the effect.
+        let kind = match pin.static_str("pin_type") {
+            Some("overlap") => "Overlap",
+            Some("starch") if legacy_puppet(e) => "Starch",
+            _ => "Deform",
+        };
+        let mesh = pin.static_str("mesh").filter(|m| !m.is_empty());
+        for name in [
+            &content_name(pin),
+            kind,
+            mesh.unwrap_or("Mesh 1"),
+            "Mesh",
+            "arap",
+        ] {
+            groups.push(Group::named(name, ""));
+        }
+        let mut g = Group::named(&e.name, "effect");
+        let at = layer.effects.iter().position(|item| item.path == e.path);
+        g.index = at.map_or(0, |i| i + 1);
+        g.path = e.path.to_string();
+        groups.push(g);
+        groups.push(Group::named("Effects", "effects"));
+        match attr {
+            "pin_type" => "Pin Type".to_owned(),
+            "in_front" => "In Front".to_owned(),
+            other => ae_attr_name(other, three_d),
+        }
     } else {
         // Shape contents and text animators: every prim up to the layer; a
         // group's own transform sits in its "Transform: <group>" group.
@@ -2642,6 +2673,16 @@ fn find_named<'a>(
     Some((items.get(index)?, index + 1))
 }
 
+/// The Puppet effect's match name.
+const PUPPET: &str = "ADBE FreePin3";
+
+/// Whether a Puppet effect's Puppet Engine is Legacy.
+fn legacy_puppet(e: &crate::eval::CompiledEffect) -> bool {
+    e.params.iter().find(|(id, _)| id == "0001").is_some_and(
+        |(_, engine)| matches!(engine, crate::eval::Prop::Static(v) if v.as_f64() == Some(1.0)),
+    )
+}
+
 /// An effect by its name (else its match name) or 1-based index (AE).
 fn find_effect<'a>(
     effects: &'a [crate::eval::CompiledEffect],
@@ -2748,6 +2789,10 @@ mod param_name_tests {
 /// whether that stays so: not for an effect the app has no definition of (its
 /// plug-in may still be loading).
 fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<(String, bool)> {
+    // The Puppet effect's fourth is its group (`arap`), not a parameter.
+    if e.match_name == PUPPET && matches!(which, fast::Which::Index(4..)) {
+        return None;
+    }
     let defined = crate::effect_params::effect_params();
     let (id, sure) = match which {
         // AE's n-th parameter (Effect Controls order, group ends counted);
@@ -3037,6 +3082,44 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 o.set("groups", list)?;
                 Ok::<_, rquickjs::Error>(o)
+            },
+        )?,
+    )?;
+
+    // The Puppet effect's pins: `effect(…).arap.mesh(…).deform(…)`.
+    h.set(
+        "puppet",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, effect: String| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let effects = &comp.layers[li].effects;
+                let Some(e) = effects.iter().find(|e| e.path.as_str() == effect) else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                note_read(|| ExprRead::prim(e.path.clone(), ReadKind::Subtree, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("legacy", legacy_puppet(e))?;
+                let pins = Array::new(ctx.clone())?;
+                let of_type = |p: &&crate::eval::CompiledPrim| {
+                    p.prim_type.as_ref() == Some(&bae_model::PrimType::PUPPET_PIN)
+                };
+                for (i, p) in e.children.iter().filter(of_type).enumerate() {
+                    let pin = Object::new(ctx.clone())?;
+                    pin.set("path", p.path.as_str())?;
+                    pin.set("name", content_name(p))?;
+                    pin.set("kind", p.static_str("pin_type").unwrap_or("position"))?;
+                    pin.set(
+                        "mesh",
+                        p.static_str("mesh")
+                            .filter(|m| !m.is_empty())
+                            .unwrap_or("Mesh 1"),
+                    )?;
+                    pins.set(i, pin)?;
+                }
+                o.set("pins", pins)?;
+                Ok(Some(o))
             },
         )?,
     )?;
@@ -3524,6 +3607,7 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 info.set("name", e.name.as_str())?;
                 info.set("active", e.enabled)?;
                 info.set("layerControl", e.match_name == "ADBE Layer Control")?;
+                info.set("puppet", e.match_name == PUPPET)?;
                 // Its parameters plus Compositing Options and Masks (AE).
                 let params = if control_param_names(&e.match_name).is_some() {
                     1

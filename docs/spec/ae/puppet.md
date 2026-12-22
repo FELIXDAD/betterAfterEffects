@@ -121,3 +121,23 @@ where AE blends).
   `ADBE FreePin3 StarchPins` has a `StrchPin Atom` per Starch pin (Position,
   Amount, Extent; 100 and 25 when made by a script); only `menv` 0 follows the
   Mesh Atom. AE uses the mesh in `fpms` as it is and does not make it anew.
+
+### AE-PUP-006 · In expressions
+
+`effect("Puppet").arap.mesh("Mesh 1").deform("Puppet Pin 1").position`; every
+group can also be called with a name (AE's in the UI language or in English), a
+match name or a number.
+
+| Group | Numbers | Expression names |
+|---|---|---|
+| the effect | 4 is `arap` | `arap` |
+| `arap` | 1 Auto-traced Shapes, 2 Mesh | `mesh` |
+| a mesh | 1 Mesh, 2 Triangles, 3 Density, 4 Expansion, 5 Deform, 6 Overlap, 7 Starch | `triangles`, `density`, `expansion`, `deform`, `overlap`; Starch has none |
+| a Deform pin | 1 Vertex Offset, 2 Vertex Index, 3 Pin Type, 4 Position, 5 Scale, 6 Rotation | `pinType`, `position`, `scale`, `rotation` |
+| an Overlap pin | 1 Position, 2 In Front, 3 Extent | `position`, `inFront`, `extent` |
+
+What the UI hides is counted but undefined: Triangles and Starch with the
+Advanced engine, Density with the Legacy one, Scale and Rotation of Position
+and Starch pins, a pin's vertex always. Pins count from the top of the
+Timeline (the latest first). A pin's name must be the one it has: AE does not
+translate it (BAE does, so that its own names work in both languages).

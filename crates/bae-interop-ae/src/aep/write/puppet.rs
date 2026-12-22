@@ -145,7 +145,10 @@ pub(super) fn group(
     arap.list(b"tdbs", data_row(timing));
     let mut list = Chunks::group("-_0_/-");
     for (i, m) in meshes.iter().enumerate() {
-        let mut atom = Chunks::group(&format!("Mesh {}", i + 1));
+        // As it was called in AE, for the expressions that name it.
+        let named = m.pins.first().and_then(|on| string(on.pin, "mesh"));
+        let title = named.map_or_else(|| format!("Mesh {}", i + 1), str::to_owned);
+        let mut atom = Chunks::group(&title);
         atom.match_name("ADBE FreePin3 Mesh");
         atom.number(b"fpmv", 6);
         atom.number(b"fpsz", m.mesh.len() as u32);

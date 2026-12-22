@@ -68,6 +68,7 @@ pub(super) fn read(
     let mut pins = Vec::new();
     let mut meshes = Vec::new();
     let mut made = None;
+    let mut meshes_read = 0;
     let list = items(group)
         .into_iter()
         .find(|(mn, _)| mn == "ADBE FreePin3 Mesh Group");
@@ -104,7 +105,16 @@ pub(super) fn read(
             solved: solved.and_then(|s| pin_places(s.data)),
             vertices: vertices(mesh.data, size[0].max(size[1])),
         };
+        let first = pins.len();
         read_pins(c, &on, size, cx, &mut pins, report);
+        // Expressions name it.
+        meshes_read += 1;
+        let name = trackers::given_name(c, "Mesh", &meshes_read.to_string());
+        if name != "Mesh 1" {
+            for pin in &mut pins[first..] {
+                set(&mut pin.spec, "mesh", Value::String(name.clone()));
+            }
+        }
     }
     if let Some([density, expansion]) = made {
         set(spec, DENSITY, Value::Float(density));

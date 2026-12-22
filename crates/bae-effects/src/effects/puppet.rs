@@ -94,7 +94,12 @@ pub(crate) fn puppet_effect() -> Builtin {
             0,
             "pixels",
         )
-        .static_param()
+        .static_param();
+    // AE has these two in the mesh, not among the effect's controls: the
+    // Timeline and the tools show them.
+    let mut def = def;
+    def.hide_last();
+    let def = def
         .slider(
             DENSITY,
             "Density",
@@ -107,6 +112,7 @@ pub(crate) fn puppet_effect() -> Builtin {
         )
         .static_param();
     let mut def = def;
+    def.hide_last();
     def.push(
         OUTLINES,
         "Auto-traced Shapes",
