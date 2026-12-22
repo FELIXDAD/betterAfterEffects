@@ -72,6 +72,12 @@ pub fn parse(
     }
 }
 
+/// Entries of the largest 1D LUT and along a side of the largest 3D LUT that
+/// is read (Resolve writes 65536 and 129 at most): a damaged file can claim
+/// more than there is memory for.
+const MOST_1D: usize = 1 << 20;
+const MOST_3D: usize = 256;
+
 /// `.cube`: `LUT_1D_SIZE` and / or `LUT_3D_SIZE`, `DOMAIN_MIN/MAX` or
 /// Resolve's `LUT_1D_INPUT_RANGE` / `LUT_3D_INPUT_RANGE`. A file with both
 /// sizes is a 1D shaper followed by a 3D LUT.
@@ -120,10 +126,13 @@ pub fn parse_cube(
             _ => {}
         }
     }
-    let expected = size1 + size3 * size3 * size3;
     if size1 == 0 && size3 == 0 {
         return Err(perr(name, 0, "no LUT_1D_SIZE or LUT_3D_SIZE"));
     }
+    if size1 > MOST_1D || size3 > MOST_3D {
+        return Err(perr(name, 0, "the LUT is too large"));
+    }
+    let expected = size1 + size3 * size3 * size3;
     if data.len() != expected {
         return Err(perr(
             name,
@@ -261,6 +270,9 @@ pub fn parse_spi3d(
     if s.len() != 3 || s[0] != s[1] || s[1] != s[2] || s[0] < 2 {
         return Err(perr(name, sn + 1, "expected equal sizes ≥ 2"));
     }
+    if s[0] > MOST_3D {
+        return Err(perr(name, 0, "the LUT is too large"));
+    }
     let n = s[0];
     let mut data = vec![[f32::NAN; 3]; n * n * n];
     for (ln, l) in lines {
@@ -288,6 +300,21 @@ pub fn parse_spi3d(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sizes no file has are refused before memory is taken for them.
+    #[test]
+    fn claimed_sizes_are_limited() {
+        for text in [
+            "LUT_3D_SIZE 4294967295\n0 0 0\n",
+            "LUT_3D_SIZE 2642246\n0 0 0\n",
+            "LUT_1D_SIZE 99999999999999999999\n0 0 0\n",
+            "LUT_1D_SIZE 1e999\n",
+        ] {
+            assert!(parse("a.cube", text, Interpolation::Linear).is_err());
+        }
+        let spi = "SPILUT 1.0\n3 3\n65536 65536 65536\n0 0 0 0 0 0\n";
+        assert!(parse("a.spi3d", spi, Interpolation::Linear).is_err());
+    }
 
     #[test]
     fn display_name_reads_only_the_embedded_header() {

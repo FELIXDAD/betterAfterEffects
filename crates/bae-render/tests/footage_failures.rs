@@ -176,3 +176,39 @@ fn a_failed_footage_warning_names_the_file_layers_and_frames() {
          on frames 0–2, 15 and colour bars were drawn: CopyDecodedFrame failed (0x80004005)"
     );
 }
+
+/// A placeholder larger than a texture can be, and one a damaged project
+/// claims: bars all the same, with nothing like that much memory.
+#[test]
+fn bars_of_any_size_are_drawn() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    struct Large([u32; 2]);
+    impl SourceProvider for Large {
+        fn id(&self) -> &str {
+            "test.movie"
+        }
+        fn source(&self, _: &CustomContent) -> Result<Arc<dyn LayerSource>, RenderError> {
+            Ok(Arc::new(bae_render::bars::ColorBars::new(self.0, None)))
+        }
+    }
+    for size in [[20_000, 40], [9000, 9000], [u32::MAX, u32::MAX]] {
+        let mut r = Renderer::new(gpu.clone());
+        r.providers_mut().register(Arc::new(Large(size)));
+        let mut c = comp(0);
+        if let LayerContent::Custom(content) = &mut c.layers[0].content {
+            content.size = Some(size);
+        }
+        let frame = r.render_frame(&c, &RenderRequest::default()).unwrap();
+        let pixels = r
+            .read_rgba8(&frame, bae_render::OutputAlpha::Straight)
+            .unwrap();
+        if size[0] == u32::MAX {
+            continue;
+        }
+        // Inside the first bar, light grey.
+        let at = (6 * pixels.width as usize + 6) * 4;
+        assert_eq!(pixels.data[at..at + 4], [204, 204, 204, 255], "{size:?}");
+    }
+}
