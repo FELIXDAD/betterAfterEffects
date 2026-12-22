@@ -1727,3 +1727,29 @@ fn a_property_with_only_an_expression_has_its_default() {
         aep::encode(&doc, &|m: &str| defs.get(m).cloned()).unwrap();
     }
 }
+
+/// AE 26's 3D shapes (build_meshes.jsx): their options, materials and
+/// compositing options, and their layer headers.
+#[test]
+fn mesh_layers_are_laid_out_as_ae() {
+    let (compared, ours) = compare("meshes");
+    assert!(compared >= 80, "{compared} streams compared");
+    assert!(ours.keys().any(|p| p.contains("ADBE3D Base Color")));
+    let theirs = fixture("meshes");
+    let written = written_by_bae("meshes", &theirs);
+    let (mut ae, mut bae) = (HashMap::new(), HashMap::new());
+    layer_headers(&top(&theirs), &mut ae);
+    layer_headers(&top(&written), &mut bae);
+    let mut seen = 0;
+    for (name, header) in &ae {
+        let Some(ours) = bae.get(name).filter(|_| header[131] == 7) else {
+            continue;
+        };
+        for at in [38, 39, 61, 99, 103, 131, 139] {
+            assert_eq!(ours[at], header[at], "{name}: byte {at}");
+        }
+        assert_eq!(ours[40..44], header[40..44], "{name}: no source");
+        seen += 1;
+    }
+    assert_eq!(seen, 6);
+}

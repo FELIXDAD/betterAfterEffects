@@ -3056,15 +3056,7 @@ fn every_comp_and_layer_setting_exports_without_a_report() {
     reported.dedup();
     assert_eq!(
         reported,
-        [
-            "environment_layer",
-            "mesh:bottom_cap",
-            "mesh:caps",
-            "mesh:invert_slice",
-            "mesh:shape",
-            "mesh:slice_caps",
-            "mesh:top_cap"
-        ],
+        ["environment_layer"],
         "{:#?}",
         doc.report.unsupported
     );
@@ -5889,4 +5881,102 @@ fn keyframes_missing_from_a_file_are_found() {
         ("keyframes", 1)
     );
     assert_eq!(aep::missing(&more, &bytes, false), None);
+}
+
+/// AE 26's 3D shapes: every option, the material and the compositing
+/// options, whichever the shape (build_meshes.jsx changed every one).
+#[test]
+fn mesh_layers_come_in_with_their_options() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "meshes");
+    let mut lost = report.entries.iter().filter(|e| e.what != "bit_depth");
+    assert!(lost.next().is_none(), "{:?}", report.entries);
+    let value = |comp: &str, layer: &str, attr: &str, at: f64| {
+        let mut comps = report.comps.iter();
+        let comp = comps.find(|c| c.name() == comp).unwrap();
+        let path = PrimPath::new(&format!("{comp}/layers/{layer}")).unwrap();
+        let prim = r.stage.prim(&path).unwrap();
+        let keys = prim
+            .attr(attr)
+            .map(|a| a.keyframes.clone())
+            .unwrap_or_default();
+        let key = keys.get(&Time::from_seconds(at)).map(|k| k.value.clone());
+        let unset = || {
+            let def = bae_model::schema::attr_def(&bae_model::PrimType::LAYER, attr)?;
+            def.default.to_value()
+        };
+        key.or_else(|| prim.value(attr).cloned()).or_else(unset)
+    };
+    let number = |layer: &str, attr: &str| match value("Changed", layer, attr, 0.0) {
+        Some(Value::Float(f)) => f,
+        Some(Value::Int(i)) => i as f64,
+        Some(Value::Bool(b)) => f64::from(u8::from(b)),
+        other => panic!("{layer}: {attr}: {other:?}"),
+    };
+    for (i, (layer, shape)) in [
+        ("Cube", "cube"),
+        ("Sphere", "sphere"),
+        ("Plane", "plane"),
+        ("Torus", "torus"),
+        ("Cone", "cone"),
+        ("Cylinder", "cylinder"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for comp in ["Defaults", "Changed"] {
+            assert_eq!(
+                value(comp, layer, "mesh:shape", 0.0),
+                Some(Value::Enum(shape.into()))
+            );
+            assert_eq!(
+                value(comp, layer, "kind", 0.0),
+                Some(Value::Enum("mesh".into()))
+            );
+        }
+        // As AE makes them: BAE's defaults.
+        assert_eq!(
+            value("Defaults", layer, "mesh:roughness", 0.0),
+            Some(Value::Float(30.0))
+        );
+        // The first option has keyframes, the second an expression.
+        let first = [
+            "width",
+            "radius",
+            "width",
+            "ring_radius",
+            "top_radius",
+            "radius",
+        ][i];
+        let end = value("Changed", layer, &format!("mesh:{first}"), 1.0);
+        assert_eq!(end, Some(Value::Float(80.0 + i as f64)), "{layer}");
+        assert_eq!(number(layer, "mesh:metallic"), 54.0, "{layer}");
+        assert_eq!(number(layer, "mesh:emission_intensity"), 58.0, "{layer}");
+        let color = value("Changed", layer, "mesh:base_color", 0.0);
+        let Some(Value::Color([r, g, b, _])) = color else {
+            panic!("{color:?}")
+        };
+        for (got, want) in [(r, 0.25), (g, 0.4), (b, 0.6)] {
+            assert!((got - want).abs() < 1e-3, "{layer}: {got} for {want}");
+        }
+    }
+    for (layer, attr, want) in [
+        ("Cube", "mesh:depth", 36.0),
+        ("Cube", "mesh:bevel_radius", 5.0),
+        ("Sphere", "mesh:slice_caps", 0.0),
+        ("Sphere", "mesh:slice_start", 39.0),
+        ("Sphere", "mesh:invert_slice", 1.0),
+        ("Cylinder", "material:casts_shadows", 1.0),
+        ("Plane", "mesh:corner_radius", 38.0),
+        ("Plane", "material:accepts_shadows", 0.0),
+        ("Torus", "mesh:caps", 0.0),
+        ("Torus", "mesh:pipe_sides", 41.0),
+        ("Cone", "mesh:bottom_cap", 0.0),
+        ("Cone", "mesh:bevel_bottom_radius", 9.0),
+        ("Cylinder", "mesh:top_cap", 0.0),
+        ("Cylinder", "mesh:slice_end", 51.0),
+        ("Cylinder", "mesh:bevel_sides", 7.0),
+    ] {
+        assert_eq!(number(layer, attr), want, "{layer}: {attr}");
+    }
 }
