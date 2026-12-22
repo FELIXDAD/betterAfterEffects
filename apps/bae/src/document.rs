@@ -457,6 +457,9 @@ fn connect(
         // The next update then includes them all, even after a NAS stall.
         session.max_backlog = Some(0);
         config.session = Some(session);
+        // Looking whether the share is back costs a round trip on the link's
+        // thread, and no server is overrun by it (as a hub may be).
+        config.backoff.max = std::time::Duration::from_secs(3);
     }
     config.folder.inactive_after = cleanup.after;
     if let Some(every) = cleanup.every {
