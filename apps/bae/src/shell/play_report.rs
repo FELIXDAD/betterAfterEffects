@@ -17,7 +17,7 @@ use bae_ui::Invocation;
 use bae_ui_motion::SharedSession;
 use serde_json::{Value, json};
 
-use crate::document::Document;
+use crate::document::{Document, Outcome};
 
 /// Startup work (plugins, shaders, the first picture) is over by then.
 const SETTLE: Duration = Duration::from_secs(5);
@@ -186,9 +186,9 @@ fn build(document: &mut Document, folder: PathBuf) -> Result<PrimPath, String> {
     files.truncate(count);
     let mut run = |id: &str, params: Value| {
         let (outcome, output) = document.run_with_output(&Invocation::with_params(id, params));
-        match output {
-            Value::Null => Err(format!("{id}: {outcome:?}")),
-            output => Ok(output),
+        match outcome {
+            Outcome::Changed => Ok(output),
+            outcome => Err(format!("{id}: {outcome:?}")),
         }
     };
     let probed = bae_ui_motion::import::probe(&files, &Default::default());
