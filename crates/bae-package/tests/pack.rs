@@ -225,6 +225,10 @@ impl Fixture {
         (fx, Originals::capture(&files))
     }
 
+    fn file_of(&self, asset: &str) -> AssetFile {
+        AssetFile::from_prim(&self.project.stage.prim(&p(asset)).unwrap()).unwrap()
+    }
+
     fn source(&self) -> PackSource<'_> {
         PackSource::project(&self.project)
     }
@@ -857,7 +861,8 @@ fn commands_pack_scan_collect_unpack() {
         "package.unpack",
         json!({"package": out, "output": fx.root.join("cmd-unpacked.bae")}),
     );
-    assert_eq!(unpacked["missing"], json!(["/assets/d"]));
+    // `c` was left out: the package does not say where it is here.
+    assert_eq!(unpacked["missing"], json!(["/assets/c", "/assets/d"]));
     originals.assert_unchanged();
 
     // Every command is described for agents.
@@ -1005,7 +1010,8 @@ fn packing_keeps_the_manifest_fields() {
         Some(&view),
         "view lost by package.pack"
     );
-    assert_eq!(packed.path_mappings.len(), 1);
+    // Folders of this computer and its NAS do not go along.
+    assert_eq!(packed.path_mappings, []);
     assert!(packed.extra.contains_key("package"), "package note");
     // The library call with the opened project, and a package packed again.
     let opened = Project::open(&out).unwrap();
@@ -1018,4 +1024,156 @@ fn packing_keeps_the_manifest_fields() {
     )
     .unwrap();
     assert_eq!(manifest_of(&again).extra.get("view"), Some(&view));
+}
+
+// ---- what a package says about the computer it was made on ----
+
+/// Everything that is in `path`, a project's file or a folder with one, as
+/// text: names, every byte (packed entries unpacked, also read as UTF-16),
+/// and each edit and value in its documents, which compress what they hold.
+fn all_text(path: &Path) -> String {
+    let mut text = String::new();
+    let mut bytes = Vec::new();
+    if path.is_dir() {
+        for entry in fs::read_dir(path).unwrap().flatten() {
+            text.push_str(&entry.file_name().to_string_lossy());
+            text.push_str(&all_text(&entry.path()));
+        }
+        return text;
+    }
+    let raw = fs::read(path).unwrap();
+    if let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(&raw)) {
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).unwrap();
+            let mut content = Vec::new();
+            entry.read_to_end(&mut content).unwrap();
+            if entry.name().unwrap().ends_with(".loro") {
+                let doc = bae_model::loro::LoroDoc::new();
+                doc.import(&content).unwrap();
+                let all = doc
+                    .export_json_updates(&Default::default(), &doc.oplog_vv())
+                    .unwrap();
+                text.push_str(&serde_json::to_string(&all).unwrap());
+            }
+            bytes.extend(content);
+        }
+    }
+    bytes.extend(raw);
+    text.push_str(&String::from_utf8_lossy(&bytes));
+    for shift in 0..2.min(bytes.len()) {
+        let wide: Vec<u16> = bytes[shift..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
+            .collect();
+        text.push_str(&String::from_utf16_lossy(&wide));
+    }
+    text
+}
+
+/// A package goes to other people: nothing in it says whose computer it was
+/// made on, or which folders are there, not in the edits made before either.
+/// It is the project as it is, without what was changed and deleted.
+#[test]
+fn a_package_says_nothing_about_the_computer_it_was_made_on() {
+    const USER: &str = "xiaoming.zhang";
+    const FOLDER: &str = "Geheimer Kunde";
+    let secrets = [USER, FOLDER, "abgelehnt", "deleted-scene"];
+    let (mut fx, _) = Fixture::new();
+    let home = fx.root.join("Users").join(USER).join(FOLDER);
+    let clip = home.join("plate.mov");
+    write(&clip, &bytes(31, 4000));
+    let rejected = home.join("abgelehnt.mov");
+    write(&rejected, &bytes(32, 500));
+
+    // Imported from the user's folder, as macOS and as Windows write it.
+    fx.asset("/assets/mac", "footage", Some(&clip));
+    let file = fx.file_of("/assets/mac");
+    let windows = AssetFile {
+        original: format!("C:/Users/{USER}/{FOLDER}/plate.mov"),
+        ..file.clone()
+    };
+    fx.asset("/assets/win", "footage", Some(&rejected));
+    fx.run(
+        "asset.set_file",
+        json!({"path": "/assets/win", "file": windows}),
+    );
+    // One that is not found any more, one deleted, a comp deleted.
+    let lost = AssetFile {
+        relative: Some(format!("../Users/{USER}/{FOLDER}/lost.mov")),
+        original: format!(r"\\nas\{USER}\{FOLDER}\lost.mov"),
+        ..file
+    };
+    fx.asset("/assets/lost", "footage", None);
+    fx.run(
+        "asset.set_file",
+        json!({"path": "/assets/lost", "file": lost}),
+    );
+    fx.asset("/assets/gone", "footage", Some(&rejected));
+    fx.run("prim.delete", json!({"path": "/assets/gone"}));
+    fx.create("/comps/deleted-scene", "Comp");
+    fx.run("prim.delete", json!({"path": "/comps/deleted-scene"}));
+    // A path an effect noted; a name that was changed.
+    let layer = "/comps/main/layers/plate";
+    let text = |s: &str| json!({"type": "string", "value": s});
+    for path in [
+        format!(r"C:\Users\{USER}\{FOLDER}\film.cube"),
+        format!("/Users/{USER}/{FOLDER}/film.cube"),
+    ] {
+        fx.set(layer, "lut_file", text(&path));
+    }
+    fx.set(layer, "name", text("abgelehnt"));
+    fx.set(layer, "name", text("Plate"));
+    fx.project.manifest.path_mappings = vec![bae_model::PathMapping {
+        from: "Z:/".into(),
+        to: format!("/Users/{USER}/{FOLDER}/"),
+    }];
+    fx.project.save().unwrap();
+    let before = all_text(fx.project.location().unwrap());
+    for secret in secrets {
+        assert!(before.contains(secret), "the check finds {secret}");
+    }
+
+    let out = fx.root.join("handoff/Film.baez");
+    fs::create_dir_all(out.parent().unwrap()).unwrap();
+    let options = PackOptions::default();
+    pack(&fx.source(), &out, &options, WriteOptions::default()).unwrap();
+    let folder = fx.root.join("collected");
+    collect_files(&fx.source(), &folder.join("Film.bae"), &options).unwrap();
+    let alone = fx.root.join("alone");
+    let project_only = PackOptions {
+        project_only: true,
+        ..PackOptions::default()
+    };
+    collect_files(&fx.source(), &alone.join("Film.bae"), &project_only).unwrap();
+    for package in [&out, &folder, &alone] {
+        let text = all_text(package);
+        for secret in secrets
+            .iter()
+            .copied()
+            .chain([&*bae_model::asset::to_slash(&fx.root)])
+        {
+            assert!(!text.contains(secret), "{secret} in {}", package.display());
+        }
+    }
+
+    // It is the same project, and its footage is found in it.
+    let opened = open_project(&out).unwrap();
+    assert_eq!(opened.missing(), [p("/assets/d"), p("/assets/lost")]);
+    let stage = &opened.project.stage;
+    let value = |path: &str, attr: &str| stage.prim(&p(path)).unwrap().value(attr).cloned();
+    assert_eq!(
+        value(layer, "name"),
+        Some(bae_model::Value::String("Plate".into()))
+    );
+    assert_eq!(
+        value(layer, "lut_file"),
+        Some(bae_model::Value::String("film.cube".into()))
+    );
+    let file = AssetFile::from_prim(&stage.prim(&p("/assets/win")).unwrap()).unwrap();
+    assert_eq!(file.original, "plate.mov");
+    assert_eq!(file.relative.as_deref(), Some("assets/plate.mov"));
+    let paths = |stage: &Stage| -> Vec<PrimPath> { stage.traverse() };
+    assert_eq!(paths(stage), paths(&fx.project.stage));
 }

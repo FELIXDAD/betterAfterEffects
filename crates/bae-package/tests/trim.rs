@@ -251,9 +251,17 @@ fn movies_are_cut_to_the_hull_of_their_uses() {
     assert_eq!(trim_start(&fx.project, "/assets/plate"), None);
 
     // Handles (frames of the item's rate, 30 fps by default) widen the range.
+    fx.set_time("/assets/plate", "duration", t(10.0));
     let trimmer = FakeTrimmer::default();
     let source = PackSource::project(&fx.project).with_trimmer(&trimmer);
-    scan(&source, &Fx::options(15)).unwrap();
+    let scanned = scan(&source, &Fx::options(15)).unwrap().stats;
+    // What the dialog says: 4.1 of the plate's 10 seconds, and all of the
+    // other one, whose length is not known.
+    assert_eq!(scanned.asset_bytes, 150_000);
+    assert!(
+        (80_000..100_000).contains(&scanned.expected_bytes),
+        "{scanned:?}"
+    );
     assert!(
         trimmer.requests.lock().unwrap().is_empty(),
         "a scan cuts nothing"

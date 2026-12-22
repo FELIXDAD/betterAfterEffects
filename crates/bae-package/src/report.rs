@@ -130,6 +130,11 @@ pub struct PackageStats {
     pub files: u64,
     /// Bytes of those files.
     pub asset_bytes: u64,
+    /// What those files are expected to come to once the movies are trimmed:
+    /// for a scan, which cuts nothing, an estimate from the part of each
+    /// movie that is used.
+    #[serde(default)]
+    pub expected_bytes: u64,
     /// Project data (manifest and sublayer snapshots), uncompressed.
     pub project_bytes: u64,
     /// Size of the written `.baez`, or of everything written into the folder.
