@@ -1383,43 +1383,31 @@ pub(crate) fn plane_depth(
     }
 }
 
+/// Whether the pre-comp layer `layer` has no frame: a 2D pre-comp with
+/// Collapse Transformations on shows its layers wherever they fall in this
+/// comp, also outside its size, with or without a track matte (AE).
+fn collapses(layer: &RenderLayer) -> bool {
+    layer.continuous && layer.matrix_3d.is_none()
+}
+
+/// The part of the plane of a layer that [`collapses`] this comp shows
+/// (`canvas`, mapped into it at every motion sample), in its own pixels.
+/// Collapsed pre-comps inside it get that region in turn.
+fn seen(layer: &RenderLayer, canvas: IRect, scale: f64) -> Option<Rect> {
+    let drawn = canvas.to_rect().transformed_bounds(&scale_affine(scale));
+    std::iter::once(&layer.transform)
+        .chain(layer.motion_samples.iter().map(|s| &s.transform))
+        .filter(|t| is_invertible(t))
+        .fold(None, |r, t| {
+            Some(rect_union(r, drawn.transformed_bounds(&t.inverse())))
+        })
+}
+
 /// `masks` moved to composition pixels by `transform`, for a layer drawn at
 /// its transform ([`LayerSource::placed`]); `None` when they cannot be:
 /// feathered (a feather turned with the layer has no form here), varying in
 /// width or sampled for motion blur, or expanded under a scale that is not
 /// the same in every direction.
-/// What a pre-comp layer draws from, in its own pixels. A 2D pre-comp with
-/// Collapse Transformations on has no frame (AE): its layers show wherever
-/// they fall in this comp, also outside the pre-comp's size, with or without
-/// a track matte. Its source then also covers what this comp draws
-/// (`canvas`, mapped into the pre-comp at every motion sample); collapsed
-/// pre-comps inside it get that region in turn.
-fn collapsed_frame(layer: &RenderLayer, nested: &RenderComp, canvas: IRect, scale: f64) -> Rect {
-    let own = nested.rect();
-    if !layer.continuous || layer.matrix_3d.is_some() {
-        return own;
-    }
-    let drawn = Rect::new(
-        f64::from(canvas.x0) * scale,
-        f64::from(canvas.y0) * scale,
-        f64::from(canvas.x1) * scale,
-        f64::from(canvas.y1) * scale,
-    );
-    let mut out = own;
-    let transforms =
-        std::iter::once(&layer.transform).chain(layer.motion_samples.iter().map(|s| &s.transform));
-    for t in transforms.filter(|t| is_invertible(t)) {
-        let r = drawn.transformed_bounds(&t.inverse());
-        out = Rect::new(
-            out.x0.min(r.x0),
-            out.y0.min(r.y0),
-            out.x1.max(r.x1),
-            out.y1.max(r.y1),
-        );
-    }
-    out
-}
-
 fn placed_masks(masks: &[RenderMask], transform: &DAffine2) -> Option<Vec<RenderMask>> {
     let m = transform.matrix2;
     let (sx, sy) = (m.x_axis.length(), m.y_axis.length());
@@ -1713,17 +1701,32 @@ impl Builder<'_, '_> {
         depth: usize,
         cacheable: bool,
     ) -> Result<NodeId, RenderError> {
-        self.composite_from(comp, 0, rect, scale, depth, cacheable)
+        self.composite_from(comp, 0, rect, scale, depth, cacheable, false)
     }
 
+    /// [`Self::composite`] with an image no larger than what the layers draw
+    /// within `rect`, and that rectangle.
+    fn composite_drawn(
+        &mut self,
+        comp: &RenderComp,
+        rect: IRect,
+        scale: f64,
+        depth: usize,
+    ) -> Result<(NodeId, IRect), RenderError> {
+        let node = self.composite_from(comp, 0, rect, scale, depth, true, true)?;
+        Ok((node, self.nodes[node.index()].rect))
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn composite_from(
         &mut self,
         comp: &RenderComp,
         first_layer: usize,
-        rect: IRect,
+        mut rect: IRect,
         scale: f64,
         depth: usize,
         cacheable: bool,
+        drawn_only: bool,
     ) -> Result<NodeId, RenderError> {
         if depth > MAX_DEPTH {
             return Err(RenderError::Cycle {
@@ -1792,6 +1795,11 @@ impl Builder<'_, '_> {
                     ops.clear();
                 }
             }
+        }
+        if drawn_only {
+            // Nothing outside: each op's bounds include its soft edge.
+            let drawn = ops.iter().fold(IRect::EMPTY, |r, op| r.union(&op.bounds));
+            rect = drawn.intersect(&rect);
         }
         let mut h = FxHasher::default();
         "composite".hash(&mut h);
@@ -3026,6 +3034,10 @@ impl Builder<'_, '_> {
         let Some(content) = self.plan_content(layer, surface)? else {
             return Ok(None);
         };
+        // A collapsed pre-comp has no frame of its own: planned first, its
+        // image then covers what its layers draw, not all this comp shows of
+        // its surroundings (at 40 % of a turned 4K comp 700 MB).
+        let mut collapsed = None;
         let source_rect = match &content {
             Content::VectorSurface => comp.rect(),
             Content::Source(src, _) if compact && !effects.is_empty() => {
@@ -3033,7 +3045,27 @@ impl Builder<'_, '_> {
             }
             Content::Solid { rect, .. } | Content::Fill { rect, .. } => *rect,
             Content::Source(src, _) | Content::Mix(src, _) => src.bounds().to_rect(),
-            Content::Comp(c) => collapsed_frame(layer, c, canvas, scale),
+            Content::Comp(c) if collapses(layer) => {
+                let seen = seen(layer, canvas, scale).unwrap_or(c.rect());
+                let region = if effects.is_empty() {
+                    // And what filtering reads next to it.
+                    units(&seen, scale).inflate(2)
+                } else {
+                    units(&rect_union(Some(c.rect()), seen), scale)
+                };
+                let (node, drawn) = self.composite_drawn(c, region, scale, depth + 1)?;
+                let drawn = drawn.to_rect().transformed_bounds(&scale_affine(scale));
+                if effects.is_empty() {
+                    if layer.masks.is_empty() {
+                        collapsed = Some(node);
+                    }
+                    drawn
+                } else {
+                    // Effects see its own size too, drawn or not.
+                    rect_union(Some(c.rect()), drawn)
+                }
+            }
+            Content::Comp(c) => c.rect(),
         };
         // That box where the layer is placed (not simply the box, turned).
         let placed_box = match &content {
@@ -3430,9 +3462,10 @@ impl Builder<'_, '_> {
                     }),
                 )
             }
-            Content::Comp(nested) => {
-                OpInput::Image(self.composite(&nested, roi, scale, depth + 1, true)?)
-            }
+            Content::Comp(nested) => OpInput::Image(match collapsed {
+                Some(node) => node,
+                None => self.composite(&nested, roi, scale, depth + 1, true)?,
+            }),
         };
         let mut op_mask = mask;
         if let Some(m) = mask
@@ -4544,6 +4577,7 @@ impl Builder<'_, '_> {
                     units(&rect, scale),
                     scale,
                     depth + 1,
+                    false,
                     false,
                 )?,
             )
