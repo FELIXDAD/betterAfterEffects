@@ -19,7 +19,7 @@ use bae_model::{FrameRate, PrimPath, Stage, Time, TimeRange};
 use bae_render::cache::{FrameCache, FrameKey};
 use bae_render::{AnimEvaluator, IRect, OutputTarget, RenderPurpose};
 use std::collections::VecDeque;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 pub(crate) mod idle;
@@ -126,13 +126,50 @@ pub(crate) struct ShownFrame {
     pub hold: Arc<dyn Send + Sync>,
 }
 
+/// A frame of the comp at the viewer's.
 struct Slot {
+    time: Time,
+    errors: Vec<AttrError>,
+    /// The frame this one shows the picture of, when it is the same: footage
+    /// of 24 frames a second in a comp of 60 is a new picture for two frames
+    /// in five.
+    same_as: Option<Time>,
+    picture: Arc<Picture>,
+}
+
+impl std::ops::Deref for Slot {
+    type Target = Picture;
+    fn deref(&self) -> &Picture {
+        &self.picture
+    }
+}
+
+impl Slot {
+    /// The bytes it takes besides those of the frame it repeats.
+    fn own_bytes(&self) -> u64 {
+        match self.same_as {
+            Some(_) => 0,
+            None => self.bytes,
+        }
+    }
+
+    /// The frame at `time` is the same picture.
+    fn again(&self, time: Time) -> Arc<Slot> {
+        Arc::new(Slot {
+            time,
+            errors: self.errors.clone(),
+            same_as: Some(self.same_as.unwrap_or(self.time)),
+            picture: self.picture.clone(),
+        })
+    }
+}
+
+/// What a frame shows, as a texture of the interface.
+struct Picture {
     channels: Option<Arc<crate::gpu_preview::ChannelFrame>>,
     registry: Arc<ViewportTextureRegistry>,
     id: ViewportTextureId,
     rect: IRect,
-    time: Time,
-    errors: Vec<AttrError>,
     bytes: u64,
     source: Option<bae_render::GpuImage>,
     /// The published texture (the Info panel and snapshots read it).
@@ -145,7 +182,7 @@ struct Slot {
     content_key: u64,
 }
 
-impl Drop for Slot {
+impl Drop for Picture {
     fn drop(&mut self) {
         self.registry.remove(self.id);
         if let Some(target) = self.target.take() {
@@ -154,7 +191,7 @@ impl Drop for Slot {
     }
 }
 
-impl Slot {
+impl Picture {
     fn image(&self) -> Option<PreviewImage> {
         Some(PreviewImage {
             viewport: self.id,
@@ -745,11 +782,9 @@ impl Mailbox {
             return Work::Wait;
         }
         let stats = self.cache.ram.stats();
-        let bytes = self
-            .ready
-            .back()
-            .map(|s| s.bytes)
-            .or_else(|| stats.bytes.checked_div(stats.entries as u64));
+        // Frames that repeat a picture take none.
+        let average = stats.bytes.checked_div(stats.entries as u64);
+        let bytes = average.or_else(|| self.ready.back().map(|s| s.bytes));
         let Some(bytes) = bytes.filter(|b| *b > 0) else {
             return Work::Wait;
         };
@@ -797,7 +832,7 @@ impl Mailbox {
         let ram = &self.cache.ram;
         let stats = ram.stats();
         let average = stats.bytes.checked_div(stats.entries as u64);
-        let bytes = self.ready.back().map(|s| s.bytes).or(average);
+        let bytes = average.or_else(|| self.ready.back().map(|s| s.bytes));
         let Some(bytes) = bytes.filter(|b| *b > 0) else {
             return Work::Wait;
         };
@@ -1736,6 +1771,8 @@ fn upload_worker(
     shared: &Shared,
     spares: &Arc<Mutex<Spares>>,
 ) {
+    // The frame uploaded last: the next is often the same picture.
+    let mut last: Option<(Weak<RamFrame>, Weak<Picture>)> = None;
     let mut state = shared.state.lock().unwrap();
     while !state.shutdown && !gpu.is_lost() {
         let Some((scene, time, frame)) = state.next_upload() else {
@@ -1744,7 +1781,15 @@ fn upload_worker(
         };
         let epoch = state.epoch;
         drop(state);
-        let slot = frame.upload(gpu, registry, spares, time);
+        let from = Arc::downgrade(&frame);
+        let same = last.as_ref().filter(|(ram, _)| ram.ptr_eq(&from));
+        let slot = match same.and_then(|(_, picture)| picture.upgrade()) {
+            Some(picture) => Ok(frame.slot(time, picture)),
+            None => frame.upload(gpu, registry, spares, time),
+        };
+        if let Ok(slot) = &slot {
+            last = Some((from, Arc::downgrade(&slot.picture)));
+        }
         shared
             .state
             .lock()
@@ -1891,6 +1936,7 @@ fn render_worker(
     drop(cache_rx);
     drop(recycle);
     let last_done = Arc::new(Mutex::new(Instant::now()));
+    let mut last: Option<Drawn> = None;
     loop {
         let coming = match rx.try_recv() {
             Ok(job) => job,
@@ -1915,6 +1961,7 @@ fn render_worker(
                     Err(RecvTimeoutError::Disconnected) => return,
                     Err(RecvTimeoutError::Timeout) => {
                         engine.renderer.set_continuous_preview(false);
+                        last = None;
                         let Ok(job) = rx.recv() else {
                             return;
                         };
@@ -2036,19 +2083,23 @@ fn render_worker(
                     };
                     spares.lock().unwrap().follow(&target);
                     let texture = target.view().texture().clone();
-                    let slot = Arc::new(Slot {
+                    let picture = Picture {
                         channels: None,
                         registry: registry.clone(),
                         id: registry.create("playback frame"),
                         rect,
-                        time,
-                        errors,
                         bytes: u64::from(texture.width()) * u64::from(texture.height()) * 4,
                         source: None,
                         texture,
                         target: Some(target),
                         spares,
                         content_key: 0,
+                    };
+                    let slot = Arc::new(Slot {
+                        time,
+                        errors,
+                        same_as: None,
+                        picture: Arc::new(picture),
                     });
                     match registry.publish(slot.id, &slot.texture, wgpu::FilterMode::Linear) {
                         Ok(()) => {
@@ -2062,16 +2113,30 @@ fn render_worker(
             continue;
         }
         let started = Instant::now();
+        let content = graph.as_ref().and_then(|graph| graph.key);
+        let same = last.as_ref().filter(|last| {
+            Some(last.content) == content
+                && last.ram.get().is_none_or(Option::is_some)
+                && last.view.same_view(&job.scene.key)
+                && last.view.float == job.scene.key.float
+                && last.slot.errors.is_empty()
+                && job.errors.is_empty()
+        });
+        let same = same.map(|last| (last.slot.again(job.time), last.ram.clone()));
         // The frame's render cost (what the disk cache and Adaptive
         // Resolution weigh): the CPU time of the render call plus the GPU
         // time of its own work, not the time it waited in the queue nor how
         // late its completion was noticed.
-        let clock = bae_gpu::timer::FrameClock::start(&gpu);
+        let clock = match same {
+            Some(_) => None,
+            None => bae_gpu::timer::FrameClock::start(&gpu),
+        };
         #[cfg(test)]
-        std::thread::sleep(Duration::from_millis(
-            shared.slower.load(std::sync::atomic::Ordering::Relaxed),
-        ));
-        let spare = spares.lock().unwrap().take();
+        if same.is_none() {
+            std::thread::sleep(Duration::from_millis(
+                shared.slower.load(std::sync::atomic::Ordering::Relaxed),
+            ));
+        }
         // Tell temporal effects which frames will be requested next.
         let stride = job.stride;
         let step = job.rc.frame_rate.frame_duration();
@@ -2085,61 +2150,74 @@ fn render_worker(
             let (shared, epoch) = (shared.clone(), job.epoch);
             Arc::new(move || shared.state.lock().unwrap().epoch == epoch)
         };
-        let schedule = shared.state.lock().unwrap().sequence_playback(job.time);
-        let result = bae_render::effect::with_frame_wanted(wanted, || {
-            bae_render::footage::with_sequence_playback(schedule, || {
-                engine.render(
-                    &job.stage,
-                    &job.rc,
-                    job.scene.key.resolution,
-                    bae_render::Display::default(),
-                    None,
-                    spare,
-                    None,
-                    graph,
-                )
+        let render = || {
+            let spare = spares.lock().unwrap().take();
+            let schedule = shared.state.lock().unwrap().sequence_playback(job.time);
+            bae_render::effect::with_frame_wanted(wanted, || {
+                bae_render::footage::with_sequence_playback(schedule, || {
+                    engine.render(
+                        &job.stage,
+                        &job.rc,
+                        job.scene.key.resolution,
+                        bae_render::Display::default(),
+                        None,
+                        spare,
+                        None,
+                        graph,
+                    )
+                })
             })
-        })
-        .map_err(|e| e.to_string())
-        .and_then(|(target, source, temporal)| {
-            let mut spares_now = spares.lock().unwrap();
-            spares_now.follow(&target);
-            // Not an interactive thread: it waits for the warm-up instead.
-            let Some(source) = source else {
-                spares_now.give(target);
-                return Ok(None);
-            };
-            drop(spares_now);
-            let rect = target.rect();
-            let source = job.scene.key.scope_source.then_some(source);
-            let texture = target.view().texture().clone();
-            let channels = engine.channels.clone();
-            let pick_bytes = channels
-                .as_ref()
-                .map_or(0, |c| c.layers.values().map(|l| l.pick_bytes()).sum());
-            let slot = Arc::new(Slot {
-                channels,
-                registry: registry.clone(),
-                id: registry.create("playback frame"),
-                rect,
-                time: job.time,
-                errors: job.errors,
-                bytes: u64::from(texture.width())
-                    * u64::from(texture.height())
-                    * u64::from(bae_gpu::transfer::bytes_per_pixel(texture.format()).unwrap_or(4))
-                    + pick_bytes
-                    + source.as_ref().map_or(0, bae_render::GpuImage::byte_size),
-                source,
-                texture,
-                target: Some(target),
-                spares: spares.clone(),
-                content_key: engine.content_key.unwrap_or(0),
-            });
-            registry
-                .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
-                .map_err(|e| e.to_string())?;
-            Ok(Some((slot, temporal)))
-        });
+        };
+        let result = match &same {
+            Some((slot, _)) => Ok(Some((slot.clone(), false))),
+            None => render()
+                .map_err(|e| e.to_string())
+                .and_then(|(target, source, temporal)| {
+                    let mut spares_now = spares.lock().unwrap();
+                    spares_now.follow(&target);
+                    // Not an interactive thread: it waits for the warm-up instead.
+                    let Some(source) = source else {
+                        spares_now.give(target);
+                        return Ok(None);
+                    };
+                    drop(spares_now);
+                    let rect = target.rect();
+                    let source = job.scene.key.scope_source.then_some(source);
+                    let texture = target.view().texture().clone();
+                    let channels = engine.channels.clone();
+                    let pick_bytes = channels
+                        .as_ref()
+                        .map_or(0, |c| c.layers.values().map(|l| l.pick_bytes()).sum());
+                    let picture = Picture {
+                        channels,
+                        registry: registry.clone(),
+                        id: registry.create("playback frame"),
+                        rect,
+                        bytes: u64::from(texture.width())
+                            * u64::from(texture.height())
+                            * u64::from(
+                                bae_gpu::transfer::bytes_per_pixel(texture.format()).unwrap_or(4),
+                            )
+                            + pick_bytes
+                            + source.as_ref().map_or(0, bae_render::GpuImage::byte_size),
+                        source,
+                        texture,
+                        target: Some(target),
+                        spares: spares.clone(),
+                        content_key: engine.content_key.unwrap_or(0),
+                    };
+                    let slot = Arc::new(Slot {
+                        time: job.time,
+                        errors: job.errors,
+                        same_as: None,
+                        picture: Arc::new(picture),
+                    });
+                    registry
+                        .publish(slot.id, &slot.texture, wgpu::FilterMode::Linear)
+                        .map_err(|e| e.to_string())?;
+                    Ok(Some((slot, temporal)))
+                }),
+        };
         match result {
             Ok(None) => {
                 // A background pipeline or source is warming up. Keep this
@@ -2152,9 +2230,11 @@ fn render_worker(
                 shared.changed.notify_all();
             }
             Ok(Some((slot, temporal))) => {
-                shared
-                    .rendered
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if same.is_none() {
+                    shared
+                        .rendered
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
                 tracing::debug!(
                     target: "bae_ui_motion::viewer",
                     "rendered {:.3} s in {:.1} ms (epoch {epoch}, now {})",
@@ -2173,10 +2253,10 @@ fn render_worker(
                 let store = disk
                     .clone()
                     .zip(disk_key)
-                    .filter(|_| !temporal && slot.channels.is_none());
+                    .filter(|_| !temporal && same.is_none() && slot.channels.is_none());
                 let cost = Arc::new(std::sync::OnceLock::new());
                 let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
-                let timed = clock.is_some();
+                let timed = clock.is_some() || same.is_some();
                 if let Some(clock) = clock {
                     let (cost, report) = (cost.clone(), report.clone());
                     let cpu = started.elapsed();
@@ -2220,7 +2300,7 @@ fn render_worker(
                                 state.cache.frames.insert(
                                     scene.key.frame(time),
                                     slot.clone(),
-                                    slot.bytes,
+                                    slot.own_bytes(),
                                     deps,
                                     slot.content_key,
                                 );
@@ -2262,12 +2342,25 @@ fn render_worker(
                         && !state.shutdown
                         && slot.bytes <= state.cache.ram.capacity()
                 };
-                let readback = capture.then(|| {
-                    ram::Pending::start(&gpu, &slot, buffers.try_recv().unwrap_or_default())
-                });
+                let (copy, ram) = match same {
+                    Some((_, ram)) => (Copy::Same, ram),
+                    None => {
+                        let ram = InRam::default();
+                        last = content.filter(|_| !temporal).map(|content| Drawn {
+                            content,
+                            view: scene.key.clone(),
+                            slot: slot.clone(),
+                            ram: ram.clone(),
+                        });
+                        let buffers = || buffers.try_recv().unwrap_or_default();
+                        let started = capture.then(|| ram::Pending::start(&gpu, &slot, buffers()));
+                        (started.map_or(Copy::None, Copy::Started), ram)
+                    }
+                };
                 let pending = CacheWrite {
                     urgent,
-                    readback,
+                    copy,
+                    ram,
                     epoch,
                     scene,
                     slot,
@@ -2286,6 +2379,25 @@ fn render_worker(
     }
 }
 
+/// The frame drawn last, to show it again where the next one is the same.
+struct Drawn {
+    /// Its [`bae_render::Renderer::content_key`].
+    content: u64,
+    view: SceneKey,
+    slot: Arc<Slot>,
+    ram: InRam,
+}
+
+/// A frame's copy in RAM once it is there, `None` when it does not get one.
+type InRam = Arc<std::sync::OnceLock<Option<Arc<RamFrame>>>>;
+
+enum Copy {
+    None,
+    Started(Result<ram::Pending, bae_gpu::GpuError>),
+    /// The frame is the picture of one before, whose copy it shares.
+    Same,
+}
+
 /// Cache writes carry their time and scene generation independently of the
 /// order in which CPU copies finish. The GPU callback drives presentation.
 struct CacheWrite {
@@ -2298,7 +2410,8 @@ struct CacheWrite {
     store: Option<(Arc<DiskFrames>, u64)>,
     frame: Duration,
     cost: Arc<std::sync::OnceLock<Duration>>,
-    readback: Option<Result<ram::Pending, bae_gpu::GpuError>>,
+    copy: Copy,
+    ram: InRam,
 }
 
 fn cache_worker(
@@ -2313,27 +2426,34 @@ fn cache_worker(
         let received = rx.lock().unwrap().recv();
         let Ok(write) = received else { return };
         bae_gpu::warm_up::raise_priority(write.urgent);
-        {
+        let (shutdown, stale) = {
             let state = shared.state.lock().unwrap();
-            if state.shutdown {
-                return;
+            (state.shutdown, state.epoch != write.epoch)
+        };
+        let ram = match write.copy {
+            // Written before this one was: another thread has it in hand.
+            Copy::Same if !shutdown => write.ram.wait().clone(),
+            Copy::Started(pending) if !shutdown && !stale => {
+                match pending.and_then(|p| p.finish(&gpu, &write.slot)) {
+                    Ok((frame, buffers)) => {
+                        let _ = recycle.try_send(buffers);
+                        frame.map(Arc::new)
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "RAM preview readback failed");
+                        None
+                    }
+                }
             }
-            if state.epoch != write.epoch {
-                continue;
-            }
+            _ => None,
+        };
+        let _ = write.ram.set(ram.clone());
+        if shutdown {
+            return;
         }
-        let ram = write.readback.and_then(|pending| {
-            match pending.and_then(|p| p.finish(&gpu, &write.slot)) {
-                Ok((frame, buffers)) => {
-                    let _ = recycle.try_send(buffers);
-                    frame.map(Arc::new)
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "RAM preview readback failed");
-                    None
-                }
-            }
-        });
+        if stale {
+            continue;
+        }
         // The render's cost decides whether the frame is worth storing.
         // Without a RAM copy (no RAM to spare) nothing has waited for the
         // frame's GPU work yet.
@@ -2402,7 +2522,11 @@ fn deliver(
     let order = state.demand.as_ref().and_then(PlayOrder::of);
     let cache = &mut state.cache;
     if let Some(frame) = ram {
-        let bytes = frame.bytes();
+        let first = slot.same_as.map(|first| scene.key.frame(first));
+        let bytes = match first.is_some_and(|first| cache.ram.contains(&first)) {
+            true => 0,
+            false => frame.bytes(),
+        };
         if let Some(order) = order {
             make_room_in_play_order(&mut cache.ram, &scene.key, order, bytes, u64::MAX);
         }
@@ -2419,7 +2543,7 @@ fn deliver(
         cache.frames.insert(
             key.clone(),
             slot.clone(),
-            slot.bytes,
+            slot.own_bytes(),
             deps,
             slot.content_key,
         );

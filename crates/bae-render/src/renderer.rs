@@ -909,6 +909,13 @@ impl Renderer {
         Ok(self.content_keys(&graph, request)[graph.output.index()])
     }
 
+    /// [`Renderer::content_key`] of a frame that is planned already.
+    pub fn prepared_key(&self, frame: &PreparedFrame) -> Option<u64> {
+        let graph = &frame.plan.graph;
+        let keys = (!graph.incomplete).then(|| self.content_keys(graph, &frame.request))?;
+        keys[graph.output.index()]
+    }
+
     /// Asks for the input histogram of the effect instance `effect` (AE's
     /// Levels histogram in Effect Controls): frames draw that effect's input
     /// again until a histogram of the current input is taken, then come from

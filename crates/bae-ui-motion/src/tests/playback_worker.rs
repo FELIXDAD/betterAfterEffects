@@ -522,10 +522,10 @@ fn a_smaller_ram_budget_while_playing_keeps_the_frames_ahead() {
         return;
     };
     let mut h = super::Harness::new();
-    let (comp, _, shape) = h.comp_with_layers();
+    let (comp, solid, _) = h.comp_with_layers();
     h.run(
         "attr.set_expression",
-        serde_json::json!({"path":shape, "attr":"transform:rotation", "source":"time*100"}),
+        serde_json::json!({"path":solid, "attr":"transform:rotation", "source":"time*100"}),
     );
     let registry = Arc::new(ViewportTextureRegistry::new());
     let mut worker = PlaybackPreview::new(gpu, registry.clone());
@@ -594,10 +594,11 @@ fn a_smaller_ram_budget_while_playing_keeps_the_frames_ahead() {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
-    assert_eq!(
-        worker.frames_rendered() - drawn,
-        1,
-        "only the frame dropped for the smaller budget, the last one, is drawn again"
+    // Not even that one while the renderer still has it: it drew it last.
+    let again = worker.frames_rendered() - drawn;
+    assert!(
+        again <= 1,
+        "only the frame dropped for the smaller budget, the last one, is drawn again: {again}"
     );
 }
 
@@ -1722,4 +1723,46 @@ fn frames_in_ram_do_not_wait_behind_the_ones_being_drawn() {
     // One at a time behind the others: 0.3 s each.
     let took = start.elapsed();
     assert!(took < Duration::from_secs(2), "{took:?}");
+}
+
+/// A picture that stays for several frames (footage of a lower rate, a still)
+/// is drawn once, takes the memory of one, and is every one of them.
+#[test]
+fn frames_that_show_the_same_picture_are_drawn_once() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const FRAMES: i64 = 60;
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, FRAMES);
+    // Ten a second: 6 frames each.
+    p.h.run(
+        "attr.set_expression",
+        serde_json::json!({"path": p.solid, "attr": "transform:rotation",
+            "source": "Math.floor(time * 10 + 0.001) * 9"}),
+    );
+    p.pass(1, |_| {});
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while p.worker.cached_runs() != (FRAMES as usize, 1) {
+        assert!(Instant::now() < deadline, "{:?}", p.worker.cached_runs());
+        p.shows(FRAMES - 1);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    if p.colors.len() == 1 {
+        let drawn = p.worker.frames_rendered();
+        assert!((10..=14).contains(&drawn), "{drawn} drawn");
+    }
+    // From RAM: the same within the six, another after them.
+    let mut picture = |frame| {
+        while !p.shows(frame) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let shown = p.worker.shown_texture().unwrap();
+        bae_gpu::transfer::read_texture(&gpu, &shown.texture)
+            .unwrap()
+            .data
+    };
+    let first = picture(12);
+    assert!((13..18).all(|frame| picture(frame) == first));
+    assert!(picture(18) != first && picture(11) != first);
 }
