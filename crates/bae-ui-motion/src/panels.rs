@@ -846,109 +846,151 @@ fn typed_preview_fps(text: &str) -> Option<f64> {
         .filter(|f| bae_motion::comp::FRAME_RATE_RANGE.contains(f))
 }
 
+/// The width of AE 26's preview options, 7 pt from the panel's left edge.
+const PREVIEW_FORM_W: f32 = 195.0;
+/// Where the icon buttons at its right are, and one's size.
+const PREVIEW_ICON: egui::Vec2 = egui::vec2(22.0, 20.0);
+
+/// The preview options, laid out as AE 26's: each label above its control,
+/// every control across the form, the icon buttons lined up at its right edge.
 /// Each shortcut has its own playback settings.
 fn preview_options(ui: &mut Ui, session: &SharedSession, info: Option<&query::CompInfo>) {
+    let width = PREVIEW_FORM_W.min(ui.available_width() - 14.0).max(120.0);
+    egui::Frame::new()
+        .inner_margin(egui::Margin {
+            left: 7,
+            right: 7,
+            top: 6,
+            bottom: 6,
+        })
+        .show(ui, |ui| {
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = egui::vec2(3.0, 4.0);
+            ui.spacing_mut().interact_size.y = 19.0;
+            preview_form(ui, session, info, width);
+        });
+}
+
+/// An icon that is on or off in the preview options.
+fn preview_toggle(ui: &mut Ui, icon: Icon, name: &str, on: &mut bool) {
+    let (rect, _) = ui.allocate_exact_size(PREVIEW_ICON, Sense::hover());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    if icons::button(&mut child, icon, 20.0, *on)
+        .labeled_toggle(egui::WidgetType::Checkbox, tr(name), *on)
+        .on_hover_text(tr(name))
+        .clicked()
+    {
+        *on = !*on;
+    }
+}
+
+fn preview_form(ui: &mut Ui, session: &SharedSession, info: Option<&query::CompInfo>, width: f32) {
     use crate::session::{PreviewRange, PreviewShortcut};
-    let lw = 82.0;
+    use bae_ui::dialog;
+    let heading = |ui: &mut Ui, text: &str| {
+        ui.label(tr(text));
+        ui.add_space(-2.0);
+    };
     let mut shortcut = session.lock().preview.selected;
-    ui.add_space(4.0);
-    bae_ui::dialog::row(ui, lw, tr("Shortcut"), |ui| {
+    let mut reset = false;
+    heading(ui, "Shortcut");
+    dialog::line(ui, PREVIEW_ICON.y, |ui| {
         let mut i = shortcut as usize;
         let names = PreviewShortcut::ALL.map(|s| tr(s.name()));
-        if widgets::dropdown(ui, "preview-shortcut", &mut i, &names, 145.0).changed() {
+        let combo = width - PREVIEW_ICON.x - 4.0;
+        if widgets::dropdown(ui, "preview-shortcut", &mut i, &names, combo).changed() {
             shortcut = PreviewShortcut::ALL[i];
             session.lock().preview.selected = shortcut;
         }
+        dialog::at_x(ui, width - PREVIEW_ICON.x);
+        let tip = tr("Reset this shortcut's preview options");
+        reset = icons::button(ui, Icon::ResetValue, 20.0, false)
+            .labeled(egui::WidgetType::Button, tip)
+            .on_hover_text(tip)
+            .clicked();
     });
     let mut o = session.lock().preview.profiles[shortcut as usize].clone();
     let before = o.clone();
-    widgets::checkbox(ui, &mut o.repeat, tr("Loop"));
-    bae_ui::dialog::row(ui, lw, tr("Include:"), |ui| {
-        for (icon, name, on) in [
-            (Icon::Eye, "Include Video", &mut o.video),
-            (Icon::Speaker, "Include Audio", &mut o.audio),
-        ] {
-            if icons::button(ui, icon, 18.0, *on)
-                .labeled_toggle(egui::WidgetType::Checkbox, tr(name), *on)
-                .on_hover_text(tr(name))
-                .clicked()
-            {
-                *on = !*on;
-            }
-        }
+    ui.add_space(2.0);
+    dialog::line(ui, PREVIEW_ICON.y, |ui| {
+        ui.label(tr("Include:"));
+        // Left of the column of Reset and Loop, as AE's.
+        dialog::at_x(ui, width - 3.0 * PREVIEW_ICON.x - 12.0);
+        preview_toggle(ui, Icon::Eye, "Include Video", &mut o.video);
+        ui.add_space(2.0);
+        preview_toggle(ui, Icon::Speaker, "Include Audio", &mut o.audio);
+        dialog::at_x(ui, width - PREVIEW_ICON.x);
+        preview_toggle(ui, Icon::Loop, "Loop", &mut o.repeat);
     });
     widgets::checkbox(ui, &mut o.cache_before, tr("Cache Before Playback"));
     widgets::checkbox(ui, &mut o.cache_from_current, tr("Cache From Current Time"));
-    bae_ui::dialog::row(ui, lw, tr("Range"), |ui| {
-        let names = [
-            tr("Work Area"),
-            tr("Work Area Extended By Current Time"),
-            tr("Entire Duration"),
-        ];
-        let ranges = [
-            PreviewRange::WorkArea,
-            PreviewRange::WorkAreaExtended,
-            PreviewRange::EntireDuration,
-        ];
-        let mut i = ranges.iter().position(|r| *r == o.range).unwrap_or(1);
-        if widgets::dropdown(ui, "preview-range", &mut i, &names, 180.0).changed() {
-            o.range = ranges[i];
-        }
-    });
-    bae_ui::dialog::row(ui, lw, tr("Play From"), |ui| {
-        let names = [tr("Start of Range"), tr("Current Time")];
-        let mut i = usize::from(o.from_current);
-        if widgets::dropdown(ui, "preview-from", &mut i, &names, 180.0).changed() {
-            o.from_current = i == 1;
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.add_space(4.0);
-        ui.vertical(|ui| {
-            ui.label(tr("Frame Rate"));
-            let auto = info.map_or(30.0, |i| i.frame_rate.as_f64());
-            if let Some(fps) = preview_fps(ui, o.fps, auto) {
-                o.fps = fps;
-            }
-        });
-        ui.vertical(|ui| {
-            ui.label(tr("Skip"));
-            let mut skip = f64::from(o.skip);
-            if ui
-                .add(
-                    widgets::HotNumber::new(&mut skip)
-                        .label(tr("Skip"))
-                        .range(0.0..=99.0)
-                        .decimals(0),
-                )
-                .changed()
-            {
-                o.skip = skip as u32;
-            }
-        });
-        ui.vertical(|ui| {
-            ui.label(tr("Resolution"));
-            let names = [
-                tr("Auto"),
-                tr("Full"),
-                tr("Half"),
-                tr("Third"),
-                tr("Quarter"),
-            ];
-            let mut i = o.resolution.map_or(0, |r| r as usize);
-            if widgets::dropdown(ui, "preview-res", &mut i, &names, 90.0).changed() {
-                o.resolution = (i > 0).then_some(i as u32);
-            }
-        });
-    });
-    widgets::checkbox(ui, &mut o.fullscreen, tr("Full Screen"));
     ui.add_space(2.0);
-    ui.label(tr("On ({shortcut}) Stop:").replace("{shortcut}", tr(shortcut.name())));
-    ui.indent("preview-stop", |ui| {
-        widgets::checkbox(ui, &mut o.play_cached, tr("If caching, play cached frames"));
-        widgets::checkbox(ui, &mut o.move_time, tr("Move time to preview time"));
+    heading(ui, "Range");
+    let names = [
+        tr("Work Area"),
+        tr("Work Area Extended By Current Time"),
+        tr("Entire Duration"),
+    ];
+    let ranges = [
+        PreviewRange::WorkArea,
+        PreviewRange::WorkAreaExtended,
+        PreviewRange::EntireDuration,
+    ];
+    let mut i = ranges.iter().position(|r| *r == o.range).unwrap_or(1);
+    if widgets::dropdown(ui, "preview-range", &mut i, &names, width).changed() {
+        o.range = ranges[i];
+    }
+    ui.add_space(2.0);
+    heading(ui, "Play From");
+    let names = [tr("Start of Range"), tr("Current Time")];
+    let mut i = usize::from(o.from_current);
+    if widgets::dropdown(ui, "preview-from", &mut i, &names, width).changed() {
+        o.from_current = i == 1;
+    }
+    ui.add_space(2.0);
+    // Frame rate, skip and resolution under their labels.
+    let (skip_x, res_x) = (78.0, 128.0_f32.min(width - 60.0));
+    dialog::line(ui, 14.0, |ui| {
+        for (x, text) in [(0.0, "Frame Rate"), (skip_x, "Skip"), (res_x, "Resolution")] {
+            dialog::at_x(ui, x);
+            ui.label(tr(text));
+        }
     });
-    if ui.button(tr("Reset")).clicked() {
+    ui.add_space(-2.0);
+    dialog::line(ui, 19.0, |ui| {
+        let auto = info.map_or(30.0, |i| i.frame_rate.as_f64());
+        if let Some(fps) = preview_fps(ui, o.fps, auto) {
+            o.fps = fps;
+        }
+        dialog::at_x(ui, skip_x);
+        let mut skip = f64::from(o.skip);
+        let number = widgets::HotNumber::new(&mut skip)
+            .label(tr("Skip"))
+            .range(0.0..=99.0)
+            .decimals(0);
+        if ui.add(number).changed() {
+            o.skip = skip as u32;
+        }
+        dialog::at_x(ui, res_x);
+        let names = [
+            tr("Auto"),
+            tr("Full"),
+            tr("Half"),
+            tr("Third"),
+            tr("Quarter"),
+        ];
+        let mut i = o.resolution.map_or(0, |r| r as usize);
+        if widgets::dropdown(ui, "preview-res", &mut i, &names, width - res_x).changed() {
+            o.resolution = (i > 0).then_some(i as u32);
+        }
+    });
+    ui.add_space(4.0);
+    widgets::checkbox(ui, &mut o.fullscreen, tr("Full Screen"));
+    ui.add_space(6.0);
+    ui.label(tr("On ({shortcut}) Stop:").replace("{shortcut}", tr(shortcut.name())));
+    widgets::checkbox(ui, &mut o.play_cached, tr("If caching, play cached frames"));
+    widgets::checkbox(ui, &mut o.move_time, tr("Move time to preview time"));
+    if reset {
         o = shortcut.defaults();
     }
     if o != before {
@@ -983,6 +1025,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Numpad 0", "数字小键盘 0"),
     ("Shift + Numpad 0", "Shift + 数字小键盘 0"),
     ("Cache From Current Time", "从当前时间缓存"),
+    (
+        "Reset this shortcut's preview options",
+        "将这个快捷键的预览选项重置为默认值",
+    ),
     ("If caching, play cached frames", "如果缓存，则播放缓存的帧"),
     ("Move time to preview time", "将时间移到预览时间"),
     // Properties
