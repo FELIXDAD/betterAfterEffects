@@ -195,8 +195,15 @@ impl Monkey {
                 h.state_mut().dialogs.open.push_back(Some(copy));
                 h.state_mut().invoke(Invocation::new(ids::OPEN_PROJECT));
                 settle(h);
+                let errors = &h.state().dialogs.errors;
+                assert!(errors.is_empty(), "{errors:?}");
+                // Footage alone: a comp to work in.
+                if bae_motion::query::comps(h.state().stage()).is_empty() {
+                    key(h, Modifiers::COMMAND, Key::N);
+                    key(h, Modifiers::NONE, Key::Enter);
+                    settle(h);
+                }
                 let comps = bae_motion::query::comps(h.state().stage());
-                assert!(!comps.is_empty(), "{:?}", h.state().dialogs.errors);
                 let comp = monkey.rng.of(&comps).clone();
                 monkey.h.state().session().lock().open_comp(&comp);
             }
@@ -503,7 +510,19 @@ impl Monkey {
         let name = format!("{seed}-{}.aep", self.did.len());
         let doc = &mut self.h.state_mut().doc;
         match doc.save_a_copy(&folder.join(&name)) {
-            Ok(()) => println!("KEPT\t{name}\t{}", corpus::counts(doc.stage())),
+            Ok(()) => {
+                println!("KEPT\t{name}\t{}", corpus::counts(doc.stage()));
+                // What it says comes back (AE's own look: `open_all.jsx`).
+                let mut again = Document::new(None);
+                match again.open(&folder.join(&name)) {
+                    Ok(_) => {
+                        for lost in ae_moves::looks_different(doc.stage(), again.stage()) {
+                            println!("LOST\t{name}\t{lost}");
+                        }
+                    }
+                    Err(e) => println!("LOST\t{name}\tdoes not open: {e:#}"),
+                }
+            }
             Err(e) => println!("REFUSED\t{name}\t{}", format!("{e:#}").replace('\n', " / ")),
         }
     }
