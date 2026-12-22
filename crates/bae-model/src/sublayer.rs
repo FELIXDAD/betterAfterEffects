@@ -1010,7 +1010,7 @@ impl Sublayer {
     /// their paths are by now.
     pub(crate) fn revert(&mut self, revert: &Revert) -> Result<(Revert, Vec<Change>)> {
         let op = self.aimed(revert)?;
-        let done = self.apply_edit(&op)?;
+        let (mut back, changes) = self.apply_edit(&op)?;
         if let Op::RestorePrim { path, .. } = &op
             && let Some(id) = self.by_path.get(path)
         {
@@ -1020,8 +1020,11 @@ impl Sublayer {
                     self.reborn.note(*first, id);
                 }
             }
+            // It takes away what it was at first, too: the steps in between
+            // may bring it back once more.
+            back.node = back.node.map(|id| self.reborn.first(id));
         }
-        Ok(done)
+        Ok((back, changes))
     }
 
     /// The op of `revert` with the paths its prims have now.
