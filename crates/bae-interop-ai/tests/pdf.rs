@@ -479,6 +479,34 @@ fn plain_pdf_without_layers() {
 
 // ---------------------------------------------------------------- real files
 
+/// `h`, `s` and `b` without a path, which some programs write: nothing is
+/// drawn for them, and what follows is read.
+#[test]
+fn closing_a_path_that_was_not_begun() {
+    let mut w = Writer::new();
+    let pages = w.reserve();
+    let content = w.stream(
+        "<<>>",
+        b"h s b 1 0 0 rg h 10 10 m 60 10 l 60 40 l h h f\nh 0 0 1 rg 5 5 20 20 re f",
+    );
+    let page = w.add(format!(
+        "<< /Type /Page /Parent {pages} 0 R /MediaBox [0 0 100 100] /Contents {content} 0 R >>"
+    ));
+    w.set(
+        pages,
+        format!("<< /Type /Pages /Kids [{page} 0 R] /Count 1 >>"),
+    );
+    let root = w.add(format!("<< /Type /Catalog /Pages {pages} 0 R >>"));
+    let doc = read_bytes("stray", &w.finish(root, Xref::Table)).unwrap();
+    let items = &doc.artboards[0].layers[0].items;
+    assert_eq!(all_paths(items), 2);
+    let corners: Vec<usize> = paths(items)
+        .iter()
+        .map(|p| p.subpaths.iter().map(|s| s.vertices.len()).sum())
+        .collect();
+    assert_eq!(corners, [4, 3], "the rectangle above the triangle");
+}
+
 fn data_dir() -> PathBuf {
     std::env::var_os("BAE_AI_TEST_DATA")
         .map(PathBuf::from)

@@ -751,10 +751,16 @@ impl GpuContext {
     /// (e.g. a map callback ran). The device lock is only held during each
     /// poll, so presents on other threads are never held up.
     pub fn wait_until(&self, mut ready: impl FnMut() -> bool) -> Result<(), GpuError> {
+        self.wait_until_or_idle(|_| ready())
+    }
+
+    /// [`Self::wait_until`], with `ready` told whether the GPU has done all
+    /// that was submitted.
+    pub fn wait_until_or_idle(&self, mut ready: impl FnMut(bool) -> bool) -> Result<(), GpuError> {
         let mut round = 0u32;
         loop {
-            self.device.poll(wgpu::PollType::Poll)?;
-            if ready() {
+            let status = self.device.poll(wgpu::PollType::Poll)?;
+            if ready(status.is_queue_empty()) {
                 return Ok(());
             }
             if let Some(info) = self.lost_info() {

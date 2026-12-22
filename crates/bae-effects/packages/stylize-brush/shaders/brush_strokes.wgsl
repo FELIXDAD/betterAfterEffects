@@ -11,7 +11,8 @@ fn brush_strokes(@builtin(global_invocation_id) id:vec3u){
     let width=max(.5,bae_scale(params.brush_size));
     let stroke=max(.5,bae_scale(params.stroke_length));
     let angle=radians(params.stroke_angle);
-    let dir=vec2f(cos(angle),sin(angle));let normal=vec2f(-dir.y,dir.x);
+    // Up at 0, and clockwise (AE).
+    let dir=vec2f(sin(angle),-cos(angle));let normal=vec2f(-dir.y,dir.x);
     let grid=vec2f(max(1.,stroke),max(1.,2.*width))/max(.1,params.stroke_density);
     let local=vec2f(dot(pos,dir),dot(pos,normal))/grid;
     let cell=vec2i(floor(local));

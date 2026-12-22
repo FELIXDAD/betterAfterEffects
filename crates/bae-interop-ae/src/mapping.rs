@@ -11,6 +11,8 @@
 
 use std::collections::BTreeMap;
 
+pub mod mesh;
+
 use bae_model::{AttrSpec, BezierPath, FeatherPoint, Time, Value};
 
 /// How a value converts from the AE property to the BAE attribute.
@@ -2086,24 +2088,27 @@ pub(crate) fn shape_operator(attrs: &mut BTreeMap<String, AttrSpec>) {
     }
 }
 
-/// How a text selector lays out its properties in AE.
+/// Where AE keeps a prim's properties, for the prims whose attributes do not
+/// say it alone: text selectors and mesh layers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SelectorLayout {
+pub enum Layout {
     /// A Range Selector in Units: Percentage.
     Range,
     /// A Range Selector in Units: Index.
     RangeIndex,
     /// A Wiggly or Expression Selector: everything at its top level.
     Flat,
+    /// A mesh layer of this shape ([`mesh::SHAPES`]).
+    Mesh(usize),
 }
 
-impl SelectorLayout {
-    /// The layout of a selector with these attributes.
-    pub fn of(selector_type: Option<&str>, units: Option<&str>) -> SelectorLayout {
+impl Layout {
+    /// The layout of a text selector with these attributes.
+    pub fn of(selector_type: Option<&str>, units: Option<&str>) -> Layout {
         match (selector_type, units) {
-            (Some("wiggly" | "expression"), _) => SelectorLayout::Flat,
-            (_, Some("index")) => SelectorLayout::RangeIndex,
-            _ => SelectorLayout::Range,
+            (Some("wiggly" | "expression"), _) => Layout::Flat,
+            (_, Some("index")) => Layout::RangeIndex,
+            _ => Layout::Range,
         }
     }
 }
@@ -2169,7 +2174,7 @@ pub fn property(prim_type: &str, path: &[crate::names::Segment]) -> Option<&'sta
         std::collections::HashMap<(&'static str, &'static str), Vec<&'static PropertyMap>>,
     > = std::sync::LazyLock::new(|| {
         let mut map: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
-        for m in PROPERTIES.iter().chain(BEFORE_3D) {
+        for m in PROPERTIES.iter().chain(BEFORE_3D).chain(mesh::all()) {
             if let Some(last) = m.ae.last() {
                 map.entry((m.prim, *last)).or_default().push(m);
             }
@@ -2196,17 +2201,10 @@ pub fn property_of_attr(prim_type: &str, attr: &str) -> Option<&'static Property
 /// The AE property of a text selector's attribute: a Range Selector's
 /// shared ones (mode, based on, seed) sit under Advanced, a Wiggly or
 /// Expression Selector's at its top level.
-pub fn selector_property_of_attr(
-    attr: &str,
-    layout: SelectorLayout,
-) -> Option<&'static PropertyMap> {
-    let index = INDEX_RANGE
-        .iter()
-        .filter(|_| layout == SelectorLayout::RangeIndex);
+pub fn selector_property_of_attr(attr: &str, layout: Layout) -> Option<&'static PropertyMap> {
+    let index = INDEX_RANGE.iter().filter(|_| layout == Layout::RangeIndex);
     index.chain(PROPERTIES.iter()).find(|m| {
-        m.prim == "TextSelector"
-            && m.attr == attr
-            && (layout != SelectorLayout::Flat || m.ae.len() == 1)
+        m.prim == "TextSelector" && m.attr == attr && (layout != Layout::Flat || m.ae.len() == 1)
     })
 }
 
@@ -2340,7 +2338,7 @@ mod tests {
     /// prim type, with a value type the conversion can produce.
     #[test]
     fn targets_are_schema_attributes() {
-        for m in PROPERTIES {
+        for m in PROPERTIES.iter().chain(mesh::all()) {
             let ty = bae_model::PrimType::new(m.prim);
             let def = bae_model::schema::attr_def(&ty, m.attr)
                 .unwrap_or_else(|| panic!("{} has no {}", m.prim, m.attr));

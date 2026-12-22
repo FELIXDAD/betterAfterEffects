@@ -27,6 +27,7 @@ exclude = [
     "vendor/loro-internal",
     "vendor/vello_common",
     "vendor/vello_shaders",
+    "vendor/wgpu-core",
     "vendor/wgpu-hal",
 ]
 
@@ -259,6 +260,10 @@ epaint = { path = "vendor/epaint" }
 # concurrent pipeline creation on one device corrupted the heap (#154). BAE also caches
 # compiled FXC bytecode on disk. Upgrade criteria: vendor/wgpu-hal/BAE-PATCH.md.
 wgpu-hal = { path = "vendor/wgpu-hal" }
+# wgpu-core 30.0.2 calling the callbacks it collected when configuring a surface fails
+# because another thread submits meanwhile: it dropped them, and whoever waited for one
+# (the preview, a readback) waited forever. Upgrade criteria: vendor/wgpu-core/BAE-PATCH.md.
+wgpu-core = { path = "vendor/wgpu-core" }
 # vello_shaders 0.12.0 with fine.wgsl's area coverage summed in fixed point: the
 # segments of a tile come in an atomics-set order, and the float sum made the same
 # scene render differently from run to run. Re-apply on upgrade: vendor/vello_shaders/BAE-PATCH.md.

@@ -114,6 +114,7 @@ wgpu v30.0.2
 | crate | 版本 | features | 使用方 | 版本原因 |
 |---|---|---|---|---|
 | wgpu | 30.0.2 | 见第 4 节 | bae-gpu、dep-probe；04、05、06、07、19 | 最新。vello 0.12.0 要求 `^30.0.0`，egui-wgpu 0.36.2 要求 `^30.0` |
+| wgpu-core | 30.0.2（不单独 pin） | 由 wgpu 决定 | wgpu | 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/wgpu-core`：配置画面失败时，收来的回调照样执行，不丢。升级 wgpu 时按 `vendor/wgpu-core/BAE-PATCH.md` 处理 |
 | wgpu-hal | 30.0.2 | 无默认 | bae-gpu（按平台 `metal` / `dx12`）；19、20 | 必须与 wgpu 同版本 |
 | wgpu-types | 30.0.2 | `std` | bae-gpu（加 `serde`，用于 `gpu-info --json`）；19、04（只要类型的地方） | 必须与 wgpu 同版本 |
 | vello | 0.12.0 | `wgpu` | dep-probe；04、05 | 最新。要求 wgpu `^30.0.0`、peniko `^0.6.1`、skrifa `^0.49.0`。vello_shaders 用根 `Cargo.toml` 的 `[patch.crates-io]` 换成 `vendor/vello_shaders`（0.12.0，改 `fine.wgsl` 的 `fill_path`：覆盖面积用定点数累加、竖直边按极限算，同一画面每次渲染逐字节相同；`flatten.wgsl` 的展平容差 0.25 → 0.02 像素，形状边缘不再往里缩 0.17 像素；见 `vendor/vello_shaders/BAE-PATCH.md`）；vello_cpu 用的 vello_common 同样换成 `vendor/vello_common`（0.1.0，只把展平容差改成 0.02，CPU 后备路径和 GPU 画在同一条边上；见 `vendor/vello_common/BAE-PATCH.md`）；升级 vello 时按那里的步骤重新打补丁 |

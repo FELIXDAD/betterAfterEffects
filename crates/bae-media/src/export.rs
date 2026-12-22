@@ -226,6 +226,11 @@ impl AudioEncodeSettings {
     }
 }
 
+/// 16 × 16 blocks of the largest H.264 frame (level 6.2: 8192 × 4352). Larger
+/// ones are no H.264 any more: some fail, and one of 8192 × 8192 stops the
+/// Mac's encoder for every program until this one ends.
+const H264_BLOCKS: u64 = 139_264;
+
 /// Everything an encoder needs to know (AE's Output Module settings).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EncodeSettings {
@@ -430,6 +435,14 @@ impl EncodeSettings {
             return bad(
                 "Unsupported movie audio codec, container, sample rate or channel count".into(),
             );
+        }
+        let blocks = u64::from(self.width.div_ceil(16)) * u64::from(self.height.div_ceil(16));
+        if self.codec == VideoCodec::H264 && blocks > H264_BLOCKS {
+            return Err(MediaError::EncodeSize {
+                codec: "H.264",
+                width: self.width,
+                height: self.height,
+            });
         }
         if self.codec.needs_even_size()
             && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2))

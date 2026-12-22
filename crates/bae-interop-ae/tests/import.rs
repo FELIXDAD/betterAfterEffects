@@ -2408,6 +2408,9 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
         let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
         let defs = ae_defs(&fixture_bytes(name));
         let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+        let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+        assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+        bae_interop_ae::aep::encode(&rest, &defs).unwrap();
         match bae_interop_ae::aep::encode(&doc, &defs) {
             Err(bae_interop_ae::Error::NotWritable(items)) => assert_eq!(items, listed),
             other => panic!("{name}: {other:?}"),
@@ -2864,6 +2867,9 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
     }
     let layer = doc.prims.iter_mut().find_map(style).unwrap();
     let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    bae_interop_ae::aep::encode(&rest, &defs).unwrap();
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0].what, Unwritable::LayerStyles);
     assert!(
@@ -2889,6 +2895,9 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
     }
     assert!(doc.prims.iter_mut().any(unknown));
     let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    bae_interop_ae::aep::encode(&rest, &defs).unwrap();
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert_eq!(listed[1].what, Unwritable::LayerContent("tracks".into()));
 }
@@ -3047,15 +3056,7 @@ fn every_comp_and_layer_setting_exports_without_a_report() {
     reported.dedup();
     assert_eq!(
         reported,
-        [
-            "environment_layer",
-            "mesh:bottom_cap",
-            "mesh:caps",
-            "mesh:invert_slice",
-            "mesh:shape",
-            "mesh:slice_caps",
-            "mesh:top_cap"
-        ],
+        ["environment_layer"],
         "{:#?}",
         doc.report.unsupported
     );
@@ -3178,6 +3179,9 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         })
     }
     let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    bae_interop_ae::aep::encode(&rest, &defs).unwrap();
     let found = |what: &Unwritable, layer: usize| {
         listed
             .iter()
@@ -3198,6 +3202,12 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         bae_interop_ae::aep::encode(&doc, &defs),
         Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
     ));
+    // Without all that, for who saves it anyway: the rest is there.
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    let bytes = bae_interop_ae::aep::encode(&rest, &defs).unwrap();
+    assert_eq!(bae_interop_ae::aep::missing(&rest, &bytes, true), None);
+    assert_eq!(bae_interop_ae::aep::missing(&doc, &bytes, true), None);
     // t3's movie, as if it were one layer of a PSD file that is missing: AE
     // finds the layer by its name once the file is there again.
     let mut r = Run::new();
@@ -5841,4 +5851,132 @@ fn effects_added_in_bae_have_the_data_ae_needs() {
     let mut new = b"sdat\0\0\x24\x20".to_vec();
     new.resize(8 + 9248, 0);
     assert_eq!(ours.windows(new.len()).filter(|w| *w == new).count(), 1);
+}
+
+/// Keyframes that are not in the file are found, with where they should be.
+#[test]
+fn keyframes_missing_from_a_file_are_found() {
+    use bae_interop_ae::{aep, export};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "long_lists");
+    let doc = export::export(&r.stage, &Default::default());
+    let bytes = aep::encode(&doc, &ae_defs(&fixture_bytes("long_lists"))).unwrap();
+    assert_eq!(aep::missing(&doc, &bytes, true), None);
+    let layer = PrimPath::new(&format!("{}/layers/Keys", report.comps[0])).unwrap();
+    r.stage
+        .transact(&r.author, "Key", |tx| {
+            tx.apply(bae_model::Op::SetKeyframe {
+                path: layer,
+                attr: "transform:opacity".into(),
+                time: Time::from_seconds(3.0),
+                keyframe: bae_model::Keyframe::linear(Value::Float(5.0)),
+            })
+        })
+        .unwrap();
+    let more = export::export(&r.stage, &Default::default());
+    let missing = aep::missing(&more, &bytes, true).unwrap();
+    assert_eq!(missing.place, "Long lists › Keys");
+    assert_eq!(
+        (missing.what, missing.count.1 - missing.count.0),
+        ("keyframes", 1)
+    );
+    assert_eq!(aep::missing(&more, &bytes, false), None);
+}
+
+/// AE 26's 3D shapes: every option, the material and the compositing
+/// options, whichever the shape (build_meshes.jsx changed every one).
+#[test]
+fn mesh_layers_come_in_with_their_options() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "meshes");
+    let mut lost = report.entries.iter().filter(|e| e.what != "bit_depth");
+    assert!(lost.next().is_none(), "{:?}", report.entries);
+    let value = |comp: &str, layer: &str, attr: &str, at: f64| {
+        let mut comps = report.comps.iter();
+        let comp = comps.find(|c| c.name() == comp).unwrap();
+        let path = PrimPath::new(&format!("{comp}/layers/{layer}")).unwrap();
+        let prim = r.stage.prim(&path).unwrap();
+        let keys = prim
+            .attr(attr)
+            .map(|a| a.keyframes.clone())
+            .unwrap_or_default();
+        let key = keys.get(&Time::from_seconds(at)).map(|k| k.value.clone());
+        let unset = || {
+            let def = bae_model::schema::attr_def(&bae_model::PrimType::LAYER, attr)?;
+            def.default.to_value()
+        };
+        key.or_else(|| prim.value(attr).cloned()).or_else(unset)
+    };
+    let number = |layer: &str, attr: &str| match value("Changed", layer, attr, 0.0) {
+        Some(Value::Float(f)) => f,
+        Some(Value::Int(i)) => i as f64,
+        Some(Value::Bool(b)) => f64::from(u8::from(b)),
+        other => panic!("{layer}: {attr}: {other:?}"),
+    };
+    for (i, (layer, shape)) in [
+        ("Cube", "cube"),
+        ("Sphere", "sphere"),
+        ("Plane", "plane"),
+        ("Torus", "torus"),
+        ("Cone", "cone"),
+        ("Cylinder", "cylinder"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for comp in ["Defaults", "Changed"] {
+            assert_eq!(
+                value(comp, layer, "mesh:shape", 0.0),
+                Some(Value::Enum(shape.into()))
+            );
+            assert_eq!(
+                value(comp, layer, "kind", 0.0),
+                Some(Value::Enum("mesh".into()))
+            );
+        }
+        // As AE makes them: BAE's defaults.
+        assert_eq!(
+            value("Defaults", layer, "mesh:roughness", 0.0),
+            Some(Value::Float(30.0))
+        );
+        // The first option has keyframes, the second an expression.
+        let first = [
+            "width",
+            "radius",
+            "width",
+            "ring_radius",
+            "top_radius",
+            "radius",
+        ][i];
+        let end = value("Changed", layer, &format!("mesh:{first}"), 1.0);
+        assert_eq!(end, Some(Value::Float(80.0 + i as f64)), "{layer}");
+        assert_eq!(number(layer, "mesh:metallic"), 54.0, "{layer}");
+        assert_eq!(number(layer, "mesh:emission_intensity"), 58.0, "{layer}");
+        let color = value("Changed", layer, "mesh:base_color", 0.0);
+        let Some(Value::Color([r, g, b, _])) = color else {
+            panic!("{color:?}")
+        };
+        for (got, want) in [(r, 0.25), (g, 0.4), (b, 0.6)] {
+            assert!((got - want).abs() < 1e-3, "{layer}: {got} for {want}");
+        }
+    }
+    for (layer, attr, want) in [
+        ("Cube", "mesh:depth", 36.0),
+        ("Cube", "mesh:bevel_radius", 5.0),
+        ("Sphere", "mesh:slice_caps", 0.0),
+        ("Sphere", "mesh:slice_start", 39.0),
+        ("Sphere", "mesh:invert_slice", 1.0),
+        ("Cylinder", "material:casts_shadows", 1.0),
+        ("Plane", "mesh:corner_radius", 38.0),
+        ("Plane", "material:accepts_shadows", 0.0),
+        ("Torus", "mesh:caps", 0.0),
+        ("Torus", "mesh:pipe_sides", 41.0),
+        ("Cone", "mesh:bottom_cap", 0.0),
+        ("Cone", "mesh:bevel_bottom_radius", 9.0),
+        ("Cylinder", "mesh:top_cap", 0.0),
+        ("Cylinder", "mesh:slice_end", 51.0),
+        ("Cylinder", "mesh:bevel_sides", 7.0),
+    ] {
+        assert_eq!(number(layer, attr), want, "{layer}: {attr}");
+    }
 }
