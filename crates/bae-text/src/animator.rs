@@ -1,7 +1,7 @@
 //! Apply sampled AE animator groups after shaping and line breaking (AE-TXT-053..072).
 
 use bae_anim::glam::{DMat4, DVec3};
-use bae_anim::{EvaluatedPrim, text_select};
+use bae_anim::{EvaluatedPrim, TextAnchor, text_select};
 use bae_model::{PrimType, Value};
 use bae_vector::paint::{Rgba, paint_color};
 use kurbo::{Affine, Vec2};
@@ -213,6 +213,17 @@ pub fn layout_animated(
     doc: &bae_model::TextDocument,
     groups: &[EvaluatedPrim],
 ) -> TextLayout {
+    layout_anchored(fonts, doc, groups, TextAnchor::default())
+}
+
+/// [`layout_animated`] with the layer's More Options > Anchor Point Grouping
+/// and Grouping Alignment.
+pub fn layout_anchored(
+    fonts: &mut crate::FontSystem,
+    doc: &bae_model::TextDocument,
+    groups: &[EvaluatedPrim],
+    anchor: TextAnchor,
+) -> TextLayout {
     let individual_chars = groups.iter().any(|g| {
         g.children.iter().any(|s| {
             s.prim_type == Some(PrimType::TEXT_SELECTOR)
@@ -240,8 +251,76 @@ pub fn layout_animated(
             layout = crate::layout::shape_text_varied(fonts, doc, individual_chars, &targets);
         }
     }
-    apply_animators(&mut layout, groups);
+    apply_animators(&mut layout, groups, anchor);
     layout
+}
+
+/// What each character turns around (AE 26.2.1): the middle of its group on
+/// the baseline, moved by the Grouping Alignment. A group is as wide as its
+/// characters' advances, without the tracking after the last one and spaces
+/// at its ends. All is the drawn text's own box, up and down too.
+fn pivots(layout: &TextLayout, anchor: TextAnchor) -> Vec<Vec2> {
+    use bae_model::AnchorGrouping;
+    let vertical = layout.vertical();
+    let [x, y] = anchor.alignment.map(|v| v / 100.0);
+    if anchor.grouping == AnchorGrouping::All
+        && let Some(ink) = layout.source_rect()
+    {
+        let half = ink.size().to_vec2() / 2.0;
+        let at = ink.center().to_vec2() + Vec2::new(x * half.x, y * half.y);
+        return vec![at; layout.chars.len()];
+    }
+    // The middle and half width of what is between two characters' ends.
+    let span = |first: &crate::TextChar, last: &crate::TextChar| {
+        let along = if vertical && first.combined_em.is_none() {
+            Vec2::new(0.0, 1.0)
+        } else {
+            Vec2::new(1.0, 0.0)
+        };
+        let start = first.origin.to_vec2();
+        let end = last.origin.to_vec2() + along * (last.advance - last.tracking);
+        let half = (end - start).dot(along) / 2.0;
+        (start + along * half, along * half)
+    };
+    let place = |(middle, half): (Vec2, Vec2), rise: f64| {
+        let across = if half.y == 0.0 {
+            Vec2::new(0.0, y * rise)
+        } else {
+            Vec2::new(x * rise, 0.0)
+        };
+        middle + Vec2::new(x * half.x, y * half.y) + across
+    };
+    let mut out: Vec<Vec2> = layout
+        .chars
+        .iter()
+        .map(|c| place(span(c, c), c.rise))
+        .collect();
+    let group = |c: &crate::TextChar| match anchor.grouping {
+        AnchorGrouping::Word => Some((c.line, c.word)),
+        AnchorGrouping::Line => Some((c.line, 0)),
+        _ => None,
+    };
+    let mut from = 0;
+    for chars in layout
+        .chars
+        .chunk_by(|a, b| group(a).is_some() && group(a) == group(b))
+    {
+        let glyph = |c: &&crate::TextChar| c.kind == CharKind::Glyph;
+        let (first, last) = (chars.iter().find(glyph), chars.iter().rev().find(glyph));
+        if let (Some(first), Some(last)) = (first, last)
+            && group(first).is_some()
+        {
+            let rise = chars
+                .iter()
+                .filter(glyph)
+                .map(|c| c.rise)
+                .fold(0.0, f64::max);
+            let at = place(span(first, last), rise);
+            out[from..from + chars.len()].fill(at);
+        }
+        from += chars.len();
+    }
+    out
 }
 
 /// Each animated axis and its offset per source character, by the animators'
@@ -407,7 +486,7 @@ fn shifted(cp: u32, shift: i64, full_unicode: bool) -> Option<char> {
 
 /// Replaces a layout's per-character styles using the evaluated groups at one time.
 /// Original cluster positions remain available for editing and for sampling another frame.
-pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
+pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor: TextAnchor) {
     layout.styles.clear();
     if groups.is_empty() || layout.chars.is_empty() {
         return;
@@ -545,10 +624,11 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
             }
         }
     }
+    let pivots = pivots(layout, anchor);
     let mut tracking = 0.0;
     let mut previous = 0.0;
     let mut line = None;
-    for (c, adj) in layout.chars.iter().zip(adjustments) {
+    for ((c, adj), pivot) in layout.chars.iter().zip(adjustments).zip(pivots) {
         if line == Some(c.line) {
             tracking += (previous + adj.tracking) / 2.0;
         } else {
@@ -561,12 +641,6 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim]) {
         } else {
             Vec2::new(1., 0.)
         };
-        let pivot_axis = if c.combined_em.is_some() {
-            Vec2::new(1., 0.)
-        } else {
-            axis
-        };
-        let pivot = c.origin.to_vec2() + pivot_axis * c.advance * 0.5;
         let offset = line_offsets.get(c.line).copied().unwrap_or(Vec2::ZERO)
             - axis * line_anchor_shift.get(c.line).copied().unwrap_or(0.0);
         // Skew leans along its axis: R(axis) · shear · R(-axis) (AE-TXT-058).

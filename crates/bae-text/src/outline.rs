@@ -149,6 +149,7 @@ pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayou
         &bae_anim::SourceText {
             doc,
             animators: &layer.text_animators,
+            anchor: layer.text_anchor,
             path,
         },
     );
@@ -158,7 +159,7 @@ pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayou
 
 /// The layout of a layer's text with its animators and Path Options.
 pub(crate) fn layout_source(fonts: &mut FontSystem, text: &bae_anim::SourceText<'_>) -> TextLayout {
-    let mut layout = crate::animator::layout_animated(fonts, text.doc, text.animators);
+    let mut layout = crate::animator::layout_anchored(fonts, text.doc, text.animators, text.anchor);
     // Text on a path (AE: Path Options with a mask chosen).
     if let Some((path, options)) = text.path {
         let justification = &text.doc.paragraph.justification;

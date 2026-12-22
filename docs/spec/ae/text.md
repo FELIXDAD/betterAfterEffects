@@ -807,20 +807,25 @@ Conventions used in this file:
   | Anchor Point Grouping (锚点分组) | enum | Character (字符) | Character (字符) / Word (词) / Line (行) / All (全部) | — | `t.m.g` = 1 / 2 / 3 / 4 |
   | Grouping Alignment (分组对齐) | 2D [x, y] | [0, 0] | unbounded | % | `t.m.a` (`ADBE Text Anchor Point Align`) |
 
+  Measured in AE 26.2.1 on 2026-12-22 (characters scaled to 10 %, nine fonts):
+
   ```
-  group(c) = c itself | the word containing c (space-delimited; a space belongs to no group's width) |
-             the composed line containing c | all characters
-  group width Wg = sum of advances in the group (excluding trailing space)
-  groupAnchorX  = left of group + Wg/2 + GroupingAlignment.x/100 * Wg/2
-  groupAnchorY  = baseline + GroupingAlignment.y/100 * (0.857 * fontSize)    // y down; UNVERIFIED constant
-  // lottie-web: x offset = alignment.x * an * 0.005, y offset = alignment.y * (size*1.2*0.714) * 0.01
+  group(c) = c itself | the word containing c (separated by spaces) | its line | all characters
+  Character, Word, Line:
+    W = the group's advances, without the tracking after its last character and without spaces at its ends
+    x = left of the group + W/2 + GroupingAlignment.x/100 * W/2
+    y = baseline + GroupingAlignment.y/100 * (font size + height of its capital H)/2 * vertical scale
+        (the largest of the group's characters; Arial: 0.858 of the size)          // y down
+  All:
+    x, y = centre of the box around the drawn text + GroupingAlignment/100 * half its width, half its height
   ```
-  - Grouping Alignment 0% = the group's anchor at its horizontal centre on the baseline; -100% / +100% x = left / right edge; negative y moves the anchor up, positive down (help: lowering values moves anchors up-left).
+  - 0 % is the group's middle on the baseline (All: the middle of the box, so above the baseline of one line); -100 % / +100 % x = left / right edge; negative y moves the anchor up, positive down.
+  - Leading and which characters the text has do not matter for y. A hyphen does not end a word; characters without spaces between them (Chinese) are one word.
   - All per-character Anchor/Position/Scale/Skew/Rotation operations of AE-TXT-054 use the group anchor of the character's group, so a whole word rotates as a unit around the word's anchor with Word grouping.
   - Grouping affects only transform pivots, not selector indexing (use Based On for that).
 - **Priority:** P1
 - **Owner:** bae-text
-- **Notes:** Anchor Point Grouping matchName UNVERIFIED (`ADBE Text Anchor Point Option`). Viewer shows the anchors when these properties are selected (UI).
+- **Notes:** `ADBE Text Anchor Point Option` (Anchor Point Grouping), `ADBE Text Anchor Point Align` (Grouping Alignment). Viewer shows the anchors when these properties are selected (UI).
 
 ### AE-TXT-049 · Fill & Stroke layer option (填充和描边)
 

@@ -1133,6 +1133,9 @@ impl<'a> Reader<'a> {
                 set(s, attr, Value::Bool(on));
             }
         }
+        if info.flags.per_char_3d {
+            set(s, "text:per_char_3d", Value::Bool(true));
+        }
         if av {
             let sampling = if info.flags.bicubic {
                 "bicubic"
@@ -3505,6 +3508,8 @@ struct LayerFlags {
     collapse: bool,
     solo: bool,
     three_d: bool,
+    /// A text layer's Per-character 3D.
+    per_char_3d: bool,
     adjustment: bool,
     /// Preserve Underlying Transparency.
     preserve: bool,
@@ -3555,6 +3560,7 @@ impl LayerInfo {
             null: f.bit(38, 7),
             solo: f.bit(38, 3),
             three_d: f.bit(38, 2),
+            per_char_3d: f.bit(37, 3),
             adjustment: f.bit(38, 1),
             enabled: f.bit(39, 0),
             audio: f.bit(39, 1),

@@ -68,6 +68,8 @@ pub mod layer {
     pub const TEXT_FIRST_MARGIN: &str = "text:first_margin";
     pub const TEXT_LAST_MARGIN: &str = "text:last_margin";
     pub const TEXT_FILL_AND_STROKE: &str = "text:fill_and_stroke";
+    pub const TEXT_ANCHOR_GROUPING: &str = "text:anchor_grouping";
+    pub const TEXT_GROUPING_ALIGNMENT: &str = "text:grouping_alignment";
     /// Child folders.
     pub const MASKS: &str = "masks";
     pub const EFFECTS: &str = "effects";

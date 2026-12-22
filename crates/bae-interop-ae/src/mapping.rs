@@ -169,6 +169,7 @@ const FILL_AND_STROKE: &[(i64, &str)] = &[
     (2, "all_fills_over_all_strokes"),
     (3, "all_strokes_over_all_fills"),
 ];
+const ANCHOR_GROUPING: &[(i64, &str)] = &[(1, "character"), (2, "word"), (3, "line"), (4, "all")];
 const GRADIENT: &[(i64, &str)] = &[(1, "linear"), (2, "radial")];
 const STAR: &[(i64, &str)] = &[(1, "star"), (2, "polygon")];
 const TRIM: &[(i64, &str)] = &[(1, "simultaneously"), (2, "individually")];
@@ -313,6 +314,26 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "Layer",
         &[TEXT, TEXT_PATH, "ADBE Text Last Margin"],
         "text:last_margin",
+        Same,
+    ),
+    p(
+        "Layer",
+        &[
+            TEXT,
+            "ADBE Text More Options",
+            "ADBE Text Anchor Point Option",
+        ],
+        "text:anchor_grouping",
+        Menu(ANCHOR_GROUPING),
+    ),
+    p(
+        "Layer",
+        &[
+            TEXT,
+            "ADBE Text More Options",
+            "ADBE Text Anchor Point Align",
+        ],
+        "text:grouping_alignment",
         Same,
     ),
     p(

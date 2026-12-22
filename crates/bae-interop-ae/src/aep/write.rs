@@ -657,6 +657,7 @@ impl<'a> Index<'a> {
                     (37, 1, "guide", false),
                     (38, 1, "adjustment_layer", kind == "adjustment"),
                     (38, 2, "three_d", false),
+                    (37, 3, "text:per_char_3d", false),
                     (38, 3, "solo", false),
                     (39, 0, "enabled", true),
                     (39, 1, "audio_enabled", true),
