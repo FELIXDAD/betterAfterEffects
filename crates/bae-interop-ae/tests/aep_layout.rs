@@ -585,6 +585,60 @@ fn what_old_versions_left_out_is_mended() {
     assert!(aes >= 40, "{aes}");
 }
 
+/// BAE's files of before 0.2 have an Invert (and five more of AE's effects)
+/// without the data AE needs. Saved again they have it, where AE has it.
+#[test]
+fn effects_without_their_data_are_mended() {
+    /// `raw` with this data in each Invert's `sdat` (`None`: without it), and
+    /// none in the effect's definition (`EfDf`), as BAE writes it.
+    fn with(raw: &[u8], data: Option<&[u8]>, within: [bool; 2], out: &mut Vec<u8>) {
+        let (mut at, mut name) = (0, &[][..]);
+        while at + 8 <= raw.len() {
+            let len = u32::from_be_bytes(raw[at + 4..at + 8].try_into().unwrap()) as usize;
+            let (id, inside) = (&raw[at..at + 4], &raw[at + 8..at + 8 + len]);
+            let end = at + 8 + len.next_multiple_of(2);
+            let mut chunk = |inside: &[u8]| {
+                out.extend([id, &(inside.len() as u32).to_be_bytes(), inside].concat());
+                out.resize(out.len().next_multiple_of(2), 0);
+            };
+            let [definition, invert] = within;
+            if id == b"tdmn" {
+                name = inside;
+            }
+            if id == b"LIST" && !inside.starts_with(b"btdk") {
+                let mut list = inside[..4].to_vec();
+                let within = match &inside[..4] {
+                    b"EfDf" => [true, false],
+                    b"sspc" => [definition, name.starts_with(b"ADBE Invert\0")],
+                    _ => within,
+                };
+                with(&inside[4..], data, within, &mut list);
+                chunk(&list);
+            } else if id != b"sdat" || !invert {
+                out.extend_from_slice(&raw[at..end]);
+            } else if let (Some(data), false) = (data, definition) {
+                chunk(data);
+            }
+            at = end;
+        }
+    }
+    let theirs = fixture("t4");
+    let of = |data: Option<&[u8]>| {
+        let end = 8 + u32::from_be_bytes(theirs[4..8].try_into().unwrap()) as usize;
+        let mut out = theirs[..12].to_vec();
+        with(&theirs[12..end], data, [false; 2], &mut out);
+        let len = out.len() as u32 - 8;
+        out[4..8].copy_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(&theirs[end..]);
+        out
+    };
+    let old = of(None);
+    let whole = of(Some(&[0; 9248]));
+    assert_eq!(whole.len() - old.len(), 8 + 9248);
+    assert!(bae_interop_ae::aep::mended(&old).unwrap() == whole);
+    assert_eq!(bae_interop_ae::aep::mended(&whole), None);
+}
+
 /// puppet and puppet_layers: a Puppet effect's settings and pins.
 #[test]
 fn puppet_pins_are_laid_out_as_ae() {

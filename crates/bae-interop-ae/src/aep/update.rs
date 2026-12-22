@@ -44,12 +44,13 @@ pub fn patch(original: &[u8], before: &[u8], after: &[u8]) -> Result<Vec<u8>> {
 
 /// `file` as AE opens it. What BAE wrote until 0.2 says of a list with more
 /// than 4 records that there is room for 4, and leaves a plug-in's sliders
-/// without a range: AE takes the file for damaged or incomplete. `None` when
-/// there is nothing to mend, as in every file of AE's.
+/// without a range: AE takes the file for damaged or incomplete. It leaves some of
+/// AE's effects without data of their own ([`super::write::new_state`]): AE stops
+/// answering. `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
     let mut out = file[..12].to_vec();
-    if !mend(chunks, &mut out, &[], 0) {
+    if !mend(chunks, &mut out, &[], 0, false) {
         return None;
     }
     finish(&mut out, 4).ok()?;
@@ -58,8 +59,9 @@ pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// The chunks `raw` written to `out`, mended; whether any was. `sliders`:
-/// the parameters of the effect they are in that are sliders.
-fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize) -> bool {
+/// the parameters of the effect they are in that are sliders. `defines`: they
+/// are of an effect's definition, not of one on a layer.
+fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines: bool) -> bool {
     let (mut at, mut mended, mut name) = (0, false, &[][..]);
     while depth < 64
         && let Some(len) = Fields(raw).u32(at + 4)
@@ -73,10 +75,14 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize) -> bool 
         if id == b"LIST" && data.get(..4).is_some_and(|kind| kind != b"btdk") {
             let (kind, inside) = data.split_at(4);
             out.extend_from_slice(kind);
+            let defines = defines || kind == b"EfDf";
             if kind == b"sspc" {
-                mended |= mend(inside, out, &sliders_of(inside), depth + 1);
+                let whole = (!defines).then(|| with_its_data(name, inside)).flatten();
+                mended |= whole.is_some();
+                let inside = whole.as_deref().unwrap_or(inside);
+                mended |= mend(inside, out, &sliders_of(inside), depth + 1, defines);
             } else {
-                mended |= mend(inside, out, sliders, depth + 1);
+                mended |= mend(inside, out, sliders, depth + 1, defines);
             }
             if kind == b"tdbs"
                 && sliders.contains(&name)
@@ -116,6 +122,27 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize) -> bool 
     }
     out.extend_from_slice(&raw[at..]);
     mended
+}
+
+/// The effect `name` (its `tdmn`) with the data AE needs besides its
+/// parameters, `None` when it has it or needs none.
+fn with_its_data(name: &[u8], sspc: &[u8]) -> Option<Vec<u8>> {
+    let name = name.split(|b| *b == 0).next()?;
+    let state = super::write::new_state(std::str::from_utf8(name).ok()?)?;
+    let (mut at, mut after) = (0, None);
+    while let Some(len) = Fields(sspc).u32(at + 4) {
+        let end = at + 8 + (len as usize).next_multiple_of(2);
+        match (&sspc[at..at + 4], sspc.get(at + 8..at + 12)) {
+            (b"sdat", _) => return None,
+            // After the values, as AE has it.
+            (b"LIST", Some(b"tdgp")) => after = Some(end),
+            _ => {}
+        }
+        at = end;
+    }
+    let (before, rest) = sspc.split_at_checked(after?)?;
+    let len = (state.len() as u32).to_be_bytes();
+    Some([before, b"sdat", &len, &state, rest].concat())
 }
 
 /// The names (`tdmn`) of an effect's parameters that are sliders, by its
