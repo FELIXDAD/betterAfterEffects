@@ -21,6 +21,7 @@ BAE 读 AE 用的插件文件夹，装给 AE 的插件不用再装一次。它�
 | 蓝宝石（S_Glow、S_WarpChroma 等） | 能用，画面上的手柄也能拖。图层面板里还没有手柄；经过摄像机的 3D 图层，手柄的位置不带透视 |
 | Deep Glow 2、FMT Glyph Flow | 能用，自绘的控件和预设菜单也能用 |
 | CC Particle World | “不透明度贴图”能涂，但涂的内容还不影响画面，也存不下来 |
+| Element 3D 等把数据存在参数以外的插件 | 工程里的数据会留着，也会写回 `.aep`。但在 BAE 里插件还读不到它，画面上可能没有这部分内容 |
 | L3tt3rM4pp3r2、Pixel Sorter 4、Swarm Builder、FMT Metallic Paint | 12 月 22 日在 Windows 上重测，能渲染 |
 | Optical Flares | 能载入，编辑窗口和画面还没有逐项对过 |
 | Cineware、mocha shape | 不支持。工程里已有的原样保留，画面上没有它们 |
