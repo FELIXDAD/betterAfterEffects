@@ -3709,3 +3709,28 @@ fn a_stroke_that_is_off_keeps_its_color() {
     );
     assert_fresh_aep_round_trip("t42");
 }
+
+/// The four Character Alignments of text animators, there and back.
+#[test]
+fn character_alignment_round_trips() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t43");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let comp = bae_anim::evaluate_comp(&r.stage, &report.comps[0], Time::ZERO).unwrap();
+    for (layer, want) in [
+        ("1", "left_or_top"),
+        ("2", "center"),
+        ("3", "right_or_bottom"),
+        ("4", "adjust_kerning"),
+    ] {
+        let l = comp.layers.iter().find(|l| &*l.name == layer).unwrap();
+        let animator = &l.text_animators[0];
+        assert_eq!(animator.f64("animator:character_value"), Some(87.0));
+        let got = animator
+            .get("animator:character_alignment")
+            .and_then(Value::as_str)
+            .unwrap_or("left_or_top");
+        assert_eq!(got, want, "{layer}");
+    }
+    assert_fresh_aep_round_trip("t43");
+}

@@ -188,6 +188,12 @@ const REPEATER_ORDER: &[(i64, &str)] = &[(1, "below"), (2, "above")];
 const UNITS: &[(i64, &str)] = &[(1, "percentage"), (2, "index")];
 const CHARACTER_RANGE: &[(i64, &str)] = &[(1, "preserve_case_digits"), (2, "full_unicode")];
 const TRACKING_TYPE: &[(i64, &str)] = &[(1, "before_and_after"), (2, "before"), (3, "after")];
+const CHARACTER_ALIGNMENT: &[(i64, &str)] = &[
+    (1, "left_or_top"),
+    (2, "center"),
+    (3, "right_or_bottom"),
+    (4, "adjust_kerning"),
+];
 const BASED_ON: &[(i64, &str)] = &[
     (1, "characters"),
     (2, "characters_excluding_spaces"),
@@ -1609,6 +1615,12 @@ pub static PROPERTIES: &[PropertyMap] = &[
         &[ANIMATOR, "ADBE Text Character Range"],
         "animator:character_range",
         Menu(CHARACTER_RANGE),
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Character Change Type"],
+        "animator:character_alignment",
+        Menu(CHARACTER_ALIGNMENT),
     ),
     p(
         "TextAnimator",

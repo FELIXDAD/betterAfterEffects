@@ -91,6 +91,12 @@ AE 工程能进来，也能回去。让团队里只用 AE 的人照常工作，�
 
 - “随机排序”抽到的字和 AE 26.2.1 完全一样，由 AE 画出来的结果反推，规则和做法写在 `docs/spec/ae/text.md` AE-TXT-074。随机植入到起始值的换算没有公式，用实测的表 `crates/bae-anim/src/random_order.bin`（41 KB）。
 
+### 文字的字符替换（2026-12-22，反馈 21）
+
+- “字符对齐方式”（`ADBE Text Character Change Type`）能显示、能改、能渲染、能存回：换掉的字放在原字位置的左、中、右，或自己占位。以前 BAE 总是重新排字，AE 默认不动后面的字。
+- “字符值”“字符位移”按 AE 26.2.1 重做，规则在 `docs/spec/ae/text.md` AE-TXT-066。`sourceRectAtTime` 只算第一个动画器，多个动画器要看渲染画面。
+- 剩下的差别来自 `wiggle()`、`random()` 的种子（Algorithm In、Exchange、Glitchy Text Decoder 三个预设）。
+
 ### 关掉的表达式（2026-12-22）
 
 - AE 时间轴里关掉的表达式，以前从 `.aep` 和 `.ffx` 读进来会变成开着的。标志在属性的 `tdb4` 第 119 字节（1 是关掉），第 120 字节是“有表达式”；所有种类的属性都一样（26.2.1 里 334 个能写表达式的属性都试过）。

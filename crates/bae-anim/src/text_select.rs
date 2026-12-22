@@ -156,18 +156,17 @@ fn range(s: &EvaluatedPrim, place: Place, count: usize) -> Option<Vec<f64>> {
             "smooth" => (1.0 + (std::f64::consts::PI + std::f64::consts::TAU * u).cos()) / 2.0,
             _ => ((i + 1.0).min(b) - i.max(a)).clamp(0.0, 1.0),
         };
-        let v = ease.apply(raw);
         let v = if shape != "square" || smooth >= 1.0 {
-            v
+            raw
         } else {
             let threshold = 0.5 - smooth / 2.0;
-            if v < threshold {
+            if raw < threshold {
                 0.0
             } else {
-                ((v - threshold) / smooth.max(1e-8)).min(1.0)
+                ((raw - threshold) / smooth.max(1e-8)).min(1.0)
             }
         };
-        v * amount
+        ease.apply(v) * amount
     };
     let order = randomized_order(s, place, count);
     Some(
@@ -499,6 +498,23 @@ mod tests {
         assert!(eased.windows(2).all(|w| w[0] < w[1]), "{eased:?}");
         let high = shape("ramp_up", &[("ease_high", Value::Float(100.0))]);
         assert!(high.iter().zip(&linear).all(|(h, l)| h > l), "{high:?}");
+        // Smoothness comes before the ease (AE 26.2.1: a character 70 %
+        // inside, Smoothness 50 %, Ease Low 100 %).
+        let part = |inside: f64| {
+            let attrs = [
+                ("start", Value::Float(100.0 - inside)),
+                ("smoothness", Value::Float(50.0)),
+                ("ease_low", Value::Float(100.0)),
+            ];
+            range(&selector(&attrs), Place::default(), 1).unwrap()[0]
+        };
+        for (inside, ae) in [(80.0, 1.0), (70.0, 0.5537), (50.0, 0.1101), (30.0, 0.0035)] {
+            assert!(
+                (part(inside) - ae).abs() < 1e-3,
+                "{inside}: {}",
+                part(inside)
+            );
+        }
         // Randomize Order: the same values, another order, the same every time.
         let random = |seed: f64| {
             shape(

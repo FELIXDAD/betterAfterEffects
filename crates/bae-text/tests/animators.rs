@@ -603,3 +603,67 @@ fn anchor_point_grouping_matches_ae() {
     check(all(0.0, 0.0), &[[103.35, 14.5]; 7]);
     check(all(100.0, 100.0), &[[201.8, 72.0]; 7]);
 }
+
+/// Character Alignment (AE 26.2.1): a replaced character sits in the room of
+/// the one it stands for, at its left, middle or right, and the characters
+/// around it stay; Adjust Kerning gives it its own room. Of two animators the
+/// first that changed it says how; the second changes what the first made.
+#[test]
+fn replaced_characters_sit_in_the_room_of_the_original() {
+    let mut fonts = FontSystem::new();
+    let plain = |fonts: &mut FontSystem, text: &str| {
+        layout_text(fonts, &TextDocument::new(text, "ArialMT", 100.0))
+    };
+    let (original, wide) = (plain(&mut fonts, "HiH"), plain(&mut fonts, "W"));
+    let wider = wide.chars[0].advance - original.chars[1].advance;
+    assert!(wider > 10.0);
+    let doc = TextDocument::new("HiH", "ArialMT", 100.0);
+    let mut run = |animators: &[&[(&str, Value)]]| {
+        let groups: Vec<_> = animators
+            .iter()
+            .map(|attrs| {
+                let mut g = prim(PrimType::TEXT_ANIMATOR, attrs);
+                g.children = vec![selector("characters", 1.0, 2.0, 0.0)].into();
+                g
+            })
+            .collect();
+        let l = bae_text::animator::layout_animated(&mut fonts, &doc, &groups);
+        let x = |i: usize| {
+            l.runs
+                .iter()
+                .flat_map(|r| &r.glyphs)
+                .find(|g| g.char_index == i)
+                .map_or(f64::NAN, |g| f64::from(g.x))
+        };
+        [x(0), x(1), x(2)]
+    };
+    let to = |v: char| {
+        (
+            "animator:character_value",
+            Value::Float(f64::from(v as u32)),
+        )
+    };
+    let how = |v: &str| ("animator:character_alignment", Value::Enum(v.into()));
+    let at = original.chars[1].origin.x;
+    let end = original.chars[2].origin.x;
+    for (alignment, x, next) in [
+        ("left_or_top", at, end),
+        ("center", at - wider / 2.0, end),
+        ("right_or_bottom", at - wider, end),
+        ("adjust_kerning", at, end + wider),
+    ] {
+        let got = run(&[&[to('W'), how(alignment)]]);
+        for (got, want) in got.into_iter().zip([0.0, x, next]) {
+            assert!((got - want).abs() < 0.05, "{alignment}: {got} not {want}");
+        }
+        // The next animator makes an X of it, where the W was.
+        let shift = [("animator:character_offset", 1.0.into()), how("center")];
+        let again = run(&[&[to('W'), how(alignment)], &shift]);
+        for (got, want) in again.into_iter().zip([0.0, x, next]) {
+            assert!(
+                (got - want).abs() < 0.05,
+                "{alignment}, again: {got} not {want}"
+            );
+        }
+    }
+}

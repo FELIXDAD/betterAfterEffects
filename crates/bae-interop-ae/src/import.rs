@@ -1139,7 +1139,7 @@ fn unused_setting(ty: &str, path: &[names::Segment], a: &AttrSpec) -> Option<&'s
         ("TextAnimator", m) if !m.starts_with("ADBE 3DText") => {
             let default = match m {
                 "ADBE Text Fill Opacity" | "ADBE Text Stroke Opacity" => 100.0,
-                "ADBE Text Character Range" | "ADBE Text Character Change Type" => 1.0,
+                "ADBE Text Character Range" => 1.0,
                 "ADBE Text Line Anchor" => 50.0,
                 _ => 0.0,
             };
@@ -1192,6 +1192,7 @@ pub(crate) fn is_animator_default(attr: &str, a: &AttrSpec) -> bool {
         ) => (*o - 100.0).abs() < 1e-9,
         ("animator:character_range", v) => v.as_str() == Some("preserve_case_digits"),
         ("animator:tracking_type", v) => v.as_str() == Some("before_and_after"),
+        ("animator:character_alignment", v) => v.as_str() == Some("left_or_top"),
         ("animator:fill_color" | "animator:stroke_color", Value::Color(c)) => {
             close(c, &[1.0, 0.0, 0.0, 1.0])
         }

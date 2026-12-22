@@ -1899,7 +1899,7 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("", "pixels", "Pixels", "像素"),
         ("wave:units", "cycles", "Cycles", "周期"),
     ];
-    const NAMES: [(&str, &str, &str); 34] = [
+    const NAMES: [(&str, &str, &str); 38] = [
         ("linear", "Linear", "线性"),
         ("radial", "Radial", "径向"),
         ("percentage", "Percentage", "百分比"),
@@ -1925,6 +1925,11 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("round", "Round", "圆形"),
         ("smooth", "Smooth", "平滑"),
         ("none", "None", "无"),
+        // Character Alignment ($$$/AE/BEE/LStr/0750).
+        ("left_or_top", "Left or Top", "左侧或顶部"),
+        ("center", "Center", "中心"),
+        ("right_or_bottom", "Right or Bottom", "右侧或底部"),
+        ("adjust_kerning", "Adjust Kerning", "调整字偶间距"),
         // Character Range ($$$/AE/BEE/LStr/0728).
         (
             "preserve_case_digits",

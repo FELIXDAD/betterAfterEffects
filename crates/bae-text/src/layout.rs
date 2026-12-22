@@ -17,6 +17,7 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
+use crate::animator::CharacterAlignment;
 use bae_model::{BaselineOption, FillAndStroke, TextDocument, TextJoin, TextStyle};
 use bae_vector::paint::{LineJoin, Rgba, paint_color};
 use kurbo::{Affine, Point, Rect, Vec2};
@@ -498,6 +499,29 @@ impl TextLayout {
         })
     }
 
+    /// Where the outlines of character `index` end to the right, from its
+    /// origin.
+    fn ink_end(&self, index: usize) -> Option<f64> {
+        self.runs
+            .iter()
+            .filter(|run| run.glyphs.iter().any(|g| g.char_index == index))
+            .filter_map(|run| Some((run, glyph_boxes(run)?)))
+            .flat_map(|(run, boxes)| {
+                run.glyphs
+                    .iter()
+                    .zip(boxes)
+                    .filter(|(g, _)| g.char_index == index)
+                    .filter_map(|(g, b)| {
+                        let b = b?.map(f64::from);
+                        let r = Rect::new(b[0], -b[3], b[2], -b[1]);
+                        let r = run.basis.transform_rect_bbox(r);
+                        Some(f64::from(g.x) + r.x1 - self.chars[index].origin.x)
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .reduce(f64::max)
+    }
+
     fn ink_bounds(&self, matrix: Affine, stroke: impl Fn(&TextPaint) -> f64) -> Option<Rect> {
         let mut out: Option<Rect> = None;
         for run in &self.runs {
@@ -717,6 +741,152 @@ fn hash_paint(p: &TextPaint, h: &mut FxHasher) {
         s.miter_limit.to_bits().hash(h);
     }
     p.stroke_over_fill.hash(h);
+}
+
+/// What [`keep_room`] puts a text's replaced characters by.
+pub(crate) struct Rooms<'a> {
+    pub doc: &'a TextDocument,
+    /// The text before, and the same without kerning.
+    pub original: &'a TextLayout,
+    pub unkerned: &'a TextLayout,
+    /// The text with the replacements that were placed first, where others
+    /// replaced those.
+    pub first: Option<&'a TextLayout>,
+    /// How each replaced character sits, by its place in the document.
+    pub how: &'a [Option<CharacterAlignment>],
+    /// Those that need no room.
+    pub blank: &'a [bool],
+}
+
+/// Puts the characters of `layout`, the original with some of them replaced
+/// and without kerning, where AE 26.2.1 has them (AE-TXT-066): each in the
+/// room the original's had, so the others stay in place, unless it takes its
+/// own room. Then the line grows from where its paragraph's alignment holds
+/// it, and its drawn end stays, not its last character's advance. Kerning
+/// stays the original's. A line's only character always starts where the
+/// original's did.
+pub(crate) fn keep_room(layout: &mut TextLayout, rooms: &Rooms<'_>) {
+    let Rooms {
+        doc,
+        original,
+        unkerned,
+        first,
+        how,
+        blank,
+    } = *rooms;
+    let same = |a: &TextLayout| {
+        a.chars.len() == original.chars.len()
+            && a.chars
+                .iter()
+                .zip(&original.chars)
+                .all(|(a, b)| a.source == b.source)
+    };
+    let own_room = Some(CharacterAlignment::AdjustKerning);
+    if !same(layout) || !same(unkerned) || first.is_some_and(|f| !same(f)) {
+        // A ligature came or went: as shaped.
+        return;
+    }
+    let vertical = original.vertical();
+    let along = |p: Point| if vertical { p.y } else { p.x };
+    let way = |v: f64| {
+        if vertical {
+            Vec2::new(0.0, v)
+        } else {
+            Vec2::new(v, 0.0)
+        }
+    };
+    let of = |c: &TextChar| {
+        how.get(c.source.clone())
+            .into_iter()
+            .flatten()
+            .find_map(|h| *h)
+    };
+    // The room each character needs, and what the original's leaves of its own.
+    let placed = first.unwrap_or(layout);
+    let needs: Vec<f64> = placed
+        .chars
+        .iter()
+        .map(|c| match blank.get(c.source.start) {
+            Some(true) => 0.0,
+            _ => c.advance,
+        })
+        .collect();
+    let spare: Vec<f64> = unkerned
+        .chars
+        .iter()
+        .zip(&needs)
+        .map(|(c, needs)| c.advance - needs)
+        .collect();
+    let grows = |i: usize| {
+        if of(&original.chars[i]) == own_room {
+            -spare[i]
+        } else {
+            0.0
+        }
+    };
+    // Where each room starts, and how far its character's glyphs move.
+    let mut starts = vec![Point::ZERO; layout.chars.len()];
+    let mut moves = vec![Vec2::ZERO; layout.chars.len()];
+    let mut lines = original.lines.clone();
+    for line in &mut lines {
+        let mut order: Vec<usize> = line.chars.clone().collect();
+        order.sort_by(|a, b| {
+            along(original.chars[*a].origin).total_cmp(&along(original.chars[*b].origin))
+        });
+        let mut glyphs = order
+            .iter()
+            .copied()
+            .filter(|i| original.chars[*i].kind == CharKind::Glyph);
+        let last = glyphs.next_back();
+        let alone = glyphs.next().is_none();
+        // What the line gains, and how much of it goes before its start.
+        let mut gain: f64 = order.iter().map(|i| grows(*i)).sum();
+        let paragraph = line.chars.start;
+        let paragraph = original.chars.get(paragraph).map_or(0, |c| c.source.start);
+        let justification = Justification::from_token(&doc.paragraph_at(paragraph).justification);
+        let before = match justification.simple() {
+            Justification::Center => 0.5,
+            Justification::Right => 1.0,
+            _ => 0.0,
+        };
+        line.width += gain;
+        if let Some(i) = last.filter(|i| of(&original.chars[*i]) == own_room && !vertical) {
+            // From the drawn end of the character to the end of its advance.
+            let rest = |l: &TextLayout| Some(l.chars[i].advance - l.ink_end(i)?);
+            if let (Some(old), Some(new)) = (rest(unkerned), rest(placed)) {
+                gain += old - new;
+            }
+        }
+        let mut shift = -gain * before;
+        line.x += shift;
+        for i in order {
+            let old = &original.chars[i];
+            let inside = match of(old) {
+                _ if alone => 0.0,
+                Some(CharacterAlignment::Center) => spare[i] / 2.0,
+                Some(CharacterAlignment::End) => spare[i],
+                _ => 0.0,
+            };
+            starts[i] = old.origin + way(shift);
+            moves[i] = starts[i] + way(inside) - layout.chars[i].origin;
+            shift += grows(i);
+        }
+    }
+    for g in layout.runs.iter_mut().flat_map(|r| &mut r.glyphs) {
+        let v = moves[g.char_index];
+        g.x += v.x as f32;
+        g.y += v.y as f32;
+    }
+    for (i, (c, old)) in layout.chars.iter_mut().zip(&original.chars).enumerate() {
+        c.origin = starts[i];
+        // It turns about the middle of the original's (AE).
+        c.advance = old.advance;
+        c.line = old.line;
+        c.word = old.word;
+        c.kind = old.kind;
+    }
+    layout.lines = lines;
+    layout.overset = original.overset;
 }
 
 /// The paint of a document (AE-TXT-015..017).

@@ -268,14 +268,36 @@ pub fn layout_anchored(
                 )
         })
     });
-    let replaced = replace_characters(doc, groups);
     // The document as it is (not with characters an animator replaces, which
     // change from frame to frame): shaped once ([`crate::FontSystem::shaped`]).
-    let mut layout = match &replaced {
-        Some(doc) => crate::layout::shape_text(fonts, doc, individual_chars),
-        None => fonts.shaped(doc, individual_chars),
-    };
-    let doc = replaced.as_ref().unwrap_or(doc);
+    let mut layout = fonts.shaped(doc, individual_chars);
+    let replaced = replace_characters(doc, groups);
+    if let Some(r) = &replaced {
+        // What is replaced is not kerned (AE).
+        let unkerned = |doc: &bae_model::TextDocument| {
+            let mut doc = doc.clone();
+            doc.edit_styles(0..usize::MAX, |s| s.auto_kern = bae_model::AutoKern::None);
+            doc
+        };
+        let original = layout;
+        layout = crate::layout::shape_text(fonts, &unkerned(&r.doc), individual_chars);
+        let first = r
+            .first
+            .as_ref()
+            .map(|doc| crate::layout::shape_text(fonts, &unkerned(doc), individual_chars));
+        crate::layout::keep_room(
+            &mut layout,
+            &crate::layout::Rooms {
+                doc,
+                original: &original,
+                unkerned: &fonts.shaped(&unkerned(doc), individual_chars),
+                first: first.as_ref(),
+                how: &r.how,
+                blank: &r.blank,
+            },
+        );
+    }
+    let doc = replaced.as_ref().map_or(doc, |r| &r.doc);
     // Variable Font Axes: shaped again with each character's axes moved,
     // so its advance follows (AE: 0 leaves the axis as the font has it).
     let offsets = axis_offsets(doc, groups);
@@ -429,64 +451,137 @@ fn text_weights(group: &EvaluatedPrim, animator: usize, text: &str) -> Vec<f64> 
         .collect()
 }
 
-/// Character Offset and Character Value (AE-TXT-066): the document with the
-/// selected characters' code points replaced (Value, where at least half
-/// selected) and shifted (Offset, rounded), before shaping. Preserve Case &
-/// Digits wraps a–z, A–Z and 0–9 within themselves; spaces and line breaks
-/// never change. `None` when no animator has them.
-fn replace_characters(
-    doc: &bae_model::TextDocument,
-    groups: &[EvaluatedPrim],
-) -> Option<bae_model::TextDocument> {
-    let animators: Vec<(usize, &EvaluatedPrim)> = groups
+/// Where a character that stands in for another sits (Character Alignment,
+/// AE-TXT-066).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CharacterAlignment {
+    /// At the left (or top), in the middle or at the right (or bottom) of the
+    /// other's room: the characters around it stay where they are.
+    Start,
+    Center,
+    End,
+    /// It takes the room it needs.
+    AdjustKerning,
+}
+
+/// A document with characters replaced by its animators.
+struct Replaced {
+    doc: bae_model::TextDocument,
+    /// How each character's replacement sits (`None`: not replaced).
+    how: Vec<Option<CharacterAlignment>>,
+    /// Control characters: AE draws nothing for them, in no room.
+    blank: Vec<bool>,
+    /// The document as the first animator to change each character has it,
+    /// where a later one changes some again: they sit as those did.
+    first: Option<bae_model::TextDocument>,
+}
+
+/// Character Offset and Character Value (AE-TXT-066) of the animators, one
+/// after the other. Spaces and line breaks never change. `None` when nothing
+/// changes.
+fn replace_characters(doc: &bae_model::TextDocument, groups: &[EvaluatedPrim]) -> Option<Replaced> {
+    let mut chars: Vec<char> = doc.text.chars().collect();
+    let mut first = chars.clone();
+    let mut how = vec![None; chars.len()];
+    let mut blank = vec![false; chars.len()];
+    for (index, g) in groups
         .iter()
         .filter(|g| g.prim_type == Some(PrimType::TEXT_ANIMATOR))
         .enumerate()
-        .filter(|(_, g)| {
-            g.get("animator:character_offset").is_some()
-                || g.get("animator:character_value").is_some()
-        })
-        .collect();
-    if animators.is_empty() {
-        return None;
-    }
-    let chars: Vec<char> = doc.text.chars().collect();
-    let mut offset = vec![0.0; chars.len()];
-    let mut value: Vec<Option<u32>> = vec![None; chars.len()];
-    let mut full = vec![false; chars.len()];
-    for (index, g) in animators {
-        let off = g.f64("animator:character_offset").unwrap_or(0.0);
-        let val = g.f64("animator:character_value").unwrap_or(0.0);
-        let full_unicode =
-            token(g, "animator:character_range", "preserve_case_digits") == "full_unicode";
-        for (i, w) in text_weights(g, index, &doc.text).into_iter().enumerate() {
-            if w == 0.0 {
+    {
+        let offset = g.f64("animator:character_offset").unwrap_or(0.0);
+        let value = g.f64("animator:character_value").unwrap_or(0.0).max(0.0) as u32;
+        if offset == 0.0 && value == 0 {
+            continue;
+        }
+        let full = token(g, "animator:character_range", "preserve_case_digits") == "full_unicode";
+        let alignment = match token(g, "animator:character_alignment", "left_or_top") {
+            "center" => CharacterAlignment::Center,
+            "right_or_bottom" => CharacterAlignment::End,
+            "adjust_kerning" => CharacterAlignment::AdjustKerning,
+            _ => CharacterAlignment::Start,
+        };
+        let weights = text_weights(g, index, &doc.text);
+        for (i, w) in weights.into_iter().enumerate() {
+            let c = chars[i];
+            if c.is_whitespace() || c == '\u{3}' {
                 continue;
             }
-            offset[i] += off * w;
-            if val >= 1.0 && w.abs() >= 0.5 {
-                value[i] = Some(val as u32);
+            let new = if value != 0 {
+                toward(c, value, w, full)
+            } else {
+                shifted(c as u32, nearest(offset * w), full)
+            };
+            if let Some(new) = new.filter(|new| *new != c) {
+                blank[i] = new.is_control();
+                chars[i] = if blank[i] { '\u{a0}' } else { new };
+                if how[i].is_none() {
+                    how[i] = Some(alignment);
+                    first[i] = chars[i];
+                }
             }
-            full[i] = full_unicode;
         }
     }
-    let text: String = chars
-        .iter()
-        .enumerate()
-        .map(|(i, &c)| {
-            if c.is_whitespace() || c == '\u{3}' {
-                return c;
-            }
-            let cp = value[i].unwrap_or(c as u32);
-            let shift = offset[i].round() as i64;
-            shifted(cp, shift, full[i]).unwrap_or(c)
-        })
-        .collect();
-    (text != doc.text).then(|| {
-        let mut out = doc.clone();
-        out.text = text;
-        out
+    how.iter().any(Option::is_some).then(|| {
+        let with = |chars: Vec<char>| {
+            let mut out = doc.clone();
+            out.text = chars.into_iter().collect();
+            out
+        };
+        Replaced {
+            first: (first != chars).then(|| with(first)),
+            doc: with(chars),
+            how,
+            blank,
+        }
     })
+}
+
+/// The character at a code point; NUL, which draws nothing, where there is
+/// none (AE).
+fn at_code(code: i64) -> char {
+    u32::try_from(code)
+        .ok()
+        .and_then(char::from_u32)
+        .unwrap_or_default()
+}
+
+/// The whole number nearest `v`, halves upwards (AE: 2.5 is 3, −2.5 is −2).
+fn nearest(v: f64) -> i64 {
+    (v + 0.5).floor() as i64
+}
+
+/// `c` moved toward the character `value` by the selection `w`: through all
+/// of Unicode, or (Preserve Case & Digits) through the letters, digits and
+/// symbols only, first `c`'s own kind from it on, then `value`'s. Measured in
+/// AE 26.2.1. `None` for no character.
+fn toward(c: char, value: u32, w: f64, full_unicode: bool) -> Option<char> {
+    if full_unicode {
+        let from = f64::from(c as u32);
+        return Some(at_code(nearest(from + (f64::from(value) - from) * w)));
+    }
+    let kind = |c: char| -> Option<Vec<char>> {
+        Some(match c {
+            'a'..='z' => ('a'..='z').collect(),
+            'A'..='Z' => ('A'..='Z').collect(),
+            '0'..='9' => ('0'..='9').collect(),
+            c if c.is_ascii_punctuation() => SYMBOLS.iter().map(|b| char::from(*b)).collect(),
+            _ => return None,
+        })
+    };
+    let target = char::from_u32(value)?;
+    let (own, other) = (kind(c)?, kind(target)?);
+    let way = if own == other {
+        own
+    } else if target > c {
+        [own, other].concat()
+    } else {
+        [other, own].concat()
+    };
+    let place = |c: char| way.iter().position(|w| *w == c);
+    let (from, to) = (place(c)? as f64, place(target)? as f64);
+    let at = nearest(from + (to - from) * w);
+    usize::try_from(at).ok().and_then(|at| way.get(at).copied())
 }
 
 /// The ASCII symbols, in code order: one group of Preserve Case & Digits
@@ -515,8 +610,7 @@ fn shifted(cp: u32, shift: i64, full_unicode: bool) -> Option<char> {
             _ => {}
         }
     }
-    let moved = i64::from(cp) + shift;
-    u32::try_from(moved).ok().and_then(char::from_u32)
+    Some(at_code(i64::from(cp) + shift))
 }
 
 /// Replaces a layout's per-character styles using the evaluated groups at one time.
@@ -775,7 +869,7 @@ mod tests {
                 &[(attr, Value::Float(v))],
                 vec![all()],
             );
-            replace_characters(&doc, &[group]).map(|d| d.text)
+            replace_characters(&doc, &[group]).map(|r| r.doc.text)
         };
         assert_eq!(
             text("offset", "animator:character_offset", 5.0).as_deref(),
@@ -791,6 +885,55 @@ mod tests {
             Some("A0 b")
         );
         assert_eq!(text("abc", "animator:character_offset", 0.0), None);
+    }
+
+    /// Character Value by the selection, as AE 26.2.1 draws it: through all of
+    /// Unicode, or through letters, digits and symbols only.
+    #[test]
+    fn character_value_is_reached_through_the_characters_between() {
+        for (c, to, full, ws) in [
+            (
+                'i',
+                'W',
+                true,
+                "0i 10g 20e 30d 40b 50` 60^ 75\\ 90Y 100W -50r",
+            ),
+            (
+                'i',
+                'W',
+                false,
+                "0i 10h 20g 30e 40d 50c 60b 75Z 90X 100W -50o -100u",
+            ),
+            ('a', 'z', false, "10d 20f 50n 75t 100z -50a"),
+        ] {
+            for w in ws.split(' ') {
+                let at = w.find(|c: char| !c.is_ascii_digit() && c != '-').unwrap();
+                let (w, want) = w.split_at(at);
+                let got = toward(c, to as u32, w.parse::<f64>().unwrap() / 100.0, full);
+                let want = want.chars().next().unwrap();
+                assert_eq!(got.unwrap_or(c), want, "{c} to {to} at {w} %, full: {full}");
+            }
+        }
+        // From one kind to another, a quarter, half and three quarters on.
+        for (c, to, want) in [
+            ('a', '5', "986"),
+            ('5', 'a', "689"),
+            ('!', 'A', ");]"),
+            ('a', '!', "];)"),
+            ('A', '~', "O$<"),
+            ('~', '0', "@,!"),
+            ('5', '!', "{>*"),
+            ('Z', 'a', "Zaa"),
+            ('0', '9', "257"),
+        ] {
+            let got: String = [0.25, 0.5, 0.75]
+                .iter()
+                .map(|w| toward(c, to as u32, *w, false).unwrap())
+                .collect();
+            assert_eq!(got, want, "{c} to {to}");
+        }
+        // Half a step up goes up: 2.5 is 3, -2.5 is -2.
+        assert_eq!((nearest(2.5), nearest(-2.5)), (3, -2));
     }
 
     /// Preserve Case & Digits keeps the ASCII symbols among themselves, in
@@ -810,7 +953,7 @@ mod tests {
                 ],
                 vec![all()],
             );
-            replace_characters(&doc, &[group]).map(|d| d.text)
+            replace_characters(&doc, &[group]).map(|r| r.doc.text)
         };
         let symbols = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
         let keep = "preserve_case_digits";
@@ -824,6 +967,6 @@ mod tests {
         );
         assert_eq!(text(symbols, 32.0, keep), None);
         assert_eq!(text("{}[];", -1.0, keep).as_deref(), Some("`|@\\:"));
-        assert_eq!(text("{", 5.0, "full_unicode").as_deref(), Some("\u{80}"));
+        assert_eq!(text("{", 5.0, "full_unicode").as_deref(), Some("\u{a0}"));
     }
 }
