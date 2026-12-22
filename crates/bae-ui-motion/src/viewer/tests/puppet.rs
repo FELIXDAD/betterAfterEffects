@@ -478,3 +478,51 @@ fn pins_show_with_other_tools_while_the_effect_is_selected() {
         assert!(shown(&mut h), "{row}");
     }
 }
+
+/// A selected pin that moves shows its path, a square per keyframe, and the
+/// Selection tool drags them (one `key.edit`).
+#[test]
+fn a_selected_pin_shows_its_motion_path() {
+    let mut h = H::new();
+    // Comp x 220…420, y 130…230.
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    let r = h.click(320.0, 180.0, Modifiers::NONE);
+    h.apply(&r);
+    let effect = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    let pin = bae_motion::puppet::pins_of(&h.stage, &effect)[0].clone();
+    let end = bae_model::Time::from_seconds(1.0);
+    let params = json!({
+        "path": pin, "attr": "position", "time": end,
+        "value": Value::Vec2([140.0, 80.0]),
+    });
+    h.reg
+        .execute(&mut h.stage, &h.author, "attr.set_at", params)
+        .unwrap();
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!(h.viewer.motion_path.last.keys.is_empty(), "not selected");
+    h.session().lock().selected_groups = vec![format!("{solid}#{pin}")];
+    h.frame(Vec::new(), Modifiers::NONE);
+    let last = h.viewer.motion_path.last.clone();
+    let [from, to] = [h.screen(320.0, 180.0), h.screen(360.0, 210.0)];
+    let at: Vec<_> = last.keys.iter().map(|(_, p)| *p).collect();
+    assert!(
+        at.len() == 2 && at[0].distance(from) < 0.1 && at[1].distance(to) < 0.1,
+        "{at:?}"
+    );
+    assert!(last.dots.len() > 20, "a dot per frame: {}", last.dots.len());
+    h.drag_to((360.0, 210.0), (370.0, 200.0), Modifiers::NONE);
+    let r = h.release((370.0, 200.0), Modifiers::NONE);
+    assert_eq!(r.invocations.len(), 1, "{:?}", r.invocations);
+    assert_eq!(r.invocations[0].id, "key.edit");
+    h.apply(&r);
+    let spec = query::attr_spec(&h.stage, &pin, "position").unwrap();
+    let moved = vec2v(Some(spec.keyframes[&end].value.clone()));
+    assert!(
+        (moved[0] - 150.0).abs() < 0.5 && (moved[1] - 70.0).abs() < 0.5,
+        "{moved:?}"
+    );
+}
