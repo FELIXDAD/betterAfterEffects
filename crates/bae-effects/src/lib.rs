@@ -336,6 +336,17 @@ pub fn register(defs: &mut EffectRegistry, library: &mut EffectLibrary) -> usize
 /// registration order); an item that fails is logged and skipped. The first
 /// error is returned at the end.
 pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(), RenderError> {
+    compile_all(gpu, format, PREWARM_THREADS, true)
+}
+
+/// [`prewarm`] on `threads`, which give way to everything else in the
+/// `background`.
+fn compile_all(
+    gpu: &Arc<GpuContext>,
+    format: wgpu::TextureFormat,
+    threads: usize,
+    background: bool,
+) -> Result<(), RenderError> {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let rt = gpu::runtime(gpu);
     let modules = &registry().prewarm;
@@ -351,15 +362,19 @@ pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(),
     let next = AtomicUsize::new(0);
     let first_error = parking_lot::Mutex::new(None);
     std::thread::scope(|scope| {
-        for _ in 0..PREWARM_THREADS {
+        for _ in 0..threads {
             scope.spawn(|| {
-                bae_gpu::warm_up::lower_priority();
+                if background {
+                    bae_gpu::warm_up::lower_priority();
+                }
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     if i >= total {
                         break;
                     }
-                    bae_gpu::warm_up::give_way();
+                    if background {
+                        bae_gpu::warm_up::give_way();
+                    }
                     let result = match modules.get(i) {
                         Some(warm) => warm(&rt, format),
                         None => declarative[i - modules.len()].prewarm(gpu, format),

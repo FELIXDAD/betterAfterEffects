@@ -18,9 +18,12 @@ struct Project {
 
 static CURRENT: AtomicU64 = AtomicU64::new(0);
 
-/// Build the common native pipelines that `cargo xtask dist` ships for Windows.
+/// Builds every effect's pipelines, which `cargo xtask dist` ships compiled for
+/// Windows: there the compiler takes a minute for layer styles, 5 to 20 s for
+/// Brightness & Contrast, Turbulent Displace or the CC distortions, and the
+/// first one to use them would wait for it.
 pub fn prepare_distribution(gpu: &Arc<GpuContext>) -> Result<(), bae_render::RenderError> {
-    let rt = gpu::runtime(gpu);
+    let threads = std::thread::available_parallelism().map_or(4, std::num::NonZero::get);
     for format in [
         wgpu::TextureFormat::Rgba16Float,
         wgpu::TextureFormat::Rgba32Float,
@@ -32,8 +35,7 @@ pub fn prepare_distribution(gpu: &Arc<GpuContext>) -> Result<(), bae_render::Ren
         {
             continue;
         }
-        crate::effects::color::lumetri::prewarm(&rt, format)?;
-        crate::blur::prewarm(&rt, format)?;
+        crate::compile_all(gpu, format, threads, false)?;
     }
     Ok(())
 }
