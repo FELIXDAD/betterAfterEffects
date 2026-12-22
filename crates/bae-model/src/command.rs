@@ -213,6 +213,12 @@ impl CommandRegistry {
                 stage.preview(author, &|_| true, |tx| cmd.run_json(tx, params))?;
             return Ok(CommandOutput { output, event });
         }
+        let system = AuthorId::system();
+        let author = if take_by_itself(&mut params) {
+            &system
+        } else {
+            author
+        };
         let label = cmd.info().title.clone();
         let group = take_undo_group(&mut params);
         let (output, event) = stage.transact(author, &label, |tx| {
@@ -234,6 +240,20 @@ pub const UNDO_GROUP: &str = "undo_group";
 pub fn take_undo_group(params: &mut serde_json::Value) -> Option<crate::UndoGroup> {
     let value = params.as_object_mut()?.remove(UNDO_GROUP)?;
     serde_json::from_value(value).ok()
+}
+
+/// The parameter (`true`) of a command BAE runs by itself (footage of an After
+/// Effects project that changed since it was saved): it is no undo step or
+/// History entry of the user's, and a project without unsaved changes stays
+/// so. Not a parameter of the command itself.
+pub const BY_ITSELF: &str = "by_itself";
+
+/// Removes [`BY_ITSELF`] from `params`; whether BAE runs the command itself.
+pub fn take_by_itself(params: &mut serde_json::Value) -> bool {
+    params
+        .as_object_mut()
+        .and_then(|p| p.remove(BY_ITSELF))
+        .is_some_and(|v| v == true)
 }
 
 /// The parameter (`true`) that makes a command run as a preview

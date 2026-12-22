@@ -18,6 +18,8 @@ use crate::report::{EntryKind, ImportReport};
 
 const RELATIVE: &str = "file:relative";
 const ORIGINAL: &str = "file:original";
+const SIZE: &str = "file:size";
+const MTIME: &str = "file:mtime";
 
 /// How deep and how wide the search by file name looks.
 const SEARCH_DEPTH: usize = 3;
@@ -79,6 +81,7 @@ fn duplicate_names(doc: &Interchange) -> HashSet<String> {
 }
 
 /// Points the asset `t` (at `old` in the file) at its file, if it has one.
+/// Whether that may be another file by now ([`ImportReport::changed_footage`]).
 pub(crate) fn relink(
     t: &mut PrimTree,
     old: &PrimPath,
@@ -86,16 +89,17 @@ pub(crate) fn relink(
     search: &ProjectSearch<'_>,
     project_dir: Option<&Path>,
     report: &mut ImportReport,
-) {
+) -> bool {
     let kind = string(t, "kind").unwrap_or_default();
     if !matches!(kind.as_str(), "footage" | "sequence") {
-        return;
+        return false;
     }
     let entry = doc.assets.iter().find(|e| e.prim == old.as_str());
     let original = string(t, ORIGINAL).or_else(|| entry.and_then(|e| e.path_absolute.clone()));
     let Some(original) = original else {
-        return;
+        return false;
     };
+    let seen = [SIZE, MTIME].map(|a| t.spec.attrs.get(a).cloned());
     let size = entry.and_then(|e| e.size);
     let unique_name = !search
         .duplicates
@@ -133,6 +137,25 @@ pub(crate) fn relink(
                 }
             }
             report.counts.footage_found += 1;
+            // A file of another length is another file: the item keeps what the
+            // project knew of it, so that it is found changed and read again
+            // (as AE does, which reloads no sequences by itself). Its time
+            // alone also changes when it is copied.
+            let recorded = match seen[0].as_ref().and_then(|a| a.value.as_ref()) {
+                Some(Value::Int(length)) => Some(*length),
+                _ => None,
+            };
+            let length = size.and_then(|s| i64::try_from(s).ok()).or(recorded);
+            let changed = kind == "footage" && length != i64::try_from(file.size).ok();
+            if changed && let Some(length) = length {
+                let length = AttrSpec::with_value(Value::Int(length));
+                t.spec.attrs.insert(SIZE.into(), length);
+                match &seen[1] {
+                    Some(time) => t.spec.attrs.insert(MTIME.into(), time.clone()),
+                    None => t.spec.attrs.remove(MTIME),
+                };
+            }
+            changed
         }
         None => {
             // Not where it was for whoever made the project.
@@ -160,6 +183,7 @@ pub(crate) fn relink(
                 "file not found: imported as missing footage (File ▸ Replace Footage relinks it)"
                     .into(),
             );
+            false
         }
     }
 }

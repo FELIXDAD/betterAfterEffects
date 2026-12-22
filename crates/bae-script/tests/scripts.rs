@@ -1683,6 +1683,23 @@ fn each_comp_keeps_its_selection() {
     assert_eq!(out, json!(["s/x", "s", "s/x", "s", "s"]));
 }
 
+/// `comp.width` and `comp.height` leave the comp's layers where they are,
+/// unlike Composition Settings, and the layers showing the comp keep their
+/// anchor point at the same place of it (AE 26.2.1).
+#[test]
+fn a_comps_new_size_leaves_its_layers() {
+    let mut fx = Fx::new();
+    let out = fx.ok(r#"
+        var inner = app.project.items.addComp("Inner", 300, 200, 1, 4, 25);
+        var s = inner.layers.addSolid([1, 0, 0], "s", 50, 50, 1);
+        s.position.setValue([100, 80]);
+        var l = app.project.items.addComp("C", 960, 540, 1, 4, 25).layers.add(inner);
+        inner.width = 600;
+        [s.position.value, l.anchorPoint.value]
+    "#);
+    assert_eq!(out, json!([[100.0, 80.0, 0.0], [300.0, 100.0, 0.0]]));
+}
+
 /// What scripts read and set to place anchor points: a pre-comp layer's own
 /// size, the switches that change where its pixels are, and a text's
 /// justification and box.

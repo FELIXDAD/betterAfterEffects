@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::query::{self, SOLIDS_FOLDER};
-use crate::util::{child, create, ensure_folder, fail, set, write_attr};
+use crate::util::{child, create, ensure_folder, fail, set};
 
 /// A solid item's settings.
 #[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
@@ -178,38 +178,22 @@ impl bae_model::Command for SetSolidSettings {
         set(tx, &solid, "solid_color", Value::Color(color))?;
 
         // The layers follow: a name that was the solid's follows the new name,
-        // and anchor points scale with the size (AE: [200,150] on 400x300
-        // becomes [300,250] on 600x500), so the solid stays in place.
-        let (nw, ow) = (f64::from(width), f64::from(old.width.max(1)));
-        let (nh, oh) = (f64::from(height), f64::from(old.height.max(1)));
+        // and what they keep relative to its size is scaled with it.
         tx.allow_locked(|tx| -> Result<(), CommandError> {
             for l in &affected {
                 let layer_name = tx.stage().prim(l).map(|v| query::display_name(&v));
                 if name != old.name && layer_name.as_deref() == Some(old.name.as_str()) {
                     set(tx, l, "name", Value::String(name.clone()))?;
                 }
-                if (nw, nh) == (ow, oh) {
-                    continue;
-                }
-                const ANCHOR: &str = "transform:anchor_point";
-                let Some(mut spec) = query::attr_spec(tx.stage(), l, ANCHOR).cloned() else {
-                    continue;
-                };
-                let scale = |v: &Value| match v {
-                    Value::Vec3([x, y, z]) => Value::Vec3([x * nw / ow, y * nh / oh, *z]),
-                    Value::Vec2([x, y]) => Value::Vec2([x * nw / ow, y * nh / oh]),
-                    other => other.clone(),
-                };
-                if let Some(v) = &mut spec.value {
-                    *v = scale(v);
-                }
-                for k in spec.keyframes.values_mut() {
-                    k.value = scale(&k.value);
-                }
-                write_attr(tx, l, ANCHOR, spec)?;
             }
             Ok(())
         })?;
+        let old_size = Some([f64::from(old.width), f64::from(old.height)]);
+        if fork {
+            crate::source_size::replaced(tx, &affected[0], old_size)?;
+        } else {
+            crate::source_size::resized(tx, &solid, old_size)?;
+        }
         Ok(SolidOutput {
             solid,
             layers: affected,

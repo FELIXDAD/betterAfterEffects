@@ -3064,6 +3064,8 @@ impl Shell {
                 if let Some(report) = report
                     && let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>()
                 {
+                    let changed = report.changed_footage.clone();
+                    bae_ui_motion::check_opened_footage(self.app.resources(), changed);
                     shared.ae_project_opened(report);
                 }
             }

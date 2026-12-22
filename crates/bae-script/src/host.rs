@@ -1065,8 +1065,10 @@ impl RunState<'_, '_, '_> {
         let mut params = json!({ "comp": comp });
         match field.as_str() {
             "name" => params["name"] = value.clone(),
+            // Unlike Composition Settings, AE leaves the layers where they are.
             "width" | "height" => {
-                params[field.as_str()] = json!(value.as_f64().unwrap_or(1.0).round() as u32)
+                params[field.as_str()] = json!(value.as_f64().unwrap_or(1.0).round() as u32);
+                params["anchor"] = json!("top_left");
             }
             "pixelAspect" => params["pixel_aspect"] = value.clone(),
             "frameRate" => params["fps"] = value.clone(),

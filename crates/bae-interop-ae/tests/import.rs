@@ -3039,6 +3039,50 @@ fn effect_points_of_collapsed_pre_comps_are_aes() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_real_size.jsx: the project says when AE last read a footage file and
+/// how long it was. A file of another length by now is kept as the project
+/// knew it, so that it is found changed and read again in the background;
+/// opening the project reads no footage. A copy, with another time only, is
+/// the same file.
+#[test]
+fn footage_that_changed_since_is_found() {
+    const LENGTH: usize = 738;
+    let dir = tempdir();
+    let file = dir.join("real_size.aep");
+    std::fs::write(&file, fixture_bytes("real_size")).unwrap();
+    for (bytes, changed) in [(LENGTH, false), (LENGTH + 5, true)] {
+        std::fs::write(dir.join("sized.png"), vec![0; bytes]).unwrap();
+        let mut r = Run::new();
+        let report = r.import(&file);
+        assert_eq!(report.counts.footage_found, 1);
+        let item = report
+            .assets
+            .iter()
+            .find(|a| r.value(a.as_str(), "name") == Some(Value::String("sized.png".into())))
+            .expect("the picture");
+        let expected: &[PrimPath] = if changed {
+            std::slice::from_ref(item)
+        } else {
+            &[]
+        };
+        assert_eq!(report.changed_footage, expected, "{bytes} bytes");
+        let number = |attr: &str| match r.value(item.as_str(), attr) {
+            Some(Value::Int(v)) => v,
+            other => panic!("{attr}: {other:?}"),
+        };
+        assert_eq!(number("file:size"), LENGTH as i64);
+        // The recorded time is in whole seconds; an unchanged file has its own.
+        let modified = std::fs::metadata(dir.join("sized.png")).unwrap().modified();
+        let now = modified
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        assert_eq!(number("file:mtime") == now.as_millis() as i64, !changed);
+        assert_eq!((number("width"), number("height")), (300, 200));
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.
