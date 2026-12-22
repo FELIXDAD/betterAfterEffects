@@ -1468,16 +1468,8 @@ mod fragment_tests {
         if layout.is_empty() {
             return; // no font here
         }
-        layout.styles = vec![
-            crate::animator::CharacterStyle {
-                transform: Affine::IDENTITY,
-                paint: layout.paint,
-                opacity: 1.0,
-                matrix_3d: None,
-                blur: [0.0; 2],
-            };
-            layout.chars.len()
-        ];
+        let plain = crate::animator::CharacterStyle::plain(layout.paint);
+        layout.styles = vec![plain; layout.chars.len()];
         assert!(glyph_fragment(&layout).is_none());
     }
 }

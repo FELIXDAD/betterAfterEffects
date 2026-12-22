@@ -23,6 +23,23 @@ pub struct CharacterStyle {
     /// Animate Text > Blur: horizontal and vertical Gaussian blur, in
     /// Gaussian Blur's Blurriness (layer pixels).
     pub blur: [f32; 2],
+    /// The part of [`Self::transform`] along the line (Position x, Tracking):
+    /// on a path it goes along the path.
+    pub along: f64,
+}
+
+impl CharacterStyle {
+    /// A character no animator changes.
+    pub(crate) fn plain(paint: TextPaint) -> Self {
+        Self {
+            transform: Affine::IDENTITY,
+            paint,
+            opacity: 1.0,
+            matrix_3d: None,
+            blur: [0.0; 2],
+            along: 0.0,
+        }
+    }
 }
 
 /// σ per unit of Blur: Gaussian Blur's Blurriness → standard deviation (AE
@@ -818,15 +835,15 @@ fn apply_kerned(
         } else {
             Vec2::new(1., 0.)
         };
-        let offset = line_offsets.get(c.line).copied().unwrap_or(Vec2::ZERO)
-            - axis * line_anchor_shift.get(c.line).copied().unwrap_or(0.0);
+        let offset = line_offsets.get(c.line).copied().unwrap_or(Vec2::ZERO);
+        let tracked = tracking - line_anchor_shift.get(c.line).copied().unwrap_or(0.0);
         // Skew leans along its axis: R(-axis) · shear · R(axis) (AE-TXT-058),
         // as in a shape group.
         let axis_angle = -adj.skew_axis.to_radians();
         let skew = Affine::rotate(axis_angle)
             * Affine::skew((-adj.skew.to_radians()).tan(), 0.0)
             * Affine::rotate(-axis_angle);
-        let to = adj.position + axis * tracking + offset + pivot;
+        let to = adj.position + axis * tracked + offset + pivot;
         let transform = Affine::translate(to)
             * Affine::rotate(adj.rotation)
             * skew
@@ -863,6 +880,7 @@ fn apply_kerned(
             opacity,
             matrix_3d,
             blur: [adj.blur.x.max(0.0) as f32, adj.blur.y.max(0.0) as f32],
+            along: adj.position.dot(axis) + tracked,
         });
     }
 }
