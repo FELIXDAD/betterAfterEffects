@@ -2613,6 +2613,136 @@ fn layer_styles_from_the_script_bridge_are_those_of_the_aep() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
+const ANCHOR: &str = "transform:anchor_point";
+
+/// `got` is AE's `want`; a value left out is BAE's default, 0, 0, 0.
+fn assert_point(got: Option<Value>, want: [f64; 3], what: &str) {
+    let got = match got {
+        None => [0.0; 3],
+        Some(Value::Vec3(got)) => got,
+        other => panic!("{what}: {other:?}"),
+    };
+    let close = got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-6);
+    assert!(close, "{what}: {got:?}, AE has {want:?}");
+}
+
+/// The layers of build_t33.jsx in folder `root` have AE's anchor points.
+fn assert_t33_anchor_points(r: &Run, root: &str) {
+    for (layer, want) in [
+        ("Nulls/layers/default", [0.0, 0.0, 0.0]),
+        ("Nulls/layers/set", [730.5, 475.5, 0.0]),
+        ("Nulls/layers/solid_child", [10.0, 5.0, 0.0]),
+        ("Nulls/layers/text_child", [0.0; 3]),
+        ("Nulls/layers/wide", [60.0, 30.0, 0.0]),
+        ("Nulls/layers/expression", [25.0, 75.0, 0.0]),
+        ("Nulls/layers/separated", [15.0, 5.0, 0.0]),
+        ("Nulls/layers/3d", [40.0, 60.0, -80.0]),
+        ("Small/layers/inner_null", [12.0, 34.0, 0.0]),
+        ("Small/layers/inner_solid", [6.0, 12.0, 0.0]),
+        ("Small/layers/inner_text", [7.0, -9.0, 0.0]),
+        ("Kinds/layers/solid", [20.0, 30.0, 0.0]),
+        ("Kinds/layers/adjustment", [40.0, 50.0, 0.0]),
+        ("Kinds/layers/pre-comp", [32.0, 90.0, 0.0]),
+        ("Kinds/layers/placeholder", [64.0, 36.0, 0.0]),
+        ("Kinds/layers/text", [11.0, -22.0, 0.0]),
+        ("Kinds/layers/box_text", [13.0, -26.0, 0.0]),
+        ("Kinds/layers/shape", [17.0, 23.0, 0.0]),
+    ] {
+        assert_point(r.value(&format!("{root}/{layer}"), ANCHOR), want, layer);
+    }
+    // A camera's and a light's is their point of interest.
+    for (layer, want) in [
+        ("camera", [600.0, 300.0, 25.0]),
+        ("light", [610.0, 310.0, 35.0]),
+    ] {
+        let path = format!("{root}/Kinds/layers/{layer}");
+        assert_point(r.value(&path, "transform:point_of_interest"), want, layer);
+    }
+    let keyed = PrimPath::new(&format!("{root}/Nulls/layers/keyed")).unwrap();
+    let keyed = r.stage.prim(&keyed).unwrap();
+    let keys: Vec<_> = keyed.attr(ANCHOR).unwrap().keyframes.values().collect();
+    let [first, second] = keys.as_slice() else {
+        panic!("{keys:?}");
+    };
+    for (got, want, what) in [
+        (Some(first.value.clone()), [10.0, 20.0, 0.0], "first key"),
+        (Some(second.value.clone()), [110.0, 70.0, 0.0], "second key"),
+        (
+            first.spatial_out.map(Value::Vec3),
+            [30.0, -10.0, 0.0],
+            "tangent out",
+        ),
+        (
+            second.spatial_in.map(Value::Vec3),
+            [-20.0, 15.0, 0.0],
+            "tangent in",
+        ),
+    ] {
+        assert_point(got, want, what);
+    }
+}
+
+/// build_t33.jsx: every kind of layer's anchor point is AE's value (a null's
+/// is stored as a fraction of its solid's size, like the other layers with a
+/// source; text, shapes, cameras and lights in pixels), also with keyframes,
+/// an expression, separated dimensions and as an Essential Property, and
+/// comes back from BAE's own `.aep`.
+#[test]
+fn anchor_points_of_every_layer_kind_are_aes() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t33");
+    assert_t33_anchor_points(&r, "/t33_aep");
+    let small = PrimPath::new("/t33_aep/Small").unwrap();
+    let published = bae_model::essential::properties(&r.stage, &small);
+    assert_eq!(published.len(), 3);
+    for p in published {
+        let want = match p.name.as_str() {
+            "Null Anchor" => [21.0, 43.0, 0.0],
+            "Solid Anchor" => [18.0, 27.0, 0.0],
+            _ => [-5.0, 8.0, 0.0],
+        };
+        let own = r.value("/t33_aep/Instance/layers/instance", &p.override_attr());
+        assert_point(own, want, &p.name);
+    }
+    // A new `.aep` cannot hold Essential Graphics yet: without them.
+    for (command, params) in [
+        (
+            "prim.delete",
+            serde_json::json!({"path": "/t33_aep/Instance"}),
+        ),
+        (
+            "prim.delete",
+            serde_json::json!({"path": "/t33_aep/Small/essential"}),
+        ),
+        (
+            "attr.clear",
+            serde_json::json!({"path": "/t33_aep/Small", "attr": "essential_name"}),
+        ),
+    ] {
+        r.reg
+            .execute(&mut r.stage, &r.author, command, params)
+            .unwrap();
+    }
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t33"))).unwrap();
+    // For After Effects to read back (tools/ae/aep_check).
+    let keep = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from);
+    let dir = keep.clone().unwrap_or_else(tempdir);
+    let file = dir.join("t33_anchors_bae.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    let root = if again.folder == report.folder {
+        report.folder.to_string()
+    } else {
+        format!("{}{}", again.folder, report.folder)
+    };
+    assert_t33_anchor_points(&back, &root);
+    if keep.is_none() {
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.
