@@ -484,6 +484,157 @@ fn import_aep(r: &mut Run, name: &str) -> ImportReport {
     report
 }
 
+/// build_t46.jsx: every kind of property a comp can publish by script, read
+/// with the values a pre-comp layer gives them, and replaced media.
+#[test]
+fn aep_essential_properties_of_every_kind() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t46");
+    let not_read: Vec<_> = report
+        .entries
+        .iter()
+        .filter(|e| e.kind == EntryKind::Export)
+        .collect();
+    assert!(not_read.is_empty(), "{not_read:#?}");
+    let kinds = PrimPath::new("/t46_aep/Kinds").unwrap();
+    let set = "/t46_aep/Main/layers/set";
+    let plain = "/t46_aep/Main/layers/plain";
+    let float = |v: f64| Value::Float(v);
+    let bg = |effect: &str| format!("bg/effects/{effect}");
+    let shape = |item: &str| format!("shape/contents/Box{item}");
+    let published = bae_model::essential::properties(&r.stage, &kinds);
+    // Name, where it is, BAE's attribute, the value "set" gives it.
+    let want: Vec<(&str, String, &str, Option<Value>)> = vec![
+        ("Box Scale", shape(""), "transform:scale", None),
+        ("Fill Color", shape("/contents/F"), "color", None),
+        (
+            "Rect Size",
+            shape("/contents/R"),
+            "size",
+            Some(Value::Vec2([55.0, 66.0])),
+        ),
+        ("Text", "title".into(), "text:source", None),
+        ("Ramp Shape", bg("G"), "param:0005", Some(float(2.0))),
+        (
+            "Ramp Start",
+            bg("G"),
+            "param:0001",
+            Some(Value::Vec2([33.0, 44.0])),
+        ),
+        ("Angle", bg("A"), "param:0001", Some(float(77.0))),
+        (
+            "Point",
+            bg("P"),
+            "param:0001",
+            Some(Value::Vec2([11.0, 22.0])),
+        ),
+        (
+            "Color",
+            bg("C"),
+            "param:0001",
+            Some(Value::Color([0.25, 0.5, 0.75, 1.0])),
+        ),
+        ("Checkbox", bg("C"), "param:0001", Some(float(1.0))),
+        ("Slider", bg("S"), "param:0001", Some(float(12.5))),
+        (
+            "Anchor",
+            "pic".into(),
+            "transform:anchor_point",
+            Some(Value::Vec3([10.0, 20.0, 0.0])),
+        ),
+        (
+            "Position",
+            "pic".into(),
+            "transform:position",
+            Some(Value::Vec3([100.0, 50.0, 0.0])),
+        ),
+        (
+            "Rotation",
+            "pic".into(),
+            "transform:rotation",
+            Some(float(30.0)),
+        ),
+        (
+            "Scale",
+            "pic".into(),
+            "transform:scale",
+            Some(Value::Vec3([50.0, 60.0, 100.0])),
+        ),
+        (
+            "Opacity",
+            "bg".into(),
+            "transform:opacity",
+            Some(float(40.0)),
+        ),
+    ];
+    let names: Vec<&str> = published.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, want.iter().map(|w| w.0).collect::<Vec<_>>());
+    for (p, (name, _, attr, value)) in published.iter().zip(&want) {
+        assert_eq!(p.attr, *attr, "{name}: {}", p.target);
+        assert!(r.stage.has_prim(&p.target), "{name}: {}", p.target);
+        let own = r.value(set, &p.override_attr());
+        if let Some(value) = value {
+            let own = own.unwrap_or_else(|| panic!("{name} has no value"));
+            assert_eq!(&own, value, "{name}");
+        }
+        assert_eq!(r.value(plain, &p.override_attr()), None, "{name}");
+    }
+    // Under the shape layer's group, by their kind.
+    let ty = |i: usize| {
+        let view = r.stage.prim(&published[i].target).unwrap();
+        view.prim_type().unwrap().as_str().to_owned()
+    };
+    assert_eq!([ty(0), ty(1), ty(2)], ["ShapeGroup", "Fill", "Rect"]);
+    let sec = Time::from_seconds;
+    let color = published[1].override_attr();
+    assert_eq!(r.keys(set, &color), [Time::ZERO, sec(2.0)]);
+    let scale = r.stage.prim(&PrimPath::new(set).unwrap()).unwrap();
+    let scale = scale.attr(&published[0].override_attr()).unwrap();
+    assert_eq!(
+        scale.expression.as_ref().map(|e| e.source.as_str()),
+        Some("[150, 50]")
+    );
+    // Media: the layer's source. "blue" shows a comp AE made as large as
+    // "Red" (100x50), "Blue" filling it; "red" shows its own.
+    let slot = PrimPath::new("/t46_aep/Slot").unwrap();
+    let media = &bae_model::essential::properties(&r.stage, &slot)[0];
+    assert_eq!(
+        (media.name.as_str(), media.attr.as_str()),
+        ("Clip", "source")
+    );
+    let blue = "/t46_aep/Main/layers/blue";
+    let Some(Value::PrimRef(fitted)) = r.value(blue, &media.override_attr()) else {
+        panic!("no media");
+    };
+    let size = ["width", "height"].map(|a| r.value(fitted.as_str(), a));
+    assert_eq!(size, [100, 50].map(|v| Some(Value::Int(v))));
+    assert_eq!(
+        r.value("/t46_aep/Main/layers/red", &media.override_attr()),
+        None
+    );
+    // What each instance shows.
+    let main = PrimPath::new("/t46_aep/Main").unwrap();
+    let ec = bae_anim::evaluate_comp(&r.stage, &main, Time::ZERO).unwrap();
+    let shown = |name: &str| {
+        let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+        let bae_anim::LayerSource::Comp { nested, .. } = &layer.source else {
+            panic!("{name}")
+        };
+        let bae_anim::LayerSource::Comp { comp, .. } = &nested.as_ref().unwrap().layers[0].source
+        else {
+            panic!("{name}")
+        };
+        comp.clone()
+    };
+    assert_eq!(shown("blue"), fitted);
+    assert_eq!(shown("red").name(), "Red");
+    let inner = r.stage.children(&fitted.child("layers").unwrap());
+    assert_eq!(
+        r.value(inner[0].as_str(), "source"),
+        Some(Value::PrimRef(PrimPath::new("/t46_aep/Blue").unwrap()))
+    );
+}
+
 /// build_t45.jsx: paint strokes. AE lists the topmost first and leaves out
 /// what is at its default; BAE keeps them oldest first, with AE's values.
 #[test]

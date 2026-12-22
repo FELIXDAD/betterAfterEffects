@@ -1017,7 +1017,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         },
     };
 
-    let source = match setting_ref(v, l::SOURCE) {
+    // A pre-comp layer can show other media in it (Essential Properties).
+    let shown = spec_of(v, l::SOURCE).and_then(|s| s.value.as_ref()?.as_prim_ref().cloned());
+    let source = match shown.clone() {
         Some(p) => match stage.prim(&p) {
             Some(sv) if sv.is_a(&PrimType::COMP) => CompiledSource::Comp {
                 rate: setting(&sv, &PrimType::COMP, c::FRAME_RATE)
@@ -1051,6 +1053,14 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             ),
         },
         None => CompiledSource::None,
+    };
+    // Other media may be of another kind than the layer's own.
+    let kind = match &source {
+        _ if shown == setting_ref(v, l::SOURCE) => kind,
+        CompiledSource::None => kind,
+        CompiledSource::Comp { .. } => LayerKind::PreComp,
+        CompiledSource::Asset(_, info) if info.solid_color.is_some() => LayerKind::Solid,
+        CompiledSource::Asset(..) => LayerKind::Footage,
     };
     let pixel_aspect = match &source {
         CompiledSource::Asset(_, info) => Some(info.pixel_aspect),
