@@ -120,14 +120,6 @@ pub(crate) fn timecode_field(
     resp
 }
 
-/// A text field `width` pt wide and [`dialog::CONTROL_H`] high.
-pub(crate) fn boxed(text: &mut String, width: f32) -> TextEdit<'_> {
-    TextEdit::singleline(text)
-        .desired_width(width)
-        .margin(vec2(8.0, 5.0))
-        .text_color(color::TEXT_STRONG)
-}
-
 /// A timecode typed in a text field (AE's Composition Settings): the text
 /// counts when the field is left or Enter is pressed, and what is no timecode
 /// brings the old one back. Entering the field selects all of it.
@@ -150,14 +142,14 @@ pub(crate) fn timecode_edit(
     let format = TimeFormat::timecode_drop(fps, drop_frame);
     let mut text = state.text.take().unwrap_or_else(|| format.format(*frames));
     let mut resp = ui
-        .add(boxed(&mut text, 80.0).id(id.with("edit")))
+        .add(dialog::text_edit(&mut text, 80.0).id(id.with("edit")))
         .labeled(egui::WidgetType::TextEdit, label);
     if resp.gained_focus() {
         state.select = true;
     }
     if state.select && !ui.input(|i| i.pointer.any_down()) {
         state.select = false;
-        select_all(ui, resp.id, &text);
+        dialog::select_all(ui.ctx(), resp.id, &text);
     }
     if resp.has_focus() {
         state.text = Some(text);
@@ -176,16 +168,18 @@ pub(crate) fn timecode_edit(
     resp
 }
 
-/// Selects all of `text` in the text edit `id`.
-fn select_all(ui: &Ui, id: Id, text: &str) {
-    if let Some(mut state) = TextEdit::load_state(ui.ctx(), id) {
-        let all = egui::text::CCursorRange::two(
-            egui::text::CCursor::new(0),
-            egui::text::CCursor::new(text.chars().count()),
-        );
-        state.cursor.set_char_range(Some(all));
-        state.store(ui.ctx(), id);
-    }
+/// A number of a [`dialog::tall`] dialog with its unit (" px"), without the
+/// panels' underline (AE).
+pub(crate) fn plain(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+    label: &str,
+) -> Response {
+    let number = HotNumber::new(value).range(range).decimals(decimals);
+    ui.add(number.suffix(unit).label(label))
 }
 
 /// A hot number with a unit label after it ("1920 px").
@@ -274,20 +268,32 @@ pub(crate) fn trimmed(v: f64, decimals: usize) -> String {
 /// the values while it is checked, [`super::live`]), OK and Cancel at the
 /// right.
 pub(crate) fn preview_and_buttons(ui: &mut Ui, preview: &mut bool, ok_enabled: bool) -> Outcome {
+    preview_row(ui, preview, true, ok_enabled, tr("OK"))
+}
+
+/// [`preview_and_buttons`] with Preview greyed unless `can_preview` (a new
+/// layer has nothing to preview) and OK called `ok`.
+pub(crate) fn preview_row(
+    ui: &mut Ui,
+    preview: &mut bool,
+    can_preview: bool,
+    ok_enabled: bool,
+    ok: &str,
+) -> Outcome {
     let mut out = Outcome::None;
     ui.horizontal(|ui| {
-        bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
+        dialog::enabled_ui(ui, can_preview, |ui| {
+            bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
+        });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            out = dialog::buttons(ui, ok_enabled);
+            out = dialog::buttons_labeled(ui, ok_enabled, ok, tr("Cancel"));
         });
     });
     out
 }
 
-/// A dialog's name field. The first time it is drawn it takes the focus with
-/// its text selected, so typing replaces the default name (AE); `focused`
-/// remembers that this happened. The field is [`boxed`] in a dialog with high
-/// controls (`interact_size`).
+/// [`dialog::name_field`], or its lower form in a dialog whose controls are
+/// not [`dialog::tall`] yet.
 pub(crate) fn name_field(
     ui: &mut Ui,
     id: Id,
@@ -296,19 +302,20 @@ pub(crate) fn name_field(
     label: &str,
     focused: &mut bool,
 ) -> Response {
-    let edit = if ui.spacing().interact_size.y < dialog::CONTROL_H {
-        TextEdit::singleline(name)
-            .desired_width(width)
-            .text_color(color::TEXT_STRONG)
-    } else {
-        boxed(name, width)
-    };
+    if ui.spacing().interact_size.y >= dialog::CONTROL_H {
+        return dialog::name_field(ui, id, name, width, label, focused);
+    }
     let r = ui
-        .add(edit.id(id))
+        .add(
+            TextEdit::singleline(name)
+                .id(id)
+                .desired_width(width)
+                .text_color(color::TEXT_STRONG),
+        )
         .labeled(egui::WidgetType::TextEdit, label);
     if !*focused {
         r.request_focus();
-        select_all(ui, r.id, name);
+        dialog::select_all(ui.ctx(), r.id, name);
         *focused = true;
     }
     r

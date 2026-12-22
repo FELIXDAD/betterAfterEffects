@@ -7,6 +7,7 @@
 //!   their settings), filtered by the search field like AE's panel.
 
 use bae_model::{FrameRate, PrimPath, Stage, Time, Value};
+use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::{self, color};
 use bae_ui::{Panel, PanelContext, tr};
 use egui::{Align2, Rect, Sense, Ui, pos2, vec2};
@@ -413,10 +414,11 @@ impl MetadataPanel {
         let Some((side, hidden)) = self.display.as_mut() else {
             return;
         };
-        let mut save = false;
-        let mut cancel = false;
-        let modal = egui::Modal::new(egui::Id::new("metadata-display")).show(ctx, |ui| {
-            ui.heading(tr(DISPLAY[*side]).trim_end_matches("..."));
+        let id = egui::Id::new("metadata-display");
+        let title = tr(DISPLAY[*side]).trim_end_matches("...");
+        let shown = dialog::window(ctx, id, title, |ui| {
+            dialog::tall(ui);
+            ui.set_width(DISPLAY_W);
             for &(_, field, label) in FIELDS {
                 let mut show = !hidden.contains(field);
                 if bae_ui::widgets::checkbox(ui, &mut show, tr(label)).changed() {
@@ -427,19 +429,22 @@ impl MetadataPanel {
                     }
                 }
             }
-            ui.horizontal(|ui| {
-                cancel = ui.button(tr("Cancel")).clicked();
-                save = ui.button(tr("OK")).clicked();
-            });
+            dialog::buttons(ui, true)
         });
-        if save {
-            self.hidden[*side] = std::mem::take(hidden);
-        }
-        if save || cancel || modal.should_close() {
-            self.display = None;
+        match shown {
+            Some(Outcome::Ok) => {
+                self.hidden[*side] = std::mem::take(hidden);
+                self.display = None;
+            }
+            Some(Outcome::Cancel) => self.display = None,
+            None if dialog::closed_by_title_bar(ctx, id) => self.display = None,
+            _ => {}
         }
     }
 }
+
+/// Width of the contents of the metadata display boxes.
+const DISPLAY_W: f32 = 320.0;
 
 /// `(English label, value)` rows of `item`'s File Properties.
 fn properties(stage: &Stage, item: &PrimPath) -> Vec<(&'static str, String)> {

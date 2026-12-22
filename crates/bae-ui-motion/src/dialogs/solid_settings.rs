@@ -16,12 +16,13 @@ use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::color;
 use bae_ui::widgets::menu_dropdown;
 use bae_ui::{PanelContext, tr};
-use egui::{Id, Sense, Ui, vec2};
+use egui::{Id, Ui, vec2};
 use serde_json::json;
 
 use super::SharedDialogs;
 use super::comp_settings::{frame_aspect, frame_aspect_text};
 use super::fields::{self, PIXEL_ASPECTS};
+use super::live::{Commands, LivePreview};
 use crate::session::SharedSession;
 
 /// AE's initial solid color before one was used: 17% gray (45/255).
@@ -146,6 +147,7 @@ pub struct SolidSettings {
     name_focused: bool,
     pub affect_all: bool,
     preview: bool,
+    live: LivePreview,
 }
 
 /// The active comp's size, if any.
@@ -185,6 +187,7 @@ impl SolidSettings {
             name_focused: false,
             affect_all: false,
             preview: false,
+            live: LivePreview::default(),
         };
         s.values.name = default_name(stage, color);
         Some(s)
@@ -236,6 +239,7 @@ impl SolidSettings {
             name_focused: false,
             affect_all: false,
             preview: false,
+            live: LivePreview::default(),
         }
     }
 
@@ -271,7 +275,8 @@ impl SolidSettings {
             name_edited: true,
             name_focused: false,
             affect_all: false,
-            preview: false,
+            preview: true,
+            live: LivePreview::default(),
         })
     }
 
@@ -300,8 +305,19 @@ impl SolidSettings {
             None => Outcome::None,
         };
         match outcome {
-            Outcome::None => true,
-            Outcome::Cancel => false,
+            Outcome::None => {
+                if self.preview {
+                    let commands = self.edit_commands();
+                    self.live.show(cx, commands);
+                } else {
+                    self.live.revert(cx);
+                }
+                true
+            }
+            Outcome::Cancel => {
+                self.live.revert(cx);
+                false
+            }
             Outcome::Ok => {
                 self.commit(cx, session, dialogs);
                 false
@@ -313,7 +329,12 @@ impl SolidSettings {
         !self.values.name.trim().is_empty()
     }
 
-    fn commit(&self, cx: &mut PanelContext<'_>, session: &SharedSession, dialogs: &SharedDialogs) {
+    fn commit(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        dialogs: &SharedDialogs,
+    ) {
         let v = &self.values;
         let name = v.name.trim().to_owned();
         match &self.target {
@@ -357,45 +378,61 @@ impl SolidSettings {
                 d.solid.comp = self.comp;
                 super::memory::save(&d);
             }
-            Target::Edit {
-                target,
-                initial,
-                layer,
-                ..
-            } => {
-                let mut params = json!({ "target": target });
-                if name != initial.name.trim() {
-                    params["name"] = json!(name);
-                }
-                if (v.width, v.height) != (initial.width, initial.height) {
-                    params["width"] = json!(v.width);
-                    params["height"] = json!(v.height);
-                }
-                if v.pixel_aspect != initial.pixel_aspect {
-                    params["pixel_aspect"] = json!(v.pixel_aspect);
-                }
-                if v.color != initial.color {
-                    params["color"] = json!(v.color);
-                }
-                if params.as_object().is_some_and(|m| m.len() > 1) {
-                    if *layer {
-                        params["affect_all"] = json!(self.affect_all);
-                    }
-                    cx.invoke_with("solid.set_settings", params);
-                }
+            Target::Edit { .. } => {
+                let commands = self.edit_commands();
+                self.live.finish(cx, commands);
             }
         }
     }
 
+    /// Editing: the command that sets what changed (none when nothing did).
+    fn edit_commands(&self) -> Commands {
+        let Target::Edit {
+            target,
+            initial,
+            layer,
+            ..
+        } = &self.target
+        else {
+            return Vec::new();
+        };
+        let v = &self.values;
+        let mut params = json!({ "target": target });
+        let name = v.name.trim();
+        if name != initial.name.trim() && !name.is_empty() {
+            params["name"] = json!(name);
+        }
+        if (v.width, v.height) != (initial.width, initial.height) {
+            params["width"] = json!(v.width);
+            params["height"] = json!(v.height);
+        }
+        if v.pixel_aspect != initial.pixel_aspect {
+            params["pixel_aspect"] = json!(v.pixel_aspect);
+        }
+        if v.color != initial.color {
+            params["color"] = json!(v.color);
+        }
+        if params.as_object().is_none_or(|m| m.len() < 2) {
+            return Vec::new();
+        }
+        if *layer {
+            params["affect_all"] = json!(self.affect_all);
+        }
+        vec![("solid.set_settings", params)]
+    }
+
     fn body(&mut self, ui: &mut Ui, id: Id, stage: &Stage) -> Outcome {
-        const LW: f32 = 112.0;
-        ui.set_width(380.0);
-        dialog::row(ui, 44.0, tr("Name:"), |ui| {
+        dialog::tall(ui);
+        // The Size box's label column; AE's rows are 36 pt apart.
+        let column = dialog::widest(ui, &ROWS.map(tr)).max(63.0);
+        ui.spacing_mut().item_spacing.y = 12.0;
+        ui.set_width(349.0 + column);
+        dialog::row(ui, column + 27.0, tr("Name:"), |ui| {
             let r = fields::name_field(
                 ui,
                 id.with("name"),
                 &mut self.values.name,
-                300.0,
+                250.0,
                 tr("Name"),
                 &mut self.name_focused,
             );
@@ -410,24 +447,16 @@ impl SolidSettings {
             let units = self.units;
             let (a, b, r) = frame_aspect(v.width, v.height, 1.0);
             let (cw, ch) = comp.map_or((v.width, v.height), |c| (c.0, c.1));
-            let mut lock_rect = None;
-            let width_top = ui.cursor().top();
-            dialog::row(ui, LW, tr("Width:"), |ui| {
+            let top = ui.cursor().top();
+            dialog::row(ui, column, tr("Width:"), |ui| {
                 if let Some(w) = unit_field(ui, v.width, units, cw, tr("Width")) {
                     v.width = w;
                     if self.lock_aspect {
                         v.height = ((f64::from(w) / self.aspect).round() as u32).clamp(1, 30000);
                     }
                 }
-                ui.add_space(12.0);
-                // The lock is drawn after Height (below) so Tab goes from
-                // Width to Height, as in AE.
-                let (r, _) =
-                    ui.allocate_exact_size(egui::vec2(ui.available_width(), 18.0), Sense::hover());
-                lock_rect = Some(r);
             });
-            let height_top = ui.cursor().top();
-            dialog::row(ui, LW, tr("Height:"), |ui| {
+            dialog::row(ui, column, tr("Height:"), |ui| {
                 if let Some(h) = unit_field(ui, v.height, units, ch, tr("Height")) {
                     v.height = h;
                     if self.lock_aspect {
@@ -435,45 +464,47 @@ impl SolidSettings {
                     }
                 }
             });
-            if let Some(rect) = lock_rect {
-                // AE: halfway between the Width and Height rows.
-                let rect = rect.translate(egui::vec2(0.0, (height_top - width_top) / 2.0));
-                let mut row = ui.new_child(
-                    egui::UiBuilder::new()
-                        .max_rect(rect)
-                        .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                );
-                let mut lock = self.lock_aspect;
-                // AE's Solid Settings words it differently from Composition
-                // Settings in Chinese (将长宽比锁定为 / 锁定长宽比为).
-                let label = tr("Lock Aspect Ratio to {w}:{h} ({ratio})")
-                    .replace("{w}", &a.to_string())
-                    .replace("{h}", &b.to_string())
-                    .replace("{ratio}", &r);
-                if bae_ui::widgets::checkbox(&mut row, &mut lock, &label).changed() {
-                    self.lock_aspect = lock;
-                    self.aspect = f64::from(v.width) / f64::from(v.height.max(1));
-                }
+            // AE: at the right, halfway between the two rows. Drawn after them
+            // so Tab goes from Width to Height.
+            let size = egui::vec2(ui.available_width() - column - 110.0, dialog::CONTROL_H);
+            let at = egui::pos2(ui.min_rect().left() + column + 110.0, top + 18.0);
+            let mut row = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(egui::Rect::from_min_size(at, size))
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            let mut lock = self.lock_aspect;
+            // AE's Solid Settings words it differently from Composition
+            // Settings in Chinese (将长宽比锁定为 / 锁定长宽比为).
+            let label = tr("Lock Aspect Ratio to {w}:{h} ({ratio})")
+                .replace("{w}", &a.to_string())
+                .replace("{h}", &b.to_string())
+                .replace("{ratio}", &r);
+            if bae_ui::widgets::checkbox(&mut row, &mut lock, &label).changed() {
+                self.lock_aspect = lock;
+                self.aspect = f64::from(v.width) / f64::from(v.height.max(1));
             }
-            dialog::row(ui, LW, tr("Units:"), |ui| {
+            dialog::row(ui, column, tr("Units:"), |ui| {
                 let all: Vec<Units> = Units::ALL
                     .into_iter()
                     .filter(|u| comp.is_some() || *u != Units::PercentOfComp)
                     .collect();
                 let items: Vec<Option<String>> =
                     all.iter().map(|u| Some(tr(u.name()).to_owned())).collect();
+                let names: Vec<&str> = all.iter().map(|u| tr(u.name())).collect();
+                let width = bae_ui::form::dropdown_width(ui, &names).max(86.0);
                 if let Some(i) = menu_dropdown(
                     ui,
                     id.with("units"),
                     tr(units.name()),
                     &items,
-                    150.0,
+                    width,
                     tr("Units"),
                 ) {
                     self.units = all[i];
                 }
             });
-            dialog::row(ui, LW, tr("Pixel Aspect Ratio:"), |ui| {
+            dialog::row(ui, column, tr("Pixel Aspect Ratio:"), |ui| {
                 let current = PIXEL_ASPECTS
                     .iter()
                     .position(|(_, a)| (a - v.pixel_aspect).abs() < 1e-3);
@@ -490,13 +521,12 @@ impl SolidSettings {
                     id.with("par"),
                     &label,
                     &items,
-                    220.0,
+                    227.0,
                     tr("Pixel Aspect Ratio"),
                 ) {
                     v.pixel_aspect = PIXEL_ASPECTS[i].1;
                 }
             });
-            ui.add_space(2.0);
             // AE: a label column ("Width:") and the value: a solid being
             // edited in "% of comp", a new one in pixels ("1920.0 px").
             let editing = matches!(self.target, Target::Edit { .. });
@@ -511,12 +541,14 @@ impl SolidSettings {
                 readout(v.width, comp.map(|c| c.0)),
                 readout(v.height, comp.map(|c| c.1)),
             );
-            dialog::row(ui, LW, tr("Width:"), |ui| ui.label(rw));
-            dialog::row(ui, LW, tr("Height:"), |ui| ui.label(rh));
-            dialog::row(ui, LW, tr("Frame Aspect Ratio:"), |ui| {
-                ui.label(frame_aspect_text(v.width, v.height, v.pixel_aspect))
+            let frame = frame_aspect_text(v.width, v.height, v.pixel_aspect);
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = 20.0;
+                ui.spacing_mut().item_spacing.y = 0.0;
+                dialog::row(ui, column, tr("Width:"), |ui| ui.label(rw));
+                dialog::row(ui, column, tr("Height:"), |ui| ui.label(rh));
+                dialog::row(ui, column, tr("Frame Aspect Ratio:"), |ui| ui.label(frame));
             });
-            ui.add_space(6.0);
             // A new solid opens at the comp's size: Make Comp Size waits for a
             // change (AE); on a solid being edited it is always there.
             let differs = comp.is_some_and(|(cw, ch, par)| {
@@ -524,7 +556,8 @@ impl SolidSettings {
             });
             let enabled = comp.is_some() && (editing || differs);
             ui.vertical_centered(|ui| {
-                if dialog::pill(ui, tr("Make Comp Size"), false, enabled).clicked()
+                let button = |ui: &mut Ui| dialog::button(ui, tr("Make Comp Size"), 90.0);
+                if dialog::enabled_ui(ui, enabled, button).clicked()
                     && let Some((cw, ch, par)) = comp
                 {
                     v.width = cw;
@@ -538,7 +571,7 @@ impl SolidSettings {
         dialog::group(ui, tr("Color"), |ui| {
             ui.set_width(ui.available_width());
             // AE: the swatch and the eyedropper in the middle.
-            let side = (ui.available_width() - 48.0 - 8.0 - 24.0).max(0.0) / 2.0;
+            let side = (ui.available_width() - 40.0 - 14.0 - 18.0).max(0.0) / 2.0;
             ui.horizontal(|ui| {
                 ui.add_space(side);
                 let title = tr("Solid Color");
@@ -547,13 +580,14 @@ impl SolidSettings {
                     ui,
                     "solid-color",
                     &mut v.color,
-                    vec2(48.0, 22.0),
+                    vec2(40.0, 22.0),
                     title,
                     title,
                 ) {
                     v.color = c;
                     recolored = true;
                 }
+                ui.add_space(6.0);
                 if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("dropper")) {
                     v.color = [rgb[0], rgb[1], rgb[2], 1.0];
                     recolored = true;
@@ -569,11 +603,10 @@ impl SolidSettings {
         // "New").
         let mut forks = false;
         if let Target::Edit { users, layer, .. } = &self.target {
-            ui.add_space(4.0);
             let shared = *layer && *users > 1;
             if *layer {
                 let mut checked = self.affect_all || !shared;
-                ui.add_enabled_ui(shared, |ui| {
+                dialog::enabled_ui(ui, shared, |ui| {
                     bae_ui::widgets::checkbox(
                         ui,
                         &mut checked,
@@ -594,20 +627,21 @@ impl SolidSettings {
             };
             ui.label(egui::RichText::new(text).color(color::TEXT_DIM));
         }
-        let mut out = Outcome::None;
-        ui.horizontal(|ui| {
-            // Live preview is not implemented yet: shown like AE, off.
-            ui.add_enabled_ui(false, |ui| {
-                bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let ok = if forks { tr("New") } else { tr("OK") };
-                out = dialog::buttons_labeled(ui, self.valid(), ok, tr("Cancel"));
-            });
-        });
-        out
+        let ok = if forks { tr("New") } else { tr("OK") };
+        let editing = matches!(self.target, Target::Edit { .. });
+        let valid = self.valid();
+        fields::preview_row(ui, &mut self.preview, editing, valid, ok)
     }
 }
+
+/// The labels of the Size box.
+const ROWS: [&str; 5] = [
+    "Width:",
+    "Height:",
+    "Units:",
+    "Pixel Aspect Ratio:",
+    "Frame Aspect Ratio:",
+];
 
 /// A size field in `units`; returns the new size in pixels when it changed.
 fn unit_field(ui: &mut Ui, px: u32, units: Units, comp: u32, label: &str) -> Option<u32> {
@@ -620,7 +654,8 @@ fn unit_field(ui: &mut Ui, px: u32, units: Units, comp: u32, label: &str) -> Opt
         Units::PercentOfComp => "%",
     };
     let range = 1.0 / scale..=30000.0 / scale;
-    fields::number(ui, &mut value, range, units.decimals(), unit, label)
+    let unit = format!(" {unit}");
+    fields::plain(ui, &mut value, range, units.decimals(), &unit, label)
         .changed()
         .then(|| ((value * scale).round() as u32).clamp(1, 30000))
 }

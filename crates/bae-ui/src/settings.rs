@@ -540,7 +540,7 @@ impl SettingsDialog {
                     let label = ui.label(tr("Theme name"));
                     ui.add_space(8.0);
                     let width = ui.available_width();
-                    let input = ui.add(text_field(name, width)).labelled_by(label.id);
+                    let input = ui.add(dialog::text_edit(name, width)).labelled_by(label.id);
                     if !input.has_focus() && ui.ctx().memory(|m| m.focused().is_none()) {
                         input.request_focus();
                     }
@@ -1195,7 +1195,7 @@ impl SettingsDialog {
                     // ("Solids" → "纯色"), as BAE names the folder (#206).
                     s = tr(d).to_owned();
                 }
-                let r = ui.add(text_field(&mut s, 144.0).hint_text(a11y_name(p)));
+                let r = ui.add(dialog::text_edit(&mut s, 144.0).hint_text(a11y_name(p)));
                 if r.changed() {
                     self.set(p.key, s);
                 }
@@ -1207,7 +1207,7 @@ impl SettingsDialog {
                 let mut s = ui
                     .data(|d| d.get_temp::<String>(id))
                     .unwrap_or_else(|| draft.str(p.key).to_owned());
-                let r = ui.add(text_field(&mut s, 80.0));
+                let r = ui.add(dialog::text_edit(&mut s, 80.0));
                 if r.changed() && parse_timecode(&s).is_some() {
                     self.set(p.key, s.clone());
                 }
@@ -1332,13 +1332,6 @@ fn tall<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     let out = add(ui);
     ui.spacing_mut().interact_size.y = before;
     out
-}
-
-/// A text field as tall as the dropdowns, `width` wide.
-fn text_field(text: &mut String, width: f32) -> egui::TextEdit<'_> {
-    egui::TextEdit::singleline(text)
-        .desired_width(width)
-        .margin(vec2(8.0, 5.0))
 }
 
 /// Whether the button was clicked, greyed unless `enabled`.

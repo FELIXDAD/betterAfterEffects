@@ -2577,6 +2577,42 @@ fn composition_settings_preview_leaves_no_trace_until_ok() {
     assert_eq!(query::display_name_of(&h.stage, &solid), "Agent");
 }
 
+/// Solid Settings of a layer's solid previews too: the new size shows at
+/// once, Cancel shows the old one and leaves nothing to undo.
+#[test]
+fn solid_settings_preview_and_cancel() {
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    let size = |h: &Harness| {
+        let item = bae_motion::solid::layer_solid(&h.stage, &solid).unwrap();
+        let info = bae_motion::solid::solid_info(&h.stage, &item).unwrap();
+        (info.width, info.height)
+    };
+    let (was, undo) = (size(&h), h.stage.undo_label(&h.author).map(str::to_owned));
+    h.session().lock().selected_layers = vec![solid.clone()];
+    h.action(
+        &mut viewer,
+        Invocation::new(crate::actions::ids::LAYER_SETTINGS),
+    );
+    {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(crate::dialogs::Dialog::SolidSettings(s)) = d.open.as_mut() else {
+            panic!("Solid Settings is not open");
+        };
+        s.values.width = was.0 + 40;
+    }
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    assert!(h.stage.has_preview());
+    assert_eq!(size(&h), (was.0 + 40, was.1));
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(size(&h), was);
+    assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo);
+}
+
 #[test]
 fn composition_settings_follows_the_project_panel_selection() {
     let mut h = Harness::new();

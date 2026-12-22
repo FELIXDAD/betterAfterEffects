@@ -14,9 +14,9 @@ use bae_motion::ResizeAnchor;
 use bae_motion::query::{self, CompInfo};
 use bae_ui::Accessible as _;
 use bae_ui::color_picker::{self, ColorEdit};
-use bae_ui::dialog::{self, Outcome};
+use bae_ui::dialog::{self, LABEL_GAP, Outcome};
 use bae_ui::theme::color;
-use bae_ui::widgets::{HotNumber, menu_dropdown};
+use bae_ui::widgets::menu_dropdown;
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Sense, Ui, vec2};
 use serde_json::json;
@@ -823,7 +823,7 @@ impl CompSettings {
             labeled(ui, "Frame Rate:");
             let mut text = self.fps_text.clone().unwrap_or_else(|| fps_text(v.fps));
             let r = ui
-                .add(fields::boxed(&mut text, 60.0))
+                .add(dialog::text_edit(&mut text, 60.0))
                 .labeled(egui::WidgetType::TextEdit, tr("Frame Rate"));
             if r.changed() {
                 self.fps_text = Some(text.clone());
@@ -1109,8 +1109,6 @@ const LEFT: f32 = 35.0;
 const RIGHT: f32 = 25.0;
 /// Where the Basic tab's labels end.
 const LABEL_END: f32 = 102.0;
-/// Between a label and its control.
-const LABEL_GAP: f32 = 8.0;
 
 /// The Basic tab's labels.
 const BASIC_LABELS: &[&str] = &[
@@ -1130,20 +1128,13 @@ struct Number<'a>(&'a mut f64, RangeInclusive<f64>, &'a str, &'a str);
 
 /// AE's dialogs show a number and its unit without the panels' underline.
 fn number(ui: &mut Ui, Number(value, range, unit, name): Number<'_>) -> egui::Response {
-    let hot = HotNumber::new(value).range(range).decimals(0).suffix(unit);
-    ui.add(hot.label(tr(name)))
+    fields::plain(ui, value, range, 0, unit, tr(name))
 }
 
 /// Width of the widest of the (English) `labels` in the current language.
-fn widest(ui: &Ui, labels: &[&str]) -> f32 {
-    let width = |label: &&str| {
-        let text = tr(label).to_owned();
-        let galley = ui
-            .painter()
-            .layout_no_wrap(text, bae_ui::theme::body(), color::TEXT);
-        galley.size().x
-    };
-    labels.iter().map(width).fold(0.0, f32::max)
+fn widest(ui: &Ui, labels: &[&'static str]) -> f32 {
+    let labels: Vec<&str> = labels.iter().map(|label| tr(label)).collect();
+    dialog::widest(ui, &labels)
 }
 
 /// The part of the dialog's `ui` at (`x`, `y`).
