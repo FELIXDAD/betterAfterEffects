@@ -354,7 +354,7 @@ impl DisplayCache {
             // A smaller budget (the system has less free: an AE plug-in's
             // runners rendering ahead) drops what playback needs last.
             if let (Some(order), Some(scene)) = (order, &self.scene) {
-                make_room_in_play_order(&mut self.ram, scene, order, 0, ram_budget);
+                make_room_in_play_order(&mut self.ram, scene, order, ram_budget);
             }
             self.ram.set_budget(ram_budget);
             let dropped = frames.saturating_sub(self.ram.stats().entries);
@@ -457,8 +457,7 @@ impl PlayOrder {
     }
 }
 
-/// Makes room in `cache` for `incoming` more bytes within its capacity and
-/// `budget` (a smaller budget about to be set) by dropping the frames
+/// Shrink the cache to a smaller budget by dropping the frames
 /// playback needs last. Its own eviction drops the least recently used:
 /// while playing, the frames right ahead of the playhead (those behind it
 /// were just shown). The frame drawn again to fill that gap then pushed out
@@ -468,11 +467,9 @@ fn make_room_in_play_order<T>(
     cache: &mut FrameCache<T>,
     scene: &SceneKey,
     order: PlayOrder,
-    incoming: u64,
     budget: u64,
 ) {
-    let fits =
-        |c: &FrameCache<T>| c.stats().bytes.saturating_add(incoming) <= c.capacity().min(budget);
+    let fits = |c: &FrameCache<T>| c.stats().bytes <= c.capacity().min(budget);
     if fits(cache) {
         return;
     }
@@ -590,6 +587,12 @@ impl Pace {
         Self::mix(&mut self.every, every);
         let latency = now.saturating_duration_since(sent).as_secs_f64();
         Self::mix(&mut self.latency, latency);
+    }
+
+    /// Independent pipeline stages overlap. Sum or end-to-end latency
+    /// would make a real-time preview pay for unnecessary readbacks.
+    fn needs_cache(&self, period: f64) -> bool {
+        self.stages.iter().any(|&cost| cost > period)
     }
 
     /// The frames to draw when one is due every `period` seconds: how many
@@ -868,8 +871,8 @@ impl PlaybackPreview {
             });
         }
         if let Some(demand) = state.demand.as_mut() {
-            // Keep the displayed frame first while the worker fills this batch.
-            let displayed = Some(demand.at);
+            // A live frame may exist only on the GPU. Keep it first for
+            // display and request it again for RAM if the pass includes it.
             demand.times.clear();
             demand.times.push(demand.at);
             demand.display_times = demand.times.len();
@@ -877,8 +880,7 @@ impl PlaybackPreview {
                 (pass.next..limit)
                     .step_by(pass.step as usize)
                     .take(16)
-                    .map(|f| rate.frame_to_time(pass.frame(f)))
-                    .filter(|t| Some(*t) != displayed),
+                    .map(|f| rate.frame_to_time(pass.frame(f))),
             );
             self.shared.changed.notify_one();
         }
@@ -1837,7 +1839,22 @@ fn worker(
                     Work::Wait => {}
                 }
                 // Frames finishing on the GPU or a new demand wake us.
-                state = shared.changed.wait(state).unwrap();
+                if state.queued.is_empty() {
+                    state = shared.changed.wait(state).unwrap();
+                } else {
+                    // A display-only frame has no mapping thread to drive
+                    // its completion when the last submission drains.
+                    let (next, wait) = shared
+                        .changed
+                        .wait_timeout(state, Duration::from_millis(2))
+                        .unwrap();
+                    state = next;
+                    if wait.timed_out() {
+                        drop(state);
+                        gpu.poll();
+                        state = shared.state.lock().unwrap();
+                    }
+                }
             }
         };
         if let Some(cached) = cached {
@@ -2328,15 +2345,33 @@ fn render_worker(
                         report.record(resolution, took);
                     });
                 }
+                // Explicit cache passes and idle filling request storage even
+                // for cheap frames. Live playback only pays for slow frames
+                // while a new frame fits alongside the resident segment.
+                let (eager, display_only) = {
+                    let state = shared.state.lock().unwrap();
+                    if state.shutdown || state.epoch != epoch {
+                        continue;
+                    }
+                    let display_only = state.demand.as_ref().is_some_and(|d| {
+                        PlayOrder::of(d).is_some()
+                            && d.display_times == d.times.len()
+                            && d.idle.is_none()
+                            && (!state.pace.needs_cache(
+                                d.rate.frame_duration().as_seconds() * (f64::from(d.skip) + 1.0),
+                            ) || state.cache.ram.stats().bytes.saturating_add(slot.bytes)
+                                > state.cache.ram.capacity())
+                    });
+                    (
+                        state.demand.as_ref().is_some_and(|d| d.present_on_submit),
+                        display_only,
+                    )
+                };
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
+                    let measure = shared.clone();
                     let (shared, slot) = (shared.clone(), slot.clone());
                     let (scene, deps, reads) = (scene.clone(), deps.clone(), reads.clone());
-                    let eager = {
-                        let state = shared.state.lock().unwrap();
-                        state.epoch == epoch
-                            && state.demand.as_ref().is_some_and(|d| d.present_on_submit)
-                    };
                     let publish_frame = move || {
                         // The UI may show this texture while the cache worker
                         // maps and copies it. Keep the request queued until
@@ -2355,7 +2390,7 @@ fn render_worker(
                                 );
                                 state.cache.frames.set_reads(&scene.key.frame(time), reads);
                             }
-                            publish(&shared, state, Ready { slot, current }, false);
+                            publish(&shared, state, Ready { slot, current }, display_only);
                         }
                     };
                     // The texture's writer has already submitted to this
@@ -2377,6 +2412,12 @@ fn render_worker(
                         *last = now;
                         drop(last);
                         if !timed {
+                            measure
+                                .state
+                                .lock()
+                                .unwrap()
+                                .pace
+                                .stage(DrawStage::Gpu, took);
                             let _ = cost.set(took);
                             report.record(resolution, took);
                         }
@@ -2384,6 +2425,11 @@ fn render_worker(
                             publish_frame();
                         }
                     });
+                }
+                if display_only {
+                    // The GPU callback owns completion. No RAM or disk worker
+                    // may read back this texture or retire its request first.
+                    continue;
                 }
                 let capture = {
                     let state = shared.state.lock().unwrap();
@@ -2529,13 +2575,20 @@ fn deliver(
     let cache = &mut state.cache;
     if let Some(frame) = ram {
         let bytes = frame.bytes();
-        if let Some(order) = order {
-            make_room_in_play_order(&mut cache.ram, &scene.key, order, bytes, u64::MAX);
+        if order.is_none() {
+            cache
+                .ram
+                .insert(key.clone(), frame, bytes, deps.clone(), slot.content_key);
+            cache.ram.set_reads(&key, reads.clone());
+        } else if cache.ram.insert_if_room(
+            key.clone(),
+            frame,
+            bytes,
+            deps.clone(),
+            slot.content_key,
+        ) {
+            cache.ram.set_reads(&key, reads.clone());
         }
-        cache
-            .ram
-            .insert(key.clone(), frame, bytes, deps.clone(), slot.content_key);
-        cache.ram.set_reads(&key, reads.clone());
     }
     if requested && !cache.ram.contains(&key) && !cache.uncached.contains(&time) {
         cache.uncached.push(time);
@@ -2918,6 +2971,17 @@ mod tests {
             last = done;
         }
         pace
+    }
+
+    #[test]
+    fn preview_caches_only_frames_slower_than_the_playback_period() {
+        use super::*;
+        let mut pace = paced(33, 60, 20, 20);
+        assert!(!pace.needs_cache(1.0 / 30.0));
+        assert!(pace.needs_cache(1.0 / 60.0));
+        pace.stage(DrawStage::Gpu, Duration::from_millis(40));
+        assert!(pace.needs_cache(1.0 / 30.0));
+        assert!(!pace.needs_cache(2.0 / 30.0));
     }
 
     #[test]
