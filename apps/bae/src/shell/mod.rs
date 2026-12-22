@@ -3727,8 +3727,8 @@ impl Shell {
             && let Some(report) = &mut self.play_report
             && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
         {
-            let media = self.app.resource::<Arc<bae_media::MediaLibrary>>();
-            match report.next(&mut self.document, session, media.map(Arc::as_ref)) {
+            let media = bae_render::footage::shared_media_library(&view.gpu);
+            match report.next(&mut self.document, session, media.as_deref()) {
                 play_report::Next::Wait => {}
                 play_report::Next::Press(inv) => self.pending.push(inv),
                 play_report::Next::Done(text) => {
