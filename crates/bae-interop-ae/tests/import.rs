@@ -2204,6 +2204,199 @@ fn text_markers_and_offline_footage_round_trip_through_a_new_aep() {
     }
 }
 
+/// A Dropdown Menu Control, whose items are defined in the project, comes back
+/// from BAE's own `.aep`.
+#[test]
+fn a_dropdown_menu_control_round_trips_through_a_new_aep() {
+    assert_fresh_aep_round_trip("t4");
+}
+
+/// An effect a script defined in the project (a pseudo effect), with controls
+/// of every kind, set and at their defaults: the definition and the values go
+/// into a new `.aep` and come back. AE 26.2.1 opens it (`BAE_NEW_AEP_OUT`).
+#[test]
+fn a_pseudo_effect_with_every_control_round_trips() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t4");
+    let slider = |integer: bool, display: &str| ParamKind::Slider {
+        valid_min: -100.0,
+        valid_max: 1000.0,
+        slider_min: 0.0,
+        slider_max: 50.0,
+        precision: if integer { 0 } else { 2 },
+        integer,
+        display: display.into(),
+    };
+    let popup = ParamKind::Popup {
+        options: vec!["左".into(), "Middle".into(), "Right".into()],
+    };
+    let with = |id, name: &str, kind, default| EffectParamDef {
+        default,
+        ..param(id, name, kind)
+    };
+    let relative = |id, name: &str, kind, default| {
+        let mut p = with(id, name, kind, Some(default));
+        p.flags.relative_default = true;
+        p
+    };
+    let color = |c: [f64; 4]| Value::Color(c);
+    let def = EffectDef {
+        match_name: "Pseudo/bae test controls".into(),
+        name: "测试 Controls".into(),
+        category: String::new(),
+        plugin: None,
+        params: vec![
+            with(
+                1,
+                "小数位数",
+                slider(false, "none"),
+                Some(Value::Float(3.5)),
+            ),
+            with(2, "Digits", slider(true, "none"), Some(Value::Int(2))),
+            with(
+                3,
+                "Amount",
+                slider(false, "percent"),
+                Some(Value::Float(50.0)),
+            ),
+            param(4, "Placing", ParamKind::GroupStart),
+            relative(5, "Point", ParamKind::Point, Value::Vec2([0.5, 0.25])),
+            relative(
+                6,
+                "Point 3D",
+                ParamKind::Point3d,
+                Value::Vec3([0.5, 0.5, 0.0]),
+            ),
+            param(7, "", ParamKind::GroupEnd),
+            with(8, "Angle", ParamKind::Angle, Some(Value::Float(30.0))),
+            with(
+                9,
+                "Follow the path",
+                ParamKind::Checkbox,
+                Some(Value::Bool(true)),
+            ),
+            with(
+                10,
+                "Overlay Color",
+                ParamKind::Color,
+                Some(color([1.0, 0.0, 0.0, 1.0])),
+            ),
+            with(11, "Side", popup, Some(Value::Int(2))),
+            param(12, "Layer", ParamKind::Layer),
+            param(13, "Path", ParamKind::Path),
+            param(14, "Reset", ParamKind::Button),
+            with(
+                15,
+                "Left alone",
+                slider(false, "none"),
+                Some(Value::Float(7.0)),
+            ),
+        ],
+        thread_safe: true,
+        gpu: false,
+    };
+    // On the layer that has the dropdown, in its place.
+    let effect = report
+        .comps
+        .iter()
+        .flat_map(|c| {
+            r.stage
+                .prim(&c.child("layers").unwrap())
+                .unwrap()
+                .children()
+        })
+        .filter_map(|l| r.stage.prim(&l.child("effects").unwrap()))
+        .flat_map(|f| f.children())
+        .find(|e| {
+            let name = r.value(e.as_str(), "match_name");
+            name.is_some_and(|n| n.as_str().is_some_and(|n| n.starts_with("Pseudo/")))
+        })
+        .expect("the dropdown");
+    let layer = effect.parent().unwrap().parent().unwrap();
+    let old = r.stage.prim(&effect).unwrap();
+    let mut ops: Vec<bae_model::Op> = old
+        .attr_names()
+        .into_iter()
+        .filter(|a| a.starts_with("param:"))
+        .map(|a| bae_model::Op::SetValue {
+            path: effect.clone(),
+            attr: a.to_owned(),
+            value: None,
+        })
+        .collect();
+    let values = [
+        ("match_name", Value::String(def.match_name.clone())),
+        (
+            "definition",
+            Value::String(serde_json::to_string(&def).unwrap()),
+        ),
+        ("param:0001", Value::Float(12.25)),
+        ("param:0002", Value::Int(6)),
+        ("param:0005", Value::Vec2([10.0, 20.0])),
+        ("param:0006", Value::Vec3([1.0, 2.0, 3.0])),
+        ("param:0008", Value::Float(-90.0)),
+        ("param:0009", Value::Bool(false)),
+        ("param:0010", color([0.0, 0.2, 1.0, 1.0])),
+        ("param:0011", Value::Int(3)),
+        ("param:0012", Value::PrimRef(layer.clone())),
+    ];
+    ops.extend(values.iter().map(|(attr, value)| bae_model::Op::SetValue {
+        path: effect.clone(),
+        attr: (*attr).to_owned(),
+        value: Some(value.clone()),
+    }));
+    r.stage
+        .transact(&r.author, "Controls", |tx| {
+            ops.into_iter()
+                .try_for_each(|op| tx.apply(op))
+                .map_err(|e: bae_model::ModelError| e)
+        })
+        .unwrap();
+    let dir = tempdir();
+    let write = |r: &Run, name: &str| {
+        let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t4"))).unwrap();
+        if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+            std::fs::write(Path::new(&out).join("pseudo_bae.aep"), &bytes).unwrap();
+        }
+        let file = dir.join(name);
+        std::fs::write(&file, bytes).unwrap();
+        file
+    };
+    let mut once = Run::new();
+    let report = once.import(&write(&r, "once.aep"));
+    let effect = report
+        .comps
+        .iter()
+        .map(|c| format!("{c}/layers/controls/effects/Dropdown_Menu_Control"))
+        .find(|e| once.value(e, "match_name").is_some())
+        .unwrap();
+    let read = once.value(&effect, "definition").unwrap();
+    let read: EffectDef = serde_json::from_str(read.as_str().unwrap()).unwrap();
+    assert_eq!(read.name, def.name);
+    assert_eq!(read.params.len(), def.params.len());
+    for (a, b) in def.params.iter().zip(&read.params) {
+        assert_eq!((a.id, &a.name, &a.kind), (b.id, &b.name, &b.kind));
+        assert_eq!(a.default, b.default, "{}", a.name);
+    }
+    for (attr, value) in values.iter().skip(2) {
+        let read = once.value(&effect, attr);
+        match (value, &read) {
+            (Value::PrimRef(_), Some(Value::PrimRef(p))) => {
+                assert!(p.as_str().ends_with("/layers/controls"), "{p}");
+            }
+            _ => assert_eq!(read.as_ref(), Some(value), "{attr}"),
+        }
+    }
+    // Left alone: AE has no stream for them, they are at their defaults.
+    assert_eq!(once.value(&effect, "param:0003"), Some(Value::Float(50.0)));
+    assert_eq!(once.value(&effect, "param:0015"), Some(Value::Float(7.0)));
+    // As AE's own from then on.
+    let twice = write(&once, "twice.aep");
+    assert_reads_back_as("pseudo", &once, &report, &twice, false);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// What a new `.aep` cannot carry yet is found before anything is written,
 /// all of it, each with the comp and layer it is on.
 #[test]
@@ -2225,13 +2418,6 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
         place: place.to_owned(),
         what,
     };
-    assert_eq!(
-        not_writable("t4"),
-        [at(
-            "Effects › controls",
-            Unwritable::PseudoEffect("Dropdown Menu Control".into())
-        )]
-    );
     assert_eq!(
         not_writable("mesh_warp"),
         [at(

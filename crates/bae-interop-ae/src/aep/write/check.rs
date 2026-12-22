@@ -27,9 +27,6 @@ pub enum Unwritable {
     /// out as AE's yet (Mesh Warp's grid, Cryptomatte's and EXtractoR's
     /// settings), or data out of AE's range (more than 16 curve points).
     EffectData(String),
-    /// An effect defined in the project itself (a pseudo effect, such as a
-    /// Dropdown Menu Control).
-    PseudoEffect(String),
     /// An effect parameter of a kind this writer does not know, one BAE's
     /// definition of one of AE's effects lacks, or one only BAE has (set
     /// away from its default).
@@ -73,7 +70,6 @@ impl std::fmt::Display for NotWritable {
             Unwritable::LayerKind(k) => format!("a layer of kind {k}"),
             Unwritable::FootageFormat(e) => format!("footage in .{e} format"),
             Unwritable::EffectData(e) => format!("the data of the effect {e}"),
-            Unwritable::PseudoEffect(e) => format!("the effect {e}, defined in the project"),
             Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
             Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
             Unwritable::MaskFeather(m) => format!("the variable-width feather of {m}"),
@@ -237,10 +233,8 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
             for effect in children(&t.children, "effects") {
                 let mn = string(effect, "match_name").unwrap_or("");
                 let label = name(effect);
-                if crate::aep::is_pseudo(mn) {
-                    push(&here, Unwritable::PseudoEffect(label.to_owned()));
-                    continue;
-                }
+                // A pseudo effect's own (it is defined in the project), or
+                // the app's.
                 let def: Option<bae_model::EffectDef> =
                     string(effect, bae_model::effect::DEFINITION_ATTR)
                         .and_then(|j| serde_json::from_str(j).ok())

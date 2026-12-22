@@ -468,10 +468,6 @@ const ZH: &[(&str, &str)] = &[
         "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
     ),
     (
-        "the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)",
-        "项目里定义的效果“{effect}”（例如下拉菜单控件）",
-    ),
-    (
         "a parameter of the effect “{effect}”",
         "效果“{effect}”的一个参数",
     ),

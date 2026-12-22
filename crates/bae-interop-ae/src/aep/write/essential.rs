@@ -489,12 +489,27 @@ impl<'a> Index<'a> {
 }
 
 impl Index<'_> {
-    /// The effects whose parameters comps publish, each defined once (`EfDf`:
-    /// its matchName and what an instance of it starts with). AE knows an
+    /// The effects whose parameters comps publish and those defined in the
+    /// project itself (pseudo effects), each defined once (`EfDf`: its
+    /// matchName and what an instance of it starts with). AE knows an
     /// override's parameter by them: without, a freshly started AE does not
     /// open a project where the override comes before the effect.
     pub(super) fn effect_definitions(&self) -> Result<Vec<(String, Chunks)>> {
         let mut out: Vec<(String, Chunks)> = Vec::new();
+        let mut layers: Vec<&String> = self.trees.keys().collect();
+        layers.retain(|p| p.contains("/layers/"));
+        layers.sort();
+        for effect in layers
+            .into_iter()
+            .flat_map(|p| children(&self.trees[p].children, "effects"))
+        {
+            let Some(mn) = string(effect, "match_name") else {
+                continue;
+            };
+            if crate::aep::is_pseudo(mn) && !out.iter().any(|(known, _)| known == mn) {
+                out.push((mn.to_owned(), self.definition(effect)?));
+            }
+        }
         let mut comps: Vec<&String> = self.trees.keys().collect();
         comps.retain(|p| p.starts_with("/comps/") && !p.contains("/layers/"));
         comps.sort();
@@ -507,27 +522,30 @@ impl Index<'_> {
                 }) else {
                     continue;
                 };
-                // As it is added: nothing set.
-                let mut fresh = (*on).clone();
-                fresh.children.clear();
-                let kept = ["match_name", bae_model::effect::DEFINITION_ATTR];
-                fresh.spec.attrs.retain(|k, _| kept.contains(&k.as_str()));
-                let timing = Timing {
-                    base: 24_576,
-                    start: 0.,
-                    stretch: 100.,
-                };
-                let size = ([1.; 3], false);
-                let none = |_: &str| None;
-                let (_, stream) =
-                    Chunks::effect(&fresh, &fresh, timing, 0, size, &none, self.defs)?;
-                let mut definition = Chunks::default();
-                definition.match_name(mn);
-                definition.list(b"sspc", stream);
-                out.push((mn.to_owned(), definition));
+                out.push((mn.to_owned(), self.definition(on)?));
             }
         }
         Ok(out)
+    }
+
+    /// The definition of `effect`: it as it is added, nothing set.
+    fn definition(&self, effect: &PrimTree) -> Result<Chunks> {
+        let mut fresh = effect.clone();
+        fresh.children.clear();
+        let kept = ["match_name", bae_model::effect::DEFINITION_ATTR];
+        fresh.spec.attrs.retain(|k, _| kept.contains(&k.as_str()));
+        let timing = Timing {
+            base: 24_576,
+            start: 0.,
+            stretch: 100.,
+        };
+        let size = ([1.; 3], false);
+        let none = |_: &str| None;
+        let (mn, stream) = Chunks::effect(&fresh, &fresh, timing, 0, size, &none, self.defs)?;
+        let mut definition = Chunks::default();
+        definition.match_name(mn);
+        definition.list(b"sspc", stream);
+        Ok(definition)
     }
 }
 
@@ -541,7 +559,10 @@ pub(super) fn define_effects(file: Vec<u8>, effects: Vec<(String, Chunks)>) -> R
     let (mut used, mut defined, mut count) = (Chunks::default(), Chunks::default(), 0);
     for (mn, definition) in effects {
         if !known.contains_key(&mn) {
-            used.leaf(b"pjef", mn.as_bytes());
+            // The plug-ins it needs: a pseudo effect is none.
+            if !crate::aep::is_pseudo(&mn) {
+                used.leaf(b"pjef", mn.as_bytes());
+            }
             defined.list(b"EfDf", definition);
             count += 1;
         }
@@ -550,6 +571,9 @@ pub(super) fn define_effects(file: Vec<u8>, effects: Vec<(String, Chunks)>) -> R
         return Ok(file);
     }
     let file = add_to_header(file, b"EfdG", defined, Some(count))?;
+    if used.0.is_empty() {
+        return Ok(file);
+    }
     add_to_header(file, b"Pefl", used, None)
 }
 
