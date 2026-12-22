@@ -109,6 +109,65 @@ pub(super) fn unknown_content(g: &PrimTree) -> bool {
         && (!g.children.is_empty() || g.spec.prim_type.is_some())
 }
 
+/// Whether AE has layers of `kind`.
+pub(super) fn known_kind(kind: &str) -> bool {
+    matches!(kind, "text" | "shape" | "camera" | "light") || super::needs_source(kind)
+}
+
+fn is_odd(gamma: f64) -> bool {
+    gamma != 2.4 && gamma != 2.2
+}
+
+/// Whether the project has a working gamma AE has not.
+pub(super) fn odd_gamma(doc: &Interchange) -> bool {
+    let project = doc.root("project");
+    project.is_some_and(|p| is_odd(super::number(p, "ae:workingGamma", 2.4)))
+}
+
+/// AE's styles BAE has taken over as its own are in its styles prim; what is
+/// left as AE's properties (`attr`) is Pattern Overlay's, or from an
+/// interchange that does not say which styles are added.
+pub(super) fn kept_styles(attr: &str) -> bool {
+    let path = crate::names::decode(attr).unwrap_or_default();
+    path.first().is_some_and(|s| s.match_name == LAYER_STYLES)
+}
+
+fn pattern_overlay(attr: &str) -> bool {
+    let path = crate::names::decode(attr).unwrap_or_default();
+    let pattern = path.get(1);
+    kept_styles(attr) && pattern.is_some_and(|s| s.match_name == "patternFill/enabled")
+}
+
+/// Whether attribute `k` of effect `mn` is a parameter with a value that
+/// cannot be written: `true` when it is the effect's own data.
+pub(super) fn parameter_problem(mn: &str, k: &str, a: &bae_model::AttrSpec) -> Option<bool> {
+    let id = k.strip_prefix("param:")?;
+    // Its outlines and meshes, in whichever form: the effect's group has them
+    // (`super::puppet`).
+    if mn == crate::aep::puppet::EFFECT && matches!(id, "0006" | "0007") {
+        return None;
+    }
+    let mut values = a.value.iter().chain(a.keyframes.values().map(|k| &k.value));
+    match values.clone().next()? {
+        Value::FloatList(_) | Value::Bytes(_) => {
+            // Each key's data, or the static value's.
+            let param = format!("{mn}-{id}");
+            let bad = values.any(|v| super::streams::custom_data(&param, v).is_err());
+            bad.then_some(true)
+        }
+        Value::Bool(_)
+        | Value::Color(_)
+        | Value::Vec2(_)
+        | Value::Vec3(_)
+        | Value::Float(_)
+        | Value::Int(_)
+        | Value::PrimRef(_) => None,
+        // A layer or path parameter set to None.
+        Value::String(s) if s.is_empty() => None,
+        _ => Some(false),
+    }
+}
+
 fn ty(t: &PrimTree) -> &str {
     t.spec.prim_type.as_ref().map_or("", |p| p.as_str())
 }
@@ -133,54 +192,31 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
     }
     match ty(t) {
         "Project" => {
-            let gamma = super::number(t, "ae:workingGamma", 2.4);
-            if gamma != 2.4 && gamma != 2.2 {
+            if is_odd(super::number(t, "ae:workingGamma", 2.4)) {
                 push(&here, Unwritable::WorkingGamma);
             }
         }
         "Layer" => {
             let kind = string(t, "kind").unwrap_or("solid");
-            if !matches!(
-                kind,
-                "text"
-                    | "shape"
-                    | "camera"
-                    | "light"
-                    | "solid"
-                    | "footage"
-                    | "audio"
-                    | "null"
-                    | "adjustment"
-                    | "pre_comp"
-            ) {
+            if !known_kind(kind) {
                 push(&here, Unwritable::LayerKind(kind.to_owned()));
             }
             // AE's styles BAE has taken over as its own are in its styles prim;
             // what is left as AE's properties is Pattern Overlay's (below), or
             // from an interchange that does not say which styles are added.
-            let styled = |k: &String| {
-                crate::names::decode(k).is_some_and(|p| {
-                    p.first().is_some_and(|s| s.match_name == LAYER_STYLES)
-                        && p.get(1)
-                            .is_none_or(|s| s.match_name != "patternFill/enabled")
-                })
-            };
-            if t.spec.attrs.keys().any(styled) {
+            if t.spec
+                .attrs
+                .keys()
+                .any(|k| kept_styles(k) && !pattern_overlay(k))
+            {
                 push(&here, Unwritable::LayerStyles);
             }
-            let pattern = |k: &String| {
-                crate::names::decode(k).is_some_and(|p| {
-                    p.first().is_some_and(|s| s.match_name == LAYER_STYLES)
-                        && p.get(1)
-                            .is_some_and(|s| s.match_name == "patternFill/enabled")
-                })
-            };
-            if t.spec.attrs.keys().any(pattern) {
+            if t.spec.attrs.keys().any(|k| pattern_overlay(k)) {
                 push(&here, Unwritable::PatternOverlay);
             }
             if let Some(styles) = layer_styles::of(t) {
                 let mut seen = Vec::new();
-                for (problem, style) in layer_styles::not_written(styles) {
+                for (problem, style, _) in layer_styles::not_written(styles) {
                     let what = match problem {
                         Problem::Gradient => Unwritable::StyleGradient(style.to_owned()),
                         Problem::BlendIf => Unwritable::BlendIf,
@@ -213,44 +249,10 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
                     }
                 }
                 for (k, a) in &effect.spec.attrs {
-                    let Some(id) = k.strip_prefix("param:") else {
-                        continue;
-                    };
-                    // Its outlines and meshes, in whichever form: the effect's
-                    // group has them (`super::puppet`).
-                    if mn == crate::aep::puppet::EFFECT && matches!(id, "0006" | "0007") {
-                        continue;
-                    }
-                    let param = format!("{mn}-{id}");
-                    let v = a
-                        .value
-                        .as_ref()
-                        .or_else(|| a.keyframes.values().next().map(|k| &k.value));
-                    match v {
-                        Some(Value::FloatList(_) | Value::Bytes(_)) => {
-                            // Each key's data, or the static value's.
-                            let values =
-                                a.value.iter().chain(a.keyframes.values().map(|k| &k.value));
-                            if values
-                                .into_iter()
-                                .any(|v| super::streams::custom_data(&param, v).is_err())
-                            {
-                                push(&here, Unwritable::EffectData(label.to_owned()));
-                            }
-                        }
-                        Some(
-                            Value::Bool(_)
-                            | Value::Color(_)
-                            | Value::Vec2(_)
-                            | Value::Vec3(_)
-                            | Value::Float(_)
-                            | Value::Int(_)
-                            | Value::PrimRef(_),
-                        )
-                        | None => {}
-                        // A layer or path parameter set to None.
-                        Some(Value::String(s)) if s.is_empty() => {}
-                        Some(_) => push(&here, Unwritable::EffectParameter(label.to_owned())),
+                    match parameter_problem(mn, k, a) {
+                        Some(true) => push(&here, Unwritable::EffectData(label.to_owned())),
+                        Some(false) => push(&here, Unwritable::EffectParameter(label.to_owned())),
+                        None => {}
                     }
                 }
             }

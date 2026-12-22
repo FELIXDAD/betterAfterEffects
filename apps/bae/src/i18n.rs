@@ -493,9 +493,30 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("a layer of kind {kind}", "{kind} 类型的图层"),
     (
-        "Not all of the project would be in the AE file, so it was not saved: {what}. Save it as a .bae project.",
-        "AE 项目文件里会缺少内容，所以没有保存：{what}。请存成 .bae 项目。",
+        "Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.",
+        "AE 项目文件里会缺少内容，所以没有保存（{what}）。请存成 .bae 项目。",
     ),
+    (
+        "Saved, but some keyframes are not in the AE file ({what}). Save a .bae project too, to keep them.",
+        "已保存，但 AE 文件里少了关键帧（{what}）。请再存一份 .bae 项目保留它们。",
+    ),
+    (
+        "Saved. The AE project was written anew this time: what BAE does not know of the old file is only in “{file}”.",
+        "已保存。这次是整份重写的：原来文件里 BAE 不认识的内容只在“{file}”里。",
+    ),
+    (
+        crate::files::WITHOUT_QUESTION,
+        "仍然保存（这些内容不写进去）吗？关闭项目之前，它们还在打开的项目里。",
+    ),
+    ("Save Anyway", "仍然保存"),
+    ("comps", "合成"),
+    ("layers", "图层"),
+    ("effects", "效果"),
+    ("masks", "蒙版"),
+    ("shapes", "形状"),
+    ("text animators", "文字动画"),
+    ("keyframes", "关键帧"),
+    ("the file cannot be read again", "写出的文件读不回来"),
     (
         "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
         "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",

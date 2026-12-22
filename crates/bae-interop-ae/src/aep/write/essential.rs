@@ -75,6 +75,13 @@ pub(super) fn unknown_entry(comp: &PrimTree, path: &str, defs: &Definitions<'_>)
     !entries(comp).iter().all(known)
 }
 
+/// The names of the entries of `comp` (at `path`) that are properties AE has.
+pub(super) fn known_entries(comp: &PrimTree, path: &str, defs: &Definitions<'_>) -> Vec<String> {
+    let known = |t: &&PrimTree| find(comp, path, t, defs).is_some();
+    let entries = entries(comp).into_iter().filter(known);
+    entries.map(|t| t.name.clone()).collect()
+}
+
 fn find<'a>(
     comp: &'a PrimTree,
     comp_path: &str,
