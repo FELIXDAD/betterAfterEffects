@@ -888,6 +888,39 @@ impl Stage {
 
     // ---- sync ----
 
+    /// Two people made the way to something at once, and whoever's goes by
+    /// another name closed the project before they could join them (see
+    /// [`Stage::join_left_twins`]).
+    pub fn has_twins(&self) -> bool {
+        self.sublayers.values().any(Sublayer::has_twins)
+    }
+
+    /// Joins folders, and opinions on a prim, that there are twice in a
+    /// sublayer: until then what is in one of them is in no comp and on no
+    /// layer. Their makers' computers do that when they get the other's; this
+    /// is for a while later, by anybody who may edit. Several may do it at once.
+    pub fn join_left_twins(&mut self) -> Option<StageEvent> {
+        self.end_preview();
+        let (mut changes, mut sublayers) = (Vec::new(), Vec::new());
+        for id in self.layer_stack().to_vec() {
+            let layer = self.sublayers.get_mut(&id).expect("in the stack");
+            let joined = layer.join_left_twins();
+            if !joined.is_empty() {
+                sublayers.push(id);
+                changes.extend(joined);
+            }
+        }
+        (!changes.is_empty()).then(|| {
+            self.publish(StageEvent {
+                origin: EventOrigin::Remote,
+                author: None,
+                sublayers,
+                changes,
+                notes: Vec::new(),
+            })
+        })
+    }
+
     /// Import updates (or a snapshot) for one sublayer from a collaborator.
     /// Import several update blobs for one sublayer in one go: the mirror is rebuilt
     /// once and one event is emitted (use this for bursts of small hub updates).
