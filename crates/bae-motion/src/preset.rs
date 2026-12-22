@@ -86,8 +86,11 @@ fn from_ffx(
             ..Default::default()
         };
         for (attr, spec) in e.params {
-            // Compositing Options (Effect Opacity) stay as AE has them.
-            if bae_interop_ae::aep::is_compositing_attr(&attr) {
+            // Compositing Options (Effect Opacity) stay as AE has them, and
+            // what the plug-in keeps besides its parameters.
+            if bae_interop_ae::aep::is_compositing_attr(&attr)
+                || attr == bae_model::effect::STATE_ATTR
+            {
                 if let Some(v) = spec.value {
                     out.values.insert(attr.clone(), v);
                 }

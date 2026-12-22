@@ -120,7 +120,10 @@ fn compare_attr(
     b: Option<&AttrSpec>,
 ) {
     let Some(b) = b else {
-        errors.push(format!("{place} {attr}: AE has none"));
+        // AE's scripts do not see what a plug-in keeps besides its parameters.
+        if attr != bae_model::effect::STATE_ATTR {
+            errors.push(format!("{place} {attr}: AE has none"));
+        }
         return;
     };
     let source = |s: &AttrSpec| s.expression.as_ref().map(|e| e.source.clone());
