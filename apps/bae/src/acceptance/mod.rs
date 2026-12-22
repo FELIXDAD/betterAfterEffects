@@ -76,6 +76,8 @@ mod responsiveness;
 mod script_services;
 mod settings;
 mod shape_anchor;
+#[cfg(feature = "profile-sync")]
+mod shared_playback;
 mod shortcut_sweep;
 #[cfg(any(target_os = "macos", windows))]
 mod shortcuts_dialog;

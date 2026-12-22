@@ -542,6 +542,12 @@ pub fn local_presence(
     if let Some(session) = session {
         let s = session.lock();
         state.selection = s.selected_layers.clone();
+        let samples = s.drag_samples();
+        if !samples.is_empty() {
+            state
+                .extra
+                .insert("preview".into(), serde_json::json!(samples));
+        }
         state.open = s.open_comps.clone();
         state.playhead = s.active_comp.clone().map(|comp| Playhead {
             time: s.time(&comp),
@@ -674,6 +680,16 @@ pub fn presence_step_with_pointer(
     };
     if sent == state {
         return PresenceStep::Keep;
+    }
+    // An actual release (including cancel) is never delayed. The final
+    // command travels over the durable channel independently.
+    if sent.extra.contains_key("preview") && state.extra.contains_key("preview") {
+        let due = *at + std::time::Duration::from_millis(90).min(pointer_step);
+        return if now < due {
+            PresenceStep::Hold(due)
+        } else {
+            PresenceStep::Send
+        };
     }
     let pointer_moved = match (&sent.pointer, &state.pointer) {
         (Some(a), Some(b)) => a.comp == b.comp && a != b,

@@ -130,7 +130,8 @@ pub struct Entry {
 pub struct Activity {
     seen: BTreeMap<SublayerId, VersionVector>,
     commits: Vec<Commit>,
-    sorted: bool,
+    /// Earliest commit that may have changed the grouping in the last refresh.
+    regroup: usize,
 }
 
 impl Activity {
@@ -143,7 +144,9 @@ impl Activity {
     /// the one read before (another project or line) is read again.
     pub fn update(&mut self, stage: &Stage) -> bool {
         let stack = stage.layer_stack();
-        let before = self.commits.len();
+        let mut fresh = Vec::new();
+        let old_len = self.commits.len();
+        self.regroup = self.commits.len();
         let gone = self.seen.keys().any(|id| !stack.contains(id));
         if gone {
             self.seen.retain(|id, _| stack.contains(id));
@@ -165,25 +168,89 @@ impl Activity {
             }
             let mut walker = Walker::new(doc);
             for span in spans {
-                read_span(doc, id, span, &mut walker, &mut self.commits);
+                // Loro may extend the previous change in place. Re-read it
+                // as a whole, replacing the shorter span already listed.
+                if span.counter.start > 0
+                    && let Some(c) = doc.get_change(ID::new(span.peer, span.counter.start))
+                    && c.id.counter < span.counter.start
+                    && let Some(i) = self
+                        .commits
+                        .iter()
+                        .rposition(|old| old.sublayer == *id && old.id == c.id)
+                {
+                    self.commits.remove(i);
+                    self.regroup = self.regroup.min(i);
+                }
+                read_span(doc, id, span, &mut walker, &mut fresh);
             }
             *seen = now;
         }
-        if self.commits.len() != before {
-            self.sorted = false;
+        let before = self.commits.len();
+        self.commits.extend(fresh);
+        let key = |c: &Commit| (c.at, c.lamport, c.id);
+        if changed {
+            self.regroup = 0;
+            self.commits.sort_by_key(key);
+        } else if self.commits.len() > before {
+            // Every existing commit is in order. Sort just the arrivals and
+            // merge from the first late edit (usually the previous end).
+            self.commits[before..].sort_by_key(key);
+            let first = key(&self.commits[before]);
+            let first_changed = self.commits[..before].partition_point(|c| key(c) <= first);
+            self.regroup = self.regroup.min(first_changed);
+            if first_changed < before {
+                self.commits[first_changed..].sort_by_key(key);
+            }
             changed = true;
         }
-        changed
+        changed || self.regroup < old_len
     }
 
     /// Every entry, newest first.
     pub fn entries(&mut self) -> Vec<Entry> {
-        if !self.sorted {
-            self.commits.sort_by_key(|c| (c.at, c.lamport, c.id));
-            self.sorted = true;
+        let mut out = Vec::new();
+        self.group(0, &mut out);
+        out.reverse();
+        out
+    }
+
+    /// Keep a newest-first list current. Include the group just before
+    /// the first new commit: a drag may extend it, even across batches.
+    /// Use a fresh list with a fresh Activity and refresh them together.
+    pub fn refresh(&mut self, stage: &Stage, entries: &mut Vec<Entry>) {
+        let old_len = self.commits.len();
+        if !self.update(stage) {
+            return;
         }
-        let mut out: Vec<Entry> = Vec::new();
-        for c in &self.commits {
+        if self.regroup == 0 || entries.is_empty() {
+            *entries = self.entries();
+            return;
+        }
+        let mut start = old_len;
+        let remove = entries
+            .iter()
+            .take_while(|e| {
+                if start < self.regroup {
+                    return false;
+                }
+                start = start.saturating_sub(e.edits);
+                true
+            })
+            .count();
+        let mut recent = Vec::new();
+        // Continue the last run without copying all of its old spans.
+        if remove == 1 && self.regroup == old_len {
+            recent.push(entries.remove(0));
+            self.group(old_len, &mut recent);
+        } else {
+            entries.drain(..remove);
+            self.group(start, &mut recent);
+        }
+        entries.splice(..0, recent.into_iter().rev());
+    }
+
+    fn group(&self, from: usize, out: &mut Vec<Entry>) {
+        for c in &self.commits[from..] {
             let span = (c.id.peer, c.id.counter, c.end);
             if let Some(last) = out.last_mut()
                 && same_run(last, c)
@@ -215,8 +282,6 @@ impl Activity {
                 first: (c.id, c.lamport),
             });
         }
-        out.reverse();
-        out
     }
 }
 
@@ -263,7 +328,7 @@ fn read_span(
         let mut touches = Vec::new();
         let mut rollback = false;
         let mut author = None;
-        walker.walk(IdSpan::new(peer, start.max(at), end), |op| {
+        walker.walk(IdSpan::new(peer, start, end), |op| {
             rollback |= op.rollback;
             if author.is_none() {
                 author = op.author.cloned();

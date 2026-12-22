@@ -104,9 +104,7 @@ impl ActivityLog {
             return;
         }
         self.revision = Some(revision);
-        if self.activity.update(stage) {
-            self.entries = self.activity.entries();
-        }
+        self.activity.refresh(stage, &mut self.entries);
     }
 
     /// The selected entry, if it is shown.

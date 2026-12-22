@@ -12,6 +12,8 @@ publish.workspace = true
 workspace = true
 
 [features]
+# Test-only shared-folder latency injector for the ignored desktop benchmark.
+test-nas = []
 # Native file-system notifications for the shared-folder transport (FSEvents,
 # ReadDirectoryChangesW, inotify). Without it the folder is only polled. Off by
 # default so the core stays free of platform APIs; the desktop app enables it.

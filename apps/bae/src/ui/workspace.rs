@@ -744,7 +744,11 @@ impl Workspace {
             self.audio_page_visible = audio_page;
             let mut s = session.lock();
             s.sync_playback(doc.stage());
-            s.tick(std::time::Instant::now());
+            let now = std::time::Instant::now();
+            s.tick(now);
+            if let Some(delay) = s.animate_peers(doc.stage(), now) {
+                ui.ctx().request_repaint_after(delay);
+            }
             if audio_page {
                 let devices = s.output_devices();
                 self.settings.set_audio_output(

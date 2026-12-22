@@ -167,6 +167,7 @@ impl NotesCopier {
 /// backlog), instead of queuing it for the worker, whose failed send would
 /// come back through `recv` as if the link had failed.
 pub struct ThreadedTransport {
+    live: Option<crate::dir::live::Front>,
     tx: Option<Sender<Out>>,
     rx: Receiver<Result<Message, SyncError>>,
     worker: Option<JoinHandle<()>>,
@@ -181,6 +182,16 @@ impl std::fmt::Debug for ThreadedTransport {
 }
 
 impl ThreadedTransport {
+    pub(crate) fn folder(
+        mut dir: crate::DirTransport,
+        tick: Duration,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> std::io::Result<Self> {
+        let live = dir.start_live(wake.clone())?;
+        let mut transport = Self::try_spawn(dir, tick, move || wake())?;
+        transport.live = Some(live);
+        Ok(transport)
+    }
     /// [`Self::try_spawn`], panicking when the thread cannot be started.
     pub fn spawn<T>(inner: T, tick: Duration, on_receive: impl Fn() + Send + 'static) -> Self
     where
@@ -209,6 +220,7 @@ impl ThreadedTransport {
             .name("bae-sync-io".into())
             .spawn(move || run(inner, tick, out_rx, in_tx, on_receive, &shared))?;
         Ok(ThreadedTransport {
+            live: None,
             tx: Some(out_tx),
             rx: in_rx,
             worker: Some(worker),
@@ -262,6 +274,13 @@ impl ThreadedTransport {
         };
         let panicked = worker.join().is_err();
         let mut first = None;
+        if let Some(live) = self.live.take() {
+            while let Some(r) = live.recv() {
+                if let Err(e) = r {
+                    first.get_or_insert(e);
+                }
+            }
+        }
         while let Ok(r) = self.rx.try_recv() {
             if let Err(e) = r {
                 first.get_or_insert(e);
@@ -384,6 +403,11 @@ impl Transport for ThreadedTransport {
     fn send(&mut self, msg: Message) -> Result<(), SyncError> {
         let tx = self.tx.as_ref().ok_or(SyncError::Closed)?;
         check_size(&msg, self.max_message)?;
+        if let Some(live) = &self.live
+            && matches!(&msg, Message::Presence { .. })
+        {
+            return live.send(msg);
+        }
         let len = msg.approx_len();
         self.backlog.queued.fetch_add(len, Ordering::AcqRel);
         {
@@ -407,7 +431,7 @@ impl Transport for ThreadedTransport {
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
         match self.rx.try_recv() {
             Ok(r) => r.map(Some),
-            Err(TryRecvError::Empty) => Ok(None),
+            Err(TryRecvError::Empty) => self.live.as_ref().and_then(|l| l.recv()).transpose(),
             Err(TryRecvError::Disconnected) => Err(SyncError::Closed),
         }
     }

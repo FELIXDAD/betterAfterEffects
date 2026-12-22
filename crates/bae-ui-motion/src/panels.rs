@@ -60,9 +60,7 @@ fn prop_line(
         widgets::clipped_text(ui.painter(), pos2(r.left(), r.center().y), label, theme::body(), color::TEXT, r.width());
         let value = session
             .lock()
-            .scrub
-            .as_ref()
-            .and_then(|s| s.value_for(path, attr))
+            .preview_value(path, attr)
             .cloned()
             .or_else(|| common::current_value(eval.get(cx.stage), stage, path, attr, now));
         if let Some(v) = value {
@@ -317,9 +315,7 @@ fn prop_row(
             common::goto(ui, left + PROP_VALUE);
             let value = session
                 .lock()
-                .scrub
-                .as_ref()
-                .and_then(|s| s.value_for(path, attr))
+                .preview_value(path, attr)
                 .cloned()
                 .or_else(|| common::current_value(eval.get(cx.stage), stage, path, attr, now));
             if let Some(v) = value {

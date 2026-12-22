@@ -9,6 +9,9 @@ repository.workspace = true
 publish.workspace = true
 default-run = "bae"
 
+[features]
+profile-sync = ["bae-sync/test-nas", "bae-ui/profile-panels"]
+
 [[bin]]
 name = "bae"
 path = "src/main.rs"

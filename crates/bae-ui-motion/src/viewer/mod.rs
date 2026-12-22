@@ -1554,6 +1554,7 @@ impl Panel for CompositionViewer {
         }
         let scrub = session.lock().scrub.clone();
         let editing = scrub.is_some()
+            || session.lock().remote_editing()
             || self.nudge.is_some()
             || self.select.drag.is_some()
             || self.type_tool.edited_layer().is_some();
