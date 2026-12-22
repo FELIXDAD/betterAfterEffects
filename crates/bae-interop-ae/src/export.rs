@@ -875,7 +875,11 @@ impl Exporter {
     /// `attr` of the prim at `target` (BAE path) in AE's words.
     fn ae_attr(&self, target: &str, attr: &str) -> Option<String> {
         let ty = self.types.get(target)?;
-        if attr.starts_with(names::PREFIX) || (ty == "Effect" && attr.starts_with("param:")) {
+        // A parameter, and what a media layer shows, go by the same name.
+        if attr.starts_with(names::PREFIX)
+            || (ty == "Effect" && attr.starts_with("param:"))
+            || (ty == "Layer" && attr == "source")
+        {
             return Some(attr.to_owned());
         }
         let m = property_of_attr(ty, attr, self.layout(target))?;

@@ -231,7 +231,7 @@ pub(super) fn plan<'a>(
 }
 
 /// Parameter `id` of effect `mn` as AE names it.
-fn param_name(mn: &str, id: u32) -> String {
+pub(super) fn param_name(mn: &str, id: u32) -> String {
     let own: &[(&str, i32)] = match mn {
         paint::EFFECT => &paint::PARAMS,
         puppet::EFFECT => &puppet::PARAMS,
@@ -343,7 +343,7 @@ fn same(a: &Value, b: &Value) -> bool {
 }
 
 /// A slider's ranges, decimals and unit flags (`PF_ValueDisplayFlag_*`).
-fn slider(p: Option<&EffectParamDef>) -> Option<([f64; 4], u16, u16)> {
+pub(super) fn slider(p: Option<&EffectParamDef>) -> Option<([f64; 4], u16, u16)> {
     match &p?.kind {
         ParamKind::Slider {
             valid_min,
@@ -363,6 +363,23 @@ fn slider(p: Option<&EffectParamDef>) -> Option<([f64; 4], u16, u16)> {
             },
         )),
         _ => None,
+    }
+}
+
+/// A parameter's default as the file has it; a point in the layer's pixels
+/// (`size`).
+pub(super) fn default_value(p: Option<&EffectParamDef>, kind: u8, size: [f64; 3]) -> Option<Value> {
+    let at = |v: [f64; 3]| [v[0] * size[0], v[1] * size[1], v[2] * size[2]];
+    match kind {
+        POINT | POINT_3D => {
+            let [x, y, z] = at(point_default(p, [size[0], size[1]]));
+            Some(match kind {
+                POINT => Value::Vec2([x, y]),
+                _ => Value::Vec3([x, y, z]),
+            })
+        }
+        COLOR => p?.default.clone(),
+        _ => Some(Value::Float(default_number(p))),
     }
 }
 
@@ -513,7 +530,7 @@ fn pard(kind: u8, p: Option<&EffectParamDef>, size: [f64; 2]) -> ([u8; 148], Opt
 
 /// `a` with its values as AE's kind keeps them: checkboxes and popups as
 /// numbers; an expression alone gets the default as its value.
-fn as_kind(a: &AttrSpec, kind: u8, p: Option<&EffectParamDef>) -> AttrSpec {
+pub(super) fn as_kind(a: &AttrSpec, kind: u8, p: Option<&EffectParamDef>) -> AttrSpec {
     let mut a = a.clone();
     let number = |v: &mut Value| {
         if matches!(
@@ -562,6 +579,160 @@ impl Chunks {
         self.list(b"tdbs", prop);
     }
 
+    /// One effect of layer `t` (its matchName and `sspc`), for
+    /// [`Self::effects`].
+    pub(super) fn effect<'e>(
+        effect: &'e PrimTree,
+        t: &PrimTree,
+        timing: Timing,
+        layer: u32,
+        (size, sourced): ([f64; 3], bool),
+        layer_id: &dyn Fn(&str) -> Option<u32>,
+        defs: &dyn EffectDefs,
+    ) -> Result<(&'e str, Self)> {
+        let mn = string(effect, "match_name")
+            .ok_or_else(|| format_error("missing effect match name"))?;
+        // A pseudo effect's own definition (kept from its project), or
+        // the app's.
+        let def: Option<EffectDef> = string(effect, bae_model::effect::DEFINITION_ATTR)
+            .and_then(|j| serde_json::from_str(j).ok())
+            .or_else(|| defs.def(mn));
+        let params = plan(effect, mn, def.as_ref())
+            .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
+        // Not renamed: AE shows the effect's name in its own language
+        // (and expressions name it so); AE keeps the name it showed in
+        // `fnam`.
+        let name = name(effect);
+        let renamed = def.as_ref().is_none_or(|d| d.name != name)
+            && !defs.default_names(mn).iter().any(|n| n == name);
+        let mut stream = Self::default();
+        let mut display = Self::default();
+        display.text(match (&def, renamed) {
+            (_, false) => name,
+            (Some(d), true) => &d.name,
+            (None, true) => mn,
+        });
+        stream.leaf(b"fnam", &display.0);
+        let mut table = Self::default();
+        let mut props = Self::group(if renamed { name } else { "-_0_/-" });
+        if !flag(effect, "enabled", true) {
+            props.0[11] = 0;
+        }
+        // The effect's layer, the parameters, a Paint effect's strokes or
+        // Puppet's pins, and Compositing Options.
+        let group = u32::from(mn == paint::EFFECT || mn == puppet::EFFECT);
+        table.number(b"parn", params.len() as u32 + 2 + group);
+        let source = format!("{mn}-0000");
+        table.match_name(&source);
+        let mut input = [0; 148];
+        input[51] = 2;
+        word(&mut input, 128, u32::MAX);
+        table.leaf(b"pard", &input);
+        let mut src = Self::group("");
+        src.0[11] = 3;
+        let mut info = [0; 124];
+        put(&mut info, 0, [0xdb, 0x99, 0, 1]);
+        info[5] = 1;
+        info[9] = 1;
+        word(&mut info, 12, timing.base);
+        double(&mut info, 16, 0.0001);
+        for at in [24, 32, 40, 48] {
+            double(&mut info, at, 1.);
+        }
+        src.leaf(b"tdb4", &info);
+        src.leaf(b"cdat", &[0; 40]);
+        src.number(b"tdpi", layer);
+        src.number(b"tdps", 0);
+        props.match_name(&source);
+        props.list(b"tdbs", src);
+        for p in &params {
+            let param = param_name(mn, p.id);
+            if param.len() >= 40 {
+                return Err(format_error("effect match name too long"));
+            }
+            table.match_name(&param);
+            let (definition, text) = pard(p.kind, p.def, [size[0], size[1]]);
+            table.leaf(b"pard", &definition);
+            // Levels' and Curves' defaults, as AE lists them.
+            if let Some(default) = super::streams::custom_default(&param) {
+                table.leaf(b"aRbp", &default);
+            }
+            if let Some(text) = text {
+                let mut s = Self::default();
+                s.text(&text);
+                table.leaf(b"pdnm", &s.0);
+            }
+            let value = p.attr.and_then(|a| {
+                a.value
+                    .as_ref()
+                    .or_else(|| a.keyframes.values().next().map(|k| &k.value))
+            });
+            match p.kind {
+                NO_DATA | GROUP_START | GROUP_END | BUTTON => props.row(&param, timing),
+                // A path with no value is written as none where AE would
+                // start it on a mask (Stroke's Path: the first).
+                LAYER | PATH
+                    if p.attr.is_some()
+                        || p.kind == PATH && p.def.is_some_and(|p| p.flags.default_ref != 0) =>
+                {
+                    let (tag, id) = match (p.kind, value) {
+                        (LAYER, Some(Value::PrimRef(r))) => (b"tdpi", layer_id(r.as_str())),
+                        (_, Some(Value::PrimRef(r))) => (b"tdli", mask_id(t, r.as_str())),
+                        (LAYER, _) => (b"tdpi", None),
+                        _ => (b"tdli", None),
+                    };
+                    props.reference(&param, timing, tag, id.unwrap_or(0));
+                }
+                ARBITRARY => {
+                    if let Some(a) = p.attr {
+                        props.custom(&param, a, timing)?;
+                    }
+                }
+                LAYER | PATH => {}
+                kind => {
+                    // Like AE: no stream for a value at its default,
+                    // nor for one shown from the effect's data.
+                    if let Some(a) = p
+                        .attr
+                        .filter(|a| !at_default(a, p.def, [size[0], size[1]]) && !shown(mn, p.id))
+                    {
+                        let a = as_kind(a, kind, p.def);
+                        let range = slider(p.def).map(|(r, _, _)| (r[0], r[1]));
+                        props.effect_value(&param, &a, timing, kind, range, size)?;
+                    }
+                }
+            }
+        }
+        if mn == paint::EFFECT {
+            let mut strokes = [0; 148];
+            strokes[15] = NO_DATA;
+            table.match_name(paint::GROUP);
+            table.leaf(b"pard", &strokes);
+            props.strokes(effect, timing, size, layer, layer_id)?;
+        }
+        if mn == puppet::EFFECT {
+            table.match_name(puppet::GROUP);
+            let mut row = [0; 148];
+            row[15] = NO_DATA;
+            table.leaf(b"pard", &row);
+            let group = super::puppet::group(effect, timing, size, sourced)?;
+            props.subgroup(puppet::GROUP, group);
+        }
+        let builtin = "ADBE Effect Built In Params";
+        table.match_name(builtin);
+        let mut end = [0; 148];
+        end[15] = NO_DATA;
+        table.leaf(b"pard", &end);
+        // Compositing Options: Effect Opacity, the GPU switch.
+        let mut compositing = Self::group("Compositing Options");
+        compositing.attributes(effect, timing, &[builtin])?;
+        props.subgroup(builtin, compositing);
+        stream.list(b"parT", table);
+        stream.list(b"tdgp", props.end());
+        stream.leaf(b"pgui", &[0; 16]);
+        Ok((mn, stream))
+    }
+
     /// The layer's effects; `size`: what point parameters are a fraction
     /// of (the source's size, or the comp's for text and shape layers, which
     /// are not `sourced`);
@@ -581,146 +752,8 @@ impl Chunks {
         }
         let mut parade = Self::group("-_0_/-");
         for effect in effects {
-            let mn = string(effect, "match_name")
-                .ok_or_else(|| format_error("missing effect match name"))?;
-            // A pseudo effect's own definition (kept from its project), or
-            // the app's.
-            let def: Option<EffectDef> = string(effect, bae_model::effect::DEFINITION_ATTR)
-                .and_then(|j| serde_json::from_str(j).ok())
-                .or_else(|| defs.def(mn));
-            let params = plan(effect, mn, def.as_ref())
-                .map_err(|e| format_error(format!("effect {mn}: {e:?}")))?;
-            // Not renamed: AE shows the effect's name in its own language
-            // (and expressions name it so); AE keeps the name it showed in
-            // `fnam`.
-            let name = name(effect);
-            let renamed = def.as_ref().is_none_or(|d| d.name != name)
-                && !defs.default_names(mn).iter().any(|n| n == name);
-            let mut stream = Self::default();
-            let mut display = Self::default();
-            display.text(match (&def, renamed) {
-                (_, false) => name,
-                (Some(d), true) => &d.name,
-                (None, true) => mn,
-            });
-            stream.leaf(b"fnam", &display.0);
-            let mut table = Self::default();
-            let mut props = Self::group(if renamed { name } else { "-_0_/-" });
-            if !flag(effect, "enabled", true) {
-                props.0[11] = 0;
-            }
-            // The effect's layer, the parameters, a Paint effect's strokes or
-            // Puppet's pins, and Compositing Options.
-            let group = u32::from(mn == paint::EFFECT || mn == puppet::EFFECT);
-            table.number(b"parn", params.len() as u32 + 2 + group);
-            let source = format!("{mn}-0000");
-            table.match_name(&source);
-            let mut input = [0; 148];
-            input[51] = 2;
-            word(&mut input, 128, u32::MAX);
-            table.leaf(b"pard", &input);
-            let mut src = Self::group("");
-            src.0[11] = 3;
-            let mut info = [0; 124];
-            put(&mut info, 0, [0xdb, 0x99, 0, 1]);
-            info[5] = 1;
-            info[9] = 1;
-            word(&mut info, 12, timing.base);
-            double(&mut info, 16, 0.0001);
-            for at in [24, 32, 40, 48] {
-                double(&mut info, at, 1.);
-            }
-            src.leaf(b"tdb4", &info);
-            src.leaf(b"cdat", &[0; 40]);
-            src.number(b"tdpi", layer);
-            src.number(b"tdps", 0);
-            props.match_name(&source);
-            props.list(b"tdbs", src);
-            for p in &params {
-                let param = param_name(mn, p.id);
-                if param.len() >= 40 {
-                    return Err(format_error("effect match name too long"));
-                }
-                table.match_name(&param);
-                let (definition, text) = pard(p.kind, p.def, [size[0], size[1]]);
-                table.leaf(b"pard", &definition);
-                // Levels' and Curves' defaults, as AE lists them.
-                if let Some(default) = super::streams::custom_default(&param) {
-                    table.leaf(b"aRbp", &default);
-                }
-                if let Some(text) = text {
-                    let mut s = Self::default();
-                    s.text(&text);
-                    table.leaf(b"pdnm", &s.0);
-                }
-                let value = p.attr.and_then(|a| {
-                    a.value
-                        .as_ref()
-                        .or_else(|| a.keyframes.values().next().map(|k| &k.value))
-                });
-                match p.kind {
-                    NO_DATA | GROUP_START | GROUP_END | BUTTON => props.row(&param, timing),
-                    // A path with no value is written as none where AE would
-                    // start it on a mask (Stroke's Path: the first).
-                    LAYER | PATH
-                        if p.attr.is_some()
-                            || p.kind == PATH
-                                && p.def.is_some_and(|p| p.flags.default_ref != 0) =>
-                    {
-                        let (tag, id) = match (p.kind, value) {
-                            (LAYER, Some(Value::PrimRef(r))) => (b"tdpi", layer_id(r.as_str())),
-                            (_, Some(Value::PrimRef(r))) => (b"tdli", mask_id(t, r.as_str())),
-                            (LAYER, _) => (b"tdpi", None),
-                            _ => (b"tdli", None),
-                        };
-                        props.reference(&param, timing, tag, id.unwrap_or(0));
-                    }
-                    ARBITRARY => {
-                        if let Some(a) = p.attr {
-                            props.custom(&param, a, timing)?;
-                        }
-                    }
-                    LAYER | PATH => {}
-                    kind => {
-                        // Like AE: no stream for a value at its default,
-                        // nor for one shown from the effect's data.
-                        if let Some(a) = p.attr.filter(|a| {
-                            !at_default(a, p.def, [size[0], size[1]]) && !shown(mn, p.id)
-                        }) {
-                            let a = as_kind(a, kind, p.def);
-                            let range = slider(p.def).map(|(r, _, _)| (r[0], r[1]));
-                            props.effect_value(&param, &a, timing, kind, range, size)?;
-                        }
-                    }
-                }
-            }
-            if mn == paint::EFFECT {
-                let mut strokes = [0; 148];
-                strokes[15] = NO_DATA;
-                table.match_name(paint::GROUP);
-                table.leaf(b"pard", &strokes);
-                props.strokes(effect, timing, size, layer, layer_id)?;
-            }
-            if mn == puppet::EFFECT {
-                table.match_name(puppet::GROUP);
-                let mut row = [0; 148];
-                row[15] = NO_DATA;
-                table.leaf(b"pard", &row);
-                let group = super::puppet::group(effect, timing, size, sourced)?;
-                props.subgroup(puppet::GROUP, group);
-            }
-            let builtin = "ADBE Effect Built In Params";
-            table.match_name(builtin);
-            let mut end = [0; 148];
-            end[15] = NO_DATA;
-            table.leaf(b"pard", &end);
-            // Compositing Options: Effect Opacity, the GPU switch.
-            let mut compositing = Self::group("Compositing Options");
-            compositing.attributes(effect, timing, &[builtin])?;
-            props.subgroup(builtin, compositing);
-            stream.list(b"parT", table);
-            stream.list(b"tdgp", props.end());
-            stream.leaf(b"pgui", &[0; 16]);
+            let (mn, stream) =
+                Self::effect(effect, t, timing, layer, (size, sourced), layer_id, defs)?;
             parade.match_name(mn);
             if mn == puppet::EFFECT {
                 // From before this mark AE takes it for the Legacy engine's.

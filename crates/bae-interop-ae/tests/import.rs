@@ -1884,9 +1884,22 @@ fn assert_reads_back_as(name: &str, r: &Run, report: &ImportReport, file: &Path,
                         .zip(default.as_ref())
                         .is_some_and(|(v, d)| same_value(v, d, roots))
             };
+            // An effect by its place: AE renames it.
+            let placed = |r: &Run, a: &bae_model::AttrSpec| {
+                let Some(Value::PrimRef(p)) = &a.value else {
+                    return None;
+                };
+                let (layer, effect) = p.as_str().split_once("/effects/")?;
+                let effects = PrimPath::new(&format!("{layer}/effects")).unwrap();
+                let all = r.stage.children(&effects);
+                let at = all.iter().position(|e| e.name() == effect)?;
+                Some((layer.rsplit('/').next()?.to_owned(), at))
+            };
             for (k, a) in attrs {
                 match t.iter().find(|(n, _)| n == k) {
                     Some((_, b)) if same_attr(a, b, roots) => {}
+                    Some((_, b))
+                        if by_ae && placed(r, a).is_some_and(|p| Some(p) == placed(&back, b)) => {}
                     None if by_ae && at_default(k, a) => {}
                     b => errors.push(format!("{comp}{path} {k}: {a:?} != {b:?}")),
                 }
@@ -2226,9 +2239,122 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
             Unwritable::EffectData("Mesh Warp".into())
         )]
     );
-    let essential = not_writable("t13");
-    assert!(essential.contains(&at("Template", Unwritable::EssentialGraphics)));
-    assert!(essential.contains(&at("Main › instance A", Unwritable::EssentialGraphics)));
+}
+
+/// What a comp publishes and the values pre-comp layers give it come back
+/// from BAE's own `.aep`: AE's projects, with keys, expressions, texts, text
+/// animators, points of every kind of layer and replaced media.
+#[test]
+fn essential_graphics_round_trip_through_a_new_aep() {
+    for name in ["t13", "t32", "t46"] {
+        assert_fresh_aep_round_trip(name);
+    }
+}
+
+/// An edit of a layer's own value goes into AE's own file; the list and the
+/// other values stay AE's.
+#[test]
+fn an_essential_property_edit_goes_into_aes_file() {
+    use bae_interop_ae::{aep, export};
+    let original = fixture_bytes("t46");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "t46.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("t46.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        r
+    };
+    let mut r = open(&original);
+    let defs = ae_defs(&original);
+    let before = export::export(&r.stage, &Default::default());
+    let kinds = PrimPath::new("/Kinds").unwrap();
+    let published = bae_model::essential::properties(&r.stage, &kinds);
+    let named = |name: &str| {
+        let p = published.iter().find(|p| p.name == name).unwrap();
+        p.override_attr()
+    };
+    // One changed, one given to the layer that had none.
+    for (layer, name, value) in [
+        ("/Main/layers/set", "Slider", Value::Float(64.0)),
+        ("/Main/layers/plain", "Rect Size", Value::Vec2([20.0, 30.0])),
+    ] {
+        let params = serde_json::json!({"path": layer, "attr": named(name), "value": value});
+        r.reg
+            .execute(&mut r.stage, &r.author, "attr.set", params)
+            .unwrap();
+    }
+    // An effect the project did not use, published and given another value:
+    // AE knows it by its definition, added to the project's.
+    let blur = "/Kinds/layers/pic/effects/Blur";
+    let entry = "/Kinds/essential/Property_90";
+    let text = |s: &str| Value::String(s.into());
+    let mut create = |path: &str, ty: &str, attrs: Vec<(&str, Value)>| {
+        let mut run = |command: &str, params: serde_json::Value| {
+            r.reg
+                .execute(&mut r.stage, &r.author, command, params)
+                .unwrap_or_else(|e| panic!("{command}: {e}"));
+        };
+        run(
+            "prim.create",
+            serde_json::json!({"path": path, "prim_type": ty}),
+        );
+        for (attr, value) in attrs {
+            run(
+                "attr.set",
+                serde_json::json!({"path": path, "attr": attr, "value": value}),
+            );
+        }
+    };
+    create("/Kinds/layers/pic/effects", "Folder", vec![]);
+    let name = text("ADBE Gaussian Blur 2");
+    create(
+        blur,
+        "Effect",
+        vec![
+            ("match_name", name),
+            ("name", text("Gaussian Blur")),
+            ("param:0001", Value::Float(5.0)),
+        ],
+    );
+    let target = Value::PrimRef(PrimPath::new(blur).unwrap());
+    create(
+        entry,
+        "EssentialProperty",
+        vec![
+            ("target", target),
+            ("target_attr", text("param:0001")),
+            ("name", text("Blurriness")),
+        ],
+    );
+    let own = serde_json::json!({
+        "path": "/Main/layers/plain", "attr": "essential:Property_90", "value": Value::Float(20.0),
+    });
+    r.reg
+        .execute(&mut r.stage, &r.author, "attr.set", own)
+        .unwrap();
+    let published = bae_model::essential::properties(&r.stage, &kinds);
+    assert_eq!(published.len(), 17);
+    let after = export::export(&r.stage, &Default::default());
+    let with_blur = |m: &str| defs(m).or_else(|| effects(m));
+    let bytes = aep::encode_edits(&original, &before, &after, &with_blur).unwrap();
+    // For After Effects to open (`tools/ae/aep_check`).
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("t46_edited.aep"), &bytes).unwrap();
+    }
+    let used = aep::effect_definitions(&bytes).unwrap();
+    assert!(used.contains_key("ADBE Gaussian Blur 2") && used.contains_key("ADBE Ramp"));
+    let back = open(&bytes);
+    // The entries are numbered anew.
+    let again = bae_model::essential::properties(&back.stage, &kinds);
+    assert_eq!(again.len(), published.len());
+    for layer in ["/Main/layers/set", "/Main/layers/plain"] {
+        for (p, q) in published.iter().zip(&again) {
+            let (a, b) = (p.override_attr(), q.override_attr());
+            assert_eq!(p.name, q.name);
+            assert_eq!(back.value(layer, &b), r.value(layer, &a), "{}", p.name);
+            assert_eq!(back.keys(layer, &b), r.keys(layer, &a), "{}", p.name);
+        }
+    }
 }
 
 /// A layer style (here a Drop Shadow, as the reader keeps one from an AE
@@ -2993,37 +3119,22 @@ fn anchor_points_of_every_layer_kind_are_aes() {
     let mut r = Run::new();
     let report = import_aep(&mut r, "t33");
     assert_t33_anchor_points(&r, "/t33_aep");
-    let small = PrimPath::new("/t33_aep/Small").unwrap();
-    let published = bae_model::essential::properties(&r.stage, &small);
-    assert_eq!(published.len(), 3);
-    for p in published {
-        let want = match p.name.as_str() {
-            "Null Anchor" => [21.0, 43.0, 0.0],
-            "Solid Anchor" => [18.0, 27.0, 0.0],
-            _ => [-5.0, 8.0, 0.0],
-        };
-        let own = r.value("/t33_aep/Instance/layers/instance", &p.override_attr());
-        assert_point(own, want, &p.name);
-    }
-    // A new `.aep` cannot hold Essential Graphics yet: without them.
-    for (command, params) in [
-        (
-            "prim.delete",
-            serde_json::json!({"path": "/t33_aep/Instance"}),
-        ),
-        (
-            "prim.delete",
-            serde_json::json!({"path": "/t33_aep/Small/essential"}),
-        ),
-        (
-            "attr.clear",
-            serde_json::json!({"path": "/t33_aep/Small", "attr": "essential_name"}),
-        ),
-    ] {
-        r.reg
-            .execute(&mut r.stage, &r.author, command, params)
-            .unwrap();
-    }
+    // The anchor points a pre-comp layer overrides.
+    let overridden = |r: &Run, root: &str| {
+        let small = PrimPath::new(&format!("{root}/Small")).unwrap();
+        let published = bae_model::essential::properties(&r.stage, &small);
+        assert_eq!(published.len(), 3);
+        for p in published {
+            let want = match p.name.as_str() {
+                "Null Anchor" => [21.0, 43.0, 0.0],
+                "Solid Anchor" => [18.0, 27.0, 0.0],
+                _ => [-5.0, 8.0, 0.0],
+            };
+            let layer = format!("{root}/Instance/layers/instance");
+            assert_point(r.value(&layer, &p.override_attr()), want, &p.name);
+        }
+    };
+    overridden(&r, "/t33_aep");
     let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
     let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t33"))).unwrap();
     // For After Effects to read back (tools/ae/aep_check).
@@ -3039,6 +3150,7 @@ fn anchor_points_of_every_layer_kind_are_aes() {
         format!("{}{}", again.folder, report.folder)
     };
     assert_t33_anchor_points(&back, &root);
+    overridden(&back, &root);
     if keep.is_none() {
         std::fs::remove_dir_all(&dir).ok();
     }

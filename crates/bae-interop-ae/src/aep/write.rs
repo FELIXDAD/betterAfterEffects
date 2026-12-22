@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 mod ae_params;
 mod check;
 mod effects;
+mod essential;
 mod layer_styles;
 mod paint;
 mod property;
@@ -588,6 +589,9 @@ impl<'a> Index<'a> {
                 l,
             );
         }
+        if let Some(list) = self.essential_list(path, t)? {
+            out.list(b"CIF3", list);
+        }
         Ok(())
     }
 
@@ -916,6 +920,7 @@ impl<'a> Index<'a> {
                 root.subgroup(mn, group);
             }
         }
+        self.overrides(t, timing, id, &mut root)?;
         out.list(b"tdgp", root.end());
         out.list(b"Gide", guides());
         Ok(out)
@@ -1634,7 +1639,9 @@ pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
     if !problems.is_empty() {
         return Err(Error::NotWritable(problems));
     }
-    encode_index(doc, Index::new(doc, defs)?)
+    let index = Index::new(doc, defs)?;
+    let effects = index.effect_definitions()?;
+    essential::define_effects(encode_index(doc, index)?, effects)
 }
 
 /// Unchanged effect streams, assets and text runs can contain opaque data.
@@ -1653,11 +1660,13 @@ pub fn encode_edits(
     for (path, tree) in &old.trees {
         new.peers.insert(old.ids[path], tree);
     }
-    super::patch(
+    let effects = new.effect_definitions()?;
+    let edited = super::patch(
         original,
         &encode_index(before, old)?,
         &encode_index(after, new)?,
-    )
+    )?;
+    essential::define_effects(edited, effects)
 }
 
 fn encode_index(doc: &Interchange, mut index: Index<'_>) -> Result<Vec<u8>> {
