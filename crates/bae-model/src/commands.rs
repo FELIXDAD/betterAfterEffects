@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::asset::AssetFile;
 use crate::attr::{Expression, Keyframe};
+use crate::child_order::Place;
 use crate::command::{Command, CommandError, CommandRegistry};
 use crate::error::ModelError;
 use crate::ids::SublayerId;
@@ -141,6 +142,7 @@ impl Command for CreatePrim {
             prim_type: Some(p.prim_type),
             index: p.index,
         })?;
+        tx.place_child(&p.path, p.index.map_or(Place::Last, Place::At));
         Ok(PathOutput { path: p.path })
     }
 }
@@ -258,14 +260,6 @@ pub fn move_everywhere(
         }
         .into());
     }
-    if let Some(index) = index
-        && from.parent().as_ref() == Some(&new_parent)
-    {
-        let mut children = tx.stage().children(&new_parent);
-        children.retain(|c| c != from);
-        children.insert(index.min(children.len()), to.clone());
-        tx.order_children(&new_parent, &children);
-    }
     for id in sublayers_with_spec(tx, from) {
         tx.ensure_spec_in(&id, &new_parent)?;
         tx.apply_to(
@@ -279,6 +273,12 @@ pub fn move_everywhere(
         if from != to && id.is_agent_proposal() {
             move_notes(tx, &id, from, to)?;
         }
+    }
+    if from != to {
+        tx.forget_place(from);
+    }
+    if let Some(index) = index {
+        tx.place_child(to, Place::At(index));
     }
     Ok(())
 }

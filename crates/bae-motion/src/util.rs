@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use bae_model::schema;
 use bae_model::{
-    AttrSpec, CommandError, ModelError, Op, PrimPath, PrimSpec, PrimTree, PrimType, Specifier,
-    Stage, Transaction, Value,
+    AttrSpec, CommandError, ModelError, Op, Place, PrimPath, PrimSpec, PrimTree, PrimType,
+    Specifier, Stage, Transaction, Value,
 };
 
 pub(crate) fn fail(msg: impl Into<String>) -> CommandError {
@@ -58,6 +58,28 @@ pub(crate) fn create(
         prim_type: Some(ty),
         index,
     })?;
+    tx.place_child(path, index.map_or(Place::Last, Place::At));
+    Ok(())
+}
+
+/// Adds the subtree `tree` at `path` (its parent exists) in one op, at `index`
+/// in the edit target and at `place` among all its siblings.
+pub(crate) fn insert(
+    tx: &mut Transaction<'_>,
+    path: &PrimPath,
+    tree: PrimTree,
+    index: Option<usize>,
+    place: Place<'_>,
+) -> Result<(), CommandError> {
+    if let Some(parent) = path.parent() {
+        tx.ensure_spec(&parent)?;
+    }
+    tx.apply(Op::RestorePrim {
+        path: path.clone(),
+        tree,
+        index,
+    })?;
+    tx.place_child(path, place);
     Ok(())
 }
 

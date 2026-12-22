@@ -42,6 +42,7 @@ mod value;
 
 pub use asset::{AssetFile, AssetResolver, PathMapping, Resolution};
 pub use attr::{AttrSpec, Ease, Expression, Interpolation, Keyframe, KeyframeFlags};
+pub use child_order::Place;
 pub use command::{
     BY_ITSELF, Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand,
     PREVIEW, UNDO_GROUP, take_by_itself, take_preview, take_undo_group,

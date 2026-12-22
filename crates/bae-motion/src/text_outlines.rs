@@ -26,7 +26,7 @@
 use std::collections::BTreeMap;
 
 use bae_model::{
-    AttrSpec, Command, CommandError, LayerKind, Op, PrimPath, PrimSpec, PrimTree, PrimType,
+    AttrSpec, Command, CommandError, LayerKind, Place, PrimPath, PrimSpec, PrimTree, PrimType,
     Specifier, Stage, Time, Transaction, Value,
 };
 use bae_text::{CharOutline, FontSystem};
@@ -36,7 +36,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::layer::{CreateLayer, CreateLayerParams, NewLayerDefaults};
 use crate::query;
-use crate::util::{child, composed_tree, ensure_unlocked, fail, retarget_refs, set, write_attr};
+use crate::util::{
+    child, composed_tree, ensure_unlocked, fail, insert, retarget_refs, set, write_attr,
+};
 
 /// Attribute: the text layer's Per-character 3D (AE `TextLayer.threeDPerChar`).
 pub const PER_CHAR_3D: &str = "text:per_char_3d";
@@ -251,15 +253,7 @@ fn char_group(c: &CharOutline, text: &str, prim_name: String) -> PrimTree {
 
 /// Adds the subtree `tree` at `path` (its parent exists) in one op.
 fn restore(tx: &mut Transaction<'_>, path: &PrimPath, tree: PrimTree) -> Result<(), CommandError> {
-    if let Some(parent) = path.parent() {
-        tx.ensure_spec(&parent)?;
-    }
-    tx.apply(Op::RestorePrim {
-        path: path.clone(),
-        tree,
-        index: None,
-    })?;
-    Ok(())
+    insert(tx, path, tree, None, Place::Last)
 }
 
 /// Copies the opinions on `attrs` of `from` to `to` (keyframes and expressions

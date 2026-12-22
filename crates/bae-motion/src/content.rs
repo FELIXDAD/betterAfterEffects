@@ -4,7 +4,7 @@
 //! another layer, Delete removes them. Each is one command, one undo step.
 
 use bae_model::{
-    Command, CommandError, Op, PrimPath, PrimTree, PrimType, Stage, Time, Transaction, Value,
+    Command, CommandError, Place, PrimPath, PrimTree, PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -92,12 +92,8 @@ fn insert(
         parent,
         &query::unique_child_name(tx.stage(), parent, &query::sanitize_name(&name)),
     )?;
-    tx.ensure_spec(parent)?;
-    tx.apply(Op::RestorePrim {
-        path: path.clone(),
-        tree,
-        index,
-    })?;
+    let place = index.map_or(Place::Last, Place::At);
+    crate::util::insert(tx, &path, tree, index, place)?;
     set(tx, &path, "name", Value::String(name))?;
     Ok(path)
 }
@@ -316,14 +312,11 @@ fn move_in(
     index: Option<usize>,
 ) -> Result<Vec<PrimPath>, CommandError> {
     let mut out = Vec::new();
-    tx.ensure_spec(parent)?;
     for (k, (name, tree)) in trees.into_iter().enumerate() {
         let path = child(parent, &query::unique_child_name(tx.stage(), parent, &name))?;
-        tx.apply(Op::RestorePrim {
-            path: path.clone(),
-            tree,
-            index: index.map(|i| i + k),
-        })?;
+        let index = index.map(|i| i + k);
+        let place = index.map_or(Place::Last, Place::At);
+        crate::util::insert(tx, &path, tree, index, place)?;
         out.push(path);
     }
     Ok(out)

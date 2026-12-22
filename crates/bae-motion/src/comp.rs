@@ -2,14 +2,14 @@
 //! `comp.set_work_area`, `comp.trim_to_work_area`, `folder.create`.
 
 use bae_model::{
-    AttrSpec, Command, CommandError, FrameRate, Op, PrimPath, PrimType, Time, Transaction, Value,
+    AttrSpec, Command, CommandError, FrameRate, Place, PrimPath, PrimType, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::query::{self, COMPS_FOLDER};
 use crate::util::{
-    child, composed_tree, create, ensure_folder, fail, retarget_refs, set, write_attr,
+    child, composed_tree, create, ensure_folder, fail, insert, retarget_refs, set, write_attr,
 };
 
 /// The frame rates a composition can have, as in AE 26: 1 to 999 fps.
@@ -63,12 +63,7 @@ impl Command for DuplicateItems {
                 .sublayer(tx.target())
                 .and_then(|s| s.child_index(item))
                 .map(|i| i + 1);
-            tx.ensure_spec(&folder)?;
-            tx.apply(Op::RestorePrim {
-                path: path.clone(),
-                tree,
-                index,
-            })?;
+            insert(tx, &path, tree, index, Place::Below(item))?;
             set(tx, &path, "name", Value::String(name))?;
             out.push(path);
         }

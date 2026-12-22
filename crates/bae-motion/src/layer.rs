@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use bae_anim::glam::DVec3;
 use bae_model::{
-    AttrSpec, Command, CommandError, Keyframe, LayerKind, ModelError, Op, PrimPath, PrimType,
-    Stage, TextDocument, Time, Transaction, Value,
+    AttrSpec, Command, CommandError, Keyframe, LayerKind, ModelError, Op, Place, PrimPath,
+    PrimType, Stage, TextDocument, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::query::{self, SOLIDS_FOLDER};
 use crate::reparent::{ParentSpace, keep_in_place};
 use crate::util::{
-    child, composed_tree, create, ensure_folder, ensure_unlocked, fail, map_refs, retarget_refs,
-    set, write_attr,
+    child, composed_tree, create, ensure_folder, ensure_unlocked, fail, insert, map_refs,
+    retarget_refs, set, write_attr,
 };
 
 /// Output of commands that create one layer.
@@ -327,6 +327,7 @@ impl Command for CreateLayer {
             .sublayer(tx.target())
             .map_or(0, |s| s.children(&folder).len());
         create(tx, &path, PrimType::LAYER, Some(index.min(siblings)))?;
+        tx.place_child(&path, Place::At(index));
         set(tx, &path, "kind", Value::Enum(kind.as_str().to_owned()))?;
         set(tx, &path, "name", Value::String(name.clone()))?;
         let label = p
@@ -893,12 +894,11 @@ pub(crate) fn duplicate_layer_at(
         .sublayer(tx.target())
         .and_then(|s| s.child_index(layer))
         .map(|i| i + usize::from(below));
-    tx.ensure_spec(&folder)?;
-    tx.apply(Op::RestorePrim {
-        path: new_path.clone(),
-        tree,
-        index,
-    })?;
+    let place = match below {
+        true => Place::Below(layer),
+        false => Place::Above(layer),
+    };
+    insert(tx, &new_path, tree, index, place)?;
     set(tx, &new_path, "name", Value::String(new_name))?;
     Ok(new_path)
 }
@@ -980,14 +980,11 @@ impl Command for PasteLayers {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         tx.stage().require_prim(&p.comp)?;
         let folder = query::layers_folder(&p.comp);
-        let start = match &p.above {
-            Some(above) => tx
-                .stage()
-                .sublayer(tx.target())
-                .and_then(|s| s.child_index(above))
-                .unwrap_or(0),
-            None => 0,
-        };
+        let start = p.above.as_ref().and_then(|above| {
+            let layer = tx.stage().sublayer(tx.target())?;
+            layer.child_index(above)
+        });
+        let start = start.unwrap_or(0);
         // New paths first, so links between the pasted layers can follow them.
         let stage = tx.stage();
         let mut names = CopyNames::new(&folder);
@@ -1008,8 +1005,7 @@ impl Command for PasteLayers {
             let (from, to) = target.self_and_ancestors().find_map(|up| moved.get(up))?;
             target.reparent(from, to)
         };
-        tx.ensure_spec(&folder)?;
-        let mut paths = Vec::new();
+        let mut paths = Vec::<PrimPath>::new();
         for (i, (c, (new_path, new_name))) in p.layers.iter().zip(&new).enumerate() {
             let mut tree = c.tree.clone();
             tree.name = new_path.name().to_owned();
@@ -1017,11 +1013,12 @@ impl Command for PasteLayers {
             if c.path.parent().as_ref() != Some(&folder) {
                 drop_refs_into(&mut tree, c.path.parent().as_ref());
             }
-            tx.apply(Op::RestorePrim {
-                path: new_path.clone(),
-                tree,
-                index: Some(start + i),
-            })?;
+            let place = match (paths.last(), &p.above) {
+                (Some(last), _) => Place::Below(last),
+                (None, Some(above)) => Place::Above(above),
+                (None, None) => Place::At(0),
+            };
+            insert(tx, new_path, tree, Some(start + i), place)?;
             set(tx, new_path, "name", Value::String(new_name.clone()))?;
             paths.push(new_path.clone());
         }
