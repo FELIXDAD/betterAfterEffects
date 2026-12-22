@@ -152,7 +152,7 @@ enum Kind {
     Text,
     Media,
     /// An effect parameter: AE's kind and its definition.
-    Param(u8, Option<EffectParamDef>),
+    Param(u8, Option<Box<EffectParamDef>>),
     /// Any other property.
     Plain,
 }
@@ -330,7 +330,7 @@ impl<'a> Index<'a> {
             }
             (Kind::Param(_, def), Some(Value::Float(_) | Value::Int(_))) => {
                 twice(out, 2, &number.to_be_bytes());
-                let slider = effects::slider(def.as_ref()).map(|(r, ..)| [r[2], r[3]]);
+                let slider = effects::slider(def.as_deref()).map(|(r, ..)| [r[2], r[3]]);
                 range(out, slider.unwrap_or([0., 100.]));
             }
             (_, Some(Value::Color(color))) => {
@@ -392,7 +392,7 @@ impl<'a> Index<'a> {
             .ok_or_else(|| format_error(format!("effect {mn} has no parameter {id}")))?;
         let [_, size] = self.sizes(p.layer, comp)?;
         let own = now.or_else(|| effects::default_value(def.as_ref(), kind, size));
-        Ok((Kind::Param(kind, def), own))
+        Ok((Kind::Param(kind, def.map(Box::new)), own))
     }
 
     /// What pre-comp layer `t` gives the properties of the comp it shows.
@@ -468,8 +468,8 @@ impl<'a> Index<'a> {
         match kind {
             Kind::Text => out.source_text("ADBE EP Text Document", a, timing, layer)?,
             Kind::Param(kind, def) => {
-                let a = effects::as_kind(a, kind, def.as_ref());
-                let range = effects::slider(def.as_ref()).map(|(r, _, _)| (r[0], r[1]));
+                let a = effects::as_kind(a, kind, def.as_deref());
+                let range = effects::slider(def.as_deref()).map(|(r, _, _)| (r[0], r[1]));
                 out.effect_value(mn, &a, timing, kind, range, size)?;
             }
             Kind::Media | Kind::Plain => {
