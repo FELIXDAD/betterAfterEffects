@@ -6,7 +6,10 @@ use crate::{
     query,
     util::{ensure_unlocked, fail, set, write_attr},
 };
-use bae_anim::glam::{DMat3, DQuat, DVec3, EulerRot};
+use bae_anim::{
+    LayerTiming,
+    glam::{DMat3, DQuat, DVec3, EulerRot},
+};
 use bae_model::{
     AttrSpec, Command, CommandError, Keyframe, PrimPath, Stage, Time, Transaction, Value,
     effect::camera_tracks,
@@ -21,13 +24,30 @@ const TEXT_SIZE: f64 = 36.;
 pub(super) const GROUND: &str = "tracker:ground";
 /// The camera made from the solution.
 pub const CAMERA: &str = "tracker:camera";
+/// The reconstruction, its frames at the times the layer shows them now: the
+/// last one first when the layer was turned around.
 pub fn solution(stage: &Stage, fx: &PrimPath) -> Result<Solution, CommandError> {
     let Some(Value::Bytes(data)) =
         query::attr_spec(stage, fx, SOLUTION).and_then(|s| s.value.as_ref())
     else {
         return Err(fail("Camera has not been solved"));
     };
-    serde_json::from_slice(data).map_err(|e| fail(e.to_string()))
+    let mut solve: Solution = serde_json::from_slice(data).map_err(|e| fail(e.to_string()))?;
+    if let Some(Value::FloatList(timing)) = super::attr(stage, fx, super::TIMING)
+        && let [start, stretch] = timing[..]
+    {
+        let now = query::key_timing(stage, fx);
+        let start_time = Time(start as i64);
+        let then = LayerTiming {
+            start_time,
+            stretch,
+            ..now
+        };
+        for f in &mut solve.frames {
+            f.time = query::moved_time(f.time, &then, &now);
+        }
+    }
+    Ok(solve)
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq)]
@@ -176,13 +196,11 @@ impl Command for Attach {
         let info =
             query::comp_info(tx.stage(), &comp).ok_or_else(|| fail("Missing composition"))?;
         let mut solve = solution(tx.stage(), &p.effect)?;
-        let index = solve
-            .frames
-            .partition_point(|f| f.time <= p.time)
-            .saturating_sub(1);
+        // The frame shown at the current time, or the nearest after it.
         let frame = solve
             .frames
-            .get(index)
+            .iter()
+            .min_by_key(|f| (f.time > p.time, f.time.0.abs_diff(p.time.0)))
             .ok_or_else(|| fail("Missing solved frame"))?;
         if p.action != Action::Camera && p.points.is_empty()
             || p.points
