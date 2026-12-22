@@ -44,6 +44,8 @@
 
 ## 进度
 
+- [x] 视频方向：MOV / MP4 的旋转与镜像同时应用于素材尺寸、像素长宽比、CPU 解码和 GPU 预览，Windows 也读取系统方向标记。
+
 - 2026-12-20，Windows 导入 H.264 High 4:2:2 10 位素材时，读取序列参数集中的色度采样和位深，提示先转成 ProRes 或 H.264 4:2:0。已有工程里的素材在媒体库打开时记为无法读取。实测 Media Foundation 能协商 NV12，却在读取首帧时失败，打开时只看输出格式会漏掉这种素材。
 - [x] 素材解码失败不再“悄悄输出彩条”（2026-12-20）：某一帧的素材读不出来（文件缺失、系统没有的编码、解码器在某一帧失败，例如 Windows Media Foundation 的 `CopyDecodedFrame failed (0x80004005)`）时，预览照旧画彩条，但会记下文件、图层和解码器给的原因；导出按文件和原因汇总成带帧号的警告（`ExportReport::failed_footage`），`bae render` 的 JSON 报告列出 `failed_footage`（`file`、`layers`、`message`、`frames`），退出码是 2（和插件失败一样）；渲染队列的项显示“完成（有警告）”，原因写在项下面，也写进渲染日志。
 

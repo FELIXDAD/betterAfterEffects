@@ -61,6 +61,7 @@ mod meta;
 pub mod mix;
 pub mod mov_animation;
 mod mp4;
+mod orientation;
 pub mod pcm;
 pub mod playback;
 mod prores;
@@ -89,6 +90,7 @@ pub use meta::{
     MatrixCoefficients, MediaInfo, MediaKind, PixelAspect, SampleType, SequenceInfo,
     TransferFunction, VideoInfo,
 };
+pub use orientation::Orientation;
 pub use sequence::{ImageSequence, ImageSequenceSource, detect_sequence};
 pub use source::{MediaError, MediaFormat, MediaFormats, MediaSource, OpenOptions, SequenceMode};
 pub use time::{FrameRate, Time, Timecode};

@@ -108,6 +108,7 @@ impl MediaFormat for MediaFoundationFormat {
 struct Source {
     reader: IMFSourceReader,
     info: MediaInfo,
+    display: crate::orientation::Display,
     rate: FrameRate,
     start: i64,
     next: Option<i64>,
@@ -282,7 +283,16 @@ impl Source {
             if !crate::time::is_valid_rate(rate) {
                 return Err(MediaError::decode(path, "missing video frame rate"));
             }
-            let (start, duration) = match crate::mp4::video_range(path) {
+            let moov = crate::mp4::read_moov(path);
+            let orientation = moov
+                .as_deref()
+                .and_then(crate::mp4::orientation)
+                .unwrap_or_else(|| {
+                    crate::Orientation::clockwise(
+                        native.GetUINT32(&MF_MT_VIDEO_ROTATION).unwrap_or(0),
+                    )
+                });
+            let (start, duration) = match moov.as_deref().and_then(crate::mp4::video_range) {
                 Some(range) => range,
                 None => (
                     0,
@@ -322,6 +332,7 @@ impl Source {
             };
             Ok(Self {
                 reader,
+                display: crate::orientation::Display::new(&info, orientation),
                 info,
                 rate,
                 start,
@@ -471,6 +482,7 @@ impl Source {
         let video = self.info.video.as_ref().unwrap();
         let (converted, index) = gpu.convert_yuv_submitted(
             &YuvTextures {
+                orientation: self.display.orientation,
                 luma: &frame.luma,
                 chroma: &frame.chroma,
                 format: frame.format,
@@ -828,7 +840,7 @@ fn audio_streams(reader: &IMFSourceReader, path: &Path) -> windows::core::Result
 
 impl MediaSource for Source {
     fn info(&self) -> &MediaInfo {
-        &self.info
+        self.display.info(&self.info)
     }
 
     /// From the video track's sample table, mapped to frames like the
@@ -857,7 +869,7 @@ impl MediaSource for Source {
             .ok_or_else(|| {
                 MediaError::decode(&self.info.path, "decoder frame smaller than the picture")
             })?;
-        Ok(CpuFrame {
+        Ok(self.display.orientation.frame(CpuFrame {
             width: video.width,
             height: video.height,
             format,
@@ -869,7 +881,7 @@ impl MediaSource for Source {
                 ..video.color.clone()
             },
             pixel_aspect: video.pixel_aspect,
-        })
+        }))
     }
 
     fn preroll_frame(&mut self, request: &FrameRequest, gpu: &MediaGpu) -> Option<GpuFrame> {
@@ -931,6 +943,7 @@ impl MediaSource for Source {
             video.height,
             &video.color,
             video.pixel_aspect,
+            self.display.orientation,
             request,
         )
     }
