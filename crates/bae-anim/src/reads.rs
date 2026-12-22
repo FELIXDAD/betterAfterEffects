@@ -80,6 +80,49 @@ impl ExprRead {
     }
 }
 
+/// Expression dependencies of one evaluated frame, including nested scopes.
+/// Each sample also carries its property-local time for Change::AttrChanged.
+#[derive(Debug, Default)]
+pub struct FrameReads {
+    pub(crate) evaluated: bool,
+    pub(crate) unknown: bool,
+    pub(crate) samples: Vec<(ExprRead, Option<Time>)>,
+}
+
+impl FrameReads {
+    /// A frame that used untracked inputs, e.g. a renderer's temporal samples.
+    pub fn untracked() -> Self {
+        Self {
+            unknown: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether this edit could change the result of an expression on this frame.
+    /// Name and index resolution can change even for an expression that only
+    /// read its own index. Key lists and timing metadata have no sample time.
+    pub fn touched_by(&self, change: &Change) -> bool {
+        if self.unknown || !self.evaluated {
+            return self.unknown;
+        }
+        let Change::AttrChanged { path, attr, range } = change else {
+            return true;
+        };
+        if attr == l::NAME {
+            return true;
+        }
+        self.samples.iter().any(|(read, local)| {
+            if !read.touched_by(change) {
+                return false;
+            }
+            if path.is_prefix_of(&read.prim) && TIMING.contains(&attr.as_str()) {
+                return true;
+            }
+            local.is_none_or(|t| range.contains(t))
+        })
+    }
+}
+
 /// Whether any change of `changes` may alter any of `reads`.
 pub fn reads_touched<'a>(
     reads: &[ExprRead],

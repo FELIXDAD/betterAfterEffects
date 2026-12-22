@@ -75,6 +75,7 @@ pub struct FrameKey {
 
 #[derive(Debug)]
 struct Entry<T> {
+    reads: Option<std::sync::Arc<bae_anim::FrameReads>>,
     value: T,
     history: bool,
     bytes: u64,
@@ -382,6 +383,7 @@ impl<T> FrameCache<T> {
         self.entries.insert(
             key,
             Entry {
+                reads: None,
                 history,
                 value,
                 bytes,
@@ -522,6 +524,29 @@ impl<T> FrameCache<T> {
         }
     }
 
+    /// The expression inputs for this evaluation. Replace them even if
+    /// the pixels match: switching branches can give the same value today.
+    pub fn set_reads(&mut self, key: &FrameKey, reads: std::sync::Arc<bae_anim::FrameReads>) {
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.reads = Some(reads);
+        }
+    }
+
+    /// Confirmed pixels can now come from different layers or sample times.
+    pub fn confirm_with(
+        &mut self,
+        key: &FrameKey,
+        deps: &[Dependency],
+        reads: std::sync::Arc<bae_anim::FrameReads>,
+    ) {
+        if let Some(entry) = self.entries.get_mut(key) {
+            entry.suspect = false;
+            entry.deps.clear();
+            entry.deps.extend_from_slice(deps);
+            entry.reads = Some(reads);
+        }
+    }
+
     /// The frame's content key was found unchanged: it is served again.
     pub fn confirm(&mut self, key: &FrameKey) {
         if let Some(entry) = self.entries.get_mut(key) {
@@ -553,6 +578,9 @@ impl<T> FrameCache<T> {
             .iter()
             .filter(|(_, entry)| {
                 event.changes.iter().any(|c| {
+                    if entry.reads.as_ref().is_some_and(|r| r.touched_by(c)) {
+                        return true;
+                    }
                     if let Some((_, comp, range)) = created
                         .iter()
                         .find(|(layer, ..)| layer.is_prefix_of(c.path()))

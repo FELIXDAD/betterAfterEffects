@@ -15,6 +15,7 @@ mod effects_in_use;
 mod layer_cache;
 mod layer_panel;
 mod playback_4k;
+mod playback_expressions;
 mod playback_survey;
 mod playback_worker;
 

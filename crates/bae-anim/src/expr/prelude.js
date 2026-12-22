@@ -21,12 +21,20 @@
 "use strict";
 var __now = 0;
 
+// AE random(), seedRandom() and wiggle() are deterministic. Only calls
+// to the JS runtime's own random source need conservative invalidation.
+Math.random = (function (draw) {
+  return function random() { __h.untracked(); return draw(); };
+})(Math.random);
+
 // AE 26's messages (JavaScript engine) for names that do not resolve.
 function __missing(what, name, orDeleted) {
+  __h.untracked();
   return new Error(what + " named \u2018" + name + "\u2019 is missing or does not exist. It may have been renamed, moved, " +
     (orDeleted ? "or deleted" : "deleted") + ", or the name may have been mistyped");
 }
 function __noMember(name, cls) {
+  __h.untracked();
   return new Error("property or method named \u2018" + name + "\u2019 in Class \u2018" + cls + "\u2019 is missing or does not exist. " +
     "It may have been renamed, moved, deleted, or the name may have been mistyped");
 }
@@ -537,6 +545,7 @@ Footage.prototype = {
   dataKeyValues: function (p, t0, t1) { this.__data(); return __h.dataKeys(this.name, __dataPath(p), t0, t1, "values"); },
 };
 function footage(name) {
+  __h.untracked();
   var f = __h.footage(String(name));
   if (!f) throw new Error("couldn\u2019t find footage named \u2018" + name + "\u2019");
   return new Footage(f);

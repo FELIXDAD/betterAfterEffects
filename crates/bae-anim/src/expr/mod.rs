@@ -195,6 +195,7 @@ pub(crate) struct Scope {
     deps: BTreeSet<((usize, usize), (usize, usize))>,
     /// Every read, when tracing ([`crate::Evaluator::evaluate_attribute_traced`]).
     reads: Option<BTreeSet<ExprRead>>,
+    untracked: bool,
     /// Set when an evaluation hit [`MAX_DEPTH`]: everything above it on the stack is
     /// incomplete (not memoised, errors not recorded) and is retried by the caller's
     /// warm-up passes ([`warm_up`]).
@@ -237,6 +238,7 @@ impl Scope {
             errors: Vec::new(),
             deps: BTreeSet::new(),
             reads: None,
+            untracked: false,
             deferred: false,
             generation: GENERATION.with(|g| {
                 g.set(g.get().wrapping_add(1));
@@ -273,6 +275,7 @@ pub(crate) struct ScopeResult {
     pub comps: Vec<Arc<CompiledComp>>,
     /// Sorted reads of a traced scope.
     pub reads: Vec<ExprRead>,
+    pub untracked: bool,
 }
 
 /// Install `scope` for the duration of `f` (no-op nesting: an active scope is reused).
@@ -308,6 +311,7 @@ pub(crate) fn with_scope<R>(scope: Scope, f: impl FnOnce() -> R) -> (R, Option<S
                 deps: s.deps,
                 comps: s.comps,
                 reads: s.reads.map(|r| r.into_iter().collect()).unwrap_or_default(),
+                untracked: s.untracked,
             }
         });
     drop(reset);
@@ -360,6 +364,7 @@ fn footage_to_js<'js>(
 
 /// The data of the footage item called `name` (data footage only).
 fn scope_data(name: &str) -> Option<crate::evaluated::DataRef> {
+    note_untracked();
     let p = scope_project();
     let (_, path, a) = p.assets.iter().find(|(n, ..)| n == name)?;
     note_read(|| ExprRead::prim(path.clone(), ReadKind::Prim, None));
@@ -421,7 +426,11 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     // (cycles, the depth limit). Anything unusual falls back to JS.
     let fast = e.fast.as_ref().filter(|_| fast_enabled());
     let comp = fast.and_then(|_| scope_comp(cx.comp));
-    if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
+    // A settled value cannot replay its transitive property reads. Keep
+    // memoization inside this scope, where the first execution recorded them.
+    if let Some(v) = comp.as_deref().and_then(|c| settled(c, e))
+        && !SCOPE.with(|s| s.borrow().as_ref().is_some_and(|s| s.reads.is_some()))
+    {
         count(&e.source, Run::Compiled);
         SCOPE.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
@@ -2301,6 +2310,15 @@ fn note_dependency(c: usize, l: usize) {
     });
 }
 
+/// A host input whose value cannot be reconstructed from project changes.
+fn note_untracked() {
+    SCOPE.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.untracked = true;
+        }
+    });
+}
+
 /// Record a read of a traced scope (no-op otherwise).
 pub(crate) fn note_read(read: impl FnOnce() -> ExprRead) {
     SCOPE.with(|s| {
@@ -2786,6 +2804,7 @@ fn layer_xform(
 
 fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
     let h = Object::new(ctx.clone())?;
+    h.set("untracked", Function::new(ctx.clone(), note_untracked)?)?;
 
     h.set(
         "prop",
@@ -3467,6 +3486,7 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 [arg(2, 0.5), arg(3, 0.5)],
                 arg(4, 1.0) != 0.0,
             );
+            note_untracked();
             note_read(|| ExprRead::prim(key.layer.clone(), ReadKind::Subtree, Some(key.time)));
             let rgba = scope_samples()
                 .and_then(|s| s.get(&key))

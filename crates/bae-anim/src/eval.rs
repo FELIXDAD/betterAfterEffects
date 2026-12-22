@@ -2410,6 +2410,9 @@ const MAX_NESTING: usize = 64;
 /// [`crate::evaluate_attribute`] use a throwaway evaluator.
 #[derive(Debug, Default)]
 pub struct Evaluator {
+    /// Only populated during evaluate_comp_traced. Unlike shared evaluations
+    /// this pass actually visits every expression on the requested frame.
+    frame_reads: Option<crate::FrameReads>,
     comps: HashMap<PrimPath, Arc<CompiledComp>>,
     /// Compiled comps of which only some layers changed since (those
     /// layers): on next use only they are compiled again.
@@ -2560,6 +2563,20 @@ impl Evaluator {
         time: Time,
     ) -> Result<EvaluatedComp, EvalError> {
         self.evaluate_nested(stage, comp, time, &mut Vec::new(), &[])
+    }
+
+    /// Like [Self::evaluate_comp], with the inputs actually read this frame.
+    /// A conditional can take a different branch at the very next time.
+    pub fn evaluate_comp_traced(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<(EvaluatedComp, crate::FrameReads), EvalError> {
+        self.frame_reads = Some(crate::FrameReads::default());
+        let result = self.evaluate_comp(stage, comp, time);
+        let reads = self.frame_reads.take().expect("trace installed");
+        result.map(|out| (out, reads))
     }
 
     /// Evaluate this composition's layers, cameras, lights and masks at a
@@ -3014,10 +3031,27 @@ impl Evaluator {
         reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         let (scope, id) = self.expression_scope(stage, compiled);
+        let scope = if self.frame_reads.is_some() {
+            scope.traced()
+        } else {
+            scope
+        };
         let (mut out, result) = expr::with_scope(scope, || {
             expr::with_js(|ctx| compiled.evaluate(time, id, Some(ctx), reuse))
         });
         if let Some(r) = result {
+            if let Some(frame) = &mut self.frame_reads {
+                frame.evaluated = true;
+                frame.unknown |= r.untracked || !r.errors.is_empty();
+                for read in r.reads {
+                    let local = read.time.map(|t| {
+                        enclosing_layer(stage, &read.prim)
+                            .and_then(|(p, _)| stage.prim(&p))
+                            .map_or(t, |layer| layer_timing(&layer, Time::MAX).layer_time(t))
+                    });
+                    frame.samples.push((read, local));
+                }
+            }
             out.errors.extend(
                 r.errors
                     .into_iter()

@@ -3492,3 +3492,77 @@ fn master_properties_and_their_expressions() {
     assert_eq!(inner("B"), 31.0, "run in the main comp");
     assert_eq!(inner("D"), 10.0);
 }
+
+#[test]
+fn frame_reads_follow_branches_and_property_time() {
+    use bae_model::{Change, TimeRange};
+    let s = stage(|b| {
+        b.comp("/comps/other", "Other");
+        let a = b.layer("/comps/other", "A", "null");
+        let fx = format!("{a}/effects/slider");
+        b.set(&a, "start_time", Value::Time(secs(1.)))
+            .set(&a, "stretch", 200.)
+            .prim(&format!("{a}/effects"), PrimType::FOLDER)
+            .prim(&fx, PrimType::EFFECT)
+            .set(&fx, "match_name", "ADBE Slider Control")
+            .set(&fx, "name", "Amount")
+            .set(&fx, "param:0001", 30.);
+        let l = b.layer(MAIN, "B", "solid");
+        b.expr(
+            &l,
+            "transform:opacity",
+            100.,
+            "time < 1 ? 20 : comp('Other').layer('A').effect('Amount')(1).valueAtTime(3)",
+        );
+    });
+    let edit = |at: f64| Change::AttrChanged {
+        path: p("/comps/other/layers/A/effects/slider"),
+        attr: "param:0001".into(),
+        range: TimeRange::new(secs(at), secs(at + 0.1)),
+    };
+    let mut evaluator = Evaluator::new();
+    for t in [0., 1., 2., 0.] {
+        let (out, reads) = evaluator
+            .evaluate_comp_traced(&s, &p(MAIN), secs(t))
+            .unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert_eq!(reads.touched_by(&edit(1.)), t >= 1., "{reads:?}");
+        assert!(!reads.touched_by(&edit(3.)), "{reads:?}");
+    }
+}
+
+#[test]
+fn frame_reads_distinguish_seeded_values_and_opaque_inputs() {
+    let unrelated = bae_model::Change::AttrChanged {
+        path: p("/comps/other/layers/A"),
+        attr: "transform:opacity".into(),
+        range: bae_model::TimeRange::ALL,
+    };
+    for (source, unknown) in [
+        ("wiggle(2, 4)", false),
+        ("seedRandom(42, true); random(10,20)", false),
+        ("clamp(ease(time,0,1,0,90), 0, 80)", false),
+        ("valueAtTime(time-0.25)", false),
+        ("Math.random() * 100", true),
+        ("sampleImage([1,2])[0]", true),
+        (
+            "try { thisComp.layer('missing').opacity } catch (e) { 25 }",
+            true,
+        ),
+        ("footage('data.json').sourceText.length", true),
+    ] {
+        let s = stage(|b| {
+            let l = b.layer(MAIN, "A", "solid");
+            b.expr(&l, "transform:opacity", 60., source);
+        });
+        let (out, reads) = Evaluator::new()
+            .evaluate_comp_traced(&s, &p(MAIN), secs(1.))
+            .unwrap();
+        assert_eq!(
+            reads.touched_by(&unrelated),
+            unknown,
+            "{source} {reads:?} {:?}",
+            out.errors
+        );
+    }
+}

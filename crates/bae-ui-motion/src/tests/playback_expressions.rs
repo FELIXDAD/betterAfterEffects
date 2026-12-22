@@ -1,0 +1,233 @@
+//! A second editor and the actual GPU playback pipeline (including RAM hits).
+use crate::playback::PlaybackPreview;
+use bae_gpu::viewport::ViewportTextureRegistry;
+use bae_model::{
+    FrameRate, Keyframe, PrimPath, Stage, Sublayer, SublayerId, Time, TimeRange, Value,
+};
+use serde_json::json;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+#[test]
+fn common_expressions_and_random_remote_edits_match_a_fresh_render() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let rate = FrameRate::FPS_30;
+    let mut h = super::Harness::new();
+    let mut modules = bae_app::AppBuilder::new();
+    modules.add_module(bae_effects::EffectsModule);
+    let mut app = modules.build();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    let comp: PrimPath = serde_json::from_value(
+        h.run("comp.create", json!({"width":64,"height":64,"fps":30}))["path"].clone(),
+    )
+    .unwrap();
+    let layers: Vec<_> = (0..300)
+        .map(|i| {
+            if i < 239 {
+                json!({"comp":comp, "kind":"null", "name":format!("L{i}")})
+            } else {
+                json!({"comp":comp, "kind":"solid", "name":format!("L{i}"),
+                "color":if i == 299 {[1., 0., 0., 1.]} else {[0., 0., 1., 1.]},
+                "size":if i == 299 {[32,32]} else {[16,16]}})
+            }
+        })
+        .collect();
+    let paths: Vec<PrimPath> = serde_json::from_value(
+        h.run("layer.create_many", json!({"layers":layers}))["paths"].clone(),
+    )
+    .unwrap();
+    let (_, other, _) = h.comp_with_layers();
+    let (control, hidden, parent, visible) = (&paths[0], &paths[1], &paths[2], &paths[239]);
+    let alternate = &paths[3];
+    for p in [control, hidden, alternate] {
+        h.run(
+            "attr.set",
+            json!({"path":p,"attr":"enabled","value":Value::Bool(false)}),
+        );
+    }
+    let slider: PrimPath = serde_json::from_value(
+        h.run(
+            "effect.apply",
+            json!({"layers":[control],"match_name":"ADBE Slider Control"}),
+        )["effects"][0]
+            .clone(),
+    )
+    .unwrap();
+    h.run(
+        "attr.set",
+        json!({"path":slider,"attr":"param:0001","value":Value::Float(20.)}),
+    );
+    let opacity = "transform:opacity";
+    h.run(
+        "attr.set",
+        json!({"path":control,"attr":opacity,"value":Value::Float(100.)}),
+    );
+    h.run(
+        "attr.set",
+        json!({"path":alternate,"attr":opacity,"value":Value::Float(84.)}),
+    );
+    for (i, p) in paths[240..].iter().enumerate() {
+        let source = match i % 5 {
+            0 => "wiggle(2, 12)",
+            1 => {
+                h.run(
+                    "layer.set_parent",
+                    json!({"layers":[p],"parent":parent,"keep_transform":false}),
+                );
+                "clamp(parent.opacity, 10, 80)"
+            }
+            2 => {
+                for (n, value) in [(0, 12.), (2, 32.)] {
+                    h.run("key.set", json!({"path":p,"attr":opacity,"time":rate.frame_to_time(n),"keyframe":Keyframe::linear(Value::Float(value))}));
+                }
+                "loopOut('cycle')"
+            }
+            3 => "linear(time - index * 0.001, 0, 0.3, 0, 50)",
+            _ => {
+                "time < 0.1 ? 50 : (thisComp.layer('L0').opacity.value > 50 ? thisComp.layer('L0').effect(1)(1).value : thisComp.layer('L3').opacity.value)"
+            }
+        };
+        h.run(
+            "attr.set_expression",
+            json!({"path":p,"attr":opacity,"source":source}),
+        );
+    }
+    let root = SublayerId::root();
+    let mut peer = Stage::from_sublayers(vec![
+        Sublayer::from_snapshot(
+            root.clone(),
+            &h.stage.sublayer(&root).unwrap().export_snapshot().unwrap(),
+        )
+        .unwrap(),
+    ])
+    .unwrap();
+    let mut edit = |h: &mut super::Harness, path: &PrimPath, v: f64| {
+        let attr = if path == &slider {
+            "param:0001"
+        } else {
+            opacity
+        };
+        h.reg
+            .execute(
+                &mut peer,
+                &h.author,
+                "attr.set",
+                json!({"path":path,"attr":attr,"value":Value::Float(v)}),
+            )
+            .unwrap();
+        let blob = peer
+            .sublayer(&root)
+            .unwrap()
+            .export_updates(&h.stage.sublayer(&root).unwrap().version())
+            .unwrap();
+        assert!(!h.stage.import_updates(&root, &blob).unwrap().is_empty());
+    };
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let frame = |w: &mut PlaybackPreview, h: &super::Harness, n| {
+        let time = rate.frame_to_time(n);
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            for item in registry.snapshot() {
+                if item.texture.is_some() {
+                    registry.set_display_handle(item.id, Some(item.id.raw()));
+                }
+            }
+            if let Some((handle, actual)) = w
+                .poll(
+                    &h.stage,
+                    &h.resources,
+                    &comp,
+                    time,
+                    rate,
+                    TimeRange::new(Time::ZERO, rate.frame_to_time(12)),
+                    false,
+                    0,
+                    [1; 2],
+                    true,
+                    &h.ctx,
+                )
+                .map(|(image, actual, errors)| {
+                    assert!(errors.is_empty(), "{errors:?}");
+                    (image.handle, actual)
+                })
+                && actual == time
+                && w.displayed_cached_frame(time)
+            {
+                let pixels =
+                    bae_gpu::transfer::read_texture(&gpu, &w.shown_texture().unwrap().texture)
+                        .unwrap()
+                        .data;
+                return (handle, pixels);
+            }
+            assert!(Instant::now() < deadline, "{}", w.debug_state());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let early = frame(&mut worker, &h, 0);
+    let generation = worker.scene_generation();
+    let checks = worker.kept_frames();
+    for p in [hidden, &other] {
+        edit(&mut h, p, 28.);
+        assert_eq!(early.0, frame(&mut worker, &h, 0).0);
+        assert_eq!(generation, worker.scene_generation());
+        assert_eq!(checks, worker.kept_frames());
+    }
+    // The branch that reads the slider has not run yet.
+    edit(&mut h, &slider, 45.);
+    assert_eq!(early.0, frame(&mut worker, &h, 0).0);
+    let late = frame(&mut worker, &h, 7);
+    let (evaluation, trace) = bae_anim::Evaluator::new()
+        .evaluate_comp_traced(&h.stage, &comp, rate.frame_to_time(7))
+        .unwrap();
+    assert!(
+        trace.touched_by(&bae_model::Change::AttrChanged {
+            path: slider.clone(),
+            attr: "param:0001".into(),
+            range: TimeRange::ALL
+        }),
+        "opacity {} {trace:?}",
+        evaluation.layers[0].opacity
+    );
+    edit(&mut h, &slider, 84.);
+    let direct = frame(&mut worker, &h, 7);
+    assert!(late.1 != direct.1);
+    // Switch to an input with identical pixels, then change just that
+    // input. Confirming an unchanged frame must also update its reads.
+    edit(&mut h, control, 10.);
+    assert_eq!(direct.0, frame(&mut worker, &h, 7).0);
+    edit(&mut h, alternate, 12.);
+    assert!(direct.1 != frame(&mut worker, &h, 7).1);
+    assert_eq!(early.0, frame(&mut worker, &h, 0).0);
+    let generation = worker.scene_generation();
+    edit(&mut h, visible, 62.);
+    frame(&mut worker, &h, 0);
+    assert_eq!(generation, worker.scene_generation());
+
+    // Mix cache hits with edits to the conditional input and visible layers.
+    // A new viewer each time cannot share the other viewer's evaluator or frames.
+    let mut rng = 17_u32;
+    let mut random = || {
+        rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+        rng
+    };
+    let targets = [hidden, &other, &slider, visible, parent, control, alternate];
+    let mut hits = 0;
+    for _ in 0..16 {
+        let n = [0, 1, 5, 7][random() as usize % 4];
+        let before = frame(&mut worker, &h, n);
+        let p = targets[random() as usize % targets.len()];
+        edit(&mut h, p, (random() % 9000) as f64 / 100. + 1.);
+        let (id, cached) = frame(&mut worker, &h, n);
+        hits += usize::from(id == before.0);
+        let mut fresh = PlaybackPreview::new(gpu.clone(), registry.clone());
+        let (_, redrawn) = frame(&mut fresh, &h, n);
+        assert!(
+            cached == redrawn,
+            "different pixels at {n} after editing {p}"
+        );
+    }
+    assert!(hits != 0);
+}
