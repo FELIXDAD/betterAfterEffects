@@ -16,10 +16,10 @@ use std::{
     collections::BTreeMap,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU8, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
         mpsc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Default)]
@@ -28,16 +28,47 @@ struct Analysis {
     finished: BTreeMap<PrimPath, (Settings, String)>,
     /// Solve again once the stage moved past this revision (points were deleted).
     resolve: BTreeMap<PrimPath, u64>,
+    /// Waiting for the shaders to compile.
+    waiting: std::collections::BTreeSet<PrimPath>,
 }
+const SOLVED: &str = "Camera solved";
 type Shared = Arc<Mutex<Analysis>>;
 struct Job {
     settings: Settings,
     stop: Arc<AtomicBool>,
-    step: Arc<AtomicU8>,
+    progress: Arc<Progress>,
+    started: Instant,
     result: mpsc::Receiver<Result<serde_json::Value, String>>,
     revision: u64,
     sources: Vec<PrimPath>,
     comp: PrimPath,
+}
+/// How many of the frames are measured; none are left when it solves.
+#[derive(Default)]
+struct Progress {
+    done: AtomicU32,
+    frames: AtomicU32,
+    /// Solves again from what an earlier analysis measured.
+    again: AtomicBool,
+}
+impl Progress {
+    fn read(&self) -> (u32, u32) {
+        let done = self.done.load(Ordering::Relaxed);
+        (done, self.frames.load(Ordering::Relaxed))
+    }
+    fn measuring(&self) -> bool {
+        let (done, frames) = self.read();
+        !self.again.load(Ordering::Relaxed) && (frames == 0 || done < frames)
+    }
+    fn label(&self) -> &'static str {
+        if self.again.load(Ordering::Relaxed) {
+            "Solving camera"
+        } else if self.measuring() {
+            "Analyzing in background (step 1 of 2)"
+        } else {
+            "Solving camera (step 2 of 2)"
+        }
+    }
 }
 impl Drop for Job {
     fn drop(&mut self) {
@@ -57,6 +88,23 @@ pub(super) fn register(app: &mut AppBuilder) {
             "Solving camera (step 2 of 2)",
             "解析摄像机（第 2 步，共 2 步）",
         ),
+        ("Solving camera", "解析摄像机"),
+        ("@0% (frame @1 of @2)", "@0%（第 @1 帧，共 @2 帧）"),
+        ("Time Remaining: @0 minutes", "剩余时间: @0 分钟"),
+        ("Time Remaining: @0 seconds", "剩余时间: @0 秒"),
+        ("@0 frames @ @1", "@0 帧 @ @1"),
+        ("Click Analyze to begin.", "单击“分析”开始。"),
+        (
+            "New frames need analysis; click Analyze.",
+            "新帧需要分析；单击“分析”。",
+        ),
+        ("Analyze", "分析"),
+        ("Initializing...", "正在初始化..."),
+        ("Create Camera", "创建摄像机"),
+        ("Method Used", "采用的方法"),
+        ("Typical", "典型"),
+        ("Mostly Flat Scene", "最平场景"),
+        ("Tripod Pan", "三脚架全景"),
         (camera_track::SHORT, "帧数不足。请将图层延长到至少两帧。"),
         (
             camera_track::FEATURES,
@@ -89,8 +137,6 @@ pub(super) fn register(app: &mut AppBuilder) {
         ),
         ("Tracked layer has zero scale", "跟踪图层的缩放为零"),
         ("Average Error", "平均误差"),
-        ("Analyze Camera", "分析摄像机"),
-        ("Camera solved", "摄像机解算完成"),
         // Also the point tracker's message when it is stopped.
         ("Tracking stopped", "跟踪已停止"),
     ]);
@@ -117,7 +163,7 @@ fn start(
     let project = crate::common::project_place(cx.resources);
     let (send, result) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
-    let step = Arc::new(AtomicU8::new(1));
+    let progress = Arc::new(Progress::default());
     let mut inputs = vec![source.clone()];
     let mut n = 0;
     while n < inputs.len() {
@@ -141,7 +187,8 @@ fn start(
     let job = Job {
         settings,
         stop: stop.clone(),
-        step: step.clone(),
+        progress: progress.clone(),
+        started: Instant::now(),
         result,
         revision: cx.stage.revision(),
         sources: inputs,
@@ -170,7 +217,7 @@ fn start(
                             .and_then(|p| query::static_value(&p, "tracker:needs_solve"))
                             == Some(Value::Bool(true)))
                 {
-                    step.store(2, Ordering::Relaxed);
+                    progress.again.store(true, Ordering::Relaxed);
                     ui.request_repaint();
                     let frames = prior
                         .frames
@@ -197,8 +244,8 @@ fn start(
                         project,
                     },
                     &stop,
+                    &progress,
                 )?;
-                step.store(2, Ordering::Relaxed);
                 ui.request_repaint();
                 camera_track::solve(size, frames, settings, || stop.load(Ordering::Relaxed))
                     .and_then(prepare)
@@ -224,14 +271,15 @@ fn measure(
     detailed: bool,
     inputs: Inputs,
     stop: &AtomicBool,
+    progress: &Progress,
 ) -> Result<([u32; 2], Vec<camera_track::Measurements>), String> {
     use bae_anim::glam::DVec2;
     let comp = query::owning_comp(stage, source).ok_or("Missing composition")?;
     let info = query::comp_info(stage, &comp).ok_or("Missing composition")?;
     let duration = info.frame_duration().0.max(1);
-    let timing = query::layer_timing(stage, source);
-    let lo = timing.in_point.min(timing.out_point).0.max(0);
-    let hi = timing.in_point.max(timing.out_point).min(info.duration).0;
+    let times = frame_times(stage, source, &info);
+    let count = times.clone().count() as u32;
+    progress.frames.store(count, Ordering::Relaxed);
     let mut slot = ready.renderer.lock().map_err(|e| e.to_string())?;
     let renderer = &mut *slot;
     if let Some(src) = inputs.sources {
@@ -278,10 +326,11 @@ fn measure(
             samples,
             layer_from_comp: placement.inverse().to_cols_array(),
         });
+        progress.done.store(frames.len() as u32, Ordering::Relaxed);
         true
     };
     let mut shot: Option<super::features::Shot<'_>> = None;
-    for t in ((lo + duration - 1) / duration * duration..hi).step_by(duration as usize) {
+    for t in times {
         if stop.load(Ordering::Relaxed) {
             return Err("Tracking stopped".into());
         }
@@ -305,6 +354,18 @@ fn measure(
     }
     Ok(([info.width, info.height], frames))
 }
+/// The comp frames `layer` shows in.
+fn frame_times(
+    stage: &bae_model::Stage,
+    layer: &PrimPath,
+    info: &query::CompInfo,
+) -> std::iter::StepBy<std::ops::Range<i64>> {
+    let duration = info.frame_duration().0.max(1);
+    let timing = query::layer_timing(stage, layer);
+    let lo = timing.in_point.min(timing.out_point).0.max(0);
+    let hi = timing.in_point.max(timing.out_point).min(info.duration).0;
+    ((lo + duration - 1) / duration * duration..hi).step_by(duration as usize)
+}
 /// Solves `effect` again once the stage moved past `revision` (its points were
 /// just deleted; the delete applies after this frame).
 pub(crate) fn request_solve(r: &Resources, effect: &PrimPath, revision: u64) {
@@ -317,13 +378,6 @@ pub(crate) fn request_solve(r: &Resources, effect: &PrimPath, revision: u64) {
 fn shared(r: &Resources) -> Shared {
     r.get::<Shared>().expect("camera tracker state").clone()
 }
-fn label(step: u8) -> &'static str {
-    if step == 1 {
-        "Analyzing in background (step 1 of 2)"
-    } else {
-        "Solving camera (step 2 of 2)"
-    }
-}
 fn recorded(stage: &bae_model::Stage, effect: &PrimPath) -> Option<Settings> {
     stage
         .prim(effect)?
@@ -331,80 +385,184 @@ fn recorded(stage: &bae_model::Stage, effect: &PrimPath) -> Option<Settings> {
         .and_then(Value::as_str)
         .and_then(|v| serde_json::from_str(v).ok())
 }
-pub(crate) fn average_error(cx: &PanelContext<'_>, effect: &PrimPath) -> Option<f64> {
-    let settings = Settings::read(cx.stage, effect);
-    let p = cx.stage.prim(effect)?;
-    if recorded(cx.stage, effect) != Some(settings)
-        || query::static_value(&p, "tracker:needs_solve") == Some(Value::Bool(true))
-    {
-        return None;
-    }
-    let shared = cx.resources.get::<Shared>()?;
-    let state = shared.lock().ok()?;
-    if state.jobs.contains_key(effect)
-        || state
-            .finished
-            .get(effect)
-            .is_some_and(|(s, status)| *s == settings && status != "Camera solved")
-    {
-        return None;
-    }
-    query::static_value(&p, camera_track::ERROR)?.as_f64()
-}
-
-pub(crate) fn controls(ui: &mut egui::Ui, cx: &PanelContext<'_>, effect: &PrimPath) {
+/// Starts the analysis of `effect` when it is due: on a new tracker, and
+/// after a setting changed.
+pub(crate) fn update(ui: &egui::Ui, cx: &PanelContext<'_>, effect: &PrimPath) {
     let shared = shared(cx.resources);
     let mut state = shared.lock().unwrap();
-    let settings = Settings::read(cx.stage, effect);
-    if let Some(job) = state.jobs.get(effect) {
-        ui.horizontal(|ui| {
-            ui.label(tr(label(job.step.load(Ordering::Relaxed))));
-            if ui.button(tr("Cancel")).clicked() {
-                job.stop.store(true, Ordering::Relaxed);
-            }
-        });
+    if state.jobs.contains_key(effect) {
         return;
     }
+    let settings = Settings::read(cx.stage, effect);
     let stored = query::attr_spec(cx.stage, effect, camera_track::SOLUTION).is_some();
-    let completed = state.finished.get(effect);
-    let prior_settings = recorded(cx.stage, effect);
+    let prior = recorded(cx.stage, effect);
     // Settings that match the stored solution (an undo back to it) or the last
     // attempt are not analyzed again.
-    let tried = completed.map(|(s, _)| *s);
-    let restart = (prior_settings.is_some() || tried.is_some())
-        && prior_settings != Some(settings)
-        && tried != Some(settings);
-    let dirty = cx
-        .stage
-        .prim(effect)
-        .and_then(|v| query::static_value(&v, "tracker:needs_solve"))
-        == Some(Value::Bool(true));
-    let mut analyze = restart || (!stored && completed.is_none());
-    if !analyze {
-        let status = completed
-            .filter(|(s, _)| *s == settings)
-            .map_or("Camera solved", |(_, s)| s.as_str());
-        if status != "Camera solved" {
-            ui.add(egui::Label::new(tr(status)).wrap());
-        } else if !dirty && prior_settings == Some(settings) {
-            ui.label(tr(status));
-        }
-        analyze = ui.button(tr("Analyze Camera")).clicked();
+    let tried = state.finished.get(effect).map(|(s, _)| *s);
+    let restart =
+        (prior.is_some() || tried.is_some()) && prior != Some(settings) && tried != Some(settings);
+    if restart || (!stored && tried.is_none()) {
+        analyze(ui.ctx(), cx, effect, &mut state);
     }
-    if analyze && query::locked_layer_of(cx.stage, effect).is_none() {
-        match start(cx, ui.ctx(), effect, settings) {
-            Ok(Some(job)) => {
-                state.jobs.insert(effect.clone(), job);
-            }
-            Ok(None) => {
-                ui.label(tr("Tracker is warming up"));
-                ui.ctx().request_repaint_after(Duration::from_millis(100));
-            }
-            Err(e) => {
-                state.finished.insert(effect.clone(), (settings, e));
-            }
+}
+fn analyze(ui: &egui::Context, cx: &PanelContext<'_>, effect: &PrimPath, state: &mut Analysis) {
+    if query::locked_layer_of(cx.stage, effect).is_some() {
+        return;
+    }
+    let settings = Settings::read(cx.stage, effect);
+    match start(cx, ui, effect, settings) {
+        Ok(Some(job)) => {
+            state.jobs.insert(effect.clone(), job);
+        }
+        // The shaders are still compiling.
+        Ok(None) => {
+            state.waiting.insert(effect.clone());
+            ui.request_repaint_after(Duration::from_millis(100));
+        }
+        Err(e) => {
+            state.finished.insert(effect.clone(), (settings, e));
         }
     }
+}
+/// A row of the Effect Controls the tracker fills in: the text in the name
+/// column, and a button with whether it can be pressed.
+pub(crate) struct Row {
+    pub text: String,
+    pub button: Option<(&'static str, bool)>,
+}
+/// The parameters shown as [`Row`]s.
+pub(crate) const ANALYZE: u32 = 1;
+pub(crate) const CANCEL: u32 = 11;
+pub(crate) const CREATE_CAMERA: u32 = 400;
+pub(crate) const RESULT: u32 = 313;
+
+pub(crate) fn rows(cx: &PanelContext<'_>, effect: &PrimPath, param: u32) -> Vec<Row> {
+    let shared = shared(cx.resources);
+    let state = shared.lock().unwrap();
+    let job = state.jobs.get(effect);
+    let settings = Settings::read(cx.stage, effect);
+    let prim = cx.stage.prim(effect);
+    let value = |attr| prim.as_ref().and_then(|p| query::static_value(p, attr));
+    let solved = job.is_none()
+        && recorded(cx.stage, effect) == Some(settings)
+        && value("tracker:needs_solve") != Some(Value::Bool(true));
+    let row = |text: String, button| vec![Row { text, button }];
+    match param {
+        ANALYZE => {
+            let text = match job {
+                Some(job) if job.progress.measuring() => {
+                    let (done, frames) = job.progress.read();
+                    tr("@0% (frame @1 of @2)")
+                        .replace("@0", &(done * 100 / frames.max(1)).to_string())
+                        .replace("@1", &done.to_string())
+                        .replace("@2", &frames.to_string())
+                }
+                Some(job) => tr(job.progress.label()).to_owned(),
+                None => {
+                    let failed = state.finished.get(effect);
+                    let failed = failed.filter(|(s, m)| *s == settings && m != SOLVED);
+                    match (failed, analyzed(cx.stage, effect)) {
+                        (Some((_, message)), _) => tr(message).to_owned(),
+                        (None, Some((text, current))) if solved => {
+                            let again = tr("New frames need analysis; click Analyze.");
+                            let text = if current { text } else { again.to_owned() };
+                            return row(text, Some(("Analyze", !current)));
+                        }
+                        _ => tr("Click Analyze to begin.").to_owned(),
+                    }
+                }
+            };
+            row(text, Some(("Analyze", job.is_none())))
+        }
+        CANCEL => {
+            let text = job.and_then(|job| {
+                let (done, frames) = job.progress.read();
+                let spent = job.started.elapsed().as_secs_f64();
+                (job.progress.measuring() && done > 0 && spent > 1.).then(|| {
+                    let left = spent / f64::from(done) * f64::from(frames - done);
+                    let (text, left) = if left >= 60. {
+                        ("Time Remaining: @0 minutes", left / 60.)
+                    } else {
+                        ("Time Remaining: @0 seconds", left)
+                    };
+                    tr(text).replace("@0", &left.ceil().to_string())
+                })
+            });
+            let waiting = state.waiting.contains(effect);
+            let caption = if waiting { "Initializing..." } else { "Cancel" };
+            row(text.unwrap_or_default(), Some((caption, job.is_some())))
+        }
+        CREATE_CAMERA => {
+            let camera = value(camera_track::attach::CAMERA);
+            let camera = camera.as_ref().and_then(Value::as_prim_ref);
+            let exists = camera.is_some_and(|c| !c.is_root() && cx.stage.has_prim(c));
+            let ready = solved && !exists;
+            row(String::new(), Some(("Create Camera", ready)))
+        }
+        _ => {
+            let shown = |name: &str, value: Option<String>| Row {
+                text: format!("{}: {}", tr(name), value.as_deref().unwrap_or("-")),
+                button: None,
+            };
+            let method = value(camera_track::METHOD).filter(|_| solved);
+            let method = method
+                .as_ref()
+                .and_then(Value::as_str)
+                .map(|m| tr(m).to_owned());
+            let error = value(camera_track::ERROR).filter(|_| solved);
+            let error = error
+                .and_then(|v| v.as_f64())
+                .map(|e| format!("{e:.2} {}", tr("pixels")));
+            vec![shown("Method Used", method), shown("Average Error", error)]
+        }
+    }
+}
+/// What the last analysis covers ("120 frames @ 0:00:00:00"), and whether
+/// that is still all of the layer.
+fn analyzed(stage: &bae_model::Stage, effect: &PrimPath) -> Option<(String, bool)> {
+    use bae_model::effect::{camera_tracks::DISPLAY_POINTS, param_attr};
+    let keys = &query::attr_spec(stage, effect, &param_attr(DISPLAY_POINTS))?.keyframes;
+    let info = query::comp_info(stage, &query::owning_comp(stage, effect)?)?;
+    let first = query::to_comp_time(stage, effect, *keys.keys().next()?);
+    let layer = query::owning_layer(stage, effect)?;
+    let mut now = frame_times(stage, &layer, &info);
+    let current = now.clone().count() == keys.len() && now.next() == Some(first.0);
+    let text = tr("@0 frames @ @1")
+        .replace("@0", &keys.len().to_string())
+        .replace("@1", &crate::common::timecode(&info, first));
+    Some((text, current))
+}
+/// A press of a [`Row`]'s button.
+pub(crate) fn press(
+    ui: &egui::Context,
+    cx: &mut PanelContext<'_>,
+    effect: &PrimPath,
+    param: u32,
+    now: Time,
+) {
+    let shared = shared(cx.resources);
+    let mut state = shared.lock().unwrap();
+    match param {
+        ANALYZE => analyze(ui, cx, effect, &mut state),
+        CANCEL => {
+            if let Some(job) = state.jobs.get(effect) {
+                job.stop.store(true, Ordering::Relaxed);
+            }
+        }
+        _ => cx.invoke_with(
+            "camera_tracker.attach",
+            serde_json::json!({"effect": effect, "time": now, "points": [], "action": "camera"}),
+        ),
+    }
+}
+/// Edits that change nothing the analysis sees: names, labels, switches of
+/// the panels, the work area and markers.
+fn harmless(change: &bae_model::Change) -> bool {
+    matches!(change, bae_model::Change::AttrChanged { attr, .. } if matches!(
+        attr.as_str(),
+        "name" | "label" | "comment" | "shy" | "locked" | "solo" | "guide" | "guides"
+            | "markers_locked" | "work_area_start" | "work_area_duration"
+    ))
 }
 struct Host;
 impl bae_ui::DialogHost for Host {
@@ -441,6 +599,11 @@ impl bae_ui::DialogHost for Host {
                 }
             }
         }
+        for effect in std::mem::take(&mut state.waiting) {
+            if cx.stage.has_prim(&effect) && !state.jobs.contains_key(&effect) {
+                analyze(ctx, cx, &effect, &mut state);
+            }
+        }
         let mut completed = Vec::new();
         state.jobs.retain(|p, j| {
             if !cx.stage.has_prim(p) {
@@ -448,6 +611,9 @@ impl bae_ui::DialogHost for Host {
             }
             let invalid = cx.stage.changes_since(j.revision).is_none_or(|events| {
                 events.flat_map(|e| &e.changes).any(|change| {
+                    if harmless(change) {
+                        return false;
+                    }
                     let path = change.path();
                     // The points it solves changed (an undo or redo of a delete).
                     if let bae_model::Change::AttrChanged { attr, .. } = change
@@ -458,6 +624,11 @@ impl bae_ui::DialogHost for Host {
                     }
                     if p.is_prefix_of(path) {
                         return Settings::read(cx.stage, p) != j.settings;
+                    }
+                    // The layer is analyzed without its effects and masks.
+                    let unseen = ["effects", "masks"].map(|name| j.sources[0].child(name));
+                    if unseen.iter().flatten().any(|at| at.is_prefix_of(path)) {
+                        return false;
                     }
                     let touches = |path: &PrimPath| {
                         path == &j.comp
@@ -495,7 +666,7 @@ impl bae_ui::DialogHost for Host {
             let message = match result {
                 Ok(solution) => {
                     cx.invoke_with("camera_tracker.record", solution);
-                    "Camera solved".into()
+                    SOLVED.into()
                 }
                 Err(e) => e,
             };
@@ -534,7 +705,7 @@ pub(crate) fn banner(ui: &egui::Ui, cx: &PanelContext<'_>, area: egui::Rect) {
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        tr(label(j.step.load(Ordering::Relaxed))),
+        tr(j.progress.label()),
         egui::FontId::proportional(14.),
         egui::Color32::WHITE,
     );
@@ -562,5 +733,115 @@ pub(crate) fn measure_for_test(
         detailed,
         inputs,
         &AtomicBool::new(false),
+        &Progress::default(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::{AuthorId, CommandRegistry, Stage};
+    use bae_motion::camera_track::{Frame, Pose, Recording, Solution};
+    use bae_ui::{PanelId, PanelRequests};
+    use serde_json::json;
+
+    /// AE's texts and buttons before an analysis, after it, and after the
+    /// layer became longer.
+    #[test]
+    fn rows_follow_the_analysis() {
+        let mut registry = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut registry);
+        let author = AuthorId::new("user:tracker").unwrap();
+        let mut stage = Stage::new();
+        let run = |s: &mut Stage, id, p| registry.execute(s, &author, id, p).unwrap().output;
+        let comp = run(
+            &mut stage,
+            "comp.create",
+            json!({"width": 64, "height": 48, "fps": 30}),
+        )["path"]
+            .clone();
+        let plate = json!({"comp": comp, "kind": "solid"});
+        let plate = run(&mut stage, "layer.create", plate)["path"].clone();
+        let plate = PrimPath::new(plate.as_str().unwrap()).unwrap();
+        let effects = plate.child("effects").unwrap();
+        let effect = effects.child("tracker").unwrap();
+        for (path, kind) in [(&effects, "Scope"), (&effect, "Effect")] {
+            let made = json!({"path": path, "prim_type": kind});
+            run(&mut stage, "prim.create", made);
+        }
+        let name = Value::String(camera_track::MATCH_NAME.into());
+        let name = json!({"path": effect, "attr": "match_name", "value": name});
+        run(&mut stage, "attr.set", name);
+        let last = |frames: i64| {
+            let end = Value::Time(Time(
+                frames * bae_model::FrameRate::FPS_30.frame_duration().0,
+            ));
+            json!({"path": plate, "attr": "out_point", "value": end})
+        };
+        run(&mut stage, "attr.set", last(3));
+
+        let mut resources = Resources::new();
+        resources.insert(Shared::default());
+        let shown = |stage: &Stage| -> Vec<String> {
+            let mut requests = PanelRequests::default();
+            let id = PanelId::new("effect_controls");
+            let cx = PanelContext::new(&id, "", stage, &author, &resources, &mut requests);
+            [ANALYZE, CANCEL, CREATE_CAMERA, RESULT]
+                .into_iter()
+                .flat_map(|param| rows(&cx, &effect, param))
+                .map(|row| match row.button {
+                    Some((name, true)) => format!("{} [{name}]", row.text),
+                    Some((name, false)) => format!("{} ({name})", row.text),
+                    None => row.text,
+                })
+                .collect()
+        };
+        assert_eq!(
+            shown(&stage),
+            [
+                "Click Analyze to begin. [Analyze]",
+                " (Cancel)",
+                " (Create Camera)",
+                "Method Used: -",
+                "Average Error: -",
+            ]
+        );
+        let info = query::comp_info(&stage, &query::owning_comp(&stage, &plate).unwrap()).unwrap();
+        let frames = frame_times(&stage, &plate, &info).map(|t| Frame {
+            time: Time(t),
+            layer_from_comp: [1., 0., 0., 1., 0., 0.],
+            camera: Pose {
+                center: [0.; 3],
+                rotation: [0., 0., 0., 1.],
+                zoom: 64.,
+            },
+            samples: Vec::new(),
+        });
+        let solution = Solution {
+            settings: Settings::read(&stage, &effect),
+            method: camera_track::Method::Tripod,
+            size: [64, 48],
+            frames: frames.collect(),
+            points: BTreeMap::new(),
+            error: 0.251,
+        };
+        let record = Recording::prepare(&stage, &effect, &solution).unwrap();
+        let record = serde_json::to_value(record).unwrap();
+        run(&mut stage, "camera_tracker.record", record);
+        assert_eq!(
+            shown(&stage),
+            [
+                "3 frames @ 0:00:00:00 (Analyze)",
+                " (Cancel)",
+                " [Create Camera]",
+                "Method Used: Tripod Pan",
+                "Average Error: 0.25 pixels",
+            ]
+        );
+        run(&mut stage, "attr.set", last(5));
+        assert_eq!(
+            shown(&stage)[0],
+            "New frames need analysis; click Analyze. [Analyze]"
+        );
+    }
 }
