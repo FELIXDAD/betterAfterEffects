@@ -61,12 +61,21 @@ fn program_files() -> PathBuf {
 
 /// The newest After Effects' application folder.
 pub fn newest_ae() -> Option<PathBuf> {
-    let apps = if cfg!(windows) {
+    ae_apps(&apps()).pop()
+}
+
+/// Where applications are installed.
+fn apps() -> PathBuf {
+    if cfg!(windows) {
         program_files().join("Adobe")
     } else {
         PathBuf::from("/Applications")
-    };
-    std::fs::read_dir(apps)
+    }
+}
+
+/// The After Effects application folders in `apps`, oldest first.
+fn ae_apps(apps: &Path) -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(apps)
         .into_iter()
         .flatten()
         .flatten()
@@ -76,7 +85,30 @@ pub fn newest_ae() -> Option<PathBuf> {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("Adobe After Effects 20"))
         })
-        .max()
+        .collect();
+    found.sort();
+    found
+}
+
+/// The animation presets that come with the newest After Effects that has
+/// any (an uninstalled one can leave its folder behind): its name ("After
+/// Effects 2026") and its Presets folder.
+pub fn ae_presets() -> Option<(String, PathBuf)> {
+    ae_presets_in(&apps())
+}
+
+fn ae_presets_in(apps: &Path) -> Option<(String, PathBuf)> {
+    let inner = if cfg!(windows) {
+        r"Support Files\Presets"
+    } else {
+        "Presets"
+    };
+    ae_apps(apps).into_iter().rev().find_map(|app| {
+        let name = app.file_name()?.to_str()?;
+        let name = name.strip_prefix("Adobe ").unwrap_or(name).to_owned();
+        let folder = app.join(inner);
+        folder.is_dir().then_some((name, folder))
+    })
 }
 
 fn is_plugin(path: &Path) -> bool {
@@ -162,6 +194,38 @@ pub fn scan(folders: &[PathBuf]) -> (Vec<Installed>, Vec<String>) {
         }
     }
     (by_name.into_values().collect(), skipped)
+}
+
+#[cfg(test)]
+mod preset_tests {
+    use super::*;
+
+    /// The newest After Effects with a Presets folder; one that was removed
+    /// but left its folder is passed over.
+    #[test]
+    fn presets_come_from_the_newest_after_effects_that_has_them() {
+        let root = std::env::temp_dir().join(format!("bae-ae-presets-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(ae_presets_in(&root), None);
+        let inner = if cfg!(windows) {
+            r"Support Files\Presets"
+        } else {
+            "Presets"
+        };
+        for (app, presets) in [("2025", true), ("2026", true), ("2027", false)] {
+            let app = root.join(format!("Adobe After Effects {app}"));
+            std::fs::create_dir_all(if presets { app.join(inner) } else { app }).unwrap();
+        }
+        assert_eq!(
+            ae_presets_in(&root),
+            Some((
+                "After Effects 2026".to_owned(),
+                root.join("Adobe After Effects 2026").join(inner)
+            ))
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
 
 #[cfg(all(test, target_os = "macos"))]

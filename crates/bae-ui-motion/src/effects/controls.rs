@@ -478,16 +478,15 @@ pub(crate) fn show(
                     .unwrap_or_default();
                 let mut available = false;
                 for preset in indexed.iter() {
-                    let [saved] = preset.effects.as_ref() else {
-                        continue;
-                    };
-                    if saved.match_name != match_name {
+                    if preset.effect.as_ref() != Some(&match_name) {
                         continue;
                     }
                     available = true;
                     if ui.button(&preset.name).clicked() {
                         let time = query::to_key_time(cx.stage, effect, now);
-                        let edits: Vec<_> = saved.values.iter().map(|(attr,value)| {
+                        let parts = preset.parts();
+                        let values = parts.effects.iter().flat_map(|e| &e.values);
+                        let edits: Vec<_> = values.map(|(attr,value)| {
                             json!({"path":effect,"time":time,"attr":attr,"value":value})
                         }).collect();
                         if !edits.is_empty() {

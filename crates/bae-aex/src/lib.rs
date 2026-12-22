@@ -31,6 +31,12 @@ pub fn plugin_folders() -> Vec<PathBuf> {
     folders
 }
 
+/// The animation presets that come with the After Effects installed here: its
+/// name and its Presets folder.
+pub fn ae_presets() -> Option<(String, PathBuf)> {
+    bae_aex_host::scan::ae_presets()
+}
+
 /// The `bae-aex-runner` executable: [`RUNNER_ENV`], or the one next to BAE.
 pub fn runner_exe() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(RUNNER_ENV) {

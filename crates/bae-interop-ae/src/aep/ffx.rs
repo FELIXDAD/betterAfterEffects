@@ -438,6 +438,25 @@ fn read_part(
     }
 }
 
+/// Whether a layer property BAE does not use has the value a new layer has
+/// (AE's text presets store these too): nothing is missing then.
+fn at_default(mn: &str, a: &AttrSpec) -> bool {
+    let default = match mn {
+        "ADBE Text Anchor Point Option"
+        | "ADBE Text Character Blend Mode"
+        | "ADBE Envir Appear in Reflect" => 1.0,
+        "ADBE Text Anchor Point Align" => 0.0,
+        _ => return false,
+    };
+    let numbers: &[f64] = match &a.value {
+        Some(Value::Float(v)) => std::slice::from_ref(v),
+        Some(Value::Vec2(v)) => v,
+        Some(Value::Vec3(v)) => v,
+        _ => return false,
+    };
+    !crate::import::is_authored(a) && numbers.iter().all(|v| *v == default)
+}
+
 /// A layer property at `path`: as BAE's attribute, else kept as AE data
 /// (listed in [`Ffx::unused`]), as the .aep importer keeps it.
 fn property(out: &mut Ffx, path: &[&str], spec: AttrSpec) -> bool {
@@ -451,8 +470,10 @@ fn property(out: &mut Ffx, path: &[&str], spec: AttrSpec) -> bool {
     let mapped = crate::mapping::property("Layer", &segments)
         .and_then(|m| Some((m.attr.to_owned(), crate::import::convert(&spec, m.conv)?)));
     let (attr, spec) = mapped.unwrap_or_else(|| {
-        out.unused
-            .push((*path.last().expect("a property")).to_owned());
+        let mn = *path.last().expect("a property");
+        if !at_default(mn, &spec) {
+            out.unused.push(mn.to_owned());
+        }
         (crate::names::encode_names(path), spec)
     });
     out.properties.push(FfxProperty {
@@ -725,5 +746,20 @@ mod tests {
         let empty = preset(&[], &[]);
         let ffx = read_ffx(&empty).unwrap();
         assert!(ffx.effects.is_empty() && ffx.properties.is_empty() && ffx.skipped.is_empty());
+    }
+
+    /// A setting BAE does not use is told only when it is not what a new
+    /// layer has: AE's text presets store them either way.
+    #[test]
+    fn unused_settings_at_their_default_are_not_told() {
+        let mut out = Ffx::default();
+        let option = |mn| ["ADBE Text Properties", "ADBE Text More Options", mn];
+        let mut put = |mn, v| property(&mut out, &option(mn), AttrSpec::with_value(v));
+        put("ADBE Text Anchor Point Option", Value::Float(1.0));
+        put("ADBE Text Anchor Point Align", Value::Vec2([0.0; 2]));
+        put("ADBE Text Character Blend Mode", Value::Float(1.0));
+        put("ADBE Text Anchor Point Align", Value::Vec2([0.0, -30.0]));
+        assert_eq!(out.unused, ["ADBE Text Anchor Point Align"]);
+        assert_eq!(out.properties.len(), 4, "all of them are kept");
     }
 }
