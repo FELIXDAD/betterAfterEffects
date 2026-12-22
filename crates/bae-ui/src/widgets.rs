@@ -479,7 +479,8 @@ impl Widget for HotNumber<'_> {
 pub fn eval(s: &str) -> Option<f64> {
     let s = s.trim();
     if let Ok(v) = s.parse::<f64>() {
-        return Some(v);
+        // "nan", "inf" and numbers past the end of the range are no values.
+        return v.is_finite().then_some(v);
     }
     let mut acc: Option<f64> = None;
     let mut op = '+';
@@ -1734,6 +1735,9 @@ mod tests {
         assert_eq!(eval("950+10"), Some(960.0));
         assert_eq!(eval("10*3-5"), Some(25.0));
         assert_eq!(eval("1/0"), None);
+        for no in ["nan", "NaN", "inf", "-Infinity", "1e999"] {
+            assert_eq!(eval(no), None, "{no}");
+        }
         assert_eq!(eval("abc"), None);
     }
 
