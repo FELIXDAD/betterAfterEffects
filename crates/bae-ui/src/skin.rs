@@ -650,6 +650,7 @@ fn source_keys() -> Vec<(Color32, &'static str)> {
         (rgb(0x0d, 0x66, 0xd0), "accent_fill_hover"),
         (dialog::ALERT_RING, "accent"),
         (color::TITLE_BAR, "title_bar"),
+        (color::FLOATING_BAR, "title_bar"),
         (dialog::TITLE_BG, "title_bar"),
         (color::TITLE_TEXT, "title_text"),
         (dialog::TITLE_INK, "title_text"),
