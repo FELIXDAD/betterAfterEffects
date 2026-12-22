@@ -62,6 +62,8 @@ pub(super) fn paint(
             .effects
             .iter()
             .filter(|fx| fx.enabled && fx.match_name == "CC Particle World")
+            // AE's plug-in draws its own ([`super::plugin_handles`]).
+            .filter(|_| !bae_aex::effect::dialog::renders("CC Particle World"))
         {
             paint_effect(painter, &mut timeline, layer, fx, view, view_camera);
         }
