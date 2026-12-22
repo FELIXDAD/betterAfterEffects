@@ -1624,9 +1624,14 @@ pub(crate) fn delete_prims(
     // Locked ones, too: the parent is gone.
     for l in orphans {
         let mut parent = parent_of(tx.stage(), &l);
-        while let Some(gone) = parent.as_ref().filter(|p| paths.contains(p)) {
+        // (Two people editing at once can leave a circle of parents.)
+        for _ in 0..paths.len() {
+            let Some(gone) = parent.as_ref().filter(|p| paths.contains(p)) else {
+                break;
+            };
             parent = parent_of(tx.stage(), gone);
         }
+        parent = parent.filter(|p| !paths.contains(p));
         tx.allow_locked(|tx| {
             SetParent.run(
                 tx,

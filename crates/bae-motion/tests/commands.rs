@@ -3905,3 +3905,25 @@ fn copies_and_removals_keep_layers_linked_and_in_place_as_in_ae() {
     let position = fx.value(&new[1], "transform:position");
     assert_eq!(position, Some(Value::Vec3([500.0, 400.0, 0.0])));
 }
+
+/// A circle of parents (left by two people editing at once) is deleted like
+/// anything else.
+#[test]
+fn a_circle_of_parents_can_be_deleted() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let [a, b, child] = [0; 3].map(|_| fx.layer(&comp, "null", json!({})));
+    for (layer, parent) in [(&a, &b), (&b, &a), (&child, &a)] {
+        let op = bae_model::Op::SetValue {
+            path: layer.clone(),
+            attr: "parent".into(),
+            value: Some(Value::PrimRef(parent.clone())),
+        };
+        fx.stage
+            .transact(&fx.author, "Parent", |tx| tx.apply(op))
+            .unwrap();
+    }
+    fx.run("layer.delete", json!({"layers": [a, b]}));
+    assert!(!fx.stage.has_prim(&a) && !fx.stage.has_prim(&b));
+    assert_eq!(fx.value(&child, "parent"), None);
+}
