@@ -185,7 +185,20 @@ fn open_format(
     use symphonia::core::meta::MetadataOptions;
 
     let file = std::fs::File::open(path).map_err(|e| MediaError::io(path, e))?;
-    let stream = MediaSourceStream::new(Box::new(file), Default::default());
+    let iso = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| {
+            ["mov", "mp4", "m4v", "qt"]
+                .iter()
+                .any(|x| x.eq_ignore_ascii_case(ext))
+        });
+    let input: Box<dyn symphonia::core::io::MediaSource> = if iso {
+        Box::new(crate::mp4::AudioTracks::open(file).map_err(|e| MediaError::io(path, e))?)
+    } else {
+        Box::new(file)
+    };
+    let stream = MediaSourceStream::new(input, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
         hint.with_extension(ext);

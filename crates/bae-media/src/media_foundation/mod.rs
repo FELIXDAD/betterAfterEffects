@@ -117,9 +117,10 @@ struct Source {
     current: Option<(i64, IMFSample)>,
     shared_picture: Option<share::SharedFrame>,
     preroll: Option<preroll::Pictures>,
-    /// The decoder's output frames (NV12 / P010, coded size); follows the
+    /// The decoder's output frames (NV12 / P010 / Y210, coded size); follows the
     /// decoder when it reports a new size.
     layout: YuvLayout,
+    packed_422: bool,
     configured: bool,
     /// The decoder setup has been reported (after the first frame).
     reported: bool,
@@ -305,8 +306,9 @@ impl Source {
             let count = frame_index(duration, rate);
             let (x, y) = pair(native.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO).unwrap_or(0));
             let ten_bit = subtype == MFVideoFormat_HEVC
-                && native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
-                    == Some(eAVEncH265VProfile_Main_420_10.0 as u32);
+                && (native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
+                    == Some(eAVEncH265VProfile_Main_420_10.0 as u32)
+                    || moov.as_deref().and_then(crate::mp4::hevc_depth) == Some(10));
             let video = VideoInfo {
                 width,
                 height,
@@ -345,6 +347,7 @@ impl Source {
                     height,
                     bits: if ten_bit { 10 } else { 8 },
                 },
+                packed_422: false,
                 configured: false,
                 reported: false,
                 shared: None,
@@ -376,7 +379,7 @@ impl Source {
             self.reader
                 .SetCurrentMediaType(VIDEO, None, &output)
                 .map_err(|e| decode_error(video.codec == "hevc", e))?;
-            let layout = output_layout(&self.reader)?;
+            let (layout, packed_422) = output_layout(&self.reader)?;
             if layout.width < width || layout.height < height {
                 return Err(MediaError::decode(
                     &self.info.path,
@@ -387,12 +390,13 @@ impl Source {
                 ));
             }
             self.layout = layout;
+            self.packed_422 = packed_422;
         }
         self.configured = true;
         Ok(())
     }
 
-    /// The frame's 4:2:0 pixels, tightly packed as [`Self::layout`] (copied
+    /// The frame's YUV pixels, tightly packed as [`Self::layout`] (copied
     /// from the decoder's D3D11 texture when it decoded on the GPU).
     fn pixels(&self, sample: &IMFSample) -> Result<Vec<u8>, MediaError> {
         let _readback = timing::Timed::new(Stage::Readback);
@@ -402,15 +406,17 @@ impl Source {
         unsafe {
             let buffer: IMF2DBuffer = sample.GetBufferByIndex(0)?.cast()?;
             let len = buffer.GetContiguousLength()? as usize;
-            if len != self.layout.len() {
+            let expected = if self.packed_422 {
+                yuv::y210_len(self.layout)
+            } else {
+                self.layout.len()
+            };
+            if len != expected {
                 return Err(MediaError::decode(
                     &self.info.path,
                     format!(
                         "{len}-byte frame from the decoder, expected {} ({}×{} {}-bit)",
-                        self.layout.len(),
-                        self.layout.width,
-                        self.layout.height,
-                        self.layout.bits
+                        expected, self.layout.width, self.layout.height, self.layout.bits
                     ),
                 ));
             }
@@ -547,7 +553,13 @@ impl Source {
             } else {
                 chain.join(" → ")
             },
-            if self.layout.bits > 8 { "P010" } else { "NV12" },
+            if self.packed_422 {
+                "Y210"
+            } else if self.layout.bits > 8 {
+                "P010"
+            } else {
+                "NV12"
+            },
             if on_gpu {
                 "D3D11 textures (hardware decoding)"
             } else {
@@ -604,7 +616,8 @@ impl Source {
     }
 
     fn can_retain_preroll(&self, gpu: &MediaGpu) -> bool {
-        self.preroll.is_some()
+        !self.packed_422
+            && self.preroll.is_some()
             && !self.share_failed
             && self.hardware
             && share::SharedFrames::supported(gpu, self.layout.bits)
@@ -660,7 +673,7 @@ impl Source {
                 }
                 if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
                     // The decoder found the stream's real coded size.
-                    self.layout = output_layout(&self.reader)?;
+                    (self.layout, self.packed_422) = output_layout(&self.reader)?;
                     saving = None;
                 }
                 if let Some(sample) = sample {
@@ -669,6 +682,7 @@ impl Source {
                     // Include the target only if we passed pictures on the way:
                     // ordinary sequential reads never start a run.
                     if retain_preroll
+                        && !self.packed_422
                         && (first_to_keep..=index).contains(&n)
                         && let Some(cache) = &mut self.preroll
                     {
@@ -699,22 +713,26 @@ impl Source {
     }
 }
 
-/// The 4:2:0 layout of the reader's current video output type.
-fn output_layout(reader: &IMFSourceReader) -> windows::core::Result<YuvLayout> {
+/// The layout and packed 4:2:2 flag of the reader's current video output type.
+fn output_layout(reader: &IMFSourceReader) -> windows::core::Result<(YuvLayout, bool)> {
     // SAFETY: the video stream has a current type after SetCurrentMediaType.
     unsafe {
         let current = reader.GetCurrentMediaType(VIDEO)?;
         let (width, height) = pair(current.GetUINT64(&MF_MT_FRAME_SIZE)?);
-        let bits = match current.GetGUID(&MF_MT_SUBTYPE)? {
-            s if s == MFVideoFormat_P010 => 10,
+        let subtype = current.GetGUID(&MF_MT_SUBTYPE)?;
+        let bits = match subtype {
+            s if s == MFVideoFormat_P010 || s == MFVideoFormat_Y210 => 10,
             s if s == MFVideoFormat_P016 => 16,
             _ => 8,
         };
-        Ok(YuvLayout {
-            width,
-            height,
-            bits,
-        })
+        Ok((
+            YuvLayout {
+                width,
+                height,
+                bits,
+            },
+            subtype == MFVideoFormat_Y210,
+        ))
     }
 }
 
@@ -865,7 +883,12 @@ impl MediaSource for Source {
         let video = self.info.video.as_ref().unwrap();
         let transform =
             YuvTransform::new(&video.color, self.layout.bits, video.width, video.height);
-        let (format, data) = yuv::to_rgb(&data, self.layout, video.width, video.height, &transform)
+        let decode = if self.packed_422 {
+            yuv::y210_to_rgb
+        } else {
+            yuv::to_rgb
+        };
+        let (format, data) = decode(&data, self.layout, video.width, video.height, &transform)
             .ok_or_else(|| {
                 MediaError::decode(&self.info.path, "decoder frame smaller than the picture")
             })?;
@@ -918,6 +941,11 @@ impl MediaSource for Source {
         }
         let sample = self.read_picture(request.index, self.can_retain_preroll(gpu))?;
         self.report(&sample);
+        if self.packed_422 {
+            // The two-plane shared texture path only accepts NV12 or P010.
+            // decode_cpu reuses the sample retained by read_picture.
+            return gpu.upload(&self.decode_cpu(request)?, request);
+        }
         if !self.share_failed {
             match self.convert_shared(&sample, request, gpu) {
                 Ok(Some(frame)) => return Ok(frame),

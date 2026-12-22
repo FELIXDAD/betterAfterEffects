@@ -46,6 +46,67 @@ pub(crate) fn read_moov(path: &Path) -> Option<Vec<u8>> {
     locate_moov(&mut file).map(|(_, _, body)| body)
 }
 
+/// Feed only sound tracks to the audio demuxer. Some cameras put a large
+/// HEVC parameter set in the video track, exceeding the audio parser's
+/// hvcC limit. Mark non-audio tracks as free space in the reader, never on
+/// disk. Keeping their sizes leaves every chunk offset and seek unchanged.
+pub(crate) struct AudioTracks {
+    file: std::fs::File,
+    position: u64,
+    hidden: Vec<u64>,
+}
+
+impl AudioTracks {
+    pub(crate) fn open(mut file: std::fs::File) -> std::io::Result<Self> {
+        let mut hidden = Vec::new();
+        if let Some((_, _, moov)) = locate_moov(&mut file) {
+            let base = file.stream_position()? - moov.len() as u64;
+            for (at, kind, body) in child_offsets(&moov) {
+                if &kind == b"trak" && !is_sound(body) {
+                    hidden.push(base + at as u64 + 4);
+                }
+            }
+        }
+        file.rewind()?;
+        Ok(Self {
+            file,
+            position: 0,
+            hidden,
+        })
+    }
+}
+
+impl Read for AudioTracks {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.file.read(buf)?;
+        let end = self.position + n as u64;
+        for &at in &self.hidden {
+            let lo = self.position.max(at);
+            let hi = end.min(at + 4);
+            if lo < hi {
+                buf[(lo - self.position) as usize..(hi - self.position) as usize]
+                    .copy_from_slice(&b"free"[(lo - at) as usize..(hi - at) as usize]);
+            }
+        }
+        self.position = end;
+        Ok(n)
+    }
+}
+impl Seek for AudioTracks {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        self.position = self.file.seek(to)?;
+        Ok(self.position)
+    }
+}
+impl symphonia::core::io::MediaSource for AudioTracks {
+    fn is_seekable(&self) -> bool {
+        true
+    }
+    fn byte_len(&self) -> Option<u64> {
+        self.file.metadata().ok().map(|m| m.len())
+    }
+}
+
 /// The top-level `moov` box: file offset, box size and body (at most 64 MB).
 fn locate_moov(file: &mut std::fs::File) -> Option<(u64, u64, Vec<u8>)> {
     let (offset, size, header_len) = locate_box(file, b"moov")?;
@@ -85,6 +146,10 @@ pub(crate) fn locate_box(file: &mut std::fs::File, kind: &[u8; 4]) -> Option<(u6
 
 /// Iterates the child boxes of a container body: (type, body).
 pub(crate) fn children(body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> + '_ {
+    child_offsets(body).map(|(_, kind, child)| (kind, child))
+}
+
+fn child_offsets(body: &[u8]) -> impl Iterator<Item = (usize, [u8; 4], &[u8])> + '_ {
     let mut offset = 0_usize;
     std::iter::from_fn(move || {
         if offset + 8 > body.len() {
@@ -107,8 +172,9 @@ pub(crate) fn children(body: &[u8]) -> impl Iterator<Item = ([u8; 4], &[u8])> + 
             return None;
         }
         let child = &body[offset + header..offset + size];
+        let start = offset;
         offset += size;
-        Some((kind, child))
+        Some((start, kind, child))
     })
 }
 
@@ -271,6 +337,19 @@ pub(crate) fn preserve_matrix(source: &Path, output: &Path) -> Result<(), crate:
     file.seek(SeekFrom::Start(end - dest.len() as u64 + offset as u64))
         .and_then(|_| file.write_all(matrix))
         .map_err(|e| MediaError::write(output, e))
+}
+
+/// Range Extensions is a family of HEVC profiles, not a bit depth.
+/// Read bitDepthLumaMinus8 from the configuration record in the visual sample entry.
+#[cfg(windows)]
+pub(crate) fn hevc_depth(moov: &[u8]) -> Option<u8> {
+    let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    let entry = stsd.get(8..)?;
+    if !matches!(entry.get(4..8)?, b"hvc1" | b"hev1") {
+        return None;
+    }
+    let config = find(entry.get(86..be_u32(entry, 0)? as usize)?, b"hvcC")?;
+    Some(8 + (*config.get(17)? & 7))
 }
 
 /// The media time shown first: that of the track's only non-empty edit (0
@@ -605,6 +684,28 @@ mod tests {
             header[offset + 8] = 1;
             assert_eq!(orientation(&movie(&header)), None);
         }
+    }
+
+    #[test]
+    fn audio_tracks_skip_unrelated_video_even_across_small_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("audio.mov");
+        let video = boxed(b"trak", &boxed(b"hvcC", &[42; 2048]));
+        let sound = sound_trak(None, 48000);
+        let original = boxed(b"moov", &[video.clone(), sound].concat());
+        std::fs::write(&file, &original).unwrap();
+        let mut reader = AudioTracks::open(std::fs::File::open(&file).unwrap()).unwrap();
+        let mut bytes = vec![0; original.len()];
+        for part in bytes.chunks_mut(7) {
+            reader.read_exact(part).unwrap();
+        }
+        assert_eq!(&bytes[12..16], b"free");
+        assert_eq!(&bytes[8 + video.len()..], &original[8 + video.len()..]);
+        reader.seek(SeekFrom::Start(13)).unwrap();
+        let mut tail = [0; 3];
+        reader.read_exact(&mut tail).unwrap();
+        assert_eq!(&tail, b"ree");
+        assert_eq!(std::fs::read(&file).unwrap(), original);
     }
 
     fn mvhd(timescale: u32) -> Vec<u8> {
