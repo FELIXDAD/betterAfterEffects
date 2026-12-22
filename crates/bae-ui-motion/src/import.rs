@@ -566,7 +566,7 @@ pub fn is_bae_project(path: &std::path::Path) -> bool {
 
 /// A file a drop outside the Project panel opens instead of importing.
 pub fn opens_on_drop(path: &std::path::Path) -> bool {
-    is_aep(path) || is_bae_project(path)
+    is_aep(path) || bae_interop_ae::mogrt::is_template(path) || is_bae_project(path)
 }
 
 const DROP_TAKEN: &str = "bae-ui-motion.drop-taken";

@@ -157,6 +157,11 @@ const ZH: &[(&str, &str)] = &[
     ("Open Project", "打开项目"),
     ("Opening project...", "正在打开项目..."),
     ("After Effects Project (.aep)", "After Effects 项目 (.aep)"),
+    ("Motion Graphics Template (.mogrt)", "动态图形模板 (.mogrt)"),
+    (
+        "The template’s project was unpacked to “{folder}”.",
+        "模板里的项目已解开到“{folder}”。",
+    ),
     (
         "The file changed on disk. Save as a different file to keep both versions.",
         "磁盘上的文件已被修改。请另存为其他文件以保留两个版本。",
@@ -328,6 +333,26 @@ const ZH: &[(&str, &str)] = &[
         "没有权限打开“{file}”。",
     ),
     ("“{file}” cannot be read.", "无法读取“{file}”。"),
+    (
+        "“{file}” was made in Premiere Pro. There is no After Effects project in it.",
+        "“{file}”是用 Premiere Pro 做的，里面没有 After Effects 项目。",
+    ),
+    (
+        "There is no After Effects project in “{file}”.",
+        "“{file}”里没有 After Effects 项目。",
+    ),
+    (
+        "“{file}” is damaged or is not a Motion Graphics template.",
+        "“{file}”已损坏，或者不是动态图形模板。",
+    ),
+    (
+        "The project in “{file}” is unpacked into a folder next to it, but the disk is full.",
+        "“{file}”里的项目要解开到它旁边的文件夹，但磁盘已满。",
+    ),
+    (
+        "The project in “{file}” is unpacked into a folder next to it, but nothing can be written there. Copy the template somewhere else and open the copy.",
+        "“{file}”里的项目要解开到它旁边的文件夹，但那里不能写入。请把模板复制到别的地方，再打开副本。",
+    ),
     (
         "You don't have permission to save in “{folder}”.",
         "没有权限保存到“{folder}”。",
@@ -589,6 +614,8 @@ mod tests {
                 "BAE Project (.bae, .baez, project.json)",
                 "All Acceptable Files",
                 "After Effects Project (.aep)",
+                "Motion Graphics Template (.mogrt)",
+                "The template’s project was unpacked to “{folder}”.",
                 "Opening project...",
                 "Format:",
                 "Save changes to “{}” before closing?",
