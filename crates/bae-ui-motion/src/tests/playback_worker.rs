@@ -1475,3 +1475,27 @@ fn slow_frames_keep_coming_through_a_stream_of_edits() {
     let took = start.elapsed();
     assert!(edited > 10 && took < Duration::from_secs(12), "{took:?}");
 }
+
+/// With Skip the playhead goes on without waiting: pictures that take longer
+/// than playing them show when they are done.
+#[test]
+fn late_pictures_show_when_the_playhead_does_not_wait() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, 600);
+    p.worker.slow_down(Duration::from_millis(40));
+    let start = Instant::now();
+    let mut shown = Vec::new();
+    while start.elapsed() < Duration::from_secs(3) {
+        let frame = (start.elapsed().as_secs_f64() * 60.0) as i64;
+        p.shows(frame);
+        let time = p.worker.shown_time();
+        if time.is_some() && shown.last() != Some(&time) {
+            shown.push(time);
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    // 40 ms each: 75 at best.
+    assert!(shown.len() >= 15, "{} shown", shown.len());
+}
