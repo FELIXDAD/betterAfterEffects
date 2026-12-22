@@ -465,6 +465,36 @@ fn proposal_accept_preserves_the_mcp_layer_stack() {
     }
 }
 
+/// Two agents at one file at once, each saving after every edit: both of the
+/// layers they make at the same moment are there afterwards.
+#[test]
+fn agents_editing_one_project_keep_each_others_layers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("shared.bae");
+    let comp = Mcp::spawn_as(bae(), &project, "author-a", "any-layer")
+        .call("comp_create", json!({"name":"Comp"}))["output"]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut agents =
+        ["author-a", "author-b"].map(|name| Mcp::spawn_as(bae(), &project, name, "any-layer"));
+    for round in 0..3 {
+        for (who, agent) in agents.iter_mut().enumerate() {
+            let made = agent.call("layer_create", json!({"comp":comp,"kind":"null"}));
+            let path = made["output"]["path"].clone();
+            agent.call(
+                "attr_set",
+                json!({"path":path,"attr":"name","value":{"type":"string","value":format!("{who}-{round}")}}),
+            );
+        }
+    }
+    drop(agents);
+    let mut reader = Mcp::spawn_as(bae(), &project, "reader", "read-only");
+    let layers = reader.call("prim_get", json!({"path":format!("{comp}/layers")}));
+    let names = layers["children"].as_array().unwrap();
+    assert_eq!(names.len(), 6, "{layers}");
+}
+
 /// Exercise the actual agent tool, the saved Loro trees and a fresh
 /// renderer each time, so a preview cache cannot hide a lost operator.
 #[test]
