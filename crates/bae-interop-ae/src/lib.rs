@@ -25,6 +25,7 @@ mod ae_styles;
 pub mod aep;
 mod aep_text;
 mod command;
+mod disk;
 mod error;
 pub mod export;
 pub mod format;
