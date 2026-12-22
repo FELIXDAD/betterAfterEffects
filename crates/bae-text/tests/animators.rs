@@ -392,6 +392,7 @@ fn animated_layouts_of_a_kept_shape_are_the_ones_shaped_anew() {
 }
 
 /// What a character shrinks to under a 0% scale: where it turns.
+#[cfg(target_os = "macos")]
 fn pivots(
     text: &str,
     size: f64,
