@@ -436,7 +436,7 @@ fn icon_button(ui: &mut Ui, icon: Icon, size: f32, selected: bool, tool: bool) -
             p.rect_filled(rect, 3.0, bg);
         }
         let fg = if selected && tool {
-            Color32::WHITE
+            color::ON_ACCENT
         } else if selected || response.hovered() {
             color::TEXT_STRONG
         } else {

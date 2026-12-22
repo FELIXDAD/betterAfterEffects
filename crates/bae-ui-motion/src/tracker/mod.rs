@@ -48,6 +48,17 @@ fn shared(resources: &Resources) -> Shared {
         .clone()
 }
 
+/// Shows `track` as the Tracker panel's current one, for tests of the Layer
+/// panel.
+#[cfg(test)]
+pub(crate) fn show_for_test(resources: &mut Resources, track: PrimPath) {
+    let state = State {
+        current: Some(track),
+        ..State::default()
+    };
+    resources.insert::<Shared>(Arc::new(Mutex::new(state)));
+}
+
 struct TrackerPanel;
 pub(crate) fn register(app: &mut AppBuilder) {
     app.insert_resource(stabilizer::Shared::default());

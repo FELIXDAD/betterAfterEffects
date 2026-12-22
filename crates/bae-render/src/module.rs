@@ -989,13 +989,17 @@ mod tests {
         if !has_gpu() {
             return;
         }
+        // Microsoft's software H.264 encoder (all there is on CI) takes no
+        // picture as small as 64 × 32.
+        const W: u32 = 160;
+        const H: u32 = 96;
         let dir = tempfile::tempdir().unwrap();
         let movie = dir.path().join("clip.mp4");
         let mut settings = bae_media::EncodeSettings::new(
             &movie,
             bae_media::VideoCodec::H264,
-            64,
-            32,
+            W,
+            H,
             FrameRate::FPS_30,
         );
         settings.keyframe_interval = Some(30);
@@ -1005,10 +1009,10 @@ mod tests {
         for i in 0..30u32 {
             writer
                 .push_frame_owned(bae_media::CpuFrame {
-                    width: 64,
-                    height: 32,
+                    width: W,
+                    height: H,
                     format: bae_media::PixelFormat::Bgra8,
-                    data: vec![(i * 8) as u8; 64 * 32 * 4],
+                    data: vec![(i * 8) as u8; (W * H * 4) as usize],
                     alpha: bae_media::AlphaMode::Opaque,
                     color: bae_media::ColorInfo::srgb(),
                     pixel_aspect: bae_media::PixelAspect::SQUARE,
@@ -1019,9 +1023,9 @@ mod tests {
         let render = |file: &std::path::Path, name: &str| {
             let mut b = crate::fixture::SceneBuilder::new();
             let comp = b
-                .comp("main", 64, 32, FrameRate::FPS_30, Time::ONE_SECOND)
+                .comp("main", W, H, FrameRate::FPS_30, Time::ONE_SECOND)
                 .unwrap();
-            let asset = b.footage_asset("clip", file, None, Some([64, 32])).unwrap();
+            let asset = b.footage_asset("clip", file, None, Some([W, H])).unwrap();
             b.layer(&comp, "clip", "footage", Some(&asset)).unwrap();
             let project_dir = dir.path().join(format!("{name}.bae"));
             Project::from_stage(b.into_stage())

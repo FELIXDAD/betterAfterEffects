@@ -134,6 +134,17 @@ AFTER = {
     ),
 }
 
+# BAE's own controls before an AE control: (page, control id) -> (item,
+# {English: Chinese}). Appearance > Theme > Skin (docs/ui/skins.md): the UI's
+# colors; Color Theme only applies to the Adobe skin. Settings draws the
+# dropdown and the custom skin controls for it.
+BEFORE = {
+    ("appearance", "color_theme"): (
+        'Item::P(text("appearance.skin", "Skin", "adobe"))',
+        {"Skin": "皮肤"},
+    ),
+}
+
 zh = {}
 same = set()
 conflicts = []
@@ -334,6 +345,11 @@ def group_items(page, g):
         if cid in skip:
             continue
         e = rendered[cid]
+        if (page, cid) in BEFORE:
+            extra, strings = BEFORE[(page, cid)]
+            out.append(extra)
+            for en, cn in strings.items():
+                tr(en, cn)
         if cid in inline:
             e = "Item::Row(&[" + ", ".join([e] + [rendered[i] for i in inline[cid]]) + "])"
         col = c.get("column") or c.get("layoutColumn")

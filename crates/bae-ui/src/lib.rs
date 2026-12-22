@@ -37,6 +37,7 @@ pub mod presence;
 pub mod presets;
 pub mod read_only;
 pub mod settings;
+pub mod skin;
 pub mod testing;
 pub mod theme;
 pub mod titlebar;

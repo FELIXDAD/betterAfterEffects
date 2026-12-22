@@ -2,13 +2,46 @@ use super::*;
 use crate::render::View;
 use bae_anim::glam::DVec2;
 use bae_model::Time;
-use egui::{Color32, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
+use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Stroke, StrokeKind, vec2};
+
+/// AE 26 draws the regions in light gray with a dark line beside it, so that
+/// they show on light and on dark pictures, brighter while one is dragged.
+const LINE: Color32 = Color32::from_rgb(0xd3, 0xd3, 0xd3);
+const LINE_ACTIVE: Color32 = Color32::WHITE;
+const HANDLE: Color32 = Color32::from_rgb(0xf7, 0xf7, 0xf7);
+const SHADE: Color32 = Color32::from_black_alpha(190);
+/// How near a corner or the cross the pointer grabs it, in points.
+const GRAB: f32 = 5.0;
+
+/// Magnify Feature When Dragging: the lens shows what the feature region holds
+/// five times enlarged, whatever the viewer's magnification, once the point
+/// was dragged further than `LENS_AFTER` points. From 400 % up the picture is
+/// large enough and there is none.
+const LENS_SCALE: f32 = 5.0;
+const LENS_BELOW: f32 = 4.0;
+const LENS_AFTER: f32 = 3.0;
+/// What a drag moves (AE's Layer panel).
 #[derive(Clone, Copy)]
 enum Handle {
+    /// The whole track point: inside the search region.
     Center,
+    /// The two regions without the attach point: the same with Alt/Option.
+    Regions,
+    /// The attach point's cross.
     Attach,
+    /// The search region's edge.
     Search,
+    /// A corner of a region.
     Size { outer: bool, x: f64, y: f64 },
+}
+impl Handle {
+    fn cursor(self) -> CursorIcon {
+        match self {
+            Handle::Size { x, y, .. } if x == y => CursorIcon::ResizeNwSe,
+            Handle::Size { .. } => CursorIcon::ResizeNeSw,
+            _ => CursorIcon::Move,
+        }
+    }
 }
 #[derive(Clone, Copy)]
 struct Geometry {
@@ -18,6 +51,11 @@ struct Geometry {
     search: DVec2,
     attach: DVec2,
 }
+/// The search region stays this much (layer pixels) outside the feature region
+/// on every side (AE).
+const RIM: f64 = 1.;
+/// The smallest feature region.
+const LEAST: f64 = 2.;
 impl Geometry {
     fn moved(mut self, h: Handle, d: DVec2) -> Self {
         match h {
@@ -25,39 +63,68 @@ impl Geometry {
                 self.center += d;
                 self.attach += d;
             }
+            Handle::Regions => self.center += d,
             Handle::Attach => self.attach += d,
-            Handle::Search => self.offset += d,
+            Handle::Search => {
+                let room = (self.search - self.feature) * 0.5 - RIM;
+                let room = room.max(DVec2::ZERO);
+                self.offset = (self.offset + d).clamp(-room, room);
+            }
             Handle::Size { outer, x, y } => {
+                // Either region grows and shrinks around its own center.
                 let change = DVec2::new(2. * x * d.x, 2. * y * d.y);
                 if outer {
-                    self.search = (self.search + change).max(self.feature + 2. * self.offset.abs());
+                    self.search = (self.search + change).max(DVec2::ZERO);
                 } else {
-                    self.feature = (self.feature + change)
-                        .max(DVec2::splat(2.))
-                        .min((self.search - 2. * self.offset.abs()).max(DVec2::splat(2.)));
+                    self.feature = (self.feature + change).max(DVec2::splat(LEAST));
                 }
+                // The search region always holds the feature region: each
+                // side the feature region would pass goes out with it.
+                let (from, to) = self.region(true);
+                let (inner_from, inner_to) = self.region(false);
+                let from = from.min(inner_from - RIM);
+                let to = to.max(inner_to + RIM);
+                self.search = to - from;
+                self.offset = (from + to) * 0.5 - self.center;
             }
-        }
-        if matches!(h, Handle::Search) {
-            let limit = ((self.search - self.feature) * 0.5).max(DVec2::ZERO);
-            self.offset = self.offset.clamp(-limit, limit);
         }
         self
     }
-    fn edits(self, h: Handle) -> Vec<(&'static str, DVec2)> {
+    fn edits(self, base: Geometry, h: Handle) -> Vec<(&'static str, DVec2)> {
         match h {
             Handle::Center => vec![
                 ("feature_center", self.center),
                 ("attach_point", self.attach),
+            ],
+            Handle::Regions => vec![
+                ("feature_center", self.center),
+                ("attach_offset", self.attach - self.center),
             ],
             Handle::Attach => vec![
                 ("attach_point", self.attach),
                 ("attach_offset", self.attach - self.center),
             ],
             Handle::Search => vec![("search_offset", self.offset)],
-            Handle::Size { outer: true, .. } => vec![("search_size", self.search)],
-            Handle::Size { outer: false, .. } => vec![("feature_size", self.feature)],
+            // Resizing one region may push the other.
+            Handle::Size { .. } => [
+                ("feature_size", self.feature, base.feature),
+                ("search_size", self.search, base.search),
+                ("search_offset", self.offset, base.offset),
+            ]
+            .into_iter()
+            .filter(|(_, new, old)| new != old)
+            .map(|(attr, new, _)| (attr, new))
+            .collect(),
         }
+    }
+    /// The feature or the search region.
+    fn region(&self, outer: bool) -> (DVec2, DVec2) {
+        let (center, size) = if outer {
+            (self.center + self.offset, self.search)
+        } else {
+            (self.center, self.feature)
+        };
+        (center - size * 0.5, center + size * 0.5)
     }
 }
 struct Drag {
@@ -66,6 +133,23 @@ struct Drag {
     start: Pos2,
     base: Geometry,
     time: Time,
+    /// The point when the drag began (`base`'s search region grows).
+    from: Geometry,
+    /// Went further than a click's jitter: the lens shows.
+    moved: bool,
+}
+impl Drag {
+    /// The point with the pointer at `to`, moved `delta` layer pixels. The
+    /// search region a growing feature region pushed out stays out when that
+    /// shrinks again before the button is up (AE).
+    fn at(&mut self, delta: DVec2) -> Geometry {
+        let now = self.base.moved(self.handle, delta);
+        if matches!(self.handle, Handle::Size { outer: false, .. }) {
+            self.base.search = now.search;
+            self.base.offset = now.offset;
+        }
+        now
+    }
 }
 #[derive(Default)]
 pub(crate) struct Overlay {
@@ -81,6 +165,8 @@ impl Overlay {
         view: &View,
         min: DVec2,
         layer: &PrimPath,
+        // A tool or Space has the pointer: the points only show.
+        busy: bool,
         magnify: impl Fn(&egui::Painter, Rect, DVec2, f32),
     ) {
         let Some(sh) = cx.resources.get::<Shared>() else {
@@ -100,7 +186,8 @@ impl Overlay {
         let painter = ui.painter_at(area);
         let screen = |p: DVec2| view.to_screen(p - min);
         let pointer = ui.input(|i| i.pointer.interact_pos());
-        let movable = s.job.is_none() && !query::is_locked(cx.stage, layer);
+        let movable = !busy && s.job.is_none() && !query::is_locked(cx.stage, layer);
+        let alt = ui.input(|i| i.modifiers.alt);
         let mut hit = None;
         for (i, pt) in model::points(cx.stage, track).iter().enumerate() {
             let at =
@@ -112,7 +199,8 @@ impl Overlay {
                 search: at("search_size"),
                 attach: at("attach_point"),
             };
-            let stroke = Stroke::new(1., Color32::YELLOW);
+            let dragged = self.drag.as_ref().is_some_and(|d| d.point == *pt);
+            let stroke = Stroke::new(1., if dragged { LINE_ACTIVE } else { LINE });
             if s.display.paths {
                 let mut path = Vec::new();
                 if let Some(a) = query::attr_spec(cx.stage, pt, "feature_center") {
@@ -139,60 +227,68 @@ impl Overlay {
                 g.center = v.center.into();
                 g.attach = v.attach.map(DVec2::from).unwrap_or(g.center);
             }
-            if let Some(d) = &self.drag
-                && d.point == *pt
+            let mut lens = false;
+            if let Some(d) = self.drag.as_mut().filter(|d| d.point == *pt)
                 && let Some(p) = pointer
             {
+                d.moved |= p.distance(d.start) > LENS_AFTER;
                 let delta = view.to_comp(p) - view.to_comp(d.start);
-                g = d.base.moved(d.handle, delta);
+                g = d.at(delta);
+                lens = d.moved && matches!(d.handle, Handle::Center | Handle::Regions);
             }
             let center = screen(g.center);
-            if s.display.magnify && self.drag.as_ref().is_some_and(|drag| drag.point == *pt) {
-                let scale = 4.0 / ui.ctx().pixels_per_point();
-                let size = vec2(g.feature.x as f32 * view.aspect, g.feature.y as f32) * scale;
-                let lens = Rect::from_center_size(center, size);
-                if lens.intersects(area) {
-                    magnify(
-                        &painter.with_clip_rect(area.intersect(lens)),
-                        lens,
-                        g.center - min,
-                        scale,
-                    );
-                    painter.rect_stroke(lens, 0., stroke, StrokeKind::Inside);
-                }
-            }
             let attach = screen(g.attach);
-            for outer in [true, false] {
-                let c = if outer { g.center + g.offset } else { g.center };
-                let size = if outer { g.search } else { g.feature };
-                let rect = Rect::from_min_max(screen(c - size * 0.5), screen(c + size * 0.5));
-                painter.rect_stroke(rect, 0., stroke, StrokeKind::Middle);
-                if pointer.is_some_and(|p| {
-                    rect.expand(3.).contains(p) && (!outer || !rect.shrink(4.).contains(p))
-                }) {
-                    hit = Some((
-                        pt.clone(),
-                        if outer {
-                            Handle::Search
-                        } else {
-                            Handle::Center
-                        },
-                        g,
-                    ));
+            let rects = [true, false].map(|outer| {
+                let (from, to) = g.region(outer);
+                (outer, Rect::from_two_pos(screen(from), screen(to)))
+            });
+            label(&painter, cx.stage, pt, rects[0].1.left_top());
+            for (outer, rect) in rects {
+                if pointer.is_some_and(|p| rect.expand(3.).contains(p)) {
+                    // The search region's edge moves it alone; inside it the
+                    // whole point moves.
+                    let edge = outer && !pointer.is_some_and(|p| rect.shrink(4.).contains(p));
+                    let handle = match (edge, alt) {
+                        (true, _) => Handle::Search,
+                        (false, true) => Handle::Regions,
+                        (false, false) => Handle::Center,
+                    };
+                    hit = Some((pt.clone(), handle, g));
                 }
+                let shade = Stroke::new(1., SHADE);
+                let under = rect.translate(vec2(1., 1.));
+                painter.rect_stroke(under, 0., shade, StrokeKind::Middle);
+                painter.rect_stroke(rect, 0., stroke, StrokeKind::Middle);
+                // Corners of a small region leave its middle to drag it by.
+                let grab = GRAB.min(rect.width().min(rect.height()) * 0.3);
                 for (x, y) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
-                    let p = screen(c + size * 0.5 * DVec2::new(x, y));
-                    painter.rect_filled(Rect::from_center_size(p, vec2(3., 3.)), 0., stroke.color);
-                    if pointer.is_some_and(|m| m.distance(p) < 4.) {
+                    let p = rect.center() + rect.size() * 0.5 * vec2(x as f32, y as f32);
+                    painter.rect_filled(Rect::from_center_size(p, vec2(5., 5.)), 0., HANDLE);
+                    if pointer.is_some_and(|m| m.distance(p) < grab) {
                         hit = Some((pt.clone(), Handle::Size { outer, x, y }, g));
                     }
                 }
             }
-            painter.circle_stroke(center, 2., stroke);
-            painter.line_segment([attach - vec2(5., 0.), attach + vec2(5., 0.)], stroke);
-            painter.line_segment([attach - vec2(0., 5.), attach + vec2(0., 5.)], stroke);
-            if pointer.is_some_and(|p| p.distance(attach) < 3.5) {
+            cross(&painter, attach, [vec2(4., 0.), vec2(0., 4.)], stroke.color);
+            let near = GRAB.min(rects[1].1.width().min(rects[1].1.height()) * 0.25);
+            if pointer.is_some_and(|p| p.distance(attach) < near) {
                 hit = Some((pt.clone(), Handle::Attach, g));
+            }
+            let ppp = ui.ctx().pixels_per_point();
+            if s.display.magnify && lens && view.scale * ppp < LENS_BELOW {
+                let scale = LENS_SCALE / ppp;
+                let size = vec2(g.feature.x as f32 * view.aspect, g.feature.y as f32) * scale;
+                // Over the panel's edges, like AE's window of its own.
+                let layer = egui::LayerId::new(egui::Order::Foreground, ui.id().with("lens"));
+                let over = ui.ctx().layer_painter(layer);
+                let lens = Rect::from_center_size(center, size);
+                for (grow, alpha) in [(4., 14), (3., 20), (2., 28)] {
+                    let shade = Color32::from_black_alpha(alpha);
+                    over.rect_filled(lens.expand(grow).translate(vec2(0., 1.)), 2., shade);
+                }
+                over.rect_filled(lens.expand(1.), 0., Color32::BLACK);
+                magnify(&over.with_clip_rect(lens), lens, g.center - min, scale);
+                cross(&over, center, [vec2(4., 4.), vec2(4., -4.)], LINE_ACTIVE);
             }
         }
         if !movable {
@@ -201,6 +297,10 @@ impl Overlay {
         }
         if hit.is_none() && self.drag.is_none() {
             return;
+        }
+        let shown = self.drag.as_ref().map(|d| d.handle);
+        if let Some(handle) = shown.or(hit.as_ref().map(|h| h.1)) {
+            ui.ctx().set_cursor_icon(handle.cursor());
         }
         let resp = ui.interact(area, ui.id().with("track_point_drag"), Sense::drag());
         if resp.is_pointer_button_down_on()
@@ -214,18 +314,154 @@ impl Overlay {
                 base,
                 start,
                 time,
+                from: base,
+                moved: false,
             });
         }
         if ui.input(|i| i.pointer.primary_released())
-            && let Some(d) = self.drag.take()
+            && let Some(mut d) = self.drag.take()
             && let Some(p) = pointer
             && p != d.start
         {
             let delta = view.to_comp(p) - view.to_comp(d.start);
-            let new = d.base.moved(d.handle, delta);
+            let new = d.at(delta);
             let time = query::to_key_time(cx.stage, &d.point, d.time);
-            let edits:Vec<_>=new.edits(d.handle).into_iter().map(|(attr,v)|json!({"path":d.point,"attr":attr,"value":Value::Vec2(v.to_array()),"time":time})).collect();
+            let edits: Vec<_> = new
+                .edits(d.from, d.handle)
+                .into_iter()
+                .map(|(attr, v)| {
+                    json!({"path": d.point, "attr": attr, "value": Value::Vec2(v.to_array()), "time": time})
+                })
+                .collect();
+            if edits.is_empty() {
+                return;
+            }
             cx.invoke_with("attr.set_many", json!({"edits":edits}));
         }
+    }
+}
+
+/// Two lines crossing at `at`, reaching `arms` to both sides, with a dark line
+/// under them.
+fn cross(painter: &egui::Painter, at: Pos2, arms: [egui::Vec2; 2], ink: Color32) {
+    for (shift, color) in [(vec2(1., 1.), SHADE), (egui::Vec2::ZERO, ink)] {
+        for arm in arms {
+            let line = [at - arm + shift, at + arm + shift];
+            painter.line_segment(line, Stroke::new(1., color));
+        }
+    }
+}
+
+/// The point's name above its search region, as AE writes it.
+fn label(painter: &egui::Painter, stage: &Stage, point: &PrimPath, at: Pos2) {
+    let name = query::display_name_of(stage, point);
+    let at = at - vec2(0., 3.);
+    for (shift, color) in [(vec2(1., 1.), SHADE), (egui::Vec2::ZERO, LINE)] {
+        painter.text(
+            at + shift,
+            egui::Align2::LEFT_BOTTOM,
+            &name,
+            bae_ui::theme::small(),
+            color,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn geometry(offset: [f64; 2]) -> Geometry {
+        Geometry {
+            center: DVec2::new(100., 100.),
+            feature: DVec2::splat(20.),
+            offset: offset.into(),
+            search: DVec2::splat(40.),
+            attach: DVec2::new(100., 100.),
+        }
+    }
+    fn drag(handle: Handle) -> Drag {
+        let base = geometry([0., 0.]);
+        Drag {
+            point: PrimPath::root(),
+            handle,
+            start: Pos2::ZERO,
+            base,
+            time: Time::ZERO,
+            from: base,
+            moved: false,
+        }
+    }
+    const FEATURE: Handle = Handle::Size {
+        outer: false,
+        x: 1.,
+        y: 1.,
+    };
+    const SEARCH: Handle = Handle::Size {
+        outer: true,
+        x: 1.,
+        y: 1.,
+    };
+
+    /// AE: past the search region the feature region takes it along, one
+    /// layer pixel outside on every side, and it stays when the drag returns.
+    #[test]
+    fn a_growing_feature_region_pushes_the_search_region_out() {
+        let mut d = drag(FEATURE);
+        let within = d.at(DVec2::new(5., 5.));
+        assert_eq!((within.feature.x, within.search.x), (30., 40.));
+        let past = d.at(DVec2::new(25., 15.));
+        assert_eq!(past.feature, DVec2::new(70., 50.));
+        assert_eq!(past.search, DVec2::new(72., 52.));
+        let back = d.at(DVec2::new(1., 1.));
+        assert_eq!(back.feature, DVec2::splat(22.));
+        assert_eq!(back.search, DVec2::new(72., 52.));
+    }
+
+    /// AE: only the side the feature region passes moves.
+    #[test]
+    fn an_offset_search_region_is_pushed_on_one_side() {
+        let now = geometry([7.5, 0.]).moved(FEATURE, DVec2::new(7., 0.));
+        assert_eq!(now.feature.x, 34.);
+        // 87.5–127.5 around a feature region at 83–117.
+        assert_eq!(now.region(true).0.x, 82.);
+        assert_eq!(now.region(true).1.x, 127.5);
+        assert_eq!(now.search.y, 40.);
+    }
+
+    /// AE: the search region stops one layer pixel outside the feature region.
+    #[test]
+    fn a_shrinking_search_region_stops_at_the_feature_region() {
+        let small = geometry([6., -4.]).moved(SEARCH, DVec2::splat(-50.));
+        assert_eq!(small.feature, DVec2::splat(20.));
+        assert_eq!(small.search, DVec2::splat(22.));
+        assert_eq!(small.offset, DVec2::ZERO, "around the feature region");
+    }
+
+    #[test]
+    fn the_search_region_moves_as_far_as_it_holds_the_feature_region() {
+        let moved = geometry([0., 0.]).moved(Handle::Search, DVec2::new(100., -3.));
+        assert_eq!(moved.offset, DVec2::new(9., -3.));
+        assert_eq!(moved.center, DVec2::new(100., 100.));
+    }
+
+    /// Only what changed is keyed; the regions alone leave the attach point.
+    #[test]
+    fn edits_name_what_the_drag_changed() {
+        let base = geometry([0., 0.]);
+        let names = |h: Handle, d: DVec2| {
+            let edits = base.moved(h, d).edits(base, h);
+            edits.into_iter().map(|e| e.0).collect::<Vec<_>>()
+        };
+        assert_eq!(names(FEATURE, DVec2::splat(5.)), ["feature_size"]);
+        assert_eq!(
+            names(FEATURE, DVec2::splat(15.)),
+            ["feature_size", "search_size"]
+        );
+        assert_eq!(names(SEARCH, DVec2::splat(5.)), ["search_size"]);
+        assert_eq!(
+            names(Handle::Regions, DVec2::splat(5.)),
+            ["feature_center", "attach_offset"]
+        );
     }
 }

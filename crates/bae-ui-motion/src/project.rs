@@ -970,8 +970,8 @@ impl Panel for ProjectPanel {
                         }
                     } else if selected {
                         let field = Rect::from_min_max(pos2(x - 2.0, rect.top()), pos2(rect.left() + name_right - 2.0, rect.bottom() - 1.0));
-                        p.rect_filled(field, 0.0, color::TEXT);
-                        name_text(p, pos2(x, rect.center().y), &name, color::PANEL_DARK_TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
+                        p.rect_filled(field, 0.0, color::NAME_FIELD);
+                        name_text(p, pos2(x, rect.center().y), &name, color::NAME_TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
                     } else {
                         name_text(p, pos2(x, rect.center().y), &name, color::TEXT, rect.left() + name_right - x - 4.0, unavailable.is_some());
                     }

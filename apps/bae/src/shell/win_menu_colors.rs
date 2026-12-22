@@ -106,14 +106,7 @@ unsafe extern "system" fn paint_menu(
                             let mut rect = item.item.rcItem;
                             fill(dc, &rect, bg);
                             SetBkMode(dc, TRANSPARENT);
-                            SetTextColor(
-                                dc,
-                                rgb(theme::adjust_text(
-                                    text,
-                                    theme::appearance(),
-                                    theme::accessible_contrast(),
-                                )),
-                            );
+                            SetTextColor(dc, rgb(theme::shade_text(text)));
                             let mut flags = DT_CENTER | DT_SINGLELINE | DT_VCENTER;
                             if state.0 & ODS_NOACCEL.0 != 0 {
                                 flags |= DT_HIDEPREFIX;
@@ -135,7 +128,7 @@ unsafe extern "system" fn paint_menu(
 unsafe fn fill(dc: HDC, rect: &RECT, color: egui::Color32) {
     // SAFETY: the stock DC brush is borrowed; restore its previous color.
     unsafe {
-        let previous = SetDCBrushColor(dc, rgb(theme::adjust(color, theme::appearance())));
+        let previous = SetDCBrushColor(dc, rgb(theme::shade(color)));
         FillRect(dc, rect, HBRUSH(GetStockObject(DC_BRUSH).0));
         SetDCBrushColor(dc, previous);
     }

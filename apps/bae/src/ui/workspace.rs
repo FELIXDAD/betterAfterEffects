@@ -423,6 +423,8 @@ impl Workspace {
                     "disk.clean_database_and_cache",
                     crate::file_association::SET_BAE,
                     crate::file_association::RESTORE_AE,
+                    bae_ui::settings::IMPORT_SKIN,
+                    bae_ui::settings::EXPORT_SKIN,
                 ]),
         }
         .with_file_association_unknown()
@@ -501,6 +503,17 @@ impl Workspace {
 
     pub fn cache_free_space(&mut self, dir: &std::path::Path, free: u64) {
         self.settings.set_cache_free_space(dir, free);
+    }
+
+    /// Preferences ▸ Appearance ▸ Skin ▸ Import…: adds the skin in `text`
+    /// (the chosen file) and selects it; returns its name.
+    pub fn import_skin(&mut self, text: &str) -> Result<String, bae_ui::skin::SkinError> {
+        self.settings.import_skin(text)
+    }
+
+    /// Preferences ▸ Appearance ▸ Skin ▸ Export…: a file name and the file.
+    pub fn skin_to_export(&self) -> Option<(String, String)> {
+        self.settings.skin_to_export()
     }
 
     /// Answers a Choose Folder… button.

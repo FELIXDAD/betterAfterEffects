@@ -197,12 +197,14 @@ fn reencode_keeps_the_source_colors() {
         let b = clip.decode_cpu(&FrameRequest::new(i)).unwrap();
         let (mean, max) = difference(&a, &b);
         println!("frame {i}: mean {mean:.2}, max {max:.1} (of 255)");
-        // Noise of one more encode of the grain: the last P frames before the
-        // next keyframe reached 7.9 / 255 at single pixels on CI's VideoToolbox
-        // (2–5 here). Video range read as full range moves the code bars' 20
-        // and 235 by 13 and 17.
+        // Noise of one more encode of the grain, which grows from P frame to
+        // P frame until the next keyframe: on CI's VideoToolbox from 0.65 to
+        // 1.04 / 255 on average within six frames and up to 7.9 at single
+        // pixels (less here). Video range read as full range moves this pale
+        // texture by 6 on average, the code bars' 20 and 235 by 13 and
+        // 17.
         assert!(
-            mean < 1.0 && max < 12.0,
+            mean < 2.0 && max < 12.0,
             "frame {i}: mean {mean}, max {max}"
         );
     }

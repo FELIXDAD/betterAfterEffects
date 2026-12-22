@@ -405,6 +405,36 @@ const ZH: &[(&str, &str)] = &[
     ("Green", "绿色"),
     ("Blue", "蓝色"),
     ("Value", "值"),
+    // Preferences ▸ Appearance ▸ Skin (`settings::skins`, docs/ui/skins.md).
+    ("Duplicate as Custom Skin", "复制为自定义皮肤"),
+    ("Import Skin...", "导入皮肤..."),
+    ("Export Skin...", "导出皮肤..."),
+    ("Delete Skin", "删除皮肤"),
+    ("Skin Name:", "皮肤名称:"),
+    ("{name} Copy", "{name} 副本"),
+    ("Imported Skin", "导入的皮肤"),
+    ("Accent Color", "强调色"),
+    ("Background Color", "背景颜色"),
+    ("Text Color", "文本颜色"),
+    ("Current Time Indicator", "当前时间指示器"),
+    (
+        "Color Theme applies to the Adobe skin.",
+        "颜色主题只用于 Adobe 皮肤。",
+    ),
+    (
+        "Text contrast: body {body}:1, secondary {secondary}:1",
+        "文字对比度：正文 {body}:1，次要文字 {secondary}:1",
+    ),
+    ("Below WCAG AA (4.5:1)", "低于 WCAG AA（4.5:1）"),
+    ("BAE Skin", "BAE 皮肤"),
+    (
+        "Could not import the skin: {error}",
+        "无法导入皮肤：{error}",
+    ),
+    (
+        "Could not export the skin: {error}",
+        "无法导出皮肤：{error}",
+    ),
 ];
 
 #[cfg(test)]

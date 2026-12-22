@@ -98,8 +98,8 @@ pub const CONTROL_H: f32 = 24.0;
 /// Labels and values of a disabled control.
 pub const TEXT_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
-const TITLE_BG: Color32 = Color32::from_rgb(0x23, 0x28, 0x2a);
-const TITLE_INK: Color32 = Color32::from_rgb(0x9f, 0xa4, 0xa6);
+pub(crate) const TITLE_BG: Color32 = Color32::from_rgb(0x23, 0x28, 0x2a);
+pub(crate) const TITLE_INK: Color32 = Color32::from_rgb(0x9f, 0xa4, 0xa6);
 const TITLE_SIZE: f32 = 14.4;
 /// macOS 26 rounds windows by 16 pt, Windows 11 by 8.
 const CORNER: f32 = if cfg!(target_os = "macos") { 16.0 } else { 8.0 };
@@ -117,12 +117,15 @@ const MENU_TEXT: Color32 = Color32::from_rgb(0xeb, 0xeb, 0xeb);
 const MENU_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 const MENU_HOVER: Color32 = Color32::from_rgb(0x34, 0x34, 0x34);
 const MENU_HOVER_TEXT: Color32 = Color32::WHITE;
-const MENU_CHECK: Color32 = Color32::from_rgb(0x5e, 0xaa, 0xf7);
+pub(crate) const MENU_CHECK: Color32 = Color32::from_rgb(0x5e, 0xaa, 0xf7);
 const MENU_ROW_H: f32 = 24.0;
 const MENU_SEPARATOR_H: f32 = 8.0;
 const MENU_PAD: f32 = 3.0;
-const OK_FILL: Color32 = Color32::from_rgb(0x06, 0x6c, 0xe7);
-const OK_HOVER: Color32 = Color32::from_rgb(0x1a, 0x7c, 0xf0);
+pub(crate) const OK_FILL: Color32 = Color32::from_rgb(0x06, 0x6c, 0xe7);
+pub(crate) const OK_HOVER: Color32 = Color32::from_rgb(0x1a, 0x7c, 0xf0);
+/// Alerts' icons: warning, error, information.
+pub(crate) const ALERT_WARNING: Color32 = Color32::from_rgb(0xf2, 0x8c, 0x1a);
+pub(crate) const ALERT_ERROR: Color32 = Color32::from_rgb(0xe3, 0x4a, 0x3c);
 const BUTTON_BORDER: Color32 = Color32::from_rgb(0x4b, 0x4b, 0x4b);
 const BUTTON_BORDER_HOVER: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
@@ -422,7 +425,7 @@ pub fn pill_width(
         };
         p.rect_filled(rect, CONTROL_H / 2.0, fill);
         if enabled {
-            Color32::WHITE
+            crate::theme::color::ON_ACCENT
         } else {
             TEXT_DISABLED
         }
@@ -1493,7 +1496,7 @@ const ALERT_MAX: f32 = 440.0;
 const ALERT_PAD: f32 = 32.0;
 const ALERT_BUTTON_GAP: f32 = 10.0;
 const ALERT_RULE: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
-const ALERT_RING: Color32 = Color32::from_rgb(0x37, 0x8e, 0xf0);
+pub(crate) const ALERT_RING: Color32 = Color32::from_rgb(0x37, 0x8e, 0xf0);
 
 /// The label a button shows: Windows adds the mnemonic to a Chinese label
 /// ("保存(S)"), as AE does.
@@ -1558,26 +1561,20 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
             let icon =
                 Rect::from_center_size(pos2(row.right() - 10.0, row.center().y), Vec2::splat(20.0));
             match alert.kind {
-                AlertKind::Warning => crate::icons::paint(
-                    p,
-                    icon,
-                    crate::icons::Icon::Alert,
-                    Color32::from_rgb(0xf2, 0x8c, 0x1a),
-                ),
-                AlertKind::Error => crate::icons::paint(
-                    p,
-                    icon,
-                    crate::icons::Icon::Alert,
-                    Color32::from_rgb(0xe3, 0x4a, 0x3c),
-                ),
+                AlertKind::Warning => {
+                    crate::icons::paint(p, icon, crate::icons::Icon::Alert, ALERT_WARNING)
+                }
+                AlertKind::Error => {
+                    crate::icons::paint(p, icon, crate::icons::Icon::Alert, ALERT_ERROR)
+                }
                 AlertKind::Info => {
-                    p.circle_filled(icon.center(), 9.0, Color32::from_rgb(0x37, 0x8e, 0xf0));
+                    p.circle_filled(icon.center(), 9.0, ALERT_RING);
                     p.text(
                         icon.center(),
                         Align2::CENTER_CENTER,
                         "i",
                         FontId::proportional(13.0),
-                        Color32::WHITE,
+                        crate::theme::color::ON_ACCENT,
                     );
                 }
             }

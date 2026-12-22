@@ -37,6 +37,9 @@ pub fn automatic_disk_limit_gb(free: u64) -> u64 {
 /// File name in the config directory.
 pub const FILE_NAME: &str = "preferences.json";
 
+/// Where the user's skins are kept in the file (not a schema key).
+const CUSTOM_SKINS: &str = "appearance.custom_skins";
+
 /// Preference values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preferences {
@@ -265,14 +268,63 @@ impl Preferences {
             .and_then(Value::as_i64)
     }
 
-    /// Restore factory values, keeping this machine's current measurements.
+    /// Restore factory values, keeping this machine's current measurements
+    /// and the skins the user made (Appearance ▸ Skin; not settings but work).
     pub fn factory_defaults(&self) -> Self {
+        let mut extra = Map::new();
+        if let Some(skins) = self.extra.get(CUSTOM_SKINS) {
+            extra.insert(CUSTOM_SKINS.to_owned(), skins.clone());
+        }
         Self {
             ram_default: self.ram_default.clone(),
             disk_default: self.disk_default.clone(),
             ram_max: self.ram_max,
+            extra,
             ..Self::default()
         }
+    }
+
+    /// Skins the user made (Appearance ▸ Skin), by id (`custom-<n>`): each
+    /// the skin as a JSON object (bae-ui reads and writes it).
+    pub fn custom_skins(&self) -> impl Iterator<Item = (&str, &Value)> {
+        self.extra
+            .get(CUSTOM_SKINS)
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .map(|(id, skin)| (id.as_str(), skin))
+    }
+
+    /// The custom skin `id`.
+    pub fn custom_skin(&self, id: &str) -> Option<&Value> {
+        self.extra.get(CUSTOM_SKINS)?.as_object()?.get(id)
+    }
+
+    /// Adds or replaces the custom skin `id`; returns whether it changed.
+    pub fn set_custom_skin(&mut self, id: &str, skin: Value) -> bool {
+        let all = self
+            .extra
+            .entry(CUSTOM_SKINS)
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !all.is_object() {
+            *all = Value::Object(Map::new());
+        }
+        let Some(all) = all.as_object_mut() else {
+            return false;
+        };
+        if all.get(id) == Some(&skin) {
+            return false;
+        }
+        all.insert(id.to_owned(), skin);
+        true
+    }
+
+    /// Deletes the custom skin `id`; returns whether there was one.
+    pub fn remove_custom_skin(&mut self, id: &str) -> bool {
+        self.extra
+            .get_mut(CUSTOM_SKINS)
+            .and_then(Value::as_object_mut)
+            .is_some_and(|all| all.remove(id).is_some())
     }
 
     pub fn bool(&self, key: &str) -> bool {
@@ -386,6 +438,10 @@ pub mod keys {
     pub const LANGUAGE: &str = "appearance.language";
     pub const PATH_POINT_SIZE: &str = "appearance.path_point_and_handle_size";
     pub const COLOR_THEME: &str = "appearance.color_theme";
+    /// BAE: the UI skin, a preset's id (`adobe`, `bae`, `nord`, …) or a custom
+    /// skin's (`custom-<n>`, [`crate::Preferences::custom_skins`]); unknown
+    /// ids draw the Adobe skin.
+    pub const SKIN: &str = "appearance.skin";
     pub const LABEL_HANDLES: &str = "appearance.use_label_color_for_handles_and_paths";
     pub const MOTION_PATH_MODE: &str = "appearance.motion_path_mode";
     // Composition

@@ -30,9 +30,10 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::time::UtcTime;
 
-/// Filter used when nothing else is configured. wgpu/naga are noisy at `info`.
-pub const DEFAULT_FILTER: &str =
-    "info,wgpu_core=warn,wgpu_hal=warn,naga=warn,egui_wgpu=warn,winit=warn";
+/// Filter used when nothing else is configured. Keep per-frame GPU,
+/// CRDT export and plug-in diagnostics behind explicit logging.
+pub const DEFAULT_FILTER: &str = "info,wgpu_core=warn,wgpu_hal=warn,naga=warn,egui_wgpu=warn,winit=warn,\
+     loro=warn,bae_aex_runner=warn";
 
 /// Environment variable with filter directives (takes precedence over `RUST_LOG`).
 pub const LOG_ENV: &str = "BAE_LOG";
@@ -632,6 +633,21 @@ mod tests {
             ]
         );
         assert_eq!(got[0].1, "Missing in parent's children");
+    }
+
+    #[test]
+    fn default_filter_keeps_failures_but_skips_per_frame_diagnostics() {
+        use tracing::Level;
+        let normal = parse_filter(DEFAULT_FILTER).unwrap();
+        let verbose = parse_filter(VERBOSE_FILTER).unwrap();
+        for target in ["loro", "loro_internal::encoding", "bae_aex_runner"] {
+            assert!(!normal.would_enable(target, &Level::INFO));
+            assert!(normal.would_enable(target, &Level::WARN));
+            assert!(normal.would_enable(target, &Level::ERROR));
+            assert!(verbose.would_enable(target, &Level::INFO));
+        }
+        assert!(normal.would_enable("bae_sync", &Level::INFO));
+        assert!(normal.would_enable("bae_aex_host", &Level::INFO));
     }
 
     #[test]
