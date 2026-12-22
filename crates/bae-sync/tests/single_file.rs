@@ -394,6 +394,33 @@ fn a_link_to_a_folder_goes_on_with_the_file_it_became() {
     assert_eq!(names(tmp.path()), ["Film.bae"]);
 }
 
+#[cfg(windows)]
+#[test]
+fn an_upgraded_folder_with_read_only_footage_leaves_just_the_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    Project::from_stage(client_stage(&base_snapshots()))
+        .save_as_folder(&path)
+        .unwrap();
+    let clip = path.join("assets/footage/clip.mov");
+    fs::create_dir_all(clip.parent().unwrap()).unwrap();
+    fs::write(&clip, b"embedded footage").unwrap();
+    let mut permissions = fs::metadata(&clip).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&clip, permissions).unwrap();
+
+    let project = Project::open(&path).unwrap();
+    project
+        .contents()
+        .upgrade_folder(WriteJob::default())
+        .unwrap()
+        .expect("converted to a file");
+    assert!(path.is_file());
+    assert!(matches!(fold(&path).unwrap(), Folded::Done { .. }));
+    assert_eq!(names(dir.path()), ["Film.bae"]);
+    Project::open(&path).unwrap();
+}
+
 /// Named versions and branches made while the project is open are in the file
 /// once it is closed.
 #[test]
