@@ -1,5 +1,4 @@
 //! Sparse reconstruction in AE coordinates (+X right, +Y down, +Z forward).
-pub const FEATURES_SHADER: &str = include_str!("features.wgsl");
 pub mod attach;
 mod bundle;
 mod geometry;

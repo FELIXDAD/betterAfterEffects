@@ -11,6 +11,9 @@ use std::collections::BTreeMap;
 
 /// Frames solved together at most; the others follow from the points.
 const KEYS: usize = 80;
+/// Tracks per frame, spread over the picture, that settle where the cameras
+/// are; all of them then settle the last bit.
+const MANY: usize = 150;
 /// Starts worth more than a first look.
 const HOPEFUL: usize = 4;
 
@@ -25,6 +28,8 @@ pub(super) struct Shot {
     slack: f64,
     zoom: Option<f64>,
     each: bool,
+    /// The gain too small to go on for.
+    enough: f64,
 }
 
 /// Cameras and points so far.
@@ -83,6 +88,7 @@ impl Shot {
             slack: (long / 1200.).max(1.),
             zoom,
             each,
+            enough: 1e-4,
         }
     }
 
@@ -189,6 +195,54 @@ impl Shot {
         }
     }
 
+    /// The longest tracks, enough of them in each of the frames `keys`, and
+    /// which they are here.
+    fn thin(&self, keys: &[usize]) -> Option<(Self, Vec<usize>)> {
+        if keys.iter().all(|&k| self.frames[k].len() <= MANY * 5 / 4) {
+            return None;
+        }
+        let mut key = vec![usize::MAX; self.frames.len()];
+        for (i, &k) in keys.iter().enumerate() {
+            key[k] = i;
+        }
+        // Which of the key frames saw a track, and in which part of the picture:
+        // four by three in a wide one.
+        let seen = |t: usize| {
+            let places = self.tracks[t].seen.iter().map(|(f, xy)| {
+                let part = ((*xy / self.long + 0.5) * 4.).clamp(DVec2::ZERO, DVec2::splat(3.));
+                (key[*f as usize], part.x as usize + 4 * part.y as usize)
+            });
+            places.filter(|(k, _)| *k != usize::MAX)
+        };
+        let mut order: Vec<usize> = (0..self.tracks.len()).collect();
+        order.sort_by_cached_key(|&t| std::cmp::Reverse(seen(t).count()));
+        let mut count = vec![[0; 16]; keys.len()];
+        let mut which = Vec::new();
+        for t in order {
+            if seen(t).any(|(k, part)| count[k][part] < MANY / 12) {
+                seen(t).for_each(|(k, part)| count[k][part] += 1);
+                which.push(t);
+            }
+        }
+        which.sort_unstable();
+        let mut at = vec![u32::MAX; self.tracks.len()];
+        for (i, &t) in which.iter().enumerate() {
+            at[t] = i as u32;
+        }
+        let kept = |frame: &Vec<(u32, DVec2)>| {
+            let all = frame.iter().map(|&(t, xy)| (at[t as usize], xy));
+            all.filter(|(t, _)| *t != u32::MAX).collect()
+        };
+        let thin = Self {
+            ids: which.iter().map(|&t| self.ids[t]).collect(),
+            tracks: which.iter().map(|&t| self.tracks[t].clone()).collect(),
+            frames: self.frames.iter().map(kept).collect(),
+            enough: 1e-3,
+            ..*self
+        };
+        Some((thin, which))
+    }
+
     pub fn solve(&self, settings: Settings, cancelled: Check<'_>) -> Result<Solved, String> {
         let keys = self.keys();
         let flat = |&k: &usize| {
@@ -198,23 +252,51 @@ impl Shot {
         if keys.iter().filter(|k| flat(k)).count() * 2 > keys.len() {
             return Err(super::FEATURES.into());
         }
-        let tripod = |sure: bool| self.tripod(&keys, sure, cancelled);
-        let mut solved = match settings.method {
+        let mut solved = if let Some((thin, which)) = self.thin(&keys) {
+            let mut solved = thin.cameras(&keys, settings, cancelled)?;
+            let mut points = vec![None; self.tracks.len()];
+            for (point, t) in solved.points.iter().zip(which) {
+                points[t] = *point;
+            }
+            solved.points = points;
+            self.place(&mut solved, 0.3);
+            self.prune(&mut solved, &keys);
+            self.adjust(&mut solved, &keys, (5, self.enough), cancelled);
+            solved
+        } else {
+            self.cameras(&keys, settings, cancelled)?
+        };
+        if cancelled() {
+            return Err(super::STOPPED.into());
+        }
+        self.finish(&mut solved, &keys, cancelled)?;
+        Ok(solved)
+    }
+
+    /// Cameras for the frames `keys`.
+    fn cameras(
+        &self,
+        keys: &[usize],
+        settings: Settings,
+        cancelled: Check<'_>,
+    ) -> Result<Solved, String> {
+        let tripod = |sure: bool| self.tripod(keys, sure, cancelled);
+        let solved = match settings.method {
             5 => tripod(true).ok_or(super::UNSTABLE)?,
             method => {
                 let (pan, starts) = rayon::join(
                     || if method == 1 { tripod(false) } else { None },
-                    || self.look(&keys, method == 4, cancelled),
+                    || self.look(keys, method == 4, cancelled),
                 );
-                let pan = pan.map(|p| (self.misfit(&p, &keys), p));
+                let pan = pan.map(|p| (self.misfit(&p, keys), p));
                 match (pan, starts) {
                     (Some((error, pan)), _) if error < 0.2 * self.slack => pan,
                     (Some((_, pan)), Ok(starts)) if self.explains(&pan, &starts) => pan,
                     (pan, starts) => {
-                        let moving = starts.and_then(|s| self.moving(&keys, s, cancelled));
+                        let moving = starts.and_then(|s| self.moving(keys, s, cancelled));
                         match (pan, moving) {
                             (Some((error, pan)), Ok(moving))
-                                if self.turns(error, self.misfit(&moving, &keys)) =>
+                                if self.turns(error, self.misfit(&moving, keys)) =>
                             {
                                 pan
                             }
@@ -226,10 +308,6 @@ impl Shot {
                 }
             }
         };
-        if cancelled() {
-            return Err(super::STOPPED.into());
-        }
-        self.finish(&mut solved, &keys, cancelled)?;
         Ok(solved)
     }
 
@@ -539,7 +617,7 @@ impl Shot {
         // Points a wrong camera kept out, or that slid: once more.
         self.place(solved, 0.3);
         self.prune(solved, keys);
-        self.adjust(solved, keys, (15, 1e-4), cancelled);
+        self.adjust(solved, keys, (15, self.enough), cancelled);
         Ok(())
     }
 

@@ -186,95 +186,124 @@ fn start(
                     })
                     .and_then(prepare);
                 }
-                let info = query::comp_info(&stage, &comp).ok_or("Missing composition")?;
-                let duration = info.frame_duration().0.max(1);
-                let timing = query::layer_timing(&stage, &source);
-                let lo = timing.in_point.min(timing.out_point).0.max(0);
-                let hi = timing.in_point.max(timing.out_point).min(info.duration).0;
-                let mut frames = Vec::new();
-                let mut size = [0, 0];
-                {
-                    let mut slot = ready.renderer.lock().map_err(|e| e.to_string())?;
-                    let renderer = &mut *slot;
-                    if let Some(src) = sources {
-                        for entry in src.0.snapshot().iter() {
-                            renderer.providers_mut().register(entry.item().clone());
-                        }
-                    }
-                    if let Some(fx) = effects {
-                        renderer.sync_effects(&fx.0);
-                    }
-                    let mut picture = pictures(
-                        renderer,
-                        FrameInput {
-                            stage: &stage,
-                            comp: &comp,
-                            source: &source,
-                            duration,
-                            fields: false,
-                            project: project.as_deref(),
-                            stop: &stop,
-                        },
-                    );
-                    let mut previous = None;
-                    let mut ids = Vec::new();
-                    for (i, t) in ((lo + duration - 1) / duration * duration..hi)
-                        .step_by(duration as usize)
-                        .enumerate()
-                    {
-                        if stop.load(Ordering::Relaxed) {
-                            return Err("Tracking stopped".into());
-                        }
-                        let image = picture(Time(t))?;
-                        let current = image.texture();
-                        let dimensions = [current.width(), current.height()];
-                        if i > 0 && size != dimensions {
-                            return Err("Track points changed size during analysis".into());
-                        }
-                        size = dimensions;
-                        let mut measured = ready.features.measure(
-                            &ready.gpu,
-                            previous
-                                .as_ref()
-                                .map_or(current, super::worker::Image::texture),
-                            current,
-                            i as u32,
-                            settings.detailed,
-                            &mut ids,
-                        )?;
-                        use bae_anim::glam::DVec2;
-                        let center =
-                            DVec2::new(size[0] as f64, size[1] as f64) * 0.5 + image.origin;
-                        let comp_center = DVec2::new(info.width as f64, info.height as f64) * 0.5;
-                        if image.placement.matrix2.determinant().abs() < 1e-10 {
-                            return Err("Tracked layer has zero scale".into());
-                        }
-                        for sample in &mut measured {
-                            sample.pixel = (image.placement.transform_point2(sample.xy() + center)
-                                - comp_center)
-                                .as_vec2()
-                                .to_array();
-                        }
-                        frames.push(camera_track::Measurements {
-                            time: Time(t),
-                            samples: measured,
-                            layer_from_comp: image.placement.inverse().to_cols_array(),
-                        });
-                        previous = Some(image);
-                    }
-                }
+                let (size, frames) = measure(
+                    &ready,
+                    &stage,
+                    &source,
+                    settings.detailed,
+                    Inputs {
+                        sources,
+                        effects,
+                        project,
+                    },
+                    &stop,
+                )?;
                 step.store(2, Ordering::Relaxed);
                 ui.request_repaint();
-                camera_track::solve([info.width, info.height], frames, settings, || {
-                    stop.load(Ordering::Relaxed)
-                })
-                .and_then(prepare)
+                camera_track::solve(size, frames, settings, || stop.load(Ordering::Relaxed))
+                    .and_then(prepare)
             };
             let _ = send.send(run());
             ui.request_repaint();
         })
         .map_err(|e| e.to_string())?;
     Ok(Some(job))
+}
+/// What the analysis renders with besides the project.
+struct Inputs {
+    sources: Option<PreviewSources>,
+    effects: Option<PreviewEffects>,
+    project: Option<std::path::PathBuf>,
+}
+/// Step 1: where the features of `source` are in every frame, in pixels from
+/// the middle of its composition, whose size is returned too.
+fn measure(
+    ready: &super::gpu::Ready,
+    stage: &bae_model::Stage,
+    source: &PrimPath,
+    detailed: bool,
+    inputs: Inputs,
+    stop: &AtomicBool,
+) -> Result<([u32; 2], Vec<camera_track::Measurements>), String> {
+    use bae_anim::glam::DVec2;
+    let comp = query::owning_comp(stage, source).ok_or("Missing composition")?;
+    let info = query::comp_info(stage, &comp).ok_or("Missing composition")?;
+    let duration = info.frame_duration().0.max(1);
+    let timing = query::layer_timing(stage, source);
+    let lo = timing.in_point.min(timing.out_point).0.max(0);
+    let hi = timing.in_point.max(timing.out_point).min(info.duration).0;
+    let mut slot = ready.renderer.lock().map_err(|e| e.to_string())?;
+    let renderer = &mut *slot;
+    if let Some(src) = inputs.sources {
+        for entry in src.0.snapshot().iter() {
+            renderer.providers_mut().register(entry.item().clone());
+        }
+    }
+    if let Some(fx) = inputs.effects {
+        renderer.sync_effects(&fx.0);
+    }
+    let mut picture = pictures(
+        renderer,
+        FrameInput {
+            stage,
+            comp: &comp,
+            source,
+            duration,
+            fields: false,
+            // Matched at half that size anyway.
+            most: super::features::FINE,
+            project: inputs.project.as_deref(),
+            stop,
+        },
+    );
+    let comp_center = DVec2::new(info.width as f64, info.height as f64) * 0.5;
+    let mut frames: Vec<camera_track::Measurements> = Vec::new();
+    // Frames whose measurements are on their way: time, layer to comp, where
+    // the middle of the picture is on the layer, and its pixels' size there.
+    let mut pending = std::collections::VecDeque::new();
+    let mut place = |measured: Option<Vec<camera_track::Sample>>,
+                     pending: &mut std::collections::VecDeque<_>| {
+        let Some(mut samples) = measured else {
+            return false;
+        };
+        let (time, placement, center, scale): (Time, bae_anim::glam::DAffine2, DVec2, f64) =
+            pending.pop_front().expect("a frame per measurement");
+        for sample in &mut samples {
+            sample.pixel = (placement.transform_point2(sample.xy() * scale + center) - comp_center)
+                .as_vec2()
+                .to_array();
+        }
+        frames.push(camera_track::Measurements {
+            time,
+            samples,
+            layer_from_comp: placement.inverse().to_cols_array(),
+        });
+        true
+    };
+    let mut shot: Option<super::features::Shot<'_>> = None;
+    for t in ((lo + duration - 1) / duration * duration..hi).step_by(duration as usize) {
+        if stop.load(Ordering::Relaxed) {
+            return Err("Tracking stopped".into());
+        }
+        let image = picture(Time(t))?;
+        let texture = image.texture();
+        let size = [texture.width(), texture.height()];
+        if image.placement.matrix2.determinant().abs() < 1e-10 {
+            return Err("Tracked layer has zero scale".into());
+        }
+        let shot = shot.get_or_insert_with(|| ready.features.start(&ready.gpu, size, detailed));
+        if shot.size != size {
+            return Err("Track points changed size during analysis".into());
+        }
+        let middle = DVec2::new(size[0] as f64, size[1] as f64) * 0.5 * image.size;
+        pending.push_back((Time(t), image.placement, middle + image.origin, image.size));
+        let measured = shot.push(texture)?;
+        place(measured, &mut pending);
+    }
+    if let Some(shot) = &mut shot {
+        while place(shot.next()?, &mut pending) {}
+    }
+    Ok(([info.width, info.height], frames))
 }
 /// Solves `effect` again once the stage moved past `revision` (its points were
 /// just deleted; the delete applies after this frame).
@@ -509,4 +538,29 @@ pub(crate) fn banner(ui: &egui::Ui, cx: &PanelContext<'_>, area: egui::Rect) {
         egui::FontId::proportional(14.),
         egui::Color32::WHITE,
     );
+}
+
+/// [`measure`] of the layer `effect` is on.
+#[cfg(test)]
+pub(crate) fn measure_for_test(
+    cx: &PanelContext<'_>,
+    effect: &PrimPath,
+    detailed: bool,
+) -> Result<([u32; 2], Vec<camera_track::Measurements>), String> {
+    let gpu = cx.resources.get::<Arc<GpuContext>>().unwrap();
+    let ready = cx.resources.get::<Arc<TrackingGpu>>().unwrap().ready(gpu);
+    let inputs = Inputs {
+        sources: cx.resources.get::<PreviewSources>().cloned(),
+        effects: cx.resources.get::<PreviewEffects>().cloned(),
+        project: None,
+    };
+    let source = query::owning_layer(cx.stage, effect).unwrap();
+    measure(
+        &ready.expect("warm"),
+        cx.stage,
+        &source,
+        detailed,
+        inputs,
+        &AtomicBool::new(false),
+    )
 }

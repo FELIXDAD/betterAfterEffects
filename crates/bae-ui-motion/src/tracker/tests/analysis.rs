@@ -459,9 +459,19 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
         .unwrap()
     };
     let (a, b, blank) = (texture(0, false), texture(3, false), texture(0, true));
-    let mut ids = vec![];
-    let seeds = tracker.measure(&gpu, &a, &a, 0, false, &mut ids).unwrap();
-    let moved = tracker.measure(&gpu, &a, &b, 1, false, &mut ids).unwrap();
+    let c = texture(6, false);
+    let follow = |size, detailed, frames: &[&wgpu::Texture]| {
+        let mut shot = tracker.start(&gpu, size, detailed);
+        let mut found: Vec<_> = frames
+            .iter()
+            .filter_map(|f| shot.push(f).unwrap())
+            .collect();
+        while let Some(last) = shot.next().unwrap() {
+            found.push(last);
+        }
+        found
+    };
+    let [seeds, moved, last] = follow([128, 96], false, &[&a, &b, &c]).try_into().unwrap();
     let hits = moved
         .iter()
         .filter(|p| {
@@ -471,8 +481,6 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
         })
         .count();
     assert!(hits > 100, "{hits} of {} seeds", seeds.len());
-    let c = texture(6, false);
-    let last = tracker.measure(&gpu, &b, &c, 2, false, &mut ids).unwrap();
     use bae_motion::camera_track::{Measurements, Settings, solve};
     let frames = [seeds, moved, last]
         .into_iter()
@@ -503,12 +511,7 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
     let camera = solution.frames[2].camera;
     let moved = camera.position().length() / depth * camera.zoom;
     assert!((moved - 6.).abs() < 0.5, "{moved}");
-    assert!(
-        tracker
-            .measure(&gpu, &blank, &blank, 0, false, &mut ids)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(follow([128, 96], false, &[&blank])[0].is_empty());
 }
 
 #[test]
@@ -551,13 +554,12 @@ fn camera_search_reaches_fast_motion_on_a_portrait_plate() {
     let a = texture(0);
     for (detailed, dy) in [(false, 37), (true, 69)] {
         let b = texture(dy);
-        let mut ids = Vec::new();
-        let seeds = tracker
-            .measure(&gpu, &a, &a, 0, detailed, &mut ids)
-            .unwrap();
-        let moved = tracker
-            .measure(&gpu, &a, &b, 1, detailed, &mut ids)
-            .unwrap();
+        let mut shot = tracker.start(&gpu, [432, 768], detailed);
+        for frame in [&a, &b] {
+            assert!(shot.push(frame).unwrap().is_none());
+        }
+        let seeds = shot.next().unwrap().unwrap();
+        let moved = shot.next().unwrap().unwrap();
         let hits = moved
             .iter()
             .filter(|s| {
