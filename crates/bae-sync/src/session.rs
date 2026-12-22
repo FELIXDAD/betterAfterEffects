@@ -25,20 +25,30 @@ struct Arrived {
     data: UpdateParts,
 }
 
-/// How many bytes of updates are imported at once to begin with, and at least
-/// (about a block), with [`SessionConfig::import_budget`].
-const FIRST_STEP: usize = 16 * 1024;
+/// How many bytes of updates are imported at once at least (about a block),
+/// with [`SessionConfig::import_budget`].
 const MIN_STEP: usize = 4 * 1024;
 
-/// How much to import at once next, `taken` bytes of the `step` allowed having
-/// `took` that long: what fills most of the budget, going by those. After less
-/// than was allowed, that says nothing.
-fn next_step(step: usize, taken: usize, took: Duration, budget: Duration) -> usize {
-    let aim = budget.as_secs_f64() * 0.8 / took.as_secs_f64().max(1e-6);
-    if aim < 1.0 || taken * 2 >= step {
-        ((taken as f64 * aim) as usize).clamp(MIN_STEP, step.saturating_mul(2))
+/// How many bytes a second are imported, until it was measured: 16 KiB in
+/// 1.6 ms.
+const FIRST_RATE: f64 = 1e7;
+
+/// How much to import at once to fill most of `time`, at `rate`: that many
+/// bytes, and how long they should take.
+fn import_step(time: Duration, rate: f64) -> (usize, f64) {
+    let aim = time.as_secs_f64() * 0.8;
+    (((aim * rate) as usize).max(MIN_STEP), aim)
+}
+
+/// The rate after `taken` bytes of the `step` allowed took `took` seconds, not
+/// the `aim`. After less than was allowed, that says nothing, unless it took
+/// too long.
+fn next_rate(rate: f64, (step, aim): (usize, f64), taken: usize, took: f64) -> f64 {
+    if took > aim || taken * 2 >= step {
+        let now = taken as f64 / took.max(1e-6);
+        now.min(rate * 2.0).max(MIN_STEP as f64 / aim)
     } else {
-        step
+        rate
     }
 }
 
@@ -384,9 +394,8 @@ pub struct SyncSession {
     /// ([`SessionConfig::import_budget`]). Kept over a [`reset`](Self::reset):
     /// what arrived is imported whatever became of its link.
     arrived: VecDeque<Arrived>,
-    /// How many bytes to import at once within the budget, by how long the
-    /// last ones took.
-    import_step: usize,
+    /// How many bytes are imported in a second, by how long the last ones took.
+    import_rate: f64,
     remote_client: Option<ClientId>,
     remote_protocol: Option<u32>,
     last_hello: Option<Instant>,
@@ -461,7 +470,7 @@ impl SyncSession {
             remote_hello_seq: 0,
             imported_hello_seq: 0,
             arrived: VecDeque::new(),
-            import_step: FIRST_STEP,
+            import_rate: FIRST_RATE,
             remote_client: None,
             remote_protocol: None,
             last_hello: None,
@@ -1342,7 +1351,10 @@ impl SyncSession {
             // A set may create documents on import (the relay does), so a missing
             // document is only "unknown" if the set says so.
             let have = docs.version(&doc).unwrap_or_default();
-            let step = budget.map_or(usize::MAX, |_| self.import_step);
+            // What is left of the budget: at least half of it.
+            let left = budget.map(|budget| budget.saturating_sub(started.elapsed()));
+            let aimed = left.map(|left| import_step(left, self.import_rate));
+            let step = aimed.map_or(usize::MAX, |(step, _)| step);
             let mut taken = 0;
             let mut batch: Vec<(VersionVector, Vec<u8>)> = Vec::new();
             let mut whole = 0;
@@ -1385,8 +1397,9 @@ impl SyncSession {
                 }
                 Err(e) => out.errors.push(e),
             }
-            if let Some(budget) = budget {
-                self.import_step = next_step(step, taken, began.elapsed(), budget);
+            if let (Some(budget), Some(aimed)) = (budget, aimed) {
+                let took = began.elapsed().as_secs_f64();
+                self.import_rate = next_rate(self.import_rate, aimed, taken, took);
                 if !self.arrived.is_empty() && started.elapsed() * 2 >= budget {
                     return;
                 }
@@ -1662,6 +1675,24 @@ mod tests {
     /// waits is not claimed: our `Hello`s do not acknowledge it, we are not
     /// caught up, and a snapshot asked for after it is sent when it is in.
     /// All of it is in at once when the link fails and before it closes.
+    #[test]
+    fn the_import_step_follows_the_speed_and_the_budget() {
+        let ms = |ms: u64| Duration::from_millis(ms);
+        // 10 bytes a microsecond: 20 KB in 2 ms, most of it.
+        assert_eq!(import_step(ms(2), 1e7).0, 16_000);
+        assert_eq!(import_step(ms(8), 1e7).0, 64_000);
+        assert_eq!(import_step(Duration::ZERO, 1e7).0, MIN_STEP);
+        let step = import_step(ms(8), 1e7);
+        // Three times as fast as thought: twice, at first. Half as fast: half.
+        assert_eq!(next_rate(1e7, step, 60_000, 0.002), 2e7);
+        assert_eq!(next_rate(1e7, step, 60_000, 0.012), 5e6);
+        // One small edit is no measure, unless it took long. Even then the
+        // step is not below the least.
+        assert_eq!(next_rate(1e7, step, 300, 0.0003), 1e7);
+        let slow = next_rate(1e7, step, 300, 0.03);
+        assert_eq!(import_step(ms(8), slow).0, MIN_STEP);
+    }
+
     #[test]
     fn a_large_update_is_imported_over_several_pumps() {
         /// A link that drops after its last message.

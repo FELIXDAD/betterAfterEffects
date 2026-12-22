@@ -539,70 +539,74 @@ fn edits_at_once() {
 fn paste_stalls() {
     for n in env("BAE_TEST_LAYERS", "300") {
         for pasted in env("BAE_TEST_PASTED", "50,300,1000") {
-            let dir = tempfile::tempdir().unwrap();
-            let file = dir.path().join("Test.bae");
-            let mut a = doc();
-            let paths = film(&mut a, n);
-            let comp = paths[0].parent().unwrap().parent().unwrap();
-            a.save_as(&file).unwrap();
-            let mut b = doc();
-            b.open(&file).unwrap();
-            let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
-            a.share(ClientId::new("one").unwrap(), wake.clone())
-                .unwrap();
-            b.share(ClientId::new("two").unwrap(), wake).unwrap();
-            drag(&mut b, &paths[1], 1, 1);
-            let limit = Instant::now() + Duration::from_secs(90);
-            while !online(&a) || !online(&b) || value(&a, &paths[1]) != 1 {
-                assert!(Instant::now() < limit, "connection");
-                a.pump_sync();
-                b.pump_sync();
-                std::thread::sleep(TICK);
-            }
-            let copied: Vec<_> = paths.iter().cycle().take(pasted).cloned().collect();
-            let clip = bae_motion::layer::copy_layers(b.stage(), &copied);
-            for (id, params, expected) in [
-                (
-                    "layer.paste",
-                    json!({"comp":comp,"layers":clip}),
-                    n + pasted,
-                ),
-                (ids::UNDO, json!({}), n),
-                (ids::REDO, json!({}), n + pasted),
-            ] {
-                let sent = Instant::now();
-                run(&mut b, id, params);
-                let own = ms(sent);
-                let mut worst = 0f64;
-                let mut send = 0f64;
-                // Over how many frames it came in.
-                let mut frames = 0;
-                let held =
-                    |d: &Document| d.stage().sublayer(&SublayerId::root()).unwrap().version();
-                loop {
-                    assert!(sent.elapsed() < Duration::from_secs(90), "{id}");
-                    let before = held(&a);
-                    let tick = Instant::now();
-                    b.pump_sync();
-                    send = send.max(ms(tick));
-                    let tick = Instant::now();
+            for busy in env("BAE_TEST_BUSY", "0,1") {
+                // Whether the user plays or does something.
+                bae_gpu::warm_up::set_playing(busy == 1);
+                let dir = tempfile::tempdir().unwrap();
+                let file = dir.path().join("Test.bae");
+                let mut a = doc();
+                let paths = film(&mut a, n);
+                let comp = paths[0].parent().unwrap().parent().unwrap();
+                a.save_as(&file).unwrap();
+                let mut b = doc();
+                b.open(&file).unwrap();
+                let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+                a.share(ClientId::new("one").unwrap(), wake.clone())
+                    .unwrap();
+                b.share(ClientId::new("two").unwrap(), wake).unwrap();
+                drag(&mut b, &paths[1], 1, 1);
+                let limit = Instant::now() + Duration::from_secs(90);
+                while !online(&a) || !online(&b) || value(&a, &paths[1]) != 1 {
+                    assert!(Instant::now() < limit, "connection");
                     a.pump_sync();
-                    worst = worst.max(ms(tick));
-                    frames += usize::from(held(&a) != before);
-                    let layers = bae_motion::query::comp_layers(a.stage(), &comp).len();
-                    if layers == expected && held(&a) == held(&b) {
-                        break;
-                    }
-                    pause(tick);
+                    b.pump_sync();
+                    std::thread::sleep(TICK);
                 }
-                eprintln!(
-                    "PASTE base={n} pasted={pasted} {id} own={own:.1} send={send:.1} \
+                let copied: Vec<_> = paths.iter().cycle().take(pasted).cloned().collect();
+                let clip = bae_motion::layer::copy_layers(b.stage(), &copied);
+                for (id, params, expected) in [
+                    (
+                        "layer.paste",
+                        json!({"comp":comp,"layers":clip}),
+                        n + pasted,
+                    ),
+                    (ids::UNDO, json!({}), n),
+                    (ids::REDO, json!({}), n + pasted),
+                ] {
+                    let sent = Instant::now();
+                    run(&mut b, id, params);
+                    let own = ms(sent);
+                    let mut worst = 0f64;
+                    let mut send = 0f64;
+                    // Over how many frames it came in.
+                    let mut frames = 0;
+                    let held =
+                        |d: &Document| d.stage().sublayer(&SublayerId::root()).unwrap().version();
+                    loop {
+                        assert!(sent.elapsed() < Duration::from_secs(90), "{id}");
+                        let before = held(&a);
+                        let tick = Instant::now();
+                        b.pump_sync();
+                        send = send.max(ms(tick));
+                        let tick = Instant::now();
+                        a.pump_sync();
+                        worst = worst.max(ms(tick));
+                        frames += usize::from(held(&a) != before);
+                        let layers = bae_motion::query::comp_layers(a.stage(), &comp).len();
+                        if layers == expected && held(&a) == held(&b) {
+                            break;
+                        }
+                        pause(tick);
+                    }
+                    eprintln!(
+                        "PASTE base={n} pasted={pasted} busy={busy} {id} own={own:.1} send={send:.1} \
                      receive={worst:.1} frames={frames} arrived={:.0}",
-                    ms(sent)
-                );
+                        ms(sent)
+                    );
+                }
+                a.stop_sharing();
+                b.stop_sharing();
             }
-            a.stop_sharing();
-            b.stop_sharing();
         }
     }
 }
