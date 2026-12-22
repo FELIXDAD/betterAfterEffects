@@ -236,6 +236,14 @@ impl Curve {
             Ok(i) => i,
             Err(k) => return self.finish(self.keys[k].value.clone()),
         };
+        // Roving keys before a key that holds on its way in stay with the first
+        // one: AE 26.2 has nothing to time them by.
+        if let Some(span) = self.span_of.get(i).map(|s| &self.spans[*s])
+            && span.last - span.first > 1
+            && self.keys[span.last].interp_in == Interpolation::Hold
+        {
+            return self.finish(self.keys[span.first].value.clone());
+        }
         let (a, b) = (&self.keys[i], &self.keys[i + 1]);
         if t == a.time {
             return self.finish(a.value.clone());
@@ -609,6 +617,29 @@ mod tests {
         .unwrap();
         let v = f(c.sample(Time(11_760_000)));
         assert!((v - 0.074_583_333_333_33).abs() < 1e-9, "{v}");
+    }
+
+    /// Position keys at 0, 1 (roving) and 2 s, the last one held on both sides:
+    /// AE 26.2.1 stays at the first until the last.
+    #[test]
+    fn roving_keys_before_a_hold_wait() {
+        let key = |x: f64, interp: Interpolation, roving: bool| {
+            let mut k = Keyframe::linear(Value::Vec3([x, 540.0, 0.0]));
+            (k.interp_in, k.interp_out) = (interp, interp);
+            k.flags.roving = roving;
+            k
+        };
+        let keys = [
+            (0.0, key(200.0, Interpolation::Bezier, false)),
+            (1.0, key(960.0, Interpolation::Linear, true)),
+            (2.0, key(1720.0, Interpolation::Hold, false)),
+        ];
+        let keys = keys.map(|(t, k)| (Time::from_seconds(t), k)).into();
+        let curve = Curve::new(&keys, CurveKind::Spatial).unwrap();
+        for (t, x) in [(0.5, 200.0), (1.0, 200.0), (1.9, 200.0), (2.0, 1720.0)] {
+            let at = curve.sample(Time::from_seconds(t));
+            assert_eq!(at, Value::Vec3([x, 540.0, 0.0]), "{t}");
+        }
     }
 
     /// Orientation keys as AE 26.2.1 shows them in between: the shortest turn,
