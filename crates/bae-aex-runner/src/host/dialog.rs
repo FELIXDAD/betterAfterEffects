@@ -427,6 +427,7 @@ mod tests {
         restore(&mut param, &updated, &mut strings);
         assert_eq!(ui(&param), updated);
         // SAFETY: the definition is a popup.
-        assert_eq!(unsafe { param.u.pd.num_choices }, 3);
+        let num_choices = unsafe { param.u.pd.num_choices };
+        assert_eq!(num_choices, 3);
     }
 }

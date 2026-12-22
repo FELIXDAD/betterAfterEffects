@@ -816,10 +816,8 @@ mod tests {
             assert!(set_stream(call, 0, &v).is_some());
             let def = &call.frame.as_ref().unwrap().defs[0];
             // SAFETY: interactive definitions store change flags.
-            assert_eq!(
-                unsafe { def.uu.change_flags },
-                ae::PF_ChangeFlag_CHANGED_VALUE as i32
-            );
+            let change_flags = unsafe { def.uu.change_flags };
+            assert_eq!(change_flags, ae::PF_ChangeFlag_CHANGED_VALUE as i32);
             assert_eq!(crate::host::float_color(def).blue, 0.75);
         });
     }

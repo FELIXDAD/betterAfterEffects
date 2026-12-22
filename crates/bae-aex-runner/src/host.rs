@@ -5547,7 +5547,8 @@ mod tests {
         // SAFETY: as above.
         unsafe { premultiply(std::ptr::null_mut(), 0, &mut w) };
         // SAFETY: as above.
-        assert_eq!(unsafe { load_pixel(&w, 1, 0) }[1], 1.0);
+        let pixel = unsafe { load_pixel(&w, 1, 0) };
+        assert_eq!(pixel[1], 1.0);
         // SAFETY: `w` was made by `make_world`.
         unsafe { free_world(&mut w) };
     }
