@@ -327,6 +327,8 @@ struct FrameJob {
     source: SourceKey,
     request: FrameRequest,
     gpu: Arc<MediaGpu>,
+    // Taken from the queue only after this job reserves its full output.
+    pixels: Vec<u8>,
 }
 
 impl FrameJob {
@@ -377,7 +379,7 @@ impl FrameJob {
     }
 
     fn decode(
-        &self,
+        &mut self,
         library: &MediaLibrary,
         input: Option<SequenceRead>,
     ) -> Result<(), MediaError> {
@@ -387,7 +389,7 @@ impl FrameJob {
         if let Some(sequence) = &self.file.sequence {
             let start = Instant::now();
             let read = input.as_ref().map_or(Duration::ZERO, |input| input.elapsed);
-            let frame = sequence.frame_gpu(&self.request, &self.gpu, input)?;
+            let frame = sequence.frame_gpu(&self.request, &self.gpu, input, &mut self.pixels)?;
             let elapsed = (read + start.elapsed()).as_micros() as u64;
             let old = self.file.latency.load(Ordering::Relaxed);
             self.file.latency.store(
@@ -447,6 +449,7 @@ struct QueueState {
     readers: usize,
     working_bytes: u64,
     budget: u64,
+    spare_pixels: Vec<Vec<u8>>,
 }
 
 fn play_step(previous: &[FrameKey], key: FrameKey) -> Option<i64> {
@@ -537,6 +540,24 @@ impl QueueState {
         }
         self.failures.retain(|k, _| self.wanted.contains(k));
         self.discard_stale_reads();
+        self.trim_pixels();
+    }
+
+    /// The full-resolution EXR output belongs to the job through upload.
+    /// Between frames it may use only the unused part of the same budget.
+    fn trim_pixels(&mut self) {
+        let mut left = self.budget.saturating_sub(self.working_bytes);
+        if self.wanted.is_empty() || crate::memory::under_pressure() {
+            left = 0;
+        }
+        self.spare_pixels.retain(|pixels| {
+            let bytes = pixels.capacity() as u64;
+            if bytes > left {
+                return false;
+            }
+            left -= bytes;
+            true
+        });
     }
 
     fn discard_stale_reads(&mut self) {
@@ -572,8 +593,19 @@ impl QueueState {
                 return Some((job, Some(input)));
             }
         }
-        let job = self.pending.remove(index?)?;
+        let mut job = self.pending.remove(index?)?;
         self.working_bytes += job.working_bytes();
+        if job.file.sequence.is_some()
+            && job.file.info.format == "exr"
+            && let Some(v) = &job.file.info.video
+            && let Some(index) = self
+                .spare_pixels
+                .iter()
+                .position(|p| p.capacity() as u64 == u64::from(v.width) * u64::from(v.height) * 8)
+        {
+            job.pixels = self.spare_pixels.swap_remove(index);
+        }
+        self.trim_pixels();
         self.running.insert(job.key());
         Some((job, None))
     }
@@ -654,10 +686,11 @@ impl DecodeQueue {
     fn run(&self, library: Weak<MediaLibrary>, stage: Stage) {
         let mut state = self.state.lock();
         loop {
-            if let Some((job, input)) = state.take(stage) {
+            if let Some((mut job, input)) = state.take(stage) {
                 drop(state);
                 let key = job.key();
-                let result = guarded_decode(&job.source.path, || {
+                let path = job.source.path.clone();
+                let result = guarded_decode(&path, || {
                     let library = library.upgrade().ok_or(MediaError::Canceled)?;
                     match stage {
                         Stage::Read => job
@@ -677,7 +710,13 @@ impl DecodeQueue {
                     Ok(Some(input)) if state.wanted.contains(&key) => {
                         state.ready.push_back((job, input))
                     }
-                    other => state.finish(key, job.working_bytes(), other.map(drop)),
+                    other => {
+                        state.finish(key, job.working_bytes(), other.map(drop));
+                        if !job.pixels.is_empty() && state.wanted.contains(&key) {
+                            state.spare_pixels.push(job.pixels);
+                            state.trim_pixels();
+                        }
+                    }
                 }
                 self.changed.notify_all();
             } else if self
@@ -687,6 +726,7 @@ impl DecodeQueue {
                 && state.pending.is_empty()
                 && state.running.is_empty()
             {
+                state.spare_pixels.clear();
                 match stage {
                     Stage::Read => state.readers -= 1,
                     Stage::Decode => state.workers -= 1,
@@ -1319,6 +1359,7 @@ impl MediaLibrary {
                         source,
                         request,
                         gpu: gpu.clone(),
+                        pixels: Vec::new(),
                     })
                 })
                 .collect()
@@ -2039,6 +2080,25 @@ mod tests {
     }
 
     #[test]
+    fn spare_pixels_share_the_working_budget_and_drop_on_cancel() {
+        let mut state = QueueState {
+            budget: 1024,
+            working_bytes: 512,
+            spare_pixels: vec![vec![0; 512], vec![0; 512]],
+            ..QueueState::default()
+        };
+        state.wanted.insert(FrameKey::new(1, &FrameRequest::new(1)));
+        state.trim_pixels();
+        assert_eq!(
+            state.spare_pixels.len(),
+            usize::from(!crate::memory::under_pressure())
+        );
+        state.wanted.clear();
+        state.trim_pixels();
+        assert!(state.spare_pixels.is_empty());
+    }
+
+    #[test]
     fn a_panicking_job_releases_the_frame_and_reservation() {
         let queue = DecodeQueue::default();
         let key = FrameKey::new(1, &FrameRequest::new(4));
@@ -2159,10 +2219,10 @@ mod tests {
             Err(MediaError::Canceled)
         ));
         let streamed = sequence.read_member(0, 1, || true).unwrap();
-        let expected = crate::still::decode_jpeg_from(&path, streamed.reader).unwrap();
+        let expected = streamed.jpeg(&path).unwrap();
         let buffered = sequence.read_member(0, 1 << 20, || true).unwrap();
         std::fs::write(&path, b"replaced after reading").unwrap();
-        let decoded = crate::still::decode_jpeg_from(&path, buffered.reader).unwrap();
+        let decoded = buffered.jpeg(&path).unwrap();
         assert_eq!(decoded.data, expected.data);
     }
 
@@ -2215,6 +2275,7 @@ mod tests {
             },
             request: FrameRequest::new(index),
             gpu: gpu.clone(),
+            pixels: Vec::new(),
         };
         let mut state = QueueState::default();
         state.replace(vec![job(1)], &cache);
