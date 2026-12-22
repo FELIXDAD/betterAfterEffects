@@ -341,7 +341,7 @@ fn cc_glass() -> Builtin {
     let (def, labels) = b.reference_points().build();
     let mut effect = rust_builtin(
         (
-            Arc::new(Sampled {
+            Arc::new(Bumped(Sampled {
                 lights: Some(23),
                 mode: 0,
                 def,
@@ -349,7 +349,7 @@ fn cc_glass() -> Builtin {
                 read: glass_input,
                 inputs: &[(2, true)],
                 bounds: unchanged,
-            }),
+            })),
             labels,
         ),
         "cc-glass",

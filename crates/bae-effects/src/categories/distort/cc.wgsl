@@ -27,6 +27,8 @@ fn bend(p: vec2f) -> vec2f {
 
 fn blob_height(p: vec2f) -> f32 {
     let c = aux_a(p);
+    if value(3u) == 5.0 { return dot(c.rgb, vec3f(70.0,135.0,50.0)/255.0); }
+    if value(3u) == 6.0 { return dot(c.rgb, vec3f(1.0/3.0)); }
     let channels = array<u32,6>(2,3,4,1,5,7);
     return fx_channel(c,channels[clamp(u32(value(3u)),1u,6u)-1u]);
 }
@@ -46,7 +48,7 @@ fn blob(p: vec2f) -> vec4f {
     let angle = radians(value(13u));
     var light_xy = vec2f(sin(angle),-cos(angle));
     if value(10u)==2.0 { light_xy = (point(12u)-p)/max(1.0,0.25*length(vec2f(u.layer.zw-u.layer.xy))); }
-    let light = normalize(vec3f(light_xy, value(11u)*0.01 + 0.00001));
+    let light = normalize(vec3f(light_xy*(1.0-abs(value(11u)*0.01)), value(11u)*0.01 + 0.00001));
     // Coverage keeps the blob layer's own alpha in place: sampling alpha at the
     // refracted point read transparency inside every edge and eroded the layer.
     // Refraction moves only the colour, and by at most 2 px.

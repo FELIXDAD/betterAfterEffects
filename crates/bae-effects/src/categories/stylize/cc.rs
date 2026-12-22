@@ -1,7 +1,7 @@
 use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
-    effects::sampled::{Sampled, Shader, unchanged},
+    effects::sampled::{Bumped, Sampled, Shader, unchanged},
     gpu, rust_builtin,
 };
 use crate::{effects::image_grid, params::Params};
@@ -287,7 +287,7 @@ fn cc_plastic() -> Builtin {
     let (def, labels) = b.reference_points().build();
     rust_builtin(
         (
-            Arc::new(Sampled {
+            Arc::new(Bumped(Sampled {
                 lights: Some(26),
                 def,
                 shader: &SHADER,
@@ -295,7 +295,7 @@ fn cc_plastic() -> Builtin {
                 inputs: &[(2, true)],
                 read: unchanged,
                 bounds: unchanged,
-            }),
+            })),
             labels,
         ),
         "cc-plastic",
