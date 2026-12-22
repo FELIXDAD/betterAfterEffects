@@ -1496,6 +1496,33 @@ impl DirTransport {
         Ok(())
     }
 
+    /// Watch the logs `owner` wrote to last without waiting for the next scan:
+    /// they are dragging something, and where they let go of it is one record
+    /// after a while without any.
+    fn follow_logs(&self, owner: &ClientId) {
+        let Some(live) = &self.live else {
+            return;
+        };
+        let name = format!("{owner}.{LOG_EXT}");
+        let mut logs: Vec<_> = self
+            .sources
+            .iter()
+            .filter(|(path, s)| {
+                matches!(s.kind, SourceKind::Log)
+                    && s.generation.is_some()
+                    && path
+                        .file_name()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&name))
+            })
+            .collect();
+        logs.sort_by_key(|(_, s)| std::cmp::Reverse(s.seen.and_then(|(_, written)| written)));
+        for (path, s) in logs.into_iter().take(4) {
+            if let Ok(file) = open_log_to_read(path) {
+                live.log(path, file, s.offset);
+            }
+        }
+    }
+
     /// Read this client's existing log for `doc` (left by an earlier session):
     /// deliver its records, cut off a torn tail, and continue appending to it.
     ///
@@ -2950,6 +2977,9 @@ impl Transport for DirTransport {
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+        for owner in self.live.iter().flat_map(live::Live::dragging) {
+            self.follow_logs(&owner);
+        }
         if self.inbox.is_empty() {
             let now = Instant::now();
             // During continuous writes, give priority to the next append.
@@ -4015,6 +4045,61 @@ mod tests {
     /// Everything the transport has for its session now, polling as needed.
     fn drain(t: &mut DirTransport) -> Vec<Message> {
         std::iter::from_fn(|| t.recv().unwrap()).collect()
+    }
+
+    /// What a drag ends with is one record in a log that was silent all the
+    /// while: it must not wait for the next scan of the folder.
+    #[test]
+    fn a_log_is_followed_again_once_its_owner_drags() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        let presence = |seq, preview: bool| {
+            let mut state = crate::PresenceState::default();
+            if preview {
+                state.extra.insert("preview".into(), seq.into());
+            }
+            Message::Presence {
+                client: ClientId::new("a").unwrap(),
+                seq,
+                ttl_ms: 60_000,
+                state: serde_json::to_vec(&state).ok(),
+            }
+        };
+        a.send(updates(&b.v1, &b.snap1)).unwrap();
+        sent.send(presence(2, false)).unwrap();
+        let heartbeat = tmp.path().join(PRESENCE).join("a.presence");
+        let until = |what: &str, ready: &mut dyn FnMut() -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !ready() {
+                assert!(Instant::now() < limit, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until("no heartbeat", &mut || heartbeat.exists());
+
+        // Scans once, when it opens.
+        let once = DirConfig {
+            poll_interval: Duration::from_secs(3600),
+            ..quick()
+        };
+        let mut r = transport(tmp.path(), "r", once);
+        let got = r.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut r);
+        std::thread::sleep(Duration::from_millis(5300));
+        while got.recv().is_some() {}
+
+        sent.send(presence(4, true)).unwrap();
+        until("no preview", &mut || {
+            matches!(got.recv(), Some(Ok(Message::Presence { seq: 4, .. })))
+        });
+        drain(&mut r);
+        a.send(updates(&b.v2, &b.update)).unwrap();
+        until("the edit waits for a scan", &mut || {
+            assert!(drain(&mut r).is_empty(), "not by a scan");
+            matches!(got.recv(), Some(Ok(Message::Updates { .. })))
+        });
     }
 
     fn summary_of(path: &Path) -> LogSummary {

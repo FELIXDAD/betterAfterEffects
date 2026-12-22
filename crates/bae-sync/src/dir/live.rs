@@ -98,6 +98,8 @@ pub(super) struct Live {
     workers: Vec<JoinHandle<()>>,
     pub(super) wrote: Option<Instant>,
     active: Arc<Mutex<Option<Instant>>>,
+    /// Who began to drag since the transport last looked.
+    dragging: Arc<Mutex<Vec<ClientId>>>,
 }
 
 impl Drop for Live {
@@ -128,14 +130,16 @@ impl DirTransport {
             workers: Vec::new(),
             wrote: None,
             active,
+            dragging: Arc::default(),
         };
         let follow = sink.clone();
         live.workers
             .push(spawn("bae-log-tail", move || tails(logs, follow))?);
         let receive = sink.clone();
         let scan = self.wake.clone();
+        let dragging = Arc::clone(&live.dragging);
         live.workers.push(spawn("bae-peer-read", move || {
-            peers_read(subscriptions, receive, scan)
+            peers_read(subscriptions, receive, scan, dragging)
         })?);
         let mut publishers = Vec::new();
         if !self.is_read_only() {
@@ -186,6 +190,9 @@ impl Live {
             .iter()
             .flatten()
             .any(|t| now.saturating_duration_since(*t) < Duration::from_millis(360))
+    }
+    pub(super) fn dragging(&self) -> Vec<ClientId> {
+        std::mem::take(&mut *self.dragging.lock().unwrap())
     }
     pub(super) fn log(&self, path: &Path, file: File, offset: u64) {
         let now = Instant::now();
@@ -273,7 +280,9 @@ fn tails(rx: Receiver<Watch>, sink: Sink) {
                 } else {
                     Duration::from_millis(240)
                 };
-            idle < Duration::from_secs(5)
+            // A drag writes to the log only when it ends.
+            let moved = sink.2.lock().unwrap().map_or(idle, |t| t.elapsed());
+            idle.min(moved) < Duration::from_secs(5)
         });
     }
 }
@@ -401,7 +410,14 @@ fn newest(bytes: &[u8], client: &ClientId, after: u64) -> Option<Message> {
 }
 
 impl Peer {
-    fn poll(&mut self, path: &Path, buf: &mut Vec<u8>, sink: &Sink, scan: &AtomicBool) {
+    fn poll(
+        &mut self,
+        path: &Path,
+        buf: &mut Vec<u8>,
+        sink: &Sink,
+        scan: &AtomicBool,
+        dragging: &Mutex<Vec<ClientId>>,
+    ) {
         let now = Instant::now();
         if self.due > now {
             return;
@@ -429,6 +445,9 @@ impl Peer {
                 .is_some_and(|s| s.extra.contains_key("preview"));
             if self.moving {
                 *sink.2.lock().unwrap() = Some(now);
+                if !was_moving {
+                    dragging.lock().unwrap().push(self.client.clone());
+                }
             } else if was_moving {
                 // The final value travels on the durable channel.
                 scan.store(true, Ordering::Relaxed);
@@ -447,7 +466,12 @@ impl Peer {
     }
 }
 
-fn peers_read(rx: Receiver<Watch>, sink: Sink, scan: Arc<AtomicBool>) {
+fn peers_read(
+    rx: Receiver<Watch>,
+    sink: Sink,
+    scan: Arc<AtomicBool>,
+    dragging: Arc<Mutex<Vec<ClientId>>>,
+) {
     let mut peers = BTreeMap::<PathBuf, Peer>::new();
     let mut buf = vec![0; 2 * SLOT];
     loop {
@@ -482,7 +506,7 @@ fn peers_read(rx: Receiver<Watch>, sink: Sink, scan: Arc<AtomicBool>) {
             _ => return,
         }
         peers.retain(|path, peer| {
-            peer.poll(path, &mut buf, &sink, &scan);
+            peer.poll(path, &mut buf, &sink, &scan, &dragging);
             peer.last.elapsed() < Duration::from_secs(12)
         });
     }
@@ -576,10 +600,10 @@ impl Writer {
                 let _ = announce.send(Publish::Slots(file.is_some()));
             }
         }
-        if file.is_some() {
-            drop(file);
-            let _ = fs::remove_file(path);
-        }
+        // The file stays, for the day after which the presence scan clears it.
+        // While a peer has it open, a server keeps a deleted file's name taken
+        // (SMB's "delete pending"), so a link made again within seconds could
+        // neither open nor create it, and that peer would see no motion.
     }
 
     // Keep the legacy heartbeat, selection, leave and log announcements.
@@ -863,7 +887,9 @@ mod tests {
         drop(hold);
         drop(front);
         drop(link);
-        assert!(!path.exists());
+        // Kept for whoever still has it open; see `moves`.
+        assert!(path.exists());
+        std::fs::remove_file(&path).unwrap();
 
         // A name that is still delete-pending. Heartbeats and the
         // connection remain usable. A later sample reenables preview.
