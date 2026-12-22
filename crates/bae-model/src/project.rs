@@ -308,6 +308,14 @@ impl Project {
         }
     }
 
+    /// Reads every sublayer's history for merging in the background
+    /// ([`Sublayer::merge_ahead`]): call when somebody else opened the project.
+    pub fn merge_ahead(&self) {
+        for layer in self.stage.sublayers() {
+            layer.merge_ahead();
+        }
+    }
+
     /// What a save writes, as of now: document handles, nothing is encoded or
     /// copied ([`ProjectContents`]).
     pub fn contents(&self) -> ProjectContents {

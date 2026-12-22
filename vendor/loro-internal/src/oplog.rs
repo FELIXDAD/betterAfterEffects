@@ -606,6 +606,11 @@ impl OpLog {
         f(&mut history_cache)
     }
 
+    // BAE patch: see BAE-PATCH.md (9).
+    pub(crate) fn prepare_to_merge_step(&self, blocks: usize, ops: usize) -> bool {
+        self.with_history_cache(|h| h.build_some(self.vv(), blocks, ops))
+    }
+
     pub fn has_history_cache(&self) -> bool {
         self.history_cache.lock().has_cache()
     }

@@ -582,6 +582,23 @@ impl TreeCacheForDiff {
         self.max_lamport = self.max_lamport.min(min_lamport.saturating_sub(1));
     }
 
+    // BAE patch: see BAE-PATCH.md (9).
+    /// Applies an op that comes after all those already here.
+    pub(crate) fn append(&mut self, id: IdFull, op: Arc<TreeOp>) {
+        self.apply(MoveLamportAndID {
+            id,
+            op,
+            effected: false,
+        });
+    }
+
+    // BAE patch: see BAE-PATCH.md (9).
+    /// Every op of `vv` is here.
+    pub(crate) fn appended_all(&mut self, vv: &VersionVector) {
+        self.current_vv = vv.clone();
+        self.current_vv_initialized = true;
+    }
+
     fn init_current_vv(&mut self, oplog: &OpLog) {
         if self.current_vv_initialized {
             return;

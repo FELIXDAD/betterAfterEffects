@@ -48,6 +48,40 @@ pub(crate) struct ContainerHistoryCache {
     /// Map entries are seeded per container on first use; see
     /// [`Self::ensure_shallow_map_seeded`].
     shallow_maps_seeded: FxHashSet<ContainerIdx>,
+    // BAE patch: see BAE-PATCH.md (9).
+    building: Option<Building>,
+}
+
+// BAE patch: see BAE-PATCH.md (9).
+/// Caches that are not complete yet ([`ContainerHistoryCache::build_some`]).
+#[derive(Debug, Default)]
+struct Building {
+    checkout: ForCheckout,
+    importing: FxHashMap<ContainerIdx, HistoryCacheForImporting>,
+    /// The change block to go on with.
+    next: Option<ID>,
+    /// Every block was read; those of changes made since are recorded with them.
+    visited: bool,
+}
+
+// BAE patch: see BAE-PATCH.md (9).
+fn record(
+    change: &Change,
+    checkout: &mut ForCheckout,
+    importing: &mut FxHashMap<ContainerIdx, HistoryCacheForImporting>,
+) {
+    for op in change.ops.iter() {
+        match op.container.get_type() {
+            ContainerType::Map | ContainerType::MovableList => {
+                checkout.insert(&RichOp::new_by_change(change, op));
+            }
+            ContainerType::Tree => importing
+                .entry(op.container)
+                .or_insert_with(|| HistoryCacheForImporting::Tree(TreeOpGroup::default()))
+                .insert(&RichOp::new_by_change(change, op)),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -79,6 +113,7 @@ impl ContainerHistoryCache {
             for_importing: Default::default(),
             shallow_root_state: gc,
             shallow_maps_seeded: Default::default(),
+            building: None,
         }
     }
 
@@ -88,6 +123,9 @@ impl ContainerHistoryCache {
         for_checkout: bool,
         for_importing: bool,
     ) {
+        if let Some(building) = &mut self.building {
+            record(change, &mut building.checkout, &mut building.importing);
+        }
         if self.for_checkout.is_none() && self.for_importing.is_none() {
             return;
         }
@@ -158,6 +196,44 @@ impl ContainerHistoryCache {
         HasImportingCacheMark {
             _private: PhantomData,
         }
+    }
+
+    // BAE patch: see BAE-PATCH.md (9).
+    /// Builds some of what [`Self::ensure_all_caches_exist`] would, from the
+    /// next `blocks` change blocks, or then applies the next `ops` operations of
+    /// the trees. Whether there is more to do. Not for a shallow document. The
+    /// caches are there once all is done, or when somebody asks for them.
+    pub(crate) fn build_some(&mut self, vv: &VersionVector, blocks: usize, ops: usize) -> bool {
+        if self.for_checkout.is_some() && self.for_importing.is_some() {
+            self.building = None;
+            return false;
+        }
+        let building = self.building.get_or_insert_with(Default::default);
+        if !building.visited {
+            building.next = self.change_store.visit_some(building.next, blocks, |c| {
+                record(c, &mut building.checkout, &mut building.importing);
+            });
+            building.visited = building.next.is_none();
+            return true;
+        }
+        for group in building.importing.values_mut() {
+            let HistoryCacheForImporting::Tree(group) = group;
+            if group.apply_some(ops) {
+                return true;
+            }
+        }
+        let Building {
+            checkout,
+            mut importing,
+            ..
+        } = self.building.take().unwrap();
+        for group in importing.values_mut() {
+            let HistoryCacheForImporting::Tree(group) = group;
+            group.applied_all(vv);
+        }
+        self.for_checkout.get_or_insert(checkout);
+        self.for_importing.get_or_insert(importing);
+        false
     }
 
     fn init_cache_by_visit_all_change_slow(&mut self, for_checkout: bool, for_importing: bool) {
@@ -308,11 +384,13 @@ impl ContainerHistoryCache {
     }
 
     pub(crate) fn free(&mut self) {
+        self.building = None;
         self.for_checkout = None;
         self.shallow_maps_seeded.clear();
     }
 
     pub(crate) fn free_all(&mut self) {
+        self.building = None;
         self.for_checkout = None;
         self.for_importing = None;
         self.shallow_maps_seeded.clear();
@@ -795,6 +873,10 @@ pub(crate) struct GroupedTreeOpInfo {
 pub(crate) struct TreeOpGroup {
     ops: BTreeMap<IdLp, GroupedTreeOpInfo>,
     tree_for_diff: Mutex<TreeCacheForDiff>,
+    // BAE patch: see BAE-PATCH.md (9).
+    /// While it is built in steps: how many of `ops` are in `tree_for_diff`, and
+    /// the last of them.
+    applied: (usize, Option<IdLp>),
 }
 
 impl HistoryCacheTrait for TreeOpGroup {
@@ -817,6 +899,35 @@ impl TreeOpGroup {
 
     pub fn tree(&self) -> &Mutex<TreeCacheForDiff> {
         &self.tree_for_diff
+    }
+
+    // BAE patch: see BAE-PATCH.md (9).
+    /// Applies the next `limit` operations; whether there were any.
+    fn apply_some(&mut self, limit: usize) -> bool {
+        let (count, last) = &mut self.applied;
+        let mut tree = self.tree_for_diff.lock();
+        let from = last.map_or(Bound::Unbounded, Bound::Excluded);
+        let before = *count;
+        for (id, op) in self.ops.range((from, Bound::Unbounded)).take(limit) {
+            let full = IdFull::new(id.peer, op.counter, id.lamport);
+            tree.append(full, op.value.clone());
+            *last = Some(*id);
+            *count += 1;
+        }
+        *count > before
+    }
+
+    // BAE patch: see BAE-PATCH.md (9).
+    /// [`Self::apply_some`] has been through; `vv` is all there is.
+    fn applied_all(&mut self, vv: &VersionVector) {
+        let mut tree = self.tree_for_diff.lock();
+        if self.applied.0 == self.ops.len() {
+            tree.appended_all(vv);
+        } else {
+            // One came in before the last applied: the order matters, so
+            // whoever needs the tree applies them all.
+            *tree = Default::default();
+        }
     }
 
     pub(crate) fn record_shallow_root_state(&mut self, nodes: Vec<MoveLamportAndID>) {

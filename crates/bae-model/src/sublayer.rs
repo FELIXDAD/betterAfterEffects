@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use loro::{
     ExportMode, ID, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
 };
+use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -457,6 +458,20 @@ impl Sublayer {
         let _ = std::thread::Builder::new()
             .name("bae-model-encode".into())
             .spawn(move || encode_in_steps(&doc));
+    }
+
+    /// Reads the document's history for merging, on a thread of its own, a
+    /// little at a time: the first import of changes made beside this client's
+    /// own needs who set each value and every move of a prim so far, and
+    /// otherwise reads it all while the UI waits (13 ms for 1000 layers).
+    /// For when somebody else has the project open. Costs memory, so not
+    /// before; nothing if it was done or no longer matters.
+    pub fn merge_ahead(&self) {
+        let doc = self.doc.clone();
+        // Without a thread the first merge reads it.
+        let _ = std::thread::Builder::new()
+            .name("bae-model-merge".into())
+            .spawn(move || prepare_to_merge(&doc));
     }
 
     /// The mirror (every spec with its tree node) and the version it shows,
@@ -1873,7 +1888,6 @@ fn named_apart(name: &str, id: TreeID) -> bool {
 /// Waits (5 s at most) for the edit another thread is in the middle of: an
 /// export commits it as it is by then, half a step, and nobody's.
 pub(crate) fn wait_for_edit(doc: &LoroDoc) {
-    use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
     for _ in 0..5000 {
         let step = doc
             .inner()
@@ -1887,22 +1901,35 @@ pub(crate) fn wait_for_edit(doc: &LoroDoc) {
 
 /// [`Sublayer::encode_ahead`] on this thread (not the one that edits).
 fn encode_in_steps(doc: &LoroDoc) {
-    use loro_internal::loro::{ExportFlushCursor, ExportFlushStep};
-    use std::time::Duration;
     /// Per step (each about 0.2-0.4 ms): change blocks (an .aep import
     /// writes ~120 of thousands of operations each), or else containers.
     const BLOCKS: usize = 1;
     const CONTAINERS: usize = 256;
-    /// Steps in a row it waits 1 ms for an open edit (5 s) before leaving
-    /// the rest to the save.
-    const PATIENCE: u32 = 5000;
     let mut cursor = ExportFlushCursor::default();
+    in_steps(|| {
+        doc.inner()
+            .flush_for_export_step(&mut cursor, BLOCKS, CONTAINERS)
+    });
+}
+
+/// [`Sublayer::merge_ahead`] on this thread (not the one that edits).
+fn prepare_to_merge(doc: &LoroDoc) {
+    /// Per step (each well under a millisecond): change blocks, or else
+    /// operations on the tree.
+    const BLOCKS: usize = 1;
+    const OPS: usize = 256;
+    in_steps(|| doc.inner().prepare_to_merge_step(BLOCKS, OPS));
+}
+
+/// Takes `step`s of work on a document that another thread edits.
+fn in_steps(mut step: impl FnMut() -> ExportFlushStep) {
+    use std::time::Duration;
+    /// Steps in a row it waits 1 ms for an open edit (5 s) before leaving
+    /// the rest to whoever needs it.
+    const PATIENCE: u32 = 5000;
     let mut busy = 0;
     loop {
-        match doc
-            .inner()
-            .flush_for_export_step(&mut cursor, BLOCKS, CONTAINERS)
-        {
+        match step() {
             ExportFlushStep::More => {
                 busy = 0;
                 // Not just a yield: a thread waiting for the document
