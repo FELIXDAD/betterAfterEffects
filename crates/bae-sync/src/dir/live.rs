@@ -796,7 +796,8 @@ mod tests {
             let mut stride = SLOT;
             let mut buf = Vec::new();
             read_slots(&mut reader, &mut buf, &mut stride).unwrap();
-            assert_eq!(stride, SLOT);
+            // The second link goes on with the file the first one grew.
+            assert_eq!(stride > SLOT, seq == 4);
             assert!(newest(&buf, &client, 0).is_none());
             let mut msg = sample(seq, "editor");
             let Message::Presence {
