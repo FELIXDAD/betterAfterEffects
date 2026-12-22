@@ -4,11 +4,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use bae_model::{EffectDef, PrimPath};
-use bae_render::effect::effect_failed;
+use bae_model::{EffectDef, PrimPath, Value};
+use bae_render::effect::{effect_failed, effect_short, pictures_used};
+use bae_render::export::{ExportFormat, ExportJob, ExportSettings, export_frames};
+use bae_render::fixture::SceneBuilder;
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, RenderComp, RenderEffect,
-    RenderError, RenderLayer, RenderRequest, Renderer, RendererConfig,
+    AnimEvaluator, Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, RenderComp,
+    RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer, RendererConfig,
 };
 
 /// Hands its input on, noting a failure while `fail` is set (as an AE
@@ -30,15 +32,32 @@ impl Effect for Flaky {
     fn render(
         &self,
         _ctx: &mut EncodeContext<'_>,
-        _params: &EffectParams<'_>,
+        params: &EffectParams<'_>,
         input: &GpuImage,
         _roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        if self.fail.load(Ordering::Relaxed) {
+        // A picture of a few pixels: there is room for many.
+        assert!((1000..usize::MAX).contains(&params.pictures));
+        let fail = self.fail.load(Ordering::Relaxed);
+        if fail {
             effect_failed("Flaky", "SMART_RENDER failed (515)");
         }
+        effect_short(params, "Flaky", if fail { 3 } else { 8 }, 8);
         Ok(input.clone())
     }
+}
+
+fn flaky(fail: Arc<AtomicBool>) -> Arc<Flaky> {
+    let def = EffectDef {
+        match_name: "test.flaky".into(),
+        name: "Flaky".into(),
+        category: String::new(),
+        plugin: None,
+        params: Vec::new(),
+        thread_safe: true,
+        gpu: true,
+    };
+    Arc::new(Flaky { def, fail })
 }
 
 #[test]
@@ -55,18 +74,7 @@ fn a_frame_lists_the_effects_left_out_of_it() {
             ..RendererConfig::default()
         },
     );
-    r.effects_mut().register(Arc::new(Flaky {
-        def: EffectDef {
-            match_name: "test.flaky".into(),
-            name: "Flaky".into(),
-            category: String::new(),
-            plugin: None,
-            params: Vec::new(),
-            thread_safe: true,
-            gpu: true,
-        },
-        fail: fail.clone(),
-    }));
+    r.effects_mut().register(flaky(fail.clone()));
     let comp = |t: i64| {
         let mut l = RenderLayer::new(
             PrimPath::new("/comps/failures/layers/l").unwrap(),
@@ -94,10 +102,75 @@ fn a_frame_lists_the_effects_left_out_of_it() {
         frame.effect_failures[0].message,
         "SMART_RENDER failed (515)"
     );
+    let short = &frame.effect_shortages[..];
+    assert_eq!(short.len(), 1);
+    assert_eq!((short[0].used, short[0].asked), (3, 8));
+    assert_eq!(pictures_used(&short[0].path), Some(3));
+    let path = short[0].path.clone();
+    let warning = bae_render::ShortEffect {
+        shortage: short[0].clone(),
+        frames: vec![0, 1, 4],
+    };
+    assert_eq!(
+        warning.warning(),
+        "effect “Flaky” used 3 of the 8 pictures its settings ask for on frames 0–1, 4: GPU \
+         memory has no room for more"
+    );
     // The next frame renders: nothing carried over.
     fail.store(false, Ordering::Relaxed);
     let frame = r.render_frame(&comp(1), &RenderRequest::default()).unwrap();
     assert!(frame.effect_failures.is_empty());
+    assert!(frame.effect_shortages.is_empty());
+    assert_eq!(pictures_used(&path), None);
+}
+
+/// An export lists an effect that made do with fewer pictures once, with the
+/// frames it did so on.
+#[test]
+fn an_export_lists_the_effects_short_of_pictures() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let rate = bae_model::FrameRate::FPS_30;
+    let mut scene = SceneBuilder::new();
+    let end = rate.frame_to_time(3);
+    let comp = scene.comp("short", 16, 16, rate, end).unwrap();
+    let layer = scene
+        .solid_layer(&comp, "l", [1.0, 0.0, 0.0, 1.0], [16, 16], [0.0, 0.0])
+        .unwrap();
+    let effects = format!("{layer}/effects");
+    scene.prim(&effects, "Folder").unwrap();
+    let fx = scene.prim(&format!("{effects}/flaky"), "Effect").unwrap();
+    let name = Value::String("test.flaky".into());
+    scene.set(&fx, "match_name", name).unwrap();
+    scene.set(&fx, "enabled", Value::Bool(true)).unwrap();
+
+    let mut r = Renderer::new(gpu);
+    r.effects_mut()
+        .register(flaky(Arc::new(AtomicBool::new(true))));
+    let dir = tempfile::tempdir().unwrap();
+    let times: Vec<_> = (0..3).map(|f| (Some(f), rate.frame_to_time(f))).collect();
+    let report = export_frames(
+        &mut r,
+        &mut AnimEvaluator::new(None),
+        &ExportJob {
+            stage: scene.stage(),
+            comp: &comp,
+            times: &times,
+            rate,
+            request: &RenderRequest::default(),
+            settings: &ExportSettings::new(ExportFormat::Png, dir.path().join("f_####.png")),
+            encoders: None,
+            preview: None,
+        },
+        None,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(report.short_effects.len(), 1);
+    let short = &report.short_effects[0];
+    assert_eq!((&short.shortage.path, &short.frames), (&fx, &vec![0, 1, 2]));
+    assert!(report.warnings.contains(&short.warning()));
 }
 
 /// The export's warning for an effect left out of frames names it, the
