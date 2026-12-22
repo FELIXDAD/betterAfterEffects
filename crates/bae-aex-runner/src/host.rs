@@ -1088,7 +1088,8 @@ enum Checkout {
     Input,
     /// The layer at another time BAE sent (`others` index).
     Other(usize),
-    /// A layer parameter set to none: no pixels.
+    /// A layer parameter set to none, or the layer before it starts or after
+    /// it ends: no pixels.
     Nothing,
     /// The layer at a time BAE did not send.
     Missing,
@@ -1431,6 +1432,7 @@ unsafe extern "C" fn checkout_layer(
             .iter()
             .position(|(p, t, _)| *p == 0 && t.is(what_time, time_scale))
         {
+            Some(i) if frame.others[i].2.width == 0 => Checkout::Nothing,
             Some(i) => Checkout::Other(i),
             // Noted: BAE renders the layer then and sends it next time.
             None => {
@@ -4756,7 +4758,9 @@ impl Module {
         let swapped = (|| -> Result<(), String> {
             frame.input = upload(&cpu_input, true)?;
             for (o, cpu) in frame.others.iter_mut().zip(&cpu_others) {
-                o.2 = upload(cpu, true)?;
+                if cpu.width > 0 {
+                    o.2 = upload(cpu, true)?;
+                }
             }
             frame.output = upload(&cpu_output, false)?;
             Ok(())
@@ -5380,6 +5384,87 @@ mod tests {
             format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}SP Suites Suite v2")
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Before its layer starts a SmartFX effect gets nothing, without an error
+    /// (AI Relight looks at the frames before the first); a time BAE has not
+    /// been asked for yet is noted.
+    #[test]
+    fn the_layer_before_it_starts_has_no_pixels() {
+        let (mut pixels, mut none) = ([255u8; 32], []);
+        let world = |width, height, pixels| World {
+            width,
+            height,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels,
+        };
+        let mut empty = world(0, 0, &mut none[..]);
+        let at = |time| LayerTime { time, scale: 30 };
+        let when = When {
+            at: FrameTime {
+                time: 0,
+                step: 1,
+                scale: 30,
+            },
+            scale: 1.0,
+            layer: LayerInfo {
+                start: 0.0,
+                in_point: 0.0,
+                out_point: 5.0,
+                stretch: 1.0,
+                adjustment: false,
+                three_d: false,
+                bounds: [0.0, 0.0, 4.0, 2.0],
+                comp_background: [0.0; 3],
+                to_world: Some(bae_aex_host::ipc::IDENTITY),
+                kind: LayerKind::Av,
+                id: 1,
+            },
+            linear: false,
+        };
+        Call::running_frame(
+            when,
+            &mut world(4, 2, &mut pixels[..]),
+            &mut [],
+            &[],
+            false,
+            |call| {
+                let frame = call.frame.as_mut().unwrap();
+                frame.others.push((0, at(-1), empty.layer()));
+                let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
+                let checkout = |time: i32| {
+                    // SAFETY: all-zero is a valid PF_CheckoutResult.
+                    let mut result: ae::PF_CheckoutResult = unsafe { std::mem::zeroed() };
+                    let mut pixels = std::ptr::null_mut();
+                    // SAFETY: a running frame's call and out structs.
+                    let errors = unsafe {
+                        [
+                            checkout_layer(
+                                effect,
+                                0,
+                                time,
+                                std::ptr::null(),
+                                time,
+                                1,
+                                30,
+                                &mut result,
+                            ),
+                            checkout_layer_pixels(effect, time, &mut pixels),
+                        ]
+                    };
+                    let r = result.result_rect;
+                    (errors, [r.left, r.top, r.right, r.bottom], pixels.is_null())
+                };
+                let ok = ae::PF_Err_NONE as ae::PF_Err;
+                assert_eq!(checkout(-1), ([ok, ok], [0; 4], true));
+                assert_eq!(call.unsupported(), None);
+                let (errors, rect, _) = checkout(-2);
+                assert_eq!((errors[0], rect), (ok, [0, 0, 4, 2]));
+                assert_ne!(errors[1], ok);
+                assert_eq!(call.frame.as_ref().unwrap().wanted, [at(-2)]);
+            },
+        );
     }
 
     /// PF World Suite v1's new_world takes flags (v2's a clear flag and a
