@@ -358,6 +358,17 @@ fn roto_layer() -> (
     (h, layer, serde_json::from_value(fx).unwrap(), info)
 }
 
+fn write_matte(matte: &std::path::Path) {
+    let file = std::fs::File::create(matte).unwrap();
+    let mut encoder = png::Encoder::new(file, 16, 16);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(&[255; 16 * 16 * 3])
+        .unwrap();
+}
+
 #[test]
 fn roto_spans_roundtrip_with_undo_and_frozen_strokes_stay_locked() {
     use bae_model::{Project, Stage, Value, effect::param_attr};
@@ -403,14 +414,7 @@ fn roto_spans_roundtrip_with_undo_and_frozen_strokes_stay_locked() {
     h.stage.undo(&h.author).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let matte = dir.path().join("matte.png");
-    let file = std::fs::File::create(&matte).unwrap();
-    let mut encoder = png::Encoder::new(file, 16, 16);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder
-        .write_header()
-        .unwrap()
-        .write_image_data(&[255; 16 * 16 * 3])
-        .unwrap();
+    write_matte(&matte);
     h.run(
         "roto.freeze",
         json!({"effect":fx,"file":{"path":matte},"duration":info.duration}),
@@ -511,7 +515,7 @@ fn roto_cancel_on_last_frame_drops_output_and_unlocks_canvas() {
     h.resources.insert(jobs.clone());
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().to_owned();
-    let stop = jobs.queued_freeze(fx.clone(), h.stage.revision(), dir);
+    let stop = jobs.queued_freeze(fx.clone(), &h.stage, dir);
     let mut panel = LayerPanel::new(None);
     let click = |p: &mut LayerPanel| {
         let pos = pos2(550., 300.);
@@ -543,6 +547,123 @@ fn roto_cancel_on_last_frame_drops_output_and_unlocks_canvas() {
     let edits = click(&mut panel);
     assert_eq!(edits.len(), 1);
     assert_eq!(edits[0].id, "roto.stroke");
+}
+
+#[test]
+fn roto_freeze_accepts_unrelated_edits_but_rejects_changed_strokes() {
+    use crate::vision_bake::{self, Jobs};
+    use bae_model::{AuthorId, Value, effect::param_attr};
+    use bae_ui::{DialogHost, PanelContext, PanelId, PanelRequests};
+    use serde_json::json;
+    let (mut h, layer, fx, info) = roto_layer();
+    let other = query::comp_layers(&h.stage, &info.path)
+        .into_iter()
+        .find(|p| p != &layer)
+        .unwrap();
+    let peer = AuthorId::new("user:peer").unwrap();
+    let jobs = Jobs::default();
+    h.resources.insert(jobs.clone());
+    let root = tempfile::tempdir().unwrap();
+    let poll = |h: &Harness| {
+        let mut requests = PanelRequests::default();
+        let id = PanelId::new("dialog");
+        let mut cx = PanelContext::new(&id, "", &h.stage, &h.author, &h.resources, &mut requests);
+        let mut out = h
+            .ctx
+            .run_ui(Default::default(), |ui| jobs.ui(ui.ctx(), &mut cx));
+        out.textures_delta.clear();
+        requests
+    };
+
+    // Make peer edits between taking the snapshot and importing the last
+    // frame. Neither the other layer nor a downstream effect feeds Roto.
+    let dir = tempfile::tempdir_in(root.path()).unwrap();
+    write_matte(&dir.path().join("frame.png"));
+    jobs.queued_freeze(fx.clone(), &h.stage, dir);
+    h.reg
+        .execute(
+            &mut h.stage,
+            &peer,
+            "attr.set",
+            json!({
+                "path":other, "attr":"transform:opacity", "value":Value::Float(25.)
+            }),
+        )
+        .unwrap();
+    let blur = h.run(
+        "effect.apply",
+        json!({"layers": [layer], "match_name": "ADBE Gaussian Blur 2"}),
+    )["effects"][0]
+        .clone();
+    let requests = poll(&h);
+    assert_eq!(vision_bake::last_failure(&h.resources), None);
+    assert_eq!(requests.invocations.len(), 1);
+    assert_eq!(requests.invocations[0].id, "roto.freeze");
+    h.apply(requests);
+    let frozen = param_attr(bae_vision::FROZEN);
+    assert!(
+        h.stage
+            .prim(&fx)
+            .unwrap()
+            .value(&frozen)
+            .and_then(Value::as_prim_ref)
+            .is_some()
+    );
+    h.run("roto.freeze", json!({"effect":fx}));
+
+    // Each new snapshot includes the preceding edit. Moving the blur
+    // above Roto makes changes to its parameters relevant from then on.
+    let source = h
+        .stage
+        .prim(&layer)
+        .unwrap()
+        .value("source")
+        .unwrap()
+        .as_prim_ref()
+        .unwrap()
+        .clone();
+    let t = |i| Time(i * info.frame_duration().0);
+    let set = |path: &bae_model::PrimPath, attr: &str, value: Value| json!({"path": path, "attr": attr, "value": value});
+    for (command, edit) in [
+        (
+            "roto.stroke",
+            json!({
+                "layer": layer, "time": t(4), "points": [[70., 100.]], "radius": 6., "background": true
+            }),
+        ),
+        (
+            "roto.span",
+            json!({"effect":fx, "base":t(4), "range":[t(1),t(8)]}),
+        ),
+        ("attr.set", set(&fx, "param:0004", Value::Float(38.))),
+        (
+            "attr.set",
+            set(&source, "solid_color", Value::Color([0., 0., 1., 1.])),
+        ),
+        ("attr.set", set(&layer, "stretch", Value::Float(75.))),
+        ("effect.reorder", json!({"effects":[blur], "index":0})),
+        (
+            "attr.set",
+            json!({"path":blur, "attr":"param:0001", "value":Value::Float(12.)}),
+        ),
+    ] {
+        let dir = tempfile::tempdir_in(root.path()).unwrap();
+        let path = dir.path().to_owned();
+        jobs.queued_freeze(fx.clone(), &h.stage, dir);
+        h.reg
+            .execute(&mut h.stage, &peer, command, edit.clone())
+            .unwrap();
+        assert!(poll(&h).invocations.is_empty(), "{command} {edit}");
+        assert!(
+            matches!(jobs.status(&fx), Some(vision_bake::Status::Failed(message))
+            if message == bae_ui::tr("Object Matte changed during freezing. Freeze again."))
+        );
+        assert!(!path.exists());
+        assert_eq!(
+            h.stage.prim(&fx).unwrap().value(&frozen),
+            Some(&Value::Bool(false))
+        );
+    }
 }
 
 #[test]

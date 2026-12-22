@@ -1,5 +1,7 @@
 //! Bake layer-space frames on a low-priority worker. Only finished sequences
 //! reach the document. Dropping a job cancels it and removes partial output.
+mod inputs;
+
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use bae_anim::{
     EvaluatedComp, Evaluator,
@@ -13,6 +15,7 @@ use bae_render::{
     export::{ExportReadback, ReadbackFormat},
 };
 use bae_ui::{PanelContext, tr};
+use inputs::FreezeInputs;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -149,7 +152,7 @@ struct Job {
     frames: u64,
     start: Time,
     duration: Time,
-    revision: u64,
+    freeze_inputs: Option<FreezeInputs>,
 }
 
 /// What the panel that started a job shows.
@@ -216,7 +219,7 @@ impl Jobs {
     pub(super) fn queued_freeze(
         &self,
         effect: PrimPath,
-        revision: u64,
+        stage: &bae_model::Stage,
         dir: TempDir,
     ) -> Arc<AtomicBool> {
         let (sender, updates) = mpsc::channel();
@@ -233,8 +236,8 @@ impl Jobs {
         self.add(Job {
             updates,
             stop: stop.clone(),
+            freeze_inputs: Some(FreezeInputs::capture(stage, &effect).unwrap()),
             mode: Mode::Freeze(effect),
-            revision,
             done: 1,
             frames: 1,
             start: Time::ZERO,
@@ -328,8 +331,8 @@ impl Job {
     }
 
     /// Moves the job on; at its end, adds the result to the project. Edits
-    /// made during a fill keep it unless its layer is gone. Freeze is modal:
-    /// a concurrent document revision must not lock a stale matte.
+    /// made during a fill keep it unless its layer is gone. For freezes,
+    /// concurrent edits matter only if they changed the rendered inputs.
     fn poll(&mut self, cx: &mut PanelContext<'_>) -> Option<Result<(), String>> {
         loop {
             match self.updates.try_recv() {
@@ -341,7 +344,9 @@ impl Job {
                             tr("The layer was removed during generation.").to_owned()
                         ));
                     }
-                    if matches!(self.mode, Mode::Freeze(_)) && self.revision != cx.stage.revision()
+                    if result.is_ok()
+                        && let Some(inputs) = &self.freeze_inputs
+                        && FreezeInputs::capture(cx.stage, self.target()).as_ref() != Some(inputs)
                     {
                         return Some(Err(tr(
                             "Object Matte changed during freezing. Freeze again.",
@@ -437,7 +442,12 @@ pub(super) fn start(
         frames,
         start: Time(first * step),
         duration: Time((end - first) * step),
-        revision: cx.stage.revision(),
+        freeze_inputs: match &mode {
+            Mode::Freeze(effect) => {
+                Some(FreezeInputs::capture(cx.stage, effect).ok_or("Missing Object Matte")?)
+            }
+            _ => None,
+        },
     };
     let stop = job.stop.clone();
     let ui = ui.clone();
