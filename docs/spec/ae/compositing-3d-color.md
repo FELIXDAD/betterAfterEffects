@@ -1563,6 +1563,7 @@
   - Applied per layer, after projection, only to 3D layers; 2D layers are never blurred. Blur varies across a layer that recedes in depth (per-pixel depth).
   - Fast Rectangle is an upright box `diameter` wide; every texel counts by the part of it inside.
   - Not affected by layer Quality; scaled by preview Resolution (radius / downsample factor).
+  - What lies just outside the frame blurs into it.
   - Draft 3D disables DOF (AE-CMP-409). The Advanced 3D renderer draws none.
   - Edge cases: Aperture 0 or Blur Level 0 ⇒ no blur; zc ≤ 0 ⇒ not drawn.
 - **Priority:** P1
