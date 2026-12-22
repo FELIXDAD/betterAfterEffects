@@ -398,3 +398,28 @@ fn stroke_reaches_past_the_layers_pixels() {
     let bounds = fx.output_bounds(&half, IRect::new(30, 25, 40, 35));
     assert_eq!(bounds, IRect::new(16, 16, 49, 48));
 }
+
+/// Without sound AE draws the waveform as a flat line and each band of the
+/// spectrum as a dot, along the path when there is one (AE 26.2.1).
+#[test]
+fn audio_effects_draw_silence() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(80, 20);
+    let empty = Pixels::new(rect, |_, _| [0.; 4]);
+    let ends = || vec![(2, Value::Vec2([20., 10.])), (3, Value::Vec2([60., 10.]))];
+    let alpha = |name: &str, params| {
+        let out = run(&gpu, F32, builtin(name), params, &empty, rect, 1.);
+        move |x: i32, y: i32| (out.get(x, y)[3] * 255.).round() as i32
+    };
+    let wave = alpha("ADBE AudWave", ends());
+    let row: Vec<i32> = (7..14).map(|y| wave(40, y)).collect();
+    assert_eq!(row, [0, 64, 191, 255, 191, 64, 0]);
+    let mut params = ends();
+    params.push((8, Value::Int(5)));
+    let spectrum = alpha("ADBE AudSpect", params);
+    let dots: Vec<i32> = (16..36).map(|x| spectrum(x, 10)).collect();
+    let dot = [64, 191, 255, 191, 64];
+    assert_eq!(dots[2..7], dot);
+    assert_eq!(dots[12..17], dot);
+    assert!(dots[7..12].iter().all(|a| *a == 0), "{dots:?}");
+}
