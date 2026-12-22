@@ -47,6 +47,7 @@ mod trackers;
 mod update;
 mod verify;
 use crate::import::{sanitize, unique_name};
+use crate::mapping::mesh;
 use crate::names;
 pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
 pub(crate) use pard::is_kept;
@@ -1286,6 +1287,10 @@ impl<'a> Reader<'a> {
         {
             set(s, "light:type", Value::Enum((*t).into()));
         }
+        let shape = (info.kind == "mesh").then(|| usize::from(info.light));
+        if let Some(shape) = shape.and_then(|s| mesh::SHAPES.get(s)) {
+            set(s, "mesh:shape", Value::Enum((*shape).into()));
+        }
         if av {
             if let Some(t) = TRACK_MATTES.get(usize::from(info.matte)) {
                 set(s, "track_matte", Value::Enum((*t).into()));
@@ -1326,9 +1331,29 @@ impl<'a> Reader<'a> {
                     }
                 }
                 LAYER_STYLES if c.is_list(b"tdgp") => cx.layer_styles(c, s, report),
+                // Some of a mesh layer's Material Options are its Compositing
+                // Options: those here are hidden, and not its.
+                "ADBE Material Options Group" if shape.is_some() => {
+                    for (m, p) in items(c) {
+                        if !mesh::all().any(|x| x.ae == [mesh::COMPOSITING, &m]) {
+                            cx.member(&m, p, &[&mn], s, report);
+                        }
+                    }
+                }
                 _ if OPTION_GROUPS.contains(&mn.as_str()) && c.is_list(b"tdgp") => {
                     cx.group(c, &[&mn], s, report);
                 }
+                mesh::MATERIALS if shape.is_some() => cx.materials(c, s, report),
+                // The options of the other shapes are there too, hidden.
+                _ if shape.is_some() && mesh::all().any(|m| m.ae[0] == mn) => {
+                    if mn == mesh::COMPOSITING
+                        || shape.is_some_and(|s| mesh::groups(s).contains(&mn.as_str()))
+                    {
+                        cx.group(c, &[&mn], s, report);
+                    }
+                }
+                // A mesh layer's without a displacement map.
+                "ADBE Displacement Options" if hidden(c) => {}
                 // Anything else, when it holds a value.
                 _ if !holds_values(c) => {}
                 _ => unsupported(report, layer_path, Some(&mn), NOT_READ_YET),
@@ -1658,6 +1683,22 @@ impl PropContext<'_> {
                 );
             }
             self.member(&mn, c, &[LAYER_STYLES], spec, report);
+        }
+    }
+
+    /// A mesh layer's Material Assignment: its one material's properties. A
+    /// texture's (`mtov` names one) are hidden without one, and not read.
+    fn materials(&self, group: &Chunk<'_>, spec: &mut PrimSpec, report: &mut Vec<ReportItem>) {
+        let none = |c: &Chunk<'_>| Fields(c.data).u32(0) == Some(u32::MAX);
+        if group.child(b"mtov").is_some_and(|c| !none(c)) {
+            unsupported(report, self.path, Some("texture"), NOT_READ_YET);
+        }
+        for (material, c) in items(group) {
+            for (mn, p) in items(c) {
+                if !hidden(p) {
+                    self.member(&mn, p, &[mesh::MATERIALS, &material], spec, report);
+                }
+            }
         }
     }
 
@@ -3890,7 +3931,8 @@ struct LayerInfo {
     matte: u8,
     quality: u16,
     label: u8,
-    /// Lights: parallel, spot, point, ambient.
+    /// Lights: parallel, spot, point, ambient; a mesh layer's shape
+    /// (`mesh::SHAPES`).
     light: u8,
 }
 
@@ -3925,6 +3967,7 @@ impl LayerInfo {
             2 => "camera",
             3 => "text",
             4 => "shape",
+            7 => "mesh",
             _ if flags.null => "null",
             _ => match src {
                 Some(s) if s.kind == ItemKind::Comp => "pre_comp",
