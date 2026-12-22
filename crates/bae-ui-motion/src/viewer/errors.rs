@@ -127,6 +127,8 @@ pub(crate) const MESSAGES: &[&str] = &[
     "couldn\u{2019}t turn result into numeric value",
     "Undefined value used in expression (could be an out of range array subscript?)",
     "Bad argument",
+    // (Not AE's words: an endless loop, `bae_anim`'s `expr/limit.rs`.)
+    "The expression does not come to an end (an endless loop?)",
 ];
 
 /// An evaluation message in the UI language ("Error: " stays, as in AE).
