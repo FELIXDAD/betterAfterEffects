@@ -342,6 +342,13 @@ pub fn key_timing(stage: &Stage, path: &PrimPath) -> LayerTiming {
     }
 }
 
+/// Where the frame a layer showed at comp time `t` is after its placement
+/// changed from `then` to `now`.
+pub fn moved_time(t: Time, then: &LayerTiming, now: &LayerTiming) -> Time {
+    let speed = now.stretch_percent() / then.stretch_percent();
+    now.start_time + Time(((t - then.start_time).0 as f64 * speed).round() as i64)
+}
+
 /// Comp time → keyframe time of `path` (see [`key_timing`]).
 pub fn to_key_time(stage: &Stage, path: &PrimPath, comp_time: Time) -> Time {
     key_timing(stage, path).layer_time(comp_time)

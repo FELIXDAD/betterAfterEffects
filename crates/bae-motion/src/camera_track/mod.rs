@@ -233,6 +233,9 @@ pub fn solve(
 }
 
 pub const RECORDED_SETTINGS: &str = "tracker:settings";
+/// The layer's start time and stretch when its solution was recorded, whose
+/// frames are at the composition's times of then.
+const TIMING: &str = "tracker:timing";
 pub struct Record;
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct Recording {
@@ -242,6 +245,7 @@ pub struct Recording {
     pub error: f64,
     pub data: Value,
     pub samples: bae_model::AttrSpec,
+    pub timing: Value,
 }
 impl Recording {
     /// Build the command payload on the analysis thread. Applying it replaces two attributes.
@@ -312,6 +316,7 @@ impl Recording {
             error: solution.error,
             data,
             samples,
+            timing: Value::FloatList(vec![timing.start_time.0 as f64, timing.stretch]),
         })
     }
 }
@@ -337,6 +342,7 @@ impl Command for Record {
         if !matches!(&p.data, Value::Bytes(data) if !data.is_empty())
             || p.samples.keyframes.is_empty()
             || !p.error.is_finite()
+            || !matches!(&p.timing, Value::FloatList(_))
         {
             return Err(fail("Invalid camera reconstruction"));
         }
@@ -367,6 +373,7 @@ impl Command for Record {
             Value::String(serde_json::to_string(&p.settings).map_err(|e| fail(e.to_string()))?),
         )?;
         set(tx, &p.effect, SOLUTION, p.data)?;
+        set(tx, &p.effect, TIMING, p.timing)?;
         set(tx, &p.effect, "tracker:needs_solve", Value::Bool(false))
     }
 }
