@@ -349,10 +349,6 @@ const ZH: &[(&str, &str)] = &[
     ("Other GPU", "其他显卡"),
     // Status bar: why the last command failed
     (
-        "Layer “{name}” is locked. Unlock it first.",
-        "图层“{name}”已锁定，请先解锁。",
-    ),
-    (
         "The last action failed: {reason}",
         "上一个操作失败：{reason}",
     ),

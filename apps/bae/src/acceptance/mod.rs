@@ -83,6 +83,7 @@ mod shortcuts_dialog;
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;
+mod switches_respond;
 mod text_orientation;
 #[cfg(any(target_os = "macos", windows))]
 mod timeline;
@@ -303,6 +304,7 @@ impl Gui {
             // it with the fonts, as the app's first frame has them (`create_view`
             // themes the context before it). kittest's first frame has no input.
             bae_ui::theme::apply(ui.ctx());
+            bae_ui::clicks::split_passes(ui.ctx());
             self.themed = true;
             ui.ctx().request_discard("bae: UI fonts installed");
             return;
@@ -431,6 +433,10 @@ impl Gui {
                 }
             }
             ids::HELP => {}
+            ids::NOTICE => {
+                self.status.notice = inv.params["text"].as_str().unwrap_or_default().to_owned();
+                self.status.notice_action = None;
+            }
             // Sharing needs the shell's event loop to wake it; the document's
             // tests share projects through a folder.
             id if crate::collab::is_command(id) => {}

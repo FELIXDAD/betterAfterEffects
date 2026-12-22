@@ -99,7 +99,7 @@ pub(crate) fn gpu_kind(kind: bae_gpu::wgpu::DeviceType) -> &'static str {
 pub fn failure_notice(error: &bae_model::CommandError) -> String {
     match error {
         bae_model::CommandError::Model(bae_model::ModelError::LayerLocked { name, .. }) => {
-            tr("Layer “{name}” is locked. Unlock it first.").replace("{name}", name)
+            tr(bae_ui::read_only::LAYER_LOCKED).replace("{name}", name)
         }
         other => tr("The last action failed: {reason}").replace("{reason}", &other.to_string()),
     }

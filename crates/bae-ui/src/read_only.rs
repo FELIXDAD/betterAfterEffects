@@ -11,7 +11,9 @@
 //!   switches, Effect Controls, Properties …) are drawn [`locked`]: the
 //!   shared widgets that change a value ([`crate::widgets::HotNumber`], the
 //!   stopwatch, checkboxes, dropdowns, sliders …) are disabled there. Reading
-//!   stays possible: selecting, twirling, scrolling, the playhead.
+//!   stays possible: selecting, twirling, scrolling, the playhead;
+//! - a click on one of those is never silent: it is [`refused`], and the
+//!   workbench says why in the status bar.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,6 +43,26 @@ impl ProjectReadOnly {
 
 /// Where [`with_locked`] keeps its state (the context's temporary data).
 const LOCKED: &str = "bae.project_locked";
+/// Set by [`refused`] until the workbench takes it.
+const REFUSED: &str = "bae.project_locked_click";
+/// What the status bar says to a click that would change the project.
+pub const READ_ONLY: &str =
+    "You can only view this shared project: your access to it is read-only.";
+
+/// What the status bar says to a change of a locked layer (`{name}`).
+pub const LAYER_LOCKED: &str = "Layer “{name}” is locked. Unlock it first.";
+
+/// The user tried to change something of a project they may only read: the
+/// status bar says so ([`READ_ONLY`]) once this panel is drawn.
+pub fn refused(ui: &Ui) {
+    ui.data_mut(|d| d.insert_temp(Id::new(REFUSED), true));
+}
+
+/// Whether something was [`refused`] since the last call.
+pub(crate) fn take_refused(ui: &Ui) -> bool {
+    ui.data_mut(|d| d.remove_temp::<bool>(Id::new(REFUSED)))
+        .unwrap_or(false)
+}
 
 /// Inside a panel that changes the project, while it may only be read:
 /// widgets that change it are disabled.
@@ -60,10 +82,16 @@ pub fn with_locked<R>(ui: &mut Ui, on: bool, add: impl FnOnce(&mut Ui) -> R) -> 
 }
 
 /// Add a widget that changes the project: disabled (greyed, not
-/// interactive) while [`locked`].
+/// interactive) while [`locked`], a click on it [`refused`].
 pub fn lockable<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     if locked(ui) {
-        ui.add_enabled_ui(false, add).inner
+        let shown = ui.add_enabled_ui(false, add);
+        if ui.input(|i| i.pointer.primary_clicked())
+            && ui.rect_contains_pointer(shown.response.rect)
+        {
+            refused(ui);
+        }
+        shown.inner
     } else {
         add(ui)
     }
@@ -87,14 +115,15 @@ mod tests {
         assert!(!ProjectReadOnly::of(bare.resources()));
     }
 
-    /// A checkbox in a locked panel cannot be clicked and is greyed; outside
-    /// the lock (or after it) it works.
+    /// A checkbox in a locked panel cannot be clicked and is greyed, and the
+    /// click is known to be refused; outside the lock (or after it) it works.
     #[test]
     fn locked_widgets_do_not_take_clicks() {
         let ctx = crate::testing::ctx_with_fonts();
-        let click = |ctx: &egui::Context, lock: bool| -> (bool, bool) {
+        let click = |ctx: &egui::Context, lock: bool| -> (bool, bool, bool) {
             let mut on = false;
             let mut enabled = true;
+            let mut told = false;
             let mut pos = egui::Pos2::ZERO;
             // Lay out, then click where the box was.
             for frame in 0..3 {
@@ -132,12 +161,13 @@ mod tests {
                         enabled = r.enabled();
                     });
                     assert!(!locked(ui), "the lock ends with its scope");
+                    told |= take_refused(ui);
                 });
                 out.textures_delta.clear();
             }
-            (on, enabled)
+            (on, enabled, told)
         };
-        assert_eq!(click(&ctx, false), (true, true));
-        assert_eq!(click(&ctx, true), (false, false));
+        assert_eq!(click(&ctx, false), (true, true, false));
+        assert_eq!(click(&ctx, true), (false, false, true));
     }
 }

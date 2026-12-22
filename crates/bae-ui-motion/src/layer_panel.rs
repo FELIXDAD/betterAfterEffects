@@ -120,6 +120,27 @@ fn last_stroke(
     (made.as_deref() == tool.as_str()).then_some(last)
 }
 
+/// Asks the Composition viewer to edit `layer`'s text, all of it selected.
+/// `false` when nobody can (the project may only be read, the layer is
+/// locked): the status bar says why.
+pub(crate) fn edit_text(cx: &mut PanelContext<'_>, layer: &PrimPath) -> bool {
+    use bae_ui::read_only::{LAYER_LOCKED, READ_ONLY};
+    if bae_ui::ProjectReadOnly::of(cx.resources) {
+        cx.notice(tr(READ_ONLY));
+        return false;
+    }
+    if query::is_locked(cx.stage, layer) {
+        let name = query::display_name_of(cx.stage, layer);
+        cx.notice(tr(LAYER_LOCKED).replace("{name}", &name));
+        return false;
+    }
+    let tools = crate::tools::shared(cx.resources);
+    let mut t = tools.lock();
+    t.edit_text_request = Some(layer.clone());
+    t.edit_text_select_all = true;
+    true
+}
+
 /// Resolve a timeline or Composition viewer double-click with AE's Composition preferences.
 pub(crate) fn open_clicked(
     cx: &mut PanelContext<'_>,
@@ -141,12 +162,9 @@ pub(crate) fn open_clicked(
     // AE: a text layer is edited in the Composition panel, all its text
     // selected.
     if !paint && query::layer_kind(cx.stage, layer).as_deref() == Some("text") {
-        let tools = crate::tools::shared(cx.resources);
-        let mut t = tools.lock();
-        t.edit_text_request = Some(layer.clone());
-        t.edit_text_select_all = true;
-        drop(t);
-        cx.open_panel("composition");
+        if edit_text(cx, layer) {
+            cx.open_panel("composition");
+        }
         return;
     }
     if !paint {

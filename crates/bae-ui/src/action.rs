@@ -226,6 +226,9 @@ pub mod ids {
     pub const SET_LANGUAGE: &str = "app.language";
     /// Open the help documentation.
     pub const HELP: &str = "help.docs";
+    /// Say `{"text": "…"}` in the status bar: why what the user just did
+    /// changed nothing ([`crate::PanelContext::notice`]).
+    pub const NOTICE: &str = "ui.notice";
 }
 
 /// Titles of the shell's own actions, registered by [`crate::UiModule`].

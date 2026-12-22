@@ -1606,6 +1606,9 @@ impl PanelHost for Host<'_, '_> {
         crate::read_only::with_locked(ui, locked, |ui| {
             self.with_panel(panel, |p, cx| p.ui(ui, cx));
         });
+        if crate::read_only::take_refused(ui) {
+            self.with_panel(panel, |_, cx| cx.notice(tr(crate::read_only::READ_ONLY)));
+        }
         let Some(dismissed) = self.dismissed_coachmarks.as_deref_mut() else {
             return;
         };

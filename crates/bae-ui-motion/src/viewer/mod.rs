@@ -1449,7 +1449,18 @@ impl Panel for CompositionViewer {
             );
         }
         let clip = painter.with_clip_rect(comp_rect.intersect(area));
-        if resp.dragged() || resp.clicked() {
+        // A press stops playing, so the tool gets it (the viewer has no tools
+        // while playing: the first click with the Type tool did nothing but
+        // stop), and so does the Timeline asking to edit a layer's text.
+        let pressed = resp.is_pointer_button_down_on() && ui.input(|i| i.pointer.primary_pressed());
+        if pressed
+            || resp.dragged()
+            || resp.clicked()
+            || crate::tools::shared(cx.resources)
+                .lock()
+                .edit_text_request
+                .is_some()
+        {
             session.lock().stop();
         }
         // A value drag that ended without a commit (e.g. cancelled) must not leave
@@ -2312,6 +2323,16 @@ impl Panel for CompositionViewer {
             && !roi_busy
             && !navigating
             && (tool == Tool::Hand || self.space_hold.is_some() || self.panning || read_only);
+        // What would have edited says why it did not.
+        if read_only
+            && match tool {
+                Tool::Hand => false,
+                Tool::Selection => bae_ui::clicks::double_clicked(&resp),
+                _ => resp.clicked(),
+            }
+        {
+            bae_ui::read_only::refused(ui);
+        }
         // Cmd/Ctrl makes the pen tools the Selection tool while held (AE-SHP-044).
         let (command, alt) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
         // Cmd/Ctrl+Alt/Option makes the Selection tool the Pen over a path:

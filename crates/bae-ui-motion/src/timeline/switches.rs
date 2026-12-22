@@ -21,7 +21,13 @@ impl SwitchInput {
             press: i.pointer.primary_pressed(),
             release: i.pointer.primary_released(),
             pos: i.pointer.interact_pos(),
-            cancel: i.key_pressed(egui::Key::Escape) || !i.focused,
+            // The keyboard leaving during the stroke cancels it. Not a window
+            // without it: on Windows a CEP panel's page keeps the keyboard
+            // after a click in it, and every switch was dead from then on.
+            cancel: i.key_pressed(egui::Key::Escape)
+                || i.events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::WindowFocused(false))),
             alt: i.modifiers.alt,
         }
     }
@@ -206,7 +212,10 @@ impl TimelinePanel {
         };
         let resp = ui.interact(rect, id, sense);
         if read_only {
-            // Nothing changes.
+            // Nothing changes, and the status bar says why.
+            if resp.contains_pointer() && ui.input(|i| i.pointer.primary_clicked()) {
+                bae_ui::read_only::refused(ui);
+            }
         } else if attr == "solo" && input.alt {
             // AE: Alt/Opt-click Solo solos this layer and unsolos all the
             // others (one step).
@@ -247,6 +256,9 @@ impl TimelinePanel {
                 // Activation through the keyboard or accessibility tree has no pointer stroke.
                 set_switch(cx, [layer], attr, value.next(input.pixel_motion));
             }
+        } else if resp.clicked() {
+            // The model refuses it: “Layer … is locked” in the status bar.
+            set_switch(cx, [layer], attr, value.next(input.pixel_motion));
         }
         let name = tr(rows::switch_name(icon));
         let (on, mode) = match value {

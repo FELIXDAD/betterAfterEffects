@@ -71,8 +71,7 @@ fn conflict_config(catch_up: std::time::Duration) -> ConflictConfig {
 }
 
 /// Why nothing changes a shared project this user may only read.
-pub const READ_ONLY_SHARED: &str =
-    "You can only view this shared project: your access to it is read-only.";
+pub const READ_ONLY_SHARED: &str = bae_ui::read_only::READ_ONLY;
 
 /// File name inside a `.bae` folder that identifies it (open dialogs that cannot
 /// pick folders let the user choose this file instead).
