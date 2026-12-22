@@ -79,6 +79,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "应用最近使用的动画预设",
     ),
     ("Paint Stroke", "绘画描边"),
+    ("Stroke Duration", "描边持续时间"),
     ("Add Puppet Pin", "添加操控点"),
     ("Remove Selected Puppet Parameters", "移除所选操控参数"),
     ("Create Puppet Mesh", "创建操控网格"),
