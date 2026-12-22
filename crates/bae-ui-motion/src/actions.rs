@@ -2846,11 +2846,7 @@ fn save_current_preview(cx: &mut PanelContext<'_>, session: &SharedSession, shif
     queue
         .lock()
         .add_preview(&info, &path, (start, end), resolution);
-    if !queue.lock().is_running()
-        && let Err(e) = crate::render_queue::start(&queue, cx.stage, cx.resources)
-    {
-        tracing::warn!("save current preview: {e}");
-    }
+    crate::render_queue::render(cx);
     cx.open_panel("render_queue");
 }
 

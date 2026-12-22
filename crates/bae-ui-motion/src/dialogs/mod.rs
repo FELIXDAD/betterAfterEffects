@@ -29,6 +29,7 @@ mod precompose;
 pub(crate) mod project_fonts;
 mod project_settings;
 mod render_output;
+pub(crate) mod replace_files;
 pub(crate) mod scene_edit;
 mod slider_value;
 mod solid_settings;
@@ -133,6 +134,8 @@ pub enum Dialog {
     PackageProject(Box<package_project::PackageProjectDialog>),
     /// Composition ▸ Save Frame As ▸ Photoshop Layers… (its progress).
     PhotoshopLayers(photoshop_layers::PhotoshopLayersDialog),
+    /// Render's question for files that are already there.
+    ReplaceFiles(replace_files::ReplaceFiles),
     /// Delete's question for project items in use (Project panel, Flowchart).
     DeleteItems(Box<delete_items::DeleteItems>),
     /// AE's warning after a paint or Roto Brush drag in the Composition panel
@@ -821,6 +824,7 @@ impl bae_ui::DialogHost for MotionDialogs {
             Dialog::PackageProject(d) => d.ui(ctx, cx),
             Dialog::PhotoshopLayers(d) => d.ui(ctx, cx),
             Dialog::DeleteItems(d) => d.ui(ctx, cx),
+            Dialog::ReplaceFiles(d) => d.ui(ctx, cx),
             Dialog::LayerPanelTools { never } => layer_panel_tools_ui(ctx, never, &dialogs),
         };
         let mut lock = dialogs.lock();
@@ -842,4 +846,5 @@ pub(crate) fn register(_app: &mut bae_app::AppBuilder) {
     bae_ui::i18n::register(collect_files::ZH);
     bae_ui::i18n::register(package_project::ZH);
     bae_ui::i18n::register(delete_items::ZH);
+    bae_ui::i18n::register(replace_files::ZH);
 }
