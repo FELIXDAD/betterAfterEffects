@@ -15,7 +15,7 @@ struct Batch {
 #[derive(Debug)]
 struct Running {
     batch: Batch,
-    result: mpsc::Receiver<Result<PreparedImport, bae_model::ModelError>>,
+    result: mpsc::Receiver<Result<Option<PreparedImport>, bae_model::ModelError>>,
     release: mpsc::Sender<PreparedImport>,
 }
 
@@ -25,6 +25,30 @@ struct Running {
 pub struct BackgroundImports {
     active: Option<Running>,
     queued: VecDeque<Batch>,
+}
+
+impl<'a> ProjectDocs<'a> {
+    /// The desktop's ordinary pump, plus a single prepared import handoff.
+    /// Publish before the version summary. A racing edit triggers another
+    /// merge, and unrelated documents continue through the regular session.
+    pub fn pump_background(
+        &mut self,
+        connection: &mut crate::Connection,
+        imports: &'a mut BackgroundImports,
+        wake: &Arc<dyn Fn() + Send + Sync>,
+    ) -> ConnectionOutcome {
+        let completed = imports.poll(self);
+        self.imports = Some(imports);
+        let mut out = connection.pump(self);
+        match completed {
+            Ok(Some(event)) if !event.is_empty() => out.events.insert(0, event),
+            Ok(_) => {}
+            Err(error) => out.errors.push(error),
+        }
+        let imports = self.imports.take().expect("installed for pump");
+        imports.start(self, wake, &mut out);
+        out
+    }
 }
 
 impl BackgroundImports {
@@ -65,7 +89,7 @@ impl BackgroundImports {
     }
 
     /// Called once per pump, before the connection makes its version summary.
-    pub fn poll(&mut self, docs: &mut ProjectDocs<'_>) -> Result<Option<StageEvent>, SyncError> {
+    fn poll(&mut self, docs: &mut ProjectDocs<'_>) -> Result<Option<StageEvent>, SyncError> {
         let Some(job) = &self.active else {
             return Ok(None);
         };
@@ -81,7 +105,10 @@ impl BackgroundImports {
         match docs.route(&batch.key) {
             Route::Stage(id) if docs.stage.sublayer(id).is_some() => {
                 if let Ok(merge) = result {
-                    let mut prepared = merge?;
+                    let Some(mut prepared) = merge? else {
+                        self.queued.push_front(batch);
+                        return Ok(None);
+                    };
                     let installed = docs.stage.install_import(&mut prepared);
                     // Releasing a Loro tree can itself take several frames.
                     let _ = job.release.send(prepared);
@@ -104,10 +131,10 @@ impl BackgroundImports {
     }
 
     /// Start at most one job after reading this pump's incoming messages.
-    pub fn start(
+    fn start(
         &mut self,
         docs: &mut ProjectDocs<'_>,
-        wake: Arc<dyn Fn() + Send + Sync>,
+        wake: &Arc<dyn Fn() + Send + Sync>,
         out: &mut ConnectionOutcome,
     ) {
         if self.active.is_some() {
@@ -124,11 +151,12 @@ impl BackgroundImports {
                 let Some(layer) = docs.stage.sublayer(id) else {
                     return;
                 };
-                if matches!(layer.doc().export_pending_updates(), Ok(None)) {
+                {
                     let prepare = layer.prepare_import();
                     let blobs = batch.blobs.clone();
                     let (send, result) = mpsc::channel();
                     let (release, retire) = mpsc::channel();
+                    let wake = wake.clone();
                     let started = std::thread::Builder::new()
                         .name("bae-sync-import".into())
                         .spawn(move || {
@@ -202,7 +230,7 @@ mod tests {
     ) -> Imported {
         let mut history = History::new();
         let mut docs = ProjectDocs::new(stage, &mut history);
-        docs.defer_imports(queue);
+        docs.imports = Some(queue);
         docs.import_batch(&DocKey::sublayer(&SublayerId::root()), batch)
             .unwrap()
     }
@@ -214,7 +242,8 @@ mod tests {
         if let Some(event) = queue.poll(&mut docs).unwrap() {
             out.events.push(event);
         }
-        queue.start(&mut docs, Arc::new(|| {}), &mut out);
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+        queue.start(&mut docs, &wake, &mut out);
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         out.events
     }

@@ -2243,12 +2243,6 @@ impl<'a> ProjectDocs<'a> {
         }
     }
 
-    /// Leave expensive active-line merges for a desktop worker. Other users
-    /// of DocSet (relay, command-line and shutdown) stay synchronous.
-    pub fn defer_imports(&mut self, imports: &'a mut BackgroundImports) {
-        self.imports = Some(imports);
-    }
-
     fn active(&self) -> &Line {
         self.lines.as_ref().map_or(&Line::Main, |(l, _)| l)
     }

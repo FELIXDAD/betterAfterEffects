@@ -2538,23 +2538,7 @@ impl Document {
             &versions.line,
             &mut self.lines,
         );
-        let completed = sharing.imports.poll(&mut docs);
-        docs.defer_imports(&mut sharing.imports);
-        let mut outcome = connection.pump(&mut docs);
-        match completed {
-            Ok(Some(event)) if !event.is_empty() => outcome.events.insert(0, event),
-            Ok(_) => {}
-            Err(error) => outcome.errors.push(error),
-        }
-        let mut docs = ProjectDocs::with_lines(
-            &mut self.project.stage,
-            &mut versions.history,
-            &versions.line,
-            &mut self.lines,
-        );
-        sharing
-            .imports
-            .start(&mut docs, sharing.wake.clone(), &mut outcome);
+        let mut outcome = docs.pump_background(connection, &mut sharing.imports, &sharing.wake);
         if connection.access() != Access::Unknown {
             sharing.access = connection.access();
         }

@@ -764,7 +764,6 @@ impl Stage {
         if !prepared.matches(live) {
             return Ok(None);
         }
-        prepared.layer.doc().set_peer_id(live.doc().peer_id())?;
         std::mem::swap(live, &mut prepared.layer);
         Ok(Some(self.publish(StageEvent {
             origin: EventOrigin::Remote,

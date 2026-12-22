@@ -139,6 +139,8 @@ pub struct Sublayer {
     /// Prims this client deleted, so an import cannot bring them back by a
     /// side effect (see [`Sublayer::keep_own_deletes`]).
     own_deletes: OwnDeletes,
+    // Pending (out-of-order) imports need not advance the version vector.
+    imports: u64,
 }
 
 /// A delete this client made: the op, and the parent the node was in.
@@ -164,6 +166,7 @@ pub struct PreparedImport {
     pub(crate) layer: Sublayer,
     pub(crate) changes: Vec<Change>,
     base: VersionVector,
+    base_imports: u64,
     peer: u64,
 }
 
@@ -171,7 +174,7 @@ impl PreparedImport {
     pub(crate) fn matches(&self, live: &Sublayer) -> bool {
         live.doc.peer_id() == self.peer
             && live.version() == self.base
-            && matches!(live.doc.export_pending_updates(), Ok(None))
+            && live.imports == self.base_imports
     }
 }
 
@@ -219,6 +222,7 @@ impl Sublayer {
             meta: BTreeMap::new(),
             orders: Orders::default(),
             own_deletes: OwnDeletes::default(),
+            imports: 0,
         }
     }
 
@@ -239,6 +243,7 @@ impl Sublayer {
                 meta: BTreeMap::new(),
                 orders: Orders::default(),
                 own_deletes: OwnDeletes::default(),
+                imports: 0,
             };
             layer.rebuild();
             Ok(layer)
@@ -275,6 +280,7 @@ impl Sublayer {
             orders: mirror.orders,
             meta: BTreeMap::new(),
             own_deletes: OwnDeletes::default(),
+            imports: 0,
         }
     }
 
@@ -589,20 +595,30 @@ impl Sublayer {
     }
 
     /// Pin the indexes cheaply. Both Loro import and the structural mirror
-    /// rebuild run on the caller's worker. Loro forks omit causally pending
-    /// updates: never replace a document that still has any.
+    /// rebuild run on the caller's worker. Retry if a concurrent edit
+    /// overtakes the fork. Pending changes are not part of a Loro fork.
     pub fn prepare_import(
         &self,
-    ) -> impl FnOnce(&[Vec<u8>]) -> Result<PreparedImport> + Send + use<> {
+    ) -> impl FnOnce(&[Vec<u8>]) -> Result<Option<PreparedImport>> + Send + use<> {
         let base = self.version();
         let peer = self.doc.peer_id();
         let doc = self.doc.clone();
-        let version = doc.state_frontiers();
+        let base_imports = self.imports;
         let mirror = self.mirror();
         let meta = self.meta.clone();
         let own_deletes = self.own_deletes.clone();
         move |blobs| {
-            let doc = doc.fork_at(&version)?;
+            let pending = doc
+                .export_pending_updates()
+                .map_err(|e| ModelError::Storage(e.to_string()))?;
+            let doc = doc.fork();
+            if doc.oplog_vv() != base {
+                return Ok(None);
+            }
+            if let Some(bytes) = pending {
+                doc.import(&bytes)?;
+            }
+            doc.set_peer_id(peer)?;
             doc.set_record_timestamp(true);
             let mut layer = Self {
                 tree: doc.get_tree(TREE),
@@ -614,14 +630,16 @@ impl Sublayer {
                 orders: mirror.orders,
                 meta,
                 own_deletes,
+                imports: base_imports,
             };
             let changes = layer.import_batch(blobs)?;
-            Ok(PreparedImport {
+            Ok(Some(PreparedImport {
                 layer,
                 changes,
                 base,
+                base_imports,
                 peer,
-            })
+            }))
         }
     }
 
@@ -690,6 +708,7 @@ impl Sublayer {
                 },
             ))
         };
+        self.imports = self.imports.wrapping_add(1);
         let imported = import(&self.doc);
         drop(subscription);
         imported?;
