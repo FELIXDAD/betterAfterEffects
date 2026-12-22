@@ -251,6 +251,38 @@ pub(crate) fn hand_pan(ui: &Ui, delta: Vec2) -> Vec2 {
     }
 }
 
+/// Where the wheel acts on the picture in `area`: at the pointer, also over
+/// what is drawn on the picture and takes the pointer itself (track points,
+/// the paint and Puppet tools), which leaves the picture's own response
+/// unhovered. `None` over another window or while something is dragged.
+pub(crate) fn wheel_pos(ui: &Ui, picture: &egui::Response, area: Rect) -> Option<Pos2> {
+    picture.hover_pos().or_else(|| {
+        let free = ui.input(|i| !i.pointer.any_down()) && ui.rect_contains_pointer(area);
+        ui.input(|i| i.pointer.latest_pos()).filter(|_| free)
+    })
+}
+
+/// How far a middle-button drag that began on the picture in `area` moved this
+/// frame. It pans whatever it began on (AE), so it is read from the pointer:
+/// a handle under it would get the drag instead of the picture.
+pub(crate) fn middle_drag(ui: &Ui, id: egui::Id, area: Rect) -> Vec2 {
+    let button = egui::PointerButton::Middle;
+    let (pressed, down, delta) = ui.input(|i| {
+        let p = &i.pointer;
+        (p.button_pressed(button), p.button_down(button), p.delta())
+    });
+    if pressed {
+        let on = ui.rect_contains_pointer(area);
+        ui.data_mut(|d| d.insert_temp(id, on));
+    }
+    let panning = down && ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    if panning && !pressed {
+        delta
+    } else {
+        Vec2::ZERO
+    }
+}
+
 /// Points of pixel-precise scrolling that make one wheel notch (Windows and
 /// Linux high-resolution wheels report pixels).
 const POINTS_PER_NOTCH: f32 = 50.0;
@@ -1251,7 +1283,9 @@ impl Panel for CompositionViewer {
             if touch.zoom_delta != 1.0 {
                 self.zoom_by(touch.zoom_delta, Some(touch.center_pos), area, &info, ppp);
             }
-        } else if resp.hovered() && self.shape.is_none() {
+        } else if let Some(pointer) = wheel_pos(ui, &resp, area)
+            && self.shape.is_none()
+        {
             let m = Magnification::of(cx.resources);
             let w = wheel(ui, m);
             if smart_zoom(ui.ctx()) {
@@ -1260,10 +1294,10 @@ impl Panel for CompositionViewer {
                     self.pan = Vec2::ZERO;
                 } else {
                     let (_, mag) = self.view(area, &info, ppp);
-                    self.zoom_by((1.0 / mag).max(2.0), resp.hover_pos(), area, &info, ppp);
+                    self.zoom_by((1.0 / mag).max(2.0), Some(pointer), area, &info, ppp);
                 }
             } else if w.pinch != 1.0 {
-                self.zoom_by(w.pinch, resp.hover_pos(), area, &info, ppp);
+                self.zoom_by(w.pinch, Some(pointer), area, &info, ppp);
             } else {
                 if w.notches != 0.0
                     && self.prefs.dolly_wheel != 0.0
@@ -1271,11 +1305,7 @@ impl Panel for CompositionViewer {
                 {
                     dolly_notches = w.notches * self.prefs.dolly_wheel;
                 } else if w.notches != 0.0 {
-                    let around = if m.follows_pointer(w.alt) {
-                        resp.hover_pos()
-                    } else {
-                        None
-                    };
+                    let around = m.follows_pointer(w.alt).then_some(pointer);
                     let (_, mag) = self.view(area, &info, ppp);
                     let to = m.wheel_zoom(mag, w.notches, w.rate, &mut self.wheel_rest);
                     if to != mag {
