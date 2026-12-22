@@ -89,6 +89,33 @@ impl FillAndStroke {
     }
 }
 
+/// What of a text layer an animator's rotation, scale and skew turn around
+/// (AE: Text > More Options > Anchor Point Grouping); the layer attribute
+/// `text:anchor_grouping`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorGrouping {
+    #[default]
+    Character,
+    Word,
+    Line,
+    All,
+}
+
+impl AnchorGrouping {
+    /// The attribute's tokens, in AE's menu order.
+    pub const TOKENS: &[&str] = &["character", "word", "line", "all"];
+
+    pub fn from_token(token: &str) -> Self {
+        match token {
+            "word" => AnchorGrouping::Word,
+            "line" => AnchorGrouping::Line,
+            "all" => AnchorGrouping::All,
+            _ => AnchorGrouping::Character,
+        }
+    }
+}
+
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }

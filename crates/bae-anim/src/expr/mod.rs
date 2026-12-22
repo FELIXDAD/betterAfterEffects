@@ -2445,6 +2445,7 @@ pub(crate) fn source_rect(
                 bounds.text(&crate::SourceText {
                     doc: &doc,
                     animators: &animators,
+                    anchor: layer.text_anchor_at(&cx),
                     path: mask.as_ref().zip(options.as_ref()),
                 })
             }

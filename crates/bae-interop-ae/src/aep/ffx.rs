@@ -242,6 +242,20 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         }
     }
     untab(&mut out);
+    // Saved from a text layer with Per-character 3D: AE turns it on for the
+    // layer the preset goes on (byte 50; the 3D switch is byte 49).
+    let per_char_3d = besc
+        .child(b"beso")
+        .is_some_and(|b| b.data.len() >= 52 && b.data[50] == 1);
+    if per_char_3d {
+        for attr in ["three_d", "text:per_char_3d"] {
+            out.properties.push(FfxProperty {
+                path: Vec::new(),
+                attr: attr.to_owned(),
+                spec: AttrSpec::with_value(Value::Bool(true)),
+            });
+        }
+    }
     Ok(out)
 }
 
@@ -442,19 +456,10 @@ fn read_part(
 /// (AE's text presets store these too): nothing is missing then.
 fn at_default(mn: &str, a: &AttrSpec) -> bool {
     let default = match mn {
-        "ADBE Text Anchor Point Option"
-        | "ADBE Text Character Blend Mode"
-        | "ADBE Envir Appear in Reflect" => 1.0,
-        "ADBE Text Anchor Point Align" => 0.0,
+        "ADBE Text Character Blend Mode" | "ADBE Envir Appear in Reflect" => 1.0,
         _ => return false,
     };
-    let numbers: &[f64] = match &a.value {
-        Some(Value::Float(v)) => std::slice::from_ref(v),
-        Some(Value::Vec2(v)) => v,
-        Some(Value::Vec3(v)) => v,
-        _ => return false,
-    };
-    !crate::import::is_authored(a) && numbers.iter().all(|v| *v == default)
+    !crate::import::is_authored(a) && a.value.as_ref().and_then(Value::as_f64) == Some(default)
 }
 
 /// A layer property at `path`: as BAE's attribute, else kept as AE data
@@ -754,12 +759,30 @@ mod tests {
     fn unused_settings_at_their_default_are_not_told() {
         let mut out = Ffx::default();
         let option = |mn| ["ADBE Text Properties", "ADBE Text More Options", mn];
-        let mut put = |mn, v| property(&mut out, &option(mn), AttrSpec::with_value(v));
-        put("ADBE Text Anchor Point Option", Value::Float(1.0));
-        put("ADBE Text Anchor Point Align", Value::Vec2([0.0; 2]));
-        put("ADBE Text Character Blend Mode", Value::Float(1.0));
-        put("ADBE Text Anchor Point Align", Value::Vec2([0.0, -30.0]));
-        assert_eq!(out.unused, ["ADBE Text Anchor Point Align"]);
-        assert_eq!(out.properties.len(), 4, "all of them are kept");
+        let put = |out: &mut Ffx, mn, v| property(out, &option(mn), AttrSpec::with_value(v));
+        put(&mut out, "ADBE Text Anchor Point Option", Value::Float(2.0));
+        put(
+            &mut out,
+            "ADBE Text Anchor Point Align",
+            Value::Vec2([0.0, -30.0]),
+        );
+        put(
+            &mut out,
+            "ADBE Text Character Blend Mode",
+            Value::Float(1.0),
+        );
+        assert!(out.unused.is_empty(), "{:?}", out.unused);
+        put(
+            &mut out,
+            "ADBE Text Character Blend Mode",
+            Value::Float(4.0),
+        );
+        assert_eq!(out.unused, ["ADBE Text Character Blend Mode"]);
+        let attrs: Vec<&str> = out.properties.iter().map(|p| p.attr.as_str()).collect();
+        assert_eq!(
+            attrs[..2],
+            ["text:anchor_grouping", "text:grouping_alignment"]
+        );
+        assert_eq!(attrs.len(), 4, "all of them are kept");
     }
 }

@@ -226,10 +226,6 @@ impl Prop {
         }
     }
 
-    fn has_expression(&self) -> bool {
-        matches!(self, Prop::Expr(_))
-    }
-
     fn f64(&self, cx: &Cx<'_, '_>) -> f64 {
         num(&self.sample(cx))
     }
@@ -682,6 +678,9 @@ pub(crate) struct CompiledLayer {
     pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
     pub(crate) text_fill_and_stroke: bae_model::FillAndStroke,
+    pub(crate) text_anchor_grouping: bae_model::AnchorGrouping,
+    /// Grouping Alignment of a text layer.
+    pub(crate) text_alignment: Option<Prop>,
     pub(crate) camera: Option<CompiledCamera>,
     pub(crate) light: Option<CompiledLight>,
     /// Material Options and the camera / light switches expressions read
@@ -1419,6 +1418,14 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         text_animators,
         live_selectors,
         text_path,
+        text_anchor_grouping: bae_model::AnchorGrouping::from_token(
+            setting_str(v, lt, l::TEXT_ANCHOR_GROUPING)
+                .as_deref()
+                .unwrap_or_default(),
+        ),
+        text_alignment: spec_of(v, l::TEXT_GROUPING_ALIGNMENT)
+            .filter(|_| kind == LayerKind::Text)
+            .and_then(|s| Prop::from_spec(&s, ty, v.path(), l::TEXT_GROUPING_ALIGNMENT)),
         text_fill_and_stroke: bae_model::FillAndStroke::from_token(
             setting_str(v, lt, l::TEXT_FILL_AND_STROKE)
                 .as_deref()
@@ -1861,6 +1868,7 @@ impl CompiledComp {
                     ),
                     text_path: layer.text_path_at(&cx),
                     text_fill_and_stroke: layer.text_fill_and_stroke,
+                    text_anchor: layer.text_anchor_at(&cx),
                     camera: None,
                     light: None,
                     material: None,
@@ -3443,12 +3451,6 @@ impl CompiledPrim {
         self.children.iter().find_map(|c| c.find(prim, attr))
     }
 
-    fn has_expressions(&self) -> bool {
-        self.selector_expr.is_some()
-            || self.attrs.iter().any(|(_, p)| p.has_expression())
-            || self.children.iter().any(CompiledPrim::has_expressions)
-    }
-
     /// An Expression Selector's Amount expression here or below (they always
     /// run in JavaScript).
     fn has_selector_expressions(&self) -> bool {
@@ -3510,6 +3512,7 @@ impl CompiledLayer {
                 l::AUDIO_LEVELS => self.audio_levels.as_ref(),
                 l::TEXT_SOURCE => self.text.as_ref(),
                 l::TEXT_FIRST_MARGIN => self.text_path.as_ref().map(|t| &t.first_margin),
+                l::TEXT_GROUPING_ALIGNMENT => self.text_alignment.as_ref(),
                 l::TEXT_LAST_MARGIN => self.text_path.as_ref().map(|t| &t.last_margin),
                 cam::ZOOM => self.camera.as_ref().map(|c| &c.zoom),
                 cam::FOCUS_DISTANCE => self.camera.as_ref().map(|c| &c.focus_distance),
@@ -3646,6 +3649,7 @@ impl CompiledLayer {
             visit(&t.first_margin);
             visit(&t.last_margin);
         }
+        self.text_alignment.iter().for_each(&mut visit);
         if let Some(l) = &self.light {
             for p in [
                 &l.intensity,
@@ -3664,63 +3668,15 @@ impl CompiledLayer {
         }
     }
 
+    /// Whether anything of the layer has an expression: a comp without any is
+    /// evaluated without the expression engine.
     fn has_expressions(&self) -> bool {
-        let t = &self.transform;
-        let position = match &t.position {
-            Position::Combined(p) => p.has_expression(),
-            Position::Separate(xyz) => xyz.iter().any(Prop::has_expression),
-        };
-        position
-            || [
-                &t.anchor,
-                &t.scale,
-                &t.orientation,
-                &t.rotation_x,
-                &t.rotation_y,
-                &t.rotation,
-                &t.opacity,
-                &t.point_of_interest,
-            ]
-            .iter()
-            .any(|p| p.has_expression())
-            || self.time_remap.as_ref().is_some_and(Prop::has_expression)
-            || self.text.as_ref().is_some_and(Prop::has_expression)
-            || self.masks.iter().any(|m| {
-                [&m.shape, &m.feather, &m.opacity, &m.expansion]
-                    .iter()
-                    .any(|p| p.has_expression())
-            })
-            || self
-                .effects
-                .iter()
-                .chain(&self.layer_styles)
-                .any(|e| e.params.iter().any(|(_, p)| p.has_expression()))
-            || self.contents.iter().any(CompiledPrim::has_expressions)
-            || self
-                .text_animators
-                .iter()
-                .any(CompiledPrim::has_expressions)
-            || self
-                .camera
-                .as_ref()
-                .is_some_and(|c| c.props().iter().any(|p| p.has_expression()))
-            || self.light.as_ref().is_some_and(|l| {
-                [
-                    &l.intensity,
-                    &l.color,
-                    &l.cone_angle,
-                    &l.cone_feather,
-                    &l.radius,
-                    &l.falloff_distance,
-                    &l.shadow_darkness,
-                    &l.shadow_diffusion,
-                    &l.background_opacity,
-                    &l.background_blur,
-                ]
-                .iter()
-                .any(|p| p.has_expression())
-            })
-            || self.options.iter().any(|(_, p)| p.has_expression())
+        let mut any = false;
+        self.for_each_expr(|_| any = true);
+        let below = self.contents.iter().chain(&self.text_animators);
+        any || below
+            .chain(&self.trackers)
+            .any(CompiledPrim::has_selector_expressions)
     }
 
     /// Text layers: the animators at `cx`, their selectors' values for `text`
@@ -3731,6 +3687,17 @@ impl CompiledLayer {
             finish_selectors(&self.text_animators, &animators, cx, text)
         } else {
             animators
+        }
+    }
+
+    /// Text layers: what the animators turn characters around at `cx`.
+    pub(crate) fn text_anchor_at(&self, cx: &Cx<'_, '_>) -> crate::TextAnchor {
+        crate::TextAnchor {
+            grouping: self.text_anchor_grouping,
+            alignment: match self.text_alignment.as_ref().map(|p| p.sample(cx)) {
+                Some(Value::Vec2(v)) => v,
+                _ => [0.0; 2],
+            },
         }
     }
 

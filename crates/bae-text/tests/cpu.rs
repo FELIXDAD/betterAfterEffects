@@ -120,7 +120,7 @@ fn character_opacity_composites_fill_and_stroke_together() {
         attrs: Arc::new([("animator:opacity".into(), bae_model::Value::Float(50.))].into()),
         children: Vec::new().into(),
     };
-    bae_text::animator::apply_animators(&mut layout, &[group]);
+    bae_text::animator::apply_animators(&mut layout, &[group], Default::default());
     let source = TextSource::new(Arc::new(layout));
     for backend in [VectorBackend::Cpu, VectorBackend::Gpu] {
         if backend == VectorBackend::Gpu && gpu.adapter_info().device_type == wgpu::DeviceType::Cpu

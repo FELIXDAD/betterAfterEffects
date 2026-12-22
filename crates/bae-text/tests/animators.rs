@@ -1,5 +1,5 @@
 //! Selector weights, group composition and AE frame measurements.
-use bae_anim::EvaluatedPrim;
+use bae_anim::{EvaluatedPrim, TextAnchor};
 use bae_model::{PrimPath, PrimType, TextDocument, Value};
 use bae_text::{FontSystem, TextLayout, animator::apply_animators, layout_text};
 use kurbo::{Affine, Vec2};
@@ -49,7 +49,11 @@ fn square_units_offset_reversal_and_add() {
         ("lines", [0., 0., 0., 0., 1.]),
     ] {
         group.children = vec![selector(unit, 1.0, 0.0, 1.0)].into();
-        apply_animators(&mut layout, std::slice::from_ref(&group));
+        apply_animators(
+            &mut layout,
+            std::slice::from_ref(&group),
+            TextAnchor::default(),
+        );
         let delta: Vec<_> = layout
             .styles
             .iter()
@@ -60,7 +64,7 @@ fn square_units_offset_reversal_and_add() {
         assert_eq!(delta, expected.map(|v| v * 20.), "{unit}");
     }
     group.children = vec![selector("characters_excluding_spaces", 2.25, 3.0, 0.0); 2].into();
-    apply_animators(&mut layout, &[group]);
+    apply_animators(&mut layout, &[group], TextAnchor::default());
     let i = layout
         .chars
         .iter()
@@ -85,14 +89,14 @@ fn rotation_scale_color_and_balanced_tracking() {
     );
     group.children = vec![selector("characters", 0., 0.5, 0.)].into();
     let hash = layout.content_hash();
-    apply_animators(&mut layout, &[group]);
+    apply_animators(&mut layout, &[group], TextAnchor::default());
     let pivot = layout.chars[0].origin + Vec2::new(layout.chars[0].advance * 0.5, 0.);
     let transformed = layout.styles[0].transform * (pivot + Vec2::new(1.0, 0.0));
     assert!((transformed - (pivot + Vec2::new(0., 2.))).hypot() < 1e-7);
     assert_eq!(layout.styles[0].paint.fill, Some([1., 0.5, 0.5, 1.]));
     assert_eq!(layout.styles[1].transform.translation(), Vec2::new(3., 0.));
     assert_ne!(layout.content_hash(), hash);
-    apply_animators(&mut layout, &[]);
+    apply_animators(&mut layout, &[], TextAnchor::default());
     assert_eq!(layout.content_hash(), hash);
 }
 
@@ -178,7 +182,7 @@ fn square_position_and_opacity_match_ae_frames() {
         ],
     )]
     .into();
-    apply_animators(&mut layout, &[group]);
+    apply_animators(&mut layout, &[group], TextAnchor::default());
     let animated = render_metrics(&layout, w, h);
     let ae_base = golden_metrics(include_bytes!("ae/golden/plain.png"));
     let ae = golden_metrics(include_bytes!("ae/golden/square_half.png"));
@@ -214,7 +218,11 @@ fn expression_selector_values_intersect_the_range_above() {
     );
     // The range selects the first two characters.
     group.children = vec![selector("characters", 0.0, 2.0, 0.0), expression].into();
-    apply_animators(&mut layout, std::slice::from_ref(&group));
+    apply_animators(
+        &mut layout,
+        std::slice::from_ref(&group),
+        TextAnchor::default(),
+    );
     let delta: Vec<f64> = layout
         .styles
         .iter()
@@ -239,7 +247,7 @@ fn transform_colour_stroke_and_line_spacing_properties() {
     let run = |layout: &mut TextLayout, attrs: &[(&str, Value)]| {
         let mut group = prim(PrimType::TEXT_ANIMATOR, attrs);
         group.children = vec![all()].into();
-        apply_animators(layout, std::slice::from_ref(&group));
+        apply_animators(layout, std::slice::from_ref(&group), TextAnchor::default());
     };
     // Anchor point: the character moves the other way.
     run(
@@ -299,7 +307,11 @@ fn line_anchor_keeps_its_share_of_the_line_in_place() {
         ],
     );
     group.children = vec![selector("characters", 0.0, 2.0, 0.0)].into();
-    apply_animators(&mut layout, std::slice::from_ref(&group));
+    apply_animators(
+        &mut layout,
+        std::slice::from_ref(&group),
+        TextAnchor::default(),
+    );
     let dx: Vec<f64> = layout
         .styles
         .iter()
@@ -377,4 +389,87 @@ fn animated_layouts_of_a_kept_shape_are_the_ones_shaped_anew() {
     let a = bae_text::animator::layout_animated(&mut fonts, &other, &groups);
     let b = bae_text::animator::layout_animated(&mut fonts, &doc, &groups);
     assert_ne!(a.chars.len(), b.chars.len());
+}
+
+/// What a character shrinks to under a 0% scale: where it turns.
+fn pivots(
+    text: &str,
+    size: f64,
+    style: impl Fn(&mut TextDocument),
+    at: TextAnchor,
+) -> Vec<[f64; 2]> {
+    let mut doc = TextDocument::new(text, "ArialMT", size);
+    style(&mut doc);
+    let mut group = prim(
+        PrimType::TEXT_ANIMATOR,
+        &[("animator:scale", Value::Vec3([0.0; 3]))],
+    );
+    group.children = vec![selector("characters", 0.0, 100.0, 0.0)].into();
+    let layout = bae_text::animator::layout_anchored(&mut FontSystem::new(), &doc, &[group], at);
+    layout
+        .styles
+        .iter()
+        .zip(&layout.chars)
+        .filter(|(_, c)| c.kind == bae_text::CharKind::Glyph)
+        .map(|(s, _)| {
+            let t = s.transform.translation();
+            [t.x, t.y]
+        })
+        .collect()
+}
+
+/// AE 26.2.1's pivots by Anchor Point Grouping and Grouping Alignment, in
+/// Arial (measured from characters drawn at 10%; the text starts at 0, 0).
+#[test]
+#[cfg(target_os = "macos")]
+fn anchor_point_grouping_matches_ae() {
+    use bae_model::AnchorGrouping::{All, Character, Line, Word};
+    let at = |grouping, x, y| TextAnchor {
+        grouping,
+        alignment: [x, y],
+    };
+    let plain = |_: &mut TextDocument| {};
+    let check = |got: Vec<[f64; 2]>, want: &[[f64; 2]]| {
+        let close = got.len() == want.len()
+            && got
+                .iter()
+                .zip(want)
+                .all(|(g, w)| (g[0] - w[0]).abs() < 0.25 && (g[1] - w[1]).abs() < 0.25);
+        assert!(close, "{got:?}, AE {want:?}");
+    };
+    check(
+        pivots("H", 100.0, plain, at(Character, 0.0, 0.0)),
+        &[[36.1, 0.0]],
+    );
+    check(
+        pivots("H", 100.0, plain, at(Character, 100.0, 100.0)),
+        &[[72.2, 85.8]],
+    );
+    check(
+        pivots("H", 50.0, plain, at(Character, 0.0, -100.0)),
+        &[[18.05, -42.9]],
+    );
+    let tall = |d: &mut TextDocument| d.style.vertical_scale = 300.0;
+    check(
+        pivots("H", 50.0, tall, at(Character, 0.0, 100.0)),
+        &[[18.05, 128.7]],
+    );
+    // Tracking after a character is not part of it, nor of its word.
+    let tracked = |d: &mut TextDocument| d.style.tracking = 200.0;
+    let own = [[21.67, 0.0], [63.67, 0.0], [105.67, 0.0]];
+    check(pivots("HIH", 60.0, tracked, at(Character, 0.0, 0.0)), &own);
+    check(
+        pivots("HIH", 60.0, tracked, at(Word, 100.0, 0.0)),
+        &[[127.33, 0.0]; 3],
+    );
+    let words = pivots("HI  HHH ", 60.0, plain, at(Word, 0.0, 50.0));
+    let (a, b) = ([30.0, 25.8], [158.35, 25.8]);
+    check(words, &[a, a, b, b, b]);
+    let lines = pivots("HI HHH\nHH", 60.0, plain, at(Line, 100.0, 0.0));
+    let (a, b) = ([206.67, 0.0], [86.67, 72.0]);
+    check(lines, &[a, a, a, a, a, b, b]);
+    // All: the box of what is drawn.
+    let all = |x, y| pivots("HI HHH\nHH", 60.0, plain, at(All, x, y));
+    check(all(0.0, 0.0), &[[103.35, 14.5]; 7]);
+    check(all(100.0, 100.0), &[[201.8, 72.0]; 7]);
 }
