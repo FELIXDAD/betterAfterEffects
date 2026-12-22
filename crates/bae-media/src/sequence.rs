@@ -27,8 +27,15 @@ pub struct SequencePlayback {
     pub fps: f64,
     /// Preview clock divided by the composition rate.
     pub speed: f64,
-    /// Signed composition offsets, in the order the renderer wants them.
+    /// Signed composition offsets, in the order the renderer wants them: the
+    /// frames already asked for, then those it will ask for if it goes on
+    /// like this ([`SequencePlayback::AHEAD`] at most).
     pub upcoming: Vec<Time>,
+}
+
+impl SequencePlayback {
+    /// As many frames as reads can be on their way at once, and a few more.
+    pub const AHEAD: usize = 36;
 }
 
 enum Member {
@@ -40,7 +47,6 @@ enum Member {
 /// its reservation keeps the same open handle and streams on demand.
 pub(crate) struct SequenceRead {
     member: Member,
-    pub(crate) elapsed: std::time::Duration,
 }
 
 impl SequenceRead {
@@ -450,7 +456,6 @@ impl ImageSequenceSource {
         reserve: impl FnOnce(u64) -> bool,
         wanted: impl Fn() -> bool,
     ) -> Result<SequenceRead, MediaError> {
-        let start = std::time::Instant::now();
         let path = self.frame_path(index)?;
         let io = |e| MediaError::io(&path, e);
         let mut file = std::fs::File::open(&path).map_err(io)?;
@@ -467,10 +472,7 @@ impl ImageSequenceSource {
         } else {
             Member::Stream(file)
         };
-        Ok(SequenceRead {
-            member,
-            elapsed: start.elapsed(),
-        })
+        Ok(SequenceRead { member })
     }
 
     /// Independent members do not share a read cursor. Preserve per-frame

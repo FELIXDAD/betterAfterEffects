@@ -66,9 +66,11 @@ impl NestedSwitches {
             frame_blending: Some(
                 self.frame_blending(comp) || layer.switches.frame_blending != FrameBlending::Off,
             ),
+            // Collapsed, the pre-comp layer's own switch does not count
+            // (AE 26.2.1).
             motion_blur_off: self.motion_blur_off
                 || !comp.motion_blur.enabled
-                || !layer.switches.motion_blur,
+                || !(layer.switches.motion_blur || layer.switches.collapse_transformation),
         }
     }
 
@@ -332,7 +334,7 @@ impl AnimEvaluator {
         ec: &EvaluatedComp,
         depth: usize,
     ) -> Result<RenderComp, RenderError> {
-        self.convert_nested(stage, ec, depth, NestedSwitches::default(), &[])
+        self.convert_nested(stage, ec, depth, NestedSwitches::default(), &[], false)
     }
 
     /// Convert a playback frame, adding reads from every nested shutter
@@ -351,7 +353,8 @@ impl AnimEvaluator {
 
     /// `instance`: the pre-comp layers whose Essential Properties override
     /// `ec`'s values, with their layer times (they apply to the motion-blur
-    /// samples too; [`bae_anim::Evaluator::evaluate_local`]).
+    /// samples too; [`bae_anim::Evaluator::evaluate_local`]). `joined`: the
+    /// layer showing it has Collapse Transformations on.
     fn convert_nested(
         &mut self,
         stage: &Stage,
@@ -359,6 +362,7 @@ impl AnimEvaluator {
         depth: usize,
         inherited: NestedSwitches,
         instance: &[(&PrimPath, Time)],
+        joined: bool,
     ) -> Result<RenderComp, RenderError> {
         #[cfg(feature = "media")]
         if depth == 0
@@ -387,6 +391,8 @@ impl AnimEvaluator {
             lights: comp_lights(ec).to_vec(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
+            placed: false,
+            merged: Vec::new(),
         };
         // AE's Draft 3D (AE-CMP-409): previews of a comp with the switch on
         // draw its 3D layers unlit, without shadows or depth of field; renders
@@ -440,7 +446,21 @@ impl AnimEvaluator {
         for (i, l) in rc.layers.iter_mut().enumerate() {
             l.inert = !(l.active && l.visible) && !parents.contains(&i) && !mattes.contains(&i);
         }
-        collapse_3d_precomps(ec, &mut rc, self.frame_reads.as_mut());
+        // A collapsed pre-comp's own ones are drawn with it.
+        if !joined {
+            let samples = self.inner.image_samples().cloned();
+            let reads = &mut self.frame_reads;
+            crate::collapse::collapse_precomps(
+                &mut rc,
+                &|layer| samples.as_ref().is_some_and(|s| s.reads(layer)),
+                &mut |layer, comp| {
+                    if let Some(reads) = reads {
+                        reads.sample_layer(&layer.path, layer.time);
+                        reads.sample_comp(&comp.path, comp.time);
+                    }
+                },
+            );
+        }
         if depth == 0 {
             self.customs.retain(|_, (_, used)| std::mem::take(used));
         }
@@ -492,13 +512,20 @@ impl AnimEvaluator {
             .iter()
             .find(|l| blurred(l))
             .map(|l| l.motion_blur_times.clone());
-        let any_layer = layer_times.is_some();
+        // Blurred layers of a collapsed pre-comp move with it, whatever its
+        // own switch says.
+        let carries: Vec<bool> = ec
+            .layers
+            .iter()
+            .map(|l| ec.motion_blur.enabled && carries_blur(l))
+            .collect();
+        let any_layer = layer_times.is_some() || carries.contains(&true);
         let masks_wanted = ec
             .layers
             .iter()
             .any(|l| l.masks.iter().any(|m| blurs_mask(l, m)));
         let Some(times) = layer_times.or_else(|| {
-            masks_wanted.then(|| {
+            (any_layer || masks_wanted).then(|| {
                 ec.motion_blur
                     .sample_times(ec.time, ec.frame_rate, ec.motion_blur.samples.max(1))
             })
@@ -541,6 +568,7 @@ impl AnimEvaluator {
                 let mut sampled = vec![false; at.layers.len()];
                 for (i, l) in ec.layers.iter().enumerate() {
                     if !blurred(l)
+                        && !carries[i]
                         && mask_paths[i].is_empty()
                         && !matches!(l.kind, LayerKind::Camera | LayerKind::Light)
                     {
@@ -567,10 +595,10 @@ impl AnimEvaluator {
             cameras.push(active_camera(&at));
             lights.push(comp_lights(&at));
             for (i, l) in ec.layers.iter().enumerate() {
-                if blurred(l) {
+                if blurred(l) || carries[i] {
                     let s = &at.layers[i];
                     layers[i].push(LayerSample {
-                        transform: affine_2d(&s.world_matrix),
+                        transform: transform_2d(s),
                         matrix_3d: matrix_3d(s),
                     });
                 }
@@ -642,7 +670,7 @@ impl AnimEvaluator {
         out.active = l.active && guide_ok;
         out.visible = l.visible;
         out.adjustment = l.switches.adjustment || l.kind == LayerKind::Adjustment;
-        out.transform = affine_2d(&l.world_matrix);
+        out.transform = transform_2d(l);
         out.matrix_3d = matrix_3d(l);
         out.world_3d = match (&l.kind, &l.camera) {
             (LayerKind::Camera, Some(c)) => Some(c.world_matrix),
@@ -679,6 +707,7 @@ impl AnimEvaluator {
                     depth + 1,
                     switches,
                     &[(&r.path, r.layer_time), (&l.path, l.layer_time)],
+                    false,
                 )?;
                 out.read_precomps.push((read.layer.clone(), Arc::new(rc)));
             }
@@ -940,9 +969,7 @@ impl AnimEvaluator {
             LayerSource::None if l.kind == LayerKind::Shape => Ok(self.reuse(l, |l| {
                 custom(SHAPE_PROVIDER, l, |h| {
                     hash_prims(&l.contents, h);
-                    if has_wiggle(&l.contents) {
-                        l.layer_time.hash(h);
-                    }
+                    wiggle_clock(l).hash(h);
                 })
             })),
             // A Photoshop text layer retains original footage for its inherited styles.
@@ -953,6 +980,7 @@ impl AnimEvaluator {
                     }
                     hash_prims(&l.text_animators, h);
                     l.text_fill_and_stroke.hash(h);
+                    l.text_character_blend.hash(h);
                     l.text_anchor.grouping.hash(h);
                     l.text_anchor.alignment.map(f64::to_bits).hash(h);
                     font_revision().hash(h);
@@ -997,6 +1025,7 @@ impl AnimEvaluator {
                         depth + 1,
                         switches,
                         &[(&l.path, l.layer_time)],
+                        l.switches.collapse_transformation,
                     )?;
                     Ok(LayerContent::Comp(Arc::new(rc)))
                 }
@@ -1263,13 +1292,11 @@ fn custom(provider: &str, l: &EvaluatedLayer, hash: impl FnOnce(&mut FxHasher)) 
 fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
     a.kind == b.kind
         && match b.kind {
-            LayerKind::Shape => {
-                a.contents == b.contents
-                    && (a.layer_time == b.layer_time || !has_wiggle(&b.contents))
-            }
+            LayerKind::Shape => a.contents == b.contents && wiggle_clock(a) == wiggle_clock(b),
             LayerKind::Text => {
                 a.text == b.text
                     && a.text_fill_and_stroke == b.text_fill_and_stroke
+                    && a.text_character_blend == b.text_character_blend
                     && a.text_anchor == b.text_anchor
                     && a.switches.per_char_3d == b.switches.per_char_3d
                     && a.text_animators == b.text_animators
@@ -1280,19 +1307,33 @@ fn same_drawing(a: &EvaluatedLayer, b: &EvaluatedLayer) -> bool {
         }
 }
 
-fn has_wiggle(prims: &[EvaluatedPrim]) -> bool {
-    prims.iter().any(|p| {
-        matches!(
-            p.get("match_name")
-                .or_else(|| p.get("operator"))
-                .and_then(bae_model::Value::as_str),
-            Some("ADBE Vector Filter - Roughen" | "wiggle_paths" | "roughen")
-        ) && p
-            .f64("ae:ADBE_Vector_Temporal_Freq")
-            .or_else(|| p.f64("wiggle_paths:frequency"))
-            != Some(0.0)
-            || has_wiggle(&p.children)
-    })
+/// What a shape layer's Wiggle Paths read beside its contents: the layer time
+/// (`None`: they stand still) and the layer's place in the comp. `None`: it
+/// has none.
+fn wiggle_clock(l: &EvaluatedLayer) -> Option<(Option<Time>, usize)> {
+    /// Whether they move.
+    fn wiggles(prims: &[EvaluatedPrim]) -> Option<bool> {
+        prims
+            .iter()
+            .filter_map(|p| {
+                let name = p.get("match_name").or_else(|| p.get("operator"));
+                let [kept, own] = match name.and_then(bae_model::Value::as_str) {
+                    Some("ADBE Vector Filter - Roughen" | "wiggle_paths" | "roughen") => {
+                        ["ae:ADBE_Vector_Temporal_Freq", "wiggle_paths:frequency"]
+                    }
+                    Some("ADBE Vector Filter - Wiggler" | "wiggle_transform") => [
+                        "ae:ADBE_Vector_Xform_Temporal_Freq",
+                        "wiggle_transform:frequency",
+                    ],
+                    _ => return wiggles(&p.children),
+                };
+                let own = Some(p.f64(kept).or_else(|| p.f64(own)) != Some(0.0));
+                own.max(wiggles(&p.children))
+            })
+            .max()
+    }
+    let moves = wiggles(&l.contents)?;
+    Some((moves.then_some(l.layer_time), l.index))
 }
 
 fn hash_prims(prims: &[EvaluatedPrim], h: &mut FxHasher) {
@@ -1326,6 +1367,41 @@ fn matrix_3d(l: &EvaluatedLayer) -> Option<DMat4> {
         .then_some(l.world_matrix)
 }
 
+/// A collapsed pre-comp layer has blurred layers: they move with it
+/// ([`crate::collapse`]).
+fn carries_blur(l: &EvaluatedLayer) -> bool {
+    l.active
+        && collapsed(l).is_some_and(|comp| {
+            comp.layers
+                .iter()
+                .any(|l| l.active && (!l.motion_blur_times.is_empty() || carries_blur(l)))
+        })
+}
+
+/// The comp of a pre-comp layer with Collapse Transformations on.
+fn collapsed(l: &EvaluatedLayer) -> Option<&EvaluatedComp> {
+    match &l.source {
+        LayerSource::Comp {
+            nested: Some(nested),
+            ..
+        } if l.switches.collapse_transformation => Some(nested),
+        _ => None,
+    }
+}
+
+/// The layer's 2D transform. For a 3D layer that is a view from the front,
+/// but for a collapsed pre-comp where its 2D layers lie.
+fn transform_2d(l: &EvaluatedLayer) -> DAffine2 {
+    let collapsed = l.switches.collapse_transformation
+        && l.switches.three_d
+        && matches!(l.source, LayerSource::Comp { .. });
+    affine_2d(if collapsed {
+        &l.flat_matrix
+    } else {
+        &l.world_matrix
+    })
+}
+
 /// The comp's Draft 3D switch.
 fn draft_3d(stage: &Stage, comp: &PrimPath) -> bool {
     stage
@@ -1347,107 +1423,6 @@ fn active_camera(ec: &EvaluatedComp) -> Option<Camera> {
         iris: c.iris,
         projection: crate::camera::Projection::Perspective,
     })
-}
-
-/// Collapsed 3D pre-comps (AE-CMP-424): a 3D pre-comp layer with Collapse
-/// Transformations on and no effects, masks or track matte joins the comp's
-/// 3D scene. Its layers take its place in the stack, placed by its matrix and
-/// faded by its opacity, and are seen by this comp's camera and lit by its
-/// lights (the pre-comp's own cameras and lights are ignored); its 2D layers
-/// lie on its plane.
-fn collapse_3d_precomps(
-    ec: &EvaluatedComp,
-    rc: &mut RenderComp,
-    mut reads: Option<&mut bae_anim::FrameReads>,
-) {
-    let mut i = 0;
-    while i < rc.layers.len() {
-        let collapsed = ec
-            .layers
-            .iter()
-            .find(|l| l.path == rc.layers[i].path)
-            .is_some_and(|l| l.switches.collapse_transformation && l.switches.three_d);
-        let outer = &rc.layers[i];
-        let (Some(m), LayerContent::Comp(nested)) = (outer.matrix_3d, &outer.content) else {
-            i += 1;
-            continue;
-        };
-        if !collapsed
-            || outer.effects.iter().any(|e| e.enabled)
-            || outer.masks.iter().any(|m| m.mode != MaskMode::None)
-            || outer.track_matte.is_some()
-        {
-            i += 1;
-            continue;
-        }
-        // Flattening removes the instance and its comp from the renderer's
-        // dependency walk. The child layers themselves remain in the walk.
-        if let Some(reads) = reads.as_deref_mut() {
-            reads.sample_layer(&outer.path, outer.time);
-            reads.sample_comp(&nested.path, nested.time);
-        }
-        let nested = nested.clone();
-        let (opacity, active, visible) = (outer.opacity, outer.active, outer.visible);
-        let inner: Vec<RenderLayer> = nested
-            .layers
-            .iter()
-            .map(|l| {
-                let mut l = l.clone();
-                let world = m * l.matrix_3d.unwrap_or_else(|| embed_2d(&l.transform));
-                l.matrix_3d = Some(world);
-                l.transform = affine_2d(&world);
-                l.motion_samples = l
-                    .motion_samples
-                    .iter()
-                    .map(|s| LayerSample {
-                        transform: affine_2d(
-                            &(m * s.matrix_3d.unwrap_or_else(|| embed_2d(&s.transform))),
-                        ),
-                        matrix_3d: Some(m * s.matrix_3d.unwrap_or_else(|| embed_2d(&s.transform))),
-                    })
-                    .collect();
-                l.opacity *= opacity;
-                l.active &= active;
-                l.visible &= visible;
-                if let Some(t) = &mut l.track_matte {
-                    t.layer += i;
-                }
-                l
-            })
-            .collect();
-        let n = inner.len();
-        // Indices past the pre-comp move by the layers it adds.
-        let shift = |index: &mut usize| {
-            if *index > i {
-                *index = *index + n - 1;
-            }
-        };
-        for l in rc.layers.iter_mut() {
-            if let Some(t) = &mut l.track_matte {
-                shift(&mut t.layer);
-            }
-        }
-        for light in rc.lights.iter_mut() {
-            if let Some(index) = &mut light.scope_below {
-                shift(index);
-            }
-            if let Some(e) = &mut light.environment {
-                shift(&mut e.layer);
-            }
-        }
-        rc.layers.splice(i..=i, inner);
-        i += n.max(1);
-    }
-}
-
-/// A 2D layer's transform as a 3D placement on the z = 0 plane.
-fn embed_2d(t: &DAffine2) -> DMat4 {
-    DMat4::from_cols(
-        glam::DVec4::new(t.matrix2.x_axis.x, t.matrix2.x_axis.y, 0.0, 0.0),
-        glam::DVec4::new(t.matrix2.y_axis.x, t.matrix2.y_axis.y, 0.0, 0.0),
-        glam::DVec4::new(0.0, 0.0, 1.0, 0.0),
-        glam::DVec4::new(t.translation.x, t.translation.y, 0.0, 1.0),
-    )
 }
 
 /// The lights of `ec` that light its layers.

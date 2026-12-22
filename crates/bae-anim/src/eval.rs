@@ -507,6 +507,8 @@ pub(crate) struct CompiledEffect {
     pub(crate) match_name: String,
     pub(crate) enabled: bool,
     pub(crate) params: Vec<(String, Prop)>,
+    /// What expressions call them ([`crate::expr::ParamNames`]).
+    pub(crate) names: crate::expr::ParamNames,
     /// The evaluated parameters when none animates: every frame shares them
     /// (1000 layers' effects used to rebuild every parameter map each frame).
     pub(crate) fixed_params: Option<Arc<BTreeMap<String, Value>>>,
@@ -687,6 +689,7 @@ pub(crate) struct CompiledLayer {
     pub(crate) live_selectors: bool,
     pub(crate) text_path: Option<CompiledTextPath>,
     pub(crate) text_fill_and_stroke: bae_model::FillAndStroke,
+    pub(crate) text_character_blend: Option<Arc<str>>,
     pub(crate) text_anchor_grouping: bae_model::AnchorGrouping,
     /// Grouping Alignment of a text layer.
     pub(crate) text_alignment: Option<Prop>,
@@ -1312,6 +1315,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             .map(Arc::new);
         Some(CompiledEffect {
             fixed_params,
+            names: Default::default(),
             name: ev
                 .value(fx::NAME)
                 .and_then(Value::as_str)
@@ -1430,6 +1434,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 .as_deref()
                 .unwrap_or_default(),
         ),
+        text_character_blend: setting_str(v, lt, l::TEXT_CHARACTER_BLEND)
+            .filter(|mode| kind == LayerKind::Text && mode != "normal")
+            .map(Into::into),
         camera,
         options,
         essential: v
@@ -1507,6 +1514,21 @@ fn asset_info(av: &PrimView<'_>) -> AssetInfo {
     }
 }
 
+/// The settings of what wiggles that hold each keyframe's value until the
+/// next one, whatever its interpolation (measured in AE 26.2.1 on the Wiggly
+/// Selector and Wiggle Paths; the phases and amounts move).
+fn holds(attr: &str) -> bool {
+    matches!(
+        attr,
+        "wiggles_per_second"
+            | "correlation"
+            | "wiggle_paths:frequency"
+            | "wiggle_paths:correlation"
+            | "wiggle_transform:frequency"
+            | "wiggle_transform:correlation"
+    )
+}
+
 /// Shape contents (and any other prim tree under a layer): every attribute compiled,
 /// children recursively (prim folders such as a group's `contents` are flattened in).
 fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<CompiledPrim> {
@@ -1535,6 +1557,10 @@ fn compile_generic(stage: &Stage, path: &PrimPath, depth: usize) -> Option<Compi
             let prop = match spec_of(&v, name) {
                 Some(spec) => Prop::from_spec(&spec, prim_type.as_ref(), path, name)?,
                 None => Prop::Static(default_of(prim_type.as_ref(), name)?),
+            };
+            let prop = match prop {
+                Prop::Curve(c) if holds(name) => Prop::Curve(Box::new(c.held())),
+                prop => prop,
             };
             Some((name.to_owned(), prop))
         })
@@ -1633,7 +1659,7 @@ fn finish_selectors(
                 match ts::selector_type(&s) {
                     "wiggly" => {
                         let mut attrs = (*s.attrs).clone();
-                        attrs.insert("time".into(), Value::Float(cx.ct.as_seconds()));
+                        attrs.insert("time".into(), Value::Float(cx.lt.as_seconds()));
                         s.attrs = Arc::new(attrs);
                     }
                     "expression" => {
@@ -1652,13 +1678,10 @@ fn finish_selectors(
                             })
                             .collect();
                         for i in 0..count {
-                            let mut v = match selectors.first() {
-                                Some(first) => [ts::initial(ts::mode(first)); 3],
-                                None => [1.0; 3],
-                            };
-                            for (mode, sv) in &above {
-                                v = ts::combine(mode, v, sv[i]);
-                            }
+                            let v = above
+                                .iter()
+                                .fold(None, |v, (mode, sv)| Some(ts::combine(mode, v, sv[i])))
+                                .unwrap_or([1.0; 3]);
                             let value = match (&c.selector_expr, cx.js) {
                                 (Some(e), Some(ctx)) => crate::expr::evaluate_selector(
                                     ctx,
@@ -1805,6 +1828,7 @@ impl CompiledComp {
                     l.transform.auto_orient = AutoOrientRotation::None;
                     l.local_matrix = DMat4::IDENTITY;
                     l.world_matrix = DMat4::IDENTITY;
+                    l.flat_matrix = DMat4::IDENTITY;
                     l.camera = None;
                     l.light = None;
                     l.material = None;
@@ -1828,6 +1852,7 @@ impl CompiledComp {
                     path: layer.path.clone(),
                     name: layer.name.clone(),
                     kind: layer.kind,
+                    index: i,
                     timing: layer.timing,
                     layer_time: lt,
                     active,
@@ -1852,6 +1877,7 @@ impl CompiledComp {
                     opacity: (tf.opacity / 100.0).clamp(0.0, 1.0),
                     local_matrix: DMat4::IDENTITY,
                     world_matrix: DMat4::IDENTITY,
+                    flat_matrix: DMat4::IDENTITY,
                     transform: tf,
                     blend_mode: layer.blend_mode.clone(),
                     track_matte: layer.track_matte,
@@ -1875,6 +1901,7 @@ impl CompiledComp {
                     ),
                     text_path: layer.text_path_at(&cx),
                     text_fill_and_stroke: layer.text_fill_and_stroke,
+                    text_character_blend: layer.text_character_blend.clone(),
                     text_anchor: layer.text_anchor_at(&cx),
                     camera: None,
                     light: None,
@@ -2188,33 +2215,27 @@ impl CompiledComp {
             },
             camera,
         );
+        // A 2D layer sees every ancestor as a 2D transform (position xy, Z rotation,
+        // scale xy, anchor xy), 3D ones included: orientation, X/Y rotation and z
+        // are ignored (measured in AE 26; AE-ANI-016 guessed an orthographic flatten).
+        let own = if three_d || camera {
+            square.matrix(&tf, tf.matrix(false), false)
+        } else {
+            local
+        };
+        let flat = match (layer.parent, parent_world) {
+            (Some(p), Some(_)) => out[p].flat_matrix * own,
+            _ => own,
+        };
         let m = match parent_world {
             Some(p) if three_d => p * local,
-            // A 2D layer sees every ancestor as a 2D transform (position xy, Z rotation,
-            // scale xy, anchor xy), 3D ones included: orientation, X/Y rotation and z
-            // are ignored (measured in AE 26; AE-ANI-016 guessed an orthographic flatten).
-            Some(_) => {
-                let mut chain = Vec::new();
-                let mut j = layer.parent;
-                while let Some(k) = j {
-                    if k == i || chain.contains(&k) {
-                        break;
-                    }
-                    chain.push(k);
-                    j = self.layers[k].parent;
-                }
-                let mut m2 = DMat4::IDENTITY;
-                for &k in chain.iter().rev() {
-                    let t = &out[k].transform;
-                    m2 *= self.square_pixels(k).matrix(t, t.matrix(false), false);
-                }
-                m2 * local
-            }
+            Some(_) => flat,
             None => local,
         };
         out[i].transform = tf;
         out[i].local_matrix = local;
         out[i].world_matrix = m;
+        out[i].flat_matrix = flat;
         world[i] = Some(m);
         visiting.pop();
         m

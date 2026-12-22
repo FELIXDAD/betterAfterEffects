@@ -159,6 +159,33 @@ const fn choice(
 }
 
 const SECOND: i64 = Time::FLICKS_PER_SECOND;
+/// Text > More Options > Inter-Character Blending, in AE's order.
+const CHARACTER_BLEND: &[&str] = &[
+    "normal",
+    "dissolve",
+    "darken",
+    "multiply",
+    "linear_burn",
+    "color_burn",
+    "add",
+    "lighten",
+    "screen",
+    "linear_dodge",
+    "color_dodge",
+    "overlay",
+    "soft_light",
+    "hard_light",
+    "linear_light",
+    "vivid_light",
+    "pin_light",
+    "hard_mix",
+    "difference",
+    "exclusion",
+    "hue",
+    "saturation",
+    "color",
+    "luminosity",
+];
 const WHITE: [f64; 4] = [1.0, 1.0, 1.0, 1.0];
 const BLACK: [f64; 4] = [0.0, 0.0, 0.0, 1.0];
 
@@ -403,6 +430,9 @@ const LAYER: &[AttrDef] = &[
     )
     .kinds(&["text"])
     .doc("Text > More Options > Fill & Stroke: each character's own order, or every fill over every stroke (or under)."),
+    choice("text:character_blend", "normal", CHARACTER_BLEND)
+        .kinds(&["text"])
+        .doc("Text > More Options > Inter-Character Blending: how each character blends with those drawn before it (Fill & Stroke per character, not in per-character 3D)."),
     choice("camera:type", "two_node", &["one_node", "two_node"]).kinds(&["camera"]),
     float("camera:zoom", 1777.8)
         .kinds(&["camera"])
@@ -849,6 +879,16 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("wiggle_paths:temporal_phase", 0.0),
             float("wiggle_paths:spatial_phase", 0.0),
             float("wiggle_paths:seed", 0.0),
+            float("wiggle_transform:frequency", 2.0),
+            float("wiggle_transform:correlation", 50.0),
+            float("wiggle_transform:temporal_phase", 0.0),
+            float("wiggle_transform:spatial_phase", 0.0),
+            float("wiggle_transform:seed", 0.0),
+            // How far each goes at the noise's 1 (AE-SHP-039).
+            vec2("wiggle_transform:anchor_point", [0.0; 2]),
+            vec2("wiggle_transform:position", [0.0; 2]),
+            vec2("wiggle_transform:scale", [0.0; 2]),
+            float("wiggle_transform:rotation", 0.0),
             float("zig_zag:size", 5.0),
             float("zig_zag:detail", 10.0),
             float("zig_zag:points", 1.0),
@@ -1082,8 +1122,16 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("animator:stroke_brightness", 0.0),
             float("animator:stroke_opacity", 100.0),
             float("animator:stroke_width", 0.0),
+            // On which sides of a character its tracking goes (AE-TXT-064).
+            choice(
+                "animator:tracking_type",
+                "before_and_after",
+                &["before_and_after", "before", "after"],
+            )
+            .animated(),
             float("animator:tracking", 0.0),
             // Percent of the line kept in place as tracking grows (AE-TXT-064).
+            // Unset, the side the text is aligned to stays.
             float("animator:line_anchor", 0.0),
             // Pixels in x and y (AE-TXT-065).
             vec2("animator:line_spacing", [0.0, 0.0]),
@@ -1092,6 +1140,13 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "animator:character_range",
                 "preserve_case_digits",
                 &["preserve_case_digits", "full_unicode"],
+            ),
+            // AE-TXT-066: where a replaced character sits in the room of the
+            // one it stands for; `adjust_kerning` gives it its own.
+            choice(
+                "animator:character_alignment",
+                "left_or_top",
+                &["left_or_top", "center", "right_or_bottom", "adjust_kerning"],
             ),
             float("animator:character_value", 0.0),
             float("animator:character_offset", 0.0),
@@ -1146,8 +1201,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             boolean("randomize_order", false),
             int("random_seed", 0).animated(),
             // Wiggly Selector (AE-TXT-075); percent, Hz, degrees.
-            float("max_amount", 50.0),
-            float("min_amount", -50.0),
+            float("max_amount", 100.0),
+            float("min_amount", -100.0),
             float("wiggles_per_second", 2.0),
             float("correlation", 50.0),
             float("temporal_phase", 0.0),

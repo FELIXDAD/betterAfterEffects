@@ -1,15 +1,47 @@
 //! Background registrations needed while reading a project. The reader can
-//! run a particular registration itself as soon as its names are known.
+//! run a particular registration itself as soon as its names are known, or ask
+//! the scanner to run some before the others.
 
-use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, OnceLock, Weak};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::time::Duration;
 
-type Job = Arc<LazyLock<(), Box<dyn FnOnce() + Send>>>;
-type Index = HashMap<String, Job>;
+/// Given whether somebody waits for it.
+type Load = Box<dyn FnOnce(bool) + Send>;
+type Index = HashMap<String, Arc<Job>>;
+
+struct Job {
+    done: OnceLock<()>,
+    load: Mutex<Option<Load>>,
+}
+
+impl Job {
+    /// Runs it once; returns when it is done, here or on another thread.
+    fn run(&self, wanted: bool) {
+        self.done.get_or_init(|| {
+            let load = self
+                .load
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
+            if let Some(load) = load {
+                load(wanted);
+            }
+        });
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    index: OnceLock<Weak<Index>>,
+    /// Asked for before the others ([`PendingRegistrations::first`]).
+    first: Mutex<VecDeque<String>>,
+}
 
 /// Shared by project readers. Only the scanner keeps the index alive.
 #[derive(Clone)]
-pub struct PendingRegistrations(Arc<OnceLock<Weak<Index>>>);
+pub struct PendingRegistrations(Arc<Shared>);
 
 /// The scanner publishes the names once, then runs the jobs in discovery order.
 pub struct Registering {
@@ -25,11 +57,27 @@ impl PendingRegistrations {
 
     /// Off the UI thread. Wait for discovery, then run or join only this job.
     pub fn resolve(&self, name: &str) {
-        if let Some(index) = self.0.wait().upgrade()
+        if let Some(index) = self.0.index.wait().upgrade()
             && let Some(job) = index.get(name)
         {
-            LazyLock::force(job);
+            job.run(true);
         }
+    }
+
+    /// The scanner runs these before the others, also while those wait: the
+    /// open project uses them. Does not wait. Names it does not know are
+    /// passed over.
+    pub fn first(&self, names: impl IntoIterator<Item = String>) {
+        let mut first = self.0.first.lock().unwrap_or_else(PoisonError::into_inner);
+        // Before those of a project opened earlier.
+        for name in names.into_iter().collect::<Vec<_>>().into_iter().rev() {
+            first.push_front(name);
+        }
+    }
+
+    fn next_wanted(&self, index: &Index) -> Option<Arc<Job>> {
+        let mut first = self.0.first.lock().unwrap_or_else(PoisonError::into_inner);
+        std::iter::from_fn(|| first.pop_front()).find_map(|name| index.get(&name).cloned())
     }
 }
 
@@ -39,27 +87,80 @@ impl Registering {
     where
         F: FnOnce() + Send + 'static,
     {
+        let entries = entries
+            .into_iter()
+            .map(|(names, load)| (names, move |_| load()));
+        self.run_paced(entries, 1, |_| false);
+    }
+
+    /// [`Self::run`] on `workers` threads, this one among them. A job is told
+    /// whether somebody waits for it (a project reader, or
+    /// [`PendingRegistrations::first`]); others are not started while
+    /// `held_back` says so of their place in `entries`.
+    pub fn run_paced<F>(
+        self,
+        entries: impl IntoIterator<Item = (Vec<String>, F)>,
+        workers: usize,
+        held_back: impl Fn(usize) -> bool + Sync,
+    ) where
+        F: FnOnce(bool) + Send + 'static,
+    {
+        /// How soon a job that was held back is looked at again.
+        const LOOK_AGAIN: Duration = Duration::from_millis(100);
         let mut index = Index::new();
         let mut jobs = Vec::new();
         for (names, load) in entries {
-            let job: Job = Arc::new(LazyLock::new(Box::new(load)));
+            let job = Arc::new(Job {
+                done: OnceLock::new(),
+                load: Mutex::new(Some(Box::new(load))),
+            });
             for name in names {
                 index.insert(name, job.clone());
             }
             jobs.push(job);
         }
         let index = Arc::new(index);
-        let _ = self.pending.0.set(Arc::downgrade(&index));
-        for job in jobs {
-            LazyLock::force(&job);
-        }
+        let _ = self.pending.0.index.set(Arc::downgrade(&index));
+        let next = AtomicUsize::new(0);
+        let work = || {
+            loop {
+                if let Some(job) = self.pending.next_wanted(&index) {
+                    job.run(true);
+                    continue;
+                }
+                let at = next.load(Ordering::Relaxed);
+                let Some(job) = jobs.get(at) else {
+                    return;
+                };
+                if held_back(at) {
+                    std::thread::sleep(LOOK_AGAIN);
+                } else if next
+                    .compare_exchange(at, at + 1, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+                {
+                    job.run(false);
+                }
+            }
+        };
+        std::thread::scope(|scope| {
+            for _ in 1..workers {
+                let spawned = std::thread::Builder::new()
+                    .name("bae-register".into())
+                    .spawn_scoped(scope, work);
+                if spawned.is_err() {
+                    // This thread does it all.
+                    break;
+                }
+            }
+            work();
+        });
     }
 }
 
 impl Drop for Registering {
     fn drop(&mut self) {
         // A failed spawn or discovery must also release readers.
-        let _ = self.pending.0.set(Weak::new());
+        let _ = self.pending.0.index.set(Weak::new());
     }
 }
 
@@ -104,6 +205,42 @@ mod tests {
         worker.join().unwrap();
         pending.resolve("second");
         assert_eq!(calls.load(Ordering::Relaxed), 1);
+    }
+
+    /// While the others are held back, what the open project uses is read
+    /// (asked for before the scanner knew any name, too), and is told that
+    /// somebody waits for it. Then the rest, on two threads.
+    #[test]
+    fn what_a_project_uses_comes_first_and_is_never_held_back() {
+        use std::sync::atomic::AtomicBool;
+
+        let (pending, scanner) = PendingRegistrations::start();
+        pending.first(["c", "unknown", "b"].map(String::from));
+        let busy = Arc::new(AtomicBool::new(true));
+        let (ran, runs) = mpsc::channel();
+        let held = busy.clone();
+        let worker = std::thread::spawn(move || {
+            let entries = ["cached", "a", "b", "c", "d"].map(|name| {
+                let ran = ran.clone();
+                (vec![name.to_owned()], move |wanted| {
+                    ran.send((name, wanted)).unwrap();
+                })
+            });
+            // The first place is not worth holding back.
+            scanner.run_paced(entries, 2, move |at| at > 0 && held.load(Ordering::Relaxed));
+        });
+        let next = || runs.recv_timeout(Duration::from_secs(5)).unwrap();
+        let mut early = [next(), next(), next()];
+        early.sort_unstable();
+        assert_eq!(early, [("b", true), ("c", true), ("cached", false)]);
+        pending.first(["d".to_owned()]);
+        assert_eq!(next(), ("d", true));
+        let quiet = runs.recv_timeout(Duration::from_millis(300));
+        assert!(quiet.is_err(), "{quiet:?} while the user is busy");
+        busy.store(false, Ordering::Relaxed);
+        assert_eq!(next(), ("a", false));
+        worker.join().unwrap();
+        assert!(runs.recv().is_err(), "each once");
     }
 
     #[test]

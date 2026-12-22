@@ -291,7 +291,7 @@ fn every_sample_renders_with_its_defaults() {
             let mut other_worlds: Vec<_> = times
                 .iter()
                 .zip(others.iter_mut())
-                .map(|(t, p)| (0, *t, world(p)))
+                .map(|((param, t), p)| (*param, *t, world(p)))
                 .collect();
             if let Err(e) = module.render(
                 &mut instance,
@@ -458,7 +458,7 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             &FrameContext::default(),
         )
         .unwrap();
-    assert_eq!(pre.times, [LayerTime { time: 9, scale: 30 }]);
+    assert_eq!(pre.times, [(0, LayerTime { time: 9, scale: 30 })]);
     fn world(pixels: &mut [u8]) -> World<'_> {
         World {
             width: 4,
@@ -477,7 +477,7 @@ fn smartfx_effects_get_their_layer_at_other_times() {
             &now,
             &values,
             &mut world(&mut pixels),
-            &mut [(0, pre.times[0], world(&mut before))],
+            &mut [(0, pre.times[0].1, world(&mut before))],
             &mut [],
             &[],
             &FrameContext::default(),

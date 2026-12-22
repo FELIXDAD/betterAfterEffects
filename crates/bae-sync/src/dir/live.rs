@@ -63,7 +63,11 @@ impl Sink {
         if matches!(msg, Ok(Message::Updates { .. } | Message::Snapshot { .. })) {
             *self.2.lock().unwrap() = Some(Instant::now());
         }
-        if self.0.send(msg).is_ok() {
+        if self
+            .0
+            .send(msg.map(|m| m.in_small_blocks(|_| None)))
+            .is_ok()
+        {
             (self.1)();
         }
     }
@@ -528,8 +532,29 @@ struct Peer {
     /// The number of their last update we have ([`Said`]).
     said: u64,
     due: Instant,
+    /// When we last heard of them: a heartbeat too.
     last: Instant,
+    /// When they last did something, and what their presence said then.
+    active: Instant,
+    state: Option<Vec<u8>>,
     moving: bool,
+}
+
+/// How long until a peer's file is read again, `idle` after they last did
+/// something: an edit waits for the next read. Of all `peers` together about
+/// fifty times a second at most (a slot pair each, 3 MB/s), so that many of
+/// us leave the share's bandwidth to the footage.
+fn pace(moving: bool, idle: Duration, peers: usize) -> Duration {
+    let ms = if moving && idle < Duration::from_millis(500) {
+        40
+    } else if idle < Duration::from_secs(5) {
+        60
+    } else if idle < Duration::from_secs(60) {
+        100
+    } else {
+        240
+    };
+    Duration::from_millis(ms.max(20 * peers as u64))
 }
 
 #[cfg(test)]
@@ -547,6 +572,7 @@ impl Peer {
         sink: &Sink,
         scan: &AtomicBool,
         dragging: &Mutex<Vec<ClientId>>,
+        peers: usize,
     ) {
         let now = Instant::now();
         if self.due > now {
@@ -580,10 +606,17 @@ impl Peer {
                 }
                 self.said = heard.last;
                 self.last = now;
+                self.active = now;
             }
             if heard.seq > self.seq {
                 self.seq = heard.seq;
                 self.last = now;
+                if let Message::Presence { state, .. } = &heard.presence
+                    && *state != self.state
+                {
+                    self.state.clone_from(state);
+                    self.active = now;
+                }
                 let was_moving = self.moving;
                 self.moving = previews(&heard.presence);
                 if self.moving {
@@ -595,15 +628,9 @@ impl Peer {
                 sink.send(Ok(heard.presence));
             }
         }
-        let idle = self.last.elapsed();
-        self.due = now
-            + Duration::from_millis(if self.moving && idle < Duration::from_millis(500) {
-                75
-            } else if idle < Duration::from_secs(1) {
-                120
-            } else {
-                240
-            });
+        // On a slow link no more than a quarter of the time goes into reading.
+        let took = now.elapsed();
+        self.due = now + pace(self.moving, self.active.elapsed(), peers).max(took * 4);
     }
 }
 
@@ -634,6 +661,8 @@ fn peers_read(
                     said: 0,
                     due: now,
                     last: now,
+                    active: now,
+                    state: None,
                     moving: false,
                 });
                 // A reconnect may have replaced the file under our handle.
@@ -647,8 +676,9 @@ fn peers_read(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             _ => return,
         }
+        let count = peers.len();
         peers.retain(|path, peer| {
-            peer.poll(path, &mut buf, &sink, &scan, &dragging);
+            peer.poll(path, &mut buf, &sink, &scan, &dragging, count);
             peer.last.elapsed() < Duration::from_secs(12)
         });
     }
@@ -951,6 +981,61 @@ mod tests {
         ));
         assert!(newest(&buf, &writer, 20).is_none());
         assert!(newest(&buf[..SLOT + old.len() - 1], &writer, 0).is_none());
+    }
+
+    /// Heartbeats show that somebody is there, not that they do something:
+    /// only that has their file read more often.
+    #[test]
+    fn heartbeats_do_not_count_as_doing_something() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("writer.live");
+        let (tx, _rx) = mpsc::channel();
+        let sink = Sink(tx, Arc::new(|| {}), Arc::default());
+        let (scan, dragging) = (AtomicBool::new(false), Mutex::default());
+        let before = Instant::now() - Duration::from_secs(8);
+        let mut peer = Peer {
+            client: ClientId::new("writer").unwrap(),
+            file: None,
+            stride: SLOT,
+            seq: 0,
+            said: 0,
+            due: before,
+            last: before,
+            active: before,
+            state: None,
+            moving: false,
+        };
+        let mut hear = |seq: u64, name: &str| {
+            let state = PresenceState {
+                name: name.into(),
+                ..Default::default()
+            };
+            let msg = Message::Presence {
+                client: ClientId::new("writer").unwrap(),
+                seq,
+                ttl_ms: 15_000,
+                state: serde_json::to_vec(&state).ok(),
+            };
+            let record = encode_record(&msg.encode(), MAX_RECORD).unwrap();
+            let mut bytes = vec![0; PREFIX + 2 * SLOT];
+            bytes[PREFIX..PREFIX + record.len()].copy_from_slice(&record);
+            fs::write(&path, bytes).unwrap();
+            peer.file = None;
+            (peer.due, peer.last, peer.active) = (before, before, before);
+            let mut buf = vec![0; 2 * SLOT];
+            peer.poll(&path, &mut buf, &sink, &scan, &dragging, 1);
+            (peer.last > before, peer.active > before)
+        };
+        assert_eq!(hear(1, "here"), (true, true));
+        assert_eq!(hear(2, "here"), (true, false));
+        assert_eq!(hear(3, "elsewhere"), (true, true));
+
+        let secs = Duration::from_secs;
+        let ms = |moving, idle, peers| pace(moving, idle, peers).as_millis();
+        assert_eq!([ms(true, secs(0), 1), ms(false, secs(0), 1)], [40, 60]);
+        assert_eq!([ms(false, secs(9), 1), ms(false, secs(90), 1)], [100, 240]);
+        // Ten of us: each reads nine files, five times a second.
+        assert_eq!(ms(true, secs(0), 9), 180);
     }
 
     #[test]

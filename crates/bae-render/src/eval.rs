@@ -357,6 +357,8 @@ impl<'a> MockPass<'a> {
             lights: Vec::new(),
             motion_blur: None,
             working_space: crate::input::project_working_space(stage),
+            placed: false,
+            merged: Vec::new(),
         };
 
         let layer_paths = layer_paths(stage, path);

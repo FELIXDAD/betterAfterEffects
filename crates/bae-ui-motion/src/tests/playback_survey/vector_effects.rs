@@ -233,6 +233,54 @@ fn projection_masks_and_shutter_precede_vector_effects() {
     }
 }
 
+/// These draw where the shape or text is, or as far as they move it.
+#[test]
+fn effects_drawn_from_the_ink_match_a_precomp() {
+    use Value::*;
+    for text in [false, true] {
+        for scene in [
+            Scene::Flat,
+            Scene::Parent,
+            Scene::ThreeD,
+            Scene::Motion,
+            Scene::Mask,
+            Scene::Feather,
+            Scene::Large,
+            Scene::Style,
+        ] {
+            compare(text, scene, "ADBE Fractal Noise", &[(4, Float(180.))]);
+        }
+        for (name, params) in [
+            ("ADBE Tint", vec![(2, Color([0.9, 0.2, 0.1, 1.]))]),
+            ("ADBE Easy Levels2", vec![(3, Float(0.3)), (7, Float(0.8))]),
+            ("ADBE Bevel Alpha", vec![(1, Float(6.))]),
+        ] {
+            compare(text, Scene::Flat, name, &params);
+        }
+        // As far as they move it.
+        for (name, params) in [
+            (
+                "ADBE Turbulent Displace",
+                vec![(2, Float(40.)), (3, Float(20.)), (5, Float(2.))],
+            ),
+            ("ADBE Wave Warp", vec![(2, Int(9)), (4, Float(35.))]),
+            ("ADBE Twirl", vec![(1, Float(110.)), (3, Vec2([90., 80.]))]),
+            ("ADBE Bulge", vec![(1, Float(45.)), (4, Float(1.6))]),
+            ("ADBE Spherize", vec![(1, Float(50.))]),
+            ("ADBE Mirror", vec![(1, Vec2([110., 90.])), (2, Float(70.))]),
+            (
+                "ADBE Magnify",
+                vec![(1, Vec2([110., 90.])), (2, Float(30.))],
+            ),
+            ("CC Slant", vec![(1, Float(40.))]),
+        ] {
+            for scene in [Scene::Flat, Scene::ThreeD, Scene::Style] {
+                compare(text, scene, name, &params);
+            }
+        }
+    }
+}
+
 #[test]
 fn an_effect_keeps_the_intersection_with_another_3d_plane() {
     let mut s = Survey::new([240, 180]);

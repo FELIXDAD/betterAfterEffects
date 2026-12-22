@@ -1,5 +1,6 @@
 //! The Brushes panel gallery and its panel menu.
 use super::*;
+use bae_ui::dialog::{self, Alert, AlertButton, AlertKind, Outcome};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -110,65 +111,76 @@ enum Dialog {
 }
 
 impl Dialog {
+    /// Draws the dialog; whether it is done.
     fn show(&mut self, ui: &Ui, lib: &mut BrushLibrary) -> bool {
-        let mut close = false;
-        let modal = egui::Modal::new(ui.id().with("brush_tip_dialog")).show(ui.ctx(), |ui| {
-            let (title, prompt) = match self {
-                Self::New(..) => ("New Brush...", "New Brush Tip Name:"),
-                Self::Rename(..) => ("Rename Brush...", "Rename Brush Tip:"),
-                Self::Delete(_) => ("Delete Brush", "Delete the brush?"),
-                Self::Reset => (
-                    "Reset Brush Tips...",
-                    "Replace current brush tips with the default brush tips?",
-                ),
-            };
-            ui.heading(tr(title));
-            ui.label(tr(prompt));
-            let valid = match self {
-                Self::New(_, name) | Self::Rename(_, name) => {
-                    ui.text_edit_singleline(name);
-                    !name.trim().is_empty()
+        let (ctx, id) = (ui.ctx(), ui.id().with("brush_tip_dialog"));
+        let valid = |name: &str| !name.is_empty();
+        let title = |title: &'static str| tr(title).trim_end_matches("...");
+        let outcome = match self {
+            Self::New(_, name) => {
+                let label = tr("New Brush Tip Name:");
+                dialog::ask_name(ctx, id, title("New Brush..."), label, name, valid, None)
+            }
+            Self::Rename(_, name) => {
+                let label = tr("Rename Brush Tip:");
+                dialog::ask_name(ctx, id, title("Rename Brush..."), label, name, valid, None)
+            }
+            Self::Delete(_) => {
+                let buttons = vec![
+                    AlertButton::new(tr("OK")).default(),
+                    AlertButton::new(tr("Cancel")).cancel(),
+                ];
+                let ask = Alert::new(AlertKind::Warning, tr("Delete the brush?"), buttons);
+                match dialog::alert(ctx, id, &ask) {
+                    Some(0) => Outcome::Ok,
+                    Some(_) => Outcome::Cancel,
+                    None => Outcome::None,
                 }
-                _ => true,
-            };
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() {
-                    close = true;
-                }
-                if matches!(self, Self::Reset) && ui.button(tr("Append")).clicked() {
-                    lib.tips.extend(BrushLibrary::default().tips);
-                    close = true;
-                }
-                if valid && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                    || ui.add_enabled(valid, egui::Button::new(tr("OK"))).clicked()
-                {
-                    match self {
-                        Self::New(tip, name) => {
-                            tip.name = Some(name.trim().into());
-                            lib.selected = Some(lib.tips.len());
-                            lib.tips.push(tip.clone());
-                        }
-                        Self::Rename(i, name) => {
-                            if let Some(tip) = lib.tips.get_mut(*i) {
-                                tip.name = Some(name.trim().into());
-                            }
-                        }
-                        Self::Delete(i) => {
-                            if *i < lib.tips.len() {
-                                lib.tips.remove(*i);
-                                lib.selected = None;
-                            }
-                        }
-                        Self::Reset => {
-                            lib.tips = BrushLibrary::default().tips;
-                            lib.selected = None;
-                        }
+            }
+            Self::Reset => {
+                let buttons = vec![
+                    AlertButton::new(tr("OK")).default(),
+                    AlertButton::new(tr("Append")),
+                    AlertButton::new(tr("Cancel")).cancel(),
+                ];
+                let text = tr("Replace current brush tips with the default brush tips?");
+                match dialog::alert(ctx, id, &Alert::new(AlertKind::Warning, text, buttons)) {
+                    Some(0) => Outcome::Ok,
+                    Some(1) => {
+                        lib.tips.extend(BrushLibrary::default().tips);
+                        return true;
                     }
-                    close = true;
+                    Some(_) => Outcome::Cancel,
+                    None => Outcome::None,
                 }
-            });
-        });
-        close || modal.should_close()
+            }
+        };
+        if outcome != Outcome::Ok {
+            return outcome == Outcome::Cancel;
+        }
+        match self {
+            Self::New(tip, name) => {
+                tip.name = Some(name.trim().into());
+                lib.selected = Some(lib.tips.len());
+                lib.tips.push(tip.clone());
+            }
+            Self::Rename(i, name) => {
+                if let Some(tip) = lib.tips.get_mut(*i) {
+                    tip.name = Some(name.trim().into());
+                }
+            }
+            Self::Delete(i) => {
+                if *i < lib.tips.len() {
+                    lib.tips.remove(*i);
+                    lib.selected = None;
+                }
+            }
+            Self::Reset => {
+                lib.tips = BrushLibrary::default().tips;
+                lib.selected = None;
+            }
+        }
+        true
     }
 }
 

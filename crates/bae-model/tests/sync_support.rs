@@ -346,6 +346,24 @@ fn mentions(e: &StageEvent, path: &str) -> bool {
     e.changes.iter().any(|c| format!("{c:?}").contains(path))
 }
 
+/// Another order of the same siblings (layers one above the other) is a
+/// change like any other: a picture made with the old one is out of date.
+#[test]
+fn another_order_of_siblings_is_told() {
+    let (reg, mut a, mut b) = siblings_sharing_a_position();
+    let (va, vb) = versions(&a, &b);
+    run(
+        &reg,
+        &mut a,
+        "prim.move",
+        json!({"from": "/f/y", "to": "/f/y", "index": 0}),
+    );
+    let (_, eb) = exchange(&mut a, &mut b, &va, &vb);
+    assert_eq!(names(&b, "/f"), ["y", "x", "w", "l"]);
+    assert!(mentions(&eb, "/f/y"), "{:?}", eb.changes);
+    assert!(!mentions(&eb, "/g"), "{:?}", eb.changes);
+}
+
 /// #1244: b inserts between `w` and `l` without having seen a's delete of
 /// `l`. Loro gives `l` a new position for that (a move), and a move made
 /// later wins over the delete: `l` came back on both sides, with everything

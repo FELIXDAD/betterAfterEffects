@@ -1,4 +1,4 @@
-// Affine, source-over RGBA images without masks or layer intersections.
+// Affine RGBA images without masks or layer intersections.
 // Compute the sampling footprint once per vertex and pass the small draw
 // constants directly to the fragment stage on Apple's tile-based GPU.
 struct ImageVertex {
@@ -10,6 +10,7 @@ struct ImageVertex {
     @location(5) @interpolate(flat) opacity: f32,
     @location(6) @interpolate(flat) straight: u32,
     @location(7) @interpolate(flat) widths: vec2<f32>, // source texels per target pixel
+    @location(8) @interpolate(flat) draw: u32,
 }
 
 @vertex
@@ -28,13 +29,20 @@ fn vs_image(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
     out.widths = 1.0 / d.src.zw;
     out.straight = d.mode.y & FLAG_STRAIGHT;
     out.clip = d.matte;
+    out.draw = ii;
     return out;
 }
 
-@fragment
-fn fs_image(in: ImageVertex) -> @location(0) vec4<f32> {
+struct ImagePixel {
+    src: vec4<f32>, // premultiplied
+    light: vec3<f32>, // the raw colour
+    k: f32, // coverage and opacity
+}
+
+fn image_px(in: ImageVertex) -> ImagePixel {
+    var out: ImagePixel;
     if any(in.pos.xy < in.clip.xy) || any(in.pos.xy >= in.clip.zw) {
-        return vec4<f32>(0.0);
+        return out;
     }
     let u = in.uv;
     let scale = in.sampling.zw;
@@ -52,10 +60,27 @@ fn fs_image(in: ImageVertex) -> @location(0) vec4<f32> {
         src = area_sample(u, in.widths, in.rect, in.sampling.xy, in.straight != 0u, false);
         k = 1.0;
     }
+    out.light = src.rgb;
     if in.straight != 0u {
         src = vec4<f32>(src.rgb * src.a, src.a);
     }
-    return src * (k * in.opacity);
+    out.src = src;
+    out.k = k * in.opacity;
+    return out;
+}
+
+// Normal and Screen: the fixed function blends.
+@fragment
+fn fs_image(in: ImageVertex) -> @location(0) vec4<f32> {
+    let px = image_px(in);
+    return px.src * px.k;
+}
+
+// The modes the shader blends.
+@fragment
+fn fs_image_mode(in: ImageVertex) -> @location(0) vec4<f32> {
+    let px = image_px(in);
+    return over_backdrop(draws[in.draw], in.pos.xy, px.src * px.k, px.light, px.k);
 }
 
 // Source-over, premultiplied affine images at or above native size for

@@ -1043,8 +1043,8 @@
     "ADBE Vector Filter - Offset": "offset", "ADBE Vector Filter - PB": "pucker_bloat",
     "ADBE Vector Filter - Repeater": "repeater", "ADBE Vector Filter - RC": "round_corners",
     "ADBE Vector Filter - Trim": "trim", "ADBE Vector Filter - Twist": "twist",
-    "ADBE Vector Filter - Wiggler": "wiggle_paths", "ADBE Vector Filter - Zigzag": "zig_zag",
-    "ADBE Vector Filter - Wiggle Transform": "wiggle_transform",
+    "ADBE Vector Filter - Roughen": "wiggle_paths", "ADBE Vector Filter - Wiggler": "wiggle_transform",
+    "ADBE Vector Filter - Zigzag": "zig_zag",
   };
   // A shape layer's or group's contents (`folder`); Add puts items in `owner`
   // (the layer, or the group).
@@ -1104,6 +1104,7 @@
     ["ADBE Text Stroke Brightness", "animator:stroke_brightness", "stroke_brightness", "Stroke Brightness"],
     ["ADBE Text Stroke Opacity", "animator:stroke_opacity", "stroke_opacity", "Stroke Opacity"],
     ["ADBE Text Stroke Width", "animator:stroke_width", "stroke_width", "Stroke Width"],
+    ["ADBE Text Track Type", "animator:tracking_type", "tracking_type", "Tracking Type"],
     ["ADBE Text Tracking Amount", "animator:tracking", "tracking", "Tracking Amount"],
     ["ADBE Text Line Spacing", "animator:line_spacing", "line_spacing", "Line Spacing"],
     ["ADBE Text Line Anchor", "animator:line_anchor", "line_anchor", "Line Anchor"],

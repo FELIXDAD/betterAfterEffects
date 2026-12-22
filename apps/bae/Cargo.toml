@@ -48,6 +48,8 @@ bae-text = { workspace = true, features = ["render"] }
 bae-interop-ai = { workspace = true, features = ["render"] }
 egui.workspace = true
 egui-wgpu.workspace = true
+# Screenshots of an HDR window (already in the tree via bae-render).
+half.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).
 egui-winit = { workspace = true, features = ["accesskit"] }
 muda.workspace = true

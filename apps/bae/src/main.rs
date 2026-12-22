@@ -33,6 +33,7 @@ mod last_line;
 mod mcp_cli;
 mod model_cli;
 mod pack_cli;
+mod plugin_failures;
 mod recent;
 #[cfg(test)]
 mod save_roundtrip;
@@ -102,6 +103,7 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
         bae_effects::prepare_distribution(&gpu)?;
+        bae_ui_motion::prepare_distribution(&gpu);
         Ok(())
     };
     match build() {

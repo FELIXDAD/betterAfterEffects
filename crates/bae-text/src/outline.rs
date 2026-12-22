@@ -134,11 +134,7 @@ pub fn char_outlines(layout: &TextLayout) -> Vec<CharOutline> {
 /// Text, animators and Path Options (an empty layout for other layers).
 pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayout {
     let Some(doc) = &layer.text else {
-        return TextLayout::empty(TextPaint {
-            fill: None,
-            stroke: None,
-            stroke_over_fill: false,
-        });
+        return TextLayout::empty(TextPaint::NONE);
     };
     let path = layer.text_path.as_ref().and_then(|options| {
         let mask = layer.masks.iter().find(|m| m.path == options.mask)?;
@@ -154,6 +150,12 @@ pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayou
         },
     );
     layout.fill_and_stroke = layer.text_fill_and_stroke;
+    layout.blend = layer
+        .text_character_blend
+        .as_deref()
+        .filter(|_| !layer.switches.per_char_3d)
+        .and_then(bae_vector::BlendMode::from_token)
+        .unwrap_or_default();
     layout
 }
 

@@ -446,3 +446,86 @@ fn the_time_navigator_zooms_and_scrolls() {
     assert_eq!(axis(&tl).span, span);
     assert!(axis(&tl).start > start);
 }
+
+/// Each end of the work area bar goes alone, pressed on its blue cap and moved
+/// a point at a time as a mouse does; the middle moves both.
+#[test]
+fn the_work_area_ends_drag_one_at_a_time() {
+    let mut h = H::new();
+    let comp = h.comp.clone();
+    let info = query::comp_info(&h.stage, &comp).unwrap();
+    let frame = info.frame_duration();
+    let set = |h: &mut H, start: Time, end: Time| {
+        h.run(
+            "comp.set_work_area",
+            json!({"comp": comp, "start": start, "end": end}),
+        );
+    };
+    let mut tl = h.bars();
+    let mut dragged = |h: &mut H, from: Pos2, dx: f32| {
+        h.frame(&mut tl, vec![Event::PointerMoved(from)], Modifiers::NONE);
+        h.frame(
+            &mut tl,
+            vec![button(from, true, Modifiers::NONE)],
+            Modifiers::NONE,
+        );
+        let steps = dx.abs().ceil() as i32;
+        for i in 1..=steps {
+            let at = from + vec2(dx * i as f32 / steps as f32, 0.0);
+            let r = h.frame(&mut tl, vec![Event::PointerMoved(at)], Modifiers::NONE);
+            assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+        }
+        let end = from + vec2(dx, 0.0);
+        let r = h.frame(
+            &mut tl,
+            vec![button(end, false, Modifiers::NONE)],
+            Modifiers::NONE,
+        );
+        h.apply(&r);
+        h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+        let wa = query::comp_info(&h.stage, &comp).unwrap().work_area;
+        (wa.start, wa.end)
+    };
+    let (start, end) = (Time(3 * SEC), Time(7 * SEC));
+    set(&mut h, start, end);
+    let mut probe = h.bars();
+    h.frame(&mut probe, Vec::new(), Modifiers::NONE);
+    let second = x_of(&probe, 1.0) - x_of(&probe, 0.0);
+    let bar = probe.last_work_area.unwrap();
+    let y = bar.center().y;
+    // On the cap, just outside the bar, and just inside it.
+    for off in [-4.0, 0.0, 4.0] {
+        for seconds in [1.0, -1.0] {
+            let moved = Time(seconds as i64 * SEC);
+            set(&mut h, start, end);
+            let got = dragged(&mut h, pos2(bar.left() + off, y), seconds * second);
+            assert_eq!(got, (start + moved, end), "start, {off} pt, {seconds} s");
+            set(&mut h, start, end);
+            let got = dragged(&mut h, pos2(bar.right() + off, y), seconds * second);
+            assert_eq!(got, (start, end + moved), "end, {off} pt, {seconds} s");
+        }
+    }
+    set(&mut h, start, end);
+    let got = dragged(&mut h, bar.center(), second);
+    assert_eq!(got, (Time(4 * SEC), Time(8 * SEC)), "the middle");
+    // An end stops a frame before the other; all of it stops at the comp's.
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.left(), y), 6.0 * second);
+    assert_eq!(got, (end - frame, end));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.right(), y), -6.0 * second);
+    assert_eq!(got, (start, start + frame));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, bar.center(), -6.0 * second);
+    assert_eq!(got, (Time::ZERO, Time(4 * SEC)));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, bar.center(), 30.0 * second);
+    assert_eq!(got, (info.duration - (end - start), info.duration));
+    // Neither end leaves the comp.
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.left(), y), -6.0 * second);
+    assert_eq!(got, (Time::ZERO, end));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.right(), y), 30.0 * second);
+    assert_eq!(got, (start, info.duration));
+}

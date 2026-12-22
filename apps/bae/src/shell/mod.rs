@@ -221,6 +221,8 @@ enum UserEvent {
     AexDialog(Result<bae_aex::effect::dialog::Changes, String>),
     /// An action from another thread (a script's `app.quit()`).
     Invoke(Invocation),
+    /// The recent projects that exist, for File ▸ Open Recent.
+    Recent(Vec<std::path::PathBuf>),
 }
 
 impl From<egui_winit::accesskit_winit::Event> for UserEvent {
@@ -580,6 +582,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         floats: Default::default(),
         redrawn: false,
         pressed_in: None,
+        dragging: false,
         native_menus: Vec::new(),
         native_menu_shown: None,
         repaint_at: None,
@@ -613,6 +616,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         agent_pointers: crate::collab::AgentPointers::default(),
         editing_told: crate::collab::EditingTold::default(),
         editing_notice_at: None,
+        plugin_failures: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
         cep: Default::default(),
@@ -646,6 +650,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         return ExitCode::FAILURE;
     }
     muda::MenuEvent::set_event_handler(None::<fn(muda::MenuEvent)>);
+    crate::recent::finish();
     let exit_code = shell.exit_code;
     if shell.restart || shell.restart_safe {
         let safe = shell.restart_safe;
@@ -732,6 +737,8 @@ struct Shell {
     /// When the notice became “… is editing …”: a change right after it
     /// (the drag that started it ending) does not clear it.
     editing_notice_at: Option<Instant>,
+    /// Plug-ins that could not be loaded and the user has not looked at.
+    plugin_failures: crate::plugin_failures::PluginFailures,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
     /// Preferences and the generation last applied.
@@ -772,6 +779,8 @@ struct Shell {
     /// The window the mouse button went down in (it hears the pointer until
     /// the button goes up).
     pressed_in: Option<WindowId>,
+    /// A mouse button is down.
+    dragging: bool,
     /// System menus asked for in the last frame by popups too big for their
     /// floating panel window (`bae_ui::native_menu`), shown in `about_to_wait`.
     native_menus: Vec<bae_ui::native_menu::Request>,
@@ -828,9 +837,6 @@ struct WindowView {
     renderer: UiRenderer,
     status: StatusInfo,
     lost_subscription: DeviceLostSubscription,
-    /// Smoke-test fallback target when the window cannot present; also the
-    /// target of screenshots (`ViewportCommand::Screenshot`).
-    offscreen: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// Screenshot replies for the next frame's input (the eyedropper).
     screenshots: Vec<egui::Event>,
     /// Shift held as of the last modifier change, and when it last went up
@@ -839,8 +845,8 @@ struct WindowView {
     /// Floating panels are OS windows (`floating::enabled`); everything
     /// below that only they need runs only then.
     native: bool,
-    /// Floating windows on: the window is covered, nothing is presented to
-    /// it (macOS would make the frame wait), the floating windows still draw.
+    /// Floating windows on: the window was covered as of the last event about
+    /// it; the floating windows still ask for frames.
     hidden: bool,
 }
 
@@ -1056,7 +1062,6 @@ impl Shell {
             renderer,
             status,
             lost_subscription,
-            offscreen: None,
             screenshots: Vec::new(),
             shift: (false, None),
             native: native_floating,
@@ -1135,6 +1140,12 @@ impl Shell {
             bae_ui::settings::ACTION => self
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
+            crate::plugin_failures::SHOW => {
+                self.set_notice(String::new());
+                if let Some(alert) = self.plugin_failures.take_alert() {
+                    self.workspace.alert(PendingAlert::new(alert));
+                }
+            }
             CANCEL_SAVE => {
                 self.document.cancel_save();
                 self.set_notice(String::new());
@@ -1261,6 +1272,18 @@ impl Shell {
         outcome
     }
 
+    /// Has File ▸ Open Recent list the recent projects, `opened` on top
+    /// ([`UserEvent::Recent`]).
+    fn list_recent(&self, opened: Option<&std::path::Path>) {
+        let Some(dirs) = self.app.resource::<AppDirs>() else {
+            return;
+        };
+        let proxy = self.proxy.clone();
+        crate::recent::note_aside(dirs, opened, move |paths| {
+            let _ = proxy.send_event(UserEvent::Recent(paths));
+        });
+    }
+
     /// After a file command or a save written on another thread. `placed`:
     /// the project was opened or saved (`before`: where it was).
     fn after_file_command(&mut self, placed: bool, before: Option<&std::path::Path>) {
@@ -1268,12 +1291,7 @@ impl Shell {
             if self.smoke.is_none()
                 && let Some(path) = self.document.location()
             {
-                if let Some(dirs) = self.app.resource::<AppDirs>() {
-                    crate::recent::note(dirs, path);
-                    if let Some(menu) = &mut self.menu {
-                        menu.set_recent(crate::recent::paths(dirs));
-                    }
-                }
+                self.list_recent(Some(path));
                 #[cfg(target_os = "macos")]
                 open_documents::note_recent(path);
             }
@@ -1586,17 +1604,12 @@ impl Shell {
 
     /// The project's file has another name: the panels, scripts and the lists
     /// of recent projects know it by that (the title follows by itself).
-    fn project_renamed(&mut self) {
+    fn project_renamed(&self) {
         let Some(path) = self.document.location().map(std::path::Path::to_owned) else {
             return;
         };
-        if self.smoke.is_none()
-            && let Some(dirs) = self.app.resource::<AppDirs>()
-        {
-            crate::recent::note(dirs, &path);
-            if let Some(menu) = &mut self.menu {
-                menu.set_recent(crate::recent::paths(dirs));
-            }
+        if self.smoke.is_none() {
+            self.list_recent(Some(&path));
         }
         if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
             file.set(Some(path));
@@ -2010,6 +2023,7 @@ impl Shell {
         }
         if let Some(view) = &mut self.view {
             view.surface.set_color(surface_color(&prefs));
+            self.floats.borrow_mut().set_color(surface_color(&prefs));
             view.renderer
                 .set_output(&view.gpu, view.surface.format(), view.surface.color_space());
             bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
@@ -2206,9 +2220,7 @@ impl Shell {
         match menu::AppMenu::new(contributed, actions) {
             Ok(mut menu) => {
                 menu.set_undo_state(self.document.undo_state());
-                if let Some(dirs) = self.app.resource::<AppDirs>() {
-                    menu.set_recent(crate::recent::paths(dirs));
-                }
+                self.list_recent(None);
                 self.lines_menu = None;
                 #[cfg(target_os = "macos")]
                 if let Some(old) = self.menu.take() {
@@ -2403,13 +2415,19 @@ impl Shell {
     }
 
     /// Plugin problems (a plugin failed to load, crashed or was disabled) in
-    /// the status bar; the latest wins.
+    /// the status bar; the latest wins. All that failed to load share a line.
     fn show_plugin_notices(&mut self) {
-        let notice = self
-            .app
-            .resource::<bae_plugin::PluginRuntime>()
-            .and_then(|r| r.take_notices().pop());
-        if let Some(notice) = notice {
+        let Some(runtime) = self.app.resource::<bae_plugin::PluginRuntime>() else {
+            return;
+        };
+        let mut notices = runtime.take_notices();
+        if self.plugin_failures.collect(&mut notices) {
+            let (text, action) = self.plugin_failures.notice();
+            self.set_notice(text);
+            if let Some(view) = &mut self.view {
+                view.status.notice_action = Some(action);
+            }
+        } else if let Some(notice) = notices.pop() {
             self.set_notice(ui::plugin_notice(&notice));
         }
     }
@@ -3038,12 +3056,7 @@ impl Shell {
                 if self.smoke.is_none() {
                     // A BAE project by its folder or package, an AE one by its file.
                     let recent = self.document.location().unwrap_or(&job.path).to_owned();
-                    if let Some(dirs) = self.app.resource::<AppDirs>() {
-                        crate::recent::note(dirs, &recent);
-                        if let Some(menu) = &mut self.menu {
-                            menu.set_recent(crate::recent::paths(dirs));
-                        }
-                    }
+                    self.list_recent(Some(&recent));
                     #[cfg(target_os = "macos")]
                     open_documents::note_recent(&recent);
                 }
@@ -3051,6 +3064,8 @@ impl Shell {
                 if let Some(report) = report
                     && let Some(shared) = self.app.resource::<bae_ui_motion::SharedDialogs>()
                 {
+                    let changed = report.changed_footage.clone();
+                    bae_ui_motion::check_opened_footage(self.app.resources(), changed);
                     shared.ae_project_opened(report);
                 }
             }
@@ -3535,12 +3550,11 @@ impl Shell {
 
         let mut presented = false;
         let mut device_lost = false;
-        let acquired = if native_floating && view.hidden && self.smoke.is_none() {
-            Ok(None)
-        } else {
-            view.surface.acquire()
-        };
-        match acquired {
+        // While the window is covered there is no frame to draw in: the
+        // surface asks the window itself each time. The last `Occluded` event
+        // is not relied on: if the one that ends it did not come, the old
+        // picture would stay for good (#1160).
+        match view.surface.acquire() {
             Ok(Some(frame)) => {
                 view.renderer.render(
                     &view.gpu,
@@ -3577,12 +3591,12 @@ impl Shell {
                 // Keep egui's texture state in sync even without a frame; smoke
                 // tests render offscreen so they keep exercising the full path.
                 if self.smoke.is_some() && !device_lost {
-                    let target = offscreen_target(view, [width, height]);
+                    let target = view.renderer.offscreen(&view.gpu, [width, height]);
                     view.renderer.render(
                         &view.gpu,
                         &view.egui_ctx,
                         ui_output,
-                        &target,
+                        &target.create_view(&Default::default()),
                         [width, height],
                         background,
                     );
@@ -3963,37 +3977,6 @@ fn control_click_as_secondary(events: &mut [egui::Event], down: &mut bool) {
     }
 }
 
-/// The smoke test's fallback render target, (re)created at the surface size.
-fn offscreen_target(view: &mut WindowView, size: [u32; 2]) -> wgpu::TextureView {
-    let format = view.renderer.format();
-    let reuse = view
-        .offscreen
-        .as_ref()
-        .is_some_and(|(texture, _)| [texture.width(), texture.height()] == size);
-    if !reuse {
-        let texture = view.gpu.device().create_texture(&wgpu::TextureDescriptor {
-            label: Some("bae.smoke-offscreen"),
-            size: wgpu::Extent3d {
-                width: size[0].max(1),
-                height: size[1].max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let target = texture.create_view(&Default::default());
-        view.offscreen = Some((texture, target));
-    }
-    view.offscreen
-        .as_ref()
-        .map(|(_, target)| target.clone())
-        .unwrap_or_else(|| unreachable!("offscreen target was just created"))
-}
-
 /// Shows `path` in Finder / Explorer (Reveal Preferences).
 fn reveal(path: &std::path::Path) {
     bae_platform::reveal(path);
@@ -4009,7 +3992,7 @@ fn screenshot(
     pixels_per_point: f32,
     background: egui::Color32,
 ) -> Option<egui::ColorImage> {
-    let target = offscreen_target(view, size);
+    let texture = view.renderer.offscreen(&view.gpu, size);
     view.renderer.render(
         &view.gpu,
         &view.egui_ctx,
@@ -4018,30 +4001,17 @@ fn screenshot(
             textures_delta: Default::default(),
             pixels_per_point,
         },
-        &target,
+        &texture.create_view(&Default::default()),
         size,
         background,
     );
-    let texture = view.offscreen.as_ref()?.0.clone();
     let data = bae_gpu::transfer::read_texture(&view.gpu, &texture)
         .map_err(|e| tracing::warn!("screenshot readback failed: {e}"))
         .ok()?;
-    let bgra = matches!(
-        data.format,
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-    );
-    let mut pixels = Vec::with_capacity((data.width * data.height) as usize);
-    for y in 0..data.height {
-        for x in 0..data.width {
-            let p = data.pixel(x, y);
-            let (r, g, b) = if bgra {
-                (p[2], p[1], p[0])
-            } else {
-                (p[0], p[1], p[2])
-            };
-            pixels.push(egui::Color32::from_rgb(r, g, b));
-        }
-    }
+    let pixels = (0..data.height)
+        .flat_map(|y| (0..data.width).map(move |x| (x, y)))
+        .map(|(x, y)| view.renderer.color_of(data.pixel(x, y)))
+        .collect();
     Some(egui::ColorImage::new(
         [data.width as usize, data.height as usize],
         pixels,
@@ -4232,6 +4202,18 @@ impl ApplicationHandler<UserEvent> for Shell {
         ) {
             self.document.note_activity();
         }
+        // Moving the pointer alone holds nothing back.
+        match &event {
+            WindowEvent::MouseInput { state, .. } => {
+                self.dragging = state.is_pressed();
+                bae_gpu::warm_up::note_input();
+            }
+            WindowEvent::CursorMoved { .. } if !self.dragging => {}
+            WindowEvent::KeyboardInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::CursorMoved { .. } => bae_gpu::warm_up::note_input(),
+            _ => {}
+        }
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -4340,6 +4322,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
+            }
+            UserEvent::Recent(paths) => {
+                if let Some(menu) = &mut self.menu {
+                    menu.set_recent(paths);
+                }
             }
             UserEvent::CacheVolume { dir, free } => {
                 if self
@@ -4510,13 +4497,14 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.redrawn = false;
         // Playing counts as busy too (#1110).
-        if self
+        let playing = self
             .app
             .resource::<bae_ui_motion::SharedSession>()
-            .is_some_and(|s| s.lock().is_playing())
-        {
+            .is_some_and(|s| s.lock().is_playing());
+        if playing {
             self.document.note_activity();
         }
+        bae_gpu::warm_up::set_playing(playing);
         // macOS: floating panel windows float above the main window while
         // the app is in front.
         if let Some(view) = self.view.as_ref().filter(|v| v.native) {

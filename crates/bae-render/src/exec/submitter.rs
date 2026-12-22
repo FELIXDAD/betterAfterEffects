@@ -1,0 +1,301 @@
+//! Hands a frame's commands to the GPU from threads of their own while the
+//! frame is still being recorded.
+//!
+//! wgpu does most of the work of recording when an encoder is finished
+//! (barriers, the native commands), about a third of what a frame of many
+//! small layers costs. A frame is cut into parts of [`PART`] nodes; parts are
+//! finished here side by side, and submitted in order, while the next is
+//! recorded.
+//!
+//! Worker renders ([`crate::Renderer::yield_to_ui`]) are held back here too: one
+//! queue serves the renderer and the UI, so a heavy frame submitted at once
+//! (50–100 ms with many effects) would hold every UI frame behind it. A part is
+//! submitted once the GPU has done the ones before it, if those take it a few
+//! milliseconds; the UI's frame runs in between, and recording goes on.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, mpsc};
+use std::time::Instant;
+
+use bae_gpu::{GpuContext, GpuError, wgpu};
+use parking_lot::{Condvar, Mutex};
+
+/// Nodes recorded before a part goes to the GPU: enough that the submission's
+/// own cost does not count, few enough that a frame has several parts.
+const PART: usize = 48;
+
+/// Parts finished at the same time.
+const THREADS: usize = 3;
+
+struct Part {
+    /// Parts are submitted in this order.
+    number: u64,
+    encoder: wgpu::CommandEncoder,
+    nodes: usize,
+    /// Leave the GPU to the UI in between ([`Paced`]).
+    paced: bool,
+}
+
+#[derive(Default)]
+struct State {
+    /// Parts sent, and parts submitted.
+    sent: u64,
+    submitted: u64,
+    paced: Paced,
+    lost: Option<GpuError>,
+    panic: Option<Box<dyn std::any::Any + Send>>,
+}
+
+struct Shared {
+    state: Mutex<State>,
+    /// `State::submitted` changed.
+    turn: Condvar,
+    /// How many nodes the GPU gets at once when paced; adapts to the time
+    /// they take it.
+    slice: AtomicUsize,
+}
+
+/// The threads, started by the first frame that needs them.
+#[derive(Default)]
+pub(crate) struct Submitter(Option<(mpsc::Sender<Part>, Arc<Shared>)>);
+
+impl Submitter {
+    fn started(&mut self, gpu: &Arc<GpuContext>) -> &(mpsc::Sender<Part>, Arc<Shared>) {
+        self.0.get_or_insert_with(|| {
+            let shared = Arc::new(Shared {
+                state: Mutex::default(),
+                turn: Condvar::new(),
+                slice: AtomicUsize::new(4),
+            });
+            let (parts, received) = mpsc::channel();
+            let received = Arc::new(Mutex::new(received));
+            for _ in 0..THREADS {
+                let (gpu, received, shared) = (gpu.clone(), received.clone(), shared.clone());
+                std::thread::Builder::new()
+                    .name("bae-submit".into())
+                    .spawn(move || run(&gpu, &received, &shared))
+                    .expect("a thread");
+            }
+            (parts, shared)
+        })
+    }
+
+    /// Whether `nodes` recorded nodes are enough for a part.
+    pub fn enough(&self, nodes: usize, paced: bool) -> bool {
+        let slice = match &self.0 {
+            Some((_, shared)) if paced => shared.slice.load(Ordering::Relaxed),
+            None if paced => 4,
+            _ => PART,
+        };
+        nodes >= slice.min(PART)
+    }
+
+    /// Submits `encoder` (the work of `nodes` nodes) after the parts before it.
+    pub fn send(
+        &mut self,
+        gpu: &Arc<GpuContext>,
+        encoder: wgpu::CommandEncoder,
+        nodes: usize,
+        paced: bool,
+    ) {
+        let (parts, shared) = self.started(gpu);
+        let number = {
+            let mut state = shared.state.lock();
+            state.sent += 1;
+            state.sent - 1
+        };
+        let part = Part {
+            number,
+            encoder,
+            nodes,
+            paced,
+        };
+        parts.send(part).expect("the threads run as long as this");
+    }
+
+    /// Waits until every part is submitted: before anything else that has to
+    /// come after them on the queue.
+    pub fn wait(&self) -> Result<(), GpuError> {
+        let Some((_, shared)) = &self.0 else {
+            return Ok(());
+        };
+        let mut state = shared.state.lock();
+        shared
+            .turn
+            .wait_while(&mut state, |state| state.submitted < state.sent);
+        if let Some(panic) = state.panic.take() {
+            drop(state);
+            std::panic::resume_unwind(panic);
+        }
+        state.lost.take().map_or(Ok(()), Err)
+    }
+}
+
+fn run(gpu: &GpuContext, parts: &Mutex<mpsc::Receiver<Part>>, shared: &Shared) {
+    // Not in the loop's head: the lock would be held while the part is done.
+    let next = || parts.lock().recv();
+    while let Ok(part) = next() {
+        // A wgpu validation error panics in debug builds: the renderer's to
+        // report ([`Submitter::wait`]).
+        let catch = |f: &mut dyn FnMut() -> Result<(), GpuError>| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        };
+        let (mut encoder, mut commands) = (Some(part.encoder), None);
+        let finished = catch(&mut || {
+            commands = encoder.take().map(wgpu::CommandEncoder::finish);
+            Ok(())
+        });
+        let mut paced = {
+            let mut state = shared.state.lock();
+            shared
+                .turn
+                .wait_while(&mut state, |state| state.submitted < part.number);
+            std::mem::take(&mut state.paced)
+        };
+        // This part's turn: nobody else is here.
+        let done = finished.and_then(|_| {
+            catch(&mut || {
+                let ready = if part.paced {
+                    paced.ready(gpu, part.nodes, &shared.slice)
+                } else {
+                    Ok(())
+                };
+                gpu.queue().submit(commands.take());
+                if part.paced {
+                    paced.submitted(gpu);
+                }
+                ready
+            })
+        });
+        let mut state = shared.state.lock();
+        match done {
+            Ok(Ok(())) => {}
+            Ok(Err(lost)) => state.lost = Some(lost),
+            Err(panic) => state.panic = Some(panic),
+        }
+        state.paced = paced;
+        state.submitted += 1;
+        shared.turn.notify_all();
+    }
+}
+
+/// What the GPU got since it was last seen idle.
+#[derive(Default)]
+struct Paced {
+    nodes: usize,
+    since: Option<Instant>,
+    /// When it had done all of it.
+    done: Arc<OnceLock<Instant>>,
+}
+
+impl Paced {
+    /// `nodes` more are about to be submitted: waits for the ones before, if
+    /// together they are more than the GPU should have at once.
+    fn ready(
+        &mut self,
+        gpu: &GpuContext,
+        nodes: usize,
+        slice: &AtomicUsize,
+    ) -> Result<(), GpuError> {
+        let most = slice.load(Ordering::Relaxed);
+        if let Some(since) = self.since
+            && self.nodes + nodes > most
+        {
+            let mut end = None;
+            gpu.wait_until(|| {
+                end = self.done.get().copied();
+                end.is_some()
+            })?;
+            let took = end.map_or(Default::default(), |end| end.duration_since(since));
+            slice.store(adapted(most, took.as_secs_f64() * 1e3), Ordering::Relaxed);
+            *self = Self::default();
+        }
+        self.nodes += nodes;
+        self.since.get_or_insert_with(Instant::now);
+        Ok(())
+    }
+
+    fn submitted(&mut self, gpu: &GpuContext) {
+        self.done = Arc::default();
+        let done = self.done.clone();
+        gpu.queue().on_submitted_work_done(move || {
+            let _ = done.set(Instant::now());
+        });
+    }
+}
+
+/// The nodes to give the GPU at once when `most` took it `ms`.
+fn adapted(most: usize, ms: f64) -> usize {
+    if ms < 3.0 {
+        (most * 3 / 2 + 1).min(512)
+    } else if ms > 8.0 {
+        (most / 2).max(1)
+    } else {
+        most
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slices_settle_at_a_few_milliseconds() {
+        // 0.2 ms a node.
+        let mut most = 4;
+        for _ in 0..20 {
+            most = adapted(most, most as f64 * 0.2);
+        }
+        assert!((3.0..=8.0).contains(&(most as f64 * 0.2)), "{most}");
+        assert_eq!(adapted(1, 50.0), 1);
+        assert_eq!(adapted(512, 0.1), 512);
+    }
+
+    /// Parts run in the order they were sent, before what is submitted after
+    /// [`Submitter::wait`].
+    #[test]
+    fn parts_keep_their_order() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let device = gpu.device();
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: None,
+                size: 4,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let end = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        let value = |v: u32| {
+            use wgpu::util::DeviceExt;
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: &v.to_ne_bytes(),
+                usage: wgpu::BufferUsages::COPY_SRC,
+            })
+        };
+        let copy = |v: u32| {
+            let mut encoder = device.create_command_encoder(&Default::default());
+            encoder.copy_buffer_to_buffer(&value(v), 0, &end, 0, 4);
+            encoder
+        };
+        for paced in [false, true] {
+            let mut submitter = Submitter::default();
+            for v in 1..=9 {
+                submitter.send(&gpu, copy(v), 3, paced);
+            }
+            submitter.wait().unwrap();
+            let slice = end.slice(..);
+            slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
+            gpu.wait_idle().unwrap();
+            assert_eq!(
+                *slice.get_mapped_range().unwrap(),
+                9u32.to_ne_bytes()[..],
+                "paced: {paced}"
+            );
+            end.unmap();
+        }
+    }
+}

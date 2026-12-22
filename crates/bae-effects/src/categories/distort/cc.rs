@@ -2,7 +2,9 @@ use crate::{
     Builtin, Registry,
     catalog::DefBuilder,
     effects::sampled::{Sampled, Shader, unchanged},
-    gpu, rust_builtin,
+    gpu,
+    ink::Area,
+    rust_builtin,
 };
 use crate::{EffectTarget, TargetEffect, common};
 use crate::{
@@ -14,6 +16,7 @@ use bae_model::{EffectDef, ParamKind, Time, Value};
 use bae_render::{
     Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::LayerDependency,
 };
+use glam::DVec2;
 use std::sync::Arc;
 
 /// Blobbylize blurs the blob layer by Softness first, then finds the normals and
@@ -171,6 +174,71 @@ impl TargetEffect for RipplePulse {
 
 fn layer(p: Params<'_>, roi: IRect) -> IRect {
     roi.union(&image_grid::layer_rect(p.p))
+}
+
+/// Where the effects that only move a picture put one covering `ink`, from the
+/// maps in `cc.wgsl` (`None`: not one of these).
+pub(crate) fn reach(v: Params<'_>, ink: IRect) -> Option<IRect> {
+    let layer = image_grid::layer_rect(v.p);
+    let (origin, size) = (
+        [f64::from(layer.x0), f64::from(layer.y0)],
+        layer.size().map(f64::from),
+    );
+    let point = |id| {
+        let at = v
+            .def
+            .param(id)
+            .and_then(|p| v.render_point(p, origin, size));
+        DVec2::from_array(at.unwrap_or_default())
+    };
+    let ink = Area::of(ink).grown(DVec2::splat(0.5));
+    let along = |d: DVec2| ink.grown(d.abs());
+    let drawn = match v.def.match_name.as_str() {
+        "CC Bender" => {
+            let axis = point(4) - point(5);
+            let unit = if v.b(3) {
+                axis.length() * 0.01
+            } else {
+                v.p.scale
+            };
+            along(axis.normalize_or_zero().perp() * v.f(1) * unit)
+        }
+        "CC Ripple Pulse" => {
+            let level = |s: &bae_render::effect::ParameterSample| {
+                let value = s.values.iter().find(|(id, _)| *id == 2);
+                value.and_then(|(_, v)| v.as_f64()).unwrap_or(v.f(2))
+            };
+            let levels = v.p.parameter_samples.iter().map(level);
+            let (lo, hi) = levels.fold((v.f(2), v.f(2)), |(lo, hi), l| (lo.min(l), hi.max(l)));
+            ink.grown(DVec2::splat((hi - lo) * 0.01 * v.f(4).abs() * v.p.scale))
+        }
+        "CC Slant" => {
+            let amount = v.f(1) * 0.01;
+            let angle = amount * std::f64::consts::FRAC_PI_2;
+            let (lean, stretch) = if v.b(2) {
+                (amount, 1.)
+            } else {
+                (angle.sin(), angle.cos())
+            };
+            let floor = point(4).y;
+            let height = v.f(3) * 0.01 * stretch;
+            ink.mapped(|q| {
+                let y = q.y - floor;
+                DVec2::new(q.x - y * lean, floor + y * height)
+            })
+        }
+        "CC Smear" => along((point(2) - point(1)) * v.f(3) * 0.01),
+        "CC Split" | "CC Split 2" => {
+            let gap = if v.def.match_name == "CC Split" {
+                v.f(3)
+            } else {
+                v.f(3).max(v.f(4))
+            };
+            along((point(2) - point(1)).perp() * gap * 0.01 * 0.5)
+        }
+        _ => return None,
+    };
+    Some(drawn.pixels())
 }
 
 static SHADER: Shader = Shader {

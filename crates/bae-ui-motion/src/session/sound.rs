@@ -57,6 +57,11 @@ impl Sound {
         }
     }
 
+    /// It was held for a late picture until `now`: that was no stall.
+    pub fn resumed(&mut self, now: Instant) {
+        self.since = now;
+    }
+
     /// Cued again for `clock`, as far ahead as it needs.
     pub fn next_due(&self, clock: Duration) -> Duration {
         clock + self.join
@@ -193,5 +198,24 @@ mod tests {
             sound.step(clock, t, device(90 * MS)),
             Step::Cue(clock + JOIN)
         );
+    }
+
+    /// Held while a picture was late: nothing new was heard, but the sound is
+    /// where it was and goes on from there.
+    #[test]
+    fn a_held_sound_has_not_stalled() {
+        let now = Instant::now();
+        let mut sound = Sound::cued(Duration::ZERO, now);
+        let device = |heard| Device { ready: true, heard };
+        let first = sound.step(Duration::ZERO, now, device(Duration::ZERO));
+        assert_eq!(first, Step::Play);
+        let heard = sound.step(100 * MS, now + 100 * MS, device(90 * MS));
+        assert_eq!(heard, Step::Clock(90 * MS));
+        // A second later, the clock where it was.
+        let later = now + 1100 * MS;
+        sound.resumed(later);
+        assert_eq!(sound.step(100 * MS, later, device(90 * MS)), Step::Run);
+        let on = sound.step(120 * MS, later + 20 * MS, device(110 * MS));
+        assert_eq!(on, Step::Clock(110 * MS));
     }
 }

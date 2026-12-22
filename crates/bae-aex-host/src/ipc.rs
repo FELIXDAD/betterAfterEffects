@@ -268,6 +268,19 @@ pub struct OtherFrame {
 }
 
 impl OtherFrame {
+    /// Layer parameter `param`'s layer (0: the effect's own) at `at`, when it
+    /// has no pixels then (it has not started, or is over).
+    pub fn empty(param: u32, at: LayerTime) -> OtherFrame {
+        OtherFrame {
+            at,
+            param,
+            render: None,
+            width: 0,
+            height: 0,
+            origin: [0, 0],
+        }
+    }
+
     /// Bytes of its pixels at `depth`.
     pub fn len(&self, depth: Depth) -> usize {
         self.width as usize * self.height as usize * depth.pixel_bytes()
@@ -284,6 +297,11 @@ pub struct FrameContext {
     pub comp: Option<CompInfo>,
     /// The masks of the effect's layer, top first.
     pub masks: Vec<MaskPath>,
+    /// More times and layer parameters that the frame's other layers are the
+    /// pixels of (a still layer looks the same at all times): which one, not
+    /// counting layer renders, then as [`OtherFrame::param`] and `at`.
+    #[serde(default)]
+    pub same: Vec<(u32, u32, LayerTime)>,
 }
 
 /// A mask of the effect's layer as the PF Path suites see it.
@@ -384,6 +402,10 @@ pub struct ParamKeys {
     pub keys: Vec<ParamKey>,
     /// The expression that drives it, if one does.
     pub expression: Option<String>,
+    /// With an expression: its values at the layer times (seconds) the plug-in
+    /// asked for before ([`PreRendered::values_at`]).
+    #[serde(default)]
+    pub samples: Vec<(f64, ParamValue)>,
     /// Its keyframes as BAE evaluates them, for its value between them
     /// (none for a layer parameter).
     pub curve: Option<ParamCurve>,
@@ -625,8 +647,9 @@ pub struct LayerRender {
 pub struct PreRendered {
     /// What the output covers.
     pub bounds: Rect,
-    /// The other times of its own layer the plug-in asks for.
-    pub times: Vec<LayerTime>,
+    /// The layers at other times the plug-in asks for: its own (0) or a
+    /// layer parameter's, and when.
+    pub times: Vec<(u32, LayerTime)>,
     /// What of its input (its layer at the frame's time) the plug-in checks
     /// out for the asked output; `None` when it checks none out.
     #[serde(default)]
@@ -634,6 +657,10 @@ pub struct PreRendered {
     /// The layer renders it asks for (AEGP_RenderAndCheckoutLayerFrame).
     #[serde(default)]
     pub renders: Vec<LayerRender>,
+    /// The layer times (seconds) it asks for the value of a parameter with an
+    /// expression at, that BAE did not send ([`ParamKeys::samples`]).
+    #[serde(default)]
+    pub values_at: Vec<f64>,
 }
 
 /// The input and output of a frame (rows of pixels, no padding), placed in
@@ -675,6 +702,9 @@ impl Frame {
 /// largest page size BAE runs on (Apple silicon), so the GPU can bind a
 /// region (and wrap it as a buffer of its own).
 pub const REGION_ALIGN: usize = 16384;
+
+/// Bytes of frame memory that stay when later frames need less.
+const KEPT_FRAME_MEMORY: usize = 512 << 20;
 
 /// Where a frame's pixels are in the frame memory: the input, the other
 /// frames in their order, the output; each region aligned.
@@ -920,6 +950,9 @@ pub enum Reply {
     Dialog(DialogResult),
     /// The output is in the shared memory.
     Rendered,
+    /// [`Self::Rendered`], but the plug-in asked for values BAE did not send, at
+    /// these times ([`PreRendered::values_at`]): it got the nearest ones.
+    RenderedAsking(Vec<f64>),
     /// [`Request::Bounds`].
     Bounds(PreRendered),
     /// Done.
@@ -973,6 +1006,10 @@ impl std::fmt::Display for RunnerError {
 }
 
 impl std::error::Error for RunnerError {}
+
+/// Before the names of the suites a plug-in that did not start asked for and
+/// BAE does not have, in what the runner says of it.
+pub const NOT_PROVIDED: &str = "it asked for suites BAE does not have: ";
 
 /// How the messages of a runner BAE stopped for not answering in time
 /// start ([`Patience::give_up`], a load or describe past its time).
@@ -1137,6 +1174,10 @@ pub struct Runner {
     /// Tells whether the frame it renders is still wanted
     /// ([`Runner::set_wanted`]).
     wanted: Option<std::sync::Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// [`Runner::take_asked`].
+    asked: Vec<f64>,
+    /// How long a plug-in may take to load.
+    load_timeout: Duration,
 }
 
 impl Runner {
@@ -1200,7 +1241,17 @@ impl Runner {
             cpu: None,
             patience: Patience::FRAME,
             wanted: None,
+            asked: Vec::new(),
+            load_timeout: LOAD_TIMEOUT,
         })
+    }
+
+    /// For work nobody waits for: `lower` lowers the process's priority, and a
+    /// plug-in gets twice the time to load, as others may keep the processor
+    /// from it.
+    pub fn stay_in_background(&mut self, lower: impl FnOnce(&Child)) {
+        lower(&self.child);
+        self.load_timeout = 2 * LOAD_TIMEOUT;
     }
 
     /// A frame past [`Patience::min`] that `wanted` says nobody wants any
@@ -1404,7 +1455,7 @@ impl Runner {
         let request = Request::Describe {
             plugin: plugin.to_owned(),
         };
-        match self.exchange(&request, LOAD_TIMEOUT)? {
+        match self.exchange(&request, self.load_timeout)? {
             Reply::Described(e) => Ok(e),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
@@ -1416,7 +1467,7 @@ impl Runner {
             plugin: plugin.to_owned(),
             effect,
         };
-        match self.exchange(&request, LOAD_TIMEOUT)? {
+        match self.exchange(&request, self.load_timeout)? {
             Reply::Loaded(e) => Ok(e),
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
@@ -1452,8 +1503,9 @@ impl Runner {
     /// pixels into it as [`FrameLayout`] places them, then
     /// [`Self::render_in_place`].
     pub fn frame_memory(&mut self, len: usize) -> Result<FrameMemory, RunnerError> {
+        let fits = self.frame_memory_fits(len);
         let len = len.next_multiple_of(REGION_ALIGN).max(REGION_ALIGN);
-        if self.shm.as_ref().is_none_or(|s| s.map.len() < len) {
+        if !fits {
             let shm = Shm::create(len)
                 .map_err(|e| RunnerError::Failed(format!("cannot make frame memory: {e}")))?;
             self.shm = Some(shm);
@@ -1470,9 +1522,14 @@ impl Runner {
         })
     }
 
-    /// Bytes of the frame memory there is now (0 before the first frame).
-    pub fn frame_memory_len(&self) -> usize {
-        self.shm.as_ref().map_or(0, |s| s.map.len())
+    /// Whether the frame memory there is stays for a frame of `len` bytes (0:
+    /// any): it is large enough, and not many times that, left from a frame
+    /// with many layers.
+    pub fn frame_memory_fits(&self, len: usize) -> bool {
+        self.shm.as_ref().is_some_and(|s| {
+            let there = s.map.len();
+            len == 0 || (there >= len && (there <= KEPT_FRAME_MEMORY || there / 4 <= len))
+        })
     }
 
     /// Renders the frame in the frame memory ([`Self::frame_memory`], laid
@@ -1508,12 +1565,23 @@ impl Runner {
                 self.mapped = true;
                 Ok(())
             }
+            Reply::RenderedAsking(times) => {
+                self.mapped = true;
+                self.asked = times;
+                Ok(())
+            }
             Reply::NeedsLayerTrees => {
                 self.mapped = true;
                 Err(RunnerError::NeedsLayerTrees)
             }
             other => Err(RunnerError::Failed(format!("unexpected reply {other:?}"))),
         }
+    }
+
+    /// The times the last frame asked for values at that it did not get
+    /// ([`Reply::RenderedAsking`]).
+    pub fn take_asked(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.asked)
     }
 
     /// Renders `input` (`frame.input_len()` bytes) and `others` for

@@ -17,6 +17,7 @@ mod layer_cache;
 mod layer_panel;
 mod playback_4k;
 mod playback_expressions;
+mod playback_sequence;
 mod playback_survey;
 mod playback_worker;
 
@@ -92,8 +93,7 @@ impl Harness {
 
     fn exec(&mut self, inv: &Invocation) {
         if inv.id == bae_ui::action::ids::REVERT_PREVIEW {
-            let group = bae_model::take_undo_group(&mut inv.params.clone());
-            self.stage.revert_group(&self.author, group.unwrap());
+            self.stage.end_preview();
             return;
         }
         let params = if inv.params.is_null() {
@@ -214,11 +214,12 @@ impl Harness {
     }
 
     /// Composition Settings is open: press `k` (Enter = OK, Escape = Cancel)
-    /// and return what OK asked for.
+    /// and return what OK asked for. Before that it may only preview.
     fn answer_dialog(&self, k: egui::Key) -> PanelRequests {
         assert!(self.dialogs().is_open(), "no dialog open");
         let first = self.dialog_frame(Vec::new());
-        assert!(first.invocations.is_empty());
+        let preview = |i: &Invocation| i.params[bae_model::PREVIEW] == true;
+        assert!(first.invocations.iter().all(preview), "{first:?}");
         self.dialog_frame(vec![key(k)])
     }
 
@@ -1691,13 +1692,14 @@ fn render_items_select_delete_and_queued_menu() {
         out.textures_delta.clear();
         out.platform_output.accesskit_update.unwrap()
     };
+    // Where to click a row: right of its columns, clear of their controls.
     let labels = |update: &egui::accesskit::TreeUpdate| -> Vec<(String, Pos2)> {
         update
             .nodes
             .iter()
             .filter_map(|(_, n)| {
                 let b = n.bounds()?;
-                let c = pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+                let c = pos2(b.x1 as f32 - 20.0, ((b.y0 + b.y1) / 2.0) as f32);
                 Some((n.label()?.to_owned(), c))
             })
             .collect()
@@ -2489,6 +2491,129 @@ fn composition_settings_edit_is_one_undo_step() {
     assert_eq!(before(&h, &shape), shape_pos);
 }
 
+/// Composition Settings with Preview checked shows what is edited at once;
+/// unchecking it or Cancel shows the project as it is, and OK is one step.
+#[test]
+fn composition_settings_preview_leaves_no_trace_until_ok() {
+    let mut h = Harness::new();
+    let (comp, solid, _) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    let position =
+        |h: &Harness| query::static_value(&h.stage.prim(&solid).unwrap(), "transform:position");
+    let size = |h: &Harness| {
+        let info = query::comp_info(&h.stage, &comp).unwrap();
+        (info.width, info.height)
+    };
+    let edit = |h: &Harness, f: &dyn Fn(&mut crate::dialogs::CompSettings)| {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(crate::dialogs::Dialog::CompSettings(cs)) = d.open.as_mut() else {
+            panic!("Composition Settings is not open");
+        };
+        f(cs);
+    };
+    let settle = |h: &mut Harness, events: Vec<Event>| {
+        for events in [events, Vec::new()] {
+            let r = h.dialog_frame(events);
+            h.apply(r);
+        }
+    };
+    let (was, at) = (size(&h), position(&h));
+    let undo = h.stage.undo_label(&h.author).map(str::to_owned);
+    let open = Invocation::new(crate::actions::ids::COMP_SETTINGS);
+    h.action(&mut viewer, open.clone());
+    settle(&mut h, Vec::new());
+    assert!(!h.stage.has_preview(), "nothing edited yet");
+    edit(&h, &|cs| cs.values.width = 800);
+    settle(&mut h, Vec::new());
+    assert_eq!(size(&h), (800, was.1));
+    assert_ne!(position(&h), at, "the layers move with the anchor");
+    assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo);
+    // A frame with nothing new asks for nothing.
+    assert!(h.dialog_frame(Vec::new()).invocations.is_empty());
+
+    // An agent's edit meanwhile stays, and the preview comes back.
+    h.run(
+        "attr.set",
+        json!({"path": solid, "attr": "name", "value": {"type": "string", "value": "Agent"}}),
+    );
+    assert_eq!(size(&h), was);
+    settle(&mut h, Vec::new());
+    assert_eq!(size(&h), (800, was.1));
+
+    // Preview off and on.
+    edit(&h, &|cs| cs.set_preview(false));
+    settle(&mut h, Vec::new());
+    assert_eq!((size(&h), position(&h)), (was, at.clone()));
+    edit(&h, &|cs| cs.set_preview(true));
+    settle(&mut h, Vec::new());
+    assert_eq!(size(&h), (800, was.1));
+    // Back to the old width: nothing to show.
+    edit(&h, &|cs| cs.values.width = was.0);
+    settle(&mut h, Vec::new());
+    assert!(!h.stage.has_preview());
+
+    // Cancel.
+    edit(&h, &|cs| cs.values.width = 700);
+    settle(&mut h, Vec::new());
+    settle(&mut h, vec![key(egui::Key::Escape)]);
+    assert!(!h.dialogs().is_open());
+    assert_eq!((size(&h), position(&h)), (was, at.clone()));
+    assert_eq!(query::display_name_of(&h.stage, &solid), "Agent");
+
+    // OK: one step, and undoing it brings everything back.
+    h.action(&mut viewer, open);
+    edit(&h, &|cs| {
+        cs.values.width = 900;
+        cs.name = "Wide".into();
+    });
+    settle(&mut h, Vec::new());
+    edit(&h, &|cs| cs.values.height = 500);
+    settle(&mut h, Vec::new());
+    settle(&mut h, vec![key(egui::Key::Enter)]);
+    assert!(!h.dialogs().is_open() && !h.stage.has_preview());
+    assert_eq!(size(&h), (900, 500));
+    h.stage.undo(&h.author).unwrap();
+    assert_eq!((size(&h), position(&h)), (was, at));
+    assert_eq!(query::display_name_of(&h.stage, &solid), "Agent");
+}
+
+/// Solid Settings of a layer's solid previews too: the new size shows at
+/// once, Cancel shows the old one and leaves nothing to undo.
+#[test]
+fn solid_settings_preview_and_cancel() {
+    let mut h = Harness::new();
+    let (_, solid, _) = h.comp_with_layers();
+    let mut viewer = CompositionViewer::new(None);
+    let size = |h: &Harness| {
+        let item = bae_motion::solid::layer_solid(&h.stage, &solid).unwrap();
+        let info = bae_motion::solid::solid_info(&h.stage, &item).unwrap();
+        (info.width, info.height)
+    };
+    let (was, undo) = (size(&h), h.stage.undo_label(&h.author).map(str::to_owned));
+    h.session().lock().selected_layers = vec![solid.clone()];
+    h.action(
+        &mut viewer,
+        Invocation::new(crate::actions::ids::LAYER_SETTINGS),
+    );
+    {
+        let d = h.dialogs();
+        let mut d = d.lock();
+        let Some(crate::dialogs::Dialog::SolidSettings(s)) = d.open.as_mut() else {
+            panic!("Solid Settings is not open");
+        };
+        s.values.width = was.0 + 40;
+    }
+    let r = h.dialog_frame(Vec::new());
+    h.apply(r);
+    assert!(h.stage.has_preview());
+    assert_eq!(size(&h), (was.0 + 40, was.1));
+    let r = h.answer_dialog(egui::Key::Escape);
+    h.apply(r);
+    assert_eq!(size(&h), was);
+    assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo);
+}
+
 #[test]
 fn composition_settings_follows_the_project_panel_selection() {
     let mut h = Harness::new();
@@ -2854,8 +2979,8 @@ fn camera_and_light_settings_dialogs() {
 }
 
 /// Camera Settings with Preview (on when it opens, AE): the project shows a
-/// changed value at once; Cancel takes it back with nothing to redo; OK keeps
-/// what the preview applied as the dialog's one undo step.
+/// changed value at once; Cancel takes it back with nothing to redo; OK makes
+/// it the dialog's one undo step.
 #[test]
 fn camera_settings_preview_live() {
     use crate::dialogs::Dialog;
@@ -2899,7 +3024,7 @@ fn camera_settings_preview_live() {
     assert_eq!(zoom(&h), before, "Cancel takes the preview back");
     assert!(!h.stage.can_redo(&h.author));
     assert_eq!(h.stage.undo_label(&h.author).map(str::to_owned), undo_label);
-    // OK after a preview: nothing more to run; one step to undo.
+    // OK after a preview: one command, one step to undo.
     h.action(&mut viewer, settings());
     set_zoom(&h, 900.0);
     let r = h.dialog_frame(Vec::new());
@@ -2908,7 +3033,8 @@ fn camera_settings_preview_live() {
     let r = h.dialog_frame(Vec::new());
     h.apply(r);
     let r = h.answer_dialog(egui::Key::Enter);
-    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+    assert_eq!(r.invocations.len(), 1, "{:?}", r.invocations);
+    h.apply(r);
     assert_eq!(zoom(&h), Some(Value::Float(950.0)));
     h.stage.undo(&h.author).unwrap();
     assert_eq!(zoom(&h), before, "one undo step");

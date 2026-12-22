@@ -236,6 +236,22 @@ ARCHITECTURE §15 要求 AE 插件优先进程外运行。19 的进程外模式�
 
 宿主自己也要遵守调用顺序：先 `GLOBAL_SETUP` 再别的；实例选择器之前必须有 `SEQUENCE_SETUP` 或 `RESETUP`；每个 `RENDER` 夹在 `FRAME_SETUP` 和 `FRAME_SETDOWN` 之间；`GLOBAL_SETDOWN` 之后不能再调用。`selector::ProtocolTracker` 在测试里检查这些规则。很多选择器有"先在 PiPL 和 `GLOBAL_SETUP` 里声明对应标志，宿主才会发"的前提（附录 §3.2）。
 
+runner 起停插件时另外守三条（2026-12-22）：
+
+- Windows 上，载入插件之前先启动 GDI+（`gdiplus.rs`），和 AE 一样；有的插件直接用它画自己的窗口，不自己启动（Optical Flares）。
+- `GLOBAL_SETUP` 失败的效果不发 `GLOBAL_SETDOWN`：它没有全局数据，发了会空指针崩溃（Cineware）。失败原因后面写明它要了哪些 BAE 没有的 suite（`ipc::NOT_PROVIDED`），界面据此用中英文提示。
+- 带表达式的参数在别的时间的值：插件在 `SMART_PRE_RENDER` 里要过图层画面或任何参数的时间，加上最早那一步之前的一步，BAE 都把表达式的值算好一起给（`ParamKeys::samples`）。只在渲染中才问的，第一次用 64×64 的小图试跑一遍，记下离这一帧多远；之后每帧按同样的距离准备。仍然没有的时间给最近的值，下一帧补上，不再让整帧失败。关键帧参数不受影响，一直是按曲线算的。
+- 图层参数选的图层，插件在 `SMART_PRE_RENDER` 里可以要它在别的时间的画面（模拟类插件一次要前面每一步的），BAE 按要的时间渲染好再给；画面不变的图层只传一份（`FrameContext::same`），总量超过可用内存一半时这一帧报错。图层在别的时间的位置（`AEGP_GetLayerToWorldXform`）还没有：给这一帧的位置，图层有位移动画时日志里记一次。旧式（非 SmartFX）插件在渲染中要别的时间的画面仍然报错。
+- 插件的代码载入后不再卸载，进程直接结束：各个库的退出处理函数会互相调用，先卸载的那个就成了空地址（蓝宝石）。扫描时读完参数也不发 `GLOBAL_SETDOWN`，结果传回后进程就结束。
+- 不支持 Cineware（2026-12-22 用户决定）：扫描时按文件名 `Cineware_AE_*` 和 match name `CINEMA 4D Effect` 跳过，不启动 runner，不提示（`bae_model::effect::left_out`）。工程里的实例原样保留、按没有这个效果渲染，打开工程的缺失列表里不列，只有效果控件写一行“BAE 不支持 Cineware”。mocha shape（match name `ISL MochaShapeImporter`）同样处理：它要 Adobe 没有公开的 `PF AE Private Effect Suite`，没有就报 515。
+
+启动时在后台读插件的参数（`catalog::register_installed`）不和用户抢处理器：
+
+- 同时最多两个 runner，优先级低（macOS nice 10，Windows 低于标准）。因为别的程序可能占着处理器，载入的时限放宽到 60 秒。
+- 用户播放、拖动、打字或滚动时不开始读下一个，停下 1 秒后继续（`bae_gpu::warm_up::user_is_busy`）。只移动鼠标不算。已经在读的那个会读完。
+- 打开的工程用到的插件排在最前面，播放时也读，用正常优先级（`PendingRegistrations::first`）；导入 `.aep` 时要用的由读工程的线程直接读。
+- 缓存里有的直接注册，不受上面限制。
+
 附录 §2.2、§3、§4。
 
 ### 3.3 PiPL 资源

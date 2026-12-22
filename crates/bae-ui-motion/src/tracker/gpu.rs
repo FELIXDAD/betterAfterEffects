@@ -29,11 +29,18 @@ impl WarmUp for TrackingGpu {
     fn priority(&self) -> u8 {
         15
     }
+    fn waits(&self) -> bool {
+        true
+    }
     /// Compiles the matching pipelines (the renderer waits for an analysis).
+    /// Windows' shader compiler took more than a minute for the features'
+    /// where they were not shipped compiled ([`prepare_distribution`]).
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
+        let matcher = Matcher::new(gpu.device());
+        bae_gpu::warm_up::give_way();
         let ready = Ready {
             gpu: gpu.clone(),
-            matcher: Matcher::new(gpu.device()),
+            matcher,
             features: super::features::Features::new(gpu.device()),
             renderer: Mutex::new(Renderer::with_config(
                 gpu.clone(),
@@ -50,6 +57,14 @@ impl WarmUp for TrackingGpu {
         Ok(())
     }
 }
+
+/// Compiles the tracker's shaders, which `cargo xtask dist` ships for Windows.
+#[cfg(windows)]
+pub fn prepare_distribution(gpu: &GpuContext) {
+    Matcher::new(gpu.device());
+    super::features::Features::new(gpu.device());
+}
+
 pub(super) struct Matcher {
     scores: wgpu::ComputePipeline,
     peak: wgpu::ComputePipeline,

@@ -296,6 +296,7 @@ pub struct GpuContext {
     adapters: Vec<wgpu::AdapterInfo>,
     lost: Arc<LostState>,
     uncaptured_errors: Arc<AtomicU64>,
+    later_writes: Arc<crate::LaterWrites>,
 }
 
 impl fmt::Debug for GpuContext {
@@ -578,7 +579,19 @@ impl GpuContext {
             adapters,
             lost,
             uncaptured_errors,
+            later_writes: Arc::default(),
         }))
+    }
+
+    /// Small buffer writes collected for the next submission.
+    pub fn later_writes(&self) -> &Arc<crate::LaterWrites> {
+        &self.later_writes
+    }
+
+    /// Puts the collected writes ([`Self::later_writes`]) on the queue: before
+    /// commands that read them are submitted.
+    pub fn flush_writes(&self) {
+        self.later_writes.flush(&self.queue);
     }
 
     /// The wgpu instance (create more surfaces with [`Self::create_surface`]).

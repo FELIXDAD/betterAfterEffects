@@ -147,6 +147,60 @@ fn editing_goes_on_while_the_project_is_saved() {
     assert_eq!(names(dir.path()), ["Copy.bae", "Film.bae"]);
 }
 
+/// Named versions are written on the save thread, after a save that is being
+/// written; one that cannot be written is said and stays unsaved.
+#[test]
+fn versions_are_written_on_the_save_thread() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let named = |doc: &Document| -> Vec<String> {
+        let versions = doc.versions().lock();
+        let all = versions.history.named_checkpoints(&Line::Main);
+        all.into_iter().map(|c| c.name).collect()
+    };
+    let unsaved = |doc: &Document| doc.versions().lock().unsaved();
+    let mut doc = Document::new(None);
+    doc.save_on_worker(Arc::new(|| {}));
+    create(&mut doc, "/A");
+    doc.save_as(&path).unwrap();
+    doc.create_version("During the save", "").unwrap();
+    doc.save_versions(true).unwrap();
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+    let done = doc.wait_save().expect("versions");
+    assert!(done.copy && done.result.is_ok(), "{done:?}");
+    assert!(!doc.is_saving() && !unsaved(&doc) && !doc.is_dirty());
+    assert_eq!(named(&opened(&path)), ["During the save"]);
+
+    doc.create_version("Alone", "").unwrap();
+    doc.save_versions(true).unwrap();
+    assert!(doc.is_saving() && unsaved(&doc));
+    create(&mut doc, "/Meanwhile");
+    assert!(doc.wait_save().expect("versions").result.is_ok());
+    assert!(
+        !unsaved(&doc) && doc.is_dirty(),
+        "the edit is not saved by it"
+    );
+    let there = opened(&path);
+    assert_eq!(named(&there).len(), 2);
+    assert!(!has(&there, "/Meanwhile"));
+    doc.save().unwrap();
+    assert!(doc.wait_save().expect("saved").result.is_ok());
+
+    // (Something else took the file's place.)
+    fs::write(&path, b"not a project").unwrap();
+    doc.create_version("Refused", "").unwrap();
+    doc.save_versions(false).unwrap();
+    assert!(
+        doc.wait_save().expect("versions").result.is_ok(),
+        "only logged"
+    );
+    assert!(unsaved(&doc));
+    doc.save_versions(true).unwrap();
+    assert!(doc.wait_save().expect("versions").result.is_err());
+    assert!(unsaved(&doc));
+    assert_eq!(fs::read(&path).unwrap(), b"not a project");
+}
+
 /// Another project opened while the old one is still being saved: the save
 /// ends in the old one's file and says nothing about the new one.
 #[test]
@@ -166,6 +220,36 @@ fn a_save_of_a_project_closed_meanwhile_is_not_the_new_ones() {
     assert_eq!(doc.location(), Some(new.as_path()));
     assert!(doc.is_dirty());
     assert!(has(&opened(&old), "/Old") && !has(&opened(&old), "/New"));
+}
+
+/// Save pressed twice, and another project opened before the first is through:
+/// the second does not write the new project into the old one's file.
+#[test]
+fn a_save_waiting_for_another_goes_with_its_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("Old.bae"), dir.path().join("New.bae"));
+    let mut doc = Document::new(None);
+    create(&mut doc, "/New");
+    doc.save_as(&new).unwrap();
+    let mut doc = Document::new(None);
+    doc.save_on_worker(Arc::new(|| {}));
+    create(&mut doc, "/Old");
+    doc.save_as(&old).unwrap();
+    create(&mut doc, "/Later");
+    doc.save_as(&old).unwrap();
+    let copy = dir.path().join("Copy.bae");
+    doc.save_a_copy(&copy).unwrap();
+    doc.open(&new).unwrap();
+    while let Some(done) = doc.wait_save() {
+        assert!(done.result.is_ok(), "{done:?}");
+    }
+    assert_eq!(doc.location(), Some(new.as_path()));
+    for path in [&old, &copy] {
+        let there = opened(path);
+        assert!(has(&there, "/Old") && has(&there, "/Later") && !has(&there, "/New"));
+    }
+    assert!(!has(&opened(&new), "/Old") && !doc.is_dirty());
+    assert_eq!(names(dir.path()), ["Copy.bae", "New.bae", "Old.bae"]);
 }
 
 /// Closed after somebody else edited it too and left: nothing is asked,
@@ -219,6 +303,24 @@ fn a_project_edited_together_is_all_in_its_file_when_it_is_closed() {
     let mut again = opened(&path);
     again.switch_line(&line).unwrap();
     assert!(has(&again, "/OnBranch") && has(&again, "/C"));
+}
+
+/// Opened and closed again right away, before the link is there: nothing is
+/// left next to the file.
+#[test]
+fn a_project_closed_right_after_it_was_opened_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Film.bae");
+    let mut doc = Document::new(None);
+    create(&mut doc, "/A");
+    doc.save_as(&path).unwrap();
+    for i in 0..20 {
+        let mut doc = opened(&path);
+        link(&mut doc, "alice");
+        std::thread::sleep(Duration::from_micros(300 * i));
+        close(doc);
+        assert_eq!(names(dir.path()), ["Film.bae"], "{i}");
+    }
 }
 
 /// The first save of a `.bae` folder makes it one file, with nobody else in

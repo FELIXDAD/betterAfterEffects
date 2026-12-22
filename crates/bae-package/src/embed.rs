@@ -73,7 +73,8 @@ pub fn outside(stage: &Stage) -> HashSet<String> {
 
 /// Everything in `stage` that names a file.
 fn references(stage: &Stage) -> impl Iterator<Item = (PrimPath, AssetFile)> {
-    stage.traverse().into_iter().filter_map(|path| {
+    let assets = stage.prims_with(attrs::ORIGINAL);
+    assets.into_iter().filter_map(|path| {
         let file = AssetFile::from_prim(&stage.prim(&path)?)?;
         (!file.original.is_empty()).then_some((path, file))
     })
@@ -413,7 +414,7 @@ pub fn save_as(project: &mut Project, target: &Path) -> Result<LeftOut, PackageE
         }
     };
     project.saved(&saved);
-    bae_model::asset::project_is_at(project.location());
+    bae_model::asset::project_is_at(project.location().map(Place::of));
     Ok(left_out)
 }
 

@@ -2,12 +2,13 @@
 //! frame, nodes in graph order, intermediates freed as soon as their last
 //! consumer is encoded (their pooled textures are reused later in the frame).
 //!
-//! Composites batch consecutive plain solids into one instanced draw, keep
-//! Normal / Add / Screen on fixed-function blending, and for backdrop-reading
-//! modes (Multiply, Overlay, preserve transparency, clamped Add) copy the
-//! layer's destination bounds into a scratch texture before its pass. A pass
-//! ends only before such a layer whose bounds overlap something drawn earlier
-//! in it: layers that do not overlap share one pass and one round of copies.
+//! Composites batch consecutive plain solids into one instanced draw and keep
+//! Normal / Add / Screen on fixed-function blending. For backdrop-reading
+//! modes (Multiply, Overlay, preserve transparency, clamped Add) Apple's GPUs
+//! read the pixel from tile memory, all in one pass. Others copy the layer's
+//! destination bounds into a scratch texture before its pass, which ends only
+//! before such a layer whose bounds overlap something drawn earlier in it:
+//! layers that do not overlap share one pass and one round of copies.
 //!
 //! 3D layers draw with homographies (perspective-correct, clipped at the
 //! camera's near plane) and motion-blurred layers with a list of sample
@@ -45,6 +46,9 @@ mod mips;
 mod pass_through_tests;
 mod shadow;
 pub(crate) mod shadowmap;
+pub(crate) mod submitter;
+use submitter::Submitter;
+
 use crate::pool::TexturePool;
 use crate::source::{EncodeContext, GpuImage, ImageAllocator, ImageAlpha};
 
@@ -250,53 +254,15 @@ pub(crate) struct Timing<'a> {
     pub cpu: bool,
     /// GPU timestamps per node, when the device supports them.
     pub gpu: Option<&'a mut crate::gpu_timer::GpuTimer>,
-    /// Worker renders: submit in slices of a few milliseconds (see [`Slicer`]).
-    pub slices: Option<&'a mut Slicer>,
+    /// Worker renders: leave the GPU to the UI every few milliseconds
+    /// ([`submitter`]).
+    pub paced: bool,
 }
 
-/// Splits a worker's frame into GPU submissions of a few milliseconds and
-/// waits for each before encoding on: one queue serves the renderer and the
-/// UI, so a heavy frame submitted at once (50–100 ms with many effects) held
-/// every UI frame behind it. Between slices the queue is empty and the UI's
-/// frame runs. The node count per slice adapts to the measured time.
-#[derive(Debug)]
-pub struct Slicer {
-    budget: f64,
-    since: usize,
-}
-
-impl Default for Slicer {
-    fn default() -> Self {
-        Self {
-            budget: 4.0,
-            since: 0,
-        }
-    }
-}
-
-impl Slicer {
-    /// One more node encoded; whether to submit now.
-    fn tick(&mut self) -> bool {
-        self.since += 1;
-        self.since as f64 >= self.budget
-    }
-
-    /// A slice took `took` to run on the GPU.
-    fn ran(&mut self, took: std::time::Duration) {
-        self.since = 0;
-        let ms = took.as_secs_f64() * 1000.0;
-        if ms < 3.0 {
-            self.budget = (self.budget * 1.5).min(512.0);
-        } else if ms > 8.0 {
-            self.budget = (self.budget * 0.5).max(1.0);
-        }
-    }
-}
-
-/// Executes `graph` and submits it once. Returns the output node's image,
-/// with `output` its conversion into the requested RGBA8 target recorded before the
-/// same submission (the viewer path: one submit per frame), and, when
-/// `timed`, the CPU time of every node.
+/// Executes `graph` and submits it (a large one in parts, [`submitter`]).
+/// Returns the output node's image, with `output` its conversion into the
+/// requested RGBA8 target recorded before the last submission (the viewer path:
+/// no submission of its own), and, when `timed`, the CPU time of every node.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn execute(
     gpu: &Arc<GpuContext>,
@@ -309,13 +275,14 @@ pub(crate) fn execute(
     mut tiles: Option<TileCache<'_>>,
     layers: Option<crate::layer_cache::LayerLookup<'_>>,
     shadow_maps: &mut shadowmap::ShadowMapCache,
+    submitter: &mut Submitter,
     timing: Timing<'_>,
     output: Option<crate::renderer::DisplayOutput>,
     probe: Option<(usize, &crate::probe::Pipeline)>,
 ) -> Result<Executed, RenderError> {
     let timed = timing.cpu;
     let mut gpu_timer = timing.gpu;
-    let mut slices = timing.slices;
+    let paced = timing.paced;
     let gpu_timed = gpu_timer
         .as_deref_mut()
         .is_some_and(|t| t.begin(graph.nodes.len()));
@@ -456,6 +423,7 @@ pub(crate) fn execute(
     let order = schedule(graph);
     let parts = part_readers(graph);
     let effect_parts = effect_part_readers(graph);
+    let (mut recorded, mut in_parts) = (0, false);
     for (position, &index) in order.iter().enumerate() {
         let node = &graph.nodes[index];
         let started = timed.then(std::time::Instant::now);
@@ -594,6 +562,7 @@ pub(crate) fn execute(
                     intermediates: None,
                     effect_masks: &[],
                     compute: None,
+                    before: Some(&*submitter),
                 };
                 // A file drawn as colour bars names this layer.
                 let _layer = crate::footage::drawing_layer(&src.layer);
@@ -689,6 +658,7 @@ pub(crate) fn execute(
                     intermediates: image_cache,
                     effect_masks: &effect_masks,
                     compute: None,
+                    before: Some(&*submitter),
                 };
                 let mut image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => image,
@@ -1037,11 +1007,10 @@ pub(crate) fn execute(
         }
         own[index] = candidate && !kept;
         outputs[index] = Some(image);
-        // A worker render hands the GPU to the UI between slices.
-        if let Some(slicer) = slices.as_deref_mut()
-            && index + 1 < graph.nodes.len()
-            && slicer.tick()
-        {
+        // Enough for the GPU to start on while the rest is recorded.
+        recorded += 1;
+        let left = order.len() - position - 1;
+        if left >= if paced { 1 } else { 8 } && submitter.enough(recorded, paced) {
             let done = std::mem::replace(
                 &mut encoder,
                 device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1049,10 +1018,9 @@ pub(crate) fn execute(
                 }),
             );
             ctx.flush_writes();
-            gpu.queue().submit([done.finish()]);
-            let waiting = std::time::Instant::now();
-            gpu.wait_idle()?;
-            slicer.ran(waiting.elapsed());
+            gpu.flush_writes();
+            submitter.send(gpu, done, std::mem::take(&mut recorded), paced);
+            in_parts = true;
         }
         if let Some(started) = started {
             node_times[index] = started.elapsed();
@@ -1086,7 +1054,15 @@ pub(crate) fn execute(
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
     ctx.flush_writes();
-    gpu.queue().submit([encoder.finish()]);
+    gpu.flush_writes();
+    if in_parts {
+        submitter.send(gpu, encoder, recorded, paced);
+        submitter.wait()?;
+    } else {
+        // Parts of a frame that failed.
+        submitter.wait()?;
+        gpu.queue().submit([encoder.finish()]);
+    }
     ctx.pipelines.end_frame();
     if gpu_timed && let Some(t) = gpu_timer {
         t.submitted();
@@ -1464,25 +1440,36 @@ struct Planned {
     variant: Variant,
 }
 
-/// Whether a composite pass goes on past ops that read the backdrop when
-/// nothing drawn before them in the pass touches their bounds. Off only in
-/// tests, for the one-pass-per-op reference.
-fn batches_backdrops() -> bool {
+/// How ops that read the backdrop get it. All give the same bits.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Backdrops {
+    /// From the target as they draw, where the GPU can; otherwise `Shared`.
+    InPlace,
+    /// From a copy made before the pass, which goes on past them when nothing
+    /// drawn before them in it touches their bounds.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Shared,
+    /// From a copy, one pass per op.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Split,
+}
+
+fn backdrops() -> Backdrops {
     #[cfg(test)]
     {
-        !SPLIT_BACKDROPS.with(std::cell::Cell::get)
+        BACKDROPS.with(std::cell::Cell::get)
     }
     #[cfg(not(test))]
     {
-        true
+        Backdrops::InPlace
     }
 }
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: one pass per op that reads the backdrop (the reference the
-    /// batched passes must match bit for bit).
-    pub(crate) static SPLIT_BACKDROPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests compare the ways.
+    pub(crate) static BACKDROPS: std::cell::Cell<Backdrops> =
+        const { std::cell::Cell::new(Backdrops::InPlace) };
 }
 
 #[cfg(test)]
@@ -1568,13 +1555,21 @@ impl ExecCtx<'_> {
         covered && same && shadow::casters(c, |_| false).is_empty()
     }
 
+    /// Whether `op` reads a copy of what is below it.
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
         self.blend_kind(c, op) == BlendKind::Replace
     }
 
     fn blend_kind(&self, c: &CompositeNode, op: &LayerOp) -> BlendKind {
         let blendable = self.blendable && self.blend_gamma == 0.0;
-        BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable)
+        match BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable) {
+            BlendKind::Replace
+                if self.pipelines.reads_in_place() && backdrops() == Backdrops::InPlace =>
+            {
+                BlendKind::InPlace
+            }
+            kind => kind,
+        }
     }
 
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
@@ -1606,18 +1601,18 @@ impl ExecCtx<'_> {
     /// buffer instead of one per composite and per depth-of-field pass (each
     /// write stages its own buffer).
     fn flush_writes(&mut self) {
-        let queue = self.gpu.queue();
+        let later = self.gpu.later_writes();
         let p = &mut self.pending;
         if !p.draws.is_empty() {
             let first = u64::from(self.next_draw) - p.draws.len() as u64;
             let offset = first * std::mem::size_of::<DrawData>() as u64;
-            queue.write_buffer(self.buffer, offset, bytemuck::cast_slice(&p.draws));
+            later.push(self.buffer, offset, bytemuck::cast_slice(&p.draws));
             p.draws.clear();
         }
         if !p.samples.is_empty() {
             let first = u64::from(self.next_sample) - p.samples.len() as u64;
             let offset = first * std::mem::size_of::<SampleData>() as u64;
-            queue.write_buffer(
+            later.push(
                 self.samples_buffer,
                 offset,
                 bytemuck::cast_slice(&p.samples),
@@ -1626,7 +1621,7 @@ impl ExecCtx<'_> {
         }
         if !p.lighting.is_empty() {
             let first = u64::from(self.next_lighting) - p.lighting.len() as u64;
-            queue.write_buffer(
+            later.push(
                 self.lighting_buffer,
                 first * 16,
                 bytemuck::cast_slice(&p.lighting),
@@ -1634,7 +1629,7 @@ impl ExecCtx<'_> {
             p.lighting.clear();
         }
         if p.dof.len() > p.dof_flushed {
-            queue.write_buffer(
+            later.push(
                 self.dof_uniforms,
                 p.dof_flushed as u64,
                 &p.dof[p.dof_flushed..],
@@ -1665,16 +1660,17 @@ impl ExecCtx<'_> {
         let mut drawn_any = onto;
         for op in &c.ops[usize::from(onto)..] {
             let mut kind = self.blend_kind(c, op);
-            let mut backdrop = kind == BlendKind::Replace;
-            if backdrop && !drawn_any && self.blendable && op.blend.source_over_empty() {
+            let mut reads = matches!(kind, BlendKind::Replace | BlendKind::InPlace);
+            if reads && !drawn_any && self.blendable && op.blend.source_over_empty() {
                 // These modes reduce to Normal on a transparent backdrop, and
                 // preserve-transparency shows nothing.
                 if op.preserve_transparency {
                     continue;
                 }
                 kind = BlendKind::Normal;
-                backdrop = false;
+                reads = false;
             }
+            let backdrop = kind == BlendKind::Replace;
             let Some(mut data) = plan_op(
                 node,
                 op,
@@ -1696,7 +1692,7 @@ impl ExecCtx<'_> {
                 data.extra[3] += self.next_lighting;
             }
             let mut fl = data.mode[1];
-            if backdrop {
+            if reads {
                 fl |= flags::DST;
             }
             fl |= match op.quality {
@@ -1844,8 +1840,14 @@ impl ExecCtx<'_> {
             #[cfg(target_os = "macos")]
             let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Plain
-                && kind == BlendKind::Normal
-                && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP) == flags::TEXTURE
+                && match kind {
+                    BlendKind::Normal | BlendKind::Screen => true,
+                    // A stencil also draws outside its image.
+                    BlendKind::InPlace => !op.blend.is_stencil(),
+                    BlendKind::Add | BlendKind::Replace => false,
+                }
+                && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
+                    == flags::TEXTURE
                 && data.extra[0] == 0
             {
                 // Batching uses one hardware scissor. Keep each instance's
@@ -1890,7 +1892,7 @@ impl ExecCtx<'_> {
         } else {
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
         };
-        let batch = batches_backdrops();
+        let batch = backdrops() != Backdrops::Split;
         loop {
             // The ops this pass draws: up to the next op reading the backdrop
             // whose bounds (grown by a texel) overlap an op drawn before it in
@@ -2001,7 +2003,7 @@ impl ExecCtx<'_> {
                 }
                 // Adjacent affine images can instance the same bound texture
                 // in painter's order, just as solids share the dummy texture.
-                let batchable = p.textures.is_none();
+                let batchable = p.textures.is_none() && p.kind != BlendKind::InPlace;
                 #[cfg(target_os = "macos")]
                 let batchable = batchable || p.variant == Variant::AffineImage;
                 let same_textures = |next: &Planned| {

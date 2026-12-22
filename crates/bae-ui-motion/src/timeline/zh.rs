@@ -264,8 +264,17 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Current Settings", "当前设置"),
     ("Continuous Bezier", "连续贝塞尔曲线"),
     ("Auto Bezier", "自动贝塞尔曲线"),
-    ("Incoming Velocity", "传入速度"),
-    ("Outgoing Velocity", "传出速度"),
+    ("Incoming Velocity", "进来速度"),
+    ("Outgoing Velocity", "输出速度"),
+    ("Keyframe Type: {name}", "关键帧类型: {name}"),
+    (
+        "Sets the velocity of {n} keyframes",
+        "设置 {n} 个关键帧的速度",
+    ),
+    (
+        "For keyframe #{n} at time {time}",
+        "对于在时间 {time} 的关键帧 #{n}",
+    ),
     ("Speed:", "速度:"),
     ("Influence:", "影响:"),
     ("Dimension:", "维度:"),
@@ -413,6 +422,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Range Selector", "范围选择器"),
     // Wiggly and Expression Selectors ($$$/AE/BEE/LStr/0681–0692, 0743).
     // Animator properties ($$$/AE/BEE/LStr/0641–0672).
+    ("Character Alignment", "字符对齐方式"),
     ("Character Range", "字符范围"),
     ("Fill Hue", "填充色相"),
     ("Fill Saturation", "填充饱和度"),
@@ -430,6 +440,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Correlation", "关联"),
     ("Temporal Phase", "时间相位"),
     ("Spatial Phase", "空间相位"),
+    // Wiggle Paths' Detail (AE 26's word).
+    ("Detail", "详细信息"),
     ("Animator", "动画制作工具"),
     ("Based On", "依据"),
     ("Amount", "数量"),
@@ -455,6 +467,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Ease Low", "缓和低"),
     ("Randomize Order", "随机排序"),
     ("Random Seed", "随机植入"),
+    ("Tracking Type", "字符间距类型"),
     ("Tracking Amount", "字符间距大小"),
     ("Font Axis @0", "字体轴 @0"),
     ("Offset", "偏移"),

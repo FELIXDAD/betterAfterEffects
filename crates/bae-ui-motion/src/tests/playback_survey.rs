@@ -456,6 +456,38 @@ fn blending_with(s: &mut Survey, styles: bool, only: Option<&str>, layout: Layou
     }
 }
 
+/// Ten precomps of the comp's size over each other, screened, each with five
+/// turning shapes; every other one enlarged a little.
+fn screen_precomps(s: &mut Survey) {
+    let comp = s.comp.clone();
+    let [w, h] = s.size;
+    for p in 0..10 {
+        let inner = s.run(
+            "comp.create",
+            json!({"name": format!("Inner {p}"), "width": w, "height": h, "fps": 60}),
+        );
+        let inner = path(&inner["path"]);
+        for i in 0..5 {
+            let position = s.cell((i * 7 + p * 3) % 40, 40);
+            s.shape(&inner, i, position);
+        }
+        let at = [f64::from(w) / 2.0, f64::from(h) / 2.0];
+        let out = s.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "pre_comp", "source": inner, "position": at}),
+        );
+        let layer = path(&out["path"]);
+        if p % 2 == 1 {
+            s.set(
+                &layer,
+                "transform:scale",
+                Value::Vec3([110.0, 110.0, 100.0]),
+            );
+        }
+        s.layer_attr(&[layer], "blend_mode", Value::Enum("screen".into()));
+    }
+}
+
 /// Scene 8: one effect on 10 turning shapes.
 fn effect_layers(s: &mut Survey, match_name: &str, params: &[(u32, Value)]) {
     let comp = s.comp.clone();
@@ -496,6 +528,8 @@ fn common_effects() -> Vec<CommonEffect> {
         ("tint", "ADBE Tint", vec![]),
         ("fractal_noise", "ADBE Fractal Noise", vec![]),
         ("turbulent_displace", "ADBE Turbulent Displace", vec![]),
+        ("wave_warp", "ADBE Wave Warp", vec![]),
+        ("twirl", "ADBE Twirl", vec![(1, Value::Float(60.0))]),
         ("drop_shadow", "ADBE Drop Shadow", vec![]),
         ("glow", "ADBE Glo2", vec![]),
         ("sharpen", "ADBE Sharpen", vec![(1, Value::Int(50))]),
@@ -505,6 +539,56 @@ fn common_effects() -> Vec<CommonEffect> {
             vec![(2, Value::Vec2([30.0, 20.0]))],
         ),
     ]
+}
+
+/// Scene 9: effects whose input stays the same: only what is drawn over or
+/// after them changes from frame to frame.
+fn kept(s: &mut Survey, variant: &str) {
+    let comp = s.comp.clone();
+    let k = s.k();
+    if variant == "lit" {
+        let light = s.run("layer.create", json!({"comp": comp, "kind": "light"}));
+        s.set(
+            &path(&light["path"]),
+            "transform:position",
+            Value::Vec3([600.0 * k, 200.0 * k, -900.0 * k]),
+        );
+    }
+    for i in 1..=10 {
+        let position = s.cell(i - 1, 10);
+        let layer = path(
+            &s.run(
+                "text.create",
+                json!({"comp": comp, "text": format!("Title {i}"), "position": position,
+                    "style": {"font_size": 60.0 * k, "fill_color": [0.8, 0.9, 0.7, 1.0]}}),
+            )["path"],
+        );
+        match variant {
+            "styles" => {
+                for style in ["dropShadow", "frameFX"] {
+                    s.run(
+                        "layer.styles",
+                        json!({"layers": [layer], "operation": "add", "style": style}),
+                    );
+                }
+            }
+            _ => s.effect(&layer, "ADBE Turbulent Displace", &[]),
+        }
+        match variant {
+            "fading" => s.expression(
+                &layer,
+                "transform:opacity",
+                &format!("60 + 30 * Math.sin(time * 3 + {i})"),
+            ),
+            "lit" => {
+                s.layer_attr(std::slice::from_ref(&layer), "three_d", Value::Bool(true));
+                s.set(&layer, "transform:rotation_y", Value::Float(20.0));
+            }
+            _ => {}
+        }
+    }
+    // Something always moves in front.
+    s.shape(&comp, 0, [300.0 * k, 200.0 * k]);
 }
 
 type Build = Box<dyn Fn(&mut Survey)>;
@@ -558,6 +642,12 @@ fn groups() -> Vec<(&'static str, String, Build)> {
         ),
         (
             "blend",
+            "all_screen".into(),
+            Box::new(|s| blending_with(s, false, Some("screen"), Layout::Grid)),
+        ),
+        ("blend", "screen_precomps".into(), Box::new(screen_precomps)),
+        (
+            "blend",
             "modes_stacked".into(),
             Box::new(|s| blending_with(s, false, None, Layout::Stacked)),
         ),
@@ -576,6 +666,9 @@ fn groups() -> Vec<(&'static str, String, Build)> {
             "none".into(),
             Box::new(|s| effect_layers(s, "", &[])),
         ),
+        ("kept", "fading".into(), Box::new(|s| kept(s, "fading"))),
+        ("kept", "lit".into(), Box::new(|s| kept(s, "lit"))),
+        ("kept", "styles".into(), Box::new(|s| kept(s, "styles"))),
     ];
     for (label, match_name, params) in common_effects() {
         out.push((

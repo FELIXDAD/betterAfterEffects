@@ -7,6 +7,7 @@ use crate::{
     Builtin, EffectTarget, TargetEffect,
     effects::{image_grid, layer_input},
     gpu::{self, Resource, UniformWriter},
+    ink::Area,
     params::Params,
     rust_builtin,
 };
@@ -60,6 +61,22 @@ impl Effect for Warp {
         } else {
             IRect::new(-(1 << 26), -(1 << 26), 1 << 26, 1 << 26)
         }
+    }
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        if self.kind != Kind::Magnify {
+            return None;
+        }
+        let p = Params::new(&self.def, params);
+        let (origin, size) = layer(p, ink);
+        let center = point(p, 1, origin, size);
+        let magnification = p.f(3) * 0.01;
+        let linked = if p.popup(11) > 1 { magnification } else { 1. };
+        let lens = DVec2::splat(p.f(2) * params.scale * linked);
+        let ink = Area::of(ink).grown(DVec2::splat(0.5));
+        // Soft and Scatter read up to 2 px away.
+        let read = ink.grown(DVec2::splat(2.));
+        let shown = read.scaled(center, [magnification; 2]);
+        Some(ink.joined(shown, Area::around(center, lens)).pixels())
     }
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
         if input.is_empty() {

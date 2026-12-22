@@ -50,6 +50,41 @@ fn fractal_loop_seed_and_fractional_octaves() {
     }
 }
 
+/// Cells smaller than a pixel are worked out by each pixel, coarser ones once
+/// for all of them, and a small area asks for so few that they always are: the
+/// picture is the same either way, for every type.
+#[test]
+fn fractal_noise_is_the_same_in_part_as_in_whole() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(256, 160);
+    let src = test_image(rect);
+    let types = [1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+    for (name, fractal_type, noise) in types
+        .iter()
+        .flat_map(|t| {
+            [
+                ("ADBE Fractal Noise", *t, 3),
+                ("ADBE AIF Perlin Noise 3D", *t, 2),
+            ]
+        })
+        .chain([1, 2, 4].map(|noise| ("ADBE Fractal Noise", 9, noise)))
+    {
+        let params = vec![
+            (1, Value::Int(fractal_type)),
+            (2, Value::Int(noise)),
+            (8, Value::Float(33.)),
+            (10, Value::Float(1.)),
+            (15, Value::Float(3.)),
+            // Later octaves are coarser, so all of them count.
+            (18, Value::Float(300.)),
+        ];
+        let render = |roi| run(&gpu, F32, builtin(name), params.clone(), &src, roi, 1.);
+        let part = IRect::new(170, 90, 186, 106);
+        let what = format!("{name}, type {fractal_type}, noise {noise}");
+        assert_close(&render(part), &render(rect), part, 1e-3, &what);
+    }
+}
+
 /// Every type's brightness follows from the spread of the lattice values: a
 /// cubic B-spline of uniform values, contrast 1.14 about 0.5. The numbers
 /// below are that distribution's own (3 million draws), not renders.

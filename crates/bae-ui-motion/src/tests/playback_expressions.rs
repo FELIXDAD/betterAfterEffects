@@ -126,6 +126,8 @@ fn common_expressions_and_random_remote_edits_match_a_fresh_render() {
     };
     let registry = Arc::new(ViewportTextureRegistry::new());
     let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    // Frames of its own: other tests' viewers push out shared ones.
+    worker.set_ram_budget(1 << 30);
     let frame =
         |w: &mut PlaybackPreview, h: &super::Harness, n| pixels(&gpu, &registry, w, h, &comp, n);
     let early = frame(&mut worker, &h, 0);

@@ -6,18 +6,22 @@
 //! folders above it, AE's "relative to the project" when a project moved
 //! with its footage), then the file name near the project.
 
-use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bae_model::asset::AssetFile;
 use bae_model::{AttrSpec, PrimPath, PrimTree, Value};
 
+use crate::disk::{Disk, at_once};
 use crate::format::{AssetEntry, Interchange};
 use crate::report::{EntryKind, ImportReport};
 
 const RELATIVE: &str = "file:relative";
 const ORIGINAL: &str = "file:original";
+const SIZE: &str = "file:size";
+const MTIME: &str = "file:mtime";
 
 /// How deep and how wide the search by file name looks.
 const SEARCH_DEPTH: usize = 3;
@@ -26,31 +30,90 @@ const SEARCH_ENTRIES: usize = 5000;
 /// Shared by every asset in one import. Build the bounded name index only
 /// when recorded and project-relative paths have failed.
 pub(crate) struct ProjectSearch<'a> {
+    doc: &'a Interchange,
     base: &'a Path,
+    /// The folder the BAE project is saved in.
+    project: Option<&'a Path>,
+    disk: Disk,
     duplicates: HashSet<String>,
-    names: OnceCell<HashMap<String, Vec<PathBuf>>>,
+    names: OnceLock<HashMap<String, Vec<PathBuf>>>,
 }
 
 impl<'a> ProjectSearch<'a> {
-    pub(crate) fn new(base: &'a Path, doc: &Interchange) -> Self {
+    pub(crate) fn new(base: &'a Path, project: Option<&'a Path>, doc: &'a Interchange) -> Self {
         Self {
+            doc,
             base,
+            project,
+            disk: Disk::default(),
             duplicates: duplicate_names(doc),
-            names: OnceCell::new(),
+            names: OnceLock::new(),
         }
     }
 
-    fn by_name(&self, name: &str, size: Option<u64>) -> Option<PathBuf> {
+    fn file(&self, path: &Path) -> Option<AssetFile> {
+        self.disk.file(path, self.project)
+    }
+
+    fn by_name(&self, name: &str, size: Option<u64>) -> Option<AssetFile> {
         let paths = self
             .names
             .get_or_init(|| index_names(self.base).unwrap_or_default());
-        let mut hits = paths.get(name)?.iter().filter(|p| {
-            p.metadata()
-                .is_ok_and(|m| m.is_file() && size.is_none_or(|s| m.len() == s))
-        });
-        let first = hits.next()?;
-        hits.next().is_none().then(|| first.clone())
+        self.only(paths.get(name)?.iter().cloned(), size)
     }
+
+    /// The one file of `paths` that is there, `size` bytes long.
+    fn only(&self, paths: impl Iterator<Item = PathBuf>, size: Option<u64>) -> Option<AssetFile> {
+        let mut found = paths
+            .filter_map(|p| self.file(&p))
+            .filter(|f| size.is_none_or(|s| f.size == s));
+        let first = found.next()?;
+        found.next().is_none().then_some(first)
+    }
+
+    /// The file of each of `assets` (their paths in the interchange file).
+    pub(crate) fn find_all(&self, assets: &[(&PrimPath, &PrimTree)]) -> Vec<Option<AssetFile>> {
+        at_once(assets, |(old, t)| self.find(old, t))
+    }
+
+    fn find(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
+        let (entry, original) = recorded(old, t, self.doc)?;
+        let size = entry.and_then(|e| e.size);
+        candidates(t, entry, self.doc, self.base, &original)
+            .iter()
+            .find_map(|p| self.file(p))
+            .or_else(|| {
+                let name = file_name(&original);
+                if self.duplicates.contains(&name.to_ascii_lowercase()) {
+                    return None;
+                }
+                let moved = moved_with_project(&original, self.base);
+                let mut there = moved.iter().filter_map(|p| self.file(p));
+                match there.find(|f| size.is_none_or(|s| f.size == s)) {
+                    Some(first) => {
+                        let another = there.any(|f| size.is_none_or(|s| f.size == s));
+                        (!another).then_some(first)
+                    }
+                    None => self.by_name(name, size),
+                }
+            })
+    }
+}
+
+/// The manifest's entry of the asset `t` (at `old` in the file) and the path
+/// its file had; `None` when it has no file.
+fn recorded<'d>(
+    old: &PrimPath,
+    t: &PrimTree,
+    doc: &'d Interchange,
+) -> Option<(Option<&'d AssetEntry>, String)> {
+    let kind = string(t, "kind").unwrap_or_default();
+    if !matches!(kind.as_str(), "footage" | "sequence") {
+        return None;
+    }
+    let entry = doc.assets.iter().find(|e| e.prim == old.as_str());
+    let original = string(t, ORIGINAL).or_else(|| entry.and_then(|e| e.path_absolute.clone()))?;
+    Some((entry, original))
 }
 
 /// Ambiguous source names must never be recovered by basename on initial open.
@@ -78,47 +141,23 @@ fn duplicate_names(doc: &Interchange) -> HashSet<String> {
         .collect()
 }
 
-/// Points the asset `t` (at `old` in the file) at its file, if it has one.
+/// Points the asset `t` (at `old` in the file) at its file, `found` by
+/// [`ProjectSearch::find_all`], if it has one. Whether that may be another file
+/// by now ([`ImportReport::changed_footage`]).
 pub(crate) fn relink(
     t: &mut PrimTree,
     old: &PrimPath,
     doc: &Interchange,
-    search: &ProjectSearch<'_>,
-    project_dir: Option<&Path>,
+    found: Option<AssetFile>,
     report: &mut ImportReport,
-) {
-    let kind = string(t, "kind").unwrap_or_default();
-    if !matches!(kind.as_str(), "footage" | "sequence") {
-        return;
-    }
-    let entry = doc.assets.iter().find(|e| e.prim == old.as_str());
-    let original = string(t, ORIGINAL).or_else(|| entry.and_then(|e| e.path_absolute.clone()));
-    let Some(original) = original else {
-        return;
+) -> bool {
+    let Some((entry, original)) = recorded(old, t, doc) else {
+        return false;
     };
+    let kind = string(t, "kind").unwrap_or_default();
+    let seen = [SIZE, MTIME].map(|a| t.spec.attrs.get(a).cloned());
     let size = entry.and_then(|e| e.size);
-    let unique_name = !search
-        .duplicates
-        .contains(&file_name(&original).to_ascii_lowercase());
-    let found = candidates(t, entry, doc, search.base, &original)
-        .into_iter()
-        .find(|p| p.is_file())
-        .or_else(|| {
-            if !unique_name {
-                return None;
-            }
-            let mut moved = moved_with_project(&original, search.base)
-                .into_iter()
-                .filter(|p| {
-                    p.metadata()
-                        .is_ok_and(|m| m.is_file() && size.is_none_or(|s| m.len() == s))
-                });
-            match moved.next() {
-                Some(path) => moved.next().is_none().then_some(path),
-                None => search.by_name(file_name(&original), size),
-            }
-        });
-    match found.and_then(|p| AssetFile::from_path(&p, project_dir, false).ok()) {
+    match found {
         Some(file) => {
             for op in file.to_ops(&PrimPath::root()) {
                 if let bae_model::Op::SetValue { attr, value, .. } = op {
@@ -133,6 +172,25 @@ pub(crate) fn relink(
                 }
             }
             report.counts.footage_found += 1;
+            // A file of another length is another file: the item keeps what the
+            // project knew of it, so that it is found changed and read again
+            // (as AE does, which reloads no sequences by itself). Its time
+            // alone also changes when it is copied.
+            let recorded = match seen[0].as_ref().and_then(|a| a.value.as_ref()) {
+                Some(Value::Int(length)) => Some(*length),
+                _ => None,
+            };
+            let length = size.and_then(|s| i64::try_from(s).ok()).or(recorded);
+            let changed = kind == "footage" && length != i64::try_from(file.size).ok();
+            if changed && let Some(length) = length {
+                let length = AttrSpec::with_value(Value::Int(length));
+                t.spec.attrs.insert(SIZE.into(), length);
+                match &seen[1] {
+                    Some(time) => t.spec.attrs.insert(MTIME.into(), time.clone()),
+                    None => t.spec.attrs.remove(MTIME),
+                };
+            }
+            changed
         }
         None => {
             // Not where it was for whoever made the project.
@@ -160,6 +218,7 @@ pub(crate) fn relink(
                 "file not found: imported as missing footage (File ▸ Replace Footage relinks it)"
                     .into(),
             );
+            false
         }
     }
 }
@@ -288,26 +347,33 @@ fn moved_with_project(original: &str, base_dir: &Path) -> Vec<PathBuf> {
 
 /// A partial scan cannot establish that a basename is unique.
 fn index_names(dir: &Path) -> Option<HashMap<String, Vec<PathBuf>>> {
-    let mut queue = vec![(dir.to_owned(), 0)];
-    let mut seen = 0;
-    let mut names = HashMap::<String, Vec<PathBuf>>::new();
-    while let Some((d, depth)) = queue.pop() {
-        for e in std::fs::read_dir(&d).ok()? {
+    let seen = AtomicUsize::new(0);
+    let read = |dir: &PathBuf| {
+        let mut out = (Vec::new(), Vec::new());
+        for e in std::fs::read_dir(dir).ok()? {
             let e = e.ok()?;
-            seen += 1;
-            if seen > SEARCH_ENTRIES {
+            if seen.fetch_add(1, Ordering::Relaxed) >= SEARCH_ENTRIES {
                 return None;
             }
-            let p = e.path();
-            let ty = e.file_type().ok()?;
-            if ty.is_dir() {
-                if depth < SEARCH_DEPTH {
-                    queue.push((p, depth + 1));
+            let folder = e.file_type().ok()?.is_dir();
+            if folder { &mut out.0 } else { &mut out.1 }.push(e.path());
+        }
+        Some(out)
+    };
+    let mut names = HashMap::<String, Vec<PathBuf>>::new();
+    let mut folders = vec![dir.to_owned()];
+    for _ in 0..=SEARCH_DEPTH {
+        let mut below = Vec::new();
+        for read in at_once(&folders, read) {
+            let (inner, files) = read?;
+            below.extend(inner);
+            for file in files {
+                if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
+                    names.entry(name.to_owned()).or_default().push(file);
                 }
-            } else if let Some(name) = e.file_name().to_str() {
-                names.entry(name.to_owned()).or_default().push(p);
             }
         }
+        folders = below;
     }
     Some(names)
 }

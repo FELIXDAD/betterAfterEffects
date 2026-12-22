@@ -26,6 +26,7 @@ pub mod gradient;
 mod ids;
 pub mod layer_styles;
 mod op;
+mod parts;
 mod path;
 mod prim;
 pub mod project;
@@ -41,8 +42,8 @@ mod value;
 pub use asset::{AssetFile, AssetResolver, PathMapping, Resolution};
 pub use attr::{AttrSpec, Ease, Expression, Interpolation, Keyframe, KeyframeFlags};
 pub use command::{
-    Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand, UNDO_GROUP,
-    take_undo_group,
+    BY_ITSELF, Command, CommandError, CommandInfo, CommandOutput, CommandRegistry, DynCommand,
+    PREVIEW, UNDO_GROUP, take_by_itself, take_preview, take_undo_group,
 };
 pub use compose::{Opinion, PrimView};
 pub use effect::{
@@ -52,6 +53,7 @@ pub use error::{ModelError, Result, validate_attr_name};
 pub use event::{Change, EditNote, EventOrigin, StageEvent};
 pub use ids::{AuthorId, InvalidId, SublayerId, file_key, is_windows_device_name};
 pub use op::{Edit, Op};
+pub use parts::{UpdateParts, small_blocks, snapshot_as_update};
 pub use path::{PathError, PrimPath, validate_name};
 pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, Specifier};
 pub use project::{
@@ -63,7 +65,7 @@ pub use stage::{
     AE_ID, DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup,
     editable_on_locked_layer,
 };
-pub use sublayer::{Sublayer, SublayerMirror};
+pub use sublayer::{Sublayer, SublayerMirror, export_in_steps};
 pub use text::{
     AnchorGrouping, AutoKern, BaselineDirection, BaselineOption, FillAndStroke, LineOrientation,
     ParagraphStyle, StyleRun, TextDocument, TextJoin, TextStyle,

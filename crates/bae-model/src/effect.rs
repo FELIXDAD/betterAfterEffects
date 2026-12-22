@@ -50,6 +50,21 @@ pub fn is_pseudo(match_name: &str) -> bool {
     match_name.starts_with("Pseudo/")
 }
 
+/// The product whose effect `match_name` names, if BAE leaves it out on
+/// purpose. Its plug-in is not read, and nothing warns that it is missing:
+/// only Effect Controls says so. An instance keeps its data like any effect
+/// BAE does not have.
+///
+/// Cineware renders Cinema 4D files with Maxon's own programs. mocha shape
+/// needs a suite Adobe does not publish (PF AE Private Effect Suite).
+pub fn left_out(match_name: &str) -> Option<&'static str> {
+    match match_name {
+        "CINEMA 4D Effect" => Some("Cineware"),
+        "ISL MochaShapeImporter" => Some("mocha shape"),
+        _ => None,
+    }
+}
+
 /// Parameter kinds (AE `PF_Param_*` superset).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -187,8 +202,31 @@ fn is_zero(n: &i32) -> bool {
 /// Whether effects on a layer of this kind see a composition-sized image
 /// after placement. This also determines the space of authored point values,
 /// for 2D and 3D layers alike. Mask vertices themselves stay layer-local.
-pub fn effects_in_comp_space(kind: &str) -> bool {
-    matches!(kind, "shape" | "text")
+/// Text and shape layers, and `collapsed` ones: pre-comps with Collapse
+/// Transformations and vector footage with Continuously Rasterize on. AE keeps
+/// the points as fractions of that image's size, so its numbers change when
+/// the switch does (AE 26.2.1).
+pub fn effects_in_comp_space(kind: &str, collapsed: bool) -> bool {
+    matches!(kind, "shape" | "text") || collapsed
+}
+
+/// [`effects_in_comp_space`] for the layer `layer` of `stage`.
+pub fn layer_effects_in_comp_space(stage: &crate::Stage, layer: &crate::PrimView<'_>) -> bool {
+    let vector = || {
+        layer
+            .value("source")
+            .and_then(Value::as_prim_ref)
+            .and_then(|s| stage.prim(s))
+            .is_some_and(|s| s.value("kind").and_then(Value::as_str) == Some("vector"))
+    };
+    let on = layer
+        .value("collapse_transformation")
+        .and_then(Value::as_bool)
+        == Some(true);
+    layer
+        .value("kind")
+        .and_then(Value::as_str)
+        .is_some_and(|kind| effects_in_comp_space(kind, on && (kind == "pre_comp" || vector())))
 }
 
 /// Coordinate system of point controls for a layer or one of its children.
@@ -198,12 +236,9 @@ pub fn point_space(stage: &crate::Stage, path: &crate::PrimPath) -> &'static str
         .chain(path.ancestors())
         .find_map(|p| {
             let layer = stage.prim(&p)?;
-            layer.is_a(&PrimType::LAYER).then(|| {
-                layer
-                    .value("kind")
-                    .and_then(Value::as_str)
-                    .is_some_and(effects_in_comp_space)
-            })
+            layer
+                .is_a(&PrimType::LAYER)
+                .then(|| layer_effects_in_comp_space(stage, &layer))
         });
     if in_comp == Some(true) {
         "composition"

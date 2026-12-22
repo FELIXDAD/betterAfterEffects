@@ -423,6 +423,81 @@ fn jsx_render_waits_for_all_output_modules() {
     }
 }
 
+/// A script that waits for another program on the network does not hold up the
+/// UI, and its palette stays. It goes on with the answer, and what it left open
+/// is closed when it ends.
+#[test]
+fn a_script_waits_for_the_network_beside_the_ui() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::time::{Duration, Instant};
+
+    const ANSWER_AFTER: Duration = Duration::from_millis(1500);
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = desktop(dir.path());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let companion = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut lines = BufReader::new(stream);
+        let mut line = String::new();
+        lines.read_line(&mut line).unwrap();
+        std::thread::sleep(ANSWER_AFTER);
+        lines.get_mut().write_all("你好\n".as_bytes()).unwrap();
+        // Until the script closes it.
+        lines.read_to_end(&mut Vec::new()).unwrap();
+        line
+    });
+    let source = format!(
+        r#"var w = new Window("palette", "Companion");
+        w.add("button", undefined, "Ask").onClick = function () {{
+            var s = new Socket();
+            s.timeout = 10;
+            if (!s.open("{address}", "UTF-8")) throw Error(s.error);
+            s.writeln("ping");
+            var name = s.readln();
+            app.project.items.addComp(name || s.error, 100, 100, 1, 1, 25);
+            w.close();
+        }};
+        w.show();"#
+    );
+    let start = |h: &mut Ui, params| {
+        h.state_mut()
+            .dispatch(Invocation::with_params(bae_script::RUN_SCRIPT, params));
+    };
+    let windows = |h: &Ui| {
+        let all = h.state().app.resource::<bae_script::ScriptWindows>();
+        all.unwrap().windows()
+    };
+    start(&mut h, json!({"source": source, "interactive": true}));
+    let palette = windows(&h).pop().expect("the palette");
+    let button = palette.tree["children"][0]["id"].clone();
+    let click = json!({"id": button, "kind": "onClick"});
+    start(&mut h, json!({"window": palette.id, "event": click}));
+    let (begun, mut slowest, mut frames) = (Instant::now(), Duration::ZERO, 0);
+    while let Some(window) = windows(&h).pop() {
+        assert!(begun.elapsed() < Duration::from_secs(30), "no answer");
+        assert_eq!(window.tree["type"], "application");
+        assert_eq!(window.behind.unwrap()["type"], "palette");
+        let frame_began = Instant::now();
+        frame(&mut h);
+        slowest = slowest.max(frame_began.elapsed());
+        frames += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(begun.elapsed() >= ANSWER_AFTER);
+    assert!(
+        frames > 5 && slowest < ANSWER_AFTER / 2,
+        "{frames}: {slowest:?}"
+    );
+    let stage = h.state().doc.stage();
+    let names: Vec<_> = query::comps(stage)
+        .iter()
+        .map(|comp| query::display_name_of(stage, comp))
+        .collect();
+    assert_eq!(names, ["你好"]);
+    assert_eq!(companion.join().unwrap(), "ping\n");
+}
+
 #[test]
 fn jsx_import_and_save_use_the_active_document() {
     // A generated 2-by-1 opaque white RGBA PNG.

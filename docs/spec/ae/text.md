@@ -253,7 +253,7 @@ Conventions used in this file:
   | `strokeWidth` (描边宽度) | float | UNVERIFIED: 1 px | 0 – 1000 (0 is stored as 0.01) | px | |
   | `lineJoinType` (线段连接) | enum | Miter (UNVERIFIED) | Miter `LINE_JOIN_MITER` / Round `LINE_JOIN_ROUND` / Bevel `LINE_JOIN_BEVEL` | — | AE 24.0+ scripting; set via Character panel menu > Line Join |
 
-  - The stroke is centred on the outline: half the width outside, half inside. Caps: glyph outlines are closed so caps do not apply. Miter limit: UNVERIFIED (BAE decision: 4, the common Adobe default).
+  - The stroke is centred on the outline: half the width outside, half inside. Caps: glyph outlines are closed so caps do not apply. Miter limit: 2.5 stroke widths (AE 26.2.1; stroked text in five fonts compared with limits from 1 to 20: only 2.45 to 2.5 leave no corner different). Shapes made from the text get AE's usual Miter Limit of 4.
   - Stroke width scales with layer scale and per-character Scale (it is part of the outline geometry, not a screen-space width).
   - Overlapping contours inside one glyph (e.g. variable-font outlines with overlaps) are stroked as separate contours (UNVERIFIED; BAE decision: remove overlaps before stroking for variable fonts, matching what users expect).
 - **Priority:** P0
@@ -812,7 +812,7 @@ Conventions used in this file:
   ```
   group(c) = c itself | the word containing c (separated by spaces) | its line | all characters
   Character, Word, Line:
-    W = the group's advances, without the tracking after its last character and without spaces at its ends
+    W = the group's advances, without the tracking and kerning after its last character and without spaces at its ends
     x = left of the group + W/2 + GroupingAlignment.x/100 * W/2
     y = baseline + GroupingAlignment.y/100 * (font size + height of its capital H)/2 * vertical scale
         (the largest of the group's characters; Arial: 0.858 of the size)          // y down
@@ -841,13 +841,15 @@ Conventions used in this file:
 ### AE-TXT-050 · Inter-Character Blending (字符间混合)
 
 - **What it does:** Blends each character with the characters drawn before it (within the layer) using a blend mode.
-- **Exact semantics:**
-  - Menu of blend modes, default Normal. Values: the layer blend modes of the Modes column (see compositing-3d-color.md, Blend modes) — UNVERIFIED whether AE lists the full set or a subset.
-  - Characters are composited in text order into a transparent layer buffer: `buffer = blend(char_i over buffer, mode)`; the resulting layer then composites into the comp with the layer's own mode.
-  - Unavailable with per-character 3D.
+- **Exact semantics:** measured in AE 26.2.1 on overlapping characters, all modes.
+  - Menu (its values in brackets; separators are 3, 8, 14, 22 and 25): Normal (1) 正常, Dissolve (2) 溶解, Darken (4) 变暗, Multiply (5) 相乘, Linear Burn (6) 线性加深, Color Burn (7) 颜色加深, Add (9) 相加, Lighten (10) 变亮, Screen (11) 滤色, Linear Dodge (12) 线性减淡, Color Dodge (13) 颜色减淡, Overlay (15) 叠加, Soft Light (16) 柔光, Hard Light (17) 强光, Linear Light (18) 线性光, Vivid Light (19) 亮光, Pin Light (20) 点光, Hard Mix (21) 实色混合, Difference (23) 差值, Exclusion (24) 排除, Hue (26) 色相, Saturation (27) 饱和度, Color (28) 颜色, Luminosity (29) 发光度. The order and values are not those of the Blend Mode of shapes (AE-SHP-005). Not animatable.
+  - Each character, its fill and stroke as one and with its opacity, is blended with what the characters before it left in the layer's own transparent buffer; the layers below do not take part. The result composites with the layer's own mode.
+  - Fill & Stroke = All Fills Over All Strokes (or the other way round): the lower pass is drawn Normal; the characters of the upper pass blend with each other, not with the lower one.
+  - Per-character 3D ignores it.
+  - BAE: Dissolve is drawn Normal, and characters with an animator's Blur do not blend (AE blends them).
 - **Priority:** P2
 - **Owner:** bae-render (+ bae-text)
-- **Notes:** matchName UNVERIFIED (`ADBE Text Character Blend Mode`). Implementation hint: rendering per character into one buffer with a blend per draw breaks Vello batching; only switch to per-character passes when the mode is not Normal.
+- **Notes:** matchName `ADBE Text Character Blend Mode`. Drawn as a shape layer's display list (one layer per character), only when the mode is not Normal.
 
 ### AE-TXT-051 · Variable Font Spacing (变量字体间距)
 
@@ -885,7 +887,7 @@ Conventions used in this file:
 
 - **What it does:** Defines how per-character values are computed from the base layout, all animators and their selector values.
 - **Exact semantics:**
-  - For every animator j and every character i, the selector stack yields a selection value `m_ij` (a 3-vector, components in [-1, 1], AE-TXT-069). For 1-D properties a fixed component is used (lottie-web): Rotation Z → m[2], Y Rotation → m[1], X Rotation → m[0], Opacity / Skew / Stroke Width / Tracking / Fill & Stroke colour → m[0], Skew Axis → m[1]; vector properties use their own components.
+  - For every animator j and every character i, the selector stack yields a selection value `m_ij` (a 3-vector, components in [-1, 1], AE-TXT-069). One-value properties use m[0], all three rotations and Skew Axis too (measured with a Wiggly Selector in AE 26.2.1; lottie-web uses m[2] for Rotation and m[1] for Y Rotation and Skew Axis). Vector properties use their own components, and so do Fill Color and Stroke Color: red m[0], green m[1], blue m[2].
   - Property kinds:
 
     | Kind | Properties | Per-animator update of character value v |
@@ -897,8 +899,7 @@ Conventions used in this file:
   - Animators are processed in timeline order (top first) per property kind; for transforms the order of matrix composition is fixed by kind (AE-TXT-054), so reordering animators changes only interpolative results (colour/opacity) and Character Value.
   - Base values: transforms identity, opacity 100%, colours from the character's TextDocument fill/stroke, stroke width from the TextDocument.
   - Layout-affecting properties (Tracking, Line Spacing, Line Anchor, Character Offset/Value, Variable Font Axes) modify the glyph placement after the TextDocument layout; they never re-break paragraph lines (UNVERIFIED for Character Offset/Value: AE re-measures replaced glyph advances but keeps line breaks).
-  - Opacity quirk: lottie-web computes `o = o + (P*m - o)*m`; Skottie uses the plain lerp `o = lerp(o, P, max(m,0))`. BAE follows the interpolative (Skottie) rule above (UNVERIFIED which matches AE for 0 < m < 1 and P ≠ 0).
-  - Interpolative properties (opacity, fill/stroke colour and opacity) use `max(m, 0)` (Skottie); additive and multiplicative properties use the signed m.
+  - Every kind uses the signed m, the interpolative ones too: opacity 50 % and an animator with Opacity 100 at m = −0.14 give 43 %; a color moves away from the animator's (measured in AE 26.2.1; Skottie stops at 0).
 - **Priority:** P0
 - **Owner:** bae-text (+ bae-anim)
 - **Notes:** Implementation hint: evaluate selectors into an `[N_chars × N_animators] × vec3` buffer, then per property kind a single pass; this vectorizes well (SIMD or a compute shader for very long texts).
@@ -986,9 +987,9 @@ Conventions used in this file:
   | Skew Axis (倾斜轴) | 1D angle | 0x+0° | unbounded | degrees (revolutions + degrees display) |
 
   ```
-  Skew(sk, ax) = R(ax) · [[1, tan(-sk)],[0,1]] · R(-ax)   // lottie-web skewFromAxis(-sk*m, ax*m); positive skew leans tops to the right (UNVERIFIED sign)
+  Skew(sk, ax) = R(-ax) · [[1, tan(-sk)],[0,1]] · R(ax)   // positive skew leans tops to the right; checked against AE 26.2.1 for axes on both sides
   ```
-  - Both values are scaled by the selection (`sk*m[0]`, `ax*m[1]`) in lottie-web; additive across animators.
+  - Both values are scaled by the selection's first component; additive across animators.
 - **Priority:** P1
 - **Owner:** bae-text
 - **Notes:** matchNames `ADBE Text Skew`, `ADBE Text Skew Axis`. Lottie `t.a[].a.sk`, `sa`. Same skew definition as shape group transforms (shapes.md, Group transform).
@@ -1072,7 +1073,7 @@ Conventions used in this file:
   | Stroke Opacity (描边不透明度) | 1D | 100 | 0 – 100 | % | interpolative; stroke only |
   | Stroke Width (描边宽度) | 1D | 0 | UNVERIFIED: 0 – 1000 | px | additive to the TextDocument stroke width; result clamped ≥ 0 |
 
-  - Only characters with a stroke (`applyStroke`) show changes (UNVERIFIED for Stroke Width on unstroked text: AE does not add a stroke).
+  - Text with its stroke off (applyStroke) has one all the same, 0 px wide and fully transparent, in the color it had (black if it never had one): Stroke Width alone, Stroke Color or Stroke Opacity alone show nothing, Stroke Width and Stroke Opacity together draw it (AE 26.2.1). Fill the same: Fill Opacity brings out the document's fill color, Fill Color alone shows nothing.
 - **Priority:** P1
 - **Owner:** bae-text
 - **Notes:** matchNames `ADBE Text Stroke Color`, `ADBE Text Stroke Hue`, `ADBE Text Stroke Saturation`, `ADBE Text Stroke Brightness`, `ADBE Text Stroke Opacity`, `ADBE Text Stroke Width`. Lottie `sc`, `sh`, `ss`, `sb`, `so`, `sw`.
@@ -1122,36 +1123,38 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 - **Owner:** bae-text
 - **Notes:** matchName `ADBE Text Line Spacing`. Lottie `t.a[].a.ls` (not implemented in lottie-web).
 
-### AE-TXT-066 · Character Offset, Character Value and Character Range (字符位移 / 字符值 / 字符范围)
+### AE-TXT-066 · Character Offset, Character Value, Character Range and Character Alignment (字符位移 / 字符值 / 字符范围 / 字符对齐方式)
 
 - **What it does:** Replaces displayed characters by shifting their Unicode values or by a fixed code point, e.g. for "decoder" effects.
-- **Exact semantics:**
+- **Exact semantics:** measured in AE 26.2.1 from rendered frames and, for one animator, `sourceRectAtTime` (which takes only the first of several animators into account; the frame takes them all).
 
   | Property (中文) | Type | Default | Values / Range | Notes |
   |---|---|---|---|---|
-  | Character Range (字符范围) | enum | Preserve Case & Digits (保留大小写及数字) | Preserve Case & Digits / Full Unicode (完整的 Unicode) | added automatically with either property below |
-  | Character Value (字符值) | integer | 0 (UNVERIFIED) | 0 – 0x10FFFF (UNVERIFIED) | replaces the code point |
-  | Character Offset (字符位移) | integer | 0 | unbounded | added to the code point |
+  | Character Alignment (字符对齐方式) | enum | Left or Top (左侧或顶部) | Left or Top / Center (中心) / Right or Bottom (右侧或底部) / Adjust Kerning (调整字偶间距) | added with either property below; not animatable |
+  | Character Range (字符范围) | enum | Preserve Case & Digits (保留大小写及数位) | Preserve Case & Digits / Full Unicode (完整的 Unicode) | the same |
+  | Character Value (字符值) | integer | 0 | 0 – 65535 | 0: none |
+  | Character Offset (字符位移) | integer | 0 | ±65535 | only used while Character Value is 0 |
 
   ```
-  off = round(Σ_j CharacterOffset_j * m_ij)            // UNVERIFIED rounding (AE shows integer steps)
-  if Character Value present and m != 0: cp = CharacterValue    (UNVERIFIED: replacement only when |m| >= 0.5)
-  cp' = cp + off
-  Preserve Case & Digits: wrap within the character's class:
-      'a'..'z' (26), 'A'..'Z' (26), '0'..'9' (10),
-      the 32 ASCII symbols !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ in this order (32; verified in AE 26.2.1:
-      offset 1 turns '/' into ':', '@' into '[', '`' into '{', '~' into '!'; offset 32 changes nothing),
-      other classes (katakana, hiragana, CJK, Hangul, Hebrew...) wrap within their Unicode block (UNVERIFIED; BAE moves them freely);
-      cp' = classStart + mod(cp - classStart + off, classSize)
-  Full Unicode: cp' = cp + off with no wrapping (invalid/unassigned results render as .notdef or nothing, UNVERIFIED)
-  Spaces and line breaks are never changed (UNVERIFIED).
+  near(x) = floor(x + 0.5)
+  for each animator, top to bottom, c the character so far, w its selection (first component):
+    Character Value V != 0:
+      Full Unicode:            c = near(c + (V - c) * w)
+      Preserve Case & Digits:  c = way[near(from + (to - from) * w)]
+          way = c's kind, then V's kind if V > c, else V's kind, then c's kind   (one kind: only it)
+          from, to = where c and V are in way; past its ends c stays
+    else:                      c = c + near(CharacterOffset * w), within c's kind for Preserve Case & Digits (it wraps)
+  kinds: a–z, A–Z, 0–9, the 32 ASCII symbols !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ in this order
   ```
+  - Spaces and line breaks never change. A control character, or no character at all (a code below 0), draws nothing and needs no room.
+  - Outside ASCII, Preserve Case & Digits moves freely in BAE. In AE `é` + 1 is `a`: UNVERIFIED rule.
   - Example from Adobe: offset 5 turns "offset" into "tkkxjy"; value 65 turns "value" into "AAAAA".
-  - The replaced glyph is shaped with the run's font (fallback applies); its advance replaces the original (no reflow of paragraph line breaks, UNVERIFIED).
-  - Universal Text Engine: correct Unicode ranges for Korean and Hebrew (help: "Character Offset identifies the correct Unicode range for Korean and Hebrew").
+  - Where the new character sits: at the left of the old one's room, in its middle or at its right; the characters around it do not move. Adjust Kerning gives it its own advance: the line grows, and in a centered or right-aligned line the drawn end of the last character keeps its place, not the end of its advance. The old text's kerning stays, new pairs are not kerned. A line's only character starts where the old one did, whatever the alignment.
+  - The first animator that changes a character decides how it sits; a later one that changes it again only changes the glyph.
+  - Scale, Rotation and the like turn it about the middle of the old character's advance.
 - **Priority:** P1
 - **Owner:** bae-text
-- **Notes:** matchNames `ADBE Text Character Offset`, `ADBE Text Character Replace` (Character Value), Character Range UNVERIFIED `ADBE Text Character Change Type`. Not in Lottie.
+- **Notes:** matchNames `ADBE Text Character Offset`, `ADBE Text Character Replace` (Character Value), `ADBE Text Character Range`, `ADBE Text Character Change Type` (Character Alignment). Not in Lottie.
 
 ### AE-TXT-067 · Blur animator property (模糊)
 
@@ -1188,22 +1191,23 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 
 - **What it does:** Combines the selectors of one animator, top to bottom, into each unit's selection value.
 - **Exact semantics:**
-  - Mode (模式) menu, order and scripting values: Add (相加) / Subtract (相减) / Intersect (相交) / Min (最小值) / Max (最大值) / Difference (差值). Defaults: Range Selector Add, Wiggly Selector Intersect, Expression Selector UNVERIFIED (Intersect).
+  - Mode (模式) menu, order and scripting values: Add (相加) / Subtract (相减) / Intersect (相交) / Min (最小值) / Max (最大值) / Difference (差值). Defaults: Range Selector Add, Wiggly Selector Intersect (Add when a script adds it), Expression Selector UNVERIFIED (Intersect).
   ```
-  // per character i, per component d in {x,y,z}; s_k = selector k's value in [-1,1] (amount already applied)
-  v = (no selectors) ? 1 : start(mode of first selector)
-  start(Add | Max | Difference) = 0;  start(Subtract | Intersect | Min) = 1        // UNVERIFIED (mask-mode analogy; help: a single Subtract selector "inverts the influence")
-  for k in selectors (top to bottom):
+  // per character i, per component d in {x,y,z}; s_k = selector k's value (amount already applied)
+  rest(s) = (s < 0 ? -1 : 1) - s                                     // what a selector leaves
+  v = (no selectors) ? 1 : (mode of first selector = Subtract) ? rest(s_1) : s_1
+  for k in the selectors after it (top to bottom):
      Add:        v = v + s_k
-     Subtract:   v = v - s_k
+     Subtract:   v = v * rest(s_k)
      Intersect:  v = v * s_k
      Min:        v = min(v, s_k)
      Max:        v = max(v, s_k)
-     Difference: v = |v - s_k|                                      // UNVERIFIED
-     v = clamp(v, -1, 1)                                             // Skottie clamps Add to [-1,1]
+     Difference: v = |v - s_k|
+     v = clamp(v, -1, 1)
   m_i = v
   ```
-  - Only Add is verified by a reference implementation (Skottie); lottie-web ignores modes and multiplies by Amount only. All other formulas are UNVERIFIED and need AE measurements.
+  - Measured in AE 26.2.1: every mode for the first and for the second selector with Amounts 100, 80, 50, 0, -60 and -100 in all pairs, and with a Wiggly Selector as either. The first selector is not limited: a Wiggly Selector alone goes past ±100 %.
+  - A character the first selector does not count (a space, Based On characters without spaces) starts at 0 (Add, Max, Difference) or 1 (Subtract, Intersect, Min): UNVERIFIED.
   - Each selector's own value is a 3-vector: Range selectors give the same value in all components; Wiggly (Lock Dimensions off) and Expression selectors can differ per component.
 - **Priority:** P0 (Add, single selector); P1 (other modes, multiple selectors)
 - **Owner:** bae-text
@@ -1272,7 +1276,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   // i = unit index (0-based), unit cell = [i, i+1), centre c = i + 0.5; s,e from AE-TXT-070; E() = ease curve (AE-TXT-073)
   Square:     cov = overlap length of [i, i+1) with [s, e], clamped to [0,1]   // partial coverage at fractional s/e
               (lottie-web: if i >= floor(s): cov = clamp(i < s ? min(e,1)-(s-i) : e-i, 0, 1) ... equivalent for e >= s+1)
-              cov = E(cov); then Smoothness (below)
+              Smoothness (below), then E()
   Ramp Up:    e == s ? (i >= e ? 1 : 0) : clamp((c - s)/(e - s), 0, 1);  then E()
   Ramp Down:  e == s ? (i >= e ? 0 : 1) : 1 - clamp((c - s)/(e - s), 0, 1);  then E()
   Triangle:   e == s ? 0 : u = clamp((c - s)/(e - s), 0, 1); tri = u < 0.5 ? 2u : 2 - 2u;  then E()
@@ -1284,7 +1288,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
      else: thr = 0.5 - sm/2;  v = v < thr ? 0 : min((v - thr)/max(sm, 1e-8), 1)
      (sm = 0: hard step — a unit is selected iff at least half its cell is inside [s,e])
   ```
-  - These are lottie-web's formulas (reference reproducing AE). Skottie uses cubic approximations for Round (`(0,.5),(.5,1)`) and Smooth (`(.5,0),(.5,1)`) and implements Smoothness by widening the range edges by `sm/2` units with a linear ramp; both agree at Smoothness 100% and 0%. UNVERIFIED which of the two matches AE at intermediate smoothness; BAE decision: use lottie-web formulas and add AE reference tests.
+  - These are lottie-web's formulas (reference reproducing AE). Skottie uses cubic approximations for Round (`(0,.5),(.5,1)`) and Smooth (`(.5,0),(.5,1)`) and implements Smoothness by widening the range edges by `sm/2` units with a linear ramp; both agree at Smoothness 100% and 0%. AE 26.2.1 follows lottie-web's Smoothness, but applies it before the ease (measured at Smoothness 100, 50 and 0 % with Ease Low 0 and 100 %).
 - **Priority:** P0 (Square, Ramp Up/Down); P1 (Triangle, Round, Smooth, Smoothness < 100)
 - **Owner:** bae-text
 - **Notes:** Shape names in Lottie enum: 1 Square, 2 Ramp Up, 3 Ramp Down, 4 Triangle, 5 Round, 6 Smooth.
@@ -1331,8 +1335,8 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Parameter (中文) | Type | Default | Range | Units |
   |---|---|---|---|---|
   | Mode (模式) | enum | Intersect (相交) | AE-TXT-069 | — |
-  | Max Amount (最大量) | 1D | 50% | -100 – 100 | % |
-  | Min Amount (最小量) | 1D | -50% | -100 – 100 | % |
+  | Max Amount (最大量) | 1D | 100% | -100 – 100 | % |
+  | Min Amount (最小量) | 1D | -100% | -100 – 100 | % |
   | Based On (依据) | enum | Characters | as AE-TXT-071 | — |
   | Wiggles/Second (摇摆/秒) | 1D | 2.0 | 0 – UNVERIFIED max | Hz |
   | Correlation (关联) | 1D | 50% | 0 – 100 | % |
@@ -1342,20 +1346,24 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Random Seed (随机植入) | integer | 0 | — | — |
 
   ```
-  // UNVERIFIED model (AE's noise is proprietary); smooth 1-D noise n(x) in [-1,1]
-  for unit i, component d (d fixed to 0 when Lock Dimensions is on):
-     phase_t = time * WigglesPerSecond + TemporalPhase/360
-     shared  = n(seed, d, phase_t)
-     own     = n(seed, d, i, phase_t + i * SpatialPhase/360)
-     w       = Correlation * shared + (1 - Correlation) * own          // 100%: all units identical; 0%: independent
-     sel     = Min + (w + 1)/2 * (Max - Min)                            // in [-1,1] after /100
+  // N(a, b, c): the noise of the noise() expression without its offsets (expressions-compat.md)
+  u = (layer time + 0.761234) * WigglesPerSecond + TemporalPhase/360
+  v = 0.47512 + SpatialPhase/360 + i * step(Correlation)                // unit i from 0
+  w = 0.17312 + 0.1352758951882704 * seed
+  Random Seed 0:  u += 0.56423;  v += 0.15423;  seed = 1769968 + 2500 * animator + selector   // both from 0
+  step(c) = 1 - c                              for c >= 50 %
+          = 0.5 + (0.5 - c) * 5.5468           below
+  x = N(u, v, w);  y = N(w, u, v + 0.3957104982);  z = N(w, v + 2 * 0.3957104982, u)
+  sel = (Min + Max)/2 + (Max - Min)/2 * (x, y, z)                       // Lock Dimensions: x for all three
   ```
-  - Negative values push properties the other way (e.g. negative scale delta); this is why Min Amount defaults to -50%.
-  - Lock Dimensions: the same random value for x, y, z (useful for uniform Scale wiggle).
-  - Seed 0: derived from the selector/animator (as Range randomize).
+  - Measured in AE 26.2.1 by where `sourceRectAtTime` finds a character whose Position the selector moves: rate, both phases, Correlation 0–100 %, characters 1, 2, 3 and 6, seeds 1–10000, seed 0 of five animators with four selectors, Amounts, Lock Dimensions, all within 1e-10. z from rendered frames of per-character 3D text (within 1e-3, the measurement's).
+  - The noise is mostly within ±1 but reaches about ±1.3: a Wiggly Selector alone goes past its Min and Max Amount.
+  - The clock is the layer's: moving the layer moves its wiggle along, and stretch slows it (seen in rendered frames; the time `sourceRectAtTime` takes is on that clock too).
+  - Wiggles/Second and Correlation hold each keyframe's value until the next one, whatever its interpolation. The phases, Amounts and Random Seed (rounded) follow their keyframes.
+  - The layer does not matter for seed 0.
 - **Priority:** P1
 - **Owner:** bae-text (+ bae-anim)
-- **Notes:** matchName `ADBE Text Wiggly Selector`; child matchNames UNVERIFIED (`ADBE Text Wiggly Max Amount`, `ADBE Text Wiggly Min Amount`, `ADBE Text Range Type2`, `ADBE Text Temporal Freq`, `ADBE Text Character Correlation`, `ADBE Text Temporal Phase`, `ADBE Text Spatial Phase`, `ADBE Text Wiggly Lock Dim`, `ADBE Text Wiggly Random Seed`). Not exported by bodymovin. BAE decision: reuse the expression `wiggle()` noise generator (transform-keyframes-expressions.md, wiggle) so wiggly text and wiggle expressions look alike.
+- **Notes:** matchName `ADBE Text Wiggly Selector`; child matchNames (`ADBE Text Wiggly Max Amount`, `ADBE Text Wiggly Min Amount`, `ADBE Text Range Type2`, `ADBE Text Temporal Freq`, `ADBE Text Character Correlation`, `ADBE Text Temporal Phase`, `ADBE Text Spatial Phase`, `ADBE Text Wiggly Lock Dim`, `ADBE Text Wiggly Random Seed`). Not exported by bodymovin.
 
 ### AE-TXT-076 · Expression Selector (表达式选择器)
 
@@ -1547,6 +1555,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   - Baseline of vertical text = centre axis of the characters (the type-tool pointer's line marks it). Leading advances columns to the left; paragraph alignment Left/Center/Right maps to Top/Center/Bottom; indents left/right map to top/bottom.
   - Paragraph box: columns wrap at the box height; overflow at the left edge.
   - Animators: Position x/y stay in layer axes (not rotated with the flow, UNVERIFIED); Tracking adds space along the column.
+  - Where characters stand (AE 26.2.1, `sourceRectAtTime`): upright ones are centred on the column; a sideways letter's baseline is half its font's capital height (`H`) to the left of the centre. An upright letter of a font without vertical metrics has its baseline 0.5 em plus that half height below the top of its cell. The first column of a box is `d` height − half `H` height of its largest font from the right edge; a column (the first one too) shows only while 0.45 of the `d` height fits to the left of its centre. Horizontal Scale is the screen's horizontal one and Vertical Scale the screen's vertical one, for sideways letters too; Vertical Scale changes the advance along the column, not Tracking. Tate-chu-yoko keeps the width of its characters however many they are.
 - **Priority:** P2 — vertical text is occasional for Chinese users.
 - **Owner:** bae-text
 - **Notes:** Scripting `lineOrientation` (24.2), `baselineDirection` (24.0). Not in Lottie.
@@ -1556,7 +1565,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 - **What it does:** Sets a short run of horizontal characters (e.g. 2-digit numbers) upright as one block within a vertical line.
 - **Exact semantics:**
   - Character panel menu > Tate-Chuu-Yoko toggles it for the selected characters; scripting `baselineDirection = BASELINE_VERTICAL_CROSS_STREAM` (AE 24.0).
-  - The run is laid out horizontally, centred on the column axis, occupying one em of column advance (compressed horizontally if wider than 1 em, UNVERIFIED: AE scales it to fit; Adobe calls this kumimoji / renmoji).
+  - The run is laid out horizontally, centred on the column axis, occupying one em of column advance (at its own width, also when wider than 1 em: AE 26.2.1).
   - The run remains editable and stylable; for animators each character remains a separate unit (UNVERIFIED).
 - **Priority:** P2
 - **Owner:** bae-text
@@ -1637,7 +1646,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Anchor Point Grouping | `ADBE Text Anchor Point Option` | UNVERIFIED |
   | Grouping Alignment | `ADBE Text Anchor Point Align` | yes |
   | Fill & Stroke | `ADBE Text Render Order` | yes (scripting guide, TextDocument.strokeOverFill) |
-  | Inter-Character Blending | `ADBE Text Character Blend Mode` | UNVERIFIED |
+  | Inter-Character Blending | `ADBE Text Character Blend Mode` | yes |
   | Variable Font Spacing | `ADBE Text Variable Font Spacing` | yes |
   | Animators / Animator | `ADBE Text Animators` / `ADBE Text Animator` | yes |
   | Selectors | `ADBE Text Selectors` | yes |
@@ -1656,7 +1665,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Fill Color, Hue, Saturation, Brightness, Opacity | `ADBE Text Fill Color`, `ADBE Text Fill Hue`, `ADBE Text Fill Saturation`, `ADBE Text Fill Brightness`, `ADBE Text Fill Opacity` | yes |
   | Stroke Color, Hue, Saturation, Brightness, Opacity, Width | `ADBE Text Stroke Color`, `ADBE Text Stroke Hue`, `ADBE Text Stroke Saturation`, `ADBE Text Stroke Brightness`, `ADBE Text Stroke Opacity`, `ADBE Text Stroke Width` | yes |
   | Line Anchor / Tracking Type / Tracking Amount | `ADBE Text Line Anchor` / `ADBE Text Track Type` / `ADBE Text Tracking Amount` | yes |
-  | Character Value / Character Offset / Character Range | `ADBE Text Character Replace` / `ADBE Text Character Offset` / `ADBE Text Character Change Type` | yes / yes / UNVERIFIED |
+  | Character Value / Character Offset / Character Range / Character Alignment | `ADBE Text Character Replace` / `ADBE Text Character Offset` / `ADBE Text Character Range` / `ADBE Text Character Change Type` | yes / yes / yes / yes |
   | Line Spacing / Blur | `ADBE Text Line Spacing` / `ADBE Text Blur` | yes |
   | Wiggly children | `ADBE Text Wiggly Max Amount`, `ADBE Text Wiggly Min Amount`, `ADBE Text Temporal Freq`, `ADBE Text Character Correlation`, `ADBE Text Temporal Phase`, `ADBE Text Spatial Phase`, `ADBE Text Wiggly Lock Dim`, `ADBE Text Wiggly Random Seed` | UNVERIFIED |
   | Expression selector Amount | `ADBE Text Expressible Amount` | UNVERIFIED |

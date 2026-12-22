@@ -50,6 +50,16 @@ impl AttrSpec {
         !self.keyframes.is_empty()
     }
 
+    /// Scales the points of the attribute (see [`Keyframe::scale_points`]).
+    pub fn scale_points(&mut self, by: [f64; 2]) {
+        if let Some(v) = &mut self.value {
+            v.scale_points(by);
+        }
+        for k in self.keyframes.values_mut() {
+            k.scale_points(by);
+        }
+    }
+
     /// Time span whose evaluated value depends on the keyframe at `t`: from the previous
     /// keyframe to the next one (open-ended at the first/last keyframe).
     pub fn keyframe_influence(&self, t: Time) -> crate::time::TimeRange {
@@ -188,6 +198,24 @@ fn is_zero(v: &u8) -> bool {
 }
 
 impl Keyframe {
+    /// Scales a point or path: x by the first factor, y, z and a point's
+    /// speed by the second. AE keeps points as such fractions of a layer's
+    /// size, so this is what a new size does to them (AE 26.2.1).
+    pub fn scale_points(&mut self, by: [f64; 2]) {
+        self.value.scale_points(by);
+        for [x, y, z] in [&mut self.spatial_in, &mut self.spatial_out]
+            .into_iter()
+            .flatten()
+        {
+            (*x, *y, *z) = (*x * by[0], *y * by[1], *z * by[1]);
+        }
+        if matches!(self.value, Value::Vec2(_) | Value::Vec3(_)) {
+            for e in self.ease_in.iter_mut().chain(&mut self.ease_out) {
+                e.speed *= by[1];
+            }
+        }
+    }
+
     /// A linear keyframe with AE defaults.
     pub fn linear(value: impl Into<Value>) -> Self {
         Keyframe {

@@ -70,6 +70,35 @@ pub enum ValueType {
 }
 
 impl Value {
+    /// Scales a point or path: x by the first factor, y and z by the second
+    /// (to a billionth, so that 150 of 300 is 250 of 500). Other values stay.
+    pub fn scale_points(&mut self, [sx, sy]: [f64; 2]) {
+        let scale = |v: &mut f64, by: f64| *v = (*v * by * 1e9).round() / 1e9;
+        match self {
+            Value::Vec2([x, y]) => {
+                scale(x, sx);
+                scale(y, sy);
+            }
+            Value::Vec3([x, y, z]) => {
+                scale(x, sx);
+                scale(y, sy);
+                scale(z, sy);
+            }
+            Value::Bezier(path) => {
+                for [x, y] in path
+                    .vertices
+                    .iter_mut()
+                    .chain(&mut path.in_tangents)
+                    .chain(&mut path.out_tangents)
+                {
+                    scale(x, sx);
+                    scale(y, sy);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub fn value_type(&self) -> ValueType {
         match self {
             Value::Float(_) => ValueType::Float,

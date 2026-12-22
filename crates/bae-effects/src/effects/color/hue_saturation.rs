@@ -330,6 +330,21 @@ impl TargetEffect for HueSaturation {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
+        // Written for full resolution: run on the input's texels.
+        crate::target::in_texel_space(target, p, input, roi, |target, input, roi| {
+            self.encode_texels(target, p, input, roi)
+        })
+    }
+}
+
+impl HueSaturation {
+    fn encode_texels(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
         let roi = roi.intersect(&input.rect);
         let float = p.float;
         let p = Params::new(&self.0, p);

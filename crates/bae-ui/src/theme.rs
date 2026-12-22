@@ -23,6 +23,8 @@ pub mod color {
     pub const TITLE_BAR: Color32 = rgb(0x22, 0x28, 0x2b);
     /// The line under AE's title bar.
     pub const TITLE_LINE: Color32 = rgb(0x23, 0x23, 0x23);
+    /// A floating panel window's title bar (AE 26.2.1 on macOS).
+    pub const FLOATING_BAR: Color32 = rgb(0x2c, 0x2a, 0x2b);
     pub const TITLE_TEXT: Color32 = rgb(0x9e, 0xa4, 0xa7);
     /// 1px highlight along the top edge of the title bar.
     pub const TITLE_HIGHLIGHT: Color32 = rgb(0x4d, 0x54, 0x57);

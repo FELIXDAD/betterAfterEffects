@@ -109,6 +109,8 @@ pub struct Stage {
     undo_limit: usize,
     subscribers: Vec<(SubscriptionId, Subscriber)>,
     next_subscription: u64,
+    /// A preview is shown ([`Stage::preview`]).
+    previewing: bool,
 }
 
 impl std::fmt::Debug for Stage {
@@ -181,6 +183,19 @@ impl Stage {
         Self::from_sublayers(vec![Sublayer::new(SublayerId::root())]).expect("one sublayer")
     }
 
+    /// The project as it is now, only for reading, for another thread: the
+    /// prims are shared ([`Sublayer::mirror`]), nothing is decoded, and edits
+    /// here go on meanwhile.
+    pub fn reading_copy(&self) -> Self {
+        let layers = self.sublayers().map(|l| Sublayer::from_mirror(l.mirror()));
+        let mut copy = Self::from_sublayers(layers.collect()).expect("they are a stage's");
+        let attached = self.externals.iter();
+        copy.externals = attached
+            .map(|(key, stage)| (key.clone(), stage.reading_copy()))
+            .collect();
+        copy
+    }
+
     /// A stage over loaded sublayers, strongest first. The weakest one becomes the
     /// edit target.
     pub fn from_sublayers(sublayers: Vec<Sublayer>) -> Result<Self> {
@@ -208,6 +223,7 @@ impl Stage {
             undo_limit: DEFAULT_UNDO_LIMIT,
             subscribers: Vec::new(),
             next_subscription: 0,
+            previewing: false,
             externals: FxHashMap::default(),
             ref_index: None,
             edits: 0,
@@ -291,6 +307,7 @@ impl Stage {
 
     /// Add a loaded sublayer at `index` in the stack (0 = strongest).
     pub fn insert_sublayer(&mut self, sublayer: Sublayer, index: usize) -> Result<StageEvent> {
+        self.end_preview();
         let id = sublayer.id().clone();
         if let Some(existing) = self.sublayer_sharing_files(&id) {
             return Err(ModelError::SublayerExists(existing.clone()));
@@ -302,6 +319,7 @@ impl Stage {
 
     /// Remove a sublayer from the stack. The last remaining sublayer cannot be removed.
     pub fn remove_sublayer(&mut self, id: &SublayerId) -> Result<(Sublayer, StageEvent)> {
+        self.end_preview();
         self.check_in_stack(id)?;
         if self.stack.len() == 1 {
             return Err(ModelError::NotInStack(id.clone()));
@@ -316,6 +334,7 @@ impl Stage {
 
     /// Move a sublayer to `index` in the stack (0 = strongest).
     pub fn move_sublayer(&mut self, id: &SublayerId, index: usize) -> Result<StageEvent> {
+        self.end_preview();
         self.check_in_stack(id)?;
         self.stack.retain(|s| s != id);
         self.stack.insert(index.min(self.stack.len()), id.clone());
@@ -428,7 +447,60 @@ impl Stage {
     where
         E: From<ModelError>,
     {
+        self.end_preview();
         self.transact_inner(author, label, None, f)
+    }
+
+    /// Shows what `f` would change without changing the project: a dialog's
+    /// live preview. The documents stay as they are, so nothing of it is
+    /// saved, synced to others or undone, until [`Stage::end_preview`] takes
+    /// it back. Another call adds to the preview. A real step, undo, redo or
+    /// import takes it back first; whoever previews shows it again.
+    pub fn preview<R, E>(
+        &mut self,
+        author: &AuthorId,
+        allow: &dyn Fn(&SublayerId) -> bool,
+        f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<R, E>,
+    ) -> std::result::Result<(R, StageEvent), E>
+    where
+        E: From<ModelError>,
+    {
+        if !self.previewing {
+            self.previewing = true;
+            for layer in self.sublayers.values_mut() {
+                layer.begin_preview();
+            }
+        }
+        self.transact_inner(author, "", Some(allow), f)
+    }
+
+    /// Whether a preview is shown.
+    pub fn has_preview(&self) -> bool {
+        self.previewing
+    }
+
+    /// Shows the project itself again; `None` without a preview.
+    pub fn end_preview(&mut self) -> Option<StageEvent> {
+        if !std::mem::take(&mut self.previewing) {
+            return None;
+        }
+        let mut changes = Vec::new();
+        let mut touched = Vec::new();
+        for id in &self.stack {
+            let layer = self.sublayers.get_mut(id).expect("in stack");
+            let back = layer.end_preview();
+            if !back.is_empty() {
+                touched.push(id.clone());
+                changes.extend(back);
+            }
+        }
+        Some(self.publish(StageEvent {
+            origin: EventOrigin::Preview,
+            author: None,
+            sublayers: touched,
+            changes,
+            notes: Vec::new(),
+        }))
     }
 
     /// The project as it is now in new documents: nothing that was changed or
@@ -483,6 +555,7 @@ impl Stage {
     where
         E: From<ModelError>,
     {
+        self.end_preview();
         self.transact_inner(author, label, Some(allow), f)
     }
 
@@ -534,6 +607,16 @@ impl Stage {
                     notes,
                     ..
                 } = tx;
+                if self.previewing {
+                    let event = self.publish(StageEvent {
+                        origin: EventOrigin::Preview,
+                        author: Some(author.clone()),
+                        sublayers: touched,
+                        changes,
+                        notes: Vec::new(),
+                    });
+                    return Ok((r, event));
+                }
                 let label = undo_label.as_deref().unwrap_or(label);
                 let event = self.finish(
                     author,
@@ -556,7 +639,9 @@ impl Stage {
                         let _ = layer.apply(&edit.op);
                     }
                 }
-                self.commit_layers(&touched, author, &format!("rollback: {label}"), &[]);
+                if !self.previewing {
+                    self.commit_layers(&touched, author, &format!("rollback: {label}"), &[]);
+                }
                 Err(e)
             }
         }
@@ -697,20 +782,6 @@ impl Stage {
         self.replay(author, false)
     }
 
-    /// Takes back `author`'s last step when it is of `group` (the live
-    /// preview of a dialog that was cancelled): undone like [`Stage::undo`],
-    /// but leaving nothing to redo. `None` when the last step is another one.
-    pub fn revert_group(&mut self, author: &AuthorId, group: UndoGroup) -> Option<StageEvent> {
-        if self.undo.get(author)?.last()?.group != Some(group) {
-            return None;
-        }
-        let event = self.replay(author, true);
-        if let Some(redo) = self.redo.get_mut(author) {
-            redo.pop();
-        }
-        event
-    }
-
     pub fn can_undo(&self, author: &AuthorId) -> bool {
         self.undo.get(author).is_some_and(|s| !s.is_empty())
     }
@@ -729,6 +800,7 @@ impl Stage {
     }
 
     fn replay(&mut self, author: &AuthorId, undo: bool) -> Option<StageEvent> {
+        self.end_preview();
         let source = if undo { &mut self.undo } else { &mut self.redo };
         let entry = source.get_mut(author)?.pop()?;
         let mut inverse = Vec::new();
@@ -773,6 +845,7 @@ impl Stage {
         sublayer: &SublayerId,
         blobs: &[Vec<u8>],
     ) -> Result<StageEvent> {
+        self.end_preview();
         let layer = self
             .sublayers
             .get_mut(sublayer)
@@ -791,6 +864,7 @@ impl Stage {
     /// a background reader's) to `mirror`, a later or earlier mirror of the
     /// same sublayer, and publishes what changed.
     pub fn set_mirror(&mut self, mirror: crate::SublayerMirror) -> Result<StageEvent> {
+        self.end_preview();
         let sublayer = mirror.id().clone();
         let layer = self
             .sublayers
@@ -807,6 +881,7 @@ impl Stage {
     }
 
     pub fn import_updates(&mut self, sublayer: &SublayerId, bytes: &[u8]) -> Result<StageEvent> {
+        self.end_preview();
         let layer = self
             .sublayers
             .get_mut(sublayer)
@@ -1523,6 +1598,10 @@ impl Transaction<'_> {
     /// any sublayer); the stack change is emitted as a separate event.
     pub fn create_sublayer(&mut self, id: SublayerId, index: usize) -> Result<()> {
         self.check_write(&id)?;
+        if self.stage.previewing {
+            // A sublayer is a document: a preview makes none.
+            return Err(ModelError::WriteDenied(id));
+        }
         self.memo.clear();
         self.stage.create_sublayer(id, index).map(|_| ())
     }

@@ -43,6 +43,7 @@ mod common;
 pub mod effects;
 pub use categories::matte::fill::content_aware_fill;
 mod gpu;
+mod ink;
 mod module;
 mod obsolete;
 mod params;
@@ -192,12 +193,14 @@ impl Builtin {
         if let Some(alias) = &self.alias {
             return alias.clone();
         }
-        match &self.implementation {
+        let effect: Arc<dyn Effect> = match &self.implementation {
             Implementation::Declarative(fx) => fx.clone(),
-            Implementation::Rust(fx) => {
-                let fx: Arc<dyn TargetEffect> = fx.clone();
-                Arc::new(Forward(fx))
-            }
+            Implementation::Rust(fx) => fx.clone(),
+        };
+        if ink::draws_from_ink(&self.info.match_name) {
+            Arc::new(ink::FromInk(effect))
+        } else {
+            effect
         }
     }
 
@@ -244,127 +247,6 @@ impl Builtin {
         } else {
             render(params)
         }
-    }
-}
-
-/// `Arc<dyn TargetEffect>` as `Arc<dyn Effect>` (no trait upcasting needed).
-struct Forward(Arc<dyn TargetEffect>);
-
-impl Effect for Forward {
-    fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
-        self.0.filters_transformed_vectors(instance)
-    }
-
-    fn repeats_edges(&self, instance: &bae_render::RenderEffect) -> bool {
-        self.0.repeats_edges(instance)
-    }
-
-    fn scene_lights(&self, p: &EffectParams<'_>) -> bool {
-        self.0.scene_lights(p)
-    }
-
-    fn def(&self) -> &EffectDef {
-        self.0.def()
-    }
-
-    fn renders_pixels(&self) -> bool {
-        self.0.renders_pixels()
-    }
-
-    fn resolve_alias(
-        &self,
-        instance: &bae_render::RenderEffect,
-    ) -> Option<(Arc<dyn Effect>, bae_render::RenderEffect)> {
-        self.0.resolve_alias(instance)
-    }
-
-    fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
-        self.0.output_bounds(params, input)
-    }
-
-    fn input_roi(&self, params: &EffectParams<'_>, output_roi: IRect) -> IRect {
-        self.0.input_roi(params, output_roi)
-    }
-
-    fn required_input(&self, params: &EffectParams<'_>, output: IRect, available: IRect) -> IRect {
-        self.0.required_input(params, output, available)
-    }
-
-    fn uses_scene(&self, p: &EffectParams<'_>) -> bool {
-        self.0.uses_scene(p)
-    }
-
-    fn uses_comp_layers(&self) -> bool {
-        self.0.uses_comp_layers()
-    }
-
-    fn parameter_times(&self, p: &EffectParams<'_>) -> Vec<bae_model::Time> {
-        self.0.parameter_times(p)
-    }
-
-    fn parameter_keys(&self) -> bool {
-        self.0.parameter_keys()
-    }
-    fn parameter_ids(&self) -> &'static [u32] {
-        self.0.parameter_ids()
-    }
-    fn integrated_parameters(&self) -> &'static [u32] {
-        self.0.integrated_parameters()
-    }
-    fn feedback_source(
-        &self,
-        p: &EffectParams<'_>,
-        stack: &[bae_render::RenderEffect],
-    ) -> Option<bae_model::PrimPath> {
-        self.0.feedback_source(p, stack)
-    }
-
-    fn full_surface(&self) -> bool {
-        self.0.full_surface()
-    }
-
-    fn varies_with_time(&self, params: &EffectParams<'_>) -> bool {
-        self.0.varies_with_time(params)
-    }
-
-    fn layer_dependencies(
-        &self,
-        params: &EffectParams<'_>,
-    ) -> Vec<bae_render::effect::LayerDependency> {
-        self.0.layer_dependencies(params)
-    }
-
-    fn accepts_aligned_layer_roi(&self) -> bool {
-        self.0.accepts_aligned_layer_roi()
-    }
-
-    fn mask_dependencies(&self, params: &EffectParams<'_>) -> Vec<bae_render::effect::MaskSelect> {
-        self.0.mask_dependencies(params)
-    }
-
-    fn path_dependencies(
-        &self,
-        params: &EffectParams<'_>,
-    ) -> Option<bae_render::effect::MaskSelect> {
-        self.0.path_dependencies(params)
-    }
-
-    fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
-        self.0.premultiplies_input(params, input)
-    }
-
-    fn parameter_sample_times(&self, params: &EffectParams<'_>) -> Vec<bae_model::Time> {
-        self.0.parameter_sample_times(params)
-    }
-
-    fn render(
-        &self,
-        ctx: &mut bae_render::EncodeContext<'_>,
-        params: &EffectParams<'_>,
-        input: &GpuImage,
-        output_roi: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        self.0.encode(ctx, params, input, output_roi)
     }
 }
 
@@ -477,6 +359,7 @@ pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(),
                     if i >= total {
                         break;
                     }
+                    bae_gpu::warm_up::give_way();
                     let result = match modules.get(i) {
                         Some(warm) => warm(&rt, format),
                         None => declarative[i - modules.len()].prewarm(gpu, format),

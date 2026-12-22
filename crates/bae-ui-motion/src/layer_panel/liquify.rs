@@ -203,7 +203,7 @@ impl Editor {
                     .and_then(Value::as_prim_ref)
                     .and_then(|p| layer.masks.iter().find(|m| m.path == *p && m.shape.closed))
                     .cloned();
-                let to_mask = if bae_model::effect::effects_in_comp_space(layer.kind.as_str()) {
+                let to_mask = if layer.effects_in_comp_space() {
                     crate::viewer::mask_matrix(comp, layer, None).inverse()
                 } else {
                     DMat4::IDENTITY

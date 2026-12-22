@@ -410,6 +410,31 @@ const ZH: &[(&str, &str)] = &[
         "The last action failed: {reason}",
         "上一个操作失败：{reason}",
     ),
+    // Plug-ins that could not be loaded: the line and the box behind it
+    (crate::plugin_failures::ONE, "1 个插件没能载入"),
+    (crate::plugin_failures::MANY, "{n} 个插件没能载入"),
+    (crate::plugin_failures::DETAILS, "查看原因"),
+    (
+        crate::plugin_failures::INTRO,
+        "BAE 会照常运行，只是用不了下面这些插件；用到它们的图层会显示成没有加这个效果的样子。",
+    ),
+    (
+        crate::plugin_failures::BLOCKED,
+        "它是下载来的，被 macOS 拦住了。请到“系统设置 > 隐私与安全性”里允许它，然后重新启动 BAE。",
+    ),
+    (
+        crate::plugin_failures::CRASHED,
+        "BAE 读取它的效果时它崩溃了。下次启动时会再试一次。",
+    ),
+    (
+        crate::plugin_failures::GAVE_UP,
+        "BAE 每次读取它的效果时它都崩溃，所以不再载入。更新这个插件或更新 BAE 后会再试。",
+    ),
+    (
+        crate::plugin_failures::LACKS,
+        "它没能启动。它要用 After Effects 的这些接口，BAE 还没有：{suites}。更新这个插件或更新 BAE 后会再试。",
+    ),
+    (crate::plugin_failures::MORE, "另外还有 {n} 个。"),
     // Status bar: plugin problems (bae-plugin notices)
     (
         "Plugin {plugin} could not be loaded and is disabled: {detail}",
@@ -449,10 +474,6 @@ const ZH: &[(&str, &str)] = &[
     (
         "a parameter of the effect “{effect}”",
         "效果“{effect}”的一个参数",
-    ),
-    (
-        "the disabled expression on {property}",
-        "{property} 上已停用的表达式",
     ),
     (
         "the variable-width feather of the mask “{mask}”",
@@ -632,6 +653,21 @@ mod tests {
             ]
             .map(|kind| crate::ui::plugin_notice_template(kind).to_owned()),
         );
+        {
+            use crate::plugin_failures as p;
+            let texts = [
+                p::ONE,
+                p::MANY,
+                p::DETAILS,
+                p::INTRO,
+                p::BLOCKED,
+                p::CRASHED,
+                p::GAVE_UP,
+                p::LACKS,
+                p::MORE,
+            ];
+            strings.extend(texts.map(String::from));
+        }
         let missing: Vec<_> = strings
             .iter()
             .filter(|s| !i18n::has_translation(s))

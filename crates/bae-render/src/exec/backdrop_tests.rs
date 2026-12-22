@@ -1,6 +1,6 @@
-//! Composite passes shared by layers that read the backdrop (when nothing
-//! drawn before them in the pass touches their bounds) against one pass per
-//! such layer: the same bits, in every order, with track mattes and
+//! Layers that read the backdrop where they draw, or from copies in shared
+//! passes (when nothing drawn before them in the pass touches their bounds),
+//! against a copy and a pass per such layer: the same bits, in every order, with track mattes and
 //! adjustment layers between them.
 
 use std::sync::Arc;
@@ -8,6 +8,7 @@ use std::sync::Arc;
 use bae_model::{EffectDef, PrimPath};
 use glam::{DAffine2, DVec2};
 
+use super::Backdrops;
 use crate::{
     BlendMode, Effect, EffectParams, EncodeContext, GpuImage, IRect, LayerContent, RenderComp,
     RenderEffect, RenderError, RenderLayer, RenderRequest, Renderer, RendererConfig, TrackMatte,
@@ -76,43 +77,115 @@ impl Effect for Copy {
     }
 }
 
-/// Renders `comp` with shared passes and with one pass per layer reading the
-/// backdrop; asserts the same bits and returns both pass counts (`None`
-/// without a GPU).
+/// Renders `comp` with its layers reading the backdrop in this `way`: the
+/// pixels and the pass count.
+fn render(
+    gpu: &Arc<bae_gpu::GpuContext>,
+    comp: &RenderComp,
+    way: Backdrops,
+) -> (Vec<[f32; 4]>, usize) {
+    super::BACKDROPS.with(|c| c.set(way));
+    let mut r = Renderer::with_config(
+        gpu.clone(),
+        RendererConfig {
+            frame_cache_bytes: 0,
+            layer_cache: false,
+            ..Default::default()
+        },
+    );
+    r.effects_mut().register(Arc::new(Copy(EffectDef {
+        match_name: "test.copy".into(),
+        name: "Copy".into(),
+        category: String::new(),
+        plugin: None,
+        params: Vec::new(),
+        thread_safe: true,
+        gpu: true,
+    })));
+    let frame = r.render_frame(comp, &RenderRequest::default()).unwrap();
+    super::BACKDROPS.with(|c| c.set(Backdrops::InPlace));
+    let pixels = crate::testing::read_pixels(gpu, &frame.image).unwrap();
+    (pixels, frame.stats.passes)
+}
+
+/// Renders `comp` with layers reading the backdrop where they draw, from
+/// copies in shared passes, and from a copy and a pass each; asserts the same
+/// bits and returns the pass counts of the copies (`None` without a GPU).
 fn compare(comp: &RenderComp, what: &str) -> Option<(usize, usize)> {
     let gpu = bae_gpu::testing::shared_context()?;
-    let render = |split: bool| {
-        super::SPLIT_BACKDROPS.with(|c| c.set(split));
-        let mut r = Renderer::with_config(
-            gpu.clone(),
-            RendererConfig {
-                frame_cache_bytes: 0,
-                layer_cache: false,
-                ..Default::default()
-            },
-        );
-        r.effects_mut().register(Arc::new(Copy(EffectDef {
-            match_name: "test.copy".into(),
-            name: "Copy".into(),
-            category: String::new(),
-            plugin: None,
-            params: Vec::new(),
-            thread_safe: true,
-            gpu: true,
-        })));
-        let frame = r.render_frame(comp, &RenderRequest::default()).unwrap();
-        let pixels = crate::testing::read_pixels(&gpu, &frame.image).unwrap();
-        super::SPLIT_BACKDROPS.with(|c| c.set(false));
+    let render = |way| {
+        let (pixels, passes) = render(&gpu, comp, way);
         let bits: Vec<[u32; 4]> = pixels.iter().map(|p| p.map(f32::to_bits)).collect();
-        (bits, frame.stats.passes)
+        (bits, passes)
     };
-    let (shared, shared_passes) = render(false);
-    let (split, split_passes) = render(true);
+    let (in_place, in_place_passes) = render(Backdrops::InPlace);
+    let (shared, shared_passes) = render(Backdrops::Shared);
+    let (split, split_passes) = render(Backdrops::Split);
+    assert!(in_place == shared, "{what}: in place differs from copies");
+    assert!(in_place_passes <= shared_passes, "{what}");
     assert!(
         shared == split,
         "{what}: shared passes differ from one pass per layer"
     );
     Some((shared_passes, split_passes))
+}
+
+/// Pre-comps, which have a shader of their own where they read the backdrop as
+/// they draw: every mode, preserving transparency, and enlarged and turned.
+#[test]
+fn images_blend_in_place_as_over_a_copy() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut inner = RenderComp::new(p("/comps/inner"), 60, 50);
+    inner.layers = vec![
+        solid(
+            "i1",
+            [0.9, 0.3, 0.55, 1.0],
+            [30, 30],
+            [5.0, 5.0],
+            BlendMode::Normal,
+        ),
+        solid(
+            "i2",
+            [0.2, 0.7, 0.35, 0.6],
+            [30, 30],
+            [25.0, 15.0],
+            BlendMode::Normal,
+        ),
+    ];
+    let inner = Arc::new(inner);
+    let image = |mode, transform| {
+        let content = LayerContent::Comp(inner.clone());
+        let mut l = RenderLayer::new(p("/comps/main/layers/image"), content);
+        l.transform = transform;
+        l.blend_mode = mode;
+        l.opacity = 0.7;
+        l
+    };
+    let at = DAffine2::from_translation(DVec2::new(40.0, 30.0));
+    let mut cases: Vec<_> = BlendMode::ALL.map(|m| (image(m, at), false)).into();
+    cases.push((image(BlendMode::Multiply, at), true));
+    cases.push((image(BlendMode::Add, at), true));
+    let turned = at * DAffine2::from_scale_angle_translation(DVec2::splat(1.3), 0.3, DVec2::ZERO);
+    cases.push((image(BlendMode::Overlay, turned), false));
+    cases.push((image(BlendMode::Luminosity, turned), false));
+    for (mut layer, preserve) in cases {
+        layer.preserve_transparency = preserve;
+        let what = format!("{:?}, preserve {preserve}", layer.blend_mode);
+        let mut comp = comp(vec![layer]);
+        // The ground ends inside the image.
+        comp.layers.last_mut().unwrap().transform =
+            DAffine2::from_translation(DVec2::new(-90.0, 0.0));
+        let (got, _) = render(&gpu, &comp, Backdrops::InPlace);
+        let (want, _) = render(&gpu, &comp, Backdrops::Shared);
+        let off = got
+            .iter()
+            .zip(&want)
+            .flat_map(|(a, b)| a.iter().zip(b).map(|(a, b)| (a - b).abs()));
+        let off = off.fold(0.0, f32::max);
+        assert!(off <= 1.0 / 255.0, "{what}: {off}");
+    }
 }
 
 const MODES: [BlendMode; 8] = [

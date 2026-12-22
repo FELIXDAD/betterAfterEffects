@@ -61,12 +61,28 @@ pub fn animator_properties(property: &str) -> Option<Vec<(&'static str, Value)>>
         "stroke_brightness" => one("animator:stroke_brightness", Value::Float(0.0)),
         "stroke_opacity" => one("animator:stroke_opacity", Value::Float(100.0)),
         "stroke_width" => one("animator:stroke_width", Value::Float(0.0)),
-        "tracking" => one("animator:tracking", Value::Float(0.0)),
+        // AE adds Tracking Type with it.
+        "tracking" => Some(vec![
+            (
+                "animator:tracking_type",
+                Value::Enum("before_and_after".into()),
+            ),
+            ("animator:tracking", Value::Float(0.0)),
+        ]),
+        "tracking_type" => one(
+            "animator:tracking_type",
+            Value::Enum("before_and_after".into()),
+        ),
         "line_spacing" => one("animator:line_spacing", Value::Vec2([0.0; 2])),
         // AE adds Line Anchor at 50 % (tracking centred on each line).
         "line_anchor" => one("animator:line_anchor", Value::Float(50.0)),
-        // AE adds Character Range with either character property.
+        // AE adds Character Alignment and Range with either character
+        // property.
         "character_offset" | "character_value" => Some(vec![
+            (
+                "animator:character_alignment",
+                Value::Enum("left_or_top".into()),
+            ),
             (
                 "animator:character_range",
                 Value::Enum("preserve_case_digits".into()),

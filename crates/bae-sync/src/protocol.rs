@@ -376,6 +376,30 @@ impl Message {
         w
     }
 
+    /// The message with its update in blocks small enough to import over
+    /// several frames ([`crate::SessionConfig::import_budget`]). For a link's
+    /// own thread: a large one takes about as long as decoding it. A snapshot
+    /// becomes such an update if the document `has` something already (or did
+    /// when the link last heard of it: nothing is left out because of that).
+    #[must_use]
+    pub fn in_small_blocks(self, has: impl Fn(&DocKey) -> Option<VersionVector>) -> Self {
+        match self {
+            Message::Snapshot { doc, version, data } => {
+                let known = has(&doc).filter(|known| !known.is_empty());
+                match known.and_then(|known| bae_model::snapshot_as_update(&data, &known)) {
+                    Some(data) => Message::Updates { doc, version, data },
+                    None => Message::Snapshot { doc, version, data },
+                }
+            }
+            Message::Updates { doc, version, data } => Message::Updates {
+                doc,
+                version,
+                data: bae_model::small_blocks(data),
+            },
+            other => other,
+        }
+    }
+
     /// Decode one message. Bytes after the known fields are ignored, so later
     /// protocol versions can append fields. An unknown tag is
     /// [`SyncError::UnknownMessage`], which receivers should skip.

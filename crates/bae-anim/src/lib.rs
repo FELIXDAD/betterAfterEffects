@@ -28,6 +28,7 @@ mod error;
 mod eval;
 mod evaluated;
 mod expr;
+pub mod puppet;
 mod reads;
 mod rename;
 mod samples;
@@ -35,6 +36,7 @@ pub mod schema;
 pub mod text_select;
 pub mod time;
 mod transform;
+pub mod wiggle;
 
 pub use bae_model::{Stage, Time, Value};
 pub use bounds::{SourceBounds, SourceRect, SourceText, layer_source_rect, set_source_bounds};

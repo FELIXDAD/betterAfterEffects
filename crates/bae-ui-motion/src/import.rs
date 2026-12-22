@@ -922,15 +922,20 @@ fn sequence_mode(item: &bae_model::PrimView<'_>) -> SequenceMode {
     }
 }
 
-/// The items read their files again, as one undo step.
-fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>) {
+/// The items read their files again, as one undo step; `by_itself`: as no
+/// step of the user's ([`bae_model::BY_ITSELF`]).
+fn apply_reloads(cx: &mut PanelContext<'_>, items: Vec<bae_motion::ReloadItem>, by_itself: bool) {
     if items.is_empty() {
         return;
     }
     for r in &items {
         auto_reload::invalidate(cx.resources, &r.file.path);
     }
-    cx.invoke_with("item.reload_files", json!({ "items": items }));
+    let mut params = json!({ "items": items });
+    if by_itself {
+        params[bae_model::BY_ITSELF] = json!(true);
+    }
+    cx.invoke_with("item.reload_files", params);
 }
 
 /// File > Reload Footage (Cmd/Ctrl+Alt+L): the selected items read their
@@ -955,7 +960,7 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         }
         verify::report(cx, tr("Reload Footage"), probed);
     }
-    apply_reloads(cx, reloads);
+    apply_reloads(cx, reloads, false);
 }
 
 /// File / Layer ▸ Reveal in Explorer (Finder on macOS): the file of the
@@ -1083,8 +1088,11 @@ pub(crate) fn replace_footage(cx: &mut PanelContext<'_>, session: &SharedSession
 }
 
 pub(crate) fn choose_replacement(cx: &mut PanelContext<'_>, item: PrimPath) {
+    // Which file is asked for, of several that are missing.
+    let name = cx.stage.prim(&item).map(|v| query::display_name(&v));
+    let title = tr("Replace Footage File");
     let request = OpenRequest {
-        title: tr("Replace Footage File").to_owned(),
+        title: name.map_or_else(|| title.to_owned(), |name| format!("{title} ({name})")),
         filters: Vec::new(),
         multiple: false,
         folders: false,

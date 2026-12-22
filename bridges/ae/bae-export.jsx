@@ -770,10 +770,9 @@
         "RC": "round_corners",
         "Trim": "trim",
         "Twist": "twist",
-        "Roughen": "roughen",
-        "Wiggler": "wiggle_paths",
-        "Zigzag": "zig_zag",
-        "Wiggle Transform": "wiggle_transform"
+        "Roughen": "wiggle_paths",
+        "Wiggler": "wiggle_transform",
+        "Zigzag": "zig_zag"
     };
 
     /** Properties handled elsewhere or never readable. */

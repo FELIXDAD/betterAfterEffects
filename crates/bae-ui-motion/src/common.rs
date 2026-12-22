@@ -294,6 +294,7 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "text:first_margin" => "First Margin",
         "text:last_margin" => "Last Margin",
         "text:fill_and_stroke" => "Fill & Stroke",
+        "text:character_blend" => "Inter-Character Blending",
         "text:anchor_grouping" => "Anchor Point Grouping",
         "text:grouping_alignment" => "Grouping Alignment",
         // Text animators (AE: Animator N > Range Selector N, properties).
@@ -318,9 +319,11 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:stroke_brightness" => "Stroke Brightness",
         "animator:stroke_opacity" => "Stroke Opacity",
         "animator:stroke_width" => "Stroke Width",
+        "animator:tracking_type" => "Tracking Type",
         "animator:tracking" => "Tracking Amount",
         "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",
+        "animator:character_alignment" => "Character Alignment",
         "animator:character_range" => "Character Range",
         "animator:character_value" => "Character Value",
         "animator:character_offset" => "Character Offset",
@@ -351,6 +354,25 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "temporal_phase" => "Temporal Phase",
         "spatial_phase" => "Spatial Phase",
         "lock_dimensions" => "Lock Dimensions",
+        // Wiggle Paths and Wiggle Transform.
+        "wiggle_paths:size" => "Size",
+        "wiggle_paths:detail" => "Detail",
+        "wiggle_paths:points" => "Points",
+        "wiggle_paths:frequency" | "wiggle_transform:frequency" => "Wiggles/Second",
+        "wiggle_paths:correlation" | "wiggle_transform:correlation" => "Correlation",
+        "wiggle_paths:temporal_phase" | "wiggle_transform:temporal_phase" => "Temporal Phase",
+        "wiggle_paths:spatial_phase" | "wiggle_transform:spatial_phase" => "Spatial Phase",
+        "wiggle_paths:seed" | "wiggle_transform:seed" => "Random Seed",
+        "wiggle_transform:anchor_point" => "Anchor Point",
+        "wiggle_transform:position" => "Position",
+        "wiggle_transform:rotation" => "Rotation",
+        // AE's Chinese UI says 比例 here, not 缩放.
+        "wiggle_transform:scale" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "比例".into(),
+                _ => "Scale".into(),
+            };
+        }
         "size" => "Size",
         "position" => "Position",
         "roundness" => "Roundness",
@@ -526,6 +548,7 @@ fn suffix(attr: &str) -> &'static str {
         | "outer_roundness"
         | "text:grouping_alignment"
         | "gradient_scale"
+        | "wiggle_transform:scale"
         | "taper:start_length"
         | "taper:end_length"
         | "taper:start_width"
@@ -541,6 +564,7 @@ fn suffix(attr: &str) -> &'static str {
         | "transform:skew"
         | "transform:skew_axis"
         | "gradient_rotation"
+        | "wiggle_transform:rotation"
         | "wave:phase" => "°",
         _ => "",
     }

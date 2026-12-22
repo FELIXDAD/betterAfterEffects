@@ -49,6 +49,7 @@ use std::time::{Instant, SystemTime};
 pub use stored::StorageNotice;
 
 use anyhow::Context as _;
+use bae_model::asset::Place;
 use bae_model::loro::VersionVector;
 use bae_model::{AuthorId, CommandError, CommandRegistry, Project, Stage, SublayerId};
 use bae_package::{AssetLocator, OpenedProject};
@@ -424,6 +425,16 @@ impl Default for FolderCleanup {
             every: None,
         }
     }
+}
+
+/// How long a frame takes in others' edits. While the user plays or does
+/// something: half of one at 240 a second. Nobody notices a late one otherwise,
+/// and hundreds of pasted layers are there sooner.
+fn import_budget() -> std::time::Duration {
+    std::time::Duration::from_millis(match bae_gpu::warm_up::user_is_busy() {
+        true => 2,
+        false => 8,
+    })
 }
 
 /// The link to a shared folder or hub; others see `author` online.
@@ -985,15 +996,7 @@ impl Document {
                 label(stage.redo_label(&self.author));
                 stage.redo(&self.author).is_some()
             }
-            ids::REVERT_PREVIEW => {
-                let Some(group) = bae_model::take_undo_group(&mut inv.params.clone()) else {
-                    return (Outcome::Unchanged, output);
-                };
-                if let (Some(log), Some(id)) = (&self.history, inv.params[UNDO_GROUP].as_u64()) {
-                    log.revert_next(id);
-                }
-                stage.revert_group(&self.author, group).is_some()
-            }
+            ids::REVERT_PREVIEW => stage.end_preview().is_some(),
             id => {
                 let Some(cmd) = command else {
                     return (Outcome::Unknown, output);
@@ -1003,8 +1006,49 @@ impl Document {
                 } else {
                     inv.params.clone()
                 };
-                // A dialog's live preview: one step with the others of its group
-                // (and one History entry).
+                let allow: &dyn Fn(&SublayerId) -> bool = &|_| !read_only;
+                // A dialog's live preview: shown here only, no step.
+                if bae_model::take_preview(&mut params) {
+                    let shown = stage.preview(&self.author, allow, |tx| cmd.run_json(tx, params));
+                    return match shown {
+                        Ok(_) => (Outcome::Changed, output),
+                        Err(CommandError::Model(bae_model::ModelError::WriteDenied(_)))
+                            if read_only =>
+                        {
+                            (Outcome::ReadOnly, output)
+                        }
+                        Err(error) => (Outcome::Failed(error), output),
+                    };
+                }
+                // What BAE does by itself: the system's step, nobody's change.
+                if bae_model::take_by_itself(&mut params) {
+                    let saved = !self.project_changed();
+                    let title = &cmd.info().title;
+                    let author = AuthorId::system();
+                    let stage = &mut self.project.stage;
+                    let done = stage
+                        .transact_guarded(&author, title, allow, |tx| cmd.run_json(tx, params));
+                    return match done {
+                        Ok((output, event)) => {
+                            if saved {
+                                self.saved = self.save_points();
+                            }
+                            let outcome = if event.changes.is_empty() {
+                                Outcome::Unchanged
+                            } else {
+                                Outcome::Changed
+                            };
+                            (outcome, output)
+                        }
+                        Err(CommandError::Model(bae_model::ModelError::WriteDenied(_)))
+                            if read_only =>
+                        {
+                            (Outcome::ReadOnly, output)
+                        }
+                        Err(error) => (Outcome::Failed(error), output),
+                    };
+                }
+                // The commands of a dialog's OK: one step (and one History entry).
                 let group_id = params[UNDO_GROUP].as_u64();
                 let group = bae_model::take_undo_group(&mut params);
                 // The variant's name ("New Solid") when one matches, else the title.
@@ -1023,7 +1067,6 @@ impl Document {
                 }
                 // `CommandRegistry::execute` with our label (same transaction, same
                 // lock and write checks inside `Stage::transact`).
-                let allow: &dyn Fn(&SublayerId) -> bool = &|_| !read_only;
                 match stage.transact_guarded(&self.author, &text, allow, |tx| {
                     if let Some(group) = group {
                         tx.join_undo_group(group);
@@ -1099,7 +1142,7 @@ impl Document {
             }
         }
         drop(versions);
-        self.save_versions()
+        self.save_versions(true)
     }
 
     pub fn delete_version(&mut self, id: &CheckpointId) -> anyhow::Result<()> {
@@ -1111,7 +1154,7 @@ impl Document {
             .lock()
             .history
             .delete_checkpoint(id, &self.author)?;
-        self.save_versions()
+        self.save_versions(true)
     }
 
     /// Show a version read-only in place of the project.
@@ -1450,13 +1493,13 @@ impl Document {
         Ok(())
     }
 
-    pub fn rename_branch(&self, id: &BranchId, name: &str, note: &str) -> anyhow::Result<()> {
+    pub fn rename_branch(&mut self, id: &BranchId, name: &str, note: &str) -> anyhow::Result<()> {
         self.ensure_writable()?;
         self.versions
             .lock()
             .history
             .rename_branch(id, &self.author, name, Some(note))?;
-        self.save_versions()
+        self.save_versions(true)
     }
 
     /// Delete a branch and its versions (the main line is edited if it was
@@ -1472,7 +1515,7 @@ impl Document {
         self.lines
             .refresh(&versions.history, &versions.line, &mut self.project.stage)?;
         drop(guard);
-        self.save_versions()
+        self.save_versions(true)
     }
 
     /// Copies of two lines pinned now, built on the caller's thread: what a
@@ -1518,7 +1561,7 @@ impl Document {
     /// Version History); returns when one may be due next.
     /// None while this user may only read the shared project: it could not
     /// be sent, and the project would stay unsaved for good (#892 4).
-    pub fn tick_versions(&self, now: Instant) -> Option<Instant> {
+    pub fn tick_versions(&mut self, now: Instant) -> Option<Instant> {
         if self.read_only() {
             return None;
         }
@@ -1535,7 +1578,7 @@ impl Document {
         };
         match made {
             Ok(Some(_)) => {
-                if let Err(error) = self.save_versions() {
+                if let Err(error) = self.save_versions(false) {
                     tracing::warn!("automatic snapshot not saved: {error:#}");
                 }
             }
@@ -1575,40 +1618,13 @@ impl Document {
     /// (no unsaved changes); otherwise they are written with the next save.
     /// Those of a project that is one file go to its team folder like any
     /// edit while it is linked, and into the file when it is saved or closed.
-    pub fn save_versions(&self) -> anyhow::Result<()> {
-        if self.project_changed() || (self.sharing.is_some() && !self.folder && !self.in_hub()) {
-            return Ok(());
+    /// On the save thread, like a save. `asked`: the user hears if they are
+    /// not written; if not, they go along with the next save.
+    pub fn save_versions(&mut self, asked: bool) -> anyhow::Result<()> {
+        match self.goes_to() {
+            Some(location) => self.begin_save(&location, Kind::Versions { asked }),
+            None => Ok(()),
         }
-        let Some(dir) = self
-            .project
-            .location()
-            .filter(|p| self.origin().is_none() && p.exists())
-            .map(Path::to_owned)
-        else {
-            return Ok(());
-        };
-        if self
-            .save_history(&dir)
-            .with_context(|| dir.display().to_string())?
-        {
-            self.mark_versions_saved();
-        }
-        Ok(())
-    }
-
-    /// Write the versions and the branches into the project at `location`
-    /// (`true`). Not while the project's own could not be read (`false`):
-    /// nothing is written or removed then ([`stored`]).
-    fn save_history(&self, location: &Path) -> anyhow::Result<bool> {
-        if self.unread.first().is_some() {
-            return Ok(false);
-        }
-        let versions = self.versions.lock();
-        let side = self
-            .lines
-            .side_docs(&versions.history, &versions.line, &self.project.stage);
-        bae_model::project::write_side_docs(location, &side)?;
-        Ok(true)
     }
 
     /// What to tell the user about them, once.
@@ -1744,7 +1760,7 @@ impl Document {
         for job in queued.into_inner() {
             job(self);
         }
-        if changed && let Err(error) = self.save_versions() {
+        if changed && let Err(error) = self.save_versions(false) {
             tracing::warn!("versions an agent changed not saved: {error:#}");
         }
         (result, written.into_inner())
@@ -1813,6 +1829,7 @@ impl Document {
     /// Replace the open project with a loaded one (unsaved changes are dropped:
     /// ask first). A shared project stops being shared.
     pub fn replace(&mut self, opened: OpenedProject) {
+        self.leave_saves();
         self.stop_sharing();
         // A package's own fonts win over installed ones (workstream 21).
         bae_text::add_project_fonts(opened.font_data());
@@ -1868,7 +1885,7 @@ impl Document {
             log.clear();
         }
         self.watch_history();
-        self.note_footage(true);
+        self.note_footage(true, self.project.location().map(Place::of));
     }
 
     /// Edit ▸ Purge ▸ Undo (and All Memory): no undo or redo steps left; the
@@ -2656,6 +2673,8 @@ impl Document {
             &versions.line,
             &mut self.lines,
         );
+        // Hundreds of layers somebody pasted come in over several frames.
+        connection.set_import_budget(Some(import_budget()));
         let mut outcome = connection.pump(&mut docs);
         if connection.access() != Access::Unknown {
             sharing.access = connection.access();
@@ -2770,7 +2789,7 @@ impl Document {
     }
 
     fn follow_to(&mut self, now: PathBuf) {
-        bae_model::asset::project_is_at(Some(&now));
+        bae_model::asset::project_is_at(Some(Place::of(&now)));
         if let Some(sharing) = self.sharing.as_mut()
             && let SharedPlace::Folder(place) = &mut sharing.place
         {
@@ -3035,9 +3054,12 @@ impl Document {
         // Local edits, undo and redo for the conflict tracker (while shared).
         let queue = self.local_events.clone();
         self.watching.push(stage.subscribe(move |event| {
-            if event.origin != bae_model::EventOrigin::Remote
-                && event.origin != bae_model::EventOrigin::Stack
-                && let Some(events) = queue.lock().unwrap().as_mut()
+            if !matches!(
+                event.origin,
+                bae_model::EventOrigin::Remote
+                    | bae_model::EventOrigin::Stack
+                    | bae_model::EventOrigin::Preview
+            ) && let Some(events) = queue.lock().unwrap().as_mut()
             {
                 events.push(event.clone());
             }
@@ -3066,7 +3088,11 @@ impl Document {
         let edited = self.edited.clone();
         let me = self.author.clone();
         self.watching.push(stage.subscribe(move |event| {
-            if event.origin == bae_model::EventOrigin::Remote || event.author.as_ref() != Some(&me)
+            // A dialog's preview is not told to the others.
+            if matches!(
+                event.origin,
+                bae_model::EventOrigin::Remote | bae_model::EventOrigin::Preview
+            ) || event.author.as_ref() != Some(&me)
             {
                 return;
             }
@@ -3699,6 +3725,59 @@ mod tests {
             name_of(b, "/Comp1") == "One v2"
         });
         assert_ne!(two, "Two v2");
+        for doc in [&mut alice, &mut bob] {
+            stop(doc);
+        }
+    }
+
+    /// What a dialog previews is not sent to the others and changes nothing
+    /// of theirs, not even when it is cancelled after they edited the same
+    /// value; it is no unsaved change, no History entry and no undo step.
+    #[test]
+    fn a_dialogs_preview_stays_with_its_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut alice, mut bob) = shared_pair(dir.path());
+        let log = Arc::new(HistoryLog::new());
+        alice.unwatch();
+        alice.history = Some(log.clone());
+        alice.watch_history();
+        let preview = |doc: &mut Document, name: &str| {
+            let mut params = serde_json::json!({
+                "path": "/Comp1", "attr": "name", "value": {"type": "string", "value": name},
+            });
+            params[bae_model::PREVIEW] = true.into();
+            let outcome = doc.run(&Invocation::with_params("attr.set", params));
+            assert!(matches!(outcome, Outcome::Changed), "{outcome:?}");
+        };
+        let undo = alice.undo_state();
+        let theirs = name_of(&bob, "/Comp1");
+        preview(&mut alice, "Draft");
+        assert_eq!(name_of(&alice, "/Comp1"), "Draft");
+        assert_eq!(alice.undo_state(), undo);
+        assert!(alice.edited(std::time::Duration::from_secs(60)).is_none());
+        assert!(log.is_empty(), "{:?}", log.entries());
+        // Another edit of Bob's arrives and Alice's preview is gone from view
+        // (the dialog shows it again); her edits still reach him.
+        rename(&mut bob, "/Comp2", "Two by Bob");
+        sync_until(&mut alice, &mut bob, |a, b| {
+            assert_eq!(name_of(b, "/Comp1"), theirs, "the preview was sent");
+            name_of(a, "/Comp2") == "Two by Bob"
+        });
+        preview(&mut alice, "Draft 2");
+        rename(&mut bob, "/Comp1", "One by Bob");
+        sync_until(&mut alice, &mut bob, |a, _| {
+            name_of(a, "/Comp1") == "One by Bob"
+        });
+        preview(&mut alice, "Draft 3");
+        let cancel = Invocation::new(ids::REVERT_PREVIEW);
+        assert!(matches!(alice.run(&cancel), Outcome::Changed));
+        assert_eq!(name_of(&alice, "/Comp1"), "One by Bob");
+        assert_eq!(alice.undo_state(), undo);
+        rename(&mut alice, "/Comp2", "Two by Alice");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            assert_eq!(name_of(b, "/Comp1"), "One by Bob");
+            name_of(b, "/Comp2") == "Two by Alice"
+        });
         for doc in [&mut alice, &mut bob] {
             stop(doc);
         }
@@ -5537,6 +5616,29 @@ mod tests {
         assert_eq!(doc.undo_state(), (None, None));
         assert!(log.entries().is_empty());
         assert!(has(&doc, "/Comp1") && !has(&doc, "/Comp2"));
+    }
+
+    /// What BAE does by itself ([`bae_model::BY_ITSELF`]) is no step of the
+    /// user's and leaves a saved project saved; unsaved changes stay unsaved.
+    #[test]
+    fn what_bae_does_by_itself_is_no_change_of_the_users() {
+        let mut doc = Document::new(None);
+        let make = |doc: &mut Document, path: &str| {
+            let params = serde_json::json!({
+                "path": path, "prim_type": "Comp", bae_model::BY_ITSELF: true,
+            });
+            let outcome = doc.run(&Invocation::with_params("prim.create", params));
+            assert!(matches!(outcome, Outcome::Changed));
+        };
+        make(&mut doc, "/Comp1");
+        assert!(has(&doc, "/Comp1") && !doc.is_dirty());
+        assert!(!doc.stage().can_undo(doc.author()));
+        create(&mut doc, "/Comp2");
+        make(&mut doc, "/Comp3");
+        assert!(doc.is_dirty());
+        // Undo takes back the user's step alone.
+        doc.run(&Invocation::new(ids::UNDO));
+        assert!(!has(&doc, "/Comp2") && has(&doc, "/Comp1") && has(&doc, "/Comp3"));
     }
 
     #[test]

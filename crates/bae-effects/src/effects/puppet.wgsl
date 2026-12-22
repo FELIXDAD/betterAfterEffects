@@ -8,12 +8,11 @@ struct Params {
 }
 
 // A triangle: per corner, where it is (xy) and where it rested (zw), in
-// render-grid pixels; `info.x` is its In Front priority.
+// render-grid pixels. The ones further on lie behind.
 struct Tri {
     a: vec4f,
     b: vec4f,
     c: vec4f,
-    info: vec4f,
 }
 
 @group(0) @binding(0) var<uniform> u: Params;
@@ -32,9 +31,9 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
     let tile = (id.y / TILE) * u.columns + id.x / TILE;
     let start = bins[2u * tile];
     let count = bins[2u * tile + 1u];
-    var found = false;
-    var best = 0.0;
-    var read_at = vec2f(0.0);
+    var color = vec4f(0.0);
+    var seen: array<vec2f, 4>;
+    var layers = 0u;
     for (var k = 0u; k < count; k++) {
         let t = tris[bins[start + k]];
         let v0 = t.b.xy - t.a.xy;
@@ -46,15 +45,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let r = (v0.x * v2.y - v2.x * v0.y) / den;
         let w = 1.0 - s - r;
         if min(min(s, r), w) < -1e-4 { continue; }
-        // The first triangle wins unless one further on is more in front.
-        if found && t.info.x <= best { continue; }
-        found = true;
-        best = t.info.x;
-        read_at = t.a.zw * w + t.b.zw * s + t.c.zw * r;
+        let read_at = t.a.zw * w + t.b.zw * s + t.c.zw * r;
+        // Two triangles meet here in an edge: one place of the layer, once.
+        var again = false;
+        for (var i = 0u; i < min(layers, 4u); i++) {
+            again |= distance(seen[i], read_at) < 0.05;
+        }
+        if again { continue; }
+        seen[layers % 4u] = read_at;
+        layers++;
+        color += fx_bilinear(src, u.input, read_at, false) * (1.0 - color.a);
+        // What lies behind shows through what is clear.
+        if color.a > 0.999 { break; }
     }
-    if !found {
-        textureStore(dst, vec2i(id.xy), vec4f(0.0));
-        return;
-    }
-    textureStore(dst, vec2i(id.xy), fx_bilinear(src, u.input, read_at, false));
+    textureStore(dst, vec2i(id.xy), color);
 }

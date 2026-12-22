@@ -208,6 +208,17 @@ impl CommandRegistry {
             .commands
             .get(id)
             .ok_or_else(|| CommandError::Unknown(id.to_owned()))?;
+        if take_preview(&mut params) {
+            let (output, event) =
+                stage.preview(author, &|_| true, |tx| cmd.run_json(tx, params))?;
+            return Ok(CommandOutput { output, event });
+        }
+        let system = AuthorId::system();
+        let author = if take_by_itself(&mut params) {
+            &system
+        } else {
+            author
+        };
         let label = cmd.info().title.clone();
         let group = take_undo_group(&mut params);
         let (output, event) = stage.transact(author, &label, |tx| {
@@ -221,13 +232,39 @@ impl CommandRegistry {
 }
 
 /// The parameter that makes a command run part of an undo group
-/// ([`crate::UndoGroup`], a number): a dialog's live preview applies each
-/// change in one group, OK joins it, and Cancel takes it back
-/// ([`Stage::revert_group`]). Not a parameter of the command itself.
+/// ([`crate::UndoGroup`], a number): the commands of a dialog's OK are one
+/// step. Not a parameter of the command itself.
 pub const UNDO_GROUP: &str = "undo_group";
 
 /// Removes [`UNDO_GROUP`] from `params`; the group it names, if any.
 pub fn take_undo_group(params: &mut serde_json::Value) -> Option<crate::UndoGroup> {
     let value = params.as_object_mut()?.remove(UNDO_GROUP)?;
     serde_json::from_value(value).ok()
+}
+
+/// The parameter (`true`) of a command BAE runs by itself (footage of an After
+/// Effects project that changed since it was saved): it is no undo step or
+/// History entry of the user's, and a project without unsaved changes stays
+/// so. Not a parameter of the command itself.
+pub const BY_ITSELF: &str = "by_itself";
+
+/// Removes [`BY_ITSELF`] from `params`; whether BAE runs the command itself.
+pub fn take_by_itself(params: &mut serde_json::Value) -> bool {
+    params
+        .as_object_mut()
+        .and_then(|p| p.remove(BY_ITSELF))
+        .is_some_and(|v| v == true)
+}
+
+/// The parameter (`true`) that makes a command run as a preview
+/// ([`Stage::preview`]): a dialog shows its values while it is open. Not a
+/// parameter of the command itself.
+pub const PREVIEW: &str = "live_preview";
+
+/// Removes [`PREVIEW`] from `params`; whether it asks for a preview.
+pub fn take_preview(params: &mut serde_json::Value) -> bool {
+    params
+        .as_object_mut()
+        .and_then(|p| p.remove(PREVIEW))
+        .is_some_and(|v| v == true)
 }

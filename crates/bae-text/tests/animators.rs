@@ -293,6 +293,50 @@ fn transform_colour_stroke_and_line_spacing_properties() {
     assert_eq!(dy, [0.0, 30.0]);
 }
 
+/// Text whose fill or stroke is off has one all the same for animators, fully
+/// transparent (AE 26.2.1): Fill Opacity brings it out in the document's
+/// color, Stroke Opacity with Stroke Width the stroke in the color it had;
+/// their colors or width alone show nothing.
+#[test]
+fn animators_bring_out_a_fill_or_stroke_that_is_off() {
+    let mut fonts = FontSystem::new();
+    let mut doc = TextDocument::new("A", "ArialMT", 40.0);
+    doc.style.fill_color = [0.0, 1.0, 0.0, 0.0];
+    doc.style.stroke_off_color = Some([0.0, 0.0, 1.0, 1.0]);
+    doc.style.stroke_width = 4.0;
+    let mut layout = layout_text(&mut fonts, &doc);
+    let mut run = |attrs: &[(&str, Value)]| {
+        let group = prim(PrimType::TEXT_ANIMATOR, attrs);
+        apply_animators(&mut layout, &[group], TextAnchor::default());
+        layout.styles[0].paint
+    };
+    let red = Value::Color([1.0, 0.0, 0.0, 1.0]);
+    for alone in [
+        ("animator:fill_color", red.clone()),
+        ("animator:stroke_color", red),
+        ("animator:stroke_width", 3.0.into()),
+        ("animator:stroke_opacity", 100.0.into()),
+    ] {
+        let paint = run(std::slice::from_ref(&alone));
+        assert!(
+            paint.fill.is_none() && paint.stroke.is_none(),
+            "{alone:?}: {paint:?}"
+        );
+    }
+    let fill = run(&[("animator:fill_opacity", 50.0.into())]).fill.unwrap();
+    assert!(fill[1] > 0.99 && (fill[3] - 0.5).abs() < 1e-6, "{fill:?}");
+    let stroke = run(&[
+        ("animator:stroke_opacity", 100.0.into()),
+        ("animator:stroke_width", 3.0.into()),
+    ])
+    .stroke
+    .unwrap();
+    assert_eq!(
+        (stroke.width, stroke.color[2], stroke.color[3]),
+        (3.0, 1.0, 1.0)
+    );
+}
+
 /// Line Anchor 100% (AE-TXT-064): the line grows from its end, so the last
 /// character stays where it was and the first moves back.
 #[test]
@@ -319,6 +363,91 @@ fn line_anchor_keeps_its_share_of_the_line_in_place() {
         .map(|(s, c)| (s.transform * c.origin).x - c.origin.x)
         .collect();
     assert_eq!(dx, [-10.0, 0.0]);
+}
+
+/// Tracking Type says on which side of a character its space goes, and without
+/// a Line Anchor a line grows away from the side it is aligned to (AE 26.2.1:
+/// the edges of "HH" in Arial at 100 pixels with a Tracking Amount of 100 on
+/// both characters, the first and the second).
+#[test]
+fn tracking_type_and_alignment_place_the_space_as_ae_does() {
+    let mut fonts = FontSystem::new();
+    if !matches!(fonts.resolve("ArialMT"), bae_text::FontMatch::Found(_)) {
+        return;
+    }
+    let (both, first, second) = ((0.0, 2.0), (0.0, 1.0), (1.0, 2.0));
+    for (align, kind, anchor, selected, want) in [
+        ("left", None, None, both, [8.01, 236.38]),
+        ("left", None, None, first, [8.01, 186.38]),
+        ("left", Some("before"), None, first, [8.01, 136.38]),
+        ("left", Some("before"), None, second, [8.01, 236.38]),
+        ("left", Some("after"), None, first, [8.01, 236.38]),
+        ("left", Some("after"), None, second, [8.01, 136.38]),
+        ("center", None, None, both, [-114.21, 114.16]),
+        ("center", None, None, first, [-89.21, 89.16]),
+        ("center", Some("before"), None, first, [-64.21, 64.16]),
+        ("center", Some("after"), None, first, [-114.21, 114.16]),
+        ("right", None, None, both, [-236.43, -8.06]),
+        ("right", Some("before"), None, second, [-236.43, -8.06]),
+        // With a Line Anchor of its own.
+        ("left", None, Some(50.0), both, [-41.99, 186.38]),
+        ("center", Some("after"), Some(0.0), first, [-64.21, 164.16]),
+        ("right", None, Some(0.0), both, [-136.43, 91.94]),
+        (
+            "right",
+            Some("before"),
+            Some(50.0),
+            second,
+            [-186.43, 41.94],
+        ),
+    ] {
+        let mut doc = TextDocument::new("HH", "ArialMT", 100.0);
+        doc.paragraph.justification = align.into();
+        let mut attrs = vec![("animator:tracking", Value::Float(100.0))];
+        attrs.extend(kind.map(|k| ("animator:tracking_type", Value::Enum(k.into()))));
+        attrs.extend(anchor.map(|a| ("animator:line_anchor", Value::Float(a))));
+        let mut group = prim(PrimType::TEXT_ANIMATOR, &attrs);
+        group.children = vec![selector("characters", selected.0, selected.1, 0.0)].into();
+        let mut layout = layout_text(&mut fonts, &doc);
+        apply_animators(&mut layout, &[group], TextAnchor::default());
+        let r = layout.source_rect().unwrap();
+        let near = (r.x0 - want[0]).abs() < 0.1 && (r.x1 - want[1]).abs() < 0.1;
+        assert!(
+            near,
+            "{align} {kind:?} {anchor:?} {selected:?}: {} .. {}, AE {want:?}",
+            r.x0, r.x1
+        );
+    }
+}
+
+/// Justified paragraphs grow to both sides, their last lines too.
+#[test]
+fn tracking_grows_justified_lines_from_their_middle() {
+    let mut fonts = FontSystem::new();
+    if !matches!(fonts.resolve("ArialMT"), bae_text::FontMatch::Found(_)) {
+        return;
+    }
+    for (align, text, width, want) in [
+        ("justify_last_left", "H H H H", 300.0, [-241.99, 241.94]),
+        ("justify_last_left", "H H", 400.0, [-241.99, 14.16]),
+        ("justify_last_center", "H H", 400.0, [-128.10, 128.05]),
+        ("justify_last_right", "H H", 400.0, [-14.21, 241.94]),
+        ("justify_all", "H H", 400.0, [-241.99, 241.94]),
+    ] {
+        let mut doc = TextDocument::new(text, "ArialMT", 100.0);
+        doc.paragraph.justification = align.into();
+        doc.box_size = Some([width, 300.0]);
+        doc.box_position = Some([-width / 2.0, -150.0]);
+        let group = prim(
+            PrimType::TEXT_ANIMATOR,
+            &[("animator:tracking", Value::Float(50.0))],
+        );
+        let mut layout = layout_text(&mut fonts, &doc);
+        apply_animators(&mut layout, &[group], TextAnchor::default());
+        let r = layout.source_rect().unwrap();
+        let near = (r.x0 - want[0]).abs() < 0.1 && (r.x1 - want[1]).abs() < 0.1;
+        assert!(near, "{align} {text}: {} .. {}, AE {want:?}", r.x0, r.x1);
+    }
 }
 
 /// Variable Font Axes (AE: Font Axis, an offset from the font's own value):
@@ -463,6 +592,11 @@ fn anchor_point_grouping_matches_ae() {
         pivots("HIH", 60.0, tracked, at(Word, 100.0, 0.0)),
         &[[127.33, 0.0]; 3],
     );
+    // Nor is kerning: each letter's own middle, however close the next is.
+    check(
+        pivots("AVA", 100.0, plain, at(Character, 0.0, 0.0)),
+        &[[33.35, 0.0], [92.63, 0.0], [151.9, 0.0]],
+    );
     let words = pivots("HI  HHH ", 60.0, plain, at(Word, 0.0, 50.0));
     let (a, b) = ([30.0, 25.8], [158.35, 25.8]);
     check(words, &[a, a, b, b, b]);
@@ -473,4 +607,68 @@ fn anchor_point_grouping_matches_ae() {
     let all = |x, y| pivots("HI HHH\nHH", 60.0, plain, at(All, x, y));
     check(all(0.0, 0.0), &[[103.35, 14.5]; 7]);
     check(all(100.0, 100.0), &[[201.8, 72.0]; 7]);
+}
+
+/// Character Alignment (AE 26.2.1): a replaced character sits in the room of
+/// the one it stands for, at its left, middle or right, and the characters
+/// around it stay; Adjust Kerning gives it its own room. Of two animators the
+/// first that changed it says how; the second changes what the first made.
+#[test]
+fn replaced_characters_sit_in_the_room_of_the_original() {
+    let mut fonts = FontSystem::new();
+    let plain = |fonts: &mut FontSystem, text: &str| {
+        layout_text(fonts, &TextDocument::new(text, "ArialMT", 100.0))
+    };
+    let (original, wide) = (plain(&mut fonts, "HiH"), plain(&mut fonts, "W"));
+    let wider = wide.chars[0].advance - original.chars[1].advance;
+    assert!(wider > 10.0);
+    let doc = TextDocument::new("HiH", "ArialMT", 100.0);
+    let mut run = |animators: &[&[(&str, Value)]]| {
+        let groups: Vec<_> = animators
+            .iter()
+            .map(|attrs| {
+                let mut g = prim(PrimType::TEXT_ANIMATOR, attrs);
+                g.children = vec![selector("characters", 1.0, 2.0, 0.0)].into();
+                g
+            })
+            .collect();
+        let l = bae_text::animator::layout_animated(&mut fonts, &doc, &groups);
+        let x = |i: usize| {
+            l.runs
+                .iter()
+                .flat_map(|r| &r.glyphs)
+                .find(|g| g.char_index == i)
+                .map_or(f64::NAN, |g| f64::from(g.x))
+        };
+        [x(0), x(1), x(2)]
+    };
+    let to = |v: char| {
+        (
+            "animator:character_value",
+            Value::Float(f64::from(v as u32)),
+        )
+    };
+    let how = |v: &str| ("animator:character_alignment", Value::Enum(v.into()));
+    let at = original.chars[1].origin.x;
+    let end = original.chars[2].origin.x;
+    for (alignment, x, next) in [
+        ("left_or_top", at, end),
+        ("center", at - wider / 2.0, end),
+        ("right_or_bottom", at - wider, end),
+        ("adjust_kerning", at, end + wider),
+    ] {
+        let got = run(&[&[to('W'), how(alignment)]]);
+        for (got, want) in got.into_iter().zip([0.0, x, next]) {
+            assert!((got - want).abs() < 0.05, "{alignment}: {got} not {want}");
+        }
+        // The next animator makes an X of it, where the W was.
+        let shift = [("animator:character_offset", 1.0.into()), how("center")];
+        let again = run(&[&[to('W'), how(alignment)], &shift]);
+        for (got, want) in again.into_iter().zip([0.0, x, next]) {
+            assert!(
+                (got - want).abs() < 0.05,
+                "{alignment}, again: {got} not {want}"
+            );
+        }
+    }
 }

@@ -278,6 +278,13 @@ const REUSE_IDLE_MS: u64 = 250;
 /// the frames they decode stay cached until playback takes them (an evicted
 /// frame the decoder has passed costs a seek back).
 const READ_AHEAD_SHARE: u64 = 2;
+/// After a visible member came late, the sequence reads every member on the
+/// way for this long.
+const READS_LATE: Duration = Duration::from_secs(1);
+/// A scrub's speed is that of about the last so many seconds.
+const SPEED_OVER: f64 = 0.1;
+/// No request for this long: the playhead rested, the next move starts anew.
+const RESTED: Duration = Duration::from_millis(500);
 /// Most frames one read-ahead job keeps ahead of its playhead.
 const READ_AHEAD_FRAMES: u64 = 8;
 /// Largest step between two asked frames that still counts as playing on
@@ -435,6 +442,12 @@ struct QueueState {
     visible_movies: HashSet<u64>,
     previous: Vec<FrameKey>,
     times: HashMap<FrameKey, (Time, Time)>,
+    /// When the last batch came.
+    batch: Option<Instant>,
+    /// Members a second the playhead passed at the last batch, by sequence.
+    speeds: HashMap<u64, f64>,
+    /// Sequences whose visible member was not read in time, and when.
+    late: HashMap<u64, Instant>,
     wanted: HashSet<FrameKey>,
     pending: VecDeque<FrameJob>,
     ready: VecDeque<(FrameJob, SequenceRead)>,
@@ -504,6 +517,9 @@ impl QueueState {
             .min(self.budget / 2)
             .min(self.budget.saturating_sub(largest));
         let now = Instant::now();
+        let since = self.batch.replace(now).map_or(RESTED, |last| now - last);
+        let speeds = std::mem::take(&mut self.speeds);
+        self.late.retain(|_, at| now - *at < READS_LATE);
         let pressure = crate::memory::under_pressure();
         let previous = std::mem::take(&mut self.previous);
         let times = std::mem::take(&mut self.times);
@@ -528,35 +544,58 @@ impl QueueState {
                     .as_ref()
                     .and_then(|v| v.frame_rate)
                     .unwrap_or(crate::FrameRate::FPS_30);
-                let (target, mut indices) = if let Some(clock) = playback {
+                let plan = if let Some(clock) = playback {
                     let prior = previous
                         .iter()
                         .filter(|k| k.source == key.source && k.variant == key.variant)
                         .min_by_key(|k| k.index.abs_diff(key.index))
                         .and_then(|p| times.get(p).copied());
                     self.times.insert(key, (clock.at, job.source_time));
+                    // After a rest the first move says nothing about the speed.
+                    if let Some((_, then)) = prior.filter(|_| since < RESTED) {
+                        let moved = rate.time_to_frame(job.source_time) - rate.time_to_frame(then);
+                        let since = since.as_secs_f64().max(0.001);
+                        let speed = moved.abs() as f64 / since;
+                        let before = speeds.get(&key.source).copied().unwrap_or(speed);
+                        // Requests come closer together than the pointer
+                        // moves: a short time says little.
+                        let weight = 1. - (-since / SPEED_OVER).exp();
+                        self.speeds
+                            .insert(key.source, before + (speed - before) * weight);
+                    }
                     pace::planned(clock, prior, job.source_time, rate)
                 } else {
                     // Non-interactive renders have no preview clock.
-                    let indices = play_step(&previous, key)
-                        .map(|step| {
-                            (1..=MAX_READERS as i64 + 4)
-                                .map(|n| key.index.saturating_add(n * step))
-                                .collect()
-                        })
-                        .unwrap_or_default();
-                    (rate.as_f64().min(240.), indices)
+                    play_step(&previous, key).map_or_else(Default::default, |step| pace::Plan {
+                        fps: rate.as_f64().min(240.),
+                        members: (1..=SequencePlayback::AHEAD as i64)
+                            .map(|n| key.index.saturating_add(n * step))
+                            .collect(),
+                        step: 0,
+                    })
                 };
-                if !indices.is_empty() {
-                    let (slots, read, decode) =
-                        job.file.pace.lock().window(now, target, self.read_budget);
+                if !plan.members.is_empty() {
+                    if self.reads_late(&job, cache) {
+                        self.late.insert(key.source, now);
+                    }
+                    let pace = job.file.pace.lock();
+                    let ((slots, read, decode), all) = if plan.fps > 0. {
+                        let late = self.late.contains_key(&key.source);
+                        let window = pace.window(now, plan.fps, late, self.read_budget);
+                        (window, false)
+                    } else {
+                        let speed = self.speeds.get(&key.source).copied().unwrap_or(0.);
+                        pace.scrub_window(now, speed, plan.step, self.read_budget)
+                    };
+                    drop(pace);
                     let distance = if job.read_limit() != 0 {
                         self.read_limits.insert(key.source, slots);
                         read
                     } else {
                         decode
                     };
-                    indices.truncate(distance);
+                    let all = all && job.read_limit() != 0;
+                    let indices = plan.reads(key.index, distance, decode, all);
                     streams.push((job.clone(), indices, decode));
                 }
             }
@@ -590,6 +629,15 @@ impl QueueState {
         self.failures.retain(|k, _| self.wanted.contains(k));
         self.discard_stale_reads();
         self.trim_pixels();
+    }
+
+    /// The visible member of a sequence is still being read, or not even that.
+    fn reads_late(&self, job: &FrameJob, cache: &FrameCache) -> bool {
+        let key = job.key();
+        job.read_limit() != 0
+            && !cache.contains(&key)
+            && !self.ready.iter().any(|(job, _)| job.key() == key)
+            && (self.reading.contains(&key) || !self.running.contains(&key))
     }
 
     /// The full-resolution EXR output belongs to the job through upload.
@@ -668,6 +716,7 @@ impl QueueState {
             self.readers > 0 && job.read_limit() > 0 && job.working_bytes() <= self.budget
         };
         if stage == Stage::Read {
+            let now = Instant::now();
             let i = self.pending.iter().position(|j| {
                 if !staged(j) {
                     return false;
@@ -676,6 +725,8 @@ impl QueueState {
                     return true;
                 }
                 let slots = self.read_limits.get(&j.file.id).copied().unwrap_or(1);
+                // Found out since the last batch that the link is full.
+                let slots = j.file.pace.lock().allowed(now, slots);
                 self.reading
                     .iter()
                     .filter(|k| k.source == j.file.id)
@@ -845,6 +896,7 @@ impl DecodeQueue {
                 } else {
                     0
                 };
+                let began = Instant::now();
                 let result = guarded_decode(&path, || {
                     let library = library.upgrade().ok_or(MediaError::Canceled)?;
                     match stage {
@@ -871,14 +923,18 @@ impl DecodeQueue {
                 });
                 state = self.state.lock();
                 state.reading.remove(&key);
+                // One nobody waits for any more took its share of the link too.
+                let bytes = match &result {
+                    Ok(Some(input)) if input.buffered() > 0 => Some(input.buffered()),
+                    Err(MediaError::Canceled) => Some(0),
+                    _ => None,
+                };
+                if let Some(bytes) = bytes.filter(|_| stage == Stage::Read) {
+                    let mut pace = job.file.pace.lock();
+                    pace.read(Instant::now(), began.elapsed(), bytes, concurrent);
+                }
                 match result {
                     Ok(Some(input)) if state.wanted.contains(&key) => {
-                        job.file.pace.lock().read(
-                            Instant::now(),
-                            input.elapsed,
-                            input.buffered(),
-                            concurrent,
-                        );
                         state.ready.push_back((job, input))
                     }
                     other => {

@@ -301,6 +301,9 @@ pub(crate) enum BlendKind {
     Screen,
     /// The shader computes the result from a backdrop copy.
     Replace,
+    /// The shader computes the result from the target's own pixel: `Replace`
+    /// on GPUs that blend in tile memory ([`Pipelines::reads_in_place`]).
+    InPlace,
 }
 
 impl BlendKind {
@@ -337,7 +340,7 @@ impl BlendKind {
                 dst_factor: F::One,
                 operation: O::Add,
             },
-            BlendKind::Replace => return None,
+            BlendKind::Replace | BlendKind::InPlace => return None,
         };
         Some(wgpu::BlendState { color, alpha: over })
     }
@@ -346,6 +349,8 @@ impl BlendKind {
 /// Compiled pipelines and shared objects.
 pub(crate) struct Pipelines {
     module: wgpu::ShaderModule,
+    /// `module` for [`BlendKind::InPlace`], where the GPU can.
+    in_place: Option<wgpu::ShaderModule>,
     layout: wgpu::PipelineLayout,
     pub draws_layout: wgpu::BindGroupLayout,
     pub textures_layout: wgpu::BindGroupLayout,
@@ -411,7 +416,7 @@ impl Shared {
         let shared = Arc::new(Shared {
             device: gpu.device().clone(),
             outputs: Default::default(),
-            base: Pipelines::build(gpu.device()),
+            base: Pipelines::build(gpu),
             composite: Mutex::new(FxHashMap::default()),
             masks: Arc::new(Mutex::new(None)),
             mix: Arc::new(Mutex::new(None)),
@@ -430,6 +435,7 @@ impl Shared {
         let b = &self.base;
         Pipelines {
             module: b.module.clone(),
+            in_place: b.in_place.clone(),
             layout: b.layout.clone(),
             draws_layout: b.draws_layout.clone(),
             textures_layout: b.textures_layout.clone(),
@@ -478,7 +484,11 @@ impl Shared {
     }
 
     fn create(&self, key: CompositeKey) -> wgpu::RenderPipeline {
-        composite_pipeline(&self.device, &self.base.module, &self.base.layout, key)
+        let module = match &self.base.in_place {
+            Some(module) if key.1 == BlendKind::InPlace => module,
+            _ => &self.base.module,
+        };
+        composite_pipeline(&self.device, module, &self.base.layout, key)
     }
 
     /// Compiles the composite pipeline `key` unless it exists.
@@ -493,20 +503,24 @@ impl Shared {
     /// Compiles the composite pipelines of `formats` (with whether the format
     /// blends in fixed function), the mask passes and the adjustment mixes.
     pub fn warm(&self, formats: &[(wgpu::TextureFormat, bool)]) {
+        let shaded = if self.base.reads_in_place() {
+            BlendKind::InPlace
+        } else {
+            BlendKind::Replace
+        };
         for &(format, blendable) in formats {
             let kinds: &[BlendKind] = if blendable {
-                &[
-                    BlendKind::Normal,
-                    BlendKind::Add,
-                    BlendKind::Screen,
-                    BlendKind::Replace,
-                ]
+                &[BlendKind::Normal, BlendKind::Add, BlendKind::Screen, shaded]
             } else {
-                &[BlendKind::Replace]
+                &[shaded]
             };
             #[cfg(target_os = "macos")]
             if blendable {
                 self.warm_one((format, BlendKind::Normal, Variant::AffineImage));
+                self.warm_one((format, BlendKind::Screen, Variant::AffineImage));
+                if shaded == BlendKind::InPlace {
+                    self.warm_one((format, shaded, Variant::AffineImage));
+                }
                 self.warm_one((format, BlendKind::Normal, Variant::MotionImage));
             }
             for &kind in kinds {
@@ -633,10 +647,17 @@ impl Pipelines {
     }
 
     /// The shared base: shader modules, layouts and the RGBA8 output.
-    fn build(device: &wgpu::Device) -> Self {
+    fn build(gpu: &bae_gpu::GpuContext) -> Self {
+        let device = gpu.device();
         let composite = [wgsl!("composite.wgsl"), wgsl!("shadow.wgsl")].concat();
         #[cfg(target_os = "macos")]
         let composite = [composite.as_str(), wgsl!("metal_image.wgsl")].concat();
+        let in_place = blends_in_tiles(gpu).then(|| {
+            device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("bae-render.composite in place"),
+                source: wgpu::ShaderSource::Wgsl(in_place(&composite).into()),
+            })
+        });
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("bae-render.composite"),
             source: wgpu::ShaderSource::Wgsl(composite.into()),
@@ -802,6 +823,7 @@ impl Pipelines {
 
         Self {
             module,
+            in_place,
             layout,
             draws_layout,
             textures_layout,
@@ -819,6 +841,13 @@ impl Pipelines {
             frame: 0,
             shared: None,
         }
+    }
+
+    /// Whether layers that blend with what is below them read it from the
+    /// target as they draw ([`BlendKind::InPlace`]): no copy of it, and no
+    /// new pass for each.
+    pub fn reads_in_place(&self) -> bool {
+        self.in_place.is_some()
     }
 
     /// Ends a frame: forgets bind groups unused in the last two frames (they
@@ -1282,6 +1311,44 @@ pub(crate) fn output_pipeline(
     })
 }
 
+/// Whether fragments can read the pixel they draw over: Apple's GPUs keep it in
+/// tile memory. (Not the virtual one of CI machines.)
+fn blends_in_tiles(gpu: &bae_gpu::GpuContext) -> bool {
+    let info = gpu.adapter_info();
+    info.backend == wgpu::Backend::Metal
+        && info.name.starts_with("Apple ")
+        && !info.name.contains("Paravirtual")
+}
+
+/// `composite.wgsl` reading the target's own pixel instead of `t_dst`, a copy
+/// of it. WGSL has no word for that pixel: our wgpu-hal gives it to a fragment
+/// input at location 15 (`vendor/wgpu-hal/BAE-PATCH.md`).
+fn in_place(composite: &str) -> String {
+    let changes = [
+        (
+            "@interpolate(flat) draw: u32,",
+            "@interpolate(flat) draw: u32,\n\
+             @location(15) @interpolate(flat) under: vec4<f32>,",
+        ),
+        (
+            "(in: VsOut) -> @location(0) vec4<f32> {",
+            "(in: VsOut) -> @location(0) vec4<f32> { under = in.under;",
+        ),
+        #[cfg(target_os = "macos")]
+        (
+            "(in: ImageVertex) -> @location(0) vec4<f32> {",
+            "(in: ImageVertex) -> @location(0) vec4<f32> { under = in.under;",
+        ),
+        ("textureLoad(t_dst, vec2<i32>(floor(p)), 0)", "under"),
+    ];
+    let mut wgsl = format!("var<private> under: vec4<f32>;\n{composite}");
+    for (from, to) in changes {
+        assert!(wgsl.contains(from), "composite.wgsl has no `{from}`");
+        wgsl = wgsl.replace(from, to);
+    }
+    wgsl
+}
+
 /// A composite pipeline (`composite.wgsl`) for a target format, blend kind and
 /// fragment variant.
 fn composite_pipeline(
@@ -1294,6 +1361,8 @@ fn composite_pipeline(
         Variant::Plain => ("vs_main", "fs_main"),
         Variant::Lit => ("vs_main", "fs_lit"),
         Variant::Motion => ("vs_main", "fs_motion"),
+        #[cfg(target_os = "macos")]
+        Variant::AffineImage if kind == BlendKind::InPlace => ("vs_image", "fs_image_mode"),
         #[cfg(target_os = "macos")]
         Variant::AffineImage => ("vs_image", "fs_image"),
         #[cfg(target_os = "macos")]

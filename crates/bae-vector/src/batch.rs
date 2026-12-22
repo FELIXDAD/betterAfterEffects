@@ -13,7 +13,7 @@
 use std::sync::Arc;
 
 use bae_gpu::{GpuContext, wgpu};
-use bae_render::{BatchTarget, FrameBatch, IRect, ImageAlpha};
+use bae_render::{BatchTarget, FrameBatch, GpuImage, IRect, ImageAlpha};
 use kurbo::{Affine, Rect};
 use vello::peniko;
 
@@ -38,6 +38,8 @@ struct Job {
     scale: f64,
     /// Texels.
     size: [u32; 2],
+    /// The raster `memo` keeps from an earlier frame: nothing to draw.
+    kept: Option<GpuImage>,
     /// Sources of this frame that asked for it (equal drawings at the same
     /// sub-texel transform share a memo).
     uses: u32,
@@ -63,7 +65,8 @@ pub struct VectorBatch {
 impl VectorBatch {
     /// Draws `roi` (layer pixels) of `draw` at `scale` with the batch, into
     /// `memo` (as [`VelloRenderer::render_region`] would), unless `memo`
-    /// already holds it.
+    /// already holds it: that raster is then held for this frame, or those
+    /// drawn with the batch could push it out before its layer is drawn.
     pub fn add(
         &mut self,
         gpu: &Arc<GpuContext>,
@@ -81,7 +84,7 @@ impl VectorBatch {
             (f64::from(roi.width()) * scale).ceil() as u32,
             (f64::from(roi.height()) * scale).ceil() as u32,
         ];
-        if size[0] == 0 || size[1] == 0 || memo.has(gpu, roi, scale) {
+        if size[0] == 0 || size[1] == 0 {
             return;
         }
         if let Some(job) = self
@@ -94,6 +97,7 @@ impl VectorBatch {
         }
         self.jobs.push(Job {
             draw,
+            kept: memo.kept(gpu, roi, scale),
             memo: memo.clone(),
             roi,
             scale,
@@ -144,7 +148,14 @@ fn pack(jobs: &[Job]) -> Vec<Atlas> {
 impl FrameBatch for VectorBatch {
     fn flush(&mut self, target: &mut BatchTarget<'_>) {
         let gpu = &target.gpu().clone();
-        let jobs = std::mem::take(&mut self.jobs);
+        let mut jobs = std::mem::take(&mut self.jobs);
+        jobs.retain_mut(|job| {
+            let Some(image) = job.kept.take() else {
+                return true;
+            };
+            job.memo.give_once(job.roi, job.scale, image, job.uses);
+            false
+        });
         if jobs.is_empty() {
             return;
         }
@@ -235,14 +246,99 @@ impl FrameBatch for VectorBatch {
             for (i, image) in images {
                 let job = &jobs[i];
                 job.memo.remember(gpu, job.roi, job.scale, &image);
+                // This frame has it even if the ones after it push it out.
+                job.memo.give_once(job.roi, job.scale, image, job.uses);
             }
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    thread_local! {
+        /// Rasters drawn on their own, outside the frame's batch.
+        pub(crate) static ALONE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    /// Turning squares that take each other's angle a frame later (so their
+    /// rasters are kept), more of them than the kept rasters may hold: what a
+    /// frame finds or draws in its batch, its layers get. They used to be
+    /// pushed out by the rest of the batch, then drawn again one by one.
+    #[test]
+    fn a_frame_of_more_rasters_than_are_kept_is_drawn_in_one_batch() {
+        use crate::{
+            BlendMode, Brush, Composite, Direction, FillRule, Paint, PaintKind, PathItem,
+            PathSource, RectShape, ShapeGroup, ShapeItem, VectorScene,
+        };
+        use bae_render::{
+            CustomContent, LayerContent, RenderComp, RenderLayer, RenderRequest, Renderer,
+            RendererConfig,
+        };
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        if VectorBackend::for_adapter(&gpu) != VectorBackend::Gpu {
+            return;
+        }
+        let mut renderer = Renderer::with_config(
+            gpu,
+            RendererConfig {
+                frame_cache_bytes: 0,
+                layer_cache: false,
+                ..RendererConfig::default()
+            },
+        );
+        renderer
+            .providers_mut()
+            .register(Arc::new(crate::render::ShapeProvider::new()));
+        let square = ShapeGroup::new()
+            .with(ShapeItem::Path(PathItem {
+                source: PathSource::Rect(RectShape {
+                    size: [100.0, 100.0],
+                    position: [0.0, 0.0],
+                    roundness: 0.0,
+                }),
+                direction: Direction::Normal,
+            }))
+            .with(ShapeItem::Paint(Paint {
+                kind: PaintKind::Fill(FillRule::NonZero),
+                brush: Brush::Solid([1.0, 0.5, 0.2, 1.0]),
+                opacity: 1.0,
+                blend: BlendMode::Normal,
+                composite: Composite::Below,
+            }));
+        let scene = Arc::new(VectorScene::from_group(&square));
+        let path = bae_model::PrimPath::new("/comps/C").unwrap();
+        ALONE.with(|n| n.set(0));
+        for frame in 0..4 {
+            let mut comp = RenderComp::new(path.clone(), 256, 256);
+            for i in 0..20 {
+                let prim = path.child(&format!("l{i}")).unwrap();
+                let mut layer = RenderLayer::new(
+                    prim.clone(),
+                    LayerContent::Custom(CustomContent {
+                        provider: crate::SHAPE_PROVIDER.to_owned(),
+                        prim,
+                        size: None,
+                        hash: scene.content_hash(),
+                        data: scene.clone(),
+                    }),
+                );
+                layer.transform = glam::DAffine2::from_scale_angle_translation(
+                    glam::DVec2::ONE,
+                    0.1 + 0.05 * f64::from(i + frame),
+                    glam::DVec2::new(128.0, 128.0),
+                );
+                comp.layers.push(layer);
+            }
+            renderer
+                .render_frame(&comp, &RenderRequest::full())
+                .expect("the frame");
+            assert_eq!(ALONE.with(std::cell::Cell::get), 0, "frame {frame}");
+        }
+    }
 
     fn job(w: u32, h: u32) -> Job {
         Job {
@@ -251,6 +347,7 @@ mod tests {
             roi: IRect::from_size(w, h),
             scale: 1.0,
             size: [w, h],
+            kept: None,
             uses: 1,
         }
     }

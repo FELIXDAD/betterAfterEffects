@@ -792,27 +792,30 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Exact semantics:**
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Size (大小) | scalar | 10 (UNVERIFIED) | ≥ 0 | px | max displacement; `ADBE Vector Roughen Size` |
-  | Detail (细节) | scalar | 10 (UNVERIFIED) | ≥ 0 | segments per… UNVERIFIED | subdivision density; `ADBE Vector Roughen Detail` |
-  | Points (点) | enum | Smooth (UNVERIFIED) | Corner (边角), Smooth (平滑) | — | `ADBE Vector Roughen Points` |
-  | Wiggles/Second (摇摆/秒) | scalar | 2 (UNVERIFIED) | ≥ 0 | Hz | `ADBE Vector Temporal Freq` |
+  | Size (大小) | scalar | 10 | ≥ 0 | px | max displacement; `ADBE Vector Roughen Size` |
+  | Detail (详细信息) | scalar | 10 | 0–100 | points added per segment | rounded; `ADBE Vector Roughen Detail` |
+  | Points (点) | enum | 1 Corner | 1 Corner (边角), 2 Smooth (平滑) | — | `ADBE Vector Roughen Points` |
+  | Wiggles/Second (摇摆/秒) | scalar | 2 | ≥ 0 | Hz | `ADBE Vector Temporal Freq` |
   | Correlation (关联) | scalar | 50 | 0–100 | % | neighbour-vertex similarity; `ADBE Vector Correlation` |
   | Temporal Phase (时间相位) | angle | 0 | any | revolutions + degrees | `ADBE Vector Temporal Phase` |
   | Spatial Phase (空间相位) | angle | 0 | any | revolutions + degrees | `ADBE Vector Spatial Phase` |
   | Random Seed (随机植入) | integer | 0 | ≥ 0 | — | `ADBE Vector Random Seed` |
   - Behaviour (Adobe): output = series of irregular peaks/valleys; changes over time without keyframes at Wiggles/Second; Correlation low → neighbouring vertices move independently (jagged); Corner = sharp vertices (no tangents), Smooth = smooth vertices; with Wiggles/Second 0, animating Temporal Phase drives the wiggle manually; same seed and parameters → identical result.
-  - UNVERIFIED reconstruction for implementation:
+  - Vertex number j of the path, the ones Detail adds included, moves to the left of the path's direction by (measured in AE 26.2.1, `sourceRectAtTime`):
     ```
-    subdivide each segment into k = max(1, round(Detail * segLen / Lref)) pieces   // Lref unknown
-    for vertex j at time t:
-        τ = t*WigglesPerSecond + TemporalPhase/360
-        σ = j*(1 - Correlation/100) + SpatialPhase/360
-        offset_j = Size * noise2D(seed, τ, σ)            // smooth noise in [-1,1], per x and y or along normal
-    Smooth: tangents = Catmull-Rom style from neighbours; Corner: zero tangents
+    Size/2 * N(w, v, u)                                      // N: the noise of the noise() expression without its offsets
+    u = (layer time + 0.761234) * WigglesPerSecond + TemporalPhase/360 + 2.3070587183818174e-5 * (n*n mod 2^32)
+    v = 0.47512 + SpatialPhase/360 + 3*j * step(Correlation)   // step: text.md, AE-TXT-075
+    w = 0.17312 + 0.13527589518823643 * n                    // n is a 32-bit number and wraps
+    n = seed + 1;   on copy c (from 0) of a Repeater above:  n = seed + 2566 * (26 + c)
+    Random Seed 0:  seed = g + own index in the group;  u += 0.15423 + 0.39812 * layer;  v += 0.56423 + 1.20816 * layer
+    g = 1128400;  for each group around it, from outside:  g = (g + the group's index) * 2500 + 670300      // indices from 0
     ```
-- **Priority:** P1 — widely used for organic motion; exact AE numeric match not required
+    Detail (rounded) adds that many points to every segment, evenly by length. A point goes across the line from the control point before it to the one after it; a control point that lies on it (no handle) is passed over for the next one. With Points = Smooth a curve keeps its shape: its handles are cut with it, and only a point without a handle gets one, half the piece's length long, on that line (vertices read with `sourceRectAtTime`, handles fitted to rendered frames; 60 frames compared). Zig Zag places its points the same way.
+    Every path of the group starts at j = 0 with the same n. Seeds other than 0 give the same wiggle everywhere. As in the Wiggly Selector, Wiggles/Second and Correlation hold each keyframe's value until the next one.
+- **Priority:** P1 — widely used for organic motion
 - **Owner:** bae-vector (+ bae-anim)
-- **Notes:** Not exported to Lottie (no `ty`); lottie-web/Skottie do not support it. The timing parameters behave like the text Wiggly selector (text.md, Wiggly selector). BAE decision: implement with a deterministic seeded noise so renders are reproducible across machines; exact AE numeric match is not expected (document as a known deviation until reverse-engineered).
+- **Notes:** Not exported to Lottie (no `ty`); lottie-web/Skottie do not support it. The timing parameters behave like the text Wiggly selector (text.md, Wiggly selector).
 
 ### AE-SHP-039 · Wiggle Transform (摆动变换)
 
@@ -820,21 +823,28 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Exact semantics:**
   | Parameter (中文) | Type | Default | Range | Units | Notes |
   |---|---|---|---|---|---|
-  | Wiggles/Second (摇摆/秒) | scalar | 2 (UNVERIFIED) | ≥ 0 | Hz | `ADBE Vector Xform Temporal Freq` |
-  | Correlation (关联) | scalar | 50 (UNVERIFIED) | 0–100 | % | similarity between repeated copies |
+  | Wiggles/Second (摇摆/秒) | scalar | 2 | ≥ 0 | Hz | `ADBE Vector Xform Temporal Freq` |
+  | Correlation (关联) | scalar | 50 | 0–100 | % | similarity between repeated copies |
   | Temporal Phase (时间相位) | angle | 0 | any | rev + deg | |
   | Spatial Phase (空间相位) | angle | 0 | any | rev + deg | |
   | Random Seed (随机植入) | integer | 0 | ≥ 0 | — | |
   | Transform (变换) › Anchor Point (锚点) | 2D | (0,0) | any | px | wiggle magnitude |
   | › Position (位置) | 2D | (0,0) | any | px | wiggle magnitude |
-  | › Scale (缩放) | 2D % | (0,0) (UNVERIFIED) | any | % | wiggle magnitude |
+  | › Scale (比例) | 2D % | (0,0) | any | % | wiggle magnitude |
   | › Rotation (旋转) | angle | 0 | any | degrees | wiggle magnitude |
-  - Each frame a random transform is generated with each component in [−magnitude, +magnitude] (smooth over time at Wiggles/Second) and applied as a group-like transform (AE-SHP-029 order) to the paths above it in the group.
-  - Ordering semantics (Adobe): Wiggle Transform above a Repeater → all copies wiggle identically; below a Repeater → each copy gets its own random transform, with Correlation 100 % = all copies the same, 0 % = independent.
-  - All random components share one noise channel per instance, which is why Adobe recommends separate Wiggle Transform instances to wiggle properties independently (UNVERIFIED interpretation).
+  - Every path, also those of groups inside, and every copy of it by a Repeater above, gets its own (x, y); Rotation uses x, Anchor Point, Position and Scale both. The Anchor Point only sets what Scale and Rotation turn about: alone it does nothing (measured in AE 26.2.1):
+    ```
+    x = N(u, v, w);  y = N(w, u, v)                          // u, v, w as for Wiggle Paths (AE-SHP-038), but
+    v = 0.47512 + SpatialPhase/360 + i * step(Correlation)     // Correlation in single precision
+    i = 1;  for each Repeater above the path, from the first (k = 1, 2, …), on its copy c (from 0):  i = i * (c + 1) + 1873^k    // 32-bit, wraps
+    n = g' + index' + seed                                   // g': g of the group the path is in, index': the path's index there; for a merged path, its Merge Paths'
+    point' = R(Rotation*x) · S(1 + Scale/100*(x, y)) · (point − Anchor*(x, y)) + Anchor*(x, y) + Position*(x, y)
+    ```
+  - Like every path operation it works in the path's own space, before the transforms of the groups around the path and of the Repeaters above place it: below a group scaled to 200 %, Position goes twice as far, and an Offset of 10 px widens by 20 (measured in AE 26.2.1; for a merged path that space is the Merge Paths' group).
+  - Ordering semantics (Adobe): Wiggle Transform above a Repeater → all copies wiggle identically; below a Repeater → each copy gets its own random transform, with Correlation 100 % = all copies the same.
 - **Priority:** P2
 - **Owner:** bae-vector (+ bae-anim)
-- **Notes:** Matchname `ADBE Vector Filter - Wiggler`, Transform group `ADBE Vector Wiggler Transform`. Not in Lottie. Same determinism decision as AE-SHP-038.
+- **Notes:** Matchname `ADBE Vector Filter - Wiggler`, Transform group `ADBE Vector Wiggler Transform`. Not in Lottie.
 
 ### AE-SHP-040 · Zig Zag (Z 字形)
 
@@ -845,7 +855,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   | Size (大小) | scalar | 10 (UNVERIFIED) | any | px | amplitude; `ADBE Vector Zigzag Size`, Lottie `s` |
   | Ridges per segment (每段的背脊（译名待核）) | scalar | 5 (UNVERIFIED) | ≥ 0, rounded to integer | count | `ADBE Vector Zigzag Detail`, Lottie `r` |
   | Points (点) | enum | Corner (UNVERIFIED) | 1 Corner (边角), 2 Smooth (平滑) | — | `ADBE Vector Zigzag Points`, Lottie `pt` |
-  - Algorithm (lottie-web `ZigZagModifier`):
+  - AE 26.2.1 places the points, their direction and their handles as in Wiggle Paths (AE-SHP-038): by length, not by the Bezier parameter. For comparison, lottie-web's algorithm (`ZigZagModifier`):
     ```
     f = max(0, round(Ridges)); A = Size; dir = -1 initially
     for each sub-path (count = #segments):
@@ -864,7 +874,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
     Original vertices are also displaced (they are ridges).
 - **Priority:** P1
 - **Owner:** bae-vector
-- **Notes:** Lottie `ty: "zz"`. UNVERIFIED: whether AE spaces ridges by arc length (likely) rather than Bezier parameter (lottie-web); on curved segments the ridges differ. Adobe's help mentions "absolute or relative size", which does not match the current property list (legacy wording).
+- **Notes:** Lottie `ty: "zz"`. Adobe's help mentions "absolute or relative size", which does not match the current property list (legacy wording).
 
 ## Bezier path model
 

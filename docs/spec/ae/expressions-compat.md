@@ -191,7 +191,6 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
   - BAE 用自己的种子，同样由图层、属性、时间和偏移量决定，所以同一个工程每次结果相同。
 - 旧版 ExtendScript 引擎的工程，AE 运行时报错的措辞不同：没有“Error: ”，有“Bad method arguments: ”“Uncaught JavaScript exception: ”这类前缀。BAE 运行时的报错统一按 JavaScript 引擎显示（ES3 以后的语法错误除外，见上）。
 - 名字找不到时，AE 会把同一条消息按求值次数重复几遍，用“; ”连起来；BAE 只写一遍。
-- 文字动画的“摆动选择器”仍用 BAE 自己的噪声，和 AE 的数值不同。
 - `Intl`：AE 26.2.1 带完整的 ICU，BAE 只实现了 `Intl.NumberFormat` 的一部分。下面是 2026-12-19 在 AE 26.2.1（macOS）里把每条表达式放到源文本上得到的结果，和 BAE 的对照（`f(l, o, x)` 即 `new Intl.NumberFormat(l, o).format(x)`）：
   - 相同（`intl_matches_ae_outside_en_de_fr` 固定了这几条）：`f("ja-JP", {}, 1234567.891)`、`f("zh-CN", {}, …)`、`f("en-GB", {}, …)` 都是 `1,234,567.891`；不给语言 `f(undefined, {}, 1234.5)` 和 `(1234.5).toLocaleString()` 都是 `1,234.5`（AE 中文界面下也按 en-US）；`signDisplay: "exceptZero"` 下的 0 是 `0`。
   - 其他语言按英文格式化（de-CH 按德文）：

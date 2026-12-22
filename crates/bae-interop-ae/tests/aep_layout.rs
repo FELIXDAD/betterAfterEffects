@@ -102,6 +102,9 @@ struct Stream {
     /// A text path's mask, by its place among the layer's masks (AE's ids
     /// are its own; BAE numbers the masks in order).
     text_path: Option<usize>,
+    /// It has a valid range (`tdum`, `tduM`): without one, where AE keeps
+    /// one, AE does not open the project ("file data is missing").
+    range: bool,
     /// An effect parameter: `tdb4` bytes 8–11, 59 and 60 (they differ by
     /// the parameter's kind) and its valid range (`tdum`, `tduM`).
     effect: Option<EffectLook>,
@@ -161,6 +164,7 @@ fn stream(tdbs: &Node<'_>, outer: &Node<'_>, masks: &[u32]) -> Stream {
             let id = words(c.data)[0];
             masks.iter().position(|&m| m == id).map_or(0, |i| i + 1)
         }),
+        range: child(tdbs, b"tdum").is_some(),
         effect: None,
     }
 }
@@ -363,6 +367,8 @@ fn compare(name: &str) -> (usize, BTreeMap<String, Stream>) {
             } else {
                 t.info
             },
+            // AE does not mind a range it has no use for.
+            range: t.range || s.range,
             ..t.clone()
         };
         if s != t {
@@ -430,6 +436,18 @@ fn points_are_spatial_as_in_ae() {
             .find(|(p, _)| p.contains(&format!("/{mn}#")))
             .unwrap_or_else(|| panic!("{mn} not written"));
         assert_eq!(s.info[1] & 0x08, 0x08, "{path} not spatial");
+    }
+}
+
+/// shape_items (build_shape_items.jsx): every property of every shape path,
+/// paint and path operation, set and with keyframes.
+#[test]
+fn every_shape_item_is_laid_out_as_ae() {
+    let (compared, ours) = compare("shape_items");
+    assert!(compared >= 200, "{compared} streams compared");
+    for mn in ["ADBE Vector Twist Center", "ADBE Vector Wiggler Position"] {
+        let spatial = |p: &str, s: &Stream| p.contains(mn) && s.info[1] & 0x08 != 0;
+        assert_eq!(ours.iter().filter(|(p, s)| spatial(p, s)).count(), 2);
     }
 }
 

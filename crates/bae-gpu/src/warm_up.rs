@@ -10,8 +10,9 @@
 //! the app repaints when the warm-up is done.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use crate::GpuContext;
 
@@ -35,8 +36,46 @@ pub fn request_redraw() {
     }
 }
 
+static PLAYING: AtomicBool = AtomicBool::new(false);
+/// When the user last did something ([`since_start`]; 0: not yet).
+static TOUCHED: AtomicU64 = AtomicU64::new(0);
+
+/// Milliseconds since the first call, from 1.
+fn since_start() -> u64 {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    START.elapsed().as_millis() as u64 + 1
+}
+
+/// The app plays, or stopped playing: see [`user_is_busy`].
+pub fn set_playing(playing: bool) {
+    PLAYING.store(playing, Ordering::Relaxed);
+}
+
+/// The user drags, types or scrolls: see [`user_is_busy`].
+pub fn note_input() {
+    TOUCHED.store(since_start(), Ordering::Relaxed);
+}
+
+/// The user plays, or dragged or typed less than a second ago: background
+/// work nobody waits for does not start now, it would take processor time from
+/// the frames.
+pub fn user_is_busy() -> bool {
+    const QUIET: u64 = 1000;
+    let touched = TOUCHED.load(Ordering::Relaxed);
+    PLAYING.load(Ordering::Relaxed) || touched > 0 && since_start() - touched < QUIET
+}
+
+/// Waits until [`user_is_busy`] no more: between the steps of background work
+/// (never on the UI thread, nor holding what a frame may need).
+pub fn give_way() {
+    while user_is_busy() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Whether the warm-up is still running: first-use work it covers should not
-/// be done on the UI thread meanwhile (skip the frame instead).
+/// be done on the UI thread meanwhile (skip the frame instead). Without the
+/// tasks that wait for the user ([`WarmUp::waits`]).
 pub fn is_running() -> bool {
     RUNNING.load(Ordering::Acquire)
 }
@@ -51,14 +90,22 @@ pub trait WarmUp: Send + Sync {
         50
     }
 
+    /// It is for something the user may do later: it comes after the others,
+    /// and not while the user plays or drags. A long one calls [`give_way`]
+    /// between its steps, too.
+    fn waits(&self) -> bool {
+        false
+    }
+
     /// Does the work (on the warm-up thread).
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String>;
 }
 
-/// Runs `tasks` in priority order on a new low-priority thread, logs the time
-/// of each and the total, and requests a redraw after each task.
+/// Runs `tasks` in priority order on a new low-priority thread, those that
+/// wait for the user last, logs the time of each and the total, and requests a
+/// redraw after each task.
 pub fn spawn(gpu: Arc<GpuContext>, mut tasks: Vec<Arc<dyn WarmUp>>) {
-    tasks.sort_by_key(|t| t.priority());
+    tasks.sort_by_key(|t| (t.waits(), t.priority()));
     RUNNING.store(true, Ordering::Release);
     let spawned = std::thread::Builder::new()
         .name("bae-warm-up".into())
@@ -67,6 +114,10 @@ pub fn spawn(gpu: Arc<GpuContext>, mut tasks: Vec<Arc<dyn WarmUp>>) {
             let start = Instant::now();
             let mut times = Vec::with_capacity(tasks.len());
             for task in &tasks {
+                if task.waits() {
+                    RUNNING.store(false, Ordering::Release);
+                    give_way();
+                }
                 let t = Instant::now();
                 if let Err(e) = task.run(&gpu) {
                     tracing::warn!("warm-up {}: {e}", task.name());
@@ -103,5 +154,34 @@ pub fn lower_priority() {
         };
         // SAFETY: GetCurrentThread is the calling thread's pseudo handle.
         let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Playing holds background work back until it ends, input for a second.
+    #[test]
+    fn background_work_gives_way_to_the_user() {
+        let waited = |until: &dyn Fn()| {
+            let start = Instant::now();
+            std::thread::scope(|scope| {
+                let work = scope.spawn(give_way);
+                std::thread::sleep(Duration::from_millis(250));
+                assert!(!work.is_finished(), "the user is busy");
+                until();
+                work.join().unwrap();
+            });
+            start.elapsed()
+        };
+        assert!(!user_is_busy());
+        give_way();
+        set_playing(true);
+        waited(&|| set_playing(false));
+        note_input();
+        let took = waited(&|| {});
+        assert!(took >= Duration::from_millis(900), "{took:?}");
+        assert!(!user_is_busy());
     }
 }

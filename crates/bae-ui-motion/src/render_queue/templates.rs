@@ -1,6 +1,7 @@
 //! User render and output templates, shared by every Render Queue panel.
 use super::*;
 use bae_platform::{SettingsFile, VersionedSettings};
+use bae_ui::dialog::{self, Outcome};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::RwLock;
@@ -319,20 +320,17 @@ impl NameDialog {
         }
     }
 
+    /// Draws the dialog; whether it is done.
     pub fn show(&mut self, ui: &egui::Ui, store: &Store) -> bool {
-        let mut close = false;
-        let modal = egui::Modal::new(ui.id().with("make_template")).show(ui.ctx(), |ui| {
-            ui.heading(tr("Make Template..."));
-            ui.horizontal(|ui| {
-                ui.label(tr("Name:"));
-                ui.text_edit_singleline(&mut self.name);
-            });
-            let name = self.name.trim();
-            let available = !name.is_empty()
+        let id = ui.id().with("make_template");
+        let title = tr("Make Template...").trim_end_matches("...");
+        let value = &self.value;
+        let available = |name: &str| {
+            !name.is_empty()
                 && store.snapshot().is_some_and(|library| {
                     let taken = |s: &str| name.eq_ignore_ascii_case(s);
                     let reserved = |s: &str| taken(s) || taken(tr(s));
-                    match &self.value {
+                    match value {
                         Template::Filename(_) | Template::DefaultFilename(_) => false,
                         Template::Render(_) => {
                             !RS_TEMPLATES.iter().any(|(s, ..)| reserved(s))
@@ -343,27 +341,21 @@ impl NameDialog {
                                 && !library.outputs.keys().any(|s| taken(s))
                         }
                     }
-                });
-            if let Some(error) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
-            ui.horizontal(|ui| {
-                close = ui.button(tr("Cancel")).clicked();
-                if ui
-                    .add_enabled(available, egui::Button::new(tr("OK")))
-                    .clicked()
-                    || available && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                {
-                    match store.save(name, &self.value) {
-                        Ok(()) => {
-                            self.saved = true;
-                            close = true;
-                        }
-                        Err(e) => self.error = Some(e),
-                    }
+                })
+        };
+        let (name, error) = (&mut self.name, self.error.as_deref());
+        match dialog::ask_name(ui.ctx(), id, title, tr("Name:"), name, available, error) {
+            Outcome::Ok => match store.save(self.name.trim(), &self.value) {
+                Ok(()) => {
+                    self.saved = true;
+                    true
                 }
-            });
-        });
-        close || modal.should_close()
+                Err(e) => {
+                    self.error = Some(e);
+                    false
+                }
+            },
+            outcome => outcome == Outcome::Cancel,
+        }
     }
 }

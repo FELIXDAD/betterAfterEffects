@@ -120,6 +120,68 @@ pub(crate) fn timecode_field(
     resp
 }
 
+/// A timecode typed in a text field (AE's Composition Settings): the text
+/// counts when the field is left or Enter is pressed, and what is no timecode
+/// brings the old one back. Entering the field selects all of it.
+pub(crate) fn timecode_edit(
+    ui: &mut Ui,
+    id: Id,
+    frames: &mut i64,
+    fps: f64,
+    drop_frame: bool,
+    range: (i64, i64),
+    label: &str,
+) -> Response {
+    #[derive(Clone, Default)]
+    struct Editing {
+        text: Option<String>,
+        /// Select all once the button that entered the field is up.
+        select: bool,
+    }
+    let mut state: Editing = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let format = TimeFormat::timecode_drop(fps, drop_frame);
+    let mut text = state.text.take().unwrap_or_else(|| format.format(*frames));
+    let mut resp = ui
+        .add(dialog::text_edit(&mut text, 80.0).id(id.with("edit")))
+        .labeled(egui::WidgetType::TextEdit, label);
+    if resp.gained_focus() {
+        state.select = true;
+    }
+    if state.select && !ui.input(|i| i.pointer.any_down()) {
+        state.select = false;
+        dialog::select_all(ui.ctx(), resp.id, &text);
+    }
+    if resp.has_focus() {
+        state.text = Some(text);
+    } else if resp.lost_focus() {
+        state = Editing::default();
+        let escaped = ui.input(|i| i.key_pressed(Key::Escape));
+        if let Some(v) = format.parse(&text).filter(|_| !escaped) {
+            let v = v.clamp(range.0, range.1);
+            if v != *frames {
+                *frames = v;
+                resp.mark_changed();
+            }
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, state));
+    resp
+}
+
+/// A number of a [`dialog::tall`] dialog with its unit (" px"), without the
+/// panels' underline (AE).
+pub(crate) fn plain(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+    label: &str,
+) -> Response {
+    let number = HotNumber::new(value).range(range).decimals(decimals);
+    ui.add(number.suffix(unit).label(label))
+}
+
 /// A hot number with a unit label after it ("1920 px").
 pub(crate) fn number(
     ui: &mut Ui,
@@ -206,19 +268,32 @@ pub(crate) fn trimmed(v: f64, decimals: usize) -> String {
 /// the values while it is checked, [`super::live`]), OK and Cancel at the
 /// right.
 pub(crate) fn preview_and_buttons(ui: &mut Ui, preview: &mut bool, ok_enabled: bool) -> Outcome {
+    preview_row(ui, preview, true, ok_enabled, tr("OK"))
+}
+
+/// [`preview_and_buttons`] with Preview greyed unless `can_preview` (a new
+/// layer has nothing to preview) and OK called `ok`.
+pub(crate) fn preview_row(
+    ui: &mut Ui,
+    preview: &mut bool,
+    can_preview: bool,
+    ok_enabled: bool,
+    ok: &str,
+) -> Outcome {
     let mut out = Outcome::None;
     ui.horizontal(|ui| {
-        bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
+        dialog::enabled_ui(ui, can_preview, |ui| {
+            bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
+        });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            out = dialog::buttons(ui, ok_enabled);
+            out = dialog::buttons_labeled(ui, ok_enabled, ok, tr("Cancel"));
         });
     });
     out
 }
 
-/// A dialog's name field. The first time it is drawn it takes the focus with
-/// its text selected, so typing replaces the default name (AE); `focused`
-/// remembers that this happened.
+/// [`dialog::name_field`], or its lower form in a dialog whose controls are
+/// not [`dialog::tall`] yet.
 pub(crate) fn name_field(
     ui: &mut Ui,
     id: Id,
@@ -227,6 +302,9 @@ pub(crate) fn name_field(
     label: &str,
     focused: &mut bool,
 ) -> Response {
+    if ui.spacing().interact_size.y >= dialog::CONTROL_H {
+        return dialog::name_field(ui, id, name, width, label, focused);
+    }
     let r = ui
         .add(
             TextEdit::singleline(name)
@@ -237,16 +315,7 @@ pub(crate) fn name_field(
         .labeled(egui::WidgetType::TextEdit, label);
     if !*focused {
         r.request_focus();
-        if let Some(mut state) = TextEdit::load_state(ui.ctx(), r.id) {
-            let end = egui::text::CCursor::new(name.chars().count());
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    end,
-                )));
-            state.store(ui.ctx(), r.id);
-        }
+        dialog::select_all(ui.ctx(), r.id, name);
         *focused = true;
     }
     r

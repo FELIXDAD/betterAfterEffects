@@ -301,9 +301,10 @@ impl TimelinePanel {
             Stroke::new(1.0, theme::lerp(c, Color32::BLACK, 0.2)),
         );
         let edge = 5.0;
+        // An edge is caught from just outside the bar, too.
         let resp = ui
             .interact(
-                bar,
+                bar.expand2(vec2(3.0, 0.0)).intersect(graph),
                 ui.id().with(("bar", layer.as_str())),
                 Sense::click_and_drag(),
             )

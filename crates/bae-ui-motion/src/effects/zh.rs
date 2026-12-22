@@ -29,6 +29,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     // Effect Controls / Effects & Presets.
     ("Swap Colors", "交换颜色"),
     ("Missing effect", "缺失效果"),
+    ("BAE does not support {name}", "BAE 不支持 {name}"),
     ("BAE built-in effect", "BAE 内置效果"),
     ("Not available in BAE yet", "BAE 暂不支持"),
     // AE 26 zh_CN ($$$/AE/EGG/LStr/1926).

@@ -21,7 +21,18 @@
    - 两个 kv 存储（`ChangeStore::external_kv`、`KvWrapper`）改用它；`KvStore` 多了 `share`、`put_exported` 两个有默认实现的方法；`share_all`、`share_change_store`、`ContainerStore::share`、`InnerStore::share` 是一路转过去的。
    - `InnerStore::flush` 对已经编码过的容器不再查它的 ID（没有已删除的根容器时）。
 
+6. `join_updates`（`src/encoding.rs`，只加了函数，编码和解码都没改）：把几份增量（`FastUpdates`）并成一份。增量本来就是一串各自独立的变更块，导入时 Loro 会排序、跳过已有的，所以把块接在一起、重新写文件头和校验和就行。
+
+7. 增量分几份导入（`src/encoding.rs`，只加了函数，编码和解码都没改）。增量（`FastUpdates`）本来就是一串各自独立的变更块：
+   - `update_blocks` 检查校验和、列出每块的结尾；`update_of_blocks` 把其中连续几块包成一份单独的增量（新的文件头和校验和）。按顺序导入全部几份，等于导入原来那份。
+   - `update_in_small_blocks` 把每块改写成最多这么多次操作（`write_small_blocks`，`src/oplog/change_store.rs`）。Loro 估计一次 map 写入 3 字节，不管值多大，所以满 4 KiB 才另起一块要约 1400 次操作，导入一块要好几毫秒。改写不需要文档，在后台线程上做；切开变更的办法和 Loro 切超过上限的变更一样。
+   - `update_of_snapshot` 把快照里的全部变更写成这样的增量（`write_blocks_of_snapshot`）：快照只能一次导入，文档里已经有大部分内容时改用增量分几次。`known` 已有的块原样写出，不改写、也不去掉。
+
 ## 为什么
+
+第 7 条：协作者一次粘贴几百层是一份很大的增量，整份导入要占住界面线程几十毫秒。`bae_model::small_blocks`、`UpdateParts` 用它把增量分到几帧里导入。
+
+第 6 条：`LoroDoc::import_batch` 收到两份以上时先让文档脱离最新状态，全部导入后再切回来。一个文档第一次这样做时要走一遍全部历史，建一份查找表（`init_cache_by_visit_all_change_slow`）：两次各改一个属性的增量，1000 层的工程停约 9 ms，3000 层约 27 ms。并成一份走普通导入，和单独一份增量一样（第一次约 0.7 ms、4 ms）。
 
 第 5 条：第 1 条之后导出仍要拿着锁建表，约 1.5 ms 每 MiB。保存、自动保存都在后台线程导出，拖动中的编辑要等它：审计工程（1040 层）每次 8–9 ms，4K 240 帧的预算是 4.17 ms。改后 0.1–0.2 ms（`apps/bae` 的 `save_stalls`，每毫秒编辑一次，新旧程序交替各 3 轮，每轮 7 次保存）。
 

@@ -95,6 +95,10 @@ pub const TITLE_BAR_H: f32 = 32.0;
 pub const MARGIN: f32 = 20.0;
 /// Height of a dialog's dropdowns and buttons.
 pub const CONTROL_H: f32 = 24.0;
+/// Between a label and its control ([`label_to`], [`at_x`]).
+pub const LABEL_GAP: f32 = 8.0;
+/// Width of the contents of [`ask_name`]'s and [`busy`]'s boxes.
+const ASK_NAME_W: f32 = 360.0;
 /// Labels and values of a disabled control.
 pub const TEXT_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
@@ -466,7 +470,14 @@ pub fn button(ui: &mut Ui, label: &str, width: f32) -> egui::Response {
     let resp = resp.labeled(egui::WidgetType::Button, label);
     if ui.is_rect_visible(rect) {
         let p = widgets::unfaded(ui);
-        let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), false);
+        let ink = if ui.is_enabled() {
+            well(&p, rect, true, resp.hovered(), false)
+        } else {
+            // AE: only its outline.
+            let line = Stroke::new(1.0, WELL_BORDER);
+            p.rect_stroke(rect, WELL_RADIUS, line, egui::StrokeKind::Inside);
+            TEXT_DISABLED
+        };
         p.galley_with_override_text_color(rect.center() - galley.size() / 2.0, galley, ink);
     }
     resp
@@ -493,6 +504,39 @@ fn well(p: &egui::Painter, rect: Rect, enabled: bool, hovered: bool, open: bool)
         (true, true) => color::TEXT_STRONG,
         (true, false) => color::TEXT,
     }
+}
+
+/// A square button with a chevron that opens a menu (AE: the frame rate
+/// presets after the Frame Rate field), named `label` for accessibility.
+pub fn chevron_button(ui: &mut Ui, label: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(CONTROL_H), Sense::click());
+    let resp = resp.labeled(egui::WidgetType::Button, label);
+    if ui.is_rect_visible(rect) {
+        let p = widgets::unfaded(ui);
+        let ink = well(&p, rect, ui.is_enabled(), resp.hovered(), false);
+        chevron(&p, rect.center(), ink);
+    }
+    resp
+}
+
+/// The frame of one cell in a grid of choices (AE: Composition Settings'
+/// anchor): the picked cell is lighter. Returns the color to draw in it with.
+pub fn cell(p: &egui::Painter, rect: Rect, on: bool, enabled: bool, hovered: bool) -> Color32 {
+    if on {
+        let fill = if enabled { MENU_BORDER } else { WELL_DISABLED };
+        p.rect_filled(rect, WELL_RADIUS, fill);
+        let line = Stroke::new(1.0, WELL_OPEN_BORDER);
+        p.rect_stroke(rect, WELL_RADIUS, line, egui::StrokeKind::Inside);
+        return color::TEXT_STRONG;
+    }
+    let ink = well(p, rect, true, enabled && hovered, false);
+    if enabled { ink } else { TEXT_DISABLED }
+}
+
+/// A line across a dialog, `y` its top.
+pub fn rule(ui: &Ui, x: egui::Rangef, y: f32) {
+    let rect = Rect::from_x_y_ranges(x, y..=y + 2.0);
+    ui.painter().rect_filled(rect, 0.0, MENU_HOVER);
 }
 
 /// The pass in which Esc closed an open menu of a dialog (see [`keys`]).
@@ -592,6 +636,115 @@ fn with_contents<R>(
     out.expect("dialog contents run once")
 }
 
+/// From here on the `ui`'s rows, dropdowns, numbers and [`name_field`]s are
+/// [`CONTROL_H`] high, as in AE's dialogs (a panel's are lower).
+pub fn tall(ui: &mut Ui) {
+    ui.spacing_mut().interact_size.y = CONTROL_H;
+}
+
+/// A text field [`CONTROL_H`] high and `width` wide.
+pub fn text_edit(text: &mut String, width: f32) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .desired_width(width)
+        .margin(vec2(8.0, 5.0))
+        .text_color(color::TEXT_STRONG)
+}
+
+/// A dialog's name field. The first time it is drawn it takes the focus with
+/// its text selected, so typing replaces the default name (AE); `focused`
+/// remembers that this happened.
+pub fn name_field(
+    ui: &mut Ui,
+    id: Id,
+    name: &mut String,
+    width: f32,
+    label: &str,
+    focused: &mut bool,
+) -> egui::Response {
+    let r = ui
+        .add(text_edit(name, width).id(id))
+        .labeled(egui::WidgetType::TextEdit, label);
+    if !*focused {
+        r.request_focus();
+        select_all(ui.ctx(), r.id, name);
+        *focused = true;
+    }
+    r
+}
+
+/// Selects all of `text` in the text edit `id`.
+pub fn select_all(ctx: &egui::Context, id: Id, text: &str) {
+    if let Some(mut state) = egui::TextEdit::load_state(ctx, id) {
+        let all = egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(text.chars().count()),
+        );
+        state.cursor.set_char_range(Some(all));
+        state.store(ctx, id);
+    }
+}
+
+/// AE's box that asks for one name (New Workspace, New Brush): the label, the
+/// field with its text selected, OK (while `valid`) and Cancel. `error`: why
+/// the last OK did not work.
+pub fn ask_name(
+    ctx: &egui::Context,
+    id: Id,
+    title: &str,
+    label: &str,
+    name: &mut String,
+    valid: impl FnOnce(&str) -> bool,
+    error: Option<&str>,
+) -> Outcome {
+    // Not shown in the previous pass: opened now.
+    let pass = ctx.cumulative_pass_nr();
+    let mut focused = ctx
+        .data(|d| d.get_temp::<u64>(id.with("pass")))
+        .is_some_and(|last| last + 1 >= pass);
+    let mut valid = Some(valid);
+    let shown = window(ctx, id, title, |ui| {
+        tall(ui);
+        ui.set_width(ASK_NAME_W);
+        ui.horizontal(|ui| {
+            ui.label(label);
+            let width = ui.available_width();
+            name_field(ui, id.with("name"), name, width, label, &mut focused);
+        });
+        if let Some(error) = error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        let valid = valid.take().is_some_and(|valid| valid(name.trim()));
+        buttons(ui, valid)
+    });
+    match shown {
+        Some(outcome) => outcome,
+        None if closed_by_title_bar(ctx, id) => Outcome::Cancel,
+        None => Outcome::None,
+    }
+}
+
+/// A box shown while something runs in the background: a spinner and `text`,
+/// and Cancel when `cancel`; whether it was cancelled.
+pub fn busy(ctx: &egui::Context, id: Id, title: &str, text: &str, cancel: bool) -> bool {
+    let shown = window(ctx, id, title, |ui| {
+        tall(ui);
+        ui.set_width(ASK_NAME_W);
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(text);
+        });
+        if !cancel {
+            return false;
+        }
+        let mut cancelled = false;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            cancelled = pill(ui, tr("Cancel"), false, true).clicked();
+        });
+        cancelled || keys(ui.ctx(), false) == Outcome::Cancel
+    });
+    shown.unwrap_or(cancel && closed_by_title_bar(ctx, id))
+}
+
 /// A label column of fixed width followed by the row's controls, the layout
 /// of AE's settings dialogs ("Width: [1920] px").
 pub fn row<R>(ui: &mut Ui, label_width: f32, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
@@ -599,8 +752,9 @@ pub fn row<R>(ui: &mut Ui, label_width: f32, label: &str, add: impl FnOnce(&mut 
 }
 
 fn row_dyn(ui: &mut Ui, label_width: f32, label: &str, add: &mut dyn FnMut(&mut Ui)) {
+    let height = ui.spacing().interact_size.y.max(18.0);
     ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(label_width, 18.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(label_width, height), Sense::hover());
         ui.painter().text(
             rect.right_center(),
             egui::Align2::RIGHT_CENTER,
@@ -653,6 +807,18 @@ pub fn label_to(ui: &mut Ui, right: f32, text: &str) -> egui::Response {
         color::TEXT,
     );
     resp.labeled(egui::WidgetType::Label, text)
+}
+
+/// Width of the widest of `labels`: where a column of right-aligned labels
+/// ends ([`label_to`], [`row`]).
+pub fn widest(ui: &Ui, labels: &[&str]) -> f32 {
+    let width = |label: &&str| {
+        let galley = ui
+            .painter()
+            .layout_no_wrap((*label).to_owned(), theme::body(), color::TEXT);
+        galley.size().x
+    };
+    labels.iter().map(width).fold(0.0, f32::max).ceil()
 }
 
 /// A dropdown that only shows `value`, greyed (a setting BAE does not have).

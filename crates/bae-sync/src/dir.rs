@@ -56,6 +56,8 @@ const PRESENCE_GC: Duration = Duration::from_secs(24 * 3600);
 /// Between scans of the folder while we drag something. (Those who have the
 /// project open are followed without them.)
 const WHILE_DRAGGING: Duration = Duration::from_secs(10);
+/// Whoever wrote no heartbeat for this long does not have the project open.
+const GONE_AFTER: Duration = Duration::from_secs(60);
 /// Logs started before anything is written to them, at most.
 const STARTED_LOGS: usize = 4;
 /// How long a reading of the file server's clock is reused (plus the time
@@ -598,7 +600,14 @@ pub struct DirTransport {
     scanned: bool,
     poll_now: bool,
     last_poll: Option<Instant>,
+    /// When the heartbeats were last looked at, with or without a scan.
+    last_look: Option<Instant>,
     wake: Arc<AtomicBool>,
+    /// The file system told of a log or a heartbeat somebody wrote.
+    heard: Arc<AtomicBool>,
+    /// Who has the project open, by their heartbeats, and whether their edits
+    /// come with their live file ([`live`]).
+    here: BTreeMap<PathBuf, bool>,
     last_error: Option<String>,
     /// Bumped whenever `last_error` changes or a document enters or leaves
     /// `newer`, `behind`, `too_large` or `unsplittable`
@@ -895,7 +904,10 @@ impl DirTransport {
             scanned: false,
             poll_now: true,
             last_poll: None,
+            last_look: None,
             wake: Arc::new(AtomicBool::new(false)),
+            heard: Arc::default(),
+            here: BTreeMap::new(),
             last_error: None,
             notes_seq: 0,
             stats: DirStats::default(),
@@ -1106,19 +1118,32 @@ impl DirTransport {
     #[cfg(feature = "watch")]
     fn start_watcher(&mut self) {
         use notify::{RecursiveMode, Watcher};
-        let wake = self.wake.clone();
+        let (wake, heard) = (self.wake.clone(), self.heard.clone());
+        let ours = format!("{}.", self.client);
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            // The motion reader follows its own handles. A full directory
-            // scan on each cursor sample would swamp a network share.
-            if let Ok(event) = res
-                && (event.paths.is_empty()
-                    || event
-                        .paths
-                        .iter()
-                        .any(|p| p.extension().and_then(|s| s.to_str()) != Some(live::LIVE_EXT)))
-            {
-                wake.store(true, Ordering::Relaxed);
+            let Ok(event) = res else {
+                return;
+            };
+            // The live files are followed by their own readers, and what we
+            // write is no news. (One of ours that goes is.)
+            let gone = matches!(event.kind, notify::EventKind::Remove(_));
+            let ext = |p: &Path| p.extension().and_then(|e| e.to_str()).map(str::to_owned);
+            let news = |p: &&PathBuf| {
+                let name = p.file_name().unwrap_or_default().to_string_lossy();
+                ext(p).as_deref() != Some(live::LIVE_EXT) && (gone || !name.starts_with(&ours))
+            };
+            let mut news = event.paths.iter().filter(news).peekable();
+            if news.peek().is_none() && !event.paths.is_empty() {
+                return;
             }
+            let written = !gone
+                && !event.paths.is_empty()
+                && news.all(|p| {
+                    let ext = ext(p).unwrap_or_default();
+                    ext == LOG_EXT || ext == PRESENCE_EXT || ext.starts_with("tmp-")
+                });
+            let flag = if written { &heard } else { &wake };
+            flag.store(true, Ordering::Relaxed);
         });
         match watcher {
             Ok(mut w) => {
@@ -1176,7 +1201,9 @@ impl DirTransport {
     /// is `updates/` (the project directory only for a folder opened
     /// read-only before anyone wrote to it): an empty directory left in the
     /// folder's place (the mount point of an unmounted share) is not the
-    /// folder.
+    /// folder. Nor is one that somebody deleted and somebody else made again
+    /// since we last looked: our lock file is not the one we hold, and what we
+    /// write to the files we have open reaches nobody.
     fn check_folder(&self) -> Result<(), SyncError> {
         if let Some(file) = self.file.as_ref().filter(|f| f.is_gone()) {
             // Moved away or deleted, and not found under another name: edits
@@ -1190,11 +1217,19 @@ impl DirTransport {
                 Err(e) => Err(SyncError::io(&file.path)(e)),
             };
         }
-        if self.has_updates {
-            require_dir(&self.root.join(UPDATES))
-        } else {
+        if !self.has_updates {
             // Opened read-only before anyone wrote to it: no `updates/` yet.
-            require_dir(&self.root)
+            return require_dir(&self.root);
+        }
+        let updates = self.root.join(UPDATES);
+        require_dir(&updates)?;
+        let path = updates.join(format!("{}.{LOCK_EXT}", self.client));
+        match &self.lock {
+            Some(lock) if !is_still_at(lock, &path) => Err(SyncError::io(&path)(io::Error::new(
+                io::ErrorKind::NotFound,
+                "the shared folder was deleted and made again",
+            ))),
+            _ => Ok(()),
         }
     }
 
@@ -1359,6 +1394,7 @@ impl DirTransport {
         };
         let now = local_now();
         let mut named = Vec::new();
+        let mut beating = BTreeSet::new();
         for entry in entries.flatten() {
             let path = entry.path();
             let Some(owner) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -1411,6 +1447,9 @@ impl DirTransport {
                     continue;
                 }
             }
+            if !motion && age < GONE_AFTER {
+                beating.insert(path.clone());
+            }
             if motion || self.presence_seen.get(&path) == Some(&stamp) {
                 continue;
             }
@@ -1436,19 +1475,24 @@ impl DirTransport {
                 {
                     named.extend(versions.into_iter().map(|(doc, _)| (doc, owner.clone())));
                 }
-                if let Some(live) = &self.live
-                    && records.last() == Some(&live::READY)
-                    && let Message::Presence {
-                        seq,
-                        state: Some(_),
-                        ..
-                    } = &msg
+                let ready = records.last() == Some(&live::READY);
+                if let Message::Presence {
+                    seq,
+                    state: Some(_),
+                    ..
+                } = &msg
                 {
-                    live.peer(&path, client.clone(), *seq);
+                    self.here.insert(path.clone(), ready);
+                    if let Some(live) = self.live.as_ref().filter(|_| ready) {
+                        live.peer(&path, client.clone(), *seq);
+                    }
+                } else {
+                    self.here.remove(&path);
                 }
                 self.inbox.push_back(msg);
             }
         }
+        self.here.retain(|path, _| beating.contains(path));
         for (doc, owner) in named {
             self.read_named_log(doc, &owner);
         }
@@ -3169,10 +3213,19 @@ impl Transport for DirTransport {
             // Existing peers are followed independently. Still run a full
             // discovery/repair scan at least every few seconds.
             let writing = self.live.as_ref().is_some_and(|l| l.busy(now));
+            // Nor often while the edits of everyone here come with their
+            // live files: a scan then only repairs. Who comes is seen by
+            // their heartbeat, looked at as often as ever.
+            let every = self.config.poll_interval;
+            let followed = self.live.is_some()
+                && !self.here.is_empty()
+                && self.here.values().all(|live| *live);
             let interval = if writing {
-                self.config.poll_interval.max(Duration::from_secs(4))
+                every.max(Duration::from_secs(4))
+            } else if followed {
+                every * 4
             } else {
-                self.config.poll_interval
+                every
             };
             // A scan takes a second and more on a slow share, and what is sent
             // meanwhile waits for it. While we drag, scan rarely, so that the
@@ -3180,14 +3233,26 @@ impl Transport for DirTransport {
             let since = |t| now.saturating_duration_since(t);
             let hold = self.live.as_ref().is_some_and(|l| l.drags(now))
                 && self.last_poll.is_some_and(|t| since(t) < WHILE_DRAGGING);
+            let look = !hold && !writing && self.last_look.is_none_or(|t| since(t) >= every);
+            // What somebody wrote is with their live file already.
+            let heard =
+                self.heard.load(Ordering::Relaxed) && (self.live.is_none() || look && !followed);
             let due = !hold
                 && (std::mem::take(&mut self.poll_now)
                     | self.wake.swap(false, Ordering::Relaxed)
+                    | heard
                     | self.last_poll.is_none_or(|t| since(t) >= interval));
             if due {
+                self.heard.store(false, Ordering::Relaxed);
                 self.last_poll = Some(now);
+                self.last_look = Some(now);
                 self.check_folder()?;
                 self.poll();
+            } else if look && self.live.is_some() {
+                self.heard.store(false, Ordering::Relaxed);
+                self.last_look = Some(now);
+                self.check_folder()?;
+                self.poll_presence();
             }
             self.rerequest_behind();
             self.release_deferred();
@@ -3481,6 +3546,32 @@ fn lock_client(path: &Path, client: &ClientId) -> Result<(File, bool), SyncError
         }
         std::thread::sleep(LOCK_RETRY);
     }
+}
+
+/// Whether the lock file we hold as `lock` is the one at `path`. Only what is
+/// certain counts as another one: no file there, or one that is not ours. A
+/// file that cannot be looked at just now is taken for ours.
+fn is_still_at(lock: &File, path: &Path) -> bool {
+    #[cfg(unix)]
+    let same = {
+        use std::os::unix::fs::MetadataExt as _;
+        let id = |m: fs::Metadata| (m.dev(), m.ino());
+        fs::metadata(path).and_then(|there| Ok(id(there) == id(lock.metadata()?)))
+    };
+    // Files have no number here, but a lock is held against every other handle,
+    // this process's too. (Not on Unix: over NFS, closing the second handle
+    // gives up the lock of the first.)
+    #[cfg(not(unix))]
+    let same = {
+        let _ = lock;
+        File::open(path).map(|there| there.try_lock_shared().is_err())
+    };
+    same.unwrap_or_else(|e| {
+        !matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::StaleNetworkFileHandle
+        )
+    })
 }
 
 /// A new file name for [`DirTransport::probe_writable`]: a temporary file of
@@ -4328,6 +4419,102 @@ mod tests {
         a.send(updates(&b.v2, &b.update)).unwrap();
         assert_eq!(summary_of(&path).records, 1);
         assert_eq!(drain(&mut other).len(), 1);
+    }
+
+    /// The folder is scanned less often while the edits of everyone who has
+    /// the project open come without: a scan holds up what we write.
+    #[test]
+    fn those_who_are_followed_need_few_scans() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = DirConfig {
+            poll_interval: Duration::from_millis(200),
+            watch: false,
+            ..DirConfig::default()
+        };
+        let presence = |id: &str| Message::Presence {
+            client: ClientId::new(id).unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        let mut t = transport(tmp.path(), "t", config);
+        let _front = t.start_live(Arc::new(|| {})).unwrap();
+        let polls_in = |t: &mut DirTransport, time: u64| {
+            let (before, end) = (
+                t.stats().polls,
+                Instant::now() + Duration::from_millis(time),
+            );
+            while Instant::now() < end {
+                drain(t);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            t.stats().polls - before
+        };
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("a")).unwrap();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while t.here.values().copied().collect::<Vec<_>>() != [true] {
+            drain(&mut t);
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(polls_in(&mut t, 1700) <= 3);
+        // Somebody without a live file: as often as before.
+        let mut old = transport(tmp.path(), "old", quick());
+        old.send(presence("old")).unwrap();
+        polls_in(&mut t, 900);
+        assert_eq!(t.here.len(), 2);
+        assert!(polls_in(&mut t, 1700) >= 5);
+    }
+
+    /// Between the scans, who comes is seen as soon as with one.
+    #[test]
+    fn a_newcomer_is_seen_without_a_scan() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = DirConfig {
+            poll_interval: Duration::from_secs(1),
+            watch: false,
+            ..DirConfig::default()
+        };
+        let presence = |id: &str| Message::Presence {
+            client: ClientId::new(id).unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("a")).unwrap();
+        let mut t = transport(tmp.path(), "t", config);
+        let _front = t.start_live(Arc::new(|| {})).unwrap();
+        let until = |t: &mut DirTransport, done: &dyn Fn(&DirTransport) -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !done(t) {
+                drain(t);
+                assert!(Instant::now() < limit);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        // Followed, and the scan done that whoever is new asks for.
+        until(&mut t, &|t| t.here.values().eq([&true]));
+        let end = Instant::now() + Duration::from_millis(600);
+        until(&mut t, &|_| Instant::now() > end);
+        t.last_poll = Some(Instant::now());
+        let polls = t.stats().polls;
+        let mut b = transport(tmp.path(), "b", quick());
+        let sent = b.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("b")).unwrap();
+        // (Their first heartbeat may come before their live file: then a scan
+        // follows.)
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !t.recv().unwrap().is_some_and(
+            |m| matches!(m, Message::Presence { client, .. } if client.as_str() == "b"),
+        ) {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(t.stats().polls, polls);
     }
 
     /// A scan would hold up the value a drag ends with.
@@ -7219,6 +7406,16 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
+    fn presence_of(client: &str) -> Message {
+        Message::Presence {
+            client: ClientId::new(client).unwrap(),
+            seq: 1,
+            ttl_ms: 15_000,
+            state: Some(b"here".to_vec()),
+        }
+    }
+
     fn not_found(r: Result<(), SyncError>) -> bool {
         matches!(r, Err(SyncError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound)
     }
@@ -7303,20 +7500,64 @@ mod tests {
     fn presence_after_the_folder_went_away_creates_nothing() {
         let tmp = tempfile::tempdir().unwrap();
         let (mut t, dir, away) = gone_after_a_write(tmp.path());
-        let presence = || Message::Presence {
-            client: ClientId::new("a").unwrap(),
-            seq: 1,
-            ttl_ms: 15_000,
-            state: Some(b"here".to_vec()),
-        };
-        assert!(not_found(t.send(presence())));
+        assert!(not_found(t.send(presence_of("a"))));
         assert!(!dir.exists());
 
         fs::create_dir(&dir).unwrap();
-        assert!(not_found(t.send(presence())));
+        assert!(not_found(t.send(presence_of("a"))));
         assert!(fs::read_dir(&dir).unwrap().next().is_none());
         fs::remove_dir(&dir).unwrap();
         fs::rename(&away, &dir).unwrap();
+    }
+
+    /// The folder deleted, and made again by somebody else before we looked:
+    /// everything a link looks for by name is there but our own files. The
+    /// next look at who is here fails the link, as does a heartbeat, which is
+    /// not left in the new folder; so does a copy of the folder put in its
+    /// place, with a lock file that is not the one we hold. A new link on it
+    /// is fine.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_made_again_is_not_the_one_we_had() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Film.bae");
+        fs::create_dir(&dir).unwrap();
+        // Scans only every 4 intervals, once everyone's edits come live; the
+        // heartbeats are looked at every interval.
+        let config = || DirConfig {
+            poll_interval: Duration::from_millis(100),
+            ..no_polls()
+        };
+        for copied in [false, true] {
+            let mut t = transport(&dir, "a", config());
+            let _front = t.start_live(Arc::new(|| {})).unwrap();
+            drain(&mut t);
+            t.send(presence_of("a")).unwrap();
+            fs::rename(&dir, tmp.path().join("Away.bae")).unwrap();
+            fs::create_dir_all(dir.join(UPDATES)).unwrap();
+            fs::create_dir(dir.join(PRESENCE)).unwrap();
+            if copied {
+                fs::write(dir.join(UPDATES).join("a.lock"), b"").unwrap();
+            }
+            assert!(not_found(t.send(presence_of("a"))));
+            assert!(!dir.join(PRESENCE).join("a.presence").exists());
+
+            // Not due for a scan, only for a look.
+            t.last_poll = Some(Instant::now());
+            t.last_look = None;
+            t.here = BTreeMap::from([(PathBuf::from("b"), true)]);
+            t.poll_now = false;
+            let polls = t.stats().polls;
+            assert!(not_found(t.recv().map(|_| ())));
+            assert_eq!(t.stats().polls, polls);
+            drop(t);
+
+            let mut again = transport(&dir, "a", config());
+            drain(&mut again);
+            again.send(presence_of("a")).unwrap();
+            drop(again);
+            fs::remove_dir_all(tmp.path().join("Away.bae")).unwrap();
+        }
     }
 
     /// An empty directory where the folder was (the mount point of an

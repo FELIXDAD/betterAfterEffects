@@ -162,7 +162,12 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
             write!(out, " /12 {caps} /13 {baseline}").expect("buffer");
             for (id, [r, g, b, a]) in [
                 (53, s.fill_color),
-                (54, s.stroke_color.unwrap_or([0., 0., 0., 1.])),
+                (
+                    54,
+                    s.stroke_color
+                        .or(s.stroke_off_color)
+                        .unwrap_or([0., 0., 0., 1.]),
+                ),
             ] {
                 write!(
                     out,
@@ -238,12 +243,7 @@ impl Chunks {
         let mut text = Self::group("-_0_/-");
         let mut source = Self::default();
         let mut stream = Self::split(timing, &times, None);
-        if let Some(expr) = &attr.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled source text expression"));
-            }
-            stream.text(&expr.source);
-        }
+        stream.expression(attr);
         source.list(b"tdbs", stream);
         source.list(b"btdk", Self(engine(&docs)?));
         text.match_name("ADBE Text Document");

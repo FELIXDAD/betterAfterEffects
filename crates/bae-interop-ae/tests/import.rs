@@ -324,6 +324,31 @@ fn mock_project_reports_missing_footage_and_unknown_effects() {
     assert_eq!(again.folder.as_str(), "/demo_aep_2");
 }
 
+/// Cineware's effect keeps its data like any effect BAE does not have, but the
+/// report does not mention it.
+#[test]
+fn cineware_is_kept_and_not_reported() {
+    let text = std::fs::read_to_string(golden("mock-project.bae-interchange.json")).unwrap();
+    let dir = std::env::temp_dir().join(format!("bae-cineware-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cineware.bae-interchange.json");
+    std::fs::write(&path, text.replace("Pseudo/my_ctrl", "CINEMA 4D Effect")).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&path);
+    std::fs::remove_dir_all(dir).unwrap();
+    let effects: Vec<_> = report.of(EntryKind::Effect).collect();
+    assert!(
+        !effects.iter().any(|e| e.what.contains("CINEMA 4D")),
+        "{effects:?}"
+    );
+    let effect = "/demo_aep/Main_Comp/layers/Red_Solid_1/effects/My_Controls";
+    assert_eq!(
+        r.value(effect, "match_name"),
+        Some(Value::String("CINEMA 4D Effect".into()))
+    );
+    assert!(r.value(effect, "param:0002").is_some());
+}
+
 /// A pseudo effect that brings its definition (from the project or preset)
 /// imports as an effect BAE knows: values typed by it, nothing reported.
 #[test]
@@ -2876,6 +2901,438 @@ fn keyframes_of_switches_and_menus_are_aes() {
     }
 }
 
+/// build_point_speed.jsx: anchor points and effect points with eased
+/// keyframes, on sources and comps whose width is not their height, move as in
+/// AE (it keeps their speeds as fractions of the height), also from BAE's own
+/// `.aep`. Values from AE.
+#[test]
+fn eased_anchor_and_effect_points_move_as_in_ae() {
+    fn check(r: &Run, report: &ImportReport) {
+        let layers = |name: &str| {
+            let folder = report.comps.iter().find_map(|c| {
+                let layers = c.child("layers").unwrap();
+                r.stage
+                    .children(&layers)
+                    .into_iter()
+                    .find(|l| r.value(l.as_str(), "name") == Some(Value::String(name.to_owned())))
+            });
+            folder.unwrap_or_else(|| panic!("no layer {name}"))
+        };
+        let effect = |layer: &str, n: usize| {
+            let effects = layers(layer).child("effects").unwrap();
+            r.stage.children(&effects)[n].clone()
+        };
+        const ANCHOR: &str = "transform:anchor_point";
+        let cases = [
+            (
+                layers("wide"),
+                ANCHOR,
+                50.0,
+                [66.8957560193889, 34.029959377425, 0.0],
+                [122.624598490661, 69.4269907796787, 0.0],
+            ),
+            (
+                effect("wide", 0),
+                "param:0001",
+                100.0,
+                [89.7165023678538, 42.4291255919634, 0.0],
+                [202.64185318612, 70.66046329653, 0.0],
+            ),
+            (
+                effect("wide", 1),
+                "param:0001",
+                40.0,
+                [32.5500161257999, 29.0200064503199, 43.5300096754799],
+                [91.418579097492, 52.5674316389968, 78.8511474584952],
+            ),
+            (
+                layers("tall"),
+                ANCHOR,
+                200.0,
+                [29.2504338970897, 116.252169485449, 24.0630423713621],
+                [73.5150993859042, 337.575496929521, 79.3938742323802],
+            ),
+            // AE shows 100 here, yet moves the point by 100 heights a second
+            // (text and shape layers only).
+            (
+                effect("text", 0),
+                "param:0001",
+                20_000.0,
+                [136.842689924393, 78.4213449621964, 0.0],
+                [140.750574942162, 80.375287471081, 0.0],
+            ),
+        ];
+        for (prim, attr, speed, early, late) in cases {
+            let spec = r.stage.prim(&prim).unwrap().attr(attr).cloned().unwrap();
+            let first = spec.keyframes.values().next().unwrap();
+            assert!(
+                (first.ease_out[0].speed - speed).abs() < 1e-6,
+                "{prim} {attr}: speed {}, want {speed}",
+                first.ease_out[0].speed
+            );
+            for (t, ae) in [(0.25, early), (0.6, late)] {
+                let time = Time::from_seconds(t);
+                let v = bae_anim::evaluate_attribute(&r.stage, &prim, attr, time).unwrap();
+                let got = match v {
+                    Value::Vec2([x, y]) => [x, y, 0.0],
+                    Value::Vec3(p) => p,
+                    other => panic!("{other:?}"),
+                };
+                assert!(
+                    got.iter().zip(ae).all(|(g, a)| (g - a).abs() < 0.02),
+                    "{prim} {attr} at {t}: {got:?}, AE {ae:?}"
+                );
+            }
+        }
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "point_speed");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("point_speed"));
+    let dir = tempdir();
+    let file = dir.join("point_speed_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+        std::fs::copy(&file, keep.join("point_speed_bae.aep")).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// build_collapsed_points.jsx: AE keeps the effect points of a pre-comp layer
+/// as fractions of the pre-comp's size, and of the comp's when the layer is
+/// collapsed. They come in with AE's numbers, and come back from BAE's own
+/// `.aep`. Values from AE.
+#[test]
+fn effect_points_of_collapsed_pre_comps_are_aes() {
+    fn check(r: &Run, report: &ImportReport) {
+        let mut seen = 0;
+        for comp in &report.comps {
+            for layer in r.stage.children(&comp.child("layers").unwrap()) {
+                let Some(Value::String(name)) = r.value(layer.as_str(), "name") else {
+                    continue;
+                };
+                if !["collapsed", "plain"].contains(&name.as_str()) {
+                    continue;
+                }
+                seen += 1;
+                let collapsed = r.value(layer.as_str(), "collapse_transformation");
+                assert_eq!(collapsed == Some(Value::Bool(true)), name == "collapsed");
+                let effects = r.stage.children(&layer.child("effects").unwrap());
+                let point = |n: usize| {
+                    let view = r.stage.prim(&effects[n]).unwrap();
+                    view.attr("param:0001").cloned().unwrap()
+                };
+                let keys: Vec<_> = point(0)
+                    .keyframes
+                    .values()
+                    .map(|k| k.value.clone())
+                    .collect();
+                let still = point(1).value.unwrap();
+                for (v, ae) in keys.iter().chain([&still]).zip([
+                    [300.0, 120.0],
+                    [1200.0, 700.0],
+                    [1500.0, 90.0],
+                ]) {
+                    let Value::Vec2([x, y]) = v else {
+                        panic!("{v:?}")
+                    };
+                    let near = (x - ae[0]).abs() < 1e-3 && (y - ae[1]).abs() < 1e-3;
+                    assert!(near, "{name}: {v:?}, AE {ae:?}");
+                }
+            }
+        }
+        assert_eq!(seen, 2);
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "collapsed_points");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("collapsed_points"));
+    let dir = tempdir();
+    let file = dir.join("collapsed_points_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+        std::fs::copy(&file, keep.join("collapsed_points_bae.aep")).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A project moved together with its footage: AE says where a file is from
+/// the project's folder. Another of its name near the project is not it, and
+/// does not make BAE give up.
+#[test]
+fn footage_beside_the_project_is_found() {
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    let project = dir.join("moved/real_size.aep");
+    // AE recorded `…/bae-aep-fixtures/sized.png`, next to the project.
+    for (folder, byte) in [("moved", 1u8), ("bae-aep-fixtures", 2)] {
+        std::fs::create_dir_all(dir.join(folder)).unwrap();
+        std::fs::write(dir.join(folder).join("sized.png"), vec![byte; 738]).unwrap();
+    }
+    std::fs::write(&project, fixture_bytes("real_size")).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&project);
+    assert_eq!(report.counts.footage_found, 1, "{report:#?}");
+    let beside = bae_model::asset::to_slash(&dir.join("moved/sized.png"));
+    assert!(
+        report
+            .assets
+            .iter()
+            .any(|a| r.value(a.as_str(), "file:original") == Some(Value::String(beside.clone())))
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// build_real_size.jsx: the project says when AE last read a footage file and
+/// how long it was. A file of another length by now is kept as the project
+/// knew it, so that it is found changed and read again in the background;
+/// opening the project reads no footage. A copy, with another time only, is
+/// the same file.
+#[test]
+fn footage_that_changed_since_is_found() {
+    const LENGTH: usize = 738;
+    let dir = tempdir();
+    let file = dir.join("real_size.aep");
+    std::fs::write(&file, fixture_bytes("real_size")).unwrap();
+    for (bytes, changed) in [(LENGTH, false), (LENGTH + 5, true)] {
+        std::fs::write(dir.join("sized.png"), vec![0; bytes]).unwrap();
+        let mut r = Run::new();
+        let report = r.import(&file);
+        assert_eq!(report.counts.footage_found, 1);
+        let item = report
+            .assets
+            .iter()
+            .find(|a| r.value(a.as_str(), "name") == Some(Value::String("sized.png".into())))
+            .expect("the picture");
+        let expected: &[PrimPath] = if changed {
+            std::slice::from_ref(item)
+        } else {
+            &[]
+        };
+        assert_eq!(report.changed_footage, expected, "{bytes} bytes");
+        let number = |attr: &str| match r.value(item.as_str(), attr) {
+            Some(Value::Int(v)) => v,
+            other => panic!("{attr}: {other:?}"),
+        };
+        assert_eq!(number("file:size"), LENGTH as i64);
+        // The recorded time is in whole seconds; an unchanged file has its own.
+        let modified = std::fs::metadata(dir.join("sized.png")).unwrap().modified();
+        let now = modified
+            .unwrap()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        assert_eq!(number("file:mtime") == now.as_millis() as i64, !changed);
+        assert_eq!((number("width"), number("height")), (300, 200));
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// build_tracking.jsx: Tracking Type (Before & After, Before, After, and with
+/// keyframes, which hold) and a Range Selector counting by index with a
+/// keyframed Offset come in, with no report line, and come back from BAE's own
+/// `.aep`. `bae-text` has where AE draws them.
+#[test]
+fn tracking_types_and_index_offsets_are_aes() {
+    fn check(r: &Run, report: &ImportReport) {
+        let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(dropped.is_empty(), "{dropped:#?}");
+        let at = |name: &str, t: f64| {
+            let time = Time::from_seconds(t);
+            let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+            let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+            let animator = &layer.text_animators[0];
+            let kind = animator
+                .get("animator:tracking_type")
+                .and_then(Value::as_str);
+            let offset = animator.children[0].f64("offset").unwrap_or(0.0);
+            (kind.map(str::to_owned), offset)
+        };
+        for (name, t, kind) in [
+            ("before", 0.0, "before"),
+            ("after", 0.0, "after"),
+            ("keys", 0.5, "before"),
+            ("keys", 1.0, "after"),
+        ] {
+            assert_eq!(at(name, t).0.as_deref(), Some(kind), "{name} at {t}");
+        }
+        let both = at("both", 0.0).0;
+        assert!(both.is_none_or(|k| k == "before_and_after"));
+        assert_eq!([0.0, 0.5, 1.0].map(|t| at("offset", t).1), [0.0, 2.0, 4.0]);
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "tracking");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("tracking"));
+    let dir = tempdir();
+    let file = dir.join("tracking_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+        std::fs::copy(&file, keep.join("tracking_bae.aep")).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// build_wiggle_transform.jsx: AE's Wiggle Transform (its matchName says
+/// Wiggler) and Wiggle Paths (Roughen) come in as themselves, with all their
+/// settings and no report line, and come back from BAE's own `.aep`.
+/// `bae-vector` has where AE draws them.
+#[test]
+fn wiggle_transforms_import_and_round_trip() {
+    fn check(r: &Run, report: &ImportReport) {
+        let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(dropped.is_empty(), "{dropped:#?}");
+        let at = |name: &str, t: f64| {
+            let time = Time::from_seconds(t);
+            let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+            let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+            fn operator(prims: &[bae_anim::EvaluatedPrim]) -> Option<bae_anim::EvaluatedPrim> {
+                prims.iter().find_map(|p| {
+                    let own = p.get("operator").and_then(Value::as_str);
+                    if own.is_some_and(|o| o.starts_with("wiggle_")) {
+                        return Some(p.clone());
+                    }
+                    operator(&p.children)
+                })
+            }
+            operator(&layer.contents).unwrap()
+        };
+        let token = |p: &bae_anim::EvaluatedPrim| {
+            let token = p.get("operator").and_then(Value::as_str);
+            token.unwrap().to_owned()
+        };
+        let turned = at("turned", 0.0);
+        assert_eq!(token(&turned), "wiggle_transform");
+        for (attr, v) in [
+            ("seed", 2.0),
+            ("correlation", 80.0),
+            ("temporal_phase", 40.0),
+            ("spatial_phase", 70.0),
+            ("rotation", 90.0),
+        ] {
+            let got = turned.f64(&format!("wiggle_transform:{attr}"));
+            assert_eq!(got, Some(v), "{attr}");
+            assert_ne!(turned.f64(&format!("wiggle_paths:{attr}")), Some(v));
+        }
+        let scaled = at("scaled", 0.0);
+        assert_eq!(scaled.f64("wiggle_transform:frequency"), Some(5.0));
+        for (attr, v) in [
+            ("anchor_point", [-60.0, 20.0]),
+            ("position", [50.0, 0.0]),
+            ("scale", [80.0, 40.0]),
+        ] {
+            let got = scaled.get(&format!("wiggle_transform:{attr}"));
+            assert_eq!(got, Some(&Value::Vec2(v)), "{attr}");
+        }
+        // Wiggles/Second holds between its keyframes.
+        for (t, v) in [(0.0, 1.0), (0.52, 1.0), (1.4, 6.0)] {
+            let got = at("keys", t).f64("wiggle_transform:frequency");
+            assert_eq!(got, Some(v), "at {t}");
+        }
+        for (t, v) in [(0.0, [10.0, 20.0]), (1.0, [200.0, 100.0])] {
+            let points = at("points", t);
+            let position = points.get("wiggle_transform:position");
+            assert_eq!(position, Some(&Value::Vec2(v)), "at {t}");
+        }
+        let paths = at("paths", 0.0);
+        assert_eq!(token(&paths), "wiggle_paths");
+        assert_eq!(paths.f64("wiggle_paths:size"), Some(40.0));
+        assert_eq!(paths.f64("wiggle_paths:detail"), Some(0.0));
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "wiggle_transform");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("wiggle_transform"));
+    let dir = tempdir();
+    let file = dir.join("wiggle_transform_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// build_puppet.jsx: a Puppet effect comes in with its settings, outlines,
+/// meshes and pins (kinds, keyframes, Overlap), with no report line, and
+/// deforms its layer as AE does.
+#[test]
+fn puppet_pins_deform_as_in_ae() {
+    use bae_anim::puppet::{pins, rig_of_ae};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "puppet");
+    let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+    assert!(dropped.is_empty(), "{dropped:#?}");
+    let export: Vec<_> = report.of(EntryKind::Export).collect();
+    assert!(export.is_empty(), "{export:#?}");
+    let comp = report
+        .comps
+        .iter()
+        .find(|c| r.value(c.as_str(), "name") == Some(Value::String("Puppet".into())))
+        .unwrap();
+    let effect = |name: &str, t: f64| {
+        let ec = bae_anim::evaluate_comp(&r.stage, comp, Time::from_seconds(t)).unwrap();
+        let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+        layer.effects[0].clone()
+    };
+    // From where in the layer to where at 1 s, as `sampleImage` counts in AE:
+    // from the middle of the first pixel.
+    for (name, refinement, from, to) in [
+        ("position", 20.0, [59.497, 29.5981], [62.5, 54.5]),
+        ("position", 20.0, [189.9043, 25.1932], [180.5, 26.5]),
+        ("bend", 8.0, [47.6465, 7.7893], [62.5, -3.5]),
+        ("bend", 8.0, [121.6288, 14.1515], [146.5, 20.5]),
+        ("advanced", 8.0, [98.2831, 19.0998], [122.5, 50.5]),
+        ("advanced", 8.0, [3.4071, 68.4675], [-3.5, 56.5]),
+    ] {
+        let e = effect(name, 1.0);
+        assert_eq!(
+            e.param(2).and_then(Value::as_f64).unwrap_or(20.0),
+            refinement
+        );
+        assert!(matches!(e.param(6), Some(Value::Bytes(b)) if b.len() > 100));
+        let Some(Value::Bytes(meshes)) = e.param(7) else {
+            panic!("{name}: no meshes");
+        };
+        let pins = pins(&e.children);
+        assert_eq!(pins.len(), 3, "{name}");
+        let rig = rig_of_ae(meshes, &pins, 200.0).expect("the pins the mesh is for");
+        let posed = rig.pose(&pins, refinement);
+        let p = from.map(|v| v + 0.5);
+        let at = rig.mesh.tris.iter().find_map(|t| {
+            let [a, b, c] = t.map(|v| rig.mesh.rest[v as usize]);
+            let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+            let edge = |b: [f64; 2]| [b[0] - a.x, b[1] - a.y];
+            let (u, v, w) = (edge(b.into()), edge(c.into()), edge(p));
+            let area = cross(u, v);
+            let (s, t2) = (cross(w, v) / area, cross(u, w) / area);
+            let [a, b, c] = t.map(|v| posed[v as usize]);
+            let p = a * (1.0 - s - t2) + b * s + c * t2;
+            (s >= 0.0 && t2 >= 0.0 && s + t2 <= 1.0).then_some([p.x - 0.5, p.y - 0.5])
+        });
+        let at = at.expect("a point on the mesh");
+        assert!(
+            (at[0] - to[0]).abs() < 0.005 && (at[1] - to[1]).abs() < 0.005,
+            "{name}: {from:?} went to {at:?}, in AE to {to:?}"
+        );
+    }
+    let folded = effect("overlap", 1.0);
+    let over = pins(&folded.children).pop().unwrap();
+    assert_eq!(over.kind.token(), "overlap");
+    assert_eq!([over.position.x, over.position.y], [170.0, 50.0]);
+    assert_eq!([over.in_front, over.extent], [-80.0, 30.0]);
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.
@@ -3362,4 +3819,119 @@ fn paint_of<'c>(comp: &'c bae_anim::EvaluatedComp, layer: &str) -> &'c bae_anim:
         .iter()
         .find(|c| c.path.name() == "Paint")
         .unwrap()
+}
+
+/// Expressions turned off in AE (the switch beside them in the Timeline)
+/// come in turned off, on properties of every storage kind, and go back so;
+/// the same ones turned on stay on.
+#[test]
+fn expressions_turned_off_stay_off() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t41");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let mut seen = [0, 0];
+    let mut todo = r.stage.children(&report.comps[0]);
+    while let Some(p) = todo.pop() {
+        let v = r.stage.prim(&p).unwrap();
+        for a in v.attr_names() {
+            if let Some(e) = v.attr(a).and_then(|a| a.expression.as_ref()) {
+                let on = !p.as_str().contains("/off");
+                assert_eq!(e.enabled, on, "{p} {a}: {}", e.source);
+                seen[usize::from(on)] += 1;
+            }
+        }
+        todo.extend(r.stage.children(&p));
+    }
+    assert_eq!(seen, [12, 12]);
+    // What AE gives at 0.5 s (build_t41.jsx's return value).
+    let comp =
+        bae_anim::evaluate_comp(&r.stage, &report.comps[0], Time::from_seconds(0.5)).unwrap();
+    assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+    for (layer, opacity, x) in [("on solid", 40.0, 10.0), ("off solid", 100.0, 150.0)] {
+        let l = comp.layers.iter().find(|l| &*l.name == layer).unwrap();
+        assert_eq!(l.opacity * 100.0, opacity, "{layer}");
+        assert!(
+            (l.transform.position[0] - x).abs() < 1e-2,
+            "{layer}: {:?}",
+            l.transform
+        );
+    }
+    assert_fresh_aep_round_trip("t41");
+}
+
+/// A stroke that is off keeps its color, there and back (an animator's
+/// Stroke Opacity shows it), as the fill does.
+#[test]
+fn a_stroke_that_is_off_keeps_its_color() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t42");
+    let style = |layer: &str| {
+        let comp = &report.comps[0];
+        let Some(Value::TextDocument(doc)) =
+            r.value(&format!("{comp}/layers/{layer}"), "text:source")
+        else {
+            panic!("no text in {layer}");
+        };
+        doc.style
+    };
+    let near = |c: [f64; 4], want: [f64; 4]| c.iter().zip(want).all(|(c, w)| (c - w).abs() < 1e-3);
+    let fill = style("fill");
+    assert!(near(fill.fill_color, [0.2, 0.6, 1.0, 0.0]), "{fill:?}");
+    let stroke = style("stroke");
+    assert_eq!(stroke.stroke_color, None);
+    assert!(
+        near(stroke.stroke_off_color.unwrap(), [0.0, 1.0, 0.0, 1.0]),
+        "{stroke:?}"
+    );
+    assert_fresh_aep_round_trip("t42");
+}
+
+/// The four Character Alignments of text animators, there and back.
+#[test]
+fn character_alignment_round_trips() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t43");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let comp = bae_anim::evaluate_comp(&r.stage, &report.comps[0], Time::ZERO).unwrap();
+    for (layer, want) in [
+        ("1", "left_or_top"),
+        ("2", "center"),
+        ("3", "right_or_bottom"),
+        ("4", "adjust_kerning"),
+    ] {
+        let l = comp.layers.iter().find(|l| &*l.name == layer).unwrap();
+        let animator = &l.text_animators[0];
+        assert_eq!(animator.f64("animator:character_value"), Some(87.0));
+        let got = animator
+            .get("animator:character_alignment")
+            .and_then(Value::as_str)
+            .unwrap_or("left_or_top");
+        assert_eq!(got, want, "{layer}");
+    }
+    assert_fresh_aep_round_trip("t43");
+}
+
+/// Every item of text's Inter-Character Blending menu, there and back.
+#[test]
+fn inter_character_blending_round_trips() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t44");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let modes: Vec<String> = [
+        1, 2, 4, 5, 6, 7, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 23, 24, 26, 27, 28, 29,
+    ]
+    .iter()
+    .map(|n| {
+        let layer = format!("{}/layers/{n}", report.comps[0]);
+        let mode = r.value(&layer, "text:character_blend");
+        mode.map_or("normal".into(), |v| v.as_str().unwrap().to_owned())
+    })
+    .collect();
+    assert_eq!(
+        modes.join(" "),
+        "normal dissolve darken multiply linear_burn color_burn add lighten screen linear_dodge \
+         color_dodge overlay soft_light hard_light linear_light vivid_light pin_light hard_mix \
+         difference exclusion hue saturation color luminosity"
+    );
+    assert_fresh_aep_round_trip("t44");
 }

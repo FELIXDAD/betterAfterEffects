@@ -2065,6 +2065,32 @@ fn missing_effects_are_named_and_revealed_by_ff() {
     );
     let blur = bae_motion::effect::effects_of(&fx.stage, &layer)[0].clone();
     assert!(!is_missing(&fx.stage, &blur));
+    // Cineware and mocha shape are not missing: BAE does not support them, and
+    // says so only here.
+    for (match_name, name) in [
+        ("CINEMA 4D Effect", "Cineware"),
+        ("ISL MochaShapeImporter", "mocha shape"),
+    ] {
+        fx.run(
+            "attr.set",
+            json!({"path": missing, "attr": "match_name",
+                "value": {"type": "string", "value": match_name}}),
+        );
+        assert!(!is_missing(&fx.stage, &missing));
+        assert_eq!(shown_name(&fx.stage, &missing), "Unknown Glow");
+        let mut panel = crate::EffectControlsPanel::default();
+        let texts = drawn_texts(&fx, &mut panel);
+        assert!(
+            texts.contains(&format!("BAE does not support {name}"))
+                || texts.contains(&format!("BAE 不支持 {name}")),
+            "{texts:?}"
+        );
+    }
+    fx.run(
+        "attr.set",
+        json!({"path": missing, "attr": "match_name",
+            "value": {"type": "string", "value": "VENDOR Unknown Glow"}}),
+    );
     // F, then F again at once: the missing effects.
     let reveal =
         Invocation::with_params(crate::actions::ids::REVEAL, json!({"what": "mask_feather"}));

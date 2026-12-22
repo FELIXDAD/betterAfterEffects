@@ -491,11 +491,132 @@ fn env(name: &str, or: &str) -> Vec<usize> {
         .collect()
 }
 
+/// How long taking in edits of one value each takes that arrive in one frame.
+#[test]
+#[ignore = "timing"]
+fn edits_at_once() {
+    let root = SublayerId::root();
+    for n in env("BAE_TEST_LAYERS", "1000,3000") {
+        for edits in env("BAE_TEST_EDITS", "1,2,10") {
+            let mut a = doc();
+            let paths = film(&mut a, n);
+            let mut b = doc();
+            let snapshot = a.stage().sublayer(&root).unwrap().export_snapshot();
+            b.project
+                .stage
+                .import_updates(&root, &snapshot.unwrap())
+                .unwrap();
+            let times: Vec<f64> = (0..20)
+                .map(|round| {
+                    let updates: Vec<_> = (0..edits)
+                        .map(|i| {
+                            let since = a.stage().sublayer(&root).unwrap().version();
+                            drag(&mut a, &paths[i], round * edits + i + 1, i as u64);
+                            let layer = a.stage().sublayer(&root).unwrap();
+                            layer.export_updates(&since).unwrap()
+                        })
+                        .collect();
+                    let start = Instant::now();
+                    let event = b.project.stage.import_updates_batch(&root, &updates);
+                    let took = ms(start);
+                    assert!(!event.unwrap().changes.is_empty());
+                    took
+                })
+                .collect();
+            let later = times[1..].iter().copied().fold(0., f64::max);
+            eprintln!(
+                "PASTE edits base={n} at_once={edits} first={:.2} later={later:.2}",
+                times[0]
+            );
+        }
+    }
+}
+
+/// How long the receiving side's UI thread is held by one paste, and by its
+/// undo: the longest pump of the frames until it is there.
+#[test]
+#[ignore = "timing"]
+fn paste_stalls() {
+    for n in env("BAE_TEST_LAYERS", "300") {
+        for pasted in env("BAE_TEST_PASTED", "50,300,1000") {
+            for busy in env("BAE_TEST_BUSY", "0,1") {
+                // Whether the user plays or does something.
+                bae_gpu::warm_up::set_playing(busy == 1);
+                let dir = tempfile::tempdir().unwrap();
+                let file = dir.path().join("Test.bae");
+                let mut a = doc();
+                let paths = film(&mut a, n);
+                let comp = paths[0].parent().unwrap().parent().unwrap();
+                a.save_as(&file).unwrap();
+                let mut b = doc();
+                b.open(&file).unwrap();
+                let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
+                a.share(ClientId::new("one").unwrap(), wake.clone())
+                    .unwrap();
+                b.share(ClientId::new("two").unwrap(), wake).unwrap();
+                drag(&mut b, &paths[1], 1, 1);
+                let limit = Instant::now() + Duration::from_secs(90);
+                while !online(&a) || !online(&b) || value(&a, &paths[1]) != 1 {
+                    assert!(Instant::now() < limit, "connection");
+                    a.pump_sync();
+                    b.pump_sync();
+                    std::thread::sleep(TICK);
+                }
+                let copied: Vec<_> = paths.iter().cycle().take(pasted).cloned().collect();
+                let clip = bae_motion::layer::copy_layers(b.stage(), &copied);
+                for (id, params, expected) in [
+                    (
+                        "layer.paste",
+                        json!({"comp":comp,"layers":clip}),
+                        n + pasted,
+                    ),
+                    (ids::UNDO, json!({}), n),
+                    (ids::REDO, json!({}), n + pasted),
+                ] {
+                    let sent = Instant::now();
+                    run(&mut b, id, params);
+                    let own = ms(sent);
+                    let mut worst = 0f64;
+                    let mut send = 0f64;
+                    // Over how many frames it came in.
+                    let mut frames = 0;
+                    let held =
+                        |d: &Document| d.stage().sublayer(&SublayerId::root()).unwrap().version();
+                    loop {
+                        assert!(sent.elapsed() < Duration::from_secs(90), "{id}");
+                        let before = held(&a);
+                        let tick = Instant::now();
+                        b.pump_sync();
+                        send = send.max(ms(tick));
+                        let tick = Instant::now();
+                        a.pump_sync();
+                        worst = worst.max(ms(tick));
+                        frames += usize::from(held(&a) != before);
+                        let layers = bae_motion::query::comp_layers(a.stage(), &comp).len();
+                        if layers == expected && held(&a) == held(&b) {
+                            break;
+                        }
+                        pause(tick);
+                    }
+                    eprintln!(
+                        "PASTE base={n} pasted={pasted} busy={busy} {id} own={own:.1} send={send:.1} \
+                     receive={worst:.1} frames={frames} arrived={:.0}",
+                        ms(sent)
+                    );
+                }
+                a.stop_sharing();
+                b.stop_sharing();
+            }
+        }
+    }
+}
+
 /// How long the UI thread is held while the project is saved, saved again,
-/// written as an auto-save copy, left alone, and (shared) while the folder
-/// asks for a whole snapshot of it: the longest of the frames meanwhile, one
-/// every millisecond, so that a short wait for the document is met too.
-/// `BAE_TEST_PROJECT` (a `.bae` or `.aep`) instead of made-up layers.
+/// written as an auto-save copy, left alone, while a named version is written
+/// into it, and (shared) while the folder asks for a whole snapshot of it: the
+/// longest of the frames meanwhile, one every millisecond, so that a short
+/// wait for the document is met too. `BAE_TEST_PROJECT` (a `.bae` or `.aep`)
+/// instead of made-up layers, saved as `BAE_TEST_FILE` (`Test.baez`).
 #[test]
 #[ignore = "timing"]
 fn save_stalls() {
@@ -506,7 +627,8 @@ fn save_stalls() {
     };
     for n in sizes {
         let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("Test.bae");
+        let name = std::env::var("BAE_TEST_FILE");
+        let file = dir.path().join(name.as_deref().unwrap_or("Test.bae"));
         let mut a = doc();
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
         a.save_on_worker(wake.clone());
@@ -525,13 +647,15 @@ fn save_stalls() {
         let mut tick = 0;
         // One turn of the event loop: a drag's edit, then what
         // `about_to_wait` asks of the document. The parts, longest first.
-        let mut frame = |a: &mut Document| {
+        let mut frame = |a: &mut Document, edits: bool| {
             let start = Instant::now();
             let mut parts = Vec::new();
             let mut part = |name: &'static str, from: Instant| parts.push((ms(from), name));
             tick += 1;
             let t = Instant::now();
-            drag(a, &layer, tick, 7);
+            if edits {
+                drag(a, &layer, tick, 7);
+            }
             part("edit", t);
             let t = Instant::now();
             a.pump_sync();
@@ -563,10 +687,16 @@ fn save_stalls() {
                 }
             }
             for what in [
-                "first", "again", "again", "again", "auto", "idle", "snapshot",
+                "first", "again", "again", "again", "auto", "idle", "snapshot", "version",
             ] {
-                if what == "snapshot" && !shared {
+                if (what == "snapshot") != shared && ["snapshot", "version"].contains(&what) {
                     continue;
+                }
+                if what == "version" {
+                    // Written alone only into a project that has no edits.
+                    a.save_as(&file).unwrap();
+                    while frame(&mut a, false).2.is_none() {}
+                    a.create_version("Version", "").unwrap();
                 }
                 let mut worst = (0., Vec::new());
                 let mut over = 0;
@@ -581,6 +711,7 @@ fn save_stalls() {
                 let mut log = None;
                 match what {
                     "first" | "again" => a.save_as(&file).unwrap(),
+                    "version" => a.save_versions(true).unwrap(),
                     "auto" => {
                         let job = a.copy_job();
                         let to = dir.path().join("Copy.bae");
@@ -597,7 +728,7 @@ fn save_stalls() {
                 keep(ms(start), vec![(ms(start), "begin")]);
                 loop {
                     let turn = Instant::now();
-                    let (all, parts, done) = frame(&mut a);
+                    let (all, parts, done) = frame(&mut a, what != "version");
                     keep(all, parts);
                     if let Some(done) = done {
                         done.result.unwrap();
@@ -606,6 +737,7 @@ fn save_stalls() {
                     if copy.as_ref().is_some_and(|c| c.is_finished())
                         || log.as_ref().is_some_and(|l| l.exists())
                         || what == "idle" && start.elapsed() > Duration::from_secs(1)
+                        || what == "version" && !a.versions.lock().unsaved()
                     {
                         break;
                     }

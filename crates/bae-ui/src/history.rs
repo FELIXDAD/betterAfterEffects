@@ -43,9 +43,8 @@ pub struct HistoryLog {
 struct Inner {
     entries: VecDeque<HistoryEntry>,
     next_label: Option<String>,
-    /// The undo group of the next event and whether it takes the group back
-    /// ([`HistoryLog::group_next`], [`HistoryLog::revert_next`]).
-    next_group: Option<(u64, bool)>,
+    /// The undo group of the next event ([`HistoryLog::group_next`]).
+    next_group: Option<u64>,
     /// The undo group of the newest entry.
     last_group: Option<u64>,
     seq: u64,
@@ -76,22 +75,20 @@ impl HistoryLog {
         self.lock().next_label = Some(label.into());
     }
 
-    /// The next event is a step of undo group `group` (a dialog's live
-    /// preview): it replaces the newest entry when that is of the same group,
-    /// so the dialog shows as one entry however often it applied.
+    /// The next event is a step of undo group `group` (one of the commands of
+    /// a dialog's OK): it replaces the newest entry when that is of the same
+    /// group, so the dialog shows as one entry.
     pub fn group_next(&self, group: u64) {
-        self.lock().next_group = Some((group, false));
+        self.lock().next_group = Some(group);
     }
 
-    /// The next event takes back undo group `group` (a cancelled preview): it
-    /// removes the group's entry instead of adding an Undo.
-    pub fn revert_next(&self, group: u64) {
-        self.lock().next_group = Some((group, true));
-    }
-
-    /// Record a stage event (call from `Stage::subscribe`). Empty events and layer
-    /// stack changes without changes are skipped.
+    /// Record a stage event (call from `Stage::subscribe`). Empty events, layer
+    /// stack changes without changes and a dialog's preview are skipped.
     pub fn record(&self, event: &StageEvent) {
+        if event.origin == EventOrigin::Preview {
+            // The label of the step that takes the preview back stays for it.
+            return;
+        }
         let mut inner = self.lock();
         let label = inner.next_label.take();
         let group = inner.next_group.take();
@@ -103,24 +100,15 @@ impl HistoryLog {
             inner.seq += 1;
             return;
         }
-        let same = group.is_some_and(|(g, _)| inner.last_group == Some(g));
-        if same {
+        if group.is_some() && inner.last_group == group {
             inner.seq += 1;
             let seq = inner.seq;
-            match group {
-                Some((_, true)) => {
-                    inner.entries.pop_back();
-                    inner.last_group = None;
-                }
-                _ => {
-                    if let Some(last) = inner.entries.back_mut() {
-                        last.seq = seq;
-                        last.changes = event.changes.len();
-                        last.time = SystemTime::now();
-                        if let Some(label) = label {
-                            last.label = label;
-                        }
-                    }
+            if let Some(last) = inner.entries.back_mut() {
+                last.seq = seq;
+                last.changes = event.changes.len();
+                last.time = SystemTime::now();
+                if let Some(label) = label {
+                    last.label = label;
                 }
             }
             return;
@@ -136,7 +124,7 @@ impl HistoryLog {
             time: SystemTime::now(),
         };
         inner.entries.push_back(entry);
-        inner.last_group = group.filter(|(_, revert)| !revert).map(|(g, _)| g);
+        inner.last_group = group;
         while inner.entries.len() > Self::CAPACITY {
             inner.entries.pop_front();
         }
@@ -179,7 +167,7 @@ fn describe(event: &StageEvent) -> String {
         EventOrigin::Stack => "Layer stack change",
         EventOrigin::Undo => "Undo",
         EventOrigin::Redo => "Redo",
-        EventOrigin::Local => "Change",
+        EventOrigin::Local | EventOrigin::Preview => "Change",
     };
     // Translated here (the language is fixed at startup): the panel shows labels
     // through `tr`, which cannot translate a word followed by a path.
@@ -406,10 +394,10 @@ mod tests {
         assert_ne!(log.entries()[0].label, "dangling");
     }
 
-    /// A dialog's live preview is one entry however often it applied, and
-    /// none once cancelled.
+    /// The commands of a dialog's OK are one entry, named by the command; its
+    /// live preview is none, cancelled or not.
     #[test]
-    fn a_preview_group_is_one_entry() {
+    fn a_dialog_is_one_entry_and_its_preview_none() {
         let log = std::sync::Arc::new(HistoryLog::new());
         let mut stage = Stage::new();
         {
@@ -420,6 +408,19 @@ mod tests {
         let me = AuthorId::new("user:me").unwrap();
         let group = bae_model::UndoGroup::new();
         let id = serde_json::to_value(group).unwrap().as_u64().unwrap();
+        let mut preview = serde_json::json!({ "path": "/P", "prim_type": "Comp" });
+        preview[bae_model::PREVIEW] = true.into();
+        for _ in 0..2 {
+            registry
+                .execute(&mut stage, &me, "prim.create", preview.clone())
+                .unwrap();
+            stage.end_preview().unwrap();
+        }
+        assert!(log.is_empty(), "{:?}", log.entries());
+        // Left open: OK's first command takes it back.
+        registry
+            .execute(&mut stage, &me, "prim.create", preview)
+            .unwrap();
         let mut create = |path: &str| {
             log.label_next("Camera Settings");
             log.group_next(id);
@@ -433,9 +434,7 @@ mod tests {
         create("/B");
         assert_eq!(log.len(), 1);
         assert_eq!(log.entries()[0].label, "Camera Settings");
-        log.revert_next(id);
-        stage.revert_group(&me, group).unwrap();
-        assert!(log.is_empty(), "{:?}", log.entries());
-        assert!(!stage.can_redo(&me));
+        stage.undo(&me).unwrap();
+        assert!(!stage.can_undo(&me), "one step");
     }
 }

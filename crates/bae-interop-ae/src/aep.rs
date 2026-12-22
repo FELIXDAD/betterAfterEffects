@@ -42,6 +42,7 @@ pub use write::{
 mod ffx;
 mod legacy;
 mod pard;
+mod puppet;
 mod trackers;
 mod update;
 use crate::import::{sanitize, unique_name};
@@ -135,7 +136,7 @@ const NOT_READ_YET: &str =
 // ---------------------------------------------------------------- RIFX
 
 /// One chunk: a leaf with data, or a `LIST` with its type and children.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Chunk<'a> {
     id: [u8; 4],
     list: Option<[u8; 4]>,
@@ -376,7 +377,30 @@ struct Footage {
 #[derive(Debug, Clone)]
 struct FootageFile {
     path: String,
+    /// The same from the project's folder, where AE looks when `path` is not
+    /// there ([`beside_project`]).
+    relative: Option<String>,
     sequence: Option<(u32, String)>,
+    /// The file as AE last read it: when it was modified (seconds since 1970)
+    /// and its length. AE reads one that differs again.
+    modified: Option<i64>,
+    length: Option<i64>,
+}
+
+/// The seconds from AE's epoch (1904) to 1970.
+const MAC_EPOCH: i64 = 2_082_844_800;
+
+/// A footage file's path from the project's folder: as many folders up from
+/// the project file as its alias says, then the last ones of its path (AE
+/// 26.2.1 finds footage that moved along with the project so). 0: AE could
+/// not find the file.
+fn beside_project(alias: &serde_json::Value, path: &str) -> Option<String> {
+    let count = |name| usize::try_from(alias.get(name)?.as_u64()?).ok();
+    let up = count("ascendcount_base")?.checked_sub(1)?;
+    let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    let down = count("ascendcount_target").filter(|n| (1..=parts.len()).contains(n))?;
+    let steps = std::iter::repeat_n("..", up).chain(parts[parts.len() - down..].iter().copied());
+    Some(steps.collect::<Vec<_>>().join("/"))
 }
 
 fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
@@ -384,10 +408,18 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias = pin.children[alias_index].child(b"alas")?;
     let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
     let path = alias.get("fullpath")?.as_str()?;
+    let relative = beside_project(&alias, path);
     if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
+        let number = |high: Option<u32>, low: usize| {
+            let v = (i64::from(high?) << 32) | i64::from(sspc.u32(low)?);
+            (v > 0).then_some(v)
+        };
         return Some(FootageFile {
             path: path.to_owned(),
+            relative,
             sequence: None,
+            modified: number(sspc.u16(116).map(u32::from), 118).map(|t| t - MAC_EPOCH),
+            length: number(sspc.u32(204), 208),
         });
     }
 
@@ -412,9 +444,13 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let suffix = part(187)?;
     let separator = if path.contains('\\') { '\\' } else { '/' };
     let folder = path.trim_end_matches(['/', '\\']);
+    let name = format!("{prefix}{first:0digits$}{suffix}");
     Some(FootageFile {
-        path: format!("{folder}{separator}{prefix}{first:0digits$}{suffix}"),
+        path: format!("{folder}{separator}{name}"),
+        relative: relative.map(|folder| format!("{folder}/{name}")),
         sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+        modified: None,
+        length: None,
     })
 }
 
@@ -807,6 +843,16 @@ impl<'a> Reader<'a> {
                                 "file:original",
                                 Value::String(file.path.clone()),
                             );
+                            if let Some(relative) = &file.relative {
+                                let relative = Value::String(relative.clone());
+                                set(&mut t.spec, "file:relative", relative);
+                            }
+                            if let Some(length) = file.length {
+                                set(&mut t.spec, "file:size", Value::Int(length));
+                            }
+                            if let Some(time) = file.modified {
+                                set(&mut t.spec, "file:mtime", Value::Int(time * 1000));
+                            }
                         }
                         // BAE's key of a layer by its index (`bae_model::psd`).
                         if let Some((index, name, canvas)) = &f.psd_layer {
@@ -1381,13 +1427,17 @@ impl<'a> Reader<'a> {
                 children.push(container(trackers::FOLDER, trackers));
             }
         }
-        // Effects: points are a fraction of the layer's size (its source's,
-        // or the comp's for text and shape layers).
+        // Effects: points are a fraction of the size of the image they work on
+        // (the source's, or the comp's: text, shapes and collapsed layers).
         if let Some(parade) = list
             .list_child(b"tdgp")
             .and_then(|root| root.group_item("ADBE Effect Parade"))
         {
-            let (w, h) = source_size.unwrap_or(comp_size);
+            let (w, h) = source_size
+                .filter(|_| {
+                    !bae_model::effect::effects_in_comp_space(info.kind, info.flags.collapse)
+                })
+                .unwrap_or(comp_size);
             let fx = Effects {
                 types: &self.param_types,
                 defs: &self.pseudo,
@@ -1452,7 +1502,13 @@ fn holds_values(c: &Chunk<'_>) -> bool {
 fn group_name(group: &Chunk<'_>) -> Option<String> {
     group
         .child(b"tdsn")
-        .and_then(|n| nested_utf8(n.data))
+        .and_then(|n| {
+            // Older files: a NUL-terminated string.
+            nested_utf8(n.data).or_else(|| {
+                let end = n.data.iter().position(|b| *b == 0)?;
+                Some(std::str::from_utf8(&n.data[..end]).ok()?.to_owned())
+            })
+        })
         .filter(|n| !n.is_empty() && n != "-_0_/-")
 }
 
@@ -1743,10 +1799,10 @@ fn source_text(
 ) -> Option<AttrSpec> {
     const MN: &str = "ADBE Text Document";
     let raw = btds.list_child(b"tdbs").map(raw_prop);
-    let mut spec = AttrSpec::default();
-    if let Some(e) = raw.as_ref().and_then(|r| r.expression.clone()) {
-        spec.expression = Some(Expression::new(e));
-    }
+    let mut spec = AttrSpec {
+        expression: raw.as_ref().and_then(|r| r.expression.clone()),
+        ..Default::default()
+    };
     let (docs, notes) = match btds
         .list_child(b"btdk")
         .ok_or("no text data")
@@ -1993,7 +2049,9 @@ impl Reader<'_> {
                 .map(|f| (f.width, f.height))
                 .or(src.size)
         });
-        Some([source, source.or(it.size)])
+        let own = source
+            .filter(|_| !bae_model::effect::effects_in_comp_space(info.kind, info.flags.collapse));
+        Some([source, own.or(it.size)])
     }
 
     /// A pre-comp layer's values for its comp's published properties
@@ -2180,10 +2238,9 @@ const SHAPE_OPERATORS: &[(&str, &str)] = &[
     ("RC", "round_corners"),
     ("Trim", "trim"),
     ("Twist", "twist"),
-    ("Roughen", "roughen"),
-    ("Wiggler", "wiggle_paths"),
+    ("Roughen", "wiggle_paths"),
+    ("Wiggler", "wiggle_transform"),
     ("Zigzag", "zig_zag"),
-    ("Wiggle Transform", "wiggle_transform"),
 ];
 
 /// A shape layer's contents (`ADBE Root Vectors Group`, or a group's
@@ -2524,10 +2581,10 @@ fn split_property(
     report: &mut Vec<ReportItem>,
 ) -> Option<AttrSpec> {
     let raw = raw_prop(tdbs);
-    let mut spec = AttrSpec::default();
-    if let Some(e) = &raw.expression {
-        spec.expression = Some(Expression::new(e.clone()));
-    }
+    let mut spec = AttrSpec {
+        expression: raw.expression.clone(),
+        ..Default::default()
+    };
     let count = raw
         .keys
         .map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
@@ -2827,6 +2884,9 @@ const PARAM_NO_VALUE: &[u8] = &[9, 13, 14, 15];
 /// parameter) -9999990, and numbers of any length. Negative numbers key as
 /// their 32 bits, as the plug-in runner keys AE's ids.
 fn param_key(mn: &str) -> Option<(i32, String)> {
+    if let Some((_, id)) = puppet::PARAMS.iter().find(|(name, _)| *name == mn) {
+        return Some((*id, bae_model::effect::param_attr(*id as u32)));
+    }
     let (head, digits) = mn.rsplit_once('-')?;
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -2908,10 +2968,22 @@ impl Effects<'_> {
             "ADBE Easy Levels2" => levels_shown(&mut spec),
             _ => {}
         }
+        let mut children = Vec::new();
+        if let Some(arap) = group
+            .filter(|_| match_name == puppet::EFFECT)
+            .and_then(|g| g.group_item(puppet::GROUP))
+        {
+            let cx = PropContext {
+                clock: self.clock,
+                layer: self.layer,
+                path: &path,
+            };
+            children = puppet::read(arap, &mut spec, self.size, &cx, report);
+        }
         PrimTree {
             name,
             spec,
-            children: Vec::new(),
+            children,
         }
     }
 
@@ -2961,6 +3033,8 @@ impl Effects<'_> {
             };
             if mn == "ADBE Effect Built In Params" {
                 self.compositing(c, spec, path, report);
+            } else if mn == puppet::GROUP {
+                // `puppet::read` has it.
             } else if c.is_list(b"tdgp") {
                 self.params(c, spec, path, written, report);
             } else if c.is_list(b"tdbs") {
@@ -3646,7 +3720,7 @@ struct RawProp<'a> {
     keys: Option<(&'a [u8], &'a [u8])>,
     /// Orientation keys' values (`otda`, three doubles each).
     orientation: Vec<&'a [u8]>,
-    expression: Option<String>,
+    expression: Option<Expression>,
     /// Constrain Proportions off ([`unlinked`]).
     unlinked: bool,
 }
@@ -3697,14 +3771,20 @@ fn raw_prop<'a>(c: &'a Chunk<'a>) -> RawProp<'a> {
                 .collect()
         })
         .unwrap_or_default();
+    let tdb4 = tdbs.child(b"tdb4").map(|t| t.data);
     let expression = tdbs
         .children
         .iter()
         .filter(|k| k.is(b"Utf8"))
-        .map(|k| String::from_utf8_lossy(k.data).into_owned())
-        .find(|s| !s.is_empty() && s != "-_0_/-");
+        .map(|k| String::from_utf8_lossy(k.data))
+        .find(|s| !s.is_empty() && s != "-_0_/-")
+        .map(|source| Expression {
+            source: source.into_owned(),
+            // The switch beside it in the Timeline.
+            enabled: tdb4.is_none_or(|t| t.get(119) != Some(&1)),
+        });
     RawProp {
-        tdb4: tdbs.child(b"tdb4").map(|t| t.data),
+        tdb4,
         cdat: tdbs.child(b"cdat").map(|t| t.data),
         keys,
         orientation,
@@ -3755,7 +3835,9 @@ impl RawProp<'_> {
         report: &mut Vec<ReportItem>,
         layer_path: &str,
     ) -> Option<AttrSpec> {
-        let scale = units[0];
+        // AE keeps a point's speed as a fraction of the height, whatever its
+        // direction (AE 26.2.1).
+        let scale = units[usize::from(self.spatial(mn))];
         let dims = if mn == "ADBE Orientation" {
             3
         } else {
@@ -3775,10 +3857,10 @@ impl RawProp<'_> {
                 _ => Value::FloatList(v),
             }
         };
-        let mut spec = AttrSpec::default();
-        if let Some(e) = &self.expression {
-            spec.expression = Some(Expression::new(e.clone()));
-        }
+        let mut spec = AttrSpec {
+            expression: self.expression.clone(),
+            ..Default::default()
+        };
         let count = self
             .keys
             .map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);

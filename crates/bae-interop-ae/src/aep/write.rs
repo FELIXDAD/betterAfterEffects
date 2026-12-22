@@ -74,6 +74,25 @@ impl Chunks {
     fn text(&mut self, s: &str) {
         self.leaf(b"Utf8", s.as_bytes());
     }
+    /// The expression of the property whose `tdbs` this is, its `tdb4`
+    /// already in it: byte 120 there says it has one, 119 that it is
+    /// turned off.
+    fn expression(&mut self, a: &AttrSpec) {
+        let Some(e) = &a.expression else {
+            return;
+        };
+        let mut at = 0;
+        while let Some(&[t, d, b, n, a, x, y, z]) = self.0[at..].first_chunk() {
+            let size = u32::from_be_bytes([a, x, y, z]) as usize;
+            if [t, d, b, n] == *b"tdb4" {
+                self.0[at + 8 + 119] = u8::from(!e.enabled);
+                self.0[at + 8 + 120] = 1;
+                break;
+            }
+            at += 8 + size.next_multiple_of(2);
+        }
+        self.text(&e.source);
+    }
     fn view(&mut self) {
         self.number(b"fvdv", 3);
         self.leaf(b"fiop", &[0]);
@@ -785,9 +804,15 @@ impl<'a> Index<'a> {
             root.trackers(t, timing, id, &|p| self.tracker_target(p))?;
         }
         // Effects' points are a fraction of the source's size (the comp's
-        // for text and shape layers).
+        // for text, shapes and collapsed layers).
+        let collapsed = flag(t, "collapse_transformation", false);
         let fx_size = match reference(t, "source") {
-            Some(p) if kind != "audio" => size(self.trees[p])?,
+            Some(p)
+                if kind != "audio"
+                    && !bae_model::effect::effects_in_comp_space(kind, collapsed) =>
+            {
+                size(self.trees[p])?
+            }
             _ => comp_size,
         };
         if changed("effects") {
@@ -1418,6 +1443,10 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         s[73] = importer.alpha;
         s[79] = 1;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
+        // When the file was modified: AE reads one of another time again.
+        if let Some(Value::Int(ms)) = value(t, "file:mtime") {
+            word(&mut s, 118, (ms.div_euclid(1000) + super::MAC_EPOCH) as u32);
+        }
         // Whether the file (a sequence: its folder) is there as the project
         // is saved, as AE records it. AE looks every file up again when it
         // opens the project and does not go by this (AE 26.2.1).

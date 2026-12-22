@@ -283,6 +283,21 @@ fn video_track(moov: &[u8]) -> Option<&[u8]> {
         .map(|(_, trak)| trak)
 }
 
+/// The size of the coded pictures of a QuickTime / MPEG-4 movie, from its
+/// header alone (no decoder is opened).
+pub fn picture_size(path: &Path) -> Option<[u32; 2]> {
+    let moov = read_moov(path)?;
+    let stsd = find_path(video_track(&moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    // Version and flags, the entry count, then the first sample entry: its
+    // length and format, 24 bytes, the width and the height.
+    let side = |at: usize| {
+        Some(u32::from(u16::from_be_bytes(
+            stsd.get(at..at + 2)?.try_into().ok()?,
+        )))
+    };
+    Some([side(40)?, side(42)?]).filter(|size| size.iter().all(|v| *v > 0))
+}
+
 fn track_matrix(moov: &[u8]) -> Option<&[u8]> {
     let tkhd = find(video_track(moov)?, b"tkhd")?;
     let start = match tkhd.first()? {
@@ -725,6 +740,19 @@ fn itunsmpb(moov: &[u8]) -> Option<AudioTrim> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The size comes from the header, without a decoder.
+    #[test]
+    fn a_movies_picture_size_is_in_its_header() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for (file, size) in [
+            ("h264-192x128.mp4", Some([192, 128])),
+            ("hevc-192x128.mp4", Some([192, 128])),
+            ("generate_mf.py", None),
+        ] {
+            assert_eq!(picture_size(&fixtures.join(file)), size, "{file}");
+        }
+    }
 
     #[test]
     fn orientation_uses_video_matrix_in_both_track_header_versions() {

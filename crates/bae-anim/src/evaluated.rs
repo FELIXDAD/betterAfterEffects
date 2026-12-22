@@ -67,6 +67,8 @@ pub struct EvaluatedLayer {
     /// Display name (`name` attribute, falling back to the prim name).
     pub name: Arc<str>,
     pub kind: LayerKind,
+    /// Its place in the comp, 0 on top.
+    pub index: usize,
     pub timing: LayerTiming,
     /// The layer time that was evaluated (keyframe time base, see [`crate::time`]).
     pub layer_time: Time,
@@ -95,6 +97,12 @@ pub struct EvaluatedLayer {
     pub local_matrix: DMat4,
     /// Layer space → comp space, parents applied (AE-ANI-015/016).
     pub world_matrix: DMat4,
+    /// The same as 2D layers see it: the position's x and y, the Z rotation,
+    /// and the scale and anchor point in x and y of the layer and its parents,
+    /// 3D ones too (`world_matrix` for a 2D layer). Its 2D children lie by it,
+    /// and so do the 2D layers of a collapsed 3D pre-comp (AE 26.2.1).
+    #[serde(skip)]
+    pub flat_matrix: DMat4,
     /// 0–1, not inherited from parents.
     pub opacity: f64,
     /// Blend mode token (`bae_model::schema::BLEND_MODES`).
@@ -116,6 +124,9 @@ pub struct EvaluatedLayer {
     pub text_path: Option<TextPathOptions>,
     /// Text layers: More Options > Fill & Stroke.
     pub text_fill_and_stroke: bae_model::FillAndStroke,
+    /// Text layers: More Options > Inter-Character Blending
+    /// (`text:character_blend`); `None`: Normal.
+    pub text_character_blend: Option<Arc<str>>,
     /// Text layers: what the animators turn characters around.
     pub text_anchor: TextAnchor,
     pub camera: Option<CameraState>,
@@ -136,10 +147,21 @@ pub struct EvaluatedLayer {
 }
 
 impl EvaluatedLayer {
+    /// Whether the layer's effects work in composition pixels.
+    pub fn effects_in_comp_space(&self) -> bool {
+        let collapsed = self.switches.collapse_transformation
+            && match &self.source {
+                LayerSource::Comp { .. } => true,
+                LayerSource::Asset { info, .. } => info.kind == "vector",
+                LayerSource::None => false,
+            };
+        bae_model::effect::effects_in_comp_space(self.kind.as_str(), collapsed)
+    }
+
     /// Effect points to composition pixels. A shape or text raster has
     /// already been placed, including its parents and camera projection.
     pub fn effect_to_comp(&self) -> DMat4 {
-        if bae_model::effect::effects_in_comp_space(self.kind.as_str()) {
+        if self.effects_in_comp_space() {
             DMat4::IDENTITY
         } else {
             self.world_matrix

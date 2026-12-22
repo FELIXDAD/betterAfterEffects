@@ -265,7 +265,7 @@ struct State {
     prefs: Mutex<Weak<bae_prefs::PrefsStore>>,
     /// `Folder.current`, once a script sets it.
     current: Mutex<Option<PathBuf>>,
-    sockets: Mutex<sockets::Clients>,
+    sockets: sockets::Clients,
     events: Mutex<Vec<(String, String)>>,
     settings: Mutex<Settings>,
     settings_file: Option<PathBuf>,
@@ -323,7 +323,7 @@ impl Desktop {
         Self(Arc::new(State {
             prefs: Mutex::default(),
             current: Mutex::default(),
-            sockets: Mutex::default(),
+            sockets: Default::default(),
             events: Mutex::default(),
             settings: Mutex::new(settings),
             settings_file: file,
@@ -573,12 +573,6 @@ impl Desktop {
                 }
                 *self.0.current.lock().unwrap() = Some(path);
                 Ok(json!(true))
-            }
-            "socketOpen" | "socketRead" | "socketWrite" | "socketClose" => {
-                if op != "socketClose" {
-                    self.check_write()?;
-                }
-                self.0.sockets.lock().unwrap().call(op, args)
             }
             "mayWrite" => Ok(json!(self.may_write())),
             #[cfg(windows)]
@@ -852,8 +846,20 @@ impl bae_script::ScriptApplication for Desktop {
         })
     }
 
-    fn call(&self, stage: &Stage, op: &str, args: &Value) -> Result<Value> {
+    fn call(
+        &self,
+        scope: &bae_script::RunScope,
+        stage: &Stage,
+        op: &str,
+        args: &Value,
+    ) -> Result<Value> {
         match op {
+            "socketOpen" | "socketRead" | "socketWrite" | "socketClose" => {
+                if op != "socketClose" {
+                    self.check_write()?;
+                }
+                self.0.sockets.call(Some(scope), op, args)
+            }
             "dispatchEvent" => {
                 let kind = args["type"].as_str().filter(|s| !s.is_empty()).ok_or("missing event type")?;
                 let data = args["data"].as_str().ok_or("missing event data")?;

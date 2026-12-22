@@ -897,6 +897,18 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Where the effect draws on a shape or text that covers only `ink` of
+    /// the composition-sized surface its effects run on (`layer_bounds`), or
+    /// `None` when it has to see all of that surface. `Some` promises the
+    /// same pixels from an input cropped to `ink` as from the whole surface,
+    /// nothing outside the returned bounds (which may go beyond its
+    /// [`Self::output_bounds`] on the whole surface), and nothing at all for a
+    /// surface without pixels. In render pixels, like those bounds.
+    fn ink_output(&self, params: &EffectParams<'_>, ink: IRect) -> Option<IRect> {
+        (self.filters_transformed_vectors(params.effect) && !self.repeats_edges(params.effect))
+            .then(|| self.output_bounds(params, ink))
+    }
+
     /// Whether drawing this effect needs the whole output surface at once.
     fn full_surface(&self) -> bool {
         false

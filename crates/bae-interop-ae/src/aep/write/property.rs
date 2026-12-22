@@ -35,6 +35,9 @@ pub(super) fn is_spatial(mn: &str) -> bool {
             | "ADBE Vector Star Position"
             | "ADBE Vector Repeater Anchor"
             | "ADBE Vector Repeater Position"
+            | "ADBE Vector Twist Center"
+            | "ADBE Vector Wiggler Anchor"
+            | "ADBE Vector Wiggler Position"
             | "ADBE Vector Grad Start Pt"
             | "ADBE Vector Grad End Pt"
             | "ADBE MTracker Pt Feature Center"
@@ -209,9 +212,6 @@ impl Chunks {
             info[59] = 1;
             info[60] = 1;
         }
-        if a.expression.is_some() {
-            info[120] = 1;
-        }
         // Set on a static point or color.
         if spatial && !animated {
             info[79] = 1;
@@ -292,7 +292,8 @@ impl Chunks {
                     for (i, ease) in eases.iter().take(n).enumerate() {
                         let at = if spatial { 24 } else { 8 + 8 * dims };
                         let pos = at + 8 * (2 * side * n + i);
-                        double(&mut key, pos, ease.speed / unit(i));
+                        // A point's: a fraction of the height.
+                        double(&mut key, pos, ease.speed / unit(i + usize::from(spatial)));
                         double(&mut key, pos + n * 8, ease.influence / 100.);
                     }
                 }
@@ -300,12 +301,7 @@ impl Chunks {
             }
             prop.records(stride as u32, 4, &keys);
         }
-        if let Some(expr) = &a.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled expression"));
-            }
-            prop.text(&expr.source);
-        }
+        prop.expression(a);
         if let Some((kind, range, _)) = effect {
             // A slider's valid range; nothing for the other kinds.
             if let (
@@ -319,7 +315,8 @@ impl Chunks {
         } else if !spatial
             && !mn.contains("Rotate")
             && !mn.contains("Rotation")
-            && !mn.contains("Angle")
+            // Twist's Angle is a slider.
+            && (!mn.contains("Angle") || mn == "ADBE Vector Twist Angle")
         {
             let (min, max) = if mn.ends_with("Size") {
                 (-32000f64, 32000f64)
@@ -358,7 +355,6 @@ impl Chunks {
         info[68] = u8::from(!a.keyframes.is_empty());
         // Set on a static point (see `numeric`).
         info[79] = u8::from(a.keyframes.is_empty());
-        info[120] = u8::from(a.expression.is_some());
         prop.leaf(b"tdb4", &info);
         let mut store = |v: Option<&Value>| -> Result<[f64; 3]> {
             let Some(Value::Vec3(values)) = v else {
@@ -403,12 +399,7 @@ impl Chunks {
             }
             prop.records(80, 4, &keys);
         }
-        if let Some(expr) = &a.expression {
-            if !expr.enabled {
-                return Err(format_error("disabled expression"));
-            }
-            prop.text(&expr.source);
-        }
+        prop.expression(a);
         let mut body = Self::default();
         body.list(b"tdbs", prop);
         body.list(b"otky", table);
