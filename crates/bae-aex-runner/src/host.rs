@@ -31,6 +31,8 @@ use bae_aex_host::scan::ARCH;
 
 use crate::trace::{self, trace};
 
+pub(crate) mod dialog;
+
 /// What went wrong.
 #[derive(Debug)]
 pub enum Error {
@@ -596,6 +598,8 @@ pub(crate) struct Call {
     custom_ui: Option<ae::PF_CustomUIInfo>,
     /// The label of the effect's Options button (its DO_DIALOG).
     options_button: Option<String>,
+    /// Owned UI updates and source checkouts for an interactive selector only.
+    pub(crate) dialog: Option<Box<dialog::Session>>,
     /// The instance's sequence data.
     sequence: ae::PF_Handle,
     /// The owner exists before an instance has pixels, during SEQUENCE_SETUP.
@@ -689,6 +693,7 @@ impl Default for Call {
             strings: Vec::new(),
             custom_ui: None,
             options_button: None,
+            dialog: None,
             sequence: std::ptr::null_mut(),
             setup_layer: None,
             frame: None,
@@ -1181,7 +1186,27 @@ pub(crate) unsafe extern "C" fn checkout_param(
     time_scale: ae::A_u_long,
     param: *mut ae::PF_ParamDef,
 ) -> ae::PF_Err {
-    // SAFETY: `effect_ref` is this command's `Call`.
+    // The native editor may request its own input from a worker thread.
+    // SAFETY: the call and the input definition live for the entire command.
+    let current = unsafe { &*effect_ref.cast::<Call>() };
+    if index == 0
+        && let Some(dialog) = &current.dialog
+        && let Some(frame) = &current.frame
+        // SAFETY: the plug-in supplies one writable definition.
+        && let Some(out) = unsafe {param.as_mut()}
+    {
+        let at = LayerTime {
+            time: what_time,
+            scale: time_scale.max(1),
+        };
+        let Some(world) = dialog.checkout(frame.when.layer, at) else {
+            return ae::PF_Err_BAD_CALLBACK_PARAM as _;
+        };
+        *out = frame.defs[0];
+        out.u.ld = world;
+        return ae::PF_Err_NONE as _;
+    }
+    // SAFETY: ordinary callbacks run on the command thread.
     let call = unsafe { call(effect_ref) };
     let Some(frame) = call.frame.as_ref() else {
         return unsupported(call, "parameters outside a render");
@@ -1213,7 +1238,20 @@ pub(crate) unsafe extern "C" fn checkout_param(
     }
 }
 
-unsafe extern "C" fn checkin_param(_: ae::PF_ProgPtr, _: *mut ae::PF_ParamDef) -> ae::PF_Err {
+pub(crate) unsafe extern "C" fn checkin_param(
+    effect_ref: ae::PF_ProgPtr,
+    param: *mut ae::PF_ParamDef,
+) -> ae::PF_Err {
+    // SAFETY: checkout_param allocated this layer for the duration of checkout.
+    if let Some(def) = unsafe { param.as_ref() }
+        && def.param_type == ae::PF_Param_LAYER
+    {
+        // SAFETY: the callback and checked layer belong to this command.
+        let (call, data) = unsafe { (&*effect_ref.cast::<Call>(), def.u.ld.data) };
+        if let Some(dialog) = &call.dialog {
+            dialog.checkin(data as usize);
+        }
+    }
     ae::PF_Err_NONE as ae::PF_Err
 }
 
@@ -3333,7 +3371,7 @@ fn main_window() -> Option<*mut c_void> {
             }
         };
     }
-    WINDOW.with(|&window| (!window.is_null()).then_some(window))
+    dialog::owner().or_else(|| WINDOW.with(|&window| (!window.is_null()).then_some(window)))
 }
 
 unsafe extern "C" fn get_platform_data(
@@ -3633,6 +3671,8 @@ pub struct Module {
     global: ae::PF_Handle,
     pub out_flags: u32,
     pub out_flags2: u32,
+    /// The plug-in's own caption for the Options button.
+    pub options_button: Option<String>,
     /// Parameter definitions, the input layer first.
     params: Vec<ae::PF_ParamDef>,
     /// The strings `params` point to.
@@ -3682,24 +3722,22 @@ impl Module {
             global: std::ptr::null_mut(),
             out_flags: 0,
             out_flags2: 0,
+            options_button: None,
             params: Vec::new(),
             _strings: Vec::new(),
             gpu: std::sync::OnceLock::new(),
             _library: library,
         };
-        let out = module.command(
-            ae::PF_Cmd_GLOBAL_SETUP as u32,
-            "GLOBAL_SETUP",
-            &mut Call::default(),
-        )?;
+        let mut setup = Call::default();
+        let out = module.command(ae::PF_Cmd_GLOBAL_SETUP as u32, "GLOBAL_SETUP", &mut setup)?;
         module.global = out.global_data;
         module.out_flags = out.out_flags as u32;
         module.out_flags2 = out.out_flags2 as u32;
-        let mut setup = Call::default();
         // Param 0 is the layer the effect is on.
         // SAFETY: an all-zero PF_ParamDef is a valid layer param.
         setup.added.push(unsafe { std::mem::zeroed() });
         module.command(ae::PF_Cmd_PARAMS_SETUP as u32, "PARAMS_SETUP", &mut setup)?;
+        module.options_button = setup.options_button;
         module.params = setup.added;
         module._strings = setup.strings;
         Ok(module)
@@ -4907,7 +4945,7 @@ impl World<'_> {
         (self.width as usize * self.depth.pixel_bytes()) as i32
     }
 
-    fn layer(&mut self) -> ae::PF_LayerDef {
+    pub(crate) fn layer(&mut self) -> ae::PF_LayerDef {
         // SAFETY: all-zero is a valid PF_LayerDef.
         let mut l: ae::PF_LayerDef = unsafe { std::mem::zeroed() };
         let format = match self.depth {

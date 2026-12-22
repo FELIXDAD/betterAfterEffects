@@ -13,7 +13,6 @@ use bae_aex_host::model::effect_def;
 use bae_aex_host::scan::{Installed, scan};
 use bae_app::Owner;
 use bae_plugin::{AppEffectRegistries, Notice, NoticeKind, Notices};
-use bae_render::Effect;
 use bae_render::effect::registry_id;
 use parking_lot::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
@@ -499,13 +498,10 @@ fn register(
         name.to_owned(),
         learned.clone(),
     ));
-    Plugin::track(&plugin);
-    let effect: Arc<dyn Effect> = Arc::new(AexEffect::new(
-        def.clone(),
-        plugin,
-        info.params.clone(),
-        info.caps,
-    ));
+    let mut effect = AexEffect::new(def.clone(), plugin, info.params.clone(), info.caps);
+    effect.options_button = info.options_button.clone();
+    let effect = Arc::new(effect);
+    AexEffect::track(&effect);
     let owner = Owner::plugin(OWNER);
     // Project readers take a published definition as ready to render.
     registries
@@ -518,6 +514,9 @@ fn register(
         .map_err(|e| format!("{name}: {e}"))?;
     Ok(true)
 }
+
+#[cfg(test)]
+mod dialog_test;
 
 #[cfg(test)]
 mod tests {
@@ -583,6 +582,7 @@ mod tests {
                             match_name: "Needed".into(),
                             caps: EffectCaps::default(),
                             params: Vec::new(),
+                            options_button: None,
                             idle: false,
                         })])
                     }),
@@ -648,6 +648,7 @@ mod tests {
                 match_name: "Vendor Fine".into(),
                 caps: EffectCaps::default(),
                 params: Vec::new(),
+                options_button: None,
                 idle: false,
             })])
         });
@@ -734,6 +735,7 @@ mod tests {
                         match_name: "Vendor Fuse".into(),
                         caps: EffectCaps::default(),
                         params: Vec::new(),
+                        options_button: None,
                         idle: false,
                     })])
                 }

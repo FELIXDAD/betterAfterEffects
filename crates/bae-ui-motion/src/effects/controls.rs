@@ -7,6 +7,7 @@
 
 use std::collections::HashSet;
 
+use bae_aex::effect::dialog::{self, DialogAction};
 use bae_model::effect::{ParamKind, param_attr};
 use bae_model::{EffectDef, EffectParamDef, PrimPath, Time, Value};
 use bae_motion::query;
@@ -730,16 +731,43 @@ fn header(
                 }
                 title.context_menu(|ui| effect_menu(ui, cx, effect, def, match_name, now));
             }
-            // AE 26 shows only Reset, in the value column (About... is in the
-            // effect's context menu).
+            // About... is in the effect's context menu.
             if def.is_some() {
                 let vx = left + value_x(ui);
                 goto(ui, vx);
                 if widgets::link(ui, tr("Reset")).clicked() {
                     reset(cx, effect, now);
                 }
+                if let Some(plugin) = def.and_then(dialog::registered)
+                    && let Some(label) = plugin.options()
+                {
+                    ui.add_space(10.0);
+                    if widgets::link(
+                        ui,
+                        if label.is_empty() {
+                            tr("Options...")
+                        } else {
+                            label
+                        },
+                    )
+                    .clicked()
+                    {
+                        invoke_dialog(cx, effect, now, DialogAction::Options);
+                    }
+                }
             }
         },
+    );
+}
+
+fn invoke_dialog(cx: &mut PanelContext<'_>, effect: &PrimPath, time: Time, action: DialogAction) {
+    cx.invoke_with(
+        dialog::ACTION,
+        json!(dialog::Request {
+            effect: effect.clone(),
+            time,
+            action
+        }),
     );
 }
 
@@ -769,10 +797,27 @@ fn params(
             json!({"path":effect,"attr":param_attr(9001),"time":local,"value":Value::Time(local)}),
         );
     }
+    let plugin = dialog::registered(def);
+    let controls = super::instance_controls(cx.stage, effect);
     let mut depth = 1usize;
     // Depth at which a closed group hides its contents.
     let mut hidden_from: Option<usize> = None;
     for (index, param) in def.params.iter().enumerate() {
+        let changed;
+        let control = controls.as_ref().and_then(|map| map.get(&param.id));
+        let param = if let Some(u) = control {
+            let mut p = param.clone();
+            p.name.clone_from(&u.name);
+            p.flags.disabled = u.disabled;
+            p.flags.hidden = u.hidden;
+            if let (ParamKind::Popup { options }, Some(items)) = (&mut p.kind, &u.choices) {
+                options.clone_from(items);
+            }
+            changed = p;
+            &changed
+        } else {
+            param
+        };
         match param.kind {
             ParamKind::GroupEnd => {
                 depth = depth.saturating_sub(1).max(1);
@@ -782,7 +827,10 @@ fn params(
                 continue;
             }
             ParamKind::GroupStart => {
-                if hidden_from.is_none() && !param.flags.hidden {
+                if hidden_from.is_none() && param.flags.hidden {
+                    hidden_from = Some(depth + 1);
+                }
+                if hidden_from.is_none() {
                     let mut open = state.group_open(effect, param);
                     ae_row(ui, |ui, left| {
                         goto(ui, left + 18.0 + STEP * depth.saturating_sub(1) as f32);
@@ -800,7 +848,7 @@ fn params(
                             shown_value(session, eval, cx.stage, effect, def, id, now)
                         });
                         let name = super::param_label(&def.match_name, param);
-                        if greyed {
+                        if greyed || param.flags.disabled {
                             ui.colored_label(GREYED_TEXT, name);
                         } else {
                             ui.label(name);
@@ -888,13 +936,29 @@ fn params(
             });
             continue;
         }
+        let button = if matches!(param.kind, ParamKind::Button) {
+            plugin
+                .as_ref()
+                .and_then(|fx| fx.button(param.id))
+                .map(|caption| {
+                    control
+                        .and_then(|u| u.caption.as_deref())
+                        .unwrap_or(caption)
+                })
+        } else {
+            None
+        };
         if def.match_name == bae_motion::camera_track::MATCH_NAME && param.id == 414 {
             let specified = bae_motion::camera_track::Settings::read(cx.stage, effect).shot == 4;
             ui.add_enabled_ui(specified, |ui| {
-                param_row(ui, cx, session, eval, state, effect, def, param, depth, now);
+                param_row(
+                    ui, cx, session, eval, state, effect, def, param, depth, now, button,
+                );
             });
         } else {
-            param_row(ui, cx, session, eval, state, effect, def, param, depth, now);
+            param_row(
+                ui, cx, session, eval, state, effect, def, param, depth, now, button,
+            );
         }
     }
 }
@@ -911,6 +975,7 @@ fn param_row(
     param: &EffectParamDef,
     depth: usize,
     now: Time,
+    button: Option<&str>,
 ) {
     let stage = cx.stage;
     let attr = param_attr(param.id);
@@ -1089,7 +1154,7 @@ fn param_row(
                 ui,
                 r,
                 if unnamed { "" } else { &label },
-                if greyed { GREYED_TEXT } else { color::TEXT },
+                if disabled { GREYED_TEXT } else { color::TEXT },
                 cx,
                 effect,
                 &attr,
@@ -1169,7 +1234,10 @@ fn param_row(
                 return;
             }
         }
-        if param.flags.disabled && matches!(param.kind, ParamKind::Layer | ParamKind::Path) {
+        if param.flags.disabled
+            && matches!(param.kind, ParamKind::Layer | ParamKind::Path)
+            && def.plugin.is_none()
+        {
             // Layer / mask inputs the renderer does not feed yet.
             ui.colored_label(color::TEXT_DISABLED, tr("Not available in BAE yet"));
         } else {
@@ -1237,6 +1305,8 @@ fn param_row(
                     value.as_ref(),
                     &label,
                     expression,
+                    now,
+                    button,
                 );
             });
         }
@@ -1662,6 +1732,8 @@ fn value_control(
     value: Option<&Value>,
     label: &str,
     expression: bool,
+    now: Time,
+    button: Option<&str>,
 ) -> Edit {
     let id = ui.id().with(("fx-param", effect.as_str(), param.id));
     // Lumetri's selectors: a swatch and an eyedropper (white balance, the
@@ -1807,12 +1879,14 @@ fn value_control(
         }
         ParamKind::Path => mask_picker(ui, cx, effect, id, value),
         ParamKind::Button => {
-            let caption = if label.is_empty() {
-                tr(&param.name)
-            } else {
-                label
-            };
-            ui.add_enabled(false, egui::Button::new(caption));
+            let enabled = button.is_some() && param.flags.supervise && !param.flags.disabled;
+            let caption = button.filter(|c| !c.is_empty()).unwrap_or(label);
+            if ui
+                .add_enabled(enabled, egui::Button::new(caption))
+                .clicked()
+            {
+                invoke_dialog(cx, effect, now, DialogAction::Button(param.id));
+            }
             Edit::None
         }
         ParamKind::Text => text_field(
@@ -2177,11 +2251,17 @@ fn effect_menu(
         if ui.button(tr("Reset")).clicked() {
             chosen = Some("reset".into());
         }
-        widgets::menu_button(ui, tr("About..."), |ui| {
-            ui.label(egui::RichText::new(super::effect_name(match_name, def)).strong());
-            ui.label(match_name);
-            ui.label(&source);
-        });
+        if def.and_then(dialog::registered).is_some() {
+            if ui.button(tr("About...")).clicked() {
+                chosen = Some("about".into());
+            }
+        } else {
+            widgets::menu_button(ui, tr("About..."), |ui| {
+                ui.label(egui::RichText::new(super::effect_name(match_name, def)).strong());
+                ui.label(match_name);
+                ui.label(&source);
+            });
+        }
         if ui.button(tr("Duplicate")).clicked() {
             chosen = Some("duplicate".into());
         }
@@ -2194,6 +2274,7 @@ fn effect_menu(
     }
     match chosen.as_deref() {
         Some("reset") => reset(cx, effect, now),
+        Some("about") => invoke_dialog(cx, effect, now, DialogAction::About),
         Some("duplicate") => cx.invoke_with("effect.duplicate", json!({"effects": [effect]})),
         Some("remove") => cx.invoke_with("effect.remove", json!({"effects": [effect]})),
         _ => {}
@@ -2213,14 +2294,18 @@ fn effect_menu_lines(match_name: &str, def: Option<&EffectDef>) -> Vec<bae_ui::n
     use bae_ui::native_menu::Item;
     vec![
         Item::tagged(tr("Reset"), true, "reset"),
-        Item::Submenu {
-            label: tr("About...").to_owned(),
-            enabled: true,
-            items: vec![
-                Item::info(super::effect_name(match_name, def)),
-                Item::info(match_name),
-                Item::info(effect_source(def)),
-            ],
+        if def.and_then(dialog::registered).is_some() {
+            Item::tagged(tr("About..."), true, "about")
+        } else {
+            Item::Submenu {
+                label: tr("About...").to_owned(),
+                enabled: true,
+                items: vec![
+                    Item::info(super::effect_name(match_name, def)),
+                    Item::info(match_name),
+                    Item::info(effect_source(def)),
+                ],
+            }
         },
         Item::tagged(tr("Duplicate"), true, "duplicate"),
         Item::tagged(tr("Remove Effect"), true, "remove"),
@@ -2231,6 +2316,80 @@ fn effect_menu_lines(match_name: &str, def: Option<&EffectDef>) -> Vec<bae_ui::n
 mod tests {
     use super::*;
     use egui::{Event, RawInput, Rect};
+
+    #[test]
+    fn supervised_button_click_dispatches_once_with_disk_id_and_time() {
+        let stage = bae_model::Stage::new();
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let resources = bae_app::Resources::new();
+        let id = bae_ui::PanelId::new("effect_controls");
+        let effect = PrimPath::new("/comp/layers/solid/effects/fx").unwrap();
+        let def = bae_effects::get("ADBE Grid").unwrap().def().clone();
+        let mut param = def.param(4).unwrap().clone();
+        param.id = 239;
+        param.kind = ParamKind::Button;
+        let time = Time::from_seconds(3.5);
+        for (supervise, disabled, caption, clicks) in [
+            (true, false, Some("Edit"), 1),
+            (true, true, Some("Edit"), 0),
+            (false, false, Some("Edit"), 0),
+            (true, false, None, 0),
+        ] {
+            param.flags.supervise = supervise;
+            param.flags.disabled = disabled;
+            let ctx = egui::Context::default();
+            let mut requests = bae_ui::PanelRequests::default();
+            let pos = pos2(8., 8.);
+            for events in [
+                vec![],
+                vec![
+                    Event::PointerMoved(pos),
+                    Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed: true,
+                        modifiers: Modifiers::NONE,
+                    },
+                ],
+                vec![Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: Modifiers::NONE,
+                }],
+            ] {
+                let mut output = ctx.run_ui(
+                    RawInput {
+                        events,
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(500., 200.))),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let mut cx = PanelContext::new(
+                            &id,
+                            "Effect Controls",
+                            &stage,
+                            &author,
+                            &resources,
+                            &mut requests,
+                        );
+                        value_control(
+                            ui, &mut cx, &effect, &def, &param, None, "Edit", false, time, caption,
+                        );
+                    },
+                );
+                output.textures_delta.clear();
+            }
+            assert_eq!(requests.invocations.len(), clicks);
+            if let Some(inv) = requests.invocations.first() {
+                assert_eq!(inv.id, dialog::ACTION);
+                let request: dialog::Request = serde_json::from_value(inv.params.clone()).unwrap();
+                assert_eq!(request.effect, effect);
+                assert_eq!(request.action, DialogAction::Button(239));
+                assert_eq!(request.time, time);
+            }
+        }
+    }
 
     /// An effect name's right-click menu lists its system menu lines by hand:
     /// they are the drawn ones (titles, order, greying).

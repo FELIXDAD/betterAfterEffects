@@ -11,6 +11,15 @@ use bae_ui::i18n::{self, Lang};
 pub const LANG_ENV: &str = "BAE_LANG";
 
 const ZH: &[(&str, &str)] = &[
+    (
+        "The effect or its layer was deleted. Plug-in changes were not applied.",
+        "效果或所在图层已删除，未写入插件窗口里的修改。",
+    ),
+    (
+        "Someone else also changed “{parameter}”. The plug-in value was applied.",
+        "“{parameter}”同时被别人改过，已用插件窗口里的值。",
+    ),
+    ("Plug-in dialog failed.", "插件对话框调用失败。"),
     // A user's edit of what an agent proposed (`EditNote`, status bar).
     (
         "Took over {agent}’s proposal for “{property}”",

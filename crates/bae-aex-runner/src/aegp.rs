@@ -2166,6 +2166,14 @@ fn utility_suite(version: i32) -> Option<*const c_void> {
         version,
         &[
             ("AEGP_ReportInfo", slot!(report_info, Report)),
+            #[cfg(windows)]
+            (
+                "AEGP_GetMainHWND",
+                slot!(
+                    crate::host::dialog::main_hwnd,
+                    unsafe extern "C" fn(*mut c_void) -> ae::A_Err
+                ),
+            ),
             (
                 "AEGP_StartQuietErrors",
                 slot!(start_quiet_errors, StartQuiet),

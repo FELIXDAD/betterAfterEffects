@@ -739,6 +739,9 @@ pub struct EffectInfo {
     pub caps: EffectCaps,
     /// Its parameters (the input layer left out).
     pub params: Vec<ParamDescriptor>,
+    /// Optional caption set through the Effect UI suite.
+    #[serde(default)]
+    pub options_button: Option<String>,
     /// The plug-in asked for idle time (AEGP_RegisterIdleHook).
     #[serde(default)]
     pub idle: bool,
@@ -747,6 +750,67 @@ pub struct EffectInfo {
 /// What a script a plug-in ran gave: its result as text or its error, and
 /// the project's timestamp after it.
 pub type ScriptOutcome = (Result<String, String>, u64);
+
+/// A UI selector. Buttons use the parameter index during IPC.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DialogAction {
+    /// PF_Cmd_USER_CHANGED_PARAM.
+    Button(u32),
+    /// PF_Cmd_DO_DIALOG.
+    Options,
+    /// PF_Cmd_ABOUT.
+    About,
+}
+
+/// Per-instance controls. Strings belong to BAE after the callback returns.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParamUi {
+    /// Row label.
+    pub name: String,
+    /// PF_PUI_DISABLED.
+    pub disabled: bool,
+    /// PF_PUI_INVISIBLE.
+    pub hidden: bool,
+    /// Popup entries, including separators.
+    pub choices: Option<Vec<String>>,
+    /// Button caption, distinct from the row label.
+    pub caption: Option<String>,
+}
+
+/// The UI of changed parameters by one-based index.
+pub type ParamControls = std::collections::BTreeMap<u32, ParamUi>;
+
+/// A user interaction on one effect, at full resolution.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Dialog {
+    /// Action at the current layer time.
+    pub action: DialogAction,
+    /// Win32 owner HWND. Never pass process-local Cocoa pointers.
+    pub owner: usize,
+    /// Layer time.
+    pub at: FrameTime,
+    /// Layer geometry and timing.
+    pub layer: LayerInfo,
+    /// In parameter order, without the input.
+    pub values: Vec<ParamValue>,
+    /// Previous UI changes to the instance.
+    pub controls: ParamControls,
+    /// Layers of the containing comp.
+    pub comp: Vec<CompLayer>,
+    /// Comp settings, animation and masks.
+    pub context: FrameContext,
+}
+
+/// One interaction's changes, indexed like the selector's parameter list.
+#[derive(Default, Debug, Serialize, Deserialize)]
+pub struct DialogResult {
+    /// Values flagged as changed by the plug-in.
+    pub values: Vec<(u32, bae_model::Value)>,
+    /// Cosmetic changes.
+    pub controls: ParamControls,
+    /// About text or a message for the user.
+    pub message: String,
+}
 
 /// A request to the runner.
 #[derive(Debug, Serialize, Deserialize)]
@@ -762,6 +826,22 @@ pub enum Request {
         plugin: PathBuf,
         /// Which of the file's effects (PiPL order).
         effect: u32,
+    },
+    /// A single interactive call in a dedicated runner.
+    Dialog {
+        /// Plug-in file.
+        plugin: PathBuf,
+        /// PiPL effect index.
+        effect: u32,
+        /// State when the user pressed the button.
+        dialog: Box<Dialog>,
+    },
+    /// The requested upstream frame, premultiplied ARGB8 in shared memory.
+    DialogPixels {
+        /// Frame size, zero on failure.
+        size: [u32; 2],
+        /// New mapping on the first frame or after resizing.
+        shm: Option<ShmSpec>,
     },
     /// Render a frame of an instance (set up on first use).
     Render {
@@ -834,6 +914,10 @@ pub enum Reply {
     Described(Vec<Result<EffectInfo, String>>),
     /// [`Request::Load`].
     Loaded(EffectInfo),
+    /// The editor wants its input at this comp time and downsample factor.
+    DialogFrame(LayerTime, u32),
+    /// The user closed the dialog.
+    Dialog(DialogResult),
     /// The output is in the shared memory.
     Rendered,
     /// [`Request::Bounds`].
@@ -1138,6 +1222,48 @@ impl Runner {
         self.patience = patience;
     }
 
+    /// Invoke a UI selector on a separate runner. The user controls how long
+    /// the window is open. EOF and process crashes still end the wait.
+    pub fn dialog(
+        &mut self,
+        plugin: PathBuf,
+        effect: u32,
+        dialog: Dialog,
+        mut input: impl FnMut(LayerTime, u32) -> Option<([u32; 2], Vec<u8>)>,
+    ) -> Result<DialogResult, RunnerError> {
+        self.send(&Request::Dialog {
+            plugin,
+            effect,
+            dialog: Box::new(dialog),
+        })?;
+        loop {
+            let message = self.replies.recv().map_err(|_| self.crashed())?;
+            match self.reply(message)? {
+                Reply::Dialog(result) => return Ok(result),
+                Reply::DialogFrame(at, scale) => {
+                    let (size, shm) = if let Some((size, pixels)) = input(at, scale) {
+                        self.frame_memory(pixels.len())?;
+                        let buf = self.shm.as_mut().unwrap();
+                        buf.map[..pixels.len()].copy_from_slice(&pixels);
+                        (size, (!self.mapped).then(|| buf.spec()))
+                    } else {
+                        ([0, 0], None)
+                    };
+                    self.send(&Request::DialogPixels { size, shm })?;
+                    if size != [0, 0] {
+                        self.mapped = true;
+                    }
+                }
+                _ => return Err(self.stop("unexpected dialog reply".into())),
+            }
+        }
+    }
+
+    /// Process to grant foreground activation for a user-initiated dialog.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     /// Whether the runner is still serving (it is stopped after a crash or
     /// a hang).
     pub fn alive(&self) -> bool {
@@ -1189,7 +1315,10 @@ impl Runner {
             return Err(self.stop(format!("the plug-in runner is gone: {e}")));
         }
         #[cfg(unix)]
-        if let (Request::Render { shm: Some(_), .. }, Some(shm)) = (request, &self.shm)
+        if let (
+            Request::Render { shm: Some(_), .. } | Request::DialogPixels { shm: Some(_), .. },
+            Some(shm),
+        ) = (request, &self.shm)
             && let Err(e) = shm.send_fd(self.stdin.as_ref().expect("open until dropped"))
         {
             return Err(self.stop(format!("cannot share the frame memory: {e}")));

@@ -460,6 +460,7 @@ struct Built {
 enum Plan<'a> {
     Build(Option<&'a mut dyn graph::CompFrames>),
     Built(Box<Built>),
+    Layer(Box<Built>),
 }
 
 struct Resolver<'a> {
@@ -973,6 +974,50 @@ impl Renderer {
         })
     }
 
+    /// Draw a layer in its own coordinates, stopping at the requested
+    /// effect. A layer is never a composited frame in the frame cache.
+    pub fn render_layer(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        frames: &mut dyn graph::CompFrames,
+        dep: &crate::effect::LayerDependency,
+        region: crate::IRect,
+    ) -> Result<Option<RenderedFrame>, RenderError> {
+        let started = Instant::now();
+        let _ = crate::footage::take_footage_failures();
+        let mut resolver = Resolver {
+            footage: &mut self.footage,
+            placeholders: &mut self.placeholders,
+            providers: &self.providers,
+            warnings: Vec::new(),
+        };
+        let Some(graph) = graph::build_layer_image(
+            comp,
+            request,
+            &mut resolver,
+            &self.effects,
+            Some(frames),
+            dep,
+            region,
+        )?
+        else {
+            return Ok(None);
+        };
+        let mut warnings = resolver.warnings;
+        warnings.extend(graph.warnings.iter().cloned());
+        let plan = Built {
+            graph,
+            warnings,
+            failures: crate::footage::take_footage_failures(),
+            build: started.elapsed(),
+        };
+        Ok(Some(
+            self.render(comp, request, Plan::Layer(Box::new(plan)), None, None)?
+                .0,
+        ))
+    }
+
     /// Plan a preview on a worker with its own evaluator and source tables.
     pub fn prepare_frame(
         &mut self,
@@ -1046,16 +1091,17 @@ impl Renderer {
         shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
         self.follow_gpu_memory();
-        let lookup = (self.frames.stats().budget > 0).then(|| {
-            (
-                FrameKey {
-                    comp: comp.path.clone(),
-                    time: comp.time,
-                    request: request.fingerprint(),
-                },
-                self.content_hash(comp),
-            )
-        });
+        let lookup =
+            (!matches!(plan, Plan::Layer(_)) && self.frames.stats().budget > 0).then(|| {
+                (
+                    FrameKey {
+                        comp: comp.path.clone(),
+                        time: comp.time,
+                        request: request.fingerprint(),
+                    },
+                    self.content_hash(comp),
+                )
+            });
         if let Some((key, hash)) = &lookup
             && !self.histogram_pending()
             && self.frames.content_hash(key) == Some(*hash)
@@ -1089,7 +1135,7 @@ impl Renderer {
             build,
         } = match plan {
             Plan::Build(frames) => self.build_graph(comp, request, frames)?,
-            Plan::Built(graph) => *graph,
+            Plan::Built(graph) | Plan::Layer(graph) => *graph,
         };
         let _ = crate::footage::take_footage_failures();
 

@@ -817,13 +817,24 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
             let match_name = query::static_value(&v, "match_name")
                 .and_then(|m| m.as_str().map(str::to_owned))
                 .unwrap_or_default();
+            let controls = crate::effects::instance_controls(stage, &e);
+            let control = |id: u32| controls.as_ref()?.get(&id);
             let mut children: Vec<Node> = params
                 .into_iter()
+                .filter(|a| {
+                    !bae_model::effect::param_id(a)
+                        .and_then(control)
+                        .is_some_and(|u| u.hidden)
+                })
                 .map(|a| Node::Prop {
                     path: e.clone(),
                     attr: a.to_owned(),
                     label: bae_model::effect::param_id(a)
-                        .and_then(|id| crate::effects::param_label_of(&match_name, id))
+                        .and_then(|id| {
+                            control(id)
+                                .map(|u| u.name.clone())
+                                .or_else(|| crate::effects::param_label_of(&match_name, id))
+                        })
                         .unwrap_or_else(|| {
                             format!("{} {}", tr("Param"), a.trim_start_matches("param:"))
                         }),
