@@ -87,7 +87,7 @@ impl ChannelFrame {
 }
 
 pub(super) struct PlaybackGraph {
-    frame: bae_render::PreparedFrame,
+    pub(super) frame: bae_render::PreparedFrame,
     temporal: bool,
 }
 

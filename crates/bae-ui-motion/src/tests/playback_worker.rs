@@ -50,7 +50,11 @@ fn playhead_has_priority_after_preview_stops() {
                     return image.handle;
                 }
             }
-            assert!(Instant::now() < deadline);
+            assert!(
+                Instant::now() < deadline,
+                "waiting for {frame} in {range:?}: {}",
+                worker.debug_state()
+            );
             std::thread::sleep(Duration::from_millis(1));
         }
     };

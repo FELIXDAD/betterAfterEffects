@@ -269,6 +269,9 @@ struct Demand {
     at: Time,
     /// What to draw, in this order.
     times: Vec<Time>,
+    /// Last forward decode handed to the worker, even after it leaves the queue.
+    dispatched: Option<Time>,
+    source_interval: Option<Time>,
     /// The initial entries are needed for display; the remainder only for caching.
     display_times: usize,
     /// The full-screen viewer draws on the same GPU queue as the renderer.
@@ -602,6 +605,30 @@ impl Pace {
         let frames = |seconds: f64| (seconds / period).ceil().clamp(1.0, 1e6) as i64;
         (frames(self.latency), frames(self.every))
     }
+}
+
+/// Predict completion, without jumping over a whole movie picture or
+/// walking backwards when a slow startup sample ages out of the estimate.
+fn forward_reach(
+    lead: i64,
+    step: i64,
+    frame: i64,
+    rate: FrameRate,
+    stride: i64,
+    dispatched: Option<Time>,
+    source_interval: Option<Time>,
+) -> (i64, i64) {
+    let ahead = dispatched.map_or(0, |last| rate.time_to_frame(last) - frame);
+    let earliest = dispatched.map_or(0, |_| (ahead.div_euclid(stride) + 1).max(0));
+    let Some(interval) = source_interval else {
+        return (lead.max(earliest), step);
+    };
+    let ticks = interval.flicks() / rate.frame_duration().flicks().max(1) / stride;
+    if ticks < 2 {
+        return (lead.max(earliest), step);
+    }
+    let latest = (ahead.div_euclid(stride) + ticks).max(earliest);
+    (lead.clamp(earliest, latest), step.min(ticks))
 }
 
 enum Work {
@@ -1218,7 +1245,10 @@ impl PlaybackPreview {
                 sources: sources.cloned(),
                 effects: effects.cloned(),
             });
-            state.demand.as_mut().expect("just looked at").scene = scene;
+            let demand = state.demand.as_mut().expect("just looked at");
+            demand.scene = scene;
+            demand.dispatched = None;
+            demand.source_interval = None;
             self.shared.changed.notify_one();
         } else if replaced {
             tracing::debug!(
@@ -1251,6 +1281,8 @@ impl PlaybackPreview {
                 }),
                 at: time,
                 times: Vec::with_capacity(DEPTH),
+                dispatched: None,
+                source_interval: None,
                 display_times: 0,
                 present_on_submit,
                 idle: None,
@@ -1288,6 +1320,11 @@ impl PlaybackPreview {
         let fresh = d.times.is_empty();
         let previous = (!fresh).then_some(d.at);
         let predicted = d.times[..d.display_times].contains(&time);
+        // A forward seek beyond the whole plan needs the requested picture
+        // first. There is no useful earlier work to put ahead of it.
+        let jumped = previous.is_some_and(|old| {
+            rate.time_to_frame(time) - rate.time_to_frame(old) > DEPTH as i64 * stride
+        }) && d.times[..d.display_times].iter().all(|&t| t < time);
         let settings_changed =
             d.range != range || d.skip != skip || d.looping != looping || d.rate != rate;
         let reverse = !settings_changed
@@ -1324,7 +1361,25 @@ impl PlaybackPreview {
                     || cache.ram.contains(&key)
                     || ready.iter().any(|s| s.time == t)
             };
+            if discontinuity || wrapped || reverse || !playing(range, rate) {
+                d.dispatched = None;
+            }
             let mut frame = rate.time_to_frame(time);
+            let (lead, step) = if fresh || discontinuity || wrapped || jumped {
+                (0, 1)
+            } else if !reverse {
+                forward_reach(
+                    lead,
+                    step,
+                    frame,
+                    rate,
+                    stride,
+                    d.dispatched,
+                    d.source_interval,
+                )
+            } else {
+                (lead, step)
+            };
             // Those at hand are shown in between, the others are `step`
             // apart. Without a gap to skip: the next few, whatever they are.
             let depth = DEPTH as i64;
@@ -1355,15 +1410,20 @@ impl PlaybackPreview {
                         at_hand += 1;
                         d.times.push(t);
                     }
-                } else if drawn < DEPTH && (k >= free || queued.contains(&t)) {
+                } else if drawn < DEPTH
+                    && ((!discontinuity && queued.contains(&t))
+                        || (k >= free
+                            && (reverse || t < time || d.dispatched.is_none_or(|last| t > last))))
+                {
                     drawn += 1;
                     free = free.max(k + step);
                     d.times.push(t);
                 }
                 frame += if reverse { -stride } else { stride };
             }
-            // Nothing else to do: the one the playhead is on.
-            if !d.times.contains(&time) {
+            // Do not append a missed playhead behind future frames: the
+            // decoder would have to reopen the previous GOP after every skip.
+            if d.times.is_empty() && d.dispatched.is_none_or(|last| time > last) {
                 d.times.push(time);
             }
             d.display_times = d.times.len();
@@ -1771,6 +1831,16 @@ fn build_frames(
                 }
             }
         };
+        let interval = graph.as_ref().and_then(|g| g.frame.source_interval());
+        {
+            let mut state = shared.state.lock().unwrap();
+            if state.epoch == job.epoch
+                && let Some(d) = state.demand.as_mut()
+                && Arc::ptr_eq(&d.scene, &job.scene)
+            {
+                d.source_interval = interval;
+            }
+        }
         shared.took(DrawStage::Graph, started);
         if planned
             .send(Planned {
@@ -1823,6 +1893,15 @@ fn worker(
                         state.queued.push(time);
                         let cached = state.cache.ram.get(&scene.key.frame(time)).cloned();
                         if cached.is_none() {
+                            if let Some(d) = state.demand.as_mut()
+                                && !d.reverse
+                                && time >= d.at
+                                && d.idle.is_none()
+                                && PlayOrder::of(d).is_some()
+                                && d.display_times == d.times.len()
+                            {
+                                d.dispatched = Some(time);
+                            }
                             let alone = state.queued.len() == 1;
                             state.pace.sent(time, alone);
                         }
@@ -2918,6 +2997,36 @@ mod tests {
             last = done;
         }
         pace
+    }
+
+    #[test]
+    fn a_shrinking_forecast_never_sends_the_decoder_backwards() {
+        let rate = bae_model::FrameRate { num: 240, den: 1 };
+        let source = bae_model::FrameRate {
+            num: 30000,
+            den: 1001,
+        };
+        let mut last = rate.frame_to_time(181);
+        for (clock, lead) in [(123, 35), (135, 15), (145, 0), (190, 40)] {
+            let (first, step) = super::forward_reach(
+                lead,
+                16,
+                clock,
+                rate,
+                1,
+                Some(last),
+                Some(source.frame_duration()),
+            );
+            let next = clock + first;
+            assert!(next > rate.time_to_frame(last));
+            assert!(next <= rate.time_to_frame(last).max(clock) + 8);
+            assert_eq!(step, 8);
+            last = rate.frame_to_time(next);
+        }
+        assert_eq!(
+            super::forward_reach(10, 4, 30, rate, 1, None, None),
+            (10, 4)
+        );
     }
 
     #[test]

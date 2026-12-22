@@ -450,6 +450,25 @@ pub struct PreparedFrame {
     plan: Built,
 }
 
+impl PreparedFrame {
+    /// The shortest native picture interval among this frame's movie sources.
+    /// This is a scheduling hint only. Layers can still animate on every tick.
+    pub fn source_interval(&self) -> Option<bae_model::Time> {
+        self.plan
+            .graph
+            .nodes
+            .iter()
+            .filter_map(|node| {
+                if let graph::NodeKind::Source(source) = &node.kind {
+                    source.source.frame_rate().map(|rate| rate.frame_duration())
+                } else {
+                    None
+                }
+            })
+            .min()
+    }
+}
+
 struct Built {
     graph: RenderGraph,
     warnings: Vec<String>,
