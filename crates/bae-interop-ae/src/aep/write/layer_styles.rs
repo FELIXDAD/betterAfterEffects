@@ -126,8 +126,8 @@ pub(super) fn gradient_shows(t: &PrimTree, g: &Group) -> bool {
 /// ranges from a PSD in use (Use Source's Blend Ranges on), a style turned
 /// on and off by keys (AE cannot), and parameters BAE's styles do not have
 /// or of a type their field does not take. Each with the style's English
-/// name.
-pub(super) fn not_written(t: &PrimTree) -> Vec<(Problem, &'static str)> {
+/// name and the parameter's id.
+pub(super) fn not_written(t: &PrimTree) -> Vec<(Problem, &'static str, u32)> {
     let mut out = Vec::new();
     let value = |id: u32| {
         t.spec
@@ -146,19 +146,19 @@ pub(super) fn not_written(t: &PrimTree) -> Vec<(Problem, &'static str)> {
                 .iter()
                 .find(|f| f.match_name == "ADBE Blend Ranges");
             if ranges.is_none_or(|f| value(f.id).is_none_or(on)) {
-                out.push((Problem::BlendIf, GROUPS[0].name));
+                out.push((Problem::BlendIf, GROUPS[0].name, id));
             }
             continue;
         }
         let group = GROUPS.get((id / 100) as usize);
         if let Some(g) = group.filter(|g| g.enabled == id) {
             if !a.keyframes.is_empty() {
-                out.push((Problem::Parameter, g.name));
+                out.push((Problem::Parameter, g.name, id));
             }
             continue;
         }
         let Some(field) = styles::field_by_id(id) else {
-            out.push((Problem::Parameter, group.map_or("", |g| g.name)));
+            out.push((Problem::Parameter, group.map_or("", |g| g.name), id));
             continue;
         };
         let g = &GROUPS[(id / 100) as usize];
@@ -172,13 +172,13 @@ pub(super) fn not_written(t: &PrimTree) -> Vec<(Problem, &'static str)> {
             _ => false,
         });
         if !typed {
-            out.push((Problem::Parameter, g.name));
+            out.push((Problem::Parameter, g.name, id));
         } else if matches!(field.kind, Control::Gradient)
             && added(t, g).is_some()
             && !at_default(field, a)
             && gradient_shows(t, g)
         {
-            out.push((Problem::Gradient, g.name));
+            out.push((Problem::Gradient, g.name, id));
         }
     }
     out
@@ -203,7 +203,7 @@ impl Chunks {
         aspect: f64,
     ) -> Result<()> {
         if let Some(t) = styles
-            && let Some((problem, style)) = not_written(t).first()
+            && let Some((problem, style, _)) = not_written(t).first()
         {
             return Err(format_error(format!(
                 "layer style {style}: {problem:?} cannot be written"

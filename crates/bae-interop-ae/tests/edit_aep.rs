@@ -634,7 +634,7 @@ fn check(
     }
     for (what, bytes) in [("new", &new), ("edited", &edited)] {
         if let Some(missing) = aep::missing(&after, bytes, true) {
-            return Err(format!("not all in the {what} file: {missing}"));
+            return Err(format!("not all in the {what} file: {missing:?}"));
         }
     }
     if let Some(wrong) = views_out_of_place(&edited) {

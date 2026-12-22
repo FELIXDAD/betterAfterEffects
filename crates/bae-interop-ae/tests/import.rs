@@ -2408,6 +2408,9 @@ fn what_cannot_be_written_yet_is_listed_with_its_place() {
         let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
         let defs = ae_defs(&fixture_bytes(name));
         let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+        let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+        assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+        bae_interop_ae::aep::encode(&rest, &defs).unwrap();
         match bae_interop_ae::aep::encode(&doc, &defs) {
             Err(bae_interop_ae::Error::NotWritable(items)) => assert_eq!(items, listed),
             other => panic!("{name}: {other:?}"),
@@ -2864,6 +2867,9 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
     }
     let layer = doc.prims.iter_mut().find_map(style).unwrap();
     let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    bae_interop_ae::aep::encode(&rest, &defs).unwrap();
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0].what, Unwritable::LayerStyles);
     assert!(
@@ -2889,6 +2895,9 @@ fn layer_styles_and_unknown_layer_content_are_listed_as_not_writable() {
     }
     assert!(doc.prims.iter_mut().any(unknown));
     let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    bae_interop_ae::aep::encode(&rest, &defs).unwrap();
     assert_eq!(listed.len(), 2, "{listed:?}");
     assert_eq!(listed[1].what, Unwritable::LayerContent("tracks".into()));
 }
@@ -3178,6 +3187,9 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         })
     }
     let listed = bae_interop_ae::aep::unwritable(&doc, &defs);
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    bae_interop_ae::aep::encode(&rest, &defs).unwrap();
     let found = |what: &Unwritable, layer: usize| {
         listed
             .iter()
@@ -3198,6 +3210,12 @@ fn layer_styles_and_footage_a_new_aep_cannot_carry_are_listed() {
         bae_interop_ae::aep::encode(&doc, &defs),
         Err(bae_interop_ae::Error::NotWritable(items)) if items == listed
     ));
+    // Without all that, for who saves it anyway: the rest is there.
+    let rest = bae_interop_ae::aep::without_unwritable(&doc, &defs);
+    assert_eq!(bae_interop_ae::aep::unwritable(&rest, &defs), []);
+    let bytes = bae_interop_ae::aep::encode(&rest, &defs).unwrap();
+    assert_eq!(bae_interop_ae::aep::missing(&rest, &bytes, true), None);
+    assert_eq!(bae_interop_ae::aep::missing(&doc, &bytes, true), None);
     // t3's movie, as if it were one layer of a PSD file that is missing: AE
     // finds the layer by its name once the file is there again.
     let mut r = Run::new();
@@ -5841,4 +5859,34 @@ fn effects_added_in_bae_have_the_data_ae_needs() {
     let mut new = b"sdat\0\0\x24\x20".to_vec();
     new.resize(8 + 9248, 0);
     assert_eq!(ours.windows(new.len()).filter(|w| *w == new).count(), 1);
+}
+
+/// Keyframes that are not in the file are found, with where they should be.
+#[test]
+fn keyframes_missing_from_a_file_are_found() {
+    use bae_interop_ae::{aep, export};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "long_lists");
+    let doc = export::export(&r.stage, &Default::default());
+    let bytes = aep::encode(&doc, &ae_defs(&fixture_bytes("long_lists"))).unwrap();
+    assert_eq!(aep::missing(&doc, &bytes, true), None);
+    let layer = PrimPath::new(&format!("{}/layers/Keys", report.comps[0])).unwrap();
+    r.stage
+        .transact(&r.author, "Key", |tx| {
+            tx.apply(bae_model::Op::SetKeyframe {
+                path: layer,
+                attr: "transform:opacity".into(),
+                time: Time::from_seconds(3.0),
+                keyframe: bae_model::Keyframe::linear(Value::Float(5.0)),
+            })
+        })
+        .unwrap();
+    let more = export::export(&r.stage, &Default::default());
+    let missing = aep::missing(&more, &bytes, true).unwrap();
+    assert_eq!(missing.place, "Long lists › Keys");
+    assert_eq!(
+        (missing.what, missing.count.1 - missing.count.0),
+        ("keyframes", 1)
+    );
+    assert_eq!(aep::missing(&more, &bytes, false), None);
 }

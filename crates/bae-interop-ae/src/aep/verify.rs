@@ -89,35 +89,54 @@ fn comps(doc: &Interchange) -> Vec<Comp<'_>> {
     comps
 }
 
+/// What a file lacks, and where.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missing {
+    /// The comp, or the comp and the layer (`Comp › Layer`); empty for the
+    /// whole project.
+    pub place: String,
+    /// `comps`, `layers`, `effects`, `masks`, `shapes`, `animators`,
+    /// `keyframes`, or `file` when it cannot be read.
+    pub what: &'static str,
+    /// How many there are, and how many there should be.
+    pub count: (usize, usize),
+}
+
 /// What of `doc` is not in `written`, an `.aep` of it: the first comp or
-/// layer that lacks something, for the error. `None`: all is there.
-/// `keyframes`: count them too.
-pub fn missing(doc: &Interchange, written: &[u8], keyframes: bool) -> Option<String> {
-    let back = match super::read_aep(written, "written.aep") {
-        Ok(back) => back,
-        Err(e) => return Some(format!("it cannot be read again: {e}")),
+/// layer that lacks something. `None`: all is there. `keyframes`: count them
+/// too.
+pub fn missing(doc: &Interchange, written: &[u8], keyframes: bool) -> Option<Missing> {
+    let lacks = |place: String, what, count| Some(Missing { place, what, count });
+    let Ok(back) = super::read_aep(written, "written.aep") else {
+        return lacks(String::new(), "file", (0, 1));
     };
-    let (mut ours, mut theirs) = (comps(doc), comps(&back));
-    if !keyframes {
-        for comp in ours.iter_mut().chain(&mut theirs) {
-            comp.layers.iter_mut().for_each(|(_, l)| l.keyframes = 0);
-        }
-    }
+    let (ours, theirs) = (comps(doc), comps(&back));
     if ours.len() != theirs.len() {
-        return Some(format!("{} comps, not {}", theirs.len(), ours.len()));
+        return lacks(String::new(), "comps", (theirs.len(), ours.len()));
     }
     for (a, b) in ours.iter().zip(&theirs) {
         if a.layers.len() != b.layers.len() {
-            return Some(format!(
-                "{}: {} layers, not {}",
-                a.name,
-                b.layers.len(),
-                a.layers.len()
-            ));
+            return lacks(a.name.into(), "layers", (b.layers.len(), a.layers.len()));
         }
         for ((name, a_layer), (_, b_layer)) in a.layers.iter().zip(&b.layers) {
-            if a_layer != b_layer {
-                return Some(format!("{} › {name}: {b_layer:?}, not {a_layer:?}", a.name));
+            let of = |l: &Layer| {
+                [
+                    ("effects", l.effects.len()),
+                    ("masks", l.masks),
+                    ("shapes", l.shapes),
+                    ("animators", l.animators),
+                    ("keyframes", if keyframes { l.keyframes } else { 0 }),
+                ]
+            };
+            let place = || format!("{} › {name}", a.name);
+            for ((what, is), (_, should)) in of(b_layer).into_iter().zip(of(a_layer)) {
+                if is != should {
+                    return lacks(place(), what, (is, should));
+                }
+            }
+            // As many, but other ones.
+            if a_layer.effects != b_layer.effects {
+                return lacks(place(), "effects", (0, a_layer.effects.len()));
             }
         }
     }
