@@ -19,14 +19,14 @@ use std::sync::Arc;
 use bae_app::Registry;
 use bae_model::effect::{PointDefaultSpace, param_attr};
 use bae_model::{
-    AttrSpec, CommandError, CommandRegistry, DynCommand, EffectDef, Keyframe, Op, PrimPath,
+    AttrSpec, CommandError, CommandRegistry, DynCommand, EffectDef, Keyframe, Op, Place, PrimPath,
     PrimType, Stage, Time, Transaction, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::query;
-use crate::util::{child, composed_tree, create, ensure_unlocked, fail, set, write_attr};
+use crate::util::{child, composed_tree, create, ensure_unlocked, fail, insert, set, write_attr};
 
 /// Name of a layer's effect folder.
 pub const EFFECTS_FOLDER: &str = "effects";
@@ -896,12 +896,7 @@ impl bae_model::Command for DuplicateEffects {
                 .position(|x| x == e)
                 .map(|i| i + 1);
             let tree = composed_tree(tx.stage(), e);
-            tx.ensure_spec(&folder)?;
-            tx.apply(Op::RestorePrim {
-                path: path.clone(),
-                tree,
-                index,
-            })?;
+            insert(tx, &path, tree, index, Place::Below(e))?;
             set(tx, &path, "name", Value::String(display))?;
             out.push(path);
         }
@@ -1026,12 +1021,8 @@ fn paste_one(
         }
         None => None,
     };
-    tx.ensure_spec(&folder)?;
-    tx.apply(Op::RestorePrim {
-        path: path.clone(),
-        tree: tree.clone(),
-        index,
-    })?;
+    let place = index.map_or(Place::Last, Place::At);
+    insert(tx, &path, tree.clone(), index, place)?;
     set(tx, &path, "name", Value::String(display))?;
     Ok(path)
 }

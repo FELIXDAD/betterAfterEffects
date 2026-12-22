@@ -621,6 +621,10 @@ impl Sublayer {
             .collect()
     }
 
+    pub(crate) fn has_children(&self, path: &PrimPath) -> bool {
+        (self.parent_id(path)).is_some_and(|parent| !self.child_ids(parent).is_empty())
+    }
+
     /// Position of `path` among its siblings.
     pub fn child_index(&self, path: &PrimPath) -> Option<usize> {
         let id = *self.by_path.get(path)?;

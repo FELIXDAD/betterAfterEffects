@@ -2,7 +2,7 @@
 //! orders only its own children, so it cannot express a sibling between two
 //! children of another tree. Keep that interleaving only while it is needed.
 //! No sibling specs or attributes are authored just to reserve a position.
-use crate::{Change, Op, PrimPath, Result, Stage, SublayerId, Transaction};
+use crate::{Change, Op, PrimPath, Result, Stage, Sublayer, SublayerId, Transaction};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -143,6 +143,13 @@ impl Transfers {
                             .entry((layer.id().clone(), at))
                             .or_insert_with(|| names.to_vec());
                     } else {
+                        // Rejected or accepted, all of it. What it kept in order
+                        // may be others' still: the weakest keeps it now.
+                        let rest = tx.stage().sublayers().filter(|l| l.has_spec(&at));
+                        if let Some(heir) = rest.filter(|l| tx.may_write(l.id())).last() {
+                            let heir = (heir.id().clone(), at.clone());
+                            self.0.entry(heir).or_insert_with(|| names.to_vec());
+                        }
                         self.0.insert((layer.id().clone(), at), Vec::new());
                     }
                 }
@@ -195,10 +202,71 @@ impl Transfers {
     }
 }
 
+/// Where a new prim goes among its siblings ([`Transaction::place_child`]).
+#[derive(Clone, Copy, Debug)]
+pub enum Place<'a> {
+    /// At this position among all of them.
+    At(usize),
+    Above(&'a PrimPath),
+    Below(&'a PrimPath),
+    Last,
+}
+
 impl Transaction<'_> {
     /// Record the intended composed order alongside the individual trees'
     /// moves. Local indices alone cannot express a move past a proposed item.
     pub fn order_children(&mut self, parent: &PrimPath, children: &[PrimPath]) {
+        for owner in self.order_owners(parent) {
+            self.transfers.0.insert(
+                (owner, parent.clone()),
+                children.iter().map(|c| c.name().to_owned()).collect(),
+            );
+        }
+    }
+
+    /// Puts `path`, just created or moved, among all its siblings, also those
+    /// other sublayers add: the index of an op counts only its own sublayer's,
+    /// and those of a stronger one come last. Does nothing while no other
+    /// sublayer has children there.
+    pub fn place_child(&mut self, path: &PrimPath, place: Place<'_>) {
+        let Some(parent) = path.parent() else { return };
+        let own = |l: &Sublayer| l.id() == self.target() && !l.orders.0.contains_key(&parent);
+        let woven = |l: &Sublayer| !own(l) && l.has_children(&parent);
+        if !self.stage().sublayers().any(woven) {
+            return;
+        }
+        for owner in self.order_owners(&parent) {
+            let key = (owner, parent.clone());
+            if !self.transfers.0.contains_key(&key) {
+                let now = self.stage().children(&parent);
+                let now = now.iter().map(|c| c.name().to_owned()).collect();
+                self.transfers.0.insert(key.clone(), now);
+            }
+            let names = self.transfers.0.get_mut(&key).expect("just there");
+            names.retain(|n| n != path.name());
+            let of = |p: &PrimPath| names.iter().position(|n| n == p.name());
+            let at = match place {
+                Place::At(i) => Some(i),
+                Place::Above(p) => of(p).or(Some(0)),
+                Place::Below(p) => of(p).map(|i| i + 1),
+                Place::Last => None,
+            };
+            let at = at.map_or(names.len(), |i| i.min(names.len()));
+            names.insert(at, path.name().to_owned());
+        }
+    }
+
+    /// `path` is not there any more, which the orders to record may still name.
+    pub(crate) fn forget_place(&mut self, path: &PrimPath) {
+        for ((_, parent), names) in &mut self.transfers.0 {
+            if path.parent().as_ref() == Some(parent) {
+                names.retain(|n| n != path.name());
+            }
+        }
+    }
+
+    /// The sublayers that keep the order of the children of `parent`.
+    fn order_owners(&self, parent: &PrimPath) -> Vec<SublayerId> {
         let mut owners: Vec<_> = self
             .stage()
             .sublayers()
@@ -214,11 +282,6 @@ impl Transaction<'_> {
         {
             owners.push(self.target().clone());
         }
-        for owner in owners {
-            self.transfers.0.insert(
-                (owner, parent.clone()),
-                children.iter().map(|c| c.name().to_owned()).collect(),
-            );
-        }
+        owners
     }
 }
