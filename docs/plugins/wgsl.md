@@ -46,6 +46,7 @@ struct BaeFrame {
   seed: u32,                // 每个效果实例固定的随机种子
   frame_index: i32,
   pass_index: u32,
+  first_row: i32,           // target_rect 从目标的第几行开始（分条绘制时不是 0）
 }
 var<uniform> frame: BaeFrame;
 
@@ -131,11 +132,12 @@ fn blur_horizontal(@builtin(global_invocation_id) id: vec3<u32>) {
 - 每个 pass 里，`bae_store` 写的是这个 pass 的目标（`output` 或某个中间纹理），`frame.target_rect` 是目标的矩形。
 - 目标纹理来自宿主的纹理池，**初始内容未定义**：每个 pass 必须给目标矩形里的每个像素都写一个值（透明也要写 `vec4<f32>(0.0)`），不能只写一部分。
 - 需要读周围像素时，在 `[effect.roi]` 里声明读取范围，宿主会请求足够大的输入；输出变大（例如模糊）时写 `grows = true`。
+- 4K 一帧要算几百毫秒的效果，在清单里写 `cost`（每个 pass 每像素在 Apple M4 上约多少纳秒，也是下面的表达式）：宿主把目标横着切成几条，每条单独提交给 GPU。不然慢的显卡上一次提交可能超过两秒，Windows 会重置显卡。这时 `frame.target_rect` 是这一条的矩形，所以写目标只能用 `bae_store`，位置只能用 `bae_target_pixel`。
 - 依赖数据的 pass 结构（层数随参数变化的金字塔、迭代求解）不适合声明式，请用原生插件。
 
 ## 表达式
 
-`identity_when` 和 `[effect.roi]` 的 `read*` 用一种很小的表达式语言，加载时解析，每帧求值不分配内存：
+`identity_when`、`cost` 和 `[effect.roi]` 的 `read*` 用一种很小的表达式语言，加载时解析，每帧求值不分配内存：
 
 ```text
 数字、params.<key>、frame.downsample_x、frame.downsample_y、true、false

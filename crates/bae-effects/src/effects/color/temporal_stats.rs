@@ -52,6 +52,8 @@ impl Smoothing {
         let width = stats.texel_size()[0];
         let mut u = UniformWriter::with_size(16);
         u.u32(0, width);
+        let pace = bae_gpu::Pace::default();
+        let mut measured = 0;
         for side in &self.sides {
             let mut gate: Option<GpuImage> = None;
             let mut previous = input.clone();
@@ -86,6 +88,12 @@ impl Smoothing {
                     [width + 1, 1],
                 )?;
                 stats = combined;
+                // Up to 600 pictures: no submission may take a slow GPU long.
+                measured += image.rect.area();
+                if measured > 32_000_000 {
+                    target.flush_part(&pace)?;
+                    measured = 0;
+                }
             }
         }
         Ok(stats)
