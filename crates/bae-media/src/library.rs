@@ -50,6 +50,7 @@ use crate::cache::{FrameCache, FrameKey, source_id_for};
 use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind};
+use crate::sequence::SequenceRead;
 use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions, frame_at};
 use crate::time::Time;
 
@@ -342,15 +343,30 @@ impl FrameJob {
         })
     }
 
-    /// Reserve space for the full-resolution CPU input too. EXR has both
-    /// planar and packed data during conversion.
+    // A compressed frame is charged from the first read until upload.
+    // Large members can still stream without growing the read queue.
+    fn read_limit(&self) -> u64 {
+        if self.file.sequence.is_none() {
+            return 0;
+        }
+        let stride = match self.file.info.format.as_str() {
+            "jpeg" => 2,
+            "exr" => 8,
+            _ => return 0,
+        };
+        self.file.info.video.as_ref().map_or(0, |v| {
+            (u64::from(v.width) * u64::from(v.height)).saturating_mul(stride)
+        })
+    }
+
+    /// Include the full-resolution CPU frame and EXR block scratch space.
     fn working_bytes(&self) -> u64 {
-        let mut bytes = self.output_bytes();
+        let mut bytes = self.output_bytes().saturating_add(self.read_limit());
         if self.file.sequence.is_some()
             && let Some(v) = &self.file.info.video
         {
             let stride = if self.file.info.format == "exr" {
-                24
+                16
             } else {
                 4
             };
@@ -360,14 +376,19 @@ impl FrameJob {
         bytes
     }
 
-    fn decode(&self, library: &MediaLibrary) -> Result<(), MediaError> {
+    fn decode(
+        &self,
+        library: &MediaLibrary,
+        input: Option<SequenceRead>,
+    ) -> Result<(), MediaError> {
         if library.cache.contains(&self.key()) {
             return Ok(());
         }
         if let Some(sequence) = &self.file.sequence {
             let start = Instant::now();
-            let frame = sequence.frame_gpu(&self.request, &self.gpu)?;
-            let elapsed = start.elapsed().as_micros() as u64;
+            let read = input.as_ref().map_or(Duration::ZERO, |input| input.elapsed);
+            let frame = sequence.frame_gpu(&self.request, &self.gpu, input)?;
+            let elapsed = (read + start.elapsed()).as_micros() as u64;
             let old = self.file.latency.load(Ordering::Relaxed);
             self.file.latency.store(
                 if old == 0 {
@@ -405,14 +426,22 @@ struct DecodeQueue {
     changed: parking_lot::Condvar,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stage {
+    Read,
+    Decode,
+}
+
 #[derive(Default)]
 struct QueueState {
     previous: Vec<FrameKey>,
     wanted: HashSet<FrameKey>,
     pending: VecDeque<FrameJob>,
+    ready: VecDeque<(FrameJob, SequenceRead)>,
     running: HashSet<FrameKey>,
     failures: HashMap<FrameKey, MediaError>,
     workers: usize,
+    readers: usize,
     working_bytes: u64,
     budget: u64,
 }
@@ -498,17 +527,46 @@ impl QueueState {
             }
         }
         self.failures.retain(|k, _| self.wanted.contains(k));
+        self.discard_stale_reads();
     }
 
-    fn take(&mut self) -> Option<FrameJob> {
+    fn discard_stale_reads(&mut self) {
+        self.ready.retain(|(job, _)| {
+            let key = job.key();
+            if self.wanted.contains(&key) {
+                return true;
+            }
+            self.running.remove(&key);
+            self.working_bytes -= job.working_bytes();
+            false
+        });
+    }
+
+    fn take(&mut self, stage: Stage) -> Option<(FrameJob, Option<SequenceRead>)> {
         let index = self.pending.iter().position(|j| {
-            self.running.is_empty()
-                || j.working_bytes() <= self.budget.saturating_sub(self.working_bytes)
-        })?;
-        let job = self.pending.remove(index)?;
+            let read = self.readers > 0 && j.read_limit() != 0 && j.working_bytes() <= self.budget;
+            read == (stage == Stage::Read)
+                && (self.running.is_empty()
+                    || j.working_bytes() <= self.budget.saturating_sub(self.working_bytes))
+        });
+        // A completed read keeps its reservation across both stages.
+        // A speculative read must not jump ahead of a visible movie.
+        if stage == Stage::Decode && !self.ready.is_empty() {
+            let ready = self
+                .ready
+                .iter()
+                .position(|(j, _)| self.previous.contains(&j.key()));
+            if ready.is_some()
+                || !index.is_some_and(|i| self.previous.contains(&self.pending[i].key()))
+            {
+                let (job, input) = self.ready.remove(ready.unwrap_or(0))?;
+                return Some((job, Some(input)));
+            }
+        }
+        let job = self.pending.remove(index?)?;
         self.working_bytes += job.working_bytes();
         self.running.insert(job.key());
-        Some(job)
+        Some((job, None))
     }
 
     fn finish(&mut self, key: FrameKey, bytes: u64, result: Result<(), MediaError>) {
@@ -540,41 +598,90 @@ impl DecodeQueue {
         // session budget separately limits the GPU decoder surfaces.
         let cores = std::thread::available_parallelism().map_or(2, usize::from);
         let limit = (state.running.len() + state.pending.len()).min(cores.clamp(2, 16));
-        while state.workers < limit {
-            let queue = self.clone();
-            let library = Arc::downgrade(library);
-            if std::thread::Builder::new()
-                .name("bae-media-decode".into())
-                .spawn(move || queue.run(library))
-                .is_err()
-            {
-                break;
-            }
-            state.workers += 1;
+        let reads = state
+            .pending
+            .iter()
+            .filter(|j| j.read_limit() > 0 && j.working_bytes() <= state.budget)
+            .count();
+        self.start(library, Stage::Decode, &mut state.workers, limit);
+        if state.workers > 0 {
+            self.start(
+                library,
+                Stage::Read,
+                &mut state.readers,
+                reads.min(cores.div_ceil(2).clamp(2, 8)),
+            );
         }
         self.changed.notify_all();
     }
 
-    fn run(&self, library: Weak<MediaLibrary>) {
+    fn start(
+        self: &Arc<Self>,
+        library: &Arc<MediaLibrary>,
+        stage: Stage,
+        count: &mut usize,
+        limit: usize,
+    ) {
+        while *count < limit {
+            let queue = self.clone();
+            let library = Arc::downgrade(library);
+            if std::thread::Builder::new()
+                .name(
+                    match stage {
+                        Stage::Read => "bae-media-read",
+                        Stage::Decode => "bae-media-decode",
+                    }
+                    .into(),
+                )
+                .spawn(move || queue.run(library, stage))
+                .is_err()
+            {
+                break;
+            }
+            *count += 1;
+        }
+    }
+
+    fn run(&self, library: Weak<MediaLibrary>, stage: Stage) {
         let mut state = self.state.lock();
         loop {
-            if let Some(job) = state.take() {
+            if let Some((job, input)) = state.take(stage) {
                 drop(state);
-                let result = library
-                    .upgrade()
-                    .map_or(Err(MediaError::Canceled), |library| {
-                        guarded_decode(&job.source.path, || job.decode(&library))
-                    });
+                let key = job.key();
+                let result = guarded_decode(&job.source.path, || {
+                    let library = library.upgrade().ok_or(MediaError::Canceled)?;
+                    match stage {
+                        Stage::Read => job
+                            .file
+                            .sequence
+                            .as_ref()
+                            .expect("sequence read")
+                            .read_member(job.request.index, job.read_limit(), || {
+                                self.state.lock().wanted.contains(&key)
+                            })
+                            .map(Some),
+                        Stage::Decode => job.decode(&library, input).map(|()| None),
+                    }
+                });
                 state = self.state.lock();
-                state.finish(job.key(), job.working_bytes(), result);
+                match result {
+                    Ok(Some(input)) if state.wanted.contains(&key) => {
+                        state.ready.push_back((job, input))
+                    }
+                    other => state.finish(key, job.working_bytes(), other.map(drop)),
+                }
                 self.changed.notify_all();
             } else if self
                 .changed
                 .wait_for(&mut state, Duration::from_secs(2))
                 .timed_out()
                 && state.pending.is_empty()
+                && state.running.is_empty()
             {
-                state.workers -= 1;
+                match stage {
+                    Stage::Read => state.readers -= 1,
+                    Stage::Decode => state.workers -= 1,
+                }
                 return;
             }
         }
@@ -600,6 +707,7 @@ impl DecodeQueue {
         let mut state = self.state.lock();
         state.pending.retain(|j| j.file.id != id);
         state.wanted.retain(|k| k.source != id);
+        state.discard_stale_reads();
         state.failures.retain(|k, _| k.source != id);
         self.changed.notify_all();
     }
@@ -1949,6 +2057,36 @@ mod tests {
     }
 
     #[test]
+    fn read_member_detaches_from_disk_and_skips_canceled_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("image_0000.jpg");
+        image::save_buffer_with_format(
+            &path,
+            &[120; 32 * 32 * 3],
+            32,
+            32,
+            image::ExtendedColorType::Rgb8,
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+        let library =
+            MediaLibrary::new(MediaFormats::builtin(), Arc::new(FrameCache::new(1 << 20)));
+        let open = OpenOptions::sequence(crate::FrameRate::FPS_30);
+        let file = library.file(&path, &open).unwrap();
+        let sequence = file.sequence.as_ref().unwrap();
+        assert!(matches!(
+            sequence.read_member(0, 1 << 20, || false),
+            Err(MediaError::Canceled)
+        ));
+        let streamed = sequence.read_member(0, 1, || true).unwrap();
+        let expected = crate::still::decode_jpeg_from(&path, streamed.reader).unwrap();
+        let buffered = sequence.read_member(0, 1 << 20, || true).unwrap();
+        std::fs::write(&path, b"replaced after reading").unwrap();
+        let decoded = crate::still::decode_jpeg_from(&path, buffered.reader).unwrap();
+        assert_eq!(decoded.data, expected.data);
+    }
+
+    #[test]
     fn sequence_step_is_local_to_each_source_and_delivery() {
         let key = |source, index, variant| FrameKey {
             source,
@@ -2010,11 +2148,31 @@ mod tests {
                 2
             }
         );
-        let active = state.take().unwrap();
-        assert!(state.take().is_none());
+        let (active, _) = state.take(Stage::Decode).unwrap();
+        assert!(state.take(Stage::Decode).is_none());
         state.replace(vec![job(1)], &cache);
         assert!(!state.wanted.contains(&active.key()));
         assert!(state.pending.iter().all(|j| j.request.index <= 1));
+
+        let large = FrameCache::new(1 << 20);
+        let mut state = QueueState {
+            readers: 1,
+            ..QueueState::default()
+        };
+        state.replace(vec![job(0)], &large);
+        assert!(state.take(Stage::Decode).is_none());
+        let (first, _) = state.take(Stage::Read).unwrap();
+        let input = file
+            .sequence
+            .as_ref()
+            .unwrap()
+            .read_member(0, first.read_limit(), || true)
+            .unwrap();
+        state.ready.push_back((first, input));
+        assert!(state.working_bytes > 0);
+        state.replace(vec![job(5)], &large);
+        assert!(state.ready.is_empty() && state.running.is_empty());
+        assert_eq!(state.working_bytes, 0);
 
         let request = FrameRequest {
             downscale: 2,
