@@ -664,6 +664,22 @@ impl std::fmt::Debug for DirTransport {
     }
 }
 
+impl Drop for DirTransport {
+    fn drop(&mut self) {
+        // A file moved away takes the link offline before the session can
+        // announce that it left. Stop its publisher while we still hold the
+        // client lock, or our last heartbeat keeps the saved file open.
+        if !self.is_read_only() && self.file.as_ref().is_some_and(FileBase::is_gone) {
+            drop(self.live.take());
+            let path = self
+                .root
+                .join(PRESENCE)
+                .join(format!("{}.{PRESENCE_EXT}", self.client));
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 impl DirTransport {
     /// Attach to the project at `project` as `client`: its file, with the
     /// logs in the team folder next to it (made here, spec 4.10), or a
