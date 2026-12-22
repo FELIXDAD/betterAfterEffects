@@ -2,6 +2,8 @@ fn rotate(v:vec2f,a:f32)->vec2f {
     let cs=cos(a); let sn=sin(a);
     return vec2f(cs*v.x-sn*v.y,sn*v.x+cs*v.y);
 }
+// As AE's plug-in: hexagons with flat sides above and below, Radius from the
+// middle to a side.
 fn hex_tile(p:vec2f)->vec4f {
     let radius=max(1.0,value(2u)*u.scale);
     let source=u.values[3].xy;
@@ -9,18 +11,26 @@ fn hex_tile(p:vec2f)->vec4f {
     let angle=radians(value(5u));
     let q=rotate(p-origin,-angle)/radius;
     // A triangular lattice consists of two staggered rectangular lattices.
-    let pitch=vec2f(1.7320508,3.0);
+    let pitch=vec2f(3.4641016,2.0);
     let a=q-pitch*round(q/pitch);
     let b=q-pitch*(round(q/pitch-0.5)+0.5);
     var cell=select(b,a,dot(a,a)<=dot(b,b));
-    let center=q-cell;
+    var cover=1.0;
+    if value(1u)<3.0 {
+        let to=abs(cell);
+        cover=saturate((1.0-max(to.y,0.8660254*to.x+0.5*to.y))*radius*0.8660254);
+    }
     if value(1u)>1.0 {
-        let sector=atan2(cell.y,cell.x)+3.14159265;
-        var theta=sector-floor(sector/1.04719755)*1.04719755;
-        if value(1u)==3.0 { theta=min(theta,1.04719755-theta); }
+        // The angle from the middle of the nearest side.
+        if value(1u)==2.0 { cell=rotate(cell,angle); }
+        let twelfth=abs(fract(atan2(cell.y,cell.x)/1.04719755)-0.5)*1.04719755;
+        let theta=select(0.52359878-twelfth,twelfth-1.57079633,value(1u)>2.0);
         cell=length(cell)*vec2f(cos(theta),sin(theta));
     }
-    return fx_bilinear(input_tex,u.images[0],source+rotate(radius*(cell+center*value(6u)*0.01),angle),false);
+    // Fold Aligned stays level however the hexagons are turned.
+    if value(1u)!=2.0 { cell=rotate(cell,angle); }
+    let at=source+radius*cell+(p-origin)*value(6u)*0.01;
+    return cover*fx_bilinear(input_tex,u.images[0],at,false);
 }
 fn channel(c:vec4f, index:u32)->f32 {
     let channels=array<u32,8>(2,3,4,1,5,7,6,8);
@@ -85,11 +95,25 @@ fn smoothie(p:vec2f)->vec4f {
     let rgb=src(mix(u.values[4].xy,u.values[5].xy,t)).rgb;
     return output(rgb,fx_sample(input_tex,u.images[0],p,true).a);
 }
+// As AE's plug-in: a lens loses light with the fourth power of the cosine, Angle of
+// View being as wide as the layer. Pinned highlights keep theirs.
+fn vignette(p:vec2f)->vec4f {
+    let c=fx_sample(input_tex,u.images[0],p,true);
+    let d=(p-u.values[3].xy)*2.0*tan(radians(0.5*value(2u)))/f32(max(u.layer.z-u.layer.x,1));
+    let spread=1.0+dot(d,d);
+    let left=1.0/(spread*spread);
+    let amount=value(1u)*0.01;
+    let light=select(1.0-amount*(1.0/left-1.0),max(1.0-amount*(1.0-left),0.0),amount>=0.0);
+    let level=saturate(dot(c.rgb,vec3f(1.0/3.0)));
+    let pinned=pow(value(5u)*0.01,0.75)*level*level*level;
+    return output(c.rgb*mix(light,1.0,pinned),c.a);
+}
 fn evaluate(p:vec2f)->vec4f {
     switch u.stage {
         case 0u: { return hex_tile(p); }
         case 1u: { return plastic(p); }
         case 2u: { return block_load(p); }
+        case 4u: { return vignette(p); }
         default: { return smoothie(p); }
     }
 }

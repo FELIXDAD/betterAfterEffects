@@ -34,27 +34,31 @@ fn magnify(p:vec2f)->vec4f {
     if v(12)==2. {return mix(c,lens,weight);}
     return generated_blend(c,fx_unpremult(lens).rgb,lens.a*weight,u32(v(12)));
 }
+// As AE's plug-in: the back of the page is shaded where it curls, darker away from
+// the light and with a white sheen toward it. Back Opacity lets what it covers through.
 fn page(p:vec2f)->vec4f {
-    let control=i32(v(8));var direction=rotate(vec2f(1,0),radians(v(2)));
+    let radius=max(1.,v(3)*u.scale);let control=i32(v(8));
+    var direction=rotate(vec2f(0,-1),radians(v(2)));var fold=pt(1);
     if control>=3 {
-        let corner=vec2f(f32((control-3)%2),f32((control-3)/2));
-        direction=unit(pos(corner)-pt(1));
+        // The corner lands on Fold Position, or the page starts to curl there
+        // where Fold Radius is too large for that.
+        let corner=pos(vec2f(f32((control-3)%2),f32((control-3)/2)));let pull=pt(1)-corner;
+        if length(pull)<0.001 {return sample_at(p);}
+        direction=unit(pull);fold=corner+direction*0.5*(length(pull)+min(3.14159265*radius,length(pull)));
     }
-    let along=dot(p-pt(1),direction);let radius=max(1.,v(3)*u.scale);
+    let along=dot(fold-(p-0.5),direction);
     if along>radius {return vec4f(0);}
-    if along<0. {return select(sample_at(p),vec4f(0),v(7)==2.);}
-    let theta=asin(clamp(along/radius,0.,1.));
-    let front=sample_at(p+direction*(radius*theta-along));
-    let back_pos=p+direction*(radius*(3.14159-theta)-along);
-    let paper=u.values[6].rgb;
-    var back=fx_bilinear(aux,u.images[1],back_pos,false);
-    back=vec4f(mix(paper*back.a,back.rgb,v(9)*0.01),back.a);
-    let normal=vec3f(direction*sin(theta),cos(theta));
-    let light=vec3f(rotate(vec2f(0.65,0),radians(v(4))),0.76);
-    let shade=0.45+0.55*abs(dot(normal,light));
-    let f=select(front,vec4f(0),v(7)==2.);
-    let b=select(vec4f(back.rgb*shade,back.a),vec4f(0),v(7)==3.);
-    return b+f*(1.-b.a);
+    let curl=asin(clamp(along/radius,0.,1.));
+    let front=sample_at(p+direction*(max(along,0.)-radius*curl));
+    if v(7)==3. {return front;}
+    var back=fx_bilinear(aux,u.images[1],p+direction*(along+min(along,0.)-radius*(3.14159265-curl)),false);
+    let toward=dot(rotate(vec2f(0,-1),radians(v(4))),direction);
+    let sheen=max(0.,0.7-16.*(curl/1.57079633-0.4)*(curl/1.57079633-0.4));
+    let lit=vec4f(mix(back.rgb,vec3f(back.a),sheen*toward*toward),back.a);
+    let dark=vec4f(back.rgb*(1.-0.5*toward*toward*sin(curl)*sin(curl)),back.a);
+    back=select(dark,lit,toward>0.)*v(9)*0.01;
+    if v(7)==2. {return back;}
+    return back+front*(1.-back.a);
 }
 fn warp(p:vec2f)->vec4f {
     switch u.kind {
@@ -62,9 +66,12 @@ fn warp(p:vec2f)->vec4f {
         case 2u:{return magnify(p);}
         case 4u:{return page(p);}
         default:{
-            let d=p-pt(1);let size=u.layer.z*v(2)*0.01;let r=length(d)/max(size,0.001);
-            if r>=1. || size<=0. {return vec4f(0);}
-            let power=exp2(0.02*v(3));return sample_at(pt(1)+d*pow(max(r,0.00001),power-1.));
+            // CC Lens, as AE's plug-in reads its picture: Size is of half the layer's
+            // diagonal, and Convergence draws in with the square of the distance.
+            let d=p-0.5-pt(1);let size=length(u.layer.zw)*v(2)*0.005;let r=length(d);
+            if size<=0. {return vec4f(0);}
+            let k=1.-v(3)*0.01*r*r/(size*size);
+            return sample_at(pt(1)+d*k+0.5)*clamp((size-r)*0.70710678,0.,1.);
         }
     }
 }

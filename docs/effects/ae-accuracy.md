@@ -111,7 +111,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 |---|---|---|---|
 | Bilateral Blur | `ADBE Bilateral` | Rust | 有实现，没对照 |
 | CC Cross Blur | `CS CrossBlur` | Rust | 两组参数各比一帧：平均差 3.21，3.0% 的像素差超过 16 级 |
-| CC Radial Blur | `CC Radial Blur` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 55.01，83.0% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 201 毫秒，Rust 2 毫秒 |
+| CC Radial Blur | `CC Radial Blur` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.43，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 124 毫秒 |
 | CC Radial Fast Blur | `CC Radial Fast Blur` | Rust | 有对照 6 组，最大差 180 / 平均差 14.92（有偏差）；单点冲激响应 23 组最大差 1–8 |
 | CC Vector Blur | `CC Vector Blur` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 8.44，8.7% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 41 毫秒，Rust 2 毫秒 |
 | Camera Lens Blur | `ADBE Camera Lens Blur` | Rust | 有实现，没对照 |
@@ -207,19 +207,19 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 |---|---|---|---|
 | Bezier Warp | `ADBE BEZMESH` | Rust | 有实现，没对照 |
 | Bulge | `ADBE Bulge` | Rust | 有对照 17 组，最大差 2 / 平均差 0.15（一致） |
-| CC Bend It | `CC Bend It` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 176.42，86.5% 的像素差超过 16 级；插件平均差 0.14，0.0%。1080p 每帧：插件约 26 毫秒，Rust 4 毫秒 |
-| CC Bender | `CC Bender` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 22.62，19.7% 的像素差超过 16 级；插件平均差 0.96，0.2%。1080p 每帧：插件约 6 毫秒，Rust 2 毫秒 |
+| CC Bend It | `CC Bend It` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.13，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.14，0.0%。1080p 每帧约 1 毫秒，插件约 16 毫秒 |
+| CC Bender | `CC Bender` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.91，0.2% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.96，0.2%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Blobbylize | `CC Blobbylize` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 40.07，56.7% 的像素差超过 16 级；插件平均差 1.75，1.7%。1080p 每帧：插件约 144 毫秒，Rust 21 毫秒 |
 | CC Flo Motion | `CC Flo Motion` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 68.64，81.7% 的像素差超过 16 级；插件平均差 1.16，0.3%。1080p 每帧：插件约 4 毫秒，Rust 1 毫秒 |
-| CC Griddler | `CC Griddler` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 24.61，20.1% 的像素差超过 16 级；插件平均差 1.75，1.7%。1080p 每帧：插件约 15 毫秒，Rust 25 毫秒 |
-| CC Lens | `CC Lens` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 105.03，76.4% 的像素差超过 16 级；插件平均差 0.76，0.0%。1080p 每帧：插件约 38 毫秒，Rust 9 毫秒 |
-| CC Page Turn | `CC Page Turn` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 9.96，6.7% 的像素差超过 16 级；插件平均差 0.93，0.3%。1080p 每帧：插件约 46 毫秒，Rust 2 毫秒 |
+| CC Griddler | `CC Griddler` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.59，1.8% 的像素差超过 16 级；AE 的插件在 BAE 里画是 1.75，1.7%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
+| CC Lens | `CC Lens` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.73，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.76，0.0%。1080p 每帧约 1 毫秒，插件约 28 毫秒 |
+| CC Page Turn | `CC Page Turn` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.03，0.4% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 33 毫秒 |
 | CC Power Pin | `CC Power Pin` | Rust | 有对照 4 组，内部一致（最大差不到 1），四边形放大处的边缘最大差 54 / 平均差 0.6（有偏差，见文末） |
 | CC Ripple Pulse | `CC Ripple Pulse` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Slant | `CC Slant` | Rust | 两组参数各比一帧：平均差 1.17，1.2% 的像素差超过 16 级 |
-| CC Smear | `CC Smear` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 18.93，25.0% 的像素差超过 16 级；插件平均差 1.0，0.2%。1080p 每帧：插件约 188 毫秒，Rust 2 毫秒 |
-| CC Split | `CC Split` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 15.64，9.5% 的像素差超过 16 级；插件平均差 0.93，0.3%。1080p 每帧：插件约 3 毫秒，Rust 2 毫秒 |
-| CC Split 2 | `CC Split 2` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 15.87，9.8% 的像素差超过 16 级；插件平均差 0.93，0.3%。1080p 每帧：插件约 4 毫秒，Rust 2 毫秒 |
+| CC Smear | `CC Smear` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.97，0.4% 的像素差超过 16 级；AE 的插件在 BAE 里画是 1.0，0.2%。1080p 每帧约 1 毫秒，插件约 70 毫秒 |
+| CC Split | `CC Split` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 3 毫秒 |
+| CC Split 2 | `CC Split 2` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.02，0.5% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.93，0.3%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Tiler | `CC Tiler` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | Corner Pin | `ADBE Corner Pin` | Rust | 有对照 4 组，最大差 8 / 平均差 0.29（有偏差） |
 | Detail-preserving Upscale | `ADBE Upscale` | Rust | 有实现，没对照 |
@@ -372,7 +372,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Cylinder | `CC Cylinder` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 10.37，9.4% 的像素差超过 16 级；插件平均差 0.48，0.4%。1080p 每帧：插件约 40 毫秒，Rust 10 毫秒 |
 | CC Environment | `CC Environment` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 174.23，100.0% 的像素差超过 16 级；插件平均差 0.0，0.0%。1080p 每帧：插件约 67 毫秒，Rust 9 毫秒 |
 | CC Sphere | `CC Sphere` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 15.26，35.3% 的像素差超过 16 级；插件平均差 0.75，0.0%。1080p 每帧：插件约 11 毫秒，Rust 12 毫秒 |
-| CC Spotlight | `CC Spotlight` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 84.32，91.0% 的像素差超过 16 级；插件平均差 0.78，0.0%。1080p 每帧：插件约 12 毫秒，Rust 9 毫秒 |
+| CC Spotlight | `CC Spotlight` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.78，0.0%。1080p 每帧约 1 毫秒，插件约 7 毫秒 |
 | Drop Shadow | `ADBE Drop Shadow` | Rust | 有对照 12 组，最大差 1 / 平均差 0.12（一致） |
 | Radial Shadow | `ADBE Radial Shadow` | Rust | 有对照 12 组，最大差 10 / 平均差 1.09（有偏差） |
 
@@ -407,14 +407,14 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Block Load | `CS BlockLoad` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 25.32，27.5% 的像素差超过 16 级；插件平均差 0.86，0.0%。1080p 每帧：插件约 8 毫秒，Rust 1 毫秒 |
 | CC Burn Film | `CC Burn Film` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 19.38，25.4% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 4 毫秒，Rust 1 毫秒 |
 | CC Glass | `CC Glass` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 76.44，99.4% 的像素差超过 16 级；插件平均差 1.14，0.6%。1080p 每帧：插件约 110 毫秒，Rust 10 毫秒 |
-| CC HexTile | `CS HexTile` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 73.58，79.6% 的像素差超过 16 级；插件平均差 0.87，0.0%。1080p 每帧：插件约 147 毫秒，Rust 1 毫秒 |
-| CC Kaleida | `CC Kaleida` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 151.63，100.0% 的像素差超过 16 级；插件平均差 0.88，0.0%。1080p 每帧：插件约 88 毫秒，Rust 13 毫秒 |
+| CC HexTile | `CS HexTile` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.87，0.0%。1080p 每帧约 1 毫秒，插件约 131 毫秒 |
+| CC Kaleida | `CC Kaleida` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.87，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.88，0.0%。1080p 每帧约 1 毫秒，插件约 74 毫秒 |
 | CC Mr. Smoothie | `CC Mr. Smoothie` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 13.04，22.0% 的像素差超过 16 级；插件平均差 1.16，0.6%。1080p 每帧：插件约 23 毫秒，Rust 10 毫秒 |
 | CC Plastic | `CC Plastic` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 21.06，89.4% 的像素差超过 16 级；插件平均差 0.88，0.0%。1080p 每帧：插件约 53 毫秒，Rust 1 毫秒 |
 | CC RepeTile | `CC RepeTile` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC Threshold | `CC Threshold` | 声明式（逐像素） | 两组参数各比一帧：平均差 6.62，2.6% 的像素差超过 16 级 |
 | CC Threshold RGB | `CC Threshold RGB` | 声明式（逐像素） | 两组参数各比一帧：平均差 1.4，0.6% 的像素差超过 16 级 |
-| CC Vignette | `CS Vignette` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 57.81，87.0% 的像素差超过 16 级；插件平均差 0.78，0.0%。1080p 每帧：插件约 22 毫秒，Rust 10 毫秒 |
+| CC Vignette | `CS Vignette` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 1.08，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.78，0.0%。1080p 每帧约 1 毫秒，插件约 16 毫秒 |
 | Cartoon | `ADBE Cartoonify` | Rust | 有对照 10 组，最大差 255 / 平均差 4.04（有偏差） |
 | Color Emboss | `ADBE Color Emboss` | Rust | 有对照 5 组，最大差 2 / 平均差 0.39（一致） |
 | Emboss | `ADBE Emboss` | Rust | 有对照 6 组，最大差 2 / 平均差 0.91（一致） |
@@ -461,7 +461,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Light Wipe | `CC Light Wipe` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 122.21，69.7% 的像素差超过 16 级；插件平均差 0.27，0.0%。1080p 每帧：插件约 59 毫秒，Rust 11 毫秒 |
 | CC Line Sweep | `CS LineSweep` | 声明式（逐像素） | 已对照 28 组（`cases-usage-1.json` 和白底几何探针），最大差 2（一致） |
 | CC Radial ScaleWipe | `CC Radial ScaleWipe` | 声明式（计算） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| CC Scale Wipe | `CC Scale Wipe` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 30.69，29.1% 的像素差超过 16 级；插件平均差 0.85，0.0%。1080p 每帧：插件约 6 毫秒，Rust 16 毫秒 |
+| CC Scale Wipe | `CC Scale Wipe` | Rust | 按 AE 插件读到的位置重写（2026-12-22）：两组参数各比一帧，平均差 0.85，0.0% 的像素差超过 16 级；AE 的插件在 BAE 里画是 0.85，0.0%。1080p 每帧约 1 毫秒，插件约 4 毫秒 |
 | CC Twister | `CC Twister` | Rust | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
 | CC WarpoMatic | `CC WarpoMatic` | Rust | 两组参数各比一帧：平均差 3.06，4.0% 的像素差超过 16 级 |
 | Card Wipe | `APC CardWipeCam` | Rust | 有实现，没对照 |

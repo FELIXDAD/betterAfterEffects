@@ -4,20 +4,25 @@ fn warped(p: vec2f) -> vec4f {
     return fx_bilinear(input_tex, u.images[0], p, false);
 }
 
+// As AE's plug-in: Amount is of a quarter of the layer's diagonal, or of half the
+// distance from Base to Top. Bend goes on straight past Top.
 fn bend(p: vec2f) -> vec2f {
     let axis = point(4u) - point(5u);
     let span = length(axis);
     if span < 0.001 { return p; }
     let dir = axis / span;
-    let t = clamp(dot(p - point(5u), dir) / span, 0.0, 1.0);
-    var shape = t*t;
+    let t = dot(p - 0.5 - point(5u), dir) / span;
+    let ramp = saturate(1.0 - abs(2.0*t - 1.0));
+    var shape = 0.0;
     switch u32(value(2u)) {
-        case 2u: { shape = sin(t * 6.2831853); }
-        case 3u: { shape = 1.0 - abs(2.0*t-1.0); }
+        case 2u: { shape = smoothstep(0.0, 1.0, ramp); }
+        case 3u: { shape = ramp; }
         case 4u: { shape = smoothstep(0.0, 1.0, t); }
-        default: {}
+        default: { shape = select(max(t, 0.0) * max(t, 0.0), 2.0*t - 1.0, t > 1.0); }
     }
-    return p - perpendicular(dir) * value(1u) * select(u.scale, span * 0.01, enabled(3u)) * shape;
+    let diagonal = length(vec2f(u.layer.zw - u.layer.xy));
+    let unit = select(diagonal * 0.0025, span * 0.005, enabled(3u));
+    return p - perpendicular(dir) * value(1u) * unit * shape;
 }
 
 fn blob_height(p: vec2f) -> f32 {
@@ -107,32 +112,44 @@ fn slant(p:vec2f) -> vec4f {
     if enabled(5u) { return output(u.values[6].rgb,c.a); }
     return c;
 }
+// As AE's plug-in: what is drawn along grows from nothing a radius before From to
+// all of it at To, and back to nothing a radius past it. Classic lets go across
+// the stroke on its own, the other tips with the distance from To.
 fn smear(p:vec2f) -> vec2f {
     let start=point(1u);
     let delta=(point(2u)-start)*value(3u)*0.01;
-    let along=clamp(dot(p-start,delta)/max(0.0001,dot(delta,delta)),0.0,1.0);
-    let distance_to_stroke=distance(p,start+along*delta);
-    let t=clamp(1.0-distance_to_stroke/max(0.001,value(4u)*u.scale),0.0,1.0);
-    var weight=t;
+    let span=length(delta);
+    let radius=value(4u)*u.scale;
+    if span<0.001 || radius<=0.0 { return p; }
+    let dir=delta/span;
+    let d=p-0.5-start;
+    let along=dot(d,dir);
+    let across=abs(dot(d,perpendicular(dir)))/radius;
+    let lacking=select((along-span)/radius,(span-along)/(span+radius),along<=span);
+    let t=max(1.0-length(vec2f(lacking,across)),0.0);
+    var weight=0.0;
     switch u32(value(5u)) {
-        case 2u: { weight=sqrt(t*(2.0-t)); }
-        case 3u: { weight=t*t*(3.0-2.0*t); }
-        case 4u: { weight=t*t*t; }
-        default: {}
+        case 2u: { weight=smoothstep(0.0,1.0,t); }
+        case 3u: { weight=smoothstep(0.0,1.0,t*t); }
+        case 4u: { weight=t*t; }
+        default: { weight=smoothstep(0.0,1.0,1.0-lacking)*smoothstep(0.0,1.0,1.0-across); }
     }
-    return p-delta*along*weight;
+    return p-delta*weight;
 }
+// As AE's plug-in: a side moves away the most in the middle between the points and
+// next to the line, and not at all as far from it as the points are apart.
 fn split(p:vec2f, second:f32) -> vec4f {
     let axis=point(2u)-point(1u);
     let span=length(axis);
     if span<0.001 { return warped(p); }
     let dir=axis/span;
-    let t=clamp(dot(p-point(1u),dir)/span,0.0,1.0);
     let n=perpendicular(dir);
-    let h=dot(p-point(1u),n);
-    let gap=sin(3.14159265*t)*select(value(3u),second,h>=0.0)*0.01*span*0.5;
-    if abs(h)<gap { return vec4f(0); }
-    return warped(p-n*sign(h)*gap);
+    let d=p-0.5-point(1u);
+    let h=dot(d,n);
+    let along=smoothstep(0.0,1.0,1.0-abs(2.0*dot(d,dir)/span-1.0));
+    let away=select(second,value(3u),h>=0.0)*0.005*span*along*smoothstep(0.0,1.0,1.0-abs(h)/span);
+    let side=select(-1.0,1.0,h>=0.0);
+    return warped(p-n*side*away)*saturate(1.0+(abs(h)-away)*0.70710678);
 }
 fn evaluate(p:vec2f) -> vec4f {
     switch u.stage {

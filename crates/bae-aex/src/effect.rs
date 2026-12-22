@@ -2610,7 +2610,11 @@ impl Effect for AexEffect {
     /// out at (an echo, a motion analysis), and before it at the times
     /// rendered ahead: BAE renders them first.
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        // The ones of BAE's own too: it draws the frame in which the plug-in fails.
+        let own = self.own.iter();
+        let own = own.flat_map(|own| own.effect.item().layer_dependencies(params));
         let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
+        let param_layers = param_layers.chain(own);
         if !self.caps.smart_render {
             return param_layers.collect();
         }
