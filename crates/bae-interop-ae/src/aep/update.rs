@@ -30,12 +30,17 @@ pub fn patch(original: &[u8], before: &[u8], after: &[u8]) -> Result<Vec<u8>> {
     let baseline = body(before)?;
     let current = body(after)?;
     let project = |bytes| parse_chunks(bytes, 0);
+    let (source, base, next) = (project(raw)?, project(baseline)?, project(current)?);
+    let mut moved = Moved::default();
+    placed(raw, &source, &mut moved.source);
+    placed(baseline, &base, &mut moved.base);
     let mut out = original[..12].to_vec();
     merge(
         &mut out,
-        records(raw, &project(raw)?)?,
-        records(baseline, &project(baseline)?)?,
-        records(current, &project(current)?)?,
+        records(raw, &source)?,
+        records(baseline, &base)?,
+        records(current, &next)?,
+        &moved,
     )?;
     finish(&mut out, 4)?;
     out.extend_from_slice(&original[12 + raw.len()..]);
@@ -196,13 +201,34 @@ struct Record<'a> {
 }
 
 // Include each item's or layer's view records when inserting it. Existing
-// view records are copied verbatim, even if their owner changes.
+// view records are copied verbatim, even if their owner changes. A comp or
+// layer that was open in a viewer has the longer list of them. Left behind
+// when their owner goes, they make AE take the file for incomplete.
 fn view(c: &Chunk<'_>) -> bool {
     c.is_list(b"Ewst")
         || c.is_list(b"FEE ")
         || matches!(
             &c.id,
-            b"fvdv" | b"fiop" | b"ftts" | b"foac" | b"fiac" | b"fipc" | b"fifl"
+            b"fvdv"
+                | b"fiop"
+                | b"ftts"
+                | b"foac"
+                | b"fots"
+                | b"fott"
+                | b"fovc"
+                | b"fovi"
+                | b"fiac"
+                | b"fits"
+                | b"fitt"
+                | b"fivc"
+                | b"fivi"
+                | b"fipc"
+                | b"fidi"
+                | b"fipl"
+                | b"fmpl"
+                | b"fimr"
+                | b"fips"
+                | b"fifl"
         )
 }
 
@@ -256,6 +282,113 @@ fn records<'a>(mut bytes: &'a [u8], chunks: &'a [Chunk<'a>]) -> Result<Vec<Recor
     Ok(records)
 }
 
+/// Every item and layer of the file and of the first projection, wherever it
+/// is: one that is somewhere else afterwards (an item dragged into a folder,
+/// layers pre-composed) goes there with all the file says of it. The
+/// projections leave out what did not change ([`super::write::encode_edits`]).
+#[derive(Default)]
+struct Moved<'a> {
+    source: Places<'a>,
+    base: Places<'a>,
+}
+
+/// By what it is and its id; `None`: more than one has it.
+type Places<'a> = HashMap<([u8; 4], u32), Option<Record<'a>>>;
+
+fn placed<'a>(bytes: &'a [u8], chunks: &'a [Chunk<'a>], places: &mut Places<'a>) {
+    // (What cannot be read is an error where it is edited.)
+    for r in records(bytes, chunks).into_iter().flatten() {
+        let c = r.chunk;
+        // What holds items and layers, and nothing else: not into a layer.
+        if c.is_list(b"Fold") || c.is_list(b"Sfdr") || c.is_list(b"Item") {
+            placed(c.data, &c.children, places);
+        }
+        if c.is_list(b"Item") || c.is_list(b"Layr") {
+            places
+                .entry((r.key.tag, r.key.id))
+                .and_modify(|other| *other = None)
+                .or_insert(Some(r));
+        }
+    }
+}
+
+impl<'a> Moved<'a> {
+    /// The record `new` as it is in the file and in the first projection.
+    fn from(&self, new: &Record<'_>) -> Option<(&Record<'a>, &Record<'a>)> {
+        let key = (new.key.tag, new.key.id);
+        let original = self.source.get(&key)?.as_ref()?;
+        Some((original, self.base.get(&key)?.as_ref()?))
+    }
+}
+
+/// `new` where the file had nothing: as it is in the file elsewhere, when it
+/// came from there, by itself or in a folder or comp that is new.
+fn inserted(
+    out: &mut Vec<u8>,
+    new: &Record<'_>,
+    has_layer_views: bool,
+    moved: &Moved<'_>,
+) -> Result<()> {
+    if let Some((original, old)) = moved.from(new) {
+        return edited(out, original, old, new, moved);
+    }
+    let (c, n) = (new.chunk, span(new.chunk));
+    if let Some(ty) = c.list.filter(|ty| matches!(ty, b"Item" | b"Sfdr")) {
+        out.extend_from_slice(&c.id);
+        let size = out.len();
+        out.extend_from_slice(&[0; 4]);
+        out.extend_from_slice(&ty);
+        for r in records(c.data, &c.children)? {
+            inserted(out, &r, has_layer_views, moved)?;
+        }
+        finish(out, size)?;
+    } else {
+        out.extend_from_slice(&new.raw[..n]);
+    }
+    if has_layer_views && c.is_list(b"Layr") && new.raw[n..].starts_with(b"fvdv") {
+        out.extend_from_slice(b"LIST\0\0\0\x04Ewst");
+    }
+    out.extend_from_slice(&new.raw[n..]);
+    Ok(())
+}
+
+/// `original` with what changed from `old` to `new`.
+fn edited(
+    out: &mut Vec<u8>,
+    original: &Record<'_>,
+    old: &Record<'_>,
+    new: &Record<'_>,
+    moved: &Moved<'_>,
+) -> Result<()> {
+    if old.raw == new.raw {
+        out.extend_from_slice(original.raw);
+        return Ok(());
+    }
+    let (c, a, b) = (original.chunk, old.chunk, new.chunk);
+    out.extend_from_slice(&c.id);
+    let size = out.len();
+    out.extend_from_slice(&[0; 4]);
+    if let Some(ty) = c.list {
+        out.extend_from_slice(&ty);
+        if &ty == b"btdk" {
+            out.extend_from_slice(b.data);
+        } else {
+            merge(
+                out,
+                records(c.data, &c.children)?,
+                records(a.data, &a.children)?,
+                records(b.data, &b.children)?,
+                moved,
+            )?;
+        }
+    } else {
+        leaf(out, &c.id, c.data, a.data, b.data)?;
+    }
+    finish(out, size)?;
+    out.extend_from_slice(&original.raw[span(c)..]);
+    Ok(())
+}
+
 fn span(c: &Chunk<'_>) -> usize {
     8 + 4 * usize::from(c.list.is_some()) + c.data.len().next_multiple_of(2)
 }
@@ -265,6 +398,7 @@ fn merge(
     mut source: Vec<Record<'_>>,
     before: Vec<Record<'_>>,
     after: Vec<Record<'_>>,
+    moved: &Moved<'_>,
 ) -> Result<()> {
     let base: HashMap<_, _> = before.iter().map(|r| (&r.key, r)).collect();
     let next: HashMap<_, _> = after.iter().map(|r| (&r.key, r)).collect();
@@ -328,54 +462,23 @@ fn merge(
             missing_group = !record.chunk.is(b"tdmn");
         }
     }
-    let insert = |out: &mut Vec<u8>, key: Option<&Key>| {
-        if let Some(parts) = insertions.get(&key) {
-            for r in parts.iter().rev() {
-                let n = span(r.chunk);
-                out.extend_from_slice(&r.raw[..n]);
-                if has_layer_views && r.chunk.is_list(b"Layr") && r.raw[n..].starts_with(b"fvdv") {
-                    out.extend_from_slice(b"LIST\0\0\0\x04Ewst");
-                }
-                out.extend_from_slice(&r.raw[n..]);
-            }
+    let insert = |out: &mut Vec<u8>, key: Option<&Key>| -> Result<()> {
+        for r in insertions.get(&key).into_iter().flatten().rev() {
+            inserted(out, r, has_layer_views, moved)?;
         }
+        Ok(())
     };
     for original in source {
         let key = &original.key;
-        insert(out, Some(key));
+        insert(out, Some(key))?;
         match (base.get(key), next.get(key)) {
-            (Some(old), Some(new)) if old.raw != new.raw => {
-                let c = original.chunk;
-                let a = old.chunk;
-                let b = new.chunk;
-                out.extend_from_slice(&c.id);
-                let size = out.len();
-                out.extend_from_slice(&[0; 4]);
-                if let Some(ty) = c.list {
-                    out.extend_from_slice(&ty);
-                    if &ty == b"btdk" {
-                        out.extend_from_slice(b.data);
-                    } else {
-                        merge(
-                            out,
-                            records(c.data, &c.children)?,
-                            records(a.data, &a.children)?,
-                            records(b.data, &b.children)?,
-                        )?;
-                    }
-                } else {
-                    leaf(out, &c.id, c.data, a.data, b.data)?;
-                }
-                finish(out, size)?;
-                out.extend_from_slice(&original.raw[span(c)..]);
-            }
+            (Some(old), Some(new)) => edited(out, &original, old, new, moved)?,
             (Some(_), None) => {}
             (None, Some(_)) => return Err(format_error(format!("ambiguous insertion: {key:?}"))),
             _ => out.extend_from_slice(original.raw),
         }
     }
-    insert(out, None);
-    Ok(())
+    insert(out, None)
 }
 
 // These structures mix model fields with private AE fields. Copy whole
