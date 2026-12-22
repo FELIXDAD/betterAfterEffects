@@ -738,8 +738,13 @@ impl Chunks {
         props.subgroup(builtin, compositing);
         stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
         stream.list(b"tdgp", props.end());
-        if let Some(Value::Bytes(state)) = value(effect, bae_model::effect::STATE_ATTR) {
-            stream.leaf(b"sdat", state);
+        match value(effect, bae_model::effect::STATE_ATTR) {
+            Some(Value::Bytes(state)) => stream.leaf(b"sdat", state),
+            _ => {
+                if let Some(state) = new_state(mn) {
+                    stream.leaf(b"sdat", &state);
+                }
+            }
         }
         stream.leaf(b"pgui", &[0; 16]);
         Ok((mn, stream))
@@ -776,6 +781,28 @@ impl Chunks {
         self.subgroup("ADBE Effect Parade", parade);
         Ok(())
     }
+}
+
+/// What some of AE's own effects have besides their parameters when they are
+/// new, and need in a project: without it AE 26.2 stops answering (Color Profile
+/// Converter, Color Stabilizer, at times OCIO Look Transform), or renders nothing
+/// when it renders without the GPU (the others). AE's other effects make do.
+fn new_state(match_name: &str) -> Option<Vec<u8>> {
+    let (len, start, flag): (_, &[u8], _) = match match_name {
+        "ADBE Invert" => (9248, &[], None),
+        "ADBE ProfileToProfile" => (548, &[], None),
+        "ADBE Deflicker" => (16, &[0xde, 0xf1, 0x1c, 0xe4], Some(15)),
+        "ADBE OCIO Look Transform" => (1324, b"TLCO", Some(40)),
+        "ADBE OCIO Display Transform" => (300, b"TDCO", Some(40)),
+        "ADBE OCIO Color Space Transform" => (300, b"TCCO", Some(40)),
+        _ => return None,
+    };
+    let mut state = vec![0; len];
+    state[..start.len()].copy_from_slice(start);
+    if let Some(flag) = flag {
+        state[flag] = 1;
+    }
+    Some(state)
 }
 
 #[cfg(test)]
