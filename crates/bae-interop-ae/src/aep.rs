@@ -376,6 +376,9 @@ struct Footage {
 #[derive(Debug, Clone)]
 struct FootageFile {
     path: String,
+    /// The same from the project's folder, where AE looks when `path` is not
+    /// there ([`beside_project`]).
+    relative: Option<String>,
     sequence: Option<(u32, String)>,
     /// The file as AE last read it: when it was modified (seconds since 1970)
     /// and its length. AE reads one that differs again.
@@ -386,11 +389,25 @@ struct FootageFile {
 /// The seconds from AE's epoch (1904) to 1970.
 const MAC_EPOCH: i64 = 2_082_844_800;
 
+/// A footage file's path from the project's folder: as many folders up from
+/// the project file as its alias says, then the last ones of its path (AE
+/// 26.2.1 finds footage that moved along with the project so). 0: AE could
+/// not find the file.
+fn beside_project(alias: &serde_json::Value, path: &str) -> Option<String> {
+    let count = |name| usize::try_from(alias.get(name)?.as_u64()?).ok();
+    let up = count("ascendcount_base")?.checked_sub(1)?;
+    let parts: Vec<&str> = path.split(['/', '\\']).filter(|p| !p.is_empty()).collect();
+    let down = count("ascendcount_target").filter(|n| (1..=parts.len()).contains(n))?;
+    let steps = std::iter::repeat_n("..", up).chain(parts[parts.len() - down..].iter().copied());
+    Some(steps.collect::<Vec<_>>().join("/"))
+}
+
 fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let alias_index = pin.children.iter().position(|c| c.is_list(b"Als2"))?;
     let alias = pin.children[alias_index].child(b"alas")?;
     let alias: serde_json::Value = serde_json::from_slice(alias.data).ok()?;
     let path = alias.get("fullpath")?.as_str()?;
+    let relative = beside_project(&alias, path);
     if alias.get("target_is_folder").and_then(|v| v.as_bool()) != Some(true) {
         let number = |high: Option<u32>, low: usize| {
             let v = (i64::from(high?) << 32) | i64::from(sspc.u32(low)?);
@@ -398,6 +415,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
         };
         return Some(FootageFile {
             path: path.to_owned(),
+            relative,
             sequence: None,
             modified: number(sspc.u16(116).map(u32::from), 118).map(|t| t - MAC_EPOCH),
             length: number(sspc.u32(204), 208),
@@ -425,8 +443,10 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
     let suffix = part(187)?;
     let separator = if path.contains('\\') { '\\' } else { '/' };
     let folder = path.trim_end_matches(['/', '\\']);
+    let name = format!("{prefix}{first:0digits$}{suffix}");
     Some(FootageFile {
-        path: format!("{folder}{separator}{prefix}{first:0digits$}{suffix}"),
+        path: format!("{folder}{separator}{name}"),
+        relative: relative.map(|folder| format!("{folder}/{name}")),
         sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
         modified: None,
         length: None,
@@ -822,6 +842,10 @@ impl<'a> Reader<'a> {
                                 "file:original",
                                 Value::String(file.path.clone()),
                             );
+                            if let Some(relative) = &file.relative {
+                                let relative = Value::String(relative.clone());
+                                set(&mut t.spec, "file:relative", relative);
+                            }
                             if let Some(length) = file.length {
                                 set(&mut t.spec, "file:size", Value::Int(length));
                             }
