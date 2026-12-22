@@ -175,6 +175,21 @@ impl TexturePool {
         self.acquire_with(device, format, POOL_USAGE, rect, pixel_scale, texels)
     }
 
+    /// A texture to draw into in the same pass as `target`: exactly as large,
+    /// which [`Self::acquire`] is not where it may reuse a larger one.
+    pub fn acquire_beside(
+        &mut self,
+        device: &wgpu::Device,
+        format: wgpu::TextureFormat,
+        target: &GpuImage,
+    ) -> Result<GpuImage, RenderError> {
+        let larger = std::mem::replace(&mut self.reuse_larger, false);
+        let texels = target.texture_size();
+        let image = self.acquire_texels(device, format, target.rect, target.pixel_scale, texels);
+        self.reuse_larger = larger;
+        image
+    }
+
     fn acquire_with(
         &mut self,
         device: &wgpu::Device,
@@ -487,6 +502,32 @@ mod tests {
         let h = take(&mut pool, 830, 830);
         assert_eq!(h.texture_size(), [832, 832], "not 896 × 832");
         assert_eq!(pool.stats().created, 7);
+    }
+
+    /// The model pass draws colour and depth at once: a larger free texture
+    /// for one of them alone would not fit the other (a GPU error, which ends
+    /// the app).
+    #[test]
+    fn textures_of_one_pass_are_as_large_as_each_other() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let device = gpu.device();
+        let (color, depth) = (
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureFormat::R32Float,
+        );
+        let mut pool = TexturePool::new(u64::MAX);
+        pool.set_reuse_larger(true);
+        let rect = IRect::from_size(320, 384);
+        for larger in [color, depth] {
+            let free = pool.acquire(device, larger, IRect::from_size(384, 384), 1.0);
+            drop(free.unwrap());
+            let target = pool.acquire(device, color, rect, 1.0).unwrap();
+            let beside = pool.acquire_beside(device, depth, &target).unwrap();
+            assert_eq!(beside.texture_size(), target.texture_size());
+            assert_eq!(beside.rect, rect);
+        }
     }
 
     #[test]
