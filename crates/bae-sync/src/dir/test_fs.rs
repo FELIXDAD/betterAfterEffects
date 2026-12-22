@@ -8,9 +8,13 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
+static COUNT: AtomicU64 = AtomicU64::new(0);
+pub fn test_file_operations() -> u64 {
+    COUNT.load(Ordering::Relaxed)
+}
 fn delay() {
     static CONFIG: OnceLock<(u64, u64)> = OnceLock::new();
-    static COUNT: AtomicU64 = AtomicU64::new(0);
+
     let &(ms, every) = CONFIG.get_or_init(|| {
         let read = |key| {
             std::env::var(key)
@@ -21,7 +25,8 @@ fn delay() {
         (read("BAE_TEST_NAS_MS"), read("BAE_TEST_NAS_SPIKE"))
     });
     if ms > 0 {
-        let spike = every != 0 && (COUNT.fetch_add(1, Ordering::Relaxed) + 1).is_multiple_of(every);
+        let op = COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+        let spike = every != 0 && op.is_multiple_of(every);
         std::thread::sleep(std::time::Duration::from_millis(if spike {
             300
         } else {

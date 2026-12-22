@@ -1305,9 +1305,7 @@ impl TimelinePanel {
         // Value.
         let value = session
             .lock()
-            .scrub
-            .as_ref()
-            .and_then(|s| s.value_for(path, attr))
+            .preview_value(path, attr)
             .cloned()
             .or_else(|| common::current_value(self.eval.get(cx.stage), stage, path, attr, now));
         if attr == "text:path" {

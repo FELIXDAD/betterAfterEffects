@@ -15,13 +15,15 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 #[cfg(feature = "test-nas")]
 mod test_fs;
-#[cfg(feature = "test-nas")]
-use test_fs::{self as fs, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+#[cfg(feature = "test-nas")]
+pub use test_fs::test_file_operations;
+#[cfg(feature = "test-nas")]
+use test_fs::{self as fs, File, OpenOptions};
 
 use bae_model::loro::{EncodedBlobMode, LoroDoc, VersionVector};
 use serde::{Deserialize, Serialize};
@@ -31,6 +33,7 @@ use crate::error::SyncError;
 use crate::protocol::{DocKey, Message};
 use crate::transport::{LinkNotes, NotWritten, Transport};
 
+pub(crate) mod live;
 mod read;
 
 pub use read::{LogsRead, read_logs};
@@ -77,6 +80,9 @@ const FOLDER_CLIENT: &str = "shared-folder";
 /// Settings of a [`DirTransport`].
 #[derive(Clone, Debug)]
 pub struct DirConfig {
+    /// Desktop connections: follow active logs and publish ephemeral
+    /// presence separately from the durable writer.
+    pub live: bool,
     /// How often to look for changes. File-system notifications (feature `watch`)
     /// only make polls happen sooner; they are unreliable on SMB.
     pub poll_interval: Duration,
@@ -244,6 +250,7 @@ impl DirConfig {
 impl Default for DirConfig {
     fn default() -> Self {
         DirConfig {
+            live: false,
             poll_interval: Duration::from_secs(1),
             compact_min_bytes: 1 << 20,
             compact_ratio: 4,
@@ -515,6 +522,7 @@ enum OwnerLock {
 /// The shared-folder [`Transport`]. Its I/O is synchronous and may be slow on a
 /// NAS: run it on a background thread with [`crate::ThreadedTransport`].
 pub struct DirTransport {
+    live: Option<live::Live>,
     root: PathBuf,
     client: ClientId,
     config: DirConfig,
@@ -793,6 +801,7 @@ impl DirTransport {
         leftovers: bool,
     ) -> Self {
         let mut t = DirTransport {
+            live: None,
             root,
             client,
             config,
@@ -1162,6 +1171,9 @@ impl DirTransport {
             self.note(r);
         }
         if !self.scanned {
+            if let Some(live) = &self.live {
+                live.announce(self.own.keys().cloned());
+            }
             self.scanned = true;
             self.last_cleanup = Some(Instant::now());
             self.inbox.push_back(self.hello());
@@ -1241,7 +1253,7 @@ impl DirTransport {
                 // Half-visible rewrite: try again on the next poll.
                 continue;
             };
-            self.presence_seen.insert(path, stamp);
+            self.presence_seen.insert(path.clone(), stamp);
             if let Message::Presence { client, ttl_ms, .. } = &msg {
                 if age > Duration::from_millis(u64::from(*ttl_ms)) * 2 {
                     continue;
@@ -1254,6 +1266,15 @@ impl DirTransport {
                     && owner == *client
                 {
                     named.extend(versions.into_iter().map(|(doc, _)| (doc, owner.clone())));
+                }
+                if let Some(live) = &self.live
+                    && let Message::Presence {
+                        seq,
+                        state: Some(_),
+                        ..
+                    } = &msg
+                {
+                    live.peer(&path, *seq);
                 }
                 self.inbox.push_back(msg);
             }
@@ -1434,6 +1455,11 @@ impl DirTransport {
                 // same then.
                 if consumed == buf.len() {
                     src.seen = Some(stamp);
+                }
+                if let Some(live) = &self.live
+                    && consumed != 0
+                {
+                    live.log(path, f, src.offset);
                 }
                 out.extend(payloads.into_iter().filter_map(|p| Message::decode(p).ok()));
             }
@@ -2080,6 +2106,9 @@ impl DirTransport {
     /// before we wrote a presence (none to repeat), and no error: the next
     /// heartbeat writes it anyway.
     fn announce_logs(&mut self) {
+        if let Some(live) = &self.live {
+            live.announce(self.own.keys().cloned());
+        }
         if let Some(msg) = self.presence_written.clone() {
             let _ = self.write_presence(&msg);
         }
@@ -2846,6 +2875,9 @@ impl Transport for DirTransport {
                     }
                 };
                 let r = self.append(&doc, &version.clone(), &record);
+                if let Some(live) = &mut self.live {
+                    live.wrote = Some(Instant::now());
+                }
                 if r.is_err() {
                     if self.newer.contains_key(&doc) {
                         // See the same below.
@@ -2894,11 +2926,20 @@ impl Transport for DirTransport {
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
         if self.inbox.is_empty() {
             let now = Instant::now();
+            // During continuous writes, give priority to the next append.
+            // Existing peers are followed independently. Still run a full
+            // discovery/repair scan at least every few seconds.
+            let writing = self.live.as_ref().is_some_and(|l| l.busy(now));
+            let interval = if writing {
+                self.config.poll_interval.max(Duration::from_secs(4))
+            } else {
+                self.config.poll_interval
+            };
             let due = std::mem::take(&mut self.poll_now)
                 | self.wake.swap(false, Ordering::Relaxed)
                 | self
                     .last_poll
-                    .is_none_or(|t| now.saturating_duration_since(t) >= self.config.poll_interval);
+                    .is_none_or(|t| now.saturating_duration_since(t) >= interval);
             if due {
                 self.last_poll = Some(now);
                 self.check_folder()?;

@@ -1,6 +1,6 @@
 //! Opt-in, headless desktop benchmark. Start a fresh test process per cell:
 //! BAE_TEST_LAYERS=300 BAE_TEST_NAS_MS=15 BAE_TEST_NAS_SPIKE=251 cargo test
-//! -p bae --bin bae --features bae-sync/test-nas shared_folder_matrix -- --ignored --nocapture
+//! -p bae --bin bae --features profile-sync shared_folder_matrix -- --ignored --nocapture
 //! Cache probes use real evaluated dependencies with 60 populated frame
 //! slots. Misses are not rendered; drops count only missed sync budgets.
 use super::*;
@@ -178,6 +178,9 @@ fn shared_folder_matrix() {
         pause(start);
     }
     eprintln!("READY {n}");
+    if let Ok(ms) = std::env::var("BAE_TEST_POINTER_MS") {
+        return cadence(&mut a, &mut b, y, ms.parse().unwrap());
+    }
     for (k, kind) in ["A", "B", "C"].into_iter().enumerate() {
         let mut measurements = Samples::default();
         let mut c = cache(&a, &comp);
@@ -291,4 +294,144 @@ fn shared_folder_matrix() {
         assert_eq!(value(&fresh, x), 24999);
     }
     f.print("F");
+}
+
+fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64) {
+    let live = std::env::var_os("BAE_TEST_SCRUB").is_some();
+    let session = bae_ui_motion::SharedSession::default();
+    let mut sent = None;
+    let mut times = Vec::new();
+    let mut seen = 1;
+    let mut latency = Vec::new();
+    let mut pumps = Vec::new();
+    let mut pointer = None;
+    let mut delivered = 0;
+    let start = Instant::now();
+    let mut ops = 0;
+    for i in 0..840 {
+        let now = Instant::now();
+        if i == 120 {
+            ops = bae_sync::test_file_operations();
+        }
+        times.push(now);
+        if live {
+            session.lock().scrub = Some(bae_ui_motion::session::Scrub {
+                auto_key: false,
+                path: path.clone(),
+                attr: "transform:rotation".into(),
+                time: Time::ZERO,
+                value: bae_model::Value::Float((i + 2) as f64),
+                peers: Vec::new(),
+                committed: None,
+            });
+            let mut state = crate::collab::local_presence(
+                b.author(),
+                "test",
+                egui::Color32::WHITE,
+                Some(&session),
+                None,
+                None,
+                None,
+                "motion",
+            );
+            state.pointer = Some(bae_sync::PointerPos {
+                at: Some([i as f64, 0.]),
+                ..Default::default()
+            });
+            if matches!(
+                crate::collab::presence_step_with_pointer(
+                    sent.as_ref(),
+                    &state,
+                    now,
+                    Duration::from_millis(300),
+                    Duration::from_millis(300)
+                ),
+                crate::collab::PresenceStep::Send
+            ) {
+                b.sharing_mut()
+                    .unwrap()
+                    .connection_mut()
+                    .unwrap()
+                    .set_presence(state.clone());
+                sent = Some((state, now));
+            }
+        } else {
+            drag(b, path, 2 + i, 9);
+        }
+        if !live
+            && pointer.is_none_or(|p| now.duration_since(p) >= Duration::from_millis(pointer_ms))
+        {
+            let link = b.sharing_mut().unwrap().connection_mut().unwrap();
+            let mut state = link.local_presence().cloned().unwrap_or_default();
+            state.pointer = Some(bae_sync::PointerPos {
+                at: Some([i as f64, 0.]),
+                ..Default::default()
+            });
+            link.set_presence(state);
+            pointer = Some(now);
+        }
+        b.pump_sync();
+        let t = Instant::now();
+        let outcome = a.pump_sync().unwrap().outcome;
+        pumps.push(ms(t));
+        assert!(outcome.errors.is_empty());
+        let got = if live {
+            a.sharing()
+                .unwrap()
+                .connection()
+                .unwrap()
+                .presence()
+                .first()
+                .and_then(|p| p.state.extra.get("preview")?[0]["value"]["value"].as_f64())
+                .unwrap_or_default() as usize
+        } else {
+            value(a, path)
+        };
+        if got > seen {
+            if i >= 120 {
+                latency.push(ms(times[got - 2]));
+                delivered += 1;
+            }
+            seen = got;
+        }
+        std::thread::sleep(
+            (start + TICK * (i + 1) as u32).saturating_duration_since(Instant::now()),
+        );
+    }
+    let ops = (bae_sync::test_file_operations() - ops) as f64 / 12.;
+    latency.sort_by(f64::total_cmp);
+    pumps.sort_by(f64::total_cmp);
+    let p95 = |v: &[f64]| {
+        v.get((v.len() * 95).div_ceil(100).saturating_sub(1))
+            .copied()
+            .unwrap_or_default()
+    };
+    eprintln!(
+        "CADENCE pointer={pointer_ms} delivered={delivered} rate={:.2} p95={:.2} max={:?} ops={ops:.1} pump={:.3}",
+        delivered as f64 / 12.,
+        p95(&latency),
+        latency.last(),
+        p95(&pumps)
+    );
+    let end = Instant::now();
+    if live {
+        assert_eq!(value(a, path), 1);
+        drag(b, path, 841, 9);
+        let mut release = sent.unwrap().0;
+        release.extra.remove("preview");
+        b.sharing_mut()
+            .unwrap()
+            .connection_mut()
+            .unwrap()
+            .set_presence(release);
+    }
+    while value(a, path) != 841 {
+        assert!(end.elapsed() < Duration::from_secs(60));
+        a.pump_sync();
+        b.pump_sync();
+        std::thread::sleep(TICK);
+    }
+    eprintln!("RELEASE {:.2}", ms(end));
+    b.stop_sharing();
+    a.stop_sharing();
 }

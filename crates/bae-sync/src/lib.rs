@@ -61,6 +61,8 @@ pub use connection::{
     Backoff, Closing, Connection, ConnectionConfig, ConnectionOutcome, ConnectionState,
     ConnectionStatus, FOLDER_SEND_INTERVAL, Failure, Target,
 };
+#[cfg(feature = "test-nas")]
+pub use dir::test_file_operations;
 pub use dir::{
     Activity, DirConfig, DirStats, DirTransport, LOG_FORMAT, LOG_VERSION, LogsRead, read_logs,
 };

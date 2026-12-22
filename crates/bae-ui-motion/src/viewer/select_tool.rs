@@ -646,6 +646,7 @@ pub(super) fn frame(
     painter: &Painter,
     eval: &mut crate::common::EvalCache,
 ) -> Option<CursorIcon> {
+    session.lock().moving_layers.clear();
     if !matches!(tool, Tool::Selection | Tool::Rotation | Tool::PanBehind) {
         state.press = None;
         state.marquee = None;
@@ -1444,6 +1445,27 @@ pub(super) fn frame(
         // What others on a shared project see this user editing.
         let props = d.props(stage);
         session.lock().note_editing(props);
+        if primary_down {
+            let mut s = session.lock();
+            let time = s.time(&info.path);
+            let auto_key = s.auto_key;
+            for e in d
+                .edits
+                .iter()
+                .take(64)
+                .filter(|e| e.now.position != e.start.position)
+            {
+                transform::position_edits(stage, &e.path, e.now.position, &mut |attr, value| {
+                    s.moving_layers.push(crate::DragSample {
+                        path: e.path.clone(),
+                        attr: attr.into(),
+                        value,
+                        time,
+                        auto_key,
+                    });
+                });
+            }
+        }
         // AE's Info panel: the moved layer's position and how far it moved.
         if matches!(d.kind, Kind::Move { .. })
             && let Some(e) = d.edits.first()

@@ -1604,9 +1604,19 @@ impl PanelHost for Host<'_, '_> {
             .get(panel.kind())
             .is_some_and(|k| k.edits_project)
             && crate::ProjectReadOnly::of(self.cx.resources);
+        #[cfg(feature = "profile-panels")]
+        let start = std::time::Instant::now();
         crate::read_only::with_locked(ui, locked, |ui| {
             self.with_panel(panel, |p, cx| p.ui(ui, cx));
         });
+        #[cfg(feature = "profile-panels")]
+        if let Some(probe) = self
+            .cx
+            .resources
+            .get::<std::sync::mpsc::Sender<(String, std::time::Duration)>>()
+        {
+            let _ = probe.send((panel.kind().to_owned(), start.elapsed()));
+        }
         if crate::read_only::take_refused(ui) {
             self.with_panel(panel, |_, cx| cx.notice(tr(crate::read_only::READ_ONLY)));
         }

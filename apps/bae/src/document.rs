@@ -27,9 +27,9 @@ pub(crate) use aep::AeRefused;
 mod links;
 #[cfg(test)]
 mod package_tests;
-#[cfg(test)]
-mod sync_perf;
 pub(crate) mod stored;
+#[cfg(all(test, feature = "profile-sync"))]
+mod sync_perf;
 pub use aep::{AeRead, AepSource};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -356,7 +356,16 @@ fn connect(
     activity: &bae_sync::Activity,
     cleanup: FolderCleanup,
 ) -> Connection {
-    let mut config = ConnectionConfig::new(client, wake);
+    let mut config = ConnectionConfig::new(client.clone(), wake);
+    if matches!(target, Target::Folder(_)) {
+        config.folder.live = true;
+        let mut session = target.session_config(client);
+        session.min_send_interval = std::time::Duration::from_millis(90);
+        // Keep edits in the document while an append is still in flight.
+        // The next update then includes them all, even after a NAS stall.
+        session.max_backlog = Some(0);
+        config.session = Some(session);
+    }
     config.folder.inactive_after = cleanup.after;
     if let Some(every) = cleanup.every {
         config.folder.cleanup_interval = every;

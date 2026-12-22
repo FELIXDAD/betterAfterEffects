@@ -1566,6 +1566,12 @@ impl Shell {
             self.summarize_merge(merge);
         }
         let outcome = pumped.outcome;
+        if !outcome.events.is_empty()
+            && let Some(s) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            s.lock()
+                .peer_edits(self.document.stage(), &outcome.events, Instant::now());
+        }
         if outcome.presence_changed || outcome.status_changed {
             self.publish_collaborators();
         }
@@ -1761,6 +1767,19 @@ impl Shell {
             .map(bae_sync::Connection::presence)
             .unwrap_or_default();
         let versions = self.document.versions().lock();
+        if let Some(s) = self.app.resource::<bae_ui_motion::SharedSession>() {
+            let samples = peers
+                .iter()
+                .filter(|p| p.state.line.as_ref() == versions.line.branch())
+                .filter_map(|p| p.state.extra.get("preview")?.as_array())
+                .flatten()
+                .take(64)
+                .filter_map(|v| {
+                    serde_json::from_value::<bae_ui_motion::DragSample>(v.clone()).ok()
+                });
+            s.lock()
+                .peer_drags(self.document.stage(), samples, Instant::now());
+        }
         if let Some(pointers) = self.app.resource::<bae_ui::pointers::Pointers>() {
             let show = self.prefs.current().bool(bae_prefs::keys::SHOW_POINTERS);
             pointers.set(

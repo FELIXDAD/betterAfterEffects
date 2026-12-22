@@ -653,8 +653,12 @@ impl Worker {
                 let tick = self.io_tick.unwrap_or(FOLDER_TICK);
                 let has_updates = dir.has_updates();
                 Ok(Link {
-                    transport: ThreadedTransport::try_spawn(dir, tick, wake)
-                        .map_err(SyncError::io(path))?,
+                    transport: if self.folder.live {
+                        ThreadedTransport::folder(dir, tick, self.wake.clone())
+                    } else {
+                        ThreadedTransport::try_spawn(dir, tick, wake)
+                    }
+                    .map_err(SyncError::io(path))?,
                     access,
                     has_updates,
                     _releasing: Releasing::new(target, &self.client),

@@ -875,7 +875,12 @@ fn mask_edits(stage: &Stage, layer: &PrimPath, d: DVec2, out: &mut Vec<serde_jso
 
 /// Position edits of a layer: `transform:position`, or X / Y / Z Position when
 /// its dimensions are separated.
-fn position_edits(stage: &Stage, layer: &PrimPath, p: DVec3, push: &mut impl FnMut(&str, Value)) {
+pub(super) fn position_edits(
+    stage: &Stage,
+    layer: &PrimPath,
+    p: DVec3,
+    push: &mut impl FnMut(&str, Value),
+) {
     let separate = stage
         .prim(layer)
         .and_then(|v| query::static_value(&v, "transform:separate_dimensions"))

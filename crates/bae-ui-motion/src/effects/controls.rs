@@ -178,9 +178,7 @@ fn shown_value(
 ) -> Option<Value> {
     session
         .lock()
-        .scrub
-        .as_ref()
-        .and_then(|s| s.value_for(effect, &param_attr(id)))
+        .preview_value(effect, &param_attr(id))
         .cloned()
         .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
         .or_else(|| def.param(id).and_then(|p| p.default.clone()))
@@ -198,9 +196,7 @@ fn instance_value(
 ) -> Option<Value> {
     session
         .lock()
-        .scrub
-        .as_ref()
-        .and_then(|s| s.value_for(effect, &param_attr(id)))
+        .preview_value(effect, &param_attr(id))
         .cloned()
         .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
 }
@@ -918,9 +914,7 @@ fn param_row(
     let hue_channel = (def.match_name == "ADBE HUE SATURATION").then(|| {
         session
             .lock()
-            .scrub
-            .as_ref()
-            .and_then(|s| s.value_for(effect, &param_attr(2)))
+            .preview_value(effect, &param_attr(2))
             .cloned()
             .or_else(|| {
                 common::current_value(eval.get(cx.stage), cx.stage, effect, &param_attr(2), now)
@@ -948,9 +942,7 @@ fn param_row(
         .unwrap_or_default();
     let value = session
         .lock()
-        .scrub
-        .as_ref()
-        .and_then(|s| s.value_for(effect, &attr))
+        .preview_value(effect, &attr)
         .cloned()
         .or_else(|| {
             stored_shown(session, eval, stage, effect, def, param.id, now)
@@ -1282,9 +1274,7 @@ fn param_row(
         let mut read = |id: u32| {
             session
                 .lock()
-                .scrub
-                .as_ref()
-                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .preview_value(effect, &param_attr(id))
                 .cloned()
                 .or_else(|| {
                     common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
@@ -1316,9 +1306,7 @@ fn param_row(
         let mut read = |id: u32| {
             session
                 .lock()
-                .scrub
-                .as_ref()
-                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .preview_value(effect, &param_attr(id))
                 .cloned()
                 .or_else(|| {
                     common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
@@ -1352,9 +1340,7 @@ fn param_row(
         let mut read = |id: u32| {
             session
                 .lock()
-                .scrub
-                .as_ref()
-                .and_then(|s| s.value_for(effect, &param_attr(id)))
+                .preview_value(effect, &param_attr(id))
                 .cloned()
                 .or_else(|| {
                     common::current_value(eval.get(stage), stage, effect, &param_attr(id), now)
@@ -1394,9 +1380,7 @@ fn param_row(
     if curves && open_now {
         let channel = session
             .lock()
-            .scrub
-            .as_ref()
-            .and_then(|s| s.value_for(effect, &param_attr(2)))
+            .preview_value(effect, &param_attr(2))
             .cloned()
             .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(2), now))
             .and_then(|v| v.as_f64())
