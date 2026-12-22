@@ -34,6 +34,8 @@ pub struct UiRenderer {
     /// Windows drawn each frame (the main one and the floating panel
     /// windows): HDR keeps a UI texture for each.
     windows: usize,
+    /// Where a frame is drawn that no window shows ([`Self::offscreen`]).
+    offscreen: Option<wgpu::Texture>,
 }
 
 impl UiRenderer {
@@ -57,6 +59,7 @@ impl UiRenderer {
             hdr: None,
             hdr_textures: HashMap::new(),
             windows: 1,
+            offscreen: None,
         }
     }
 
@@ -85,9 +88,56 @@ impl UiRenderer {
         self.windows = windows.max(1);
     }
 
-    /// Target format.
-    pub fn format(&self) -> wgpu::TextureFormat {
-        self.format
+    /// What [`Self::render`] draws into has this format: the surface's.
+    pub fn output_format(&self) -> wgpu::TextureFormat {
+        self.hdr.as_ref().map_or(self.format, |hdr| hdr.format)
+    }
+
+    /// A texture of `size` like the window's frames, to draw one that no window
+    /// shows: a screenshot, a smoke test's while the window is covered.
+    pub fn offscreen(&mut self, gpu: &GpuContext, size: [u32; 2]) -> wgpu::Texture {
+        let format = self.output_format();
+        let [width, height] = size.map(|side| side.max(1));
+        let texture = self
+            .offscreen
+            .take()
+            .filter(|t| (t.format(), t.width(), t.height()) == (format, width, height))
+            .unwrap_or_else(|| {
+                gpu.device().create_texture(&wgpu::TextureDescriptor {
+                    label: Some("bae.offscreen"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                    view_formats: &[],
+                })
+            });
+        self.offscreen = Some(texture.clone());
+        texture
+    }
+
+    /// A pixel of a frame [`Self::render`] drew, in 8-bit sRGB as the UI's
+    /// colours are. What is brighter than white, or beyond sRGB, is cut off.
+    pub fn color_of(&self, pixel: &[u8]) -> egui::Color32 {
+        let Some(hdr) = &self.hdr else {
+            let [a, g, b] = [pixel[0], pixel[1], pixel[2]];
+            return match self.format.remove_srgb_suffix() {
+                wgpu::TextureFormat::Bgra8Unorm => egui::Color32::from_rgb(b, g, a),
+                _ => egui::Color32::from_rgb(a, g, b),
+            };
+        };
+        let channel =
+            |i: usize| half::f16::from_le_bytes([pixel[2 * i], pixel[2 * i + 1]]).to_f32();
+        let [r, g, b] = hdr
+            .space
+            .to_linear_srgb([channel(0), channel(1), channel(2)]);
+        egui::Rgba::from_rgb(r, g, b).into()
     }
 
     /// Mirrors the [`ViewportTextureRegistry`] into egui-wgpu: newly published
@@ -282,6 +332,30 @@ enum HdrSpace {
     LinearSrgb,
     /// Display P3 primaries, sRGB transfer, extended range (macOS).
     DisplayP3,
+}
+
+impl HdrSpace {
+    /// The way back from what `HDR_SHADER` does.
+    fn to_linear_srgb(self, rgb: [f32; 3]) -> [f32; 3] {
+        if self == Self::LinearSrgb {
+            return rgb;
+        }
+        // Linear Display P3 to linear BT.709.
+        const FROM_P3: [[f32; 3]; 3] = [
+            [1.2249, -0.2247, 0.0],
+            [-0.0420, 1.0419, 0.0],
+            [-0.0197, -0.0786, 1.0979],
+        ];
+        let linear = rgb.map(|c| {
+            let c = c.max(0.0);
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        });
+        FROM_P3.map(|row| row.iter().zip(linear).map(|(m, c)| m * c).sum())
+    }
 }
 
 /// Converts the UI, drawn as usual in 8-bit gamma space, into an
@@ -940,6 +1014,53 @@ mod tests {
             close(r, grey) && close(g, grey) && close(b, grey),
             "{r} {g} {b}"
         );
+    }
+
+    /// A frame drawn offscreen (the eyedropper's screenshot, a smoke test
+    /// while the window is covered) is in the window's format, before and after
+    /// each switch between HDR and SDR, and its colours are the UI's.
+    #[test]
+    fn offscreen_frames_follow_hdr_on_and_off() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        use wgpu::SurfaceColorSpace as S;
+        use wgpu::TextureFormat as F;
+        let mut renderer = UiRenderer::new(&gpu, F::Bgra8Unorm);
+        let ctx = egui::Context::default();
+        let mut first = Some(ctx.run_ui(egui::RawInput::default(), |_| {}).textures_delta);
+        let color = egui::Color32::from_rgb(200, 96, 24);
+        let mut last = None;
+        for (format, space) in [
+            (F::Bgra8Unorm, S::Auto),
+            (F::Rgba16Float, S::ExtendedSrgbLinear),
+            (F::Bgra8Unorm, S::Auto),
+            (F::Rgba16Float, S::ExtendedDisplayP3),
+        ] {
+            renderer.set_output(&gpu, format, space);
+            assert_eq!(renderer.output_format(), format);
+            for _ in 0..2 {
+                let texture = renderer.offscreen(&gpu, [8, 4]);
+                assert_eq!(texture.format(), format);
+                let output = UiOutput {
+                    shapes: Vec::new(),
+                    textures_delta: first.take().unwrap_or_default(),
+                    pixels_per_point: 1.0,
+                };
+                let view = texture.create_view(&Default::default());
+                // (A pipeline of another format panics here.)
+                renderer.render(&gpu, &ctx, output, &view, [8, 4], color);
+                let image = bae_gpu::transfer::read_texture(&gpu, &texture).unwrap();
+                let drawn = renderer.color_of(image.pixel(7, 3));
+                let expected = bae_ui::theme::shade(color);
+                for (a, b) in drawn.to_array().into_iter().zip(expected.to_array()) {
+                    assert!(a.abs_diff(b) <= 1, "{space:?}: {drawn:?}, not {expected:?}");
+                }
+                last = Some(texture);
+            }
+        }
+        // The same one while nothing changes.
+        assert_eq!(last.unwrap(), renderer.offscreen(&gpu, [8, 4]));
     }
 
     /// A viewer's float frame in HDR: drawn into the surface with its own

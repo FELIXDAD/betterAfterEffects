@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bae_gpu::GpuContext;
-use bae_gpu::surface::{SurfaceOptions, WindowSurface};
+use bae_gpu::surface::{SurfaceColorPreference, SurfaceOptions, WindowSurface};
 use egui::{ViewportBuilder, ViewportId, ViewportInfo};
 use winit::event_loop::ActiveEventLoop;
 use winit::window::{Window, WindowId};
@@ -385,6 +385,15 @@ impl Floats {
 
     pub fn get_mut(&mut self, id: ViewportId) -> Option<&mut Float> {
         self.windows.get_mut(&id)
+    }
+
+    /// The main window's output changed (Preferences ▸ Video ▸ Enable HDR
+    /// Previews): one renderer draws them all.
+    pub fn set_color(&mut self, color: SurfaceColorPreference) {
+        for f in self.windows.values_mut() {
+            f.surface.set_color(color);
+            f.window.request_redraw();
+        }
     }
 
     pub fn window(&self, id: ViewportId) -> Option<&Arc<Window>> {

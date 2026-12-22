@@ -837,9 +837,6 @@ struct WindowView {
     renderer: UiRenderer,
     status: StatusInfo,
     lost_subscription: DeviceLostSubscription,
-    /// Smoke-test fallback target when the window cannot present; also the
-    /// target of screenshots (`ViewportCommand::Screenshot`).
-    offscreen: Option<(wgpu::Texture, wgpu::TextureView)>,
     /// Screenshot replies for the next frame's input (the eyedropper).
     screenshots: Vec<egui::Event>,
     /// Shift held as of the last modifier change, and when it last went up
@@ -1065,7 +1062,6 @@ impl Shell {
             renderer,
             status,
             lost_subscription,
-            offscreen: None,
             screenshots: Vec::new(),
             shift: (false, None),
             native: native_floating,
@@ -2027,6 +2023,7 @@ impl Shell {
         }
         if let Some(view) = &mut self.view {
             view.surface.set_color(surface_color(&prefs));
+            self.floats.borrow_mut().set_color(surface_color(&prefs));
             view.renderer
                 .set_output(&view.gpu, view.surface.format(), view.surface.color_space());
             bae_ui_motion::set_extended_display(extended_display(view.surface.color_space()));
@@ -3594,12 +3591,12 @@ impl Shell {
                 // Keep egui's texture state in sync even without a frame; smoke
                 // tests render offscreen so they keep exercising the full path.
                 if self.smoke.is_some() && !device_lost {
-                    let target = offscreen_target(view, [width, height]);
+                    let target = view.renderer.offscreen(&view.gpu, [width, height]);
                     view.renderer.render(
                         &view.gpu,
                         &view.egui_ctx,
                         ui_output,
-                        &target,
+                        &target.create_view(&Default::default()),
                         [width, height],
                         background,
                     );
@@ -3980,37 +3977,6 @@ fn control_click_as_secondary(events: &mut [egui::Event], down: &mut bool) {
     }
 }
 
-/// The smoke test's fallback render target, (re)created at the surface size.
-fn offscreen_target(view: &mut WindowView, size: [u32; 2]) -> wgpu::TextureView {
-    let format = view.renderer.format();
-    let reuse = view
-        .offscreen
-        .as_ref()
-        .is_some_and(|(texture, _)| [texture.width(), texture.height()] == size);
-    if !reuse {
-        let texture = view.gpu.device().create_texture(&wgpu::TextureDescriptor {
-            label: Some("bae.smoke-offscreen"),
-            size: wgpu::Extent3d {
-                width: size[0].max(1),
-                height: size[1].max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let target = texture.create_view(&Default::default());
-        view.offscreen = Some((texture, target));
-    }
-    view.offscreen
-        .as_ref()
-        .map(|(_, target)| target.clone())
-        .unwrap_or_else(|| unreachable!("offscreen target was just created"))
-}
-
 /// Shows `path` in Finder / Explorer (Reveal Preferences).
 fn reveal(path: &std::path::Path) {
     bae_platform::reveal(path);
@@ -4026,7 +3992,7 @@ fn screenshot(
     pixels_per_point: f32,
     background: egui::Color32,
 ) -> Option<egui::ColorImage> {
-    let target = offscreen_target(view, size);
+    let texture = view.renderer.offscreen(&view.gpu, size);
     view.renderer.render(
         &view.gpu,
         &view.egui_ctx,
@@ -4035,30 +4001,17 @@ fn screenshot(
             textures_delta: Default::default(),
             pixels_per_point,
         },
-        &target,
+        &texture.create_view(&Default::default()),
         size,
         background,
     );
-    let texture = view.offscreen.as_ref()?.0.clone();
     let data = bae_gpu::transfer::read_texture(&view.gpu, &texture)
         .map_err(|e| tracing::warn!("screenshot readback failed: {e}"))
         .ok()?;
-    let bgra = matches!(
-        data.format,
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-    );
-    let mut pixels = Vec::with_capacity((data.width * data.height) as usize);
-    for y in 0..data.height {
-        for x in 0..data.width {
-            let p = data.pixel(x, y);
-            let (r, g, b) = if bgra {
-                (p[2], p[1], p[0])
-            } else {
-                (p[0], p[1], p[2])
-            };
-            pixels.push(egui::Color32::from_rgb(r, g, b));
-        }
-    }
+    let pixels = (0..data.height)
+        .flat_map(|y| (0..data.width).map(move |x| (x, y)))
+        .map(|(x, y)| view.renderer.color_of(data.pixel(x, y)))
+        .collect();
     Some(egui::ColorImage::new(
         [data.width as usize, data.height as usize],
         pixels,
