@@ -473,7 +473,7 @@ fn property(out: &mut Ffx, path: &[&str], spec: AttrSpec) -> bool {
         })
         .collect();
     let mapped = crate::mapping::property("Layer", &segments)
-        .and_then(|m| Some((m.attr.to_owned(), crate::import::convert(&spec, m.conv)?)));
+        .and_then(|m| Some((m.attr.to_owned(), crate::import::convert(&spec, m)?)));
     let (attr, spec) = mapped.unwrap_or_else(|| {
         let mn = *path.last().expect("a property");
         if !at_default(mn, &spec) {
@@ -524,7 +524,7 @@ fn bae_tree(mut tree: PrimTree) -> PrimTree {
             tree.spec.attrs.insert(name, a);
             continue;
         };
-        match crate::import::convert(&a, m.conv) {
+        match crate::import::convert(&a, m) {
             Some(b) => tree.spec.attrs.insert(m.attr.to_owned(), b),
             None => tree.spec.attrs.insert(name, a),
         };

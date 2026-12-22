@@ -938,7 +938,7 @@ impl Exporter {
         if let Some(m) = property_of_attr(prim_type, name, layout) {
             let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
             let mut out = self.property(spec, m.conv, ctx);
-            if !m.conv.keeps_keyframes() && !out.keyframes.is_empty() {
+            if !crate::import::keeps_keyframes(m) && !out.keyframes.is_empty() {
                 // A discrete BAE attribute keeps one value in AE.
                 out.keyframes.clear();
             }
