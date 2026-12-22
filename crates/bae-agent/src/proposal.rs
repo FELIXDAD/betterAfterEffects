@@ -51,6 +51,69 @@ fn proposal_layer<'s>(
         .ok_or_else(|| ModelError::UnknownSublayer(id.clone()).into())
 }
 
+/// Whether `layer` says anything at one of `paths`. Specs left empty while
+/// others were here ([`Transaction::prune_empty_specs`]) do not.
+fn proposes(stage: &Stage, layer: &bae_model::Sublayer, paths: &[PrimPath]) -> bool {
+    let says = |path| layer.spec(path).is_some_and(|s| !s.says_nothing());
+    match stage.others_may_write() {
+        true => paths.iter().any(says),
+        false => !paths.is_empty(),
+    }
+}
+
+/// Deletes from `proposal` what an earlier decision left empty since others
+/// were here: whoever was writing there then has long finished.
+fn prune_left(
+    tx: &mut Transaction<'_>,
+    proposal: &SublayerId,
+    paths: &[PrimPath],
+) -> Result<(), CommandError> {
+    if tx.stage().others_may_write() {
+        for path in paths.iter().rev() {
+            tx.prune_empty_spec(proposal, path)?;
+        }
+    }
+    Ok(())
+}
+
+/// Deletes what `proposal` says about `path` and below. While others are here
+/// the prims it only has opinions on stay, empty: their agent may be writing
+/// under them at this moment.
+fn delete_opinions(
+    tx: &mut Transaction<'_>,
+    proposal: &SublayerId,
+    path: &PrimPath,
+) -> Result<(), CommandError> {
+    let layer = tx.stage().sublayer(proposal);
+    let Some(spec) = layer.and_then(|l| l.spec(path)) else {
+        return Ok(());
+    };
+    let path = path.clone();
+    if spec.specifier == Specifier::Def || !tx.stage().others_may_write() {
+        tx.apply_to(proposal, Op::DeletePrim { path })?;
+        return Ok(());
+    }
+    let attrs: Vec<String> = spec.attrs.keys().cloned().collect();
+    let (typed, refers) = (spec.prim_type.is_some(), !spec.references.is_empty());
+    let children = layer.map(|l| l.children(&path)).unwrap_or_default();
+    for attr in attrs {
+        let (path, spec) = (path.clone(), None);
+        tx.apply_to(proposal, Op::SetAttr { path, attr, spec })?;
+    }
+    if typed {
+        let (path, prim_type) = (path.clone(), None);
+        tx.apply_to(proposal, Op::SetPrimType { path, prim_type })?;
+    }
+    if refers {
+        let references = Vec::new();
+        tx.apply_to(proposal, Op::SetReferences { path, references })?;
+    }
+    for child in children {
+        delete_opinions(tx, proposal, &child)?;
+    }
+    Ok(())
+}
+
 pub struct AcceptProposal;
 
 #[derive(Deserialize, JsonSchema)]
@@ -222,7 +285,7 @@ impl Command for AcceptProposal {
             });
         }
         let paths = layer.ordered_paths(p.path.as_ref());
-        if paths.is_empty() {
+        if !proposes(tx.stage(), layer, &paths) {
             return Err(CommandError::Failed(format!(
                 "{} proposes nothing there",
                 p.sublayer
@@ -243,6 +306,7 @@ impl Command for AcceptProposal {
             set_aside(tx, &p.sublayer, &into, &k.path, &k.attr)?;
         }
         forget(tx, &p.sublayer, COVER, p.path.as_ref(), None)?;
+        prune_left(tx, &p.sublayer, &paths)?;
         for path in &paths {
             // An earlier move may have pruned now-empty specs below it.
             if tx
@@ -382,7 +446,8 @@ fn reject(
                 })
             }
             (Some(path), None) => {
-                if !layer.has_spec(path) {
+                let prims = layer.ordered_paths(Some(path));
+                if !proposes(tx.stage(), layer, &prims) {
                     if !proposal_meta::entries_under(layer, KEPT, Some(path)).is_empty() {
                         return Ok(ProposalOutput {
                             prims: Vec::new(),
@@ -394,8 +459,8 @@ fn reject(
                         p.sublayer
                     )));
                 }
-                let prims = layer.ordered_paths(Some(path));
-                tx.apply_to(&p.sublayer, Op::DeletePrim { path: path.clone() })?;
+                prune_left(tx, &p.sublayer, &prims)?;
+                delete_opinions(tx, &p.sublayer, path)?;
                 Ok(ProposalOutput {
                     prims,
                     kept: Vec::new(),
@@ -403,8 +468,10 @@ fn reject(
             }
             (None, None) => {
                 let prims = layer.ordered_paths(None);
-                for top in layer.children(&PrimPath::root()) {
-                    tx.apply_to(&p.sublayer, Op::DeletePrim { path: top })?;
+                let tops = layer.children(&PrimPath::root());
+                prune_left(tx, &p.sublayer, &prims)?;
+                for top in tops {
+                    delete_opinions(tx, &p.sublayer, &top)?;
                 }
                 Ok(ProposalOutput {
                     prims,
