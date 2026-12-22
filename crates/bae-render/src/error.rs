@@ -78,6 +78,24 @@ pub enum RenderError {
         /// The output file.
         path: PathBuf,
     },
+    /// The system's encoder does not answer any more. What it wrote stays.
+    #[error("the system's encoder stopped answering; what was written is in {}", path.display())]
+    Unanswered {
+        /// The file, without its end.
+        path: PathBuf,
+    },
+    /// The system's encoder failed on frames of a size it may not take.
+    #[error(
+        "{codec} could not be encoded at {}×{}; choose another codec or a smaller size",
+        size[0],
+        size[1]
+    )]
+    EncodeSize {
+        /// The codec's name.
+        codec: &'static str,
+        /// Frame width and height.
+        size: [u32; 2],
+    },
     /// Something else (effect or source specific).
     #[error("{0}")]
     Other(String),

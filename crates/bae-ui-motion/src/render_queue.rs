@@ -1644,6 +1644,17 @@ pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'sta
             "The file “{file}” cannot be overwritten because it is used in this render. Choose another file name.",
         )
         .replace("{file}", &path.display().to_string()),
+        RenderError::Unanswered { path } => tr(
+            "The system's video encoder stopped answering. What was rendered is in “{file}”, but the end of the movie is missing. Restart BAE before you render again.",
+        )
+        .replace("{file}", &path.display().to_string()),
+        RenderError::EncodeSize { codec, size } => tr(if *codec == "HEVC" {
+            "{codec} could not be encoded at {size}. Choose ProRes, or a smaller size in the output module."
+        } else {
+            "{codec} could not be encoded at {size}. Choose HEVC or ProRes, or a smaller size in the output module."
+        })
+        .replace("{codec}", codec)
+        .replace("{size}", &format!("{} × {}", size[0], size[1])),
         error => error.to_string(),
     }
 }
@@ -3718,6 +3729,18 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "由于文件“{file}”将用于渲染，因此无法被覆盖。请换一个文件名。",
     ),
     (
+        "The system's video encoder stopped answering. What was rendered is in “{file}”, but the end of the movie is missing. Restart BAE before you render again.",
+        "系统的视频编码器没有反应了。已经渲染的部分在“{file}”里，但影片缺少结尾。请先重启 BAE，再重新渲染。",
+    ),
+    (
+        "{codec} could not be encoded at {size}. Choose HEVC or ProRes, or a smaller size in the output module.",
+        "无法用 {codec} 编码 {size} 的画面。请改用 HEVC 或 ProRes，或者在输出模块里把尺寸改小。",
+    ),
+    (
+        "{codec} could not be encoded at {size}. Choose ProRes, or a smaller size in the output module.",
+        "无法用 {codec} 编码 {size} 的画面。请改用 ProRes，或者在输出模块里把尺寸改小。",
+    ),
+    (
         "Another item of this render just wrote “{file}”. Choose another file name.",
         "这次渲染里的另一项刚写过“{file}”。请换一个文件名。",
     ),
@@ -4225,6 +4248,18 @@ mod tests {
         assert_eq!(
             failure_message(&error, zh),
             format!("由于文件“{file}”将用于渲染，因此无法被覆盖。请换一个文件名。")
+        );
+        let error = RenderError::Unanswered {
+            path: movie.clone(),
+        };
+        assert!(failure_message(&error, zh).contains(&format!("已经渲染的部分在“{file}”里")));
+        let error = RenderError::EncodeSize {
+            codec: "H.264",
+            size: [9000, 9000],
+        };
+        assert_eq!(
+            failure_message(&error, zh),
+            "无法用 H.264 编码 9000 × 9000 的画面。请改用 HEVC 或 ProRes，或者在输出模块里把尺寸改小。"
         );
         // Other errors keep their message (the queue's own are translated).
         let own = RenderError::Other("Output modules must use different files.".into());

@@ -76,6 +76,8 @@ pub mod time;
 pub mod timing;
 pub mod trim;
 pub mod visual_audio;
+#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+mod watched;
 pub mod wav;
 pub mod xmp;
 mod yuv;
