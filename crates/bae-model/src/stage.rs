@@ -111,6 +111,8 @@ pub struct Stage {
     next_subscription: u64,
     /// A preview is shown ([`Stage::preview`]).
     previewing: bool,
+    /// [`Stage::set_names_apart`].
+    names_apart: bool,
 }
 
 impl std::fmt::Debug for Stage {
@@ -224,11 +226,36 @@ impl Stage {
             subscribers: Vec::new(),
             next_subscription: 0,
             previewing: false,
+            names_apart: false,
             externals: FxHashMap::default(),
             ref_index: None,
             edits: 0,
             ae_ids: std::sync::Mutex::new(None),
         })
+    }
+
+    /// Whether others may be making prims in the same places at the same
+    /// time: new prims then get names nobody else gives ([`Stage::name_tag`]).
+    pub fn set_names_apart(&mut self, apart: bool) {
+        self.names_apart = apart;
+    }
+
+    /// What the names of new prims end in while others edit the project too
+    /// ([`Stage::set_names_apart`]): of two prims of one name one is moved to
+    /// another path when they meet, away from what refers to it by its path.
+    /// Not what people see, that is the `name` attribute.
+    pub fn name_tag(&self) -> Option<String> {
+        const DIGITS: &[u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+        if !self.names_apart {
+            return None;
+        }
+        let mut peer = self.sublayers.get(&self.edit_target)?.doc().peer_id();
+        let digit = |_| {
+            let digit = DIGITS[(peer % 36) as usize];
+            peer /= 36;
+            char::from(digit)
+        };
+        Some((0..4).map(digit).collect())
     }
 
     /// Undo steps kept per author (at least 1); older steps are dropped now and
