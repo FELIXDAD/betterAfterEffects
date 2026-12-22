@@ -81,6 +81,42 @@ fn scene(reg: &CommandRegistry) -> Stage {
     s
 }
 
+/// [`Stage::reading_copy`] shows the project as it was, with its layers in
+/// their order and the projects it refers to, and no later edit.
+#[test]
+fn a_reading_copy_is_the_project_as_it_was() {
+    let reg = CommandRegistry::with_builtins();
+    let mut lib = Stage::new();
+    create(&reg, &mut lib, "/robot", "Layer");
+    set(&reg, &mut lib, "/robot", "scale", float(2.0));
+    let mut s = scene(&reg);
+    s.insert_sublayer(bae_model::Sublayer::new(sl("top")), 0)
+        .unwrap();
+    s.set_edit_target(&sl("top")).unwrap();
+    create(&reg, &mut s, "/robot", "Layer");
+    run(
+        &reg,
+        &mut s,
+        "prim.set_references",
+        json!({"path": "/robot", "references": [{"project": "lib.bae", "prim": "/robot"}]}),
+    );
+    s.attach_project("lib.bae", lib);
+    let all = |s: &Stage| -> Vec<(PrimPath, Option<Value>, Option<Value>)> {
+        let read = |p: PrimPath| {
+            let value = |a| val(s, p.as_str(), a);
+            (p.clone(), value("opacity"), value("scale"))
+        };
+        s.traverse().into_iter().map(read).collect()
+    };
+    let before = all(&s);
+    let copy = s.reading_copy();
+    assert_eq!(val(&copy, "/robot", "scale"), Some(Value::Float(2.0)));
+    set(&reg, &mut s, "/robot", "scale", float(3.0));
+    run(&reg, &mut s, "prim.delete", json!({"path": "/robot"}));
+    assert_eq!(all(&copy), before);
+    assert_ne!(all(&s), before);
+}
+
 /// [`Stage::prims_with`] finds what composing every prim finds: through
 /// references, in a sublayer above, and not what is only an `over`.
 #[test]

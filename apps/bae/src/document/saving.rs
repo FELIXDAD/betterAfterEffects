@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use anyhow::Context as _;
 use bae_model::asset::Place;
 use bae_model::project::{Saved, sublayer_file};
-use bae_model::{ProjectContents, ProjectError, WriteJob};
+use bae_model::{ProjectContents, ProjectError, ProjectManifest, Stage, WriteJob};
 use bae_package::embed::{self, Carried, Footage, Preparation};
 use bae_package::{AssetLocator, LeftOut, PackSource};
 use bae_sync::{DocKey, Line, ProjectDocs};
@@ -48,13 +48,33 @@ pub(super) struct Job {
     /// The project is a `.bae` folder that may become one file.
     upgrade: bool,
     /// The footage to look for first, for a project that carries it.
-    footage: Option<(Footage, Carried)>,
+    /// (Also for one saved to another folder: its footage is somewhere else as
+    /// seen from there.)
+    footage: Option<(Shown, Carried)>,
     /// What was found: files to take in, and for a copy what it says about
     /// the footage (the open project itself is changed before).
     found: Preparation,
     /// What is not in the file of a project that carries its footage.
     left_out: Option<LeftOut>,
     progress: Arc<Progress>,
+}
+
+/// The open project, to list its footage on the save thread: that takes
+/// going through all of it.
+struct Shown {
+    stage: Stage,
+    manifest: ProjectManifest,
+    /// Where the files embedded in it are.
+    location: Option<PathBuf>,
+}
+
+impl Shown {
+    fn footage(&self) -> Footage {
+        Footage::of(&PackSource {
+            manifest: Some(&self.manifest),
+            ..PackSource::stage(&self.stage, self.location.as_deref())
+        })
+    }
 }
 
 /// How far a write is with copying a file full of footage.
@@ -119,11 +139,12 @@ impl Job {
     }
 
     fn write(mut self) -> anyhow::Result<Step> {
-        if let Some((footage, carried)) = self.footage.take() {
+        if let Some((shown, carried)) = self.footage.take() {
             let cancel = Some(&self.progress.cancel);
+            let footage = shown.footage();
             let found = footage.prepare(&self.target, &carried, None, cancel)?;
             self.progress.report(0, found.bytes());
-            self.left_out = Some(found.left_out.clone());
+            self.left_out = is_baez(&self.target).then(|| found.left_out.clone());
             if found.edits() && !self.copy {
                 return Ok(Step::Found(Box::new((found, self))));
             }
@@ -486,35 +507,18 @@ impl Document {
             }
             return Ok(());
         }
-        // Its footage is somewhere else as seen from another folder.
-        let mut moved = Preparation::default();
-        let stays = (self.project.location()).is_some_and(|l| super::same_path(l, target));
-        if !stays && !is_baez(target) {
-            moved = self.footage().moved(target);
-            if kind == Kind::Project {
-                self.with_main(|p| moved.apply(&mut p.stage))?;
-            }
-        }
-        let (mut job, mut begun) = self.prepare_save(target, kind);
-        match kind {
-            Kind::Copy => job.found = moved,
-            Kind::Project => begun.applied = moved,
-        }
+        let (job, begun) = self.prepare_save(target, kind);
         self.run_save(job, begun)
     }
 
-    /// The footage the project shows, for a save.
-    fn footage(&self) -> Footage {
-        let source = PackSource {
-            manifest: Some(&self.project.manifest),
-            ..PackSource::stage(
-                self.main_stage(),
-                // An untitled project may have some from its template.
-                (self.assets.package().map(bae_package::PackageReader::path))
-                    .or(self.project.location()),
-            )
-        };
-        Footage::of(&source)
+    fn shown(&self) -> Shown {
+        // An untitled project may have some from its template.
+        let package = self.assets.package().map(bae_package::PackageReader::path);
+        Shown {
+            stage: self.main_stage().reading_copy(),
+            manifest: self.project.manifest.clone(),
+            location: package.or(self.project.location()).map(Path::to_owned),
+        }
     }
 
     /// The save goes on: the project says where the footage found for it is,
@@ -649,7 +653,8 @@ impl Document {
             in_place,
             copy: kind == Kind::Copy,
             upgrade,
-            footage: is_baez(target).then(|| (self.footage(), self.saves.carried.clone())),
+            footage: (is_baez(target) || !in_place)
+                .then(|| (self.shown(), self.saves.carried.clone())),
             found: Preparation::default(),
             left_out: None,
             progress: Arc::default(),
