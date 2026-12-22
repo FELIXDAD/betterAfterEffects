@@ -518,4 +518,14 @@ fn the_work_area_ends_drag_one_at_a_time() {
     set(&mut h, start, end);
     let got = dragged(&mut h, bar.center(), -6.0 * second);
     assert_eq!(got, (Time::ZERO, Time(4 * SEC)));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, bar.center(), 30.0 * second);
+    assert_eq!(got, (info.duration - (end - start), info.duration));
+    // Neither end leaves the comp.
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.left(), y), -6.0 * second);
+    assert_eq!(got, (Time::ZERO, end));
+    set(&mut h, start, end);
+    let got = dragged(&mut h, pos2(bar.right(), y), 30.0 * second);
+    assert_eq!(got, (start, info.duration));
 }
