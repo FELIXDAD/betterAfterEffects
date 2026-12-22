@@ -168,5 +168,17 @@
 {"text":"h","set":{"caps":1},"box":[300,300],"rect":[-144.395,-128.509,39.307,50.107]},
 {"text":"H","set":{"fauxBold":true},"box":[300,300],"rect":[-144.692,-151.334,61.552,76.982]},
 {"text":"HHH","set":{"fauxBold":true,"just":2},"rect":[-107.046,-74.282,211.357,76.982]},
-{"text":"HHH","set":{"fauxBold":true,"just":1},"rect":[-219.399,-74.282,211.357,76.982]}
+{"text":"HHH","set":{"fauxBold":true,"just":1},"rect":[-219.399,-74.282,211.357,76.982]},
+{"text":"AVATAR To 100","set":{"tsume":0.3},"rect":[-0.1465,-71.875,671.3791,73.0957]},
+{"text":"AVATAR To 100","set":{"tsume":0.5},"rect":[-0.1465,-71.875,657.637,73.0957]},
+{"text":"AVATAR To 100","set":{"tsume":1},"rect":[-0.1465,-71.875,623.2819,73.0957]},
+{"text":"AVATAR To 100","set":{"tsume":1,"tracking":100},"rect":[-0.1465,-71.875,743.2819,73.0957]},
+{"text":"AVATAR To 100","set":{"tsume":0.5,"horizontalScale":1.5},"rect":[-0.2197,-71.875,986.4556,73.0957]},
+{"text":"AVATAR To 100","set":{"tsume":0.5,"just":1},"rect":[-660.0143,-71.875,657.637,73.0957]},
+{"text":"你好，世界「十」一。","set":{"font":"PingFangSC-Regular","tsume":0.3},"rect":[2.4042,-83.3862,848.7145,99.6002]},
+{"text":"你好，世界「十」一。","set":{"font":"PingFangSC-Regular","tsume":0.5},"rect":[1.7242,-83.3862,791.2941,99.6002]},
+{"text":"你好，世界「十」一。","set":{"font":"PingFangSC-Regular","tsume":1},"rect":[0.0244,-83.3862,647.7432,99.6002]},
+{"text":"你好，世界「十」一。","set":{"font":"PingFangSC-Regular","tsume":1,"tracking":100},"rect":[0.0244,-83.3862,737.7432,99.6002]},
+{"text":"你好，世界「十」一。","set":{"font":"PingFangSC-Regular","tsume":0.5,"horizontalScale":1.5},"rect":[2.5864,-83.3862,1186.9411,99.6002]},
+{"text":"你好，世界「十」一。","set":{"font":"PingFangSC-Regular","tsume":0.5,"just":1},"rect":[-822.0245,-83.3862,791.2941,99.6002]}
 ]

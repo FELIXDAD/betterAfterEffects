@@ -516,6 +516,8 @@ pub struct TextStyleChange {
     /// Vertical / horizontal scale in percent.
     pub vertical_scale: Option<f64>,
     pub horizontal_scale: Option<f64>,
+    /// Tsume in percent.
+    pub tsume: Option<f64>,
     pub fill_color: Option<[f64; 4]>,
     pub stroke_color: Option<[f64; 4]>,
     /// `false`: no stroke (AE: the swatch with the red slash), its color
@@ -605,6 +607,9 @@ impl TextStyleChange {
             }
             if let Some(v) = self.horizontal_scale {
                 doc.horizontal_scale = v.clamp(1.0, 10000.0);
+            }
+            if let Some(v) = self.tsume {
+                doc.tsume = v.clamp(0.0, 100.0);
             }
             if let Some(c) = self.fill_color {
                 doc.fill_color = c;
@@ -794,7 +799,8 @@ mod style_tests {
         doc.style.leading = Some(80.0);
         let change: TextStyleChange = serde_json::from_value(serde_json::json!({
             "font_size": 120.0, "auto_leading": true, "stroke_color": [1.0, 0.0, 0.0, 1.0],
-            "stroke_width": 3.0, "faux_bold": true, "justification": "center"
+            "stroke_width": 3.0, "faux_bold": true, "justification": "center",
+            "tsume": 140.0
         }))
         .unwrap();
         change.apply(&mut doc, 0..usize::MAX);
@@ -802,6 +808,7 @@ mod style_tests {
         assert_eq!(doc.style.leading, None, "Auto leading");
         assert_eq!(doc.style.stroke_color, Some([1.0, 0.0, 0.0, 1.0]));
         assert!(doc.style.faux_bold && !doc.style.faux_italic);
+        assert_eq!(doc.style.tsume, 100.0, "at most all of it");
         assert_eq!(doc.paragraph.justification, "center");
         assert_eq!(
             (doc.style.font.as_str(), doc.text.as_str()),

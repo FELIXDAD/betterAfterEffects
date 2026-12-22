@@ -489,7 +489,18 @@ fn text_more(
             tr("Set the tsume for the selected characters"),
         );
         common::goto(ui, left + VALUE_2);
-        character::disabled_value(ui, "0 %");
+        if let Some(v) = character::number(
+            ui,
+            gesture,
+            id.with("tsume"),
+            styles.character(|s| s.tsume),
+            "%",
+            0.0..=100.0,
+            0,
+            tr("Set the tsume for the selected characters"),
+        ) {
+            change["tsume"] = json!(v);
+        }
     });
     row(ui, FIELD_ROW, |ui, left| {
         let caps = styles.character(|s| s.all_caps).unwrap_or(false);

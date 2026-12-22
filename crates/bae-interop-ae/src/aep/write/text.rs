@@ -165,7 +165,12 @@ fn engine(docs: &[&TextDocument]) -> Result<Vec<u8>> {
                 bae_model::BaselineDirection::Default => 2,
                 bae_model::BaselineDirection::TateChuYoko => 3,
             };
-            write!(out, " /12 {caps} /13 {baseline} /35 {direction}").expect("buffer");
+            let tsume = s.tsume / 100.;
+            write!(
+                out,
+                " /12 {caps} /13 {baseline} /35 {direction} /36 {tsume:.6}"
+            )
+            .expect("buffer");
             for (id, [r, g, b, a]) in [
                 (53, s.fill_color),
                 (
