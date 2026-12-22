@@ -41,6 +41,7 @@ pub(super) struct Queue {
     worker: Option<JoinHandle<()>>,
     decoder: Option<Decoder>,
     count: Option<u64>,
+    compact: bool,
 }
 struct Decoder {
     reader: Reader,
@@ -74,8 +75,12 @@ impl Decoder {
         match self.advance(index) {
             Err(MediaError::Canceled) => return Err(MediaError::Canceled),
             Err(_) if self.reader.hardware => {
-                self.reader =
-                    Reader::open(&self.reader.path, 0, false, self.reader.cancel.clone())?;
+                self.reader = Reader::open(
+                    &self.reader.path,
+                    0,
+                    super::reader::Mode::Software,
+                    self.reader.cancel.clone(),
+                )?;
                 self.next = Some(0);
                 self.advance(index)?;
             }
@@ -123,6 +128,7 @@ impl Decoder {
 impl Queue {
     pub fn new(reader: Reader, rate: FrameRate, count: Option<u64>) -> Self {
         let cancel = reader.cancel.clone();
+        let compact = reader.mode == super::reader::Mode::Compact;
         Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(State {
@@ -142,7 +148,11 @@ impl Queue {
                 rate,
             }),
             count,
+            compact,
         }
+    }
+    pub fn compact(&self) -> bool {
+        self.compact
     }
     pub fn cancel(&self) -> Arc<AtomicBool> {
         self.shared.cancel.clone()
@@ -181,7 +191,7 @@ impl Queue {
             state.head = Some(index);
             state.capacity = 1;
         } else {
-            state.capacity = super::LOOKAHEAD;
+            state.capacity = if self.compact { 1 } else { super::LOOKAHEAD };
         }
         loop {
             self.shared.wake.notify_one();

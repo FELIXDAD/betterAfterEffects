@@ -22,7 +22,7 @@ impl Drop for Sound {
 }
 impl Sound {
     pub(crate) fn open(path: &Path) -> Result<Self, MediaError> {
-        let reader = Reader::open(path, 1, false, Default::default())?;
+        let reader = Reader::open(path, 1, super::reader::Mode::Software, Default::default())?;
         let info = reader
             .audio_info(reader.stream())
             .ok_or_else(|| MediaError::decode(path, "invalid audio stream"))?;

@@ -135,7 +135,18 @@ impl MediaFormat for Movies {
         let try_hw = crate::media_foundation::hardware_enabled();
         #[cfg(not(windows))]
         let try_hw = cfg!(target_os = "macos");
-        let reader = Reader::open(path, 0, try_hw, cancel)?;
+        let reader = Reader::open(
+            path,
+            0,
+            if crate::memory::decoder_pressure() == bae_platform::memory::Pressure::Critical {
+                reader::Mode::Compact
+            } else if try_hw {
+                reader::Mode::Auto
+            } else {
+                reader::Mode::Software
+            },
+            cancel,
+        )?;
         let info = metadata(&reader)?;
         let orientation = crate::mp4::read_moov(path)
             .as_deref()
@@ -186,6 +197,22 @@ impl Movie {
     }
 }
 impl MediaSource for Movie {
+    fn conserve_memory(&mut self) -> Result<(), MediaError> {
+        if self.queue.compact() {
+            return Ok(());
+        }
+        let video = self.info.video.as_ref().unwrap();
+        let cancel = self.queue.cancel();
+        cancel.store(false, std::sync::atomic::Ordering::Release);
+        let reader = Reader::open(&self.info.path, 0, reader::Mode::Compact, cancel)?;
+        self.queue = queue::Queue::new(reader, video.frame_rate.unwrap(), video.frame_count);
+        #[cfg(windows)]
+        {
+            self.bridge = None;
+        }
+        Ok(())
+    }
+
     fn info(&self) -> &MediaInfo {
         self.display.info(&self.info)
     }
@@ -228,7 +255,12 @@ impl MediaSource for Movie {
                     self.bridge = None;
                     // Avoid a device-to-host transfer on every subsequent
                     // frame when the renderer uses a different adapter.
-                    let reader = Reader::open(&self.info.path, 0, false, self.queue.cancel())?;
+                    let reader = Reader::open(
+                        &self.info.path,
+                        0,
+                        reader::Mode::Software,
+                        self.queue.cancel(),
+                    )?;
                     self.queue =
                         queue::Queue::new(reader, video.frame_rate.unwrap(), video.frame_count);
                     img = self.get(request.index)?;

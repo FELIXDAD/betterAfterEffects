@@ -11,6 +11,13 @@ use std::{
     },
 };
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Auto,
+    Software,
+    Compact,
+}
+
 pub(super) struct Reader {
     pub api: &'static Api,
     pub path: PathBuf,
@@ -23,7 +30,7 @@ pub(super) struct Reader {
     transport_keys: Option<std::collections::BTreeMap<i64, i64>>,
     pub cancel: Arc<AtomicBool>,
     pub hardware: bool,
-    prefer_hardware: bool,
+    pub mode: Mode,
     lease: Option<Arc<super::admission::Lease>>,
 }
 // SAFETY: every pointer belongs to this decoder. No borrowed plane escapes
@@ -91,7 +98,7 @@ impl Reader {
     pub fn open(
         path: &Path,
         kind: i32,
-        hardware: bool,
+        mode: Mode,
         cancel: Arc<AtomicBool>,
     ) -> Result<Self, MediaError> {
         let api = api().ok_or(MediaError::DecoderComponentRequired)?;
@@ -126,7 +133,7 @@ impl Reader {
                 .then(Default::default),
                 cancel,
                 hardware: false,
-                prefer_hardware: hardware,
+                mode,
                 lease: None,
             };
             if r.fmt.is_null() || r.packet.is_null() || r.frame.is_null() {
@@ -186,7 +193,7 @@ impl Reader {
             // Select dav1d explicitly for CPU decoding, including a retry
             // after the hardware session failed on this stream.
             #[cfg(target_os = "macos")]
-            let vt = self.prefer_hardware
+            let vt = self.mode == Mode::Auto
                 && name == "av1"
                 && objc2_video_toolbox::VTIsHardwareDecodeSupported(
                     objc2_core_media::kCMVideoCodecType_AV1,
@@ -204,7 +211,7 @@ impl Reader {
                 return Err(MediaError::Unsupported(name));
             }
             if cfg!(windows)
-                && self.prefer_hardware
+                && self.mode == Mode::Auto
                 && name == "h264"
                 && super::pixels::descriptor(api, p.format).is_ok_and(|v| v.horizontal == 1)
             {
@@ -239,6 +246,9 @@ impl Reader {
                         0,
                     ))?;
                     (*codec).get_format = hardware_format::<VIDEOTOOLBOX>;
+                } else if self.mode == Mode::Compact {
+                    // Frame threading retains a reference set per in-flight frame.
+                    (*codec).threads = 1;
                 } else {
                     (*codec).threads =
                         std::thread::available_parallelism().map_or(2, |n| n.get().min(8) as i32);

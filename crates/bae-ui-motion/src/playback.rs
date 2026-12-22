@@ -2763,6 +2763,7 @@ fn ram_budget_now(shared: &Shared, reserved_gb: i64, explicit: bool) -> u64 {
     let sample = memory_sample();
     let installed = bae_platform::memory::total_bytes();
     let reserve = preview_reserve(reserved_gb, explicit, installed);
+    bae_media::memory::set_system_reserve(reserve);
     let pressure = bae_platform::memory::pressure(sample.available, reserve);
     GOVERNOR.lock().unwrap().allowed(
         (reserved_gb, explicit),
