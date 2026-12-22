@@ -786,7 +786,78 @@ impl Sublayer {
         if let Some(old) = orders {
             changes.extend(old.changes(&self.orders));
         }
+        self.join_folders(&mut changes);
         Ok(changes)
+    }
+
+    /// Two people who put the first of something into the same place at once
+    /// (a mask on a layer, a solid in the project) each made the folder for
+    /// it. Whoever's folder now goes by another name ([`child_path`]), where
+    /// nothing looks, moves what is in it into the other and removes it.
+    fn join_folders(&mut self, changes: &mut Vec<Change>) {
+        let me = self.doc.peer_id();
+        let mut mine = Vec::new();
+        for change in changes.iter() {
+            let (Change::PrimCreated { path } | Change::PrimMoved { to: path, .. }) = change else {
+                continue;
+            };
+            if let Some(id) = self.by_path.get(path)
+                && id.peer == me
+                && named_apart(path.name(), *id)
+            {
+                mine.push(*id);
+            }
+        }
+        for id in mine {
+            let Some(from) = self.node_path(id).cloned() else {
+                continue;
+            };
+            let name = from.name().strip_suffix(&apart(id));
+            let (Some(name), Some(parent)) = (name, from.parent()) else {
+                continue;
+            };
+            let into = parent.child_unchecked(name);
+            if !self.is_folder(&from) || !self.is_folder(&into) {
+                continue;
+            }
+            self.pour(&from, &into, changes);
+            // Of the step that made the folder.
+            let made = self.doc.get_change(id.id());
+            if let Some(message) = made.and_then(|c| c.message) {
+                self.doc.set_next_commit_message(&message);
+            }
+            self.doc.commit();
+        }
+    }
+
+    fn is_folder(&self, path: &PrimPath) -> bool {
+        let spec = self.spec(path);
+        spec.is_some_and(|s| s.prim_type.as_ref() == Some(&PrimType::FOLDER))
+    }
+
+    /// Moves what is in the folder `from` into the folder `into`, folders both
+    /// have likewise, and removes `from`.
+    fn pour(&mut self, from: &PrimPath, into: &PrimPath, changes: &mut Vec<Change>) {
+        for child in self.children(from) {
+            let to = into.child_unchecked(child.name());
+            if self.is_folder(&child) && self.is_folder(&to) {
+                self.pour(&child, &to, changes);
+                continue;
+            }
+            let op = Op::MovePrim {
+                from: child,
+                to: self.free_path(&to, None, None),
+                index: None,
+            };
+            if let Ok(applied) = self.apply(&op) {
+                changes.extend(applied.changes);
+            }
+        }
+        if self.children(from).is_empty()
+            && let Ok(applied) = self.apply(&Op::DeletePrim { path: from.clone() })
+        {
+            changes.extend(applied.changes);
+        }
     }
 
     /// Deletes again the prims this client deleted that an import brought
@@ -1010,6 +1081,19 @@ impl Sublayer {
     /// their paths are by now.
     pub(crate) fn revert(&mut self, revert: &Revert) -> Result<(Revert, Vec<Change>)> {
         let op = self.aimed(revert)?;
+        // A folder made for the first of something stays for what others have
+        // put into it since.
+        if let Op::DeletePrim { path } = &op
+            && let Some(id) = self.by_path.get(path)
+            && self.nodes[id].spec.prim_type == Some(PrimType::FOLDER)
+            && let Some(theirs) =
+                (self.subtree_ids(*id).iter()).find(|within| within.peer != self.doc.peer_id())
+        {
+            return Err(ModelError::PrimExists {
+                sublayer: self.id.clone(),
+                path: self.nodes[theirs].path.clone(),
+            });
+        }
         let (mut back, changes) = self.apply_edit(&op)?;
         if let Op::RestorePrim { path, .. } = &op
             && let Some(id) = self.by_path.get(path)
