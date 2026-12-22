@@ -49,7 +49,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Stretch Factor:", "拉伸因数:"),
     ("Stretch Factor", "拉伸因数"),
     ("New Duration:", "新持续时间:"),
-    ("Hold in Place", "固定位置"),
+    ("Hold in Place", "原位定格"),
     ("Current Frame", "当前帧"),
     ("Layer In-point", "图层进入点"),
     ("Layer Out-point", "图层输出点"),

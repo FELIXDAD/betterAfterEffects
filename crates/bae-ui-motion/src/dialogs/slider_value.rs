@@ -81,7 +81,7 @@ impl SliderValue {
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.slider-value");
         let title = self.title.clone();
-        match dialog::window(ctx, id, &title, |ui| self.body(ui, id)) {
+        match dialog::window(ctx, id, &title, |ui| self.body(ui)) {
             Some(Outcome::Ok) => {
                 cx.invoke_with("attr.set_many", json!({ "edits": self.edits() }));
                 false
@@ -92,67 +92,59 @@ impl SliderValue {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_min_width(320.0);
+    fn body(&mut self, ui: &mut Ui) -> Outcome {
+        fields::rows(ui);
+        ui.set_width(320.0);
         let [lo, hi] = self.valid;
         let mut first = std::mem::take(&mut self.first);
         // AE centres the value row.
-        let label = ui
-            .painter()
-            .layout_no_wrap(tr("Value:").to_owned(), bae_ui::theme::body(), color::TEXT)
-            .size()
-            .x;
-        ui.horizontal(|ui| {
-            ui.add_space(((ui.available_width() - label - 80.0) / 2.0).max(0.0));
-            ui.label(tr("Value:"));
+        let label = tr("Value:");
+        let width = dialog::widest(ui, &[label]);
+        let decimals = self.decimals;
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            let space = ui.available_width() - width - dialog::LABEL_GAP - 82.0;
+            ui.add_space((space / 2.0).max(0.0));
+            ui.label(label);
+            ui.add_space(dialog::LABEL_GAP);
+            let value = &mut self.value;
             fields::value(
                 ui,
-                &mut self.value,
+                value,
                 lo..=hi,
-                self.decimals,
+                decimals,
                 "",
                 tr("Value"),
                 &mut first,
+                82.0,
             );
         });
         let [min, max] = self.range;
         let (track, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 22.0), egui::Sense::hover());
         bae_ui::widgets::ae_slider(ui, track, &mut self.value, min..=max, &self.title);
-        egui::Grid::new(id.with("ranges"))
-            .num_columns(4)
-            .spacing([8.0, 8.0])
-            .show(ui, |ui| {
-                ui.label(tr("Slider Range:"));
-                fields::value(
-                    ui,
-                    &mut self.range[0],
-                    lo..=hi,
-                    self.decimals,
-                    "",
-                    tr("Slider Range"),
-                    &mut false,
-                );
-                ui.label(tr("to:"));
-                fields::value(
-                    ui,
-                    &mut self.range[1],
-                    lo..=hi,
-                    self.decimals,
-                    "",
-                    tr("Slider Range"),
-                    &mut false,
-                );
-                ui.end_row();
-                let text = |v: f64| egui::RichText::new(format!("{v:.2}")).color(color::TEXT);
-                ui.label(tr("Value Range:"));
-                ui.label(text(lo));
-                ui.label(tr("to:"));
-                ui.label(text(hi));
-                ui.end_row();
-            });
-        ui.add_space(6.0);
-        dialog::buttons(ui, true)
+        let labels = ["Slider Range:", "Value Range:"].map(tr);
+        let column = dialog::widest(ui, &labels);
+        let [from, to] = &mut self.range;
+        dialog::row(ui, column, labels[0], |ui| {
+            let name = tr("Slider Range");
+            fields::value(ui, from, lo..=hi, decimals, "", name, &mut false, 82.0);
+            ui.label(tr("to:"));
+            fields::value(ui, to, lo..=hi, decimals, "", name, &mut false, 82.0);
+        });
+        dialog::row(ui, column, labels[1], |ui| {
+            let text = |ui: &mut Ui, v: f64| {
+                let size = egui::vec2(82.0, dialog::CONTROL_H);
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                let at = rect.left_center() + egui::vec2(1.5, 0.0);
+                let (align, font) = (egui::Align2::LEFT_CENTER, bae_ui::theme::body());
+                ui.painter()
+                    .text(at, align, format!("{v:.2}"), font, color::TEXT);
+            };
+            text(ui, lo);
+            ui.label(tr("to:"));
+            text(ui, hi);
+        });
+        fields::buttons(ui, true)
     }
 
     #[cfg(test)]

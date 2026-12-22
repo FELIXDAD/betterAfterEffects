@@ -204,25 +204,12 @@ pub(crate) fn number(
     r
 }
 
-/// AE's number in a value dialog: whole numbers without decimals ("960"),
-/// others with up to `decimals` ("960.5"), then the unit ("960 px"). `first`:
-/// the dialog's first value, which opens edited with its text selected (AE);
-/// cleared once drawn.
-pub(crate) fn value(
-    ui: &mut Ui,
-    value: &mut f64,
-    range: std::ops::RangeInclusive<f64>,
-    decimals: usize,
-    unit: &str,
-    label: &str,
-    first: &mut bool,
-) -> Response {
-    value_sized(ui, value, range, decimals, unit, label, first, 72.0)
-}
-
-/// [`value`] with a field `width` pt wide (short values: Auto-trace's).
+/// AE's number in a value dialog, in `width` pt: whole numbers without
+/// decimals ("960"), others with up to `decimals` ("960.5"), then the unit
+/// (" px"). `first`: the dialog's first value, which opens edited with its
+/// text selected (AE); cleared once drawn.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn value_sized(
+pub(crate) fn value(
     ui: &mut Ui,
     value: &mut f64,
     range: std::ops::RangeInclusive<f64>,
@@ -234,19 +221,35 @@ pub(crate) fn value_sized(
 ) -> Response {
     let display = move |v: f64| trimmed(v, decimals);
     let parse = |t: &str| bae_ui::widgets::eval(t);
-    let r = ui.add(
+    ui.add(
         HotNumber::new(value)
             .range(range)
             .decimals(decimals)
             .text(&display, &parse)
-            .field_width(width)
+            .suffix(unit)
+            .boxed(width)
             .label(label)
             .edit_now(std::mem::take(first)),
-    );
-    if !unit.is_empty() {
-        ui.label(egui::RichText::new(unit).color(color::TEXT));
-    }
-    r
+    )
+}
+
+/// The rows of a value dialog as AE spaces them: 24 pt high, 12 between.
+pub(crate) fn rows(ui: &mut Ui) {
+    dialog::tall(ui);
+    ui.spacing_mut().item_spacing.y = 12.0;
+}
+
+/// The width of a value dialog's contents: AE's 178 pt, or what the row of
+/// Preview, Cancel and OK takes in this language.
+pub(crate) fn value_width(ui: &Ui) -> f32 {
+    let button = |label: &str| (dialog::widest(ui, &[label]) + 26.0).max(53.0);
+    let preview = 22.0 + dialog::widest(ui, &[tr("Preview")]) + 12.0;
+    (preview + button(tr("Cancel")) + 8.0 + button(tr("OK"))).max(178.0)
+}
+
+/// OK and Cancel 12 pt below the last of [`rows`] (AE), not the usual 21.
+pub(crate) fn buttons(ui: &mut Ui, ok_enabled: bool) -> Outcome {
+    dialog::button_row(ui, ok_enabled, tr("OK"), tr("Cancel"))
 }
 
 /// `v` with up to `decimals` decimals and no trailing zeros ("960", "12.5").
@@ -286,7 +289,7 @@ pub(crate) fn preview_row(
             bae_ui::widgets::checkbox(ui, preview, tr("Preview"));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            out = dialog::buttons_labeled(ui, ok_enabled, ok, tr("Cancel"));
+            out = dialog::button_row(ui, ok_enabled, ok, tr("Cancel"));
         });
     });
     out
