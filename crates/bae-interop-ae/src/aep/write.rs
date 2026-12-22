@@ -24,6 +24,11 @@ pub(super) use effects::new_state;
 pub use effects::{EffectDefs, missing_ae_params};
 type Result<T> = std::result::Result<T, Error>;
 
+/// Whether parameter `id` of effect `mn` shows what the effect's data has.
+pub(super) fn shown(mn: &str, id: u32) -> bool {
+    effects::shown(mn, id)
+}
+
 /// Whether effect `mn` comes with After Effects.
 pub(super) fn is_aes_own(mn: &str) -> bool {
     effects::ae_params(mn).is_some()
@@ -143,6 +148,22 @@ impl Chunks {
     }
 }
 
+/// In place of what BAE cannot write, in the two projections a file's changes
+/// are found from ([`encode_edits`]): the same in both, it stays as the file
+/// has it. One that gets into the file says that it cannot be done.
+pub(super) const MARK: &[u8; 30] = b"!bae\0\0\0\x16cannot be written here";
+
+impl Chunks {
+    /// A mark for `what`, the property `name`.
+    fn mark(&mut self, name: &str, list: &[u8; 4], what: &dyn std::fmt::Debug) {
+        let mut mark = Self::default();
+        mark.0.extend(MARK);
+        mark.leaf(b"what", format!("{what:?}").as_bytes());
+        self.match_name(name);
+        self.list(list, mark);
+    }
+}
+
 fn value<'a>(t: &'a PrimTree, k: &str) -> Option<&'a Value> {
     t.spec.attrs.get(k)?.value.as_ref()
 }
@@ -174,41 +195,29 @@ fn reference<'a>(t: &'a PrimTree, key: &str) -> Option<&'a str> {
 }
 /// A comp's or footage item's size; 1920 by 1080 for footage BAE never saw
 /// the file of.
-fn size(t: &PrimTree) -> Result<(u16, u16)> {
+fn size(t: &PrimTree) -> (u16, u16) {
     let unknown = |k| value(t, k).is_none();
     let asset = t.spec.prim_type.as_ref() == Some(&PrimType::ASSET);
     if asset && (unknown("width") || unknown("height")) {
-        return Ok((1920, 1080));
+        return (1920, 1080);
     }
-    let dimension = |k| {
-        let x = number(t, k, 0.);
-        if !(1.0..=30000.).contains(&x) {
-            return Err(format_error(format!("{}: invalid {k}", name(t))));
-        }
-        Ok(x as u16)
-    };
-    Ok((dimension("width")?, dimension("height")?))
+    let dimension = |k| number(t, k, 0.).clamp(1., 30000.) as u16;
+    (dimension("width"), dimension("height"))
 }
 /// A time as AE keeps a layer's start, in and out points: seconds as a
 /// fraction, `base` ticks when it falls on one, else the simplest fraction
 /// within one BAE time unit.
-fn time_pair(b: &mut [u8], at: usize, seconds: f64, base: u32) -> Result<()> {
+fn time_pair(b: &mut [u8], at: usize, seconds: f64, base: u32) {
     let ticks = seconds * f64::from(base);
-    let (num, den) = if (ticks - ticks.round()).abs() < 1e-6 {
-        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&ticks.round()) {
-            return Err(format_error("time out of range"));
-        }
-        (ticks.round() as i32, base)
-    } else {
-        let (n, d) =
-            simplest_fraction(seconds.abs(), 1. / 705_600_000., u64::from(i32::MAX as u32))
-                .filter(|(n, _)| *n <= i32::MAX as u32)
-                .ok_or_else(|| format_error("time out of range"))?;
-        (if seconds < 0. { -(n as i32) } else { n as i32 }, d)
+    let exact = simplest_fraction(seconds.abs(), 1. / 705_600_000., u64::from(i32::MAX as u32))
+        .filter(|(n, _)| (ticks - ticks.round()).abs() >= 1e-6 && *n <= i32::MAX as u32);
+    // A time later than AE has is as late as there is room for.
+    let (num, den) = match exact {
+        Some((n, d)) => (if seconds < 0. { -(n as i32) } else { n as i32 }, d),
+        None => (ticks.round() as i32, base),
     };
     word(b, at, num as u32);
     word(b, at + 4, den);
-    Ok(())
 }
 
 /// The pixel aspect ratio as AE keeps it: a fraction (4:3 HDV is 4/3, not
@@ -257,10 +266,8 @@ struct Timing {
 }
 impl Timing {
     fn ticks(self, seconds: f64) -> Result<u32> {
+        // One later than AE has is as late as there is room for.
         let ticks = (seconds * f64::from(self.base)).round();
-        if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&ticks) {
-            return Err(format_error("time out of range"));
-        }
         Ok(ticks as i32 as u32)
     }
     fn local(self, seconds: f64) -> Result<u32> {
@@ -289,7 +296,10 @@ impl Timing {
 struct Index<'a> {
     // In a pair of projections, unchanged sources and property groups are
     // owned entirely by the original RIFX tree. They need no encoder.
-    peers: HashMap<u32, &'a PrimTree>,
+    /// Whether to mark what cannot be written ([`MARK`]) instead of failing.
+    marks: bool,
+    /// The id of a footage item for layers whose source is not there.
+    missing: Option<u32>,
     ids: HashMap<String, u32>,
     trees: HashMap<String, &'a PrimTree>,
     folders: HashMap<String, Vec<String>>,
@@ -297,48 +307,204 @@ struct Index<'a> {
     /// What effects are written from.
     defs: &'a Definitions<'a>,
 }
+/// The items and layers of `doc` by path: what has an id of AE's.
+fn numbered_prims(doc: &Interchange) -> Vec<(String, &PrimTree)> {
+    let mut paths = Vec::new();
+    for group in ["comps", "assets", "folders"] {
+        for t in children(&doc.prims, group) {
+            let path = format!("/{group}/{}", t.name);
+            for l in children(&t.children, "layers") {
+                paths.push((format!("{path}/layers/{}", l.name), l));
+            }
+            paths.push((path, t));
+        }
+    }
+    paths
+}
+
+/// AE's id of each: its own (of two with the same, a copy, the one `known`
+/// to have it), the one its path is `known` by, or a new one from `free` on.
+/// Then the next free one.
+fn assign(
+    paths: &[(String, &PrimTree)],
+    known: &HashMap<String, u32>,
+    free: u32,
+) -> (HashMap<String, u32>, u32) {
+    let own = |t: &PrimTree| {
+        let id = number(t, bae_model::AE_ID, number(t, "ae:id", 0.)) as u32;
+        (1..i32::MAX as u32).contains(&id).then_some(id)
+    };
+    let mut ids: HashMap<String, u32> = HashMap::new();
+    let mut used = std::collections::HashSet::new();
+    let mut take = |path: &String, id: Option<u32>| {
+        if let Some(id) = id
+            && !ids.contains_key(path)
+            && used.insert(id)
+        {
+            ids.insert(path.clone(), id);
+        }
+    };
+    for (path, t) in paths {
+        take(path, own(t).filter(|id| known.get(path) == Some(id)));
+    }
+    for (path, t) in paths {
+        take(path, own(t));
+    }
+    for (path, t) in paths {
+        take(path, known.get(path).copied().filter(|_| own(t).is_none()));
+    }
+    let mut next = used.iter().max().map_or(1, |id| id + 1).max(free);
+    for (path, _) in paths {
+        if !ids.contains_key(path) {
+            ids.insert(path.clone(), next);
+            next += 1;
+        }
+    }
+    (ids, next)
+}
+
+/// `doc` with an id of AE's for everything that has one in an `.aep`: what is
+/// written with them can be found in the file again ([`encode_edits`]).
+/// `before`: the project as it was written or read last, and that file.
+pub fn with_ids(mut doc: Interchange, before: Option<(&Interchange, &[u8])>) -> Interchange {
+    let (known, free) = before.map_or_else(
+        || (HashMap::new(), 1),
+        |(before, file)| {
+            let (known, _) = assign(&numbered_prims(before), &HashMap::new(), 1);
+            (known, super::update::last_id(file).saturating_add(1))
+        },
+    );
+    show_missing(&mut doc);
+    let (ids, _) = assign(&numbered_prims(&doc), &known, free);
+    let set = |t: &mut PrimTree, path: &str| {
+        if let Some(id) = ids.get(path) {
+            let id = AttrSpec::with_value(Value::Int(i64::from(*id)));
+            t.spec.attrs.remove(bae_model::AE_ID);
+            t.spec.attrs.insert("ae:id".to_owned(), id);
+        }
+    };
+    for group in &mut doc.prims {
+        for t in &mut group.children {
+            let path = format!("/{}/{}", group.name, t.name);
+            set(t, &path);
+            let layers = t.children.iter_mut().filter(|c| c.name == "layers");
+            for l in layers.flat_map(|c| &mut c.children) {
+                set(l, &format!("{path}/layers/{}", l.name));
+            }
+        }
+    }
+    doc
+}
+
+/// Whether `layer` is of footage that is not in the project (any more).
+fn is_lost(layer: &PrimTree, there: &std::collections::HashSet<String>) -> bool {
+    needs_source(string(layer, "kind").unwrap_or("solid"))
+        && reference(layer, "source").is_none_or(|s| !there.contains(s))
+}
+
+/// Give the layers of `doc` whose footage is not there a placeholder.
+fn show_missing(doc: &mut Interchange) {
+    let there = numbered_prims(doc).into_iter().map(|(p, _)| p).collect();
+    let missing = missing_footage();
+    let path = bae_model::PrimPath::new(&format!("/assets/{}", missing.name));
+    let source = AttrSpec::with_value(Value::PrimRef(path.expect("a valid name")));
+    let mut any = false;
+    let comps = doc.prims.iter_mut().filter(|t| t.name == "comps");
+    for comp in comps.flat_map(|t| &mut t.children) {
+        let layers = comp.children.iter_mut().filter(|c| c.name == "layers");
+        for layer in layers.flat_map(|c| &mut c.children) {
+            if is_lost(layer, &there) {
+                layer.spec.attrs.insert("source".into(), source.clone());
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return;
+    }
+    if !doc.prims.iter().any(|t| t.name == "assets") {
+        doc.prims.push(PrimTree {
+            name: "assets".into(),
+            spec: bae_model::PrimSpec::default(),
+            children: Vec::new(),
+        });
+    }
+    let mut assets = doc.prims.iter_mut().filter(|t| t.name == "assets");
+    assets.next().expect("there").children.push(missing);
+}
+
 impl<'a> Index<'a> {
-    fn new(doc: &'a Interchange, defs: &'a Definitions<'a>) -> Result<Self> {
+    /// `missing`: an item to show for sources that are not there; `known` and
+    /// `free`: see [`assign`].
+    fn new(
+        doc: &'a Interchange,
+        defs: &'a Definitions<'a>,
+        missing: &'a PrimTree,
+        known: &HashMap<String, u32>,
+        free: u32,
+    ) -> Self {
         let mut index = Index {
-            peers: HashMap::new(),
+            marks: false,
+            missing: None,
             ids: HashMap::new(),
             trees: HashMap::new(),
             folders: HashMap::new(),
-            next: 1,
+            next: free,
             defs,
         };
-        let mut paths = Vec::new();
-        let mut used = std::collections::HashSet::new();
-        for group in ["comps", "assets", "folders"] {
-            for t in children(&doc.prims, group) {
-                let path = format!("/{group}/{}", t.name);
-                let folder = reference(t, "ae:parentFolder").unwrap_or("");
-                index
-                    .folders
-                    .entry(folder.to_owned())
-                    .or_default()
-                    .push(path.clone());
-                for l in children(&t.children, "layers") {
-                    paths.push((format!("{path}/layers/{}", l.name), l));
-                }
-                paths.push((path, t));
-            }
+        let mut paths = numbered_prims(doc);
+        for (path, t) in paths.iter().filter(|(p, _)| !p.contains("/layers/")) {
+            let folder = reference(t, "ae:parentFolder").unwrap_or("");
+            let folder = index.folders.entry(folder.to_owned()).or_default();
+            folder.push(path.clone());
         }
-        for (path, t) in &paths {
-            let id = number(t, bae_model::AE_ID, number(t, "ae:id", 0.)) as u32;
-            if id > 0 && id < i32::MAX as u32 && used.insert(id) {
-                index.ids.insert(path.clone(), id);
-                index.next = index.next.max(id + 1);
-            }
+        // Layers of footage that is not there (any more) show a placeholder.
+        let there = paths.iter().map(|(p, _)| p.clone()).collect();
+        let lost =
+            |(path, t): &(String, &PrimTree)| path.contains("/layers/") && is_lost(t, &there);
+        let missing_path = format!("/assets/{}", missing.name);
+        if paths.iter().any(lost) {
+            let top = index.folders.entry(String::new()).or_default();
+            top.push(missing_path.clone());
+            paths.push((missing_path.clone(), missing));
         }
-        for (path, t) in paths {
-            if !index.ids.contains_key(&path) {
-                let id = index.allocate()?;
-                index.ids.insert(path.clone(), id);
-            }
-            index.trees.insert(path, t);
-        }
-        Ok(index)
+        (index.ids, index.next) = assign(&paths, known, free);
+        index.trees = paths.into_iter().collect();
+        index.missing = index.ids.get(&missing_path).copied();
+        index
+    }
+    /// By the layers' ids: what AE's defaults of a layer go by, the size of the
+    /// comp it is in, its source's id, name and size, what it publishes, and a
+    /// camera's zoom; by items' the file, which AE names footage by, and the
+    /// order of what a comp publishes.
+    fn surroundings(&self) -> HashMap<u32, Vec<Option<String>>> {
+        let size = |path: &str| {
+            let of = |k| {
+                let v = value(self.trees.get(path)?, k)?;
+                Some(format!("{v:?}"))
+            };
+            ["width", "height", "pixel_aspect"].map(of)
+        };
+        let things = self.trees.iter().filter_map(|(path, t)| {
+            let id = *self.ids.get(path)?;
+            let Some((comp, _)) = path.split_once("/layers/") else {
+                let file = string(t, "file:original").map(str::to_owned);
+                return Some((id, vec![file, Some(published(t, false))]));
+            };
+            let source = reference(t, "source").unwrap_or("");
+            let zoom = names::encode_names(&["ADBE Camera Options Group", "ADBE Camera Zoom"]);
+            let mut of = vec![
+                self.ids.get(source).map(u32::to_string),
+                self.trees.get(source).map(|s| name(s).to_owned()),
+                t.spec.attrs.get(&zoom).map(|a| format!("{a:?}")),
+            ];
+            of.extend(size(comp));
+            of.extend(size(source));
+            // The names and the order of what a comp publishes.
+            of.push(self.trees.get(source).map(|s| published(s, true)));
+            Some((id, of))
+        });
+        things.collect()
     }
     fn allocate(&mut self) -> Result<u32> {
         if self.next >= i32::MAX as u32 {
@@ -348,15 +514,30 @@ impl<'a> Index<'a> {
         self.next += 1;
         Ok(id)
     }
-    fn link(&self, t: &PrimTree, key: &str) -> Result<u32> {
-        match reference(t, key) {
-            Some(p) => self
-                .ids
-                .get(p)
-                .copied()
-                .ok_or_else(|| format_error(format!("unresolved {key}: {p}"))),
-            None => Ok(0),
+    /// What `write` adds to `out`, the property `name`; a mark of `what` it is
+    /// in its place when it cannot be written and the file may have it.
+    fn or_mark(
+        &self,
+        out: &mut Chunks,
+        name: &str,
+        what: &dyn std::fmt::Debug,
+        write: impl FnOnce(&mut Chunks) -> Result<()>,
+    ) -> Result<()> {
+        let start = out.0.len();
+        match write(out) {
+            Err(_) if self.marks => {
+                out.0.truncate(start);
+                out.mark(name, b"tdgp", what);
+                Ok(())
+            }
+            done => done,
         }
+    }
+    /// The id of what `key` of `t` refers to; 0 for nothing, or for what is
+    /// not there any more.
+    fn link(&self, t: &PrimTree, key: &str) -> u32 {
+        let target = reference(t, key).and_then(|p| self.ids.get(p));
+        target.copied().unwrap_or(0)
     }
     /// What a tracker's motion goes to: a layer (its id), or an effect of it
     /// (its number in the layer's effects).
@@ -405,14 +586,14 @@ impl<'a> Index<'a> {
                 }
                 _ => 1,
             };
-            header[58] = number(t, "label", 0.) as u8;
+            header[58] = label(t, 0.);
             item.leaf(b"iide", &id.to_le_bytes());
             item.leaf(b"idpc", &[0; 8]);
             item.leaf(b"idta", &header);
             // Footage named after its file has no name of its own in AE
             // (AE names a sequence after its frames: `frame_[0010-0019].png`).
             let file_name = string(t, "file:original").map(|p| split_path(p).1);
-            item.text(if ty == 7 && file_name == Some(name(t)) {
+            item.text(if ty == 7 && file_name == Some(name(t)) && !self.marks {
                 ""
             } else {
                 name(t)
@@ -425,10 +606,6 @@ impl<'a> Index<'a> {
                     item.list(b"Sfdr", sub);
                 }
                 4 => self.comp(&p, t, &mut item)?,
-                _ if self
-                    .peers
-                    .get(&id)
-                    .is_some_and(|p| p.spec.attrs == t.spec.attrs) => {}
                 _ => asset(t, id, &mut item)?,
             }
             // AE does not save a project whose footage items and comps
@@ -449,25 +626,25 @@ impl<'a> Index<'a> {
         Ok(())
     }
     fn comp(&mut self, path: &str, t: &PrimTree, out: &mut Chunks) -> Result<()> {
-        let (w, h) = size(t)?;
+        let (w, h) = size(t);
         let rate = match value(t, "frame_rate") {
             Some(Value::FrameRate(r)) => *r,
             _ => FrameRate::FPS_30,
         };
         // AE 26 takes compositions of 1–999 fps (AE CS6 stopped at 99).
-        if !(1.0..=999.).contains(&rate.as_f64()) {
-            return Err(format_error("invalid frame rate"));
-        }
+        let rate = match rate.as_f64() {
+            fps if fps < 1. => FrameRate::from_fps(1.),
+            fps if fps > 999. => FrameRate::from_fps(999.),
+            _ => rate,
+        };
         let factor = (32000 / rate.num).clamp(1, 1024);
         let clock = Timing {
             base: rate.num * factor,
             start: 0.,
             stretch: 100.,
         };
-        let duration = time(t, "duration", 0.);
-        if duration <= 0. {
-            return Err(format_error("invalid comp duration"));
-        }
+        // A frame at least.
+        let duration = time(t, "duration", 0.).max(1. / rate.as_f64());
         let mut data = [0; 204];
         // The resolution: steps across and down (Full: 1, 1).
         let [rx, ry] = match value(t, "ae:resolutionFactor") {
@@ -512,7 +689,7 @@ impl<'a> Index<'a> {
         if start_timecode == 0. {
             word(&mut data, 168, 1);
         } else {
-            time_pair(&mut data, 164, start_timecode, clock.base)?;
+            time_pair(&mut data, 164, start_timecode, clock.base);
         }
         word(&mut data, 172, number(t, "shutter_angle", 180.) as u32);
         word(&mut data, 176, 360);
@@ -626,33 +803,29 @@ impl<'a> Index<'a> {
     ) -> Result<Chunks> {
         let mut out = Chunks::default();
         let mut ld = [0; 164];
-        let source = self.link(t, "source")?;
         let kind = string(t, "kind").unwrap_or("solid");
+        let source = match (self.link(t, "source"), self.missing) {
+            (0, Some(missing)) if needs_source(kind) => missing,
+            (id, _) => id,
+        };
         // Cameras and lights: no source, no audio or video switches.
         let av = !matches!(kind, "camera" | "light");
-        let peer = self
-            .peers
-            .get(&id)
-            .copied()
-            .filter(|p| string(p, "kind") == string(t, "kind"));
-        if peer.is_none()
-            && !matches!(kind, "text" | "shape" | "camera" | "light")
-            && (!matches!(
-                kind,
-                "solid" | "footage" | "audio" | "null" | "adjustment" | "pre_comp"
-            ) || source == 0)
-        {
-            return Err(format_error(format!(
-                "unsupported layer {} ({kind})",
-                name(t)
-            )));
-        }
-        if let Some(extra) = t
-            .children
-            .iter()
-            .find(|g| check::unknown_content(g) && !peer.is_some_and(|p| p.children.contains(g)))
-        {
-            return Err(format_error(format!("unsupported group {}", extra.name)));
+        // What a new file cannot have, the one it is from can.
+        let mut unknown = Chunks::default();
+        let known = matches!(kind, "text" | "shape" | "camera" | "light") || needs_source(kind);
+        let extra = t.children.iter().find(|g| check::unknown_content(g));
+        let what = if !known {
+            Some(format!("layer {} ({kind})", name(t)))
+        } else {
+            extra.map(|g| format!("group {}", g.name))
+        };
+        match what {
+            Some(_) if self.marks => {
+                let content = extra.map_or_else(|| kind.to_owned(), |g| format!("{g:?}"));
+                unknown.mark("", b"tdgp", &content);
+            }
+            Some(what) => return Err(format_error(format!("unsupported {what}"))),
+            None => {}
         }
         let timing = Timing {
             start: time(t, "start_time", 0.),
@@ -676,14 +849,14 @@ impl<'a> Index<'a> {
         // As exact fractions, as AE keeps them: a source's length need not
         // fall on the comp's ticks (ten frames at 29.97 are 1000/2997 s).
         let local = |seconds: f64| (seconds - timing.start) * 100. / timing.stretch;
-        time_pair(&mut ld, 12, timing.start, clock.base)?;
-        time_pair(&mut ld, 20, local(time(t, "in_point", 0.)), clock.base)?;
+        time_pair(&mut ld, 12, timing.start, clock.base);
+        time_pair(&mut ld, 20, local(time(t, "in_point", 0.)), clock.base);
         time_pair(
             &mut ld,
             28,
             local(time(t, "out_point", duration)),
             clock.base,
-        )?;
+        );
         ld[38] = if kind == "null" { 128 } else { 0 };
         match string(t, "auto_orient") {
             Some("along_path") => ld[38] |= 1,
@@ -758,19 +931,18 @@ impl<'a> Index<'a> {
             // A light's source is none, a camera's 0.
             word(&mut ld, 40, if kind == "light" { u32::MAX } else { 0 });
         }
-        ld[61] = number(
+        ld[61] = label(
             t,
-            "label",
             match kind {
                 "camera" => 4.,
                 "light" => 6.,
                 _ => 1.,
             },
-        ) as u8;
+        );
         // A layer named after its source has no name of its own in AE (it
         // shows the source's, as a sequence's `frame_[0010-0019].png`).
         let own_name = match reference(t, "source").and_then(|p| self.trees.get(p)) {
-            Some(src) if name(src) == name(t) => "",
+            Some(src) if name(src) == name(t) && !self.marks => "",
             _ => name(t),
         };
         fixed(&mut ld[64..96], own_name);
@@ -792,28 +964,23 @@ impl<'a> Index<'a> {
             ld[151] = 1;
             double(&mut ld, 152, CAMERA_152);
         }
-        word(&mut ld, 132, self.link(t, "parent")?);
-        word(&mut ld, 160, self.link(t, "track_matte_layer")?);
+        word(&mut ld, 132, self.link(t, "parent"));
+        word(&mut ld, 160, self.link(t, "track_matte_layer"));
         out.leaf(b"ldta", &ld);
         out.text(own_name);
         let mut root = Chunks::group("");
         let mut transform = Chunks::group("-_0_/-");
         let (w, h) = match reference(t, "source") {
             Some(_) if kind == "audio" => (1, 1),
-            Some(p) => size(self.trees[p])?,
+            Some(p) => self.trees.get(p).map_or((1, 1), |t| size(t)),
             None => (1, 1),
         };
-        let same_clock = peer.is_some_and(|p| {
-            time(p, "start_time", 0.) == timing.start
-                && number(p, "stretch", 100.) == timing.stretch
-        });
-        let changed = |key: &str| {
-            !same_clock
-                || peer.is_none_or(|p| children(&p.children, key) != children(&t.children, key))
-        };
-        if changed("markers") {
-            root.markers(t, timing)?;
-        }
+        self.or_mark(
+            &mut root,
+            "ADBE Marker",
+            &children(&t.children, "markers"),
+            |root| root.markers(t, timing),
+        )?;
         // Time Remapping, when on (AE keeps it hidden on every layer).
         let remap = names::encode_names(&["ADBE Time Remapping"]);
         if flag(t, "time_remap_enabled", false)
@@ -821,57 +988,63 @@ impl<'a> Index<'a> {
         {
             root.property("ADBE Time Remapping", a, timing, [1.; 3])?;
         }
-        if changed("masks") {
-            root.masks(t, timing, [w.into(), h.into()])?;
-        }
-        if changed(trackers::FOLDER) {
-            root.trackers(t, timing, id, &|p| self.tracker_target(p))?;
-        }
+        self.or_mark(
+            &mut root,
+            "ADBE Mask Parade",
+            &children(&t.children, "masks"),
+            |root| root.masks(t, timing, [w.into(), h.into()]),
+        )?;
+        self.or_mark(
+            &mut root,
+            "ADBE MTrackers",
+            &children(&t.children, trackers::FOLDER),
+            |root| root.trackers(t, timing, id, &|p| self.tracker_target(p)),
+        )?;
         // Effects' points are a fraction of the source's size (the comp's
         // for text, shapes and collapsed layers).
         let collapsed = flag(t, "collapse_transformation", false);
         let sourced = kind != "audio" && !bae_model::effect::effects_in_comp_space(kind, collapsed);
         let fx_size = match reference(t, "source").filter(|_| sourced) {
-            Some(p) => size(self.trees[p])?,
+            Some(p) => self.trees.get(p).map_or((1, 1), |t| size(t)),
             _ => comp_size,
         };
-        if changed("effects") {
-            // Layers by their id.
-            let layer_id = |p: &str| self.ids.get(p).copied();
-            root.effects(
-                t,
-                timing,
-                id,
-                (
-                    [
-                        f64::from(fx_size.0),
-                        f64::from(fx_size.1),
-                        f64::from(fx_size.1),
-                    ],
-                    sourced,
-                ),
-                &layer_id,
-                self.defs,
+        let attrs = |prefix: &str| -> Vec<_> {
+            let of = |(k, _): &(&String, _)| k.starts_with(prefix);
+            t.spec.attrs.iter().filter(of).collect()
+        };
+        // Layers by their id.
+        let layer_id = |p: &str| self.ids.get(p).copied();
+        root.effects(
+            t,
+            timing,
+            id,
+            (
+                [
+                    f64::from(fx_size.0),
+                    f64::from(fx_size.1),
+                    f64::from(fx_size.1),
+                ],
+                sourced,
+            ),
+            &layer_id,
+            self.defs,
+            self.marks,
+        )?;
+        if kind == "shape" {
+            self.or_mark(
+                &mut root,
+                "ADBE Root Vectors Group",
+                &children(&t.children, "contents"),
+                |root| root.vectors(t, timing, true),
             )?;
         }
-        if kind == "shape" && changed("contents") {
-            root.vectors(t, timing, true)?;
-        }
-        if kind == "text"
-            && (changed("animators")
-                || peer.is_none_or(|p| {
-                    let text = |k: &str| k.starts_with("ae:ADBE_Text_");
-                    t.spec
-                        .attrs
-                        .iter()
-                        .any(|(k, v)| text(k) && p.spec.attrs.get(k) != Some(v))
-                        || p.spec
-                            .attrs
-                            .keys()
-                            .any(|k| text(k) && !t.spec.attrs.contains_key(k))
-                }))
-        {
-            root.text_layer(t, timing, id)?;
+        if kind == "text" {
+            self.or_mark(
+                &mut root,
+                "ADBE Text Properties",
+                &(attrs("ae:ADBE_Text_"), children(&t.children, "animators")),
+                |root| root.text_layer(t, timing, id),
+            )?;
         }
         for &mn in TRANSFORM {
             let key = names::encode_names(&["ADBE Transform Group", mn]);
@@ -938,10 +1111,63 @@ impl<'a> Index<'a> {
                 root.subgroup(mn, group);
             }
         }
-        self.overrides(t, timing, id, &mut root)?;
+        self.or_mark(
+            &mut root,
+            "ADBE Layer Overrides",
+            &attrs("essential:"),
+            |root| self.overrides(t, timing, id, root),
+        )?;
+        root.0.extend(unknown.0);
         out.list(b"tdgp", root.end());
         out.list(b"Gide", guides());
         Ok(out)
+    }
+}
+
+/// What comp `t` publishes, in order, with the names if `named` (a comment is
+/// its text, which AE keeps apart from its name).
+fn published(t: &PrimTree, named: bool) -> String {
+    fn list(entries: &[PrimTree], named: bool, out: &mut String) {
+        for e in entries {
+            let property = e.spec.prim_type.as_ref();
+            let property = property.is_some_and(|t| t.as_str() == "EssentialProperty");
+            out.push_str(&e.name);
+            if named && property {
+                out.push_str(name(e));
+            }
+            out.push('(');
+            list(&e.children, named, out);
+            out.push(')');
+        }
+    }
+    let mut out = String::new();
+    list(children(&t.children, "essential"), named, &mut out);
+    out
+}
+
+/// The label's number: AE has 16, and does not open a file with another.
+fn label(t: &PrimTree, default: f64) -> u8 {
+    number(t, "label", default).clamp(0., 16.) as u8
+}
+
+/// Whether a layer of `kind` shows a footage item or a comp.
+fn needs_source(kind: &str) -> bool {
+    matches!(
+        kind,
+        "solid" | "footage" | "audio" | "null" | "adjustment" | "pre_comp"
+    )
+}
+
+/// The item for layers whose source is not there: AE's placeholder.
+fn missing_footage() -> PrimTree {
+    let mut spec = bae_model::PrimSpec::def(PrimType::ASSET);
+    let mut set = |k: &str, v| spec.attrs.insert(k.to_owned(), AttrSpec::with_value(v));
+    set("name", Value::String("Missing".into()));
+    set("kind", Value::Enum("placeholder".into()));
+    PrimTree {
+        name: "BAE_missing_footage".into(),
+        spec,
+        children: Vec::new(),
     }
 }
 
@@ -1455,7 +1681,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let (w, h) = if !flag(t, "has_video", true) {
         (0, 0)
     } else {
-        size(t).unwrap_or((1920, 1080))
+        size(t)
     };
     let file = string(t, "file:original").filter(|f| !f.is_empty());
     let after = |out: &mut Chunks| {
@@ -1722,13 +1948,15 @@ pub fn encode(doc: &Interchange, defs: &dyn EffectDefs) -> Result<Vec<u8>> {
         return Err(Error::NotWritable(problems));
     }
     let defs = Definitions::new(doc, defs);
-    let index = Index::new(doc, &defs)?;
+    let missing = missing_footage();
+    let index = Index::new(doc, &defs, &missing, &HashMap::new(), 1);
     let effects = index.effect_definitions()?;
     essential::define_effects(encode_index(doc, index)?, effects)
 }
 
-/// Unchanged effect streams, assets and text runs can contain opaque data.
-/// Do not require them to be re-encodable just to change another field.
+/// `original`, which was opened as `before`, with the changes since: `after`.
+/// What the file has that BAE cannot write (an effect's own data) stays where
+/// it is not changed ([`MARK`]).
 pub fn encode_edits(
     original: &[u8],
     before: &Interchange,
@@ -1739,20 +1967,31 @@ pub fn encode_edits(
         Definitions::new(before, defs),
         Definitions::new(after, defs),
     );
-    let mut old = Index::new(before, &was)?;
-    let mut new = Index::new(after, &is)?;
-    for (path, tree) in &new.trees {
-        old.peers.insert(new.ids[path], tree);
-    }
-    for (path, tree) in &old.trees {
-        new.peers.insert(old.ids[path], tree);
-    }
+    let missing = missing_footage();
+    // Past all the file has: BAE does not know of all of it.
+    let free = super::update::last_id(original).saturating_add(1);
+    let mut old = Index::new(before, &was, &missing, &HashMap::new(), 1);
+    let mut new = Index::new(after, &is, &missing, &old.ids, free);
+    (old.marks, new.marks) = (true, true);
     let effects = new.effect_definitions()?;
-    let edited = super::patch(
+    // What is in other surroundings than it was: what AE left out of it is
+    // something else now.
+    let were = old.surroundings();
+    let fill = new
+        .surroundings()
+        .into_iter()
+        .filter(|(id, now)| were.get(id).is_some_and(|was| was != now))
+        .map(|(id, _)| id)
+        .collect();
+    let edited = super::update::patch_filled(
         original,
         &encode_index(before, old)?,
         &encode_index(after, new)?,
+        &fill,
     )?;
+    if edited.windows(MARK.len()).any(|w| w == MARK) {
+        return Err(format_error("a changed part cannot be written"));
+    }
     essential::define_effects(edited, effects)
 }
 
@@ -1872,7 +2111,7 @@ mod tests {
     fn layer_times_are_exact_fractions_as_in_ae() {
         let pair = |seconds: f64| {
             let mut b = [0; 8];
-            super::time_pair(&mut b, 0, seconds, 30720).unwrap();
+            super::time_pair(&mut b, 0, seconds, 30720);
             (
                 i32::from_be_bytes(b[..4].try_into().unwrap()),
                 u32::from_be_bytes(b[4..].try_into().unwrap()),

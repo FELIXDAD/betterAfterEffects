@@ -463,6 +463,10 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("a layer of kind {kind}", "{kind} 类型的图层"),
     (
+        "Not all of the project would be in the AE file, so it was not saved: {what}. Save it as a .bae project.",
+        "AE 项目文件里会缺少内容，所以没有保存：{what}。请存成 .bae 项目。",
+    ),
+    (
         "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
         "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
     ),

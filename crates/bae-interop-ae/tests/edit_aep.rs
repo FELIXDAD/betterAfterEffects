@@ -1,0 +1,822 @@
+//! Any change goes into the `.aep` it was opened from: each project from AE
+//! in `tests/aep` is opened, changed at random (attributes set, changed,
+//! keyed, given expressions and removed; items, layers, effects, masks and
+//! shapes copied, deleted, moved and renamed) and put back into its file
+//! (`aep::encode_edits`). Read again it is what the same project written as a
+//! new file is.
+//!
+//! The same seed makes the same changes. `BAE_EDIT_SEEDS=1..20`,
+//! `BAE_EDIT_STEPS=300`, `BAE_EDIT_EACH=1` (check after each),
+//! `BAE_EDIT_ONLY=t7` for more; `BAE_NEW_AEP_OUT=<folder>` keeps the files,
+//! for After Effects to open.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use bae_interop_ae::{Interchange, aep, export};
+use bae_model::{
+    AttrSpec, AuthorId, Ease, EffectDef, Interpolation, Keyframe, Op, PrimPath, PrimTree, PrimType,
+    Stage, Time, Value, ValueType, schema,
+};
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        // SplitMix64.
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+    fn of<T: Clone>(&mut self, all: &[T]) -> Option<T> {
+        (!all.is_empty()).then(|| all[self.below(all.len())].clone())
+    }
+    /// A number of three digits after the point.
+    fn number(&mut self, lo: f64, hi: f64) -> f64 {
+        let v = lo + (hi - lo) * self.below(100_001) as f64 / 100_000.0;
+        (v * 1000.0).round() / 1000.0
+    }
+}
+
+struct Project {
+    stage: Stage,
+    author: AuthorId,
+    defs: std::sync::Arc<std::collections::HashMap<String, EffectDef>>,
+}
+
+impl Project {
+    fn open(
+        bytes: &[u8],
+        defs: &std::sync::Arc<std::collections::HashMap<String, EffectDef>>,
+    ) -> Self {
+        // Nothing of the footage is there, wherever this runs.
+        let path = Path::new("/nonexistent/x.aep");
+        let doc = aep::read_aep(bytes, "x.aep").unwrap();
+        let mut stage = Stage::new();
+        let lookup = |m: &str| defs.get(m).cloned();
+        bae_interop_ae::open_document_into(&doc, path, &mut stage, &lookup).unwrap();
+        Project {
+            stage,
+            author: AuthorId::new("user:test").unwrap(),
+            defs: defs.clone(),
+        }
+    }
+
+    fn export(&self) -> Interchange {
+        export::export(&self.stage, &Default::default())
+    }
+
+    fn prims(&self) -> Vec<PrimPath> {
+        let mut all = vec![];
+        let mut next = vec![PrimPath::root()];
+        while let Some(p) = next.pop() {
+            let children = self.stage.children(&p);
+            next.extend(children.iter().cloned());
+            all.extend(children);
+        }
+        all.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        all
+    }
+
+    /// One change at random: what it was, or `None` when the stage does not
+    /// take it.
+    fn change(&mut self, rng: &mut Rng) -> Option<String> {
+        let path = rng.of(&self.prims())?;
+        let ops = self.ops(&path, rng)?;
+        let what = format!("{ops:?}");
+        self.stage
+            .transact(&self.author, "Change", |tx| {
+                ops.into_iter().try_for_each(|op| tx.apply(op))
+            })
+            .ok()
+            .map(|_| what.chars().take(400).collect())
+    }
+
+    fn ops(&self, path: &PrimPath, rng: &mut Rng) -> Option<Vec<Op>> {
+        let view = self.stage.prim(path)?;
+        let ty = view.prim_type()?.clone();
+        // A thing in a list of like things: a layer, an effect, a mask.
+        let parent = path.parent()?;
+        let siblings = self.stage.children(&parent);
+        let listed = !matches!(ty.as_str(), "Project" | "Scope")
+            && self
+                .stage
+                .prim(&parent)
+                .is_some_and(|p| p.prim_type().is_none_or(|t| t.as_str() == "Scope"));
+        let choice = rng.below(100);
+        if listed && choice < 5 && !self.used(path) {
+            return Some(vec![Op::DeletePrim { path: path.clone() }]);
+        }
+        if listed && choice < 10 && siblings.len() > 1 {
+            return Some(vec![Op::MovePrim {
+                from: path.clone(),
+                to: path.clone(),
+                index: Some(rng.below(siblings.len())),
+            }]);
+        }
+        // A layer into another comp (as Pre-compose does), an item into
+        // another folder.
+        if choice < 13 && matches!(ty.as_str(), "Layer" | "Asset" | "Comp") {
+            let all = self.prims();
+            let holds = |p: &&PrimPath| {
+                let view = self.stage.prim(p).unwrap();
+                let of = view.prim_type().map(|t| t.as_str().to_owned());
+                if ty.as_str() == "Layer" {
+                    p.name() == "layers" && **p != parent
+                } else {
+                    of.as_deref() == Some("Folder")
+                }
+            };
+            // Not a comp into itself.
+            if view.value("kind").and_then(Value::as_str) == Some("pre_comp") {
+                return None;
+            }
+            let there: Vec<_> = all.iter().filter(holds).cloned().collect();
+            let to = rng.of(&there)?;
+            let to = to.child(&format!("Moved_{}", rng.below(1_000_000))).ok()?;
+            if !to.as_str().starts_with(&format!("{path}/")) && !self.used(path) {
+                let mut ops = vec![];
+                let mut to = to;
+                // Half of the time into a new one.
+                if rng.below(2) == 0 {
+                    let new = format!("New_{}", rng.below(1_000_000));
+                    let new = PrimPath::root().child(&new).ok()?;
+                    let prim_type = if ty.as_str() == "Layer" {
+                        PrimType::COMP
+                    } else {
+                        PrimType::FOLDER
+                    };
+                    let mut spec = bae_model::PrimSpec::def(prim_type);
+                    let mut children = vec![];
+                    to = new.child(to.name()).ok()?;
+                    if ty.as_str() == "Layer" {
+                        let comp = self.tree(&parent.parent()?)?;
+                        spec.attrs = comp.spec.attrs;
+                        spec.attrs.remove(bae_model::AE_ID);
+                        children.push(PrimTree {
+                            name: "layers".into(),
+                            spec: bae_model::PrimSpec::def(PrimType::new("Scope")),
+                            children: vec![],
+                        });
+                        to = new.child("layers").ok()?.child(to.name()).ok()?;
+                    }
+                    let tree = PrimTree {
+                        name: new.name().to_owned(),
+                        spec,
+                        children,
+                    };
+                    ops.push(Op::RestorePrim {
+                        path: new,
+                        tree,
+                        index: None,
+                    });
+                }
+                ops.push(Op::MovePrim {
+                    from: path.clone(),
+                    to,
+                    index: None,
+                });
+                return Some(ops);
+            }
+        }
+        if listed && choice < 18 {
+            let mut tree = self.tree(path)?;
+            forget_ids(&mut tree);
+            let copy = parent
+                .child(&format!("Copy_{}", rng.below(1_000_000)))
+                .ok()?;
+            return Some(vec![Op::RestorePrim {
+                path: copy,
+                tree,
+                index: Some(rng.below(siblings.len() + 1)),
+            }]);
+        }
+        let kind = view
+            .value("kind")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let defs: Vec<_> = schema::attr_defs(&ty)
+            .into_iter()
+            .filter(|d| {
+                let of_kind = |k: &String| d.kinds.is_empty() || d.kinds.contains(&k.as_str());
+                kind.as_ref().is_none_or(of_kind) && !FIXED.contains(&d.name)
+            })
+            .collect();
+        let held: Vec<String> = view
+            .attr_names()
+            .into_iter()
+            .filter(|a| !FIXED.contains(a) && !a.starts_with("ae:"))
+            .map(str::to_owned)
+            .collect();
+        // What is there, or anything the schema has.
+        let attr = if rng.below(2) == 0 {
+            rng.of(&held)?
+        } else {
+            rng.of(&defs)?.name.to_owned()
+        };
+        let def = schema::attr_def(&ty, &attr);
+        let spec: AttrSpec = view.attr(&attr).cloned().unwrap_or_default();
+        let set = |value| Op::SetValue {
+            path: path.clone(),
+            attr: attr.clone(),
+            value,
+        };
+        let key_ops = |spec: &AttrSpec| -> Vec<Op> {
+            let remove = |time: &Time| Op::RemoveKeyframe {
+                path: path.clone(),
+                attr: attr.clone(),
+                time: *time,
+            };
+            spec.keyframes.keys().map(remove).collect()
+        };
+        let now = spec
+            .value
+            .clone()
+            .or_else(|| spec.keyframes.values().next().map(|k| k.value.clone()));
+        let choice = rng.below(100);
+        if choice < 12 && spec != AttrSpec::default() {
+            // Back to its default.
+            let mut ops = key_ops(&spec);
+            ops.push(set(None));
+            if spec.expression.is_some() {
+                ops.push(Op::SetExpression {
+                    path: path.clone(),
+                    attr: attr.clone(),
+                    expression: None,
+                });
+            }
+            return Some(ops);
+        }
+        let value = |rng: &mut Rng| match (&now, def) {
+            (Some(v), _) => another(v, def.map_or(&[], |d| d.options), rng),
+            (None, Some(d)) => fresh(d, rng),
+            _ => None,
+        };
+        let animatable = def.map_or(attr.starts_with("param:"), |d| d.animatable);
+        if animatable && choice < 45 {
+            // Two keyframes, or one more.
+            let at = |rng: &mut Rng| Time::from_seconds(rng.below(100) as f64 / 25.0);
+            let interp = [
+                Interpolation::Linear,
+                Interpolation::Bezier,
+                Interpolation::Hold,
+            ];
+            let count = if spec.keyframes.is_empty() { 2 } else { 1 };
+            let mut ops = vec![];
+            for _ in 0..count {
+                let value = value(rng)?;
+                let mut key = Keyframe::linear(value);
+                key.interp_in = rng.of(&interp)?;
+                key.interp_out = rng.of(&interp)?;
+                if rng.below(3) == 0 {
+                    let ease = Ease {
+                        speed: rng.number(0.0, 50.0),
+                        influence: rng.number(1.0, 99.0),
+                    };
+                    key.ease_in = vec![ease; eases(&key.value)];
+                    key.ease_out = key.ease_in.clone();
+                }
+                ops.push(Op::SetKeyframe {
+                    path: path.clone(),
+                    attr: attr.clone(),
+                    time: at(rng),
+                    keyframe: key,
+                });
+            }
+            return Some(ops);
+        }
+        if animatable && choice < 52 && !spec.keyframes.is_empty() {
+            // Its keyframes gone.
+            let mut ops = key_ops(&spec);
+            ops.push(set(Some(value(rng)?)));
+            return Some(ops);
+        }
+        if animatable && choice < 60 {
+            return Some(vec![Op::SetExpression {
+                path: path.clone(),
+                attr: attr.clone(),
+                expression: Some(bae_model::Expression {
+                    source: format!("value // {}", rng.below(1000)),
+                    enabled: true,
+                }),
+            }]);
+        }
+        Some(vec![set(Some(value(rng)?))])
+    }
+
+    /// Whether something else refers to `path` or what is in it.
+    fn used(&self, path: &PrimPath) -> bool {
+        let inside = |p: &PrimPath| p == path || p.as_str().starts_with(&format!("{path}/"));
+        self.prims().iter().filter(|p| !inside(p)).any(|p| {
+            let view = self.stage.prim(p).unwrap();
+            let refers = |v: &Value| v.as_prim_ref().is_some_and(inside);
+            view.attr_names().into_iter().any(|a| {
+                let spec = view.attr(a).unwrap();
+                spec.value.as_ref().is_some_and(refers)
+                    || spec.keyframes.values().any(|k| refers(&k.value))
+            })
+        })
+    }
+
+    fn tree(&self, path: &PrimPath) -> Option<PrimTree> {
+        let view = self.stage.prim(path)?;
+        let mut spec = bae_model::PrimSpec::def(view.prim_type()?.clone());
+        for name in view.attr_names() {
+            spec.attrs.insert(name.to_owned(), view.attr(name)?.clone());
+        }
+        Some(PrimTree {
+            name: path.name().to_owned(),
+            spec,
+            children: self
+                .stage
+                .children(path)
+                .iter()
+                .filter_map(|c| self.tree(c))
+                .collect(),
+        })
+    }
+}
+
+/// What says what a thing is; and what no `.aep` has a place for.
+const FIXED: &[&str] = &[
+    "kind",
+    "ae_id",
+    "match_name",
+    "definition",
+    "source",
+    "target",
+    "target_attr",
+    "file:original",
+    "file:relative",
+    // Names the item, for AE.
+    "sequence:pattern",
+    "sequence:first_frame",
+];
+
+fn forget_ids(t: &mut PrimTree) {
+    t.spec.attrs.remove(bae_model::AE_ID);
+    t.children.iter_mut().for_each(forget_ids);
+}
+
+fn eases(v: &Value) -> usize {
+    match v {
+        Value::Vec2(_) => 2,
+        Value::Vec3(_) => 3,
+        _ => 1,
+    }
+}
+
+/// Another value like `v`.
+fn another(v: &Value, options: &[&str], rng: &mut Rng) -> Option<Value> {
+    let near = |x: f64, rng: &mut Rng| {
+        let v = x + rng.number(-10.0, 10.0);
+        (v * 1000.0).round() / 1000.0
+    };
+    Some(match v {
+        Value::Float(x) => Value::Float(near(*x, rng)),
+        Value::Int(x) => Value::Int((x + rng.below(5) as i64 - 2).max(0)),
+        Value::Bool(b) => Value::Bool(!b),
+        Value::String(s) => Value::String(format!("{s} {}", rng.below(100))),
+        Value::Vec2(p) => Value::Vec2(p.map(|x| near(x, rng))),
+        Value::Vec3(p) => Value::Vec3(p.map(|x| near(x, rng))),
+        Value::Color(_) => {
+            let c = [0; 3].map(|_| rng.number(0.0, 1.0));
+            Value::Color([c[0], c[1], c[2], 1.0])
+        }
+        Value::Bezier(p) => {
+            let mut p = p.clone();
+            for v in &mut p.vertices {
+                *v = v.map(|x| near(x, rng));
+            }
+            Value::Bezier(p)
+        }
+        Value::Enum(_) => Value::Enum(rng.of(options)?.to_owned()),
+        Value::Time(t) => Value::Time(Time::from_seconds(
+            t.as_seconds() + rng.below(20) as f64 / 25.0,
+        )),
+        Value::TextDocument(d) => {
+            let mut d = d.clone();
+            d.set_text(&format!("Text {}", rng.below(1000)));
+            d.style.font_size = rng.number(10.0, 90.0);
+            Value::TextDocument(d)
+        }
+        _ => return None,
+    })
+}
+
+/// A value of `d`'s type.
+fn fresh(d: &schema::AttrDef, rng: &mut Rng) -> Option<Value> {
+    let start = d.default.to_value().or(match d.value_type {
+        ValueType::Float => Some(Value::Float(0.0)),
+        ValueType::Int => Some(Value::Int(1)),
+        ValueType::Bool => Some(Value::Bool(false)),
+        ValueType::Vec2 => Some(Value::Vec2([0.0; 2])),
+        ValueType::Vec3 => Some(Value::Vec3([0.0; 3])),
+        ValueType::Color => Some(Value::Color([0.0; 4])),
+        _ => None,
+    })?;
+    another(&start, d.options, rng)
+}
+
+/// Each prim by its path, with its type, its attributes and the order of
+/// what is in it. Items and layers go by AE's id: those of one name are
+/// numbered as they come.
+type Content = BTreeMap<String, (PrimType, BTreeMap<String, AttrSpec>, Vec<String>)>;
+
+fn content(project: &Project) -> Content {
+    let by_id = |path: &PrimPath| {
+        let mut out = String::new();
+        let mut at = PrimPath::root();
+        for name in path.as_str().split('/').filter(|n| !n.is_empty()) {
+            at = at.child(name).unwrap();
+            let id = project.stage.prim(&at);
+            let id = id.and_then(|p| p.value(bae_model::AE_ID).cloned());
+            match id {
+                Some(Value::Int(id)) => out.push_str(&format!("/#{id}")),
+                _ => out.push_str(&format!("/{name}")),
+            }
+        }
+        out
+    };
+    let canonical = |v: &Value| match v {
+        Value::PrimRef(p) => Value::String(by_id(p)),
+        v => v.clone(),
+    };
+    let mut out = BTreeMap::new();
+    for path in project.prims() {
+        let view = project.stage.prim(&path).unwrap();
+        let attrs = view.attr_names().into_iter();
+        let attrs = attrs
+            // The definitions of plug-ins' effects are AE's own or BAE's.
+            .filter(|k| *k != bae_model::AE_ID && !k.starts_with("ae:effect_definition"))
+            .map(|k| {
+                let mut a = view.attr(k).unwrap().clone();
+                a.value = a.value.as_ref().map(canonical);
+                for key in a.keyframes.values_mut() {
+                    key.value = canonical(&key.value);
+                }
+                (k.to_owned(), a)
+            })
+            .collect();
+        let inside = project.stage.children(&path);
+        let mut order: Vec<String> = inside.iter().map(&by_id).collect();
+        let layers = path.name() == "layers";
+        let ty = view.prim_type().cloned().unwrap_or(PrimType::new("Scope"));
+        // AE sorts a folder's items by their names.
+        if ty.as_str() == "Folder" || !layers && order.iter().any(|p| p.contains('#')) {
+            order.sort();
+        }
+        out.insert(by_id(&path), (ty, attrs, order));
+    }
+    out
+}
+
+/// Whether two values are the same but for the numbers AE keeps as floats or
+/// as fractions of a size.
+fn near(a: &Value, b: &Value) -> bool {
+    fn numbers(v: &serde_json::Value, out: &mut Vec<f64>) -> String {
+        match v {
+            serde_json::Value::Number(n) => {
+                out.push(n.as_f64().unwrap_or(0.0));
+                "#".into()
+            }
+            serde_json::Value::Array(l) => {
+                let l: Vec<_> = l.iter().map(|v| numbers(v, out)).collect();
+                format!("[{}]", l.join(","))
+            }
+            serde_json::Value::Object(m) => {
+                let each = m.iter().map(|(k, v)| format!("{k}:{}", numbers(v, out)));
+                format!("{{{}}}", each.collect::<Vec<_>>().join(","))
+            }
+            other => other.to_string(),
+        }
+    }
+    if a == b {
+        return true;
+    }
+    let (mut x, mut y) = (vec![], vec![]);
+    let json = |v: &Value| serde_json::to_value(v).unwrap();
+    let time = |v: &Value| v.as_time().map(|t| t.as_seconds());
+    if let (Some(a), Some(b)) = (time(a), time(b)) {
+        return (a - b).abs() < 1e-4;
+    }
+    let close = |(x, y): (&f64, &f64)| (x - y).abs() <= 1e-4 * x.abs().max(y.abs()).max(1.0);
+    numbers(&json(a), &mut x) == numbers(&json(b), &mut y)
+        && x.len() == y.len()
+        && x.iter().zip(&y).all(close)
+}
+
+fn same(a: &AttrSpec, b: &AttrSpec) -> bool {
+    let value = |a: &Option<Value>, b: &Option<Value>| match (a, b) {
+        (Some(a), Some(b)) => near(a, b),
+        (a, b) => a == b,
+    };
+    let eases = |a: &[Ease], b: &[Ease]| {
+        let one = |(a, b): (&Ease, &Ease)| {
+            let close = |x: f64, y: f64| (x - y).abs() <= 1e-3 * x.abs().max(1.0);
+            close(a.speed, b.speed) && close(a.influence, b.influence)
+        };
+        a.len() == b.len() && a.iter().zip(b).all(one)
+    };
+    value(&a.value, &b.value)
+        && a.expression == b.expression
+        && a.keyframes.len() == b.keyframes.len()
+        && a.keyframes
+            .iter()
+            .zip(&b.keyframes)
+            .all(|((s, a), (t, b))| {
+                let tangent = |t: Option<[f64; 3]>| Value::Vec3(t.unwrap_or_default());
+                (s.as_seconds() - t.as_seconds()).abs() < 1e-4
+                    && near(&a.value, &b.value)
+                    && (a.interp_in, a.interp_out, a.flags) == (b.interp_in, b.interp_out, b.flags)
+                    && eases(&a.ease_in, &b.ease_in)
+                    && eases(&a.ease_out, &b.ease_out)
+                    && near(&tangent(a.spatial_in), &tangent(b.spatial_in))
+                    && near(&tangent(a.spatial_out), &tangent(b.spatial_out))
+            })
+}
+
+/// How the projects differ.
+fn differences(new: &Project, edited: &Project) -> Vec<String> {
+    let (a, b) = (content(new), content(edited));
+    let mut out = vec![];
+    for (path, (ty, attrs, order)) in &a {
+        let Some((other_ty, other, other_order)) = b.get(path) else {
+            out.push(format!("{path}: only in the new file"));
+            continue;
+        };
+        if ty != other_ty || order != other_order {
+            out.push(format!(
+                "{path}: {ty:?} {order:?}\n     edited: {other_ty:?} {other_order:?}"
+            ));
+        }
+        let mut names: Vec<_> = attrs.keys().chain(other.keys()).collect();
+        names.sort();
+        names.dedup();
+        for name in names {
+            let (x, y) = (attrs.get(name), other.get(name));
+            // Set to what it is without: AE writes some of these, BAE none.
+            let effect = || {
+                let mn = attrs.get("match_name")?.value.as_ref()?.as_str()?;
+                let id = bae_model::effect::param_id(name)?;
+                new.defs.get(mn)?.param(id)?.default.clone()
+            };
+            let default = |a: Option<&AttrSpec>| {
+                a.is_none_or(|a| {
+                    let own = schema::attr_def(ty, name).and_then(|d| d.default.to_value());
+                    let default = own.or_else(effect);
+                    a.keyframes.is_empty()
+                        && a.expression.is_none()
+                        && (a.value.is_none() || a.value == default)
+                })
+            };
+            if x.zip(y).is_some_and(|(x, y)| same(x, y)) || default(x) && default(y) {
+                continue;
+            }
+            // Puppet's parameters have their defaults in no definition.
+            let puppet = effect().is_none() && name.starts_with("param:");
+            if puppet && (x.is_none() || y.is_none()) {
+                continue;
+            }
+            let short = |v: Option<&AttrSpec>| -> String {
+                v.map_or("nothing".into(), |v| {
+                    format!("{v:?}").chars().take(400).collect()
+                })
+            };
+            out.push(format!(
+                "{path} {name} ({}):\n     new    {}\n     edited {}",
+                ty.as_str(),
+                short(x),
+                short(y)
+            ));
+        }
+    }
+    let only = b.keys().filter(|p| !a.contains_key(*p));
+    out.extend(only.map(|p| format!("{p}: only in the edited file")));
+    out
+}
+
+/// What is wrong with the changes made to `project`, opened from `original`
+/// as `before`: else the file they went into and the project in it, for the
+/// next save. `Ok(None)` when it cannot be written as a new file either.
+fn check(
+    name: &str,
+    original: &[u8],
+    before: &Interchange,
+    project: &Project,
+) -> Result<Option<(Vec<u8>, Interchange)>, String> {
+    let after = aep::with_ids(project.export(), Some((before, original)));
+    for item in &after.report.unsupported {
+        // `cargo test -- --nocapture`: what an AE file has no place for.
+        println!(
+            "NO PLACE {} {} {}",
+            item.code,
+            item.attr.as_deref().unwrap_or(""),
+            item.match_name.as_deref().unwrap_or("")
+        );
+    }
+    let defs = |m: &str| project.defs.get(m).cloned();
+    let new = match aep::encode(&after, &defs) {
+        Ok(new) => new,
+        Err(bae_interop_ae::Error::NotWritable(_)) => return Ok(None),
+        Err(e) => return Err(format!("as a new file: {e}")),
+    };
+    let edited = aep::encode_edits(original, before, &after, &defs)
+        .map_err(|e| format!("into its file: {e}"))?;
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join(format!("{name}_edited.aep")), &edited).unwrap();
+        std::fs::write(Path::new(&out).join(format!("{name}_new.aep")), &new).unwrap();
+    }
+    for (what, bytes) in [("new", &new), ("edited", &edited)] {
+        if let Some(missing) = aep::missing(&after, bytes, true) {
+            return Err(format!("not all in the {what} file: {missing}"));
+        }
+    }
+    if let Some(wrong) = views_out_of_place(&edited) {
+        return Err(wrong);
+    }
+    let read = |bytes: &[u8]| Project::open(bytes, &project.defs);
+    let wrong = differences(&read(&new), &read(&edited));
+    if wrong.is_empty() {
+        Ok(Some((edited, after)))
+    } else {
+        let first: Vec<_> = wrong.iter().take(6).cloned().collect();
+        Err(format!("{} differ:\n  {}", wrong.len(), first.join("\n  ")))
+    }
+}
+
+/// What is wrong with the view records of `file`: the small chunks after each
+/// item and layer (`fvdv` first, `fifl` last or before `fips`), which only AE
+/// reads. One run after each, none left without.
+fn views_out_of_place(file: &[u8]) -> Option<String> {
+    /// Its tag, a list's type and what is in it.
+    type Part<'a> = ([u8; 4], Option<[u8; 4]>, &'a [u8]);
+    fn chunks(b: &[u8]) -> Vec<Part<'_>> {
+        let (mut at, mut out) = (0, vec![]);
+        while at + 8 <= b.len() {
+            let len = u32::from_be_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;
+            let (id, data) = (b[at..at + 4].try_into().unwrap(), &b[at + 8..at + 8 + len]);
+            if &id == b"LIST" {
+                let kind: [u8; 4] = data[..4].try_into().unwrap();
+                out.push((id, Some(kind), &data[4..]));
+            } else {
+                out.push((id, None, data));
+            }
+            at += 8 + len.next_multiple_of(2);
+        }
+        out
+    }
+    fn walk(b: &[u8], at: &str) -> Option<String> {
+        // How many runs since the last item or layer.
+        let mut runs = None;
+        for (id, kind, data) in chunks(b) {
+            match kind {
+                Some(k)
+                    if matches!(
+                        &k,
+                        b"Item" | b"Layr" | b"DLay" | b"SLay" | b"CLay" | b"SecL"
+                    ) =>
+                {
+                    runs = Some(0);
+                }
+                Some(k) if matches!(&k, b"Ewst" | b"FEE ") => {}
+                _ if &id == b"fvdv" => match &mut runs {
+                    Some(n) if *n < 1 || at.ends_with("Item") && *n < 2 => *n += 1,
+                    _ => return Some(format!("{at}: views without an item")),
+                },
+                _ => {}
+            }
+            if let Some(k) = kind
+                && matches!(&k, b"Fold" | b"Sfdr" | b"Item")
+            {
+                let at = format!("{at}/{}", String::from_utf8_lossy(&k));
+                if let Some(wrong) = walk(data, &at) {
+                    return Some(wrong);
+                }
+            }
+        }
+        None
+    }
+    // AE's metadata comes after the end.
+    let len = u32::from_be_bytes(file[4..8].try_into().unwrap()) as usize;
+    walk(&file[12..8 + len], "")
+}
+
+fn fixtures() -> Vec<(String, Vec<u8>)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
+    let only = std::env::var("BAE_EDIT_ONLY").unwrap_or_default();
+    let mut out: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let name = e.file_name().into_string().ok()?;
+            let name = name.strip_suffix(".aep.gz")?.to_owned();
+            if !only.is_empty() && name != only {
+                return None;
+            }
+            let mut bytes = vec![];
+            let mut gz = flate2::read::GzDecoder::new(std::fs::File::open(e.path()).ok()?);
+            std::io::Read::read_to_end(&mut gz, &mut bytes).ok()?;
+            Some((name, bytes))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn any_change_goes_into_the_file_it_was_opened_from() {
+    let number = |name: &str, or: usize| {
+        let v = std::env::var(name).ok();
+        v.map_or(or, |v| v.parse().unwrap())
+    };
+    let steps = number("BAE_EDIT_STEPS", 40);
+    let each = number("BAE_EDIT_EACH", 10);
+    let seeds = std::env::var("BAE_EDIT_SEEDS").unwrap_or("1..2".into());
+    let (from, to) = seeds.split_once("..").expect("BAE_EDIT_SEEDS=1..20");
+    let (from, to): (u64, u64) = (from.parse().unwrap(), to.parse().unwrap());
+    let mut failures = vec![];
+    let (mut checked, mut unwritable) = (0, 0);
+    for (name, original) in fixtures() {
+        let defs = std::sync::Arc::new(aep::effect_definitions(&original).unwrap());
+        'seeds: for seed in from..to {
+            let mut rng = Rng(seed);
+            let mut project = Project::open(&original, &defs);
+            // As it was read or saved last.
+            let (mut file, mut before) = (original.clone(), project.export());
+            let mut did = vec![];
+            for step in 1..=steps {
+                let undo = project.tree_of_all();
+                let Some(what) = project.change(&mut rng) else {
+                    continue;
+                };
+                did.push(what);
+                if step % each != 0 && step != steps {
+                    continue;
+                }
+                match check(&name, &file, &before, &project) {
+                    Ok(Some(saved)) => {
+                        checked += 1;
+                        if rng.below(2) == 0 {
+                            (file, before) = saved;
+                        }
+                    }
+                    // Not this one, then.
+                    Ok(None) => {
+                        unwritable += 1;
+                        if each == 1 {
+                            project.restore(undo);
+                            did.pop();
+                        } else {
+                            continue 'seeds;
+                        }
+                    }
+                    Err(e) => {
+                        let last = did[did.len().saturating_sub(each)..].join("\n    ");
+                        failures.push(format!(
+                            "{name}, seed {seed}, step {step}: {e}\n  after\n    {last}"
+                        ));
+                        continue 'seeds;
+                    }
+                }
+            }
+        }
+    }
+    println!("{checked} checks, {unwritable} with what no AE file can have");
+    assert!(
+        failures.is_empty(),
+        "{} of them:\n{}",
+        failures.len(),
+        failures.join("\n\n")
+    );
+    assert!(checked > 0);
+}
+
+impl Project {
+    fn tree_of_all(&self) -> Vec<PrimTree> {
+        let top = self.stage.children(&PrimPath::root());
+        top.iter().filter_map(|p| self.tree(p)).collect()
+    }
+
+    /// As it was.
+    fn restore(&mut self, trees: Vec<PrimTree>) {
+        let mut stage = Stage::new();
+        stage
+            .transact(&self.author, "Before", |tx| {
+                trees.into_iter().try_for_each(|tree| {
+                    tx.apply(Op::RestorePrim {
+                        path: PrimPath::root().child(&tree.name)?,
+                        tree,
+                        index: None,
+                    })
+                })
+            })
+            .unwrap();
+        self.stage = stage;
+    }
+}
