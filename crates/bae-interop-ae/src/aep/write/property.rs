@@ -331,17 +331,16 @@ impl Chunks {
         }
         prop.expression(a);
         if let Some((kind, range, _)) = effect {
-            // A slider's valid range; nothing for the other kinds.
-            if let (
-                effects::SLIDER
-                | effects::FIX_SLIDER
-                | effects::FLOAT_SLIDER
-                | FILL_OPACITY
-                | PAINT_PAIR
-                | PAINT_SPAN,
-                Some((min, max)),
-            ) = (kind, range)
-            {
+            // A slider's valid range; nothing for the other kinds. AE says the
+            // file's data is missing without: of a plug-in's parameter BAE
+            // has no definition of, one that holds its values.
+            let slider = matches!(
+                kind,
+                effects::SLIDER | effects::FIX_SLIDER | effects::FLOAT_SLIDER
+            );
+            let ranged = slider || matches!(kind, FILL_OPACITY | PAINT_PAIR | PAINT_SPAN);
+            let range = range.or_else(|| slider.then(|| range_of(a)));
+            if let Some((min, max)) = range.filter(|_| ranged) {
                 prop.leaf(b"tdum", &min.to_be_bytes());
                 prop.leaf(b"tduM", &max.to_be_bytes());
             }
@@ -365,6 +364,16 @@ impl Chunks {
         self.list(b"tdbs", prop);
         Ok(())
     }
+}
+
+/// 0 to 100, or as far as the values of `a` go.
+fn range_of(a: &AttrSpec) -> (f64, f64) {
+    let keys = a.keyframes.values().map(|k| &k.value);
+    a.value
+        .iter()
+        .chain(keys)
+        .filter_map(Value::as_f64)
+        .fold((0.0, 100.0), |(lo, hi), v| (v.min(lo), v.max(hi)))
 }
 
 impl Chunks {
