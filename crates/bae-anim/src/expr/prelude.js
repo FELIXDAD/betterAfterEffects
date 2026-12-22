@@ -11,6 +11,8 @@
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
 //   __h.mask(c, l, nameOrIndex) -> object|undefined  mask path, name, index, inverted
+//   __h.tracker(c, l, nameOrIndex) -> object|undefined  motion tracker name, index, points
+//                                                    (path, name)
 //   __h.master(c, l, nameOrIndex) -> object|null     an Essential Property: own (the layer's
 //                                                    attr) or the comp's (c, l, prim, attr)
 //   __h.xform(c, l, t, kind, point) -> number[]      0 toComp 1 fromComp 2 toCompVec 3 fromCompVec
@@ -1323,11 +1325,38 @@ var __layerGroups = {
   "Light Options": "lightOption", "灯光选项": "lightOption", "ADBE Light Options Group": "lightOption",
   "Material Options": "materialOption", "材质选项": "materialOption", "ADBE Material Options Group": "materialOption",
   "Contents": "contents", "内容": "contents", "ADBE Root Vectors Group": "contents",
+  "Motion Trackers": "trackers", "动态跟踪器": "trackers", "ADBE MTrackers": "trackers",
 };
 // Effects and Masks as groups: called with a name or an index.
 function __callableGroup(name, item) {
   var g = function (which) { return item(which); };
   Object.defineProperty(g, "name", { value: name });
+  return g;
+}
+// A track point's properties: expression name, attribute, AE's name, Chinese
+// name and match name, in AE's order (26.2.1; numbers count them).
+var __TRACK_POINT = [
+  ["featureCenter", "feature_center", "Feature Center", "功能中心", "ADBE MTracker Pt Feature Center"],
+  ["featureSize", "feature_size", "Feature Size", "功能大小", "ADBE MTracker Pt Feature Size"],
+  ["searchOffset", "search_offset", "Search Offset", "搜索位移", "ADBE MTracker Pt Search Ofst"],
+  ["searchSize", "search_size", "Search Size", "搜索大小", "ADBE MTracker Pt Search Size"],
+  ["confidence", "confidence", "Confidence", "可信度", "ADBE MTracker Pt Confidence"],
+  ["attachPoint", "attach_point", "Attach Point", "附加点", "ADBE MTracker Pt Attach Pt"],
+  ["attachPointOffset", "attach_offset", "Attach Point Offset", "附加点位移", "ADBE MTracker Pt Attach Pt Ofst"],
+];
+function __trackPoint(c, l, point, index) {
+  function prop(p) { return __prop(c, l, point.path, p[1]); }
+  var g = __callableGroup(point.name, function (which) {
+    for (var i = 0; i < __TRACK_POINT.length; i++) {
+      if (which === i + 1 || __TRACK_POINT[i].indexOf(which, 2) >= 0) return prop(__TRACK_POINT[i]);
+    }
+    throw __noMember(which, "Group");
+  });
+  g.propertyIndex = index;
+  g.numProperties = __TRACK_POINT.length;
+  __TRACK_POINT.forEach(function (p) {
+    Object.defineProperty(g, p[0], { get: function () { return prop(p); } });
+  });
   return g;
 }
 // A callable layer (`thisLayer("Effects")`), made without `new` (the object
@@ -1340,6 +1369,7 @@ function Layer(c, l) {
       case "effects": return __callableGroup("Effects", function (x) { return layer.effect(x); });
       case "masks": return __callableGroup("Masks", function (x) { return layer.mask(x); });
       case "contents": return __callableGroup("Contents", function (x) { return layer.content(x); });
+      case "trackers": return __callableGroup("Motion Trackers", function (x) { return layer.motionTracker(x); });
       case undefined: throw __noMember(name, "Group");
       default: return layer[group];
     }
@@ -1496,6 +1526,21 @@ Layer.prototype = {
       maskOpacity: { get: function () { return __prop(c, l, p, "opacity"); } },
       maskExpansion: { get: function () { return __prop(c, l, p, "expansion"); } },
     });
+  },
+  // A motion tracker: called with a track point's name or number (AE).
+  motionTracker: function (nameOrIndex) {
+    var info = __h.tracker(this.__c, this.__l, nameOrIndex);
+    if (info == null) throw __noMember(nameOrIndex, "Group");
+    var c = this.__c, l = this.__l, points = info.points;
+    var tracker = __callableGroup(info.name, function (which) {
+      for (var i = 0; i < points.length; i++) {
+        if (which === i + 1 || which === points[i].name) return __trackPoint(c, l, points[i], i + 1);
+      }
+      throw __noMember(which, "Group");
+    });
+    tracker.propertyIndex = info.index;
+    tracker.numProperties = points.length;
+    return tracker;
   },
   __xf: function (kind, point, t) {
     return __h.xform(this.__c, this.__l, t === undefined ? __now : __val(t), kind, __val(point));

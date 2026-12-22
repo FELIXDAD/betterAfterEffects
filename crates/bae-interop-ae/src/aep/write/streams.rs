@@ -563,6 +563,48 @@ impl Chunks {
         Ok(())
     }
 
+    /// The motion trackers of layer `t` (its id: `layer`). `target` finds
+    /// what a tracker's motion goes to: a layer's id, and the number of an
+    /// effect of it.
+    pub(super) fn trackers(
+        &mut self,
+        t: &PrimTree,
+        timing: Timing,
+        layer: u32,
+        target: &dyn Fn(&str) -> Option<trackers::Target>,
+    ) -> Result<()> {
+        let trackers = children(&t.children, trackers::FOLDER);
+        if trackers.is_empty() {
+            return Ok(());
+        }
+        let mut group = Self::group("-_0_/-");
+        for t in trackers {
+            let to = reference(t, "target").and_then(target);
+            let param = string(t, "target_property").and_then(bae_model::effect::param_id);
+            let to = to.map(|(layer, effect)| (layer, effect.zip(param)));
+            let (info, to, options) = trackers::settings(t, layer, to);
+            group.match_name("ADBE MTracker");
+            group.leaf(b"tver", &[0, 3, 0, 0]);
+            group.leaf(b"mtif", &info);
+            group.leaf(b"mtpr", &to);
+            group.number(b"tpds", options.len() as u32);
+            group.leaf(b"mtpd", &options);
+            let mut points = Self::named(t);
+            for p in trackers::points(t) {
+                let mut props = Self::named(&p);
+                for (mn, _) in trackers::POINT {
+                    if let Some(a) = p.spec.attrs.get(&names::encode_names(&[mn])) {
+                        props.property(mn, a, timing, [1.; 3])?;
+                    }
+                }
+                points.subgroup("ADBE MTracker Pt", props);
+            }
+            group.list(b"tdgp", points.end());
+        }
+        self.subgroup("ADBE MTrackers", group);
+        Ok(())
+    }
+
     pub(super) fn vectors(&mut self, t: &PrimTree, timing: Timing, root: bool) -> Result<()> {
         let mut group = Self::group("-_0_/-");
         group.0[10] = 4;

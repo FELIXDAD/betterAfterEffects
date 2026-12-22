@@ -1427,6 +1427,7 @@ const LOCALS: &[(&str, &str)] = &[
     ("sampleImage", "thisLayer.sampleImage.bind(thisLayer)"),
     ("effect", "thisLayer.effect.bind(thisLayer)"),
     ("mask", "thisLayer.mask.bind(thisLayer)"),
+    ("motionTracker", "thisLayer.motionTracker.bind(thisLayer)"),
     ("toComp", "thisLayer.toComp.bind(thisLayer)"),
     ("fromComp", "thisLayer.fromComp.bind(thisLayer)"),
     ("toWorld", "thisLayer.toWorld.bind(thisLayer)"),
@@ -2720,6 +2721,36 @@ fn find_content<'a>(
     Some((items.get(index)?, index + 1))
 }
 
+/// A tracker's points: the ones its type tracks (the others are kept for when
+/// the type changes back), then the user's own.
+fn track_points(t: &crate::eval::CompiledPrim) -> Vec<&crate::eval::CompiledPrim> {
+    use crate::eval::Prop;
+    let on = |k: &str| {
+        let is = |p: &Prop| matches!(p, Prop::Static(Value::Bool(true)));
+        t.attrs.iter().any(|(n, p)| n == k && is(p))
+    };
+    let own = match t.static_str("track_type") {
+        Some("parallel" | "perspective") => 4,
+        Some("raw") => 1,
+        _ if on("rotation") || on("scale") => 2,
+        _ => 1,
+    };
+    let mut points: Vec<_> = t
+        .children
+        .iter()
+        .filter_map(|p| {
+            let name = p.path.name();
+            let (kind, n) = match name.strip_prefix("custom_point_") {
+                Some(n) => (1, n.parse::<u32>().ok()?),
+                None => (0, name.strip_prefix("point_")?.parse().ok()?),
+            };
+            (kind == 1 || n <= own).then_some(((kind, n), p))
+        })
+        .collect();
+    points.sort_by_key(|(at, _)| *at);
+    points.into_iter().map(|(_, p)| p).collect()
+}
+
 fn content_name(p: &crate::eval::CompiledPrim) -> String {
     p.static_str("name").unwrap_or(p.path.name()).to_owned()
 }
@@ -2917,6 +2948,39 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 o.set("groups", list)?;
                 Ok::<_, rquickjs::Error>(o)
+            },
+        )?,
+    )?;
+
+    // Motion trackers and their points: `motionTracker(…)(…)`.
+    h.set(
+        "tracker",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((t, index)) = find_named(&comp.layers[li].trackers, which) else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                note_read(|| ExprRead::prim(t.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("name", content_name(t))?;
+                o.set("index", index)?;
+                let points = Array::new(ctx.clone())?;
+                for (i, p) in track_points(t).into_iter().enumerate() {
+                    let e = Object::new(ctx.clone())?;
+                    e.set("path", p.path.as_str())?;
+                    e.set("name", content_name(p))?;
+                    points.set(i, e)?;
+                }
+                o.set("points", points)?;
+                Ok(Some(o))
             },
         )?,
     )?;

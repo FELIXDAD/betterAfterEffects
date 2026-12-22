@@ -37,6 +37,8 @@ pub(super) fn is_spatial(mn: &str) -> bool {
             | "ADBE Vector Repeater Position"
             | "ADBE Vector Grad Start Pt"
             | "ADBE Vector Grad End Pt"
+            | "ADBE MTracker Pt Feature Center"
+            | "ADBE MTracker Pt Attach Pt"
     )
 }
 

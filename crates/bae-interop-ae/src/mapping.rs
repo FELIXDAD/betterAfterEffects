@@ -609,6 +609,48 @@ pub static PROPERTIES: &[PropertyMap] = &[
     p("Mask", &["ADBE Mask Feather"], "feather", Same),
     p("Mask", &["ADBE Mask Opacity"], "opacity", Same),
     p("Mask", &["ADBE Mask Offset"], "expansion", Same),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Feature Center"],
+        "feature_center",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Feature Size"],
+        "feature_size",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Search Ofst"],
+        "search_offset",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Search Size"],
+        "search_size",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Confidence"],
+        "confidence",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Attach Pt"],
+        "attach_point",
+        Same,
+    ),
+    p(
+        "TrackPoint",
+        &["ADBE MTracker Pt Attach Pt Ofst"],
+        "attach_offset",
+        Same,
+    ),
     // Shape group transform.
     p(
         "ShapeGroup",

@@ -668,6 +668,8 @@ pub(crate) struct CompiledLayer {
     layer_styles: Option<CompiledEffect>,
     /// Layer markers, by layer time (expressions' `thisLayer.marker`).
     pub(crate) markers: Arc<[CompiledMarker]>,
+    /// Motion trackers with their points, for expressions (`motionTracker`).
+    pub(crate) trackers: Vec<CompiledPrim>,
     pub(crate) contents: Vec<CompiledPrim>,
     /// `contents` evaluated, when nothing in them animates.
     pub(crate) fixed_contents: Option<Arc<[EvaluatedPrim]>>,
@@ -1335,6 +1337,10 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         .collect();
     let layer_styles =
         bae_model::layer_styles::effective_styles(stage, v.path()).and_then(compile_effect);
+    let trackers = child_prims(l::TRACKERS)
+        .into_iter()
+        .filter_map(|cp| compile_generic(stage, &cp, 0))
+        .collect();
     let contents: Vec<CompiledPrim> = child_prims(l::CONTENTS)
         .into_iter()
         .filter_map(|cp| compile_generic(stage, &cp, 0))
@@ -1405,6 +1411,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         effects,
         layer_styles,
         markers: compile_markers(stage, v.path()),
+        trackers,
         fixed_contents: fixed_list(&contents),
         contents,
         text,
@@ -3562,6 +3569,7 @@ impl CompiledLayer {
         self.contents
             .iter()
             .chain(&self.text_animators)
+            .chain(&self.trackers)
             .find_map(|c| c.find(prim, attr))
     }
 
@@ -3626,7 +3634,8 @@ impl CompiledLayer {
                 walk(c, visit);
             }
         }
-        for c in self.contents.iter().chain(&self.text_animators) {
+        let below = self.contents.iter().chain(&self.text_animators);
+        for c in below.chain(&self.trackers) {
             walk(c, &mut visit);
         }
         if let Some(c) = &self.camera {

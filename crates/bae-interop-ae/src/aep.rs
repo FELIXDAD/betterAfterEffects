@@ -42,6 +42,7 @@ pub use write::{
 mod ffx;
 mod legacy;
 mod pard;
+mod trackers;
 mod update;
 use crate::import::{sanitize, unique_name};
 use crate::names;
@@ -1003,6 +1004,7 @@ impl<'a> Reader<'a> {
                 &mut report,
             ));
         }
+        trackers::targets(&mut layers);
         // Comp markers: on the comp's marker layer (`SecL`).
         if let Some(secl) = chunk.children.iter().find(|c| c.is_list(b"SecL")) {
             let info = LayerInfo::read(secl, self);
@@ -1206,6 +1208,7 @@ impl<'a> Reader<'a> {
                 | "ADBE Mask Parade"
                 | "ADBE Root Vectors Group"
                 | "ADBE Text Properties"
+                | "ADBE MTrackers"
                 // Essential Properties (`Reader::overrides`).
                 | "ADBE Layer Overrides" => {}
                 "ADBE Marker" if c.is_list(b"mrst") => {
@@ -1364,6 +1367,16 @@ impl<'a> Reader<'a> {
         }
         if !masks.is_empty() {
             children.push(container("masks", masks));
+        }
+        // Motion trackers.
+        if let Some(group) = list
+            .list_child(b"tdgp")
+            .and_then(|root| root.group_item("ADBE MTrackers"))
+        {
+            let trackers = trackers::read(group, &cx, &layer_ref, report);
+            if !trackers.is_empty() {
+                children.push(container(trackers::FOLDER, trackers));
+            }
         }
         // Effects: points are a fraction of the layer's size (its source's,
         // or the comp's for text and shape layers).

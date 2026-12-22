@@ -108,7 +108,14 @@ pub fn unwritable(doc: &Interchange, defs: &dyn EffectDefs) -> Vec<NotWritable> 
 /// The group of a layer's layer styles.
 const LAYER_STYLES: &str = "ADBE Layer Styles";
 /// What a layer holds that the writer knows (`Index::layer`).
-pub(super) const LAYER_GROUPS: [&str; 5] = ["masks", "effects", "markers", "contents", "animators"];
+pub(super) const LAYER_GROUPS: [&str; 6] = [
+    "masks",
+    "effects",
+    "markers",
+    "contents",
+    "animators",
+    crate::aep::trackers::FOLDER,
+];
 
 /// A prim under a layer the writer does not write: not one of
 /// `LAYER_GROUPS` nor the layer's styles, holding something (an empty

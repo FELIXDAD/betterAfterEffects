@@ -372,6 +372,7 @@ pub(super) const ZH: &[(&str, &str)] = &[
     ("Stabilize", "稳定"),
     ("Parallel Corner Pin", "平行边角定位"),
     ("Perspective Corner Pin", "透视边角定位"),
+    ("Raw", "原始"),
     ("Motion Target", "运动目标"),
     ("Motion Tracker Options", "动态跟踪器选项"),
     ("Motion Tracker Apply Options", "动态跟踪器应用选项"),
