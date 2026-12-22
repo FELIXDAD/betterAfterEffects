@@ -104,9 +104,11 @@ impl TimelinePanel {
     }
 
     /// `stroke`'s duration bar in the time graph.
+    // (Tests read the bars drawn.)
     #[allow(clippy::too_many_arguments)]
+    #[cfg_attr(not(test), allow(clippy::needless_pass_by_ref_mut))]
     pub(super) fn stroke_bar(
-        &self,
+        &mut self,
         ui: &Ui,
         cx: &mut PanelContext<'_>,
         info: &CompInfo,
