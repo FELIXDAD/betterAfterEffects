@@ -4,8 +4,8 @@
 //! |---|---|
 //! | `package.scan` | Report what packing would do (assets used/unused/missing, fonts, sizes) |
 //! | `package.pack` | Write a self-contained `.baez` |
-//! | `package.collect` | Collect the project and its files into a `.bae` folder |
-//! | `package.unpack` | Unpack a `.baez` into a `.bae` folder |
+//! | `package.collect` | Collect the project and its files into a folder |
+//! | `package.unpack` | Unpack a `.baez` into a `.bae` and its footage |
 //! | `asset.relink` | Relink a missing asset and find the other missing ones the same way |
 //! | `asset.set_files` | Set the file references of several assets in one step |
 //!
@@ -272,7 +272,8 @@ pub struct Collect;
 
 #[derive(Deserialize, JsonSchema)]
 pub struct CollectParams {
-    /// The folder to write (a .bae project folder); must not exist or be empty.
+    /// The .bae to write; its footage goes into `assets/` in the same folder.
+    /// Neither may exist.
     pub output: PathBuf,
     #[serde(flatten)]
     pub pack: PackParams,
@@ -284,7 +285,7 @@ impl Command for Collect {
     const ID: &'static str = "package.collect";
     const FILESYSTEM: bool = true;
     const TITLE: &'static str = "Collect Files";
-    const DESCRIPTION: &'static str = "Copy the project and every asset file it uses into a new .bae folder (assets under assets/), like AE's Collect Files. The open project and the original files are not changed.";
+    const DESCRIPTION: &'static str = "Write the project as a .bae and copy every asset file it uses into assets/ next to it, like AE's Collect Files. Give it a folder of its own. The open project and the original files are not changed.";
 
     fn run(
         &self,
@@ -307,7 +308,8 @@ pub struct Unpack;
 pub struct UnpackParams {
     /// The .baez file.
     pub package: PathBuf,
-    /// The .bae folder to create; must not exist or be empty.
+    /// The .bae to write; its footage goes into `assets/` in the same folder.
+    /// Neither may exist.
     pub output: PathBuf,
 }
 
@@ -317,7 +319,7 @@ impl Command for Unpack {
     const ID: &'static str = "package.unpack";
     const FILESYSTEM: bool = true;
     const TITLE: &'static str = "Unpack Project";
-    const DESCRIPTION: &'static str = "Unpack a .baez into a normal .bae project folder and check that every asset resolves. Does not change the open project.";
+    const DESCRIPTION: &'static str = "Turn a .baez into a .bae with its footage in assets/ next to it, and check that every asset resolves. Does not change the open project.";
 
     fn run(
         &self,

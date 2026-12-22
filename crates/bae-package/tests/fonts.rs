@@ -225,11 +225,13 @@ fn packs_the_fonts_the_license_allows_and_reports_the_rest() {
 fn collected_folders_carry_their_fonts() {
     let fx = fixture();
     let source = PackSource::project(&fx.project).with_font_finder(&fx.finder);
-    let dir = fx.root.join("collected/Film.bae");
-    collect_files(&source, &dir, &embed()).unwrap();
-    assert!(dir.join("fonts/Brand.ttf").is_file());
-    assert!(!dir.join("fonts/Locked.otf").exists());
-    let opened = open_project(&dir).unwrap();
+    let film = fx.root.join("collected/Film.bae");
+    collect_files(&source, &film, &embed()).unwrap();
+    // In the project's file.
+    let package = PackageReader::open(&film).unwrap();
+    assert!(package.contains("fonts/Brand.ttf"));
+    assert!(!package.contains("fonts/Locked.otf"));
+    let opened = open_project(&film).unwrap();
     assert_eq!(opened.font_data(), [font("Brand-Bold", 0x0008)]);
 }
 
