@@ -3492,3 +3492,171 @@ fn master_properties_and_their_expressions() {
     assert_eq!(inner("B"), 31.0, "run in the main comp");
     assert_eq!(inner("D"), 10.0);
 }
+
+#[test]
+fn frame_reads_follow_branches_and_property_time() {
+    use bae_model::{Change, TimeRange};
+    let s = stage(|b| {
+        b.comp("/comps/other", "Other");
+        let a = b.layer("/comps/other", "A", "null");
+        let fx = format!("{a}/effects/slider");
+        b.set(&a, "start_time", Value::Time(secs(1.)))
+            .set(&a, "stretch", 200.)
+            .prim(&format!("{a}/effects"), PrimType::FOLDER)
+            .prim(&fx, PrimType::EFFECT)
+            .set(&fx, "match_name", "ADBE Slider Control")
+            .set(&fx, "name", "Amount")
+            .set(&fx, "param:0001", 30.);
+        let l = b.layer(MAIN, "B", "solid");
+        b.expr(
+            &l,
+            "transform:opacity",
+            100.,
+            "time < 1 ? 20 : comp('Other').layer('A').effect('Amount')(1).valueAtTime(3)",
+        );
+    });
+    let edit = |at: f64| Change::AttrChanged {
+        path: p("/comps/other/layers/A/effects/slider"),
+        attr: "param:0001".into(),
+        range: TimeRange::new(secs(at), secs(at + 0.1)),
+    };
+    let mut evaluator = Evaluator::new();
+    for t in [0., 1., 2., 0.] {
+        let (out, reads) = evaluator
+            .evaluate_comp_traced(&s, &p(MAIN), secs(t))
+            .unwrap();
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        assert_eq!(reads.touched_by(&edit(1.)), t >= 1., "{reads:?}");
+        assert!(!reads.touched_by(&edit(3.)), "{reads:?}");
+    }
+}
+
+#[test]
+fn frame_reads_distinguish_seeded_values_and_opaque_inputs() {
+    let unrelated = bae_model::Change::AttrChanged {
+        path: p("/comps/other/layers/A"),
+        attr: "transform:opacity".into(),
+        range: bae_model::TimeRange::ALL,
+    };
+    for (source, unknown) in [
+        ("wiggle(2, 4)", false),
+        ("seedRandom(42, true); random(10,20)", false),
+        ("clamp(ease(time,0,1,0,90), 0, 80)", false),
+        ("valueAtTime(time-0.25)", false),
+        ("Math.random() * 100", true),
+        ("sampleImage([1,2])[0]", true),
+        (
+            "try { thisComp.layer('missing').opacity } catch (e) { 25 }",
+            true,
+        ),
+        ("footage('data.json').sourceText.length", true),
+    ] {
+        let s = stage(|b| {
+            let l = b.layer(MAIN, "A", "solid");
+            b.expr(&l, "transform:opacity", 60., source);
+        });
+        let (out, reads) = Evaluator::new()
+            .evaluate_comp_traced(&s, &p(MAIN), secs(1.))
+            .unwrap();
+        assert_eq!(
+            reads.touched_by(&unrelated),
+            unknown,
+            "{source} {reads:?} {:?}",
+            out.errors
+        );
+    }
+}
+
+#[test]
+#[ignore = "timing probe for cached and traced playback"]
+fn playback_expression_cost() {
+    use std::time::Instant;
+    let s = stage(|b| {
+        for i in 0..300 {
+            let l = b.layer(MAIN, &format!("L{i}"), "solid");
+            if i == 0 {
+                let fx = format!("{l}/effects/slider");
+                b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+                    .prim(&fx, PrimType::EFFECT)
+                    .set(&fx, "match_name", "ADBE Slider Control")
+                    .set(&fx, "name", "Amount")
+                    .set(&fx, "param:0001", 24.);
+            }
+            let src = match i % 4 {
+                0 => "thisComp.width / 2",
+                1 => "thisComp.layer('L0').effect('Amount')(1).value * 2",
+                2 => "Math.sin(time) * 10",
+                _ => "linear(time, 0, 4, 0, 90)",
+            };
+            b.expr(&l, "transform:rotation", 0., src);
+        }
+    });
+    let root = p(MAIN);
+    let mut untraced = Evaluator::new();
+    let mut traced = Evaluator::new();
+    let mut base = Vec::new();
+    let mut samples = Vec::new();
+    for n in 0..550 {
+        let time = secs(n as f64 / 60.);
+        let a = Instant::now();
+        let out = untraced.evaluate_comp(&s, &root, time).unwrap();
+        let elapsed = a.elapsed();
+        assert!(out.errors.is_empty());
+        let a = Instant::now();
+        let result = traced.evaluate_comp_traced(&s, &root, time).unwrap();
+        let tracing = a.elapsed();
+        assert!(result.0.errors.is_empty());
+        if n >= 50 {
+            base.push(elapsed.as_nanos());
+            samples.push(tracing.as_nanos());
+        }
+    }
+    base.sort();
+    samples.sort();
+    eprintln!(
+        "evaluation us: baseline {:.2}/{:.2}, traced {:.2}/{:.2} (median/p95)",
+        base[249] as f64 / 1000.,
+        base[474] as f64 / 1000.,
+        samples[249] as f64 / 1000.,
+        samples[474] as f64 / 1000.
+    );
+}
+
+#[test]
+fn settled_calls_replay_transitive_reads_after_an_untraced_warmup() {
+    let s = stage(|b| {
+        let a = b.layer(MAIN, "A", "null");
+        let b_layer = b.layer(MAIN, "B", "solid");
+        let c = b.layer(MAIN, "C", "solid");
+        b.set(&a, "transform:rotation", 25.)
+            .expr(
+                &b_layer,
+                "transform:rotation",
+                0.,
+                "thisComp.layer('A').rotation.value + 1",
+            )
+            .expr(
+                &c,
+                "transform:opacity",
+                0.,
+                "thisComp.layer('B').rotation.value + 1",
+            );
+    });
+    let mut eval = Evaluator::new();
+    let root = p(MAIN);
+    eval.evaluate_comp(&s, &root, Time::ZERO).unwrap();
+    for t in 1..5 {
+        let (_, reads) = eval
+            .evaluate_attribute_traced(
+                &s,
+                &p("/comps/main/layers/C"),
+                "transform:opacity",
+                secs(f64::from(t)),
+            )
+            .unwrap();
+        assert!(
+            reads.iter().any(|r| r.prim == p("/comps/main/layers/A")),
+            "{reads:?}"
+        );
+    }
+}

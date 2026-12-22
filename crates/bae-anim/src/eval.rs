@@ -61,7 +61,16 @@ pub(crate) struct ExprProp {
 /// found in (a comp compiled again has another), behind its own lock:
 /// threads evaluating different properties never wait for each other.
 #[derive(Debug, Default)]
-pub(crate) struct Settled(std::sync::RwLock<Option<(u64, Value)>>);
+pub(crate) struct Settled(std::sync::RwLock<Option<SettledValue>>);
+
+#[derive(Debug)]
+struct SettledValue {
+    epoch: u64,
+    value: Value,
+    // None means first evaluated by an untraced caller. Some(empty) is a
+    // complete trace of a constant with no project inputs.
+    reads: Option<Arc<[crate::ExprRead]>>,
+}
 
 impl Clone for Settled {
     fn clone(&self) -> Self {
@@ -70,15 +79,22 @@ impl Clone for Settled {
 }
 
 impl Settled {
-    pub(crate) fn get(&self, epoch: u64) -> Option<Value> {
-        match &*self.0.read().unwrap() {
-            Some((e, v)) if *e == epoch => Some(v.clone()),
-            _ => None,
-        }
+    pub(crate) fn get(
+        &self,
+        epoch: u64,
+        replay: impl FnOnce(Option<&Arc<[crate::ExprRead]>>) -> bool,
+    ) -> Option<Value> {
+        let cached = self.0.read().unwrap();
+        let cached = cached.as_ref()?;
+        (cached.epoch == epoch && replay(cached.reads.as_ref())).then(|| cached.value.clone())
     }
 
-    pub(crate) fn set(&self, epoch: u64, value: Value) {
-        *self.0.write().unwrap() = Some((epoch, value));
+    pub(crate) fn set(&self, epoch: u64, value: Value, reads: Option<Arc<[crate::ExprRead]>>) {
+        *self.0.write().unwrap() = Some(SettledValue {
+            epoch,
+            value,
+            reads,
+        });
     }
 }
 
@@ -2410,6 +2426,9 @@ const MAX_NESTING: usize = 64;
 /// [`crate::evaluate_attribute`] use a throwaway evaluator.
 #[derive(Debug, Default)]
 pub struct Evaluator {
+    /// Only populated during evaluate_comp_traced. Unlike shared evaluations
+    /// this pass actually visits every expression on the requested frame.
+    frame_reads: Option<crate::FrameReads>,
     comps: HashMap<PrimPath, Arc<CompiledComp>>,
     /// Compiled comps of which only some layers changed since (those
     /// layers): on next use only they are compiled again.
@@ -2562,6 +2581,36 @@ impl Evaluator {
         self.evaluate_nested(stage, comp, time, &mut Vec::new(), &[])
     }
 
+    /// Like [Self::evaluate_comp], with the inputs actually read this frame.
+    /// A conditional can take a different branch at the very next time.
+    pub fn evaluate_comp_traced(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+    ) -> Result<(EvaluatedComp, crate::FrameReads), EvalError> {
+        self.frame_reads = Some(crate::FrameReads::default());
+        let result = self.evaluate_comp(stage, comp, time);
+        let reads = self.frame_reads.take().expect("trace installed");
+        result.map(|out| (out, reads))
+    }
+
+    /// Append one shutter sample to a frame's expression trace. Its time
+    /// and overrides belong to this instance of the nested composition.
+    pub fn evaluate_local_traced(
+        &mut self,
+        stage: &Stage,
+        comp: &PrimPath,
+        time: Time,
+        instance: &[(&PrimPath, Time)],
+        reads: &mut crate::FrameReads,
+    ) -> Result<EvaluatedComp, EvalError> {
+        self.frame_reads = Some(std::mem::take(reads));
+        let result = self.evaluate_local(stage, comp, time, instance);
+        *reads = self.frame_reads.take().expect("trace installed");
+        result
+    }
+
     /// Evaluate this composition's layers, cameras, lights and masks at a
     /// shutter sample. Expressions and instance overrides still apply. The
     /// renderer samples the child layers' motion in their own compositions,
@@ -2582,7 +2631,40 @@ impl Evaluator {
         } else {
             self.instance(stage, comp, instance)?
         };
-        Ok(self.evaluate_compiled(stage, &compiled, time, None))
+        let begin = self.frame_reads.as_ref().map_or(0, |r| r.samples.len());
+        let out = self.evaluate_compiled(stage, &compiled, time, None);
+        if !instance.is_empty()
+            && let Some(frame) = &mut self.frame_reads
+        {
+            // An override's curve lives on its outer layer. Without time
+            // remapping its keys are in the inner comp's time. With a
+            // remap the outer layer holds its own sample for this instance.
+            for prop in bae_model::essential::properties(stage, comp) {
+                let attr = prop.override_attr();
+                let Some((layer, t, view)) = instance.iter().rev().find_map(|&(layer, t)| {
+                    let view = stage.prim(layer)?;
+                    view.attr(&attr)?;
+                    Some((layer, t, view))
+                }) else {
+                    continue;
+                };
+                let fixed = view.value("time_remap_enabled").and_then(Value::as_bool) == Some(true);
+                frame.sample_layer(layer, if fixed { t } else { time });
+                let end = frame.samples.len();
+                for i in begin..end {
+                    let read = &frame.samples[i].0;
+                    if read.prim == prop.target
+                        && matches!(&read.kind, crate::ReadKind::Attr(a) if a == &prop.attr)
+                    {
+                        let local = if fixed { Some(t) } else { read.time };
+                        frame
+                            .samples
+                            .push((crate::ExprRead::attr(layer.clone(), &attr, None), local));
+                    }
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// Evaluate `comp` and, recursively, the pre-comps its layers show (each at its
@@ -2831,6 +2913,7 @@ impl Evaluator {
         );
         let times: Vec<Time> = layers.iter().map(|(_, t)| *t).collect();
         if let Some(i) = self.instances.get(&key)
+            && !(self.frame_reads.is_some() && i.held.is_some())
             && i.held.as_ref().is_none_or(|t| *t == times)
         {
             return Ok(i.compiled.clone());
@@ -2944,7 +3027,19 @@ impl Evaluator {
             .prim(&comp)
             .map_or(Time::from_seconds(10.0), |c| comp_duration(&c));
         let time = layer_timing(&view, duration).comp_time(layer_time);
-        self.evaluate_attribute(stage, layer, attr, time).ok()
+        if self.frame_reads.is_none() {
+            return self.evaluate_attribute(stage, layer, attr, time).ok();
+        }
+        let (value, reads) = self
+            .evaluate_attribute_traced(stage, layer, attr, time)
+            .ok()?;
+        if let Some(frame) = &mut self.frame_reads {
+            frame.evaluated = true;
+            for read in reads {
+                frame.record(stage, read);
+            }
+        }
+        Some(value)
     }
 
     fn compiled(&mut self, stage: &Stage, comp: &PrimPath) -> Result<Arc<CompiledComp>, EvalError> {
@@ -3014,10 +3109,22 @@ impl Evaluator {
         reuse: Option<Reuse>,
     ) -> EvaluatedComp {
         let (scope, id) = self.expression_scope(stage, compiled);
+        let scope = if self.frame_reads.is_some() {
+            scope.traced()
+        } else {
+            scope
+        };
         let (mut out, result) = expr::with_scope(scope, || {
             expr::with_js(|ctx| compiled.evaluate(time, id, Some(ctx), reuse))
         });
         if let Some(r) = result {
+            if let Some(frame) = &mut self.frame_reads {
+                frame.evaluated = true;
+                frame.unknown |= r.untracked || !r.errors.is_empty();
+                for read in r.reads {
+                    frame.record(stage, read);
+                }
+            }
             out.errors.extend(
                 r.errors
                     .into_iter()
@@ -3169,6 +3276,11 @@ impl Evaluator {
     ) -> (Value, Vec<crate::ExprRead>) {
         let (v, result) =
             self.run_expression_attribute(stage, comp, layer, prim, attr, time, fallback, trace);
+        if let Some(frame) = &mut self.frame_reads {
+            frame.unknown |= result
+                .as_ref()
+                .is_none_or(|r| r.untracked || !r.errors.is_empty());
+        }
         (v, result.map(|r| r.reads).unwrap_or_default())
     }
 
@@ -3272,6 +3384,17 @@ fn enclosing_layer(stage: &Stage, prim: &PrimPath) -> Option<(PrimPath, PrimPath
         cur = p.parent();
     }
     None
+}
+
+impl crate::FrameReads {
+    fn record(&mut self, stage: &Stage, read: crate::ExprRead) {
+        let local = read.time.map(|t| {
+            enclosing_layer(stage, &read.prim)
+                .and_then(|(p, _)| stage.prim(&p))
+                .map_or(t, |layer| layer_timing(&layer, Time::MAX).layer_time(t))
+        });
+        self.samples.push((read, local));
+    }
 }
 
 // ---------------------------------------------------------------------------

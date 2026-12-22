@@ -194,7 +194,11 @@ pub(crate) struct Scope {
     /// (comp id, layer) → layers it read through expressions.
     deps: BTreeSet<((usize, usize), (usize, usize))>,
     /// Every read, when tracing ([`crate::Evaluator::evaluate_attribute_traced`]).
-    reads: Option<BTreeSet<ExprRead>>,
+    reads: Option<Vec<ExprRead>>,
+    // Top-level settled expressions often all read the same slider.
+    // Merge identical slices before copying the individual reads.
+    replayed: BTreeSet<Arc<[ExprRead]>>,
+    untracked: bool,
     /// Set when an evaluation hit [`MAX_DEPTH`]: everything above it on the stack is
     /// incomplete (not memoised, errors not recorded) and is retried by the caller's
     /// warm-up passes ([`warm_up`]).
@@ -237,6 +241,8 @@ impl Scope {
             errors: Vec::new(),
             deps: BTreeSet::new(),
             reads: None,
+            replayed: BTreeSet::new(),
+            untracked: false,
             deferred: false,
             generation: GENERATION.with(|g| {
                 g.set(g.get().wrapping_add(1));
@@ -247,7 +253,7 @@ impl Scope {
 
     /// Records every read for [`ScopeResult::reads`].
     pub(crate) fn traced(mut self) -> Scope {
-        self.reads = Some(BTreeSet::new());
+        self.reads = Some(Vec::new());
         self
     }
 
@@ -273,6 +279,7 @@ pub(crate) struct ScopeResult {
     pub comps: Vec<Arc<CompiledComp>>,
     /// Sorted reads of a traced scope.
     pub reads: Vec<ExprRead>,
+    pub untracked: bool,
 }
 
 /// Install `scope` for the duration of `f` (no-op nesting: an active scope is reused).
@@ -307,7 +314,18 @@ pub(crate) fn with_scope<R>(scope: Scope, f: impl FnOnce() -> R) -> (R, Option<S
                 errors: s.errors,
                 deps: s.deps,
                 comps: s.comps,
-                reads: s.reads.map(|r| r.into_iter().collect()).unwrap_or_default(),
+                reads: s
+                    .reads
+                    .map(|mut reads| {
+                        for replay in s.replayed {
+                            reads.extend_from_slice(&replay);
+                        }
+                        reads.sort_unstable();
+                        reads.dedup();
+                        reads
+                    })
+                    .unwrap_or_default(),
+                untracked: s.untracked,
             }
         });
     drop(reset);
@@ -360,6 +378,7 @@ fn footage_to_js<'js>(
 
 /// The data of the footage item called `name` (data footage only).
 fn scope_data(name: &str) -> Option<crate::evaluated::DataRef> {
+    note_untracked();
     let p = scope_project();
     let (_, path, a) = p.assets.iter().find(|(n, ..)| n == name)?;
     note_read(|| ExprRead::prim(path.clone(), ReadKind::Prim, None));
@@ -404,7 +423,24 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
             .then_some(None)
     });
     match state {
-        Some(Some(v)) => return v,
+        Some(Some(v)) => {
+            // A steady caller can itself be cached. Its trace must include
+            // a callee evaluated earlier in this scope, even on a memo hit.
+            SCOPE.with(|s| {
+                if let Some(s) = s.borrow_mut().as_mut()
+                    && !s.stack.is_empty()
+                    && let Some(reads) = &mut s.reads
+                {
+                    e.settled.get(s.comps[cx.comp].epoch, |cached| {
+                        if let Some(cached) = cached {
+                            reads.extend_from_slice(cached);
+                        }
+                        false
+                    });
+                }
+            });
+            return v;
+        }
         Some(None) => return e.base.sample(cx),
         None if SCOPE.with(|s| s.borrow().is_none()) => return e.base.sample(cx),
         None => {}
@@ -421,7 +457,25 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
     // (cycles, the depth limit). Anything unusual falls back to JS.
     let fast = e.fast.as_ref().filter(|_| fast_enabled());
     let comp = fast.and_then(|_| scope_comp(cx.comp));
-    if let Some(v) = comp.as_deref().and_then(|c| settled(c, e)) {
+    if let Some(v) = comp.as_deref().and_then(|c| {
+        e.settled.get(c.epoch, |cached| {
+            SCOPE.with(|s| {
+                let mut s = s.borrow_mut();
+                let Some(s) = s.as_mut() else { return true };
+                let Some(reads) = &mut s.reads else {
+                    return true;
+                };
+                let Some(cached) = cached else { return false };
+                if s.stack.is_empty() {
+                    s.replayed.insert(cached.clone());
+                } else {
+                    // Include transitive reads in an enclosing steady call.
+                    reads.extend_from_slice(cached);
+                }
+                true
+            })
+        })
+    }) {
         count(&e.source, Run::Compiled);
         SCOPE.with(|s| {
             if let Some(s) = s.borrow_mut().as_mut() {
@@ -436,6 +490,11 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         if stacked && !push(cx, e) {
             return pre;
         }
+        let mark = SCOPE.with(|s| {
+            s.borrow()
+                .as_ref()
+                .and_then(|s| s.reads.as_ref().map(Vec::len))
+        });
         let value = eval_fast(f, cx, e, &pre);
         if stacked {
             pop();
@@ -449,7 +508,14 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
             #[cfg(test)]
             FAST_HITS.with(|h| h.set(h.get() + 1));
             if steady && let Some(c) = &comp {
-                e.settled.set(c.epoch, value.clone());
+                let reads = mark.and_then(|i| {
+                    SCOPE.with(|s| {
+                        let s = s.borrow();
+                        let reads = s.as_ref()?.reads.as_ref()?;
+                        Some(Arc::from(&reads[i..]))
+                    })
+                });
+                e.settled.set(c.epoch, value.clone(), reads);
             }
             SCOPE.with(|s| {
                 if let Some(s) = s.borrow_mut().as_mut() {
@@ -2301,13 +2367,22 @@ fn note_dependency(c: usize, l: usize) {
     });
 }
 
+/// A host input whose value cannot be reconstructed from project changes.
+fn note_untracked() {
+    SCOPE.with(|s| {
+        if let Some(s) = s.borrow_mut().as_mut() {
+            s.untracked = true;
+        }
+    });
+}
+
 /// Record a read of a traced scope (no-op otherwise).
 pub(crate) fn note_read(read: impl FnOnce() -> ExprRead) {
     SCOPE.with(|s| {
         if let Some(s) = s.borrow_mut().as_mut()
             && let Some(reads) = &mut s.reads
         {
-            reads.insert(read());
+            reads.push(read());
         }
     });
 }
@@ -2503,15 +2578,9 @@ fn read_prop_settled(
         crate::eval::Prop::Static(_) => true,
         crate::eval::Prop::Curve(_) => false,
         crate::eval::Prop::Expr(e) if pre => e.base.curve().is_none(),
-        crate::eval::Prop::Expr(e) => settled(comp, e).is_some(),
+        crate::eval::Prop::Expr(e) => e.settled.get(comp.epoch, |_| true).is_some(),
     };
     Some((v, settled))
-}
-
-/// The value of `e` at every time, when an evaluation found it reads
-/// nothing changing with time.
-fn settled(comp: &CompiledComp, e: &ExprProp) -> Option<Value> {
-    e.settled.get(comp.epoch)
 }
 
 /// A text selector's menu (Units, Based On, Mode, Shape) as AE numbers it:
@@ -2786,6 +2855,7 @@ fn layer_xform(
 
 fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
     let h = Object::new(ctx.clone())?;
+    h.set("untracked", Function::new(ctx.clone(), note_untracked)?)?;
 
     h.set(
         "prop",
@@ -3467,6 +3537,7 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 [arg(2, 0.5), arg(3, 0.5)],
                 arg(4, 1.0) != 0.0,
             );
+            note_untracked();
             note_read(|| ExprRead::prim(key.layer.clone(), ReadKind::Subtree, Some(key.time)));
             let rgba = scope_samples()
                 .and_then(|s| s.get(&key))

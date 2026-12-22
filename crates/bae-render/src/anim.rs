@@ -103,6 +103,7 @@ pub struct AnimEvaluator {
     #[cfg(feature = "media")]
     preview_audio: Option<preview_audio::PreviewAudio>,
     inner: Evaluator,
+    frame_reads: Option<bae_anim::FrameReads>,
     scalar_tracks: crate::parameter_track::TrackCache,
     attributes: AttributeCache,
     assets: AssetFiles,
@@ -144,6 +145,7 @@ impl AnimEvaluator {
             #[cfg(feature = "media")]
             preview_audio: None,
             inner: Evaluator::new(),
+            frame_reads: None,
             scalar_tracks: Default::default(),
             attributes: AttributeCache::default(),
             assets: AssetFiles::new(base_dir),
@@ -328,6 +330,20 @@ impl AnimEvaluator {
         self.convert_nested(stage, ec, depth, NestedSwitches::default(), &[])
     }
 
+    /// Convert a playback frame, adding reads from every nested shutter
+    /// sample to the trace already collected at the frame's center.
+    pub fn convert_traced(
+        &mut self,
+        stage: &Stage,
+        ec: &EvaluatedComp,
+        reads: &mut bae_anim::FrameReads,
+    ) -> Result<RenderComp, RenderError> {
+        self.frame_reads = Some(std::mem::take(reads));
+        let result = self.convert(stage, ec, 0);
+        *reads = self.frame_reads.take().expect("trace installed");
+        result
+    }
+
     /// `instance`: the pre-comp layers whose Essential Properties override
     /// `ec`'s values, with their layer times (they apply to the motion-blur
     /// samples too; [`bae_anim::Evaluator::evaluate_local`]).
@@ -419,7 +435,7 @@ impl AnimEvaluator {
         for (i, l) in rc.layers.iter_mut().enumerate() {
             l.inert = !(l.active && l.visible) && !parents.contains(&i) && !mattes.contains(&i);
         }
-        collapse_3d_precomps(ec, &mut rc);
+        collapse_3d_precomps(ec, &mut rc, self.frame_reads.as_mut());
         if depth == 0 {
             self.customs.retain(|_, (_, used)| std::mem::take(used));
         }
@@ -500,16 +516,41 @@ impl AnimEvaluator {
         let mut lights = Vec::with_capacity(times.len());
         for &t in &times {
             // Each child samples its own shutter when converted.
-            let at = self
-                .inner
-                .evaluate_local(stage, &ec.path, t, instance)
-                .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
+            let at = match &mut self.frame_reads {
+                Some(reads) => self
+                    .inner
+                    .evaluate_local_traced(stage, &ec.path, t, instance, reads),
+                None => self.inner.evaluate_local(stage, &ec.path, t, instance),
+            }
+            .map_err(|e| RenderError::Other(format!("{}: {e}", ec.path)))?;
             if at.layers.len() != ec.layers.len() {
                 self.warn(format!(
                     "{}: layers changed between motion-blur samples",
                     ec.path
                 ));
                 return Ok((None, Vec::new()));
+            }
+            if let Some(reads) = &mut self.frame_reads {
+                // The sampled placement includes the whole parent chain.
+                // Only layers actually used by this shutter participate.
+                let mut sampled = vec![false; at.layers.len()];
+                for (i, l) in ec.layers.iter().enumerate() {
+                    if !blurred(l)
+                        && mask_paths[i].is_empty()
+                        && !matches!(l.kind, LayerKind::Camera | LayerKind::Light)
+                    {
+                        continue;
+                    }
+                    let mut next = Some(i);
+                    while let Some(j) = next {
+                        if std::mem::replace(&mut sampled[j], true) {
+                            break;
+                        }
+                        let layer = &at.layers[j];
+                        reads.sample_layer(&layer.path, layer.layer_time);
+                        next = layer.parent;
+                    }
+                }
             }
             for (i, wanted) in mask_paths.iter_mut().enumerate() {
                 for (path, shapes) in wanted.iter_mut() {
@@ -1299,7 +1340,11 @@ fn active_camera(ec: &EvaluatedComp) -> Option<Camera> {
 /// faded by its opacity, and are seen by this comp's camera and lit by its
 /// lights (the pre-comp's own cameras and lights are ignored); its 2D layers
 /// lie on its plane.
-fn collapse_3d_precomps(ec: &EvaluatedComp, rc: &mut RenderComp) {
+fn collapse_3d_precomps(
+    ec: &EvaluatedComp,
+    rc: &mut RenderComp,
+    mut reads: Option<&mut bae_anim::FrameReads>,
+) {
     let mut i = 0;
     while i < rc.layers.len() {
         let collapsed = ec
@@ -1319,6 +1364,12 @@ fn collapse_3d_precomps(ec: &EvaluatedComp, rc: &mut RenderComp) {
         {
             i += 1;
             continue;
+        }
+        // Flattening removes the instance and its comp from the renderer's
+        // dependency walk. The child layers themselves remain in the walk.
+        if let Some(reads) = reads.as_deref_mut() {
+            reads.sample_layer(&outer.path, outer.time);
+            reads.sample_comp(&nested.path, nested.time);
         }
         let nested = nested.clone();
         let (opacity, active, visible) = (outer.opacity, outer.active, outer.visible);

@@ -8,7 +8,7 @@
 use crate::disk_frames::DiskFrames;
 use crate::gpu_preview::{PreviewEffects, PreviewImage, PreviewSources, RenderEngine};
 use crate::preview_snapshot::PreviewSnapshot;
-use bae_anim::{AttrError, Evaluator};
+use bae_anim::{AttrError, Evaluator, FrameReads};
 use bae_app::Resources;
 use bae_gpu::{
     GpuContext,
@@ -297,7 +297,6 @@ struct DisplayCache {
     uncached: Vec<Time>,
     scene: Option<SceneKey>,
     revision: u64,
-    dynamic: bool,
     /// `bae_media::memory::epoch` the cache last followed.
     memory_epoch: u64,
     /// Tests: `ram` has a budget of its own, outside the one every viewer
@@ -321,7 +320,6 @@ impl Default for DisplayCache {
             uncached: Vec::new(),
             scene: None,
             revision: 1,
-            dynamic: false,
             memory_epoch: 0,
             #[cfg(test)]
             private_ram: false,
@@ -391,22 +389,15 @@ impl DisplayCache {
             && old.same_view(key)
             && let Some(changes) = stage.changes_since(old.revision)
         {
-            if self.dynamic {
-                // They read more than their dependencies tell.
-                self.frames.suspect_all();
-                self.ram.suspect_all();
-            } else {
-                for event in changes {
-                    self.frames
-                        .suspect_with(event, |p| new_layer_span(stage, p));
-                    self.ram.suspect_with(event, |p| new_layer_span(stage, p));
-                }
+            for event in changes {
+                self.frames
+                    .suspect_with(event, |p| new_layer_span(stage, p));
+                self.ram.suspect_with(event, |p| new_layer_span(stage, p));
             }
         } else {
             self.frames.clear();
             self.ram.clear();
         }
-        self.dynamic = false;
         let _ = stage.changes_since(stage.revision());
         self.revision += 1;
     }
@@ -520,6 +511,9 @@ struct Mailbox {
     /// through: starting over at each stopped playback for as long as they
     /// went on.
     followed: bool,
+    /// Only an overlapping stream of edits may display an older in-flight
+    /// result. A single edit must not flash the previous slider value.
+    allow_old: bool,
     queued: Vec<Time>,
     failed: Vec<Time>,
     epoch: u64,
@@ -900,12 +894,22 @@ impl PlaybackPreview {
     }
 
     #[cfg(test)]
-    pub(crate) fn scene_generation(&self) -> (u64, Option<u64>) {
+    pub(crate) fn scene_generation(&self) -> (u64, u64) {
         let state = self.shared.state.lock().unwrap();
-        (
-            state.epoch,
-            state.demand.as_ref().map(|d| d.scene.key.revision),
-        )
+        (state.epoch, self.projects_restored())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn displayed_cached_frame(&self, time: Time) -> bool {
+        let mut state = self.shared.state.lock().unwrap();
+        let Some(key) = state.cache.scene.as_ref().map(|s| s.frame(time)) else {
+            return false;
+        };
+        state.cache.frames.get(&key).is_some_and(|s| {
+            self.shown
+                .as_ref()
+                .is_some_and(|shown| Arc::ptr_eq(shown, s))
+        })
     }
 
     #[cfg(test)]
@@ -932,13 +936,8 @@ impl PlaybackPreview {
     pub(super) fn invalidate_source(&mut self, event: &bae_model::StageEvent) {
         self.stop();
         let mut state = self.shared.state.lock().unwrap();
-        if state.cache.dynamic {
-            state.cache.frames.clear();
-            state.cache.ram.clear();
-        } else {
-            state.cache.frames.invalidate(event);
-            state.cache.ram.invalidate(event);
-        }
+        state.cache.frames.invalidate(event);
+        state.cache.ram.invalidate(event);
         state.cache.revision += 1;
     }
 
@@ -1072,14 +1071,24 @@ impl PlaybackPreview {
             && state.demand.as_ref().is_some_and(|d| {
                 d.scene.key.same_view(&key)
                     && (retained
-                        || (!state.followed
-                            && playing(range, rate)
+                        || (playing(range, rate)
                             && playing(d.range, d.rate)
-                            && stage.changes_since(d.scene.key.revision).is_some()))
+                            && stage.changes_since(d.scene.key.revision).is_some_and(
+                                |mut events| {
+                                    !state.followed
+                                        || events.all(|e| {
+                                            e.changes.iter().all(|c| {
+                                                matches!(c, bae_model::Change::AttrChanged { .. })
+                                            })
+                                        })
+                                },
+                            )))
             });
-        if retained && through && state.followed {
-            // Current frame survived. Do not present a prefetched frame
-            // beyond a trim boundary that did not survive the same edit.
+        if through && state.followed {
+            if !retained {
+                self.shown = None;
+            }
+            // Drop prefetched frames that did not survive the same edit.
             let Mailbox { ready, cache, .. } = &mut *state;
             ready.retain(|s| {
                 let frame = key.frame(s.time);
@@ -1087,12 +1096,15 @@ impl PlaybackPreview {
             });
         }
         if replaced {
+            state.allow_old = through && !state.followed;
             state.followed = false;
         }
         if through {
             state.failed.clear();
-            for ready in &mut state.ready {
-                ready.current = false;
+            if state.allow_old {
+                for ready in &mut state.ready {
+                    ready.current = false;
+                }
             }
             let scene = Arc::new(Scene {
                 reads: Default::default(),
@@ -1343,9 +1355,7 @@ struct Job {
     rc: Arc<bae_render::RenderComp>,
     stride: i64,
     errors: Vec<AttrError>,
-    /// The project has expressions beyond time arithmetic (or linked
-    /// projects): cached frames cannot be invalidated selectively.
-    dynamic: bool,
+    reads: FrameReads,
 }
 
 /// The pipeline's first stage: evaluates and converts frames ahead.
@@ -1462,20 +1472,20 @@ impl Evaluate {
     fn evaluate(
         &mut self,
         time: Time,
-    ) -> Result<(bae_anim::EvaluatedComp, bae_render::RenderComp), String> {
-        let comp = self
+    ) -> Result<(bae_anim::EvaluatedComp, bae_render::RenderComp, FrameReads), String> {
+        let (comp, mut reads) = self
             .eval
-            .evaluate_comp(&self.stage, &self.scene.key.path, time)
+            .evaluate_comp_traced(&self.stage, &self.scene.key.path, time)
             .map_err(|e| e.to_string())?;
         let rc = self
             .anim
-            .convert(&self.stage, &comp, 0)
+            .convert_traced(&self.stage, &comp, &mut reads)
             .map_err(|e| e.to_string())?;
-        Ok((comp, rc))
+        Ok((comp, rc, reads))
     }
 
     fn frame(&mut self, epoch: u64, time: Time, stride: i64) -> Result<Job, String> {
-        let (mut comp, mut rc) = self.evaluate(time)?;
+        let (mut comp, mut rc, mut reads) = self.evaluate(time)?;
         // sampleImage: not an interactive thread, so it waits for the sampled
         // pixels (as export does) and evaluates again.
         for _ in 0..SAMPLE_ROUNDS {
@@ -1494,7 +1504,7 @@ impl Evaluate {
                 .read_samples(&self.stage, &rc, &self.samples)
                 .and_then(|()| sampler.renderer.wait_samples(&self.samples))
                 .map_err(|e| e.to_string())?;
-            (comp, rc) = self.evaluate(time)?;
+            (comp, rc, reads) = self.evaluate(time)?;
         }
         Ok(Job {
             stride,
@@ -1505,7 +1515,11 @@ impl Evaluate {
             time,
             rc: Arc::new(rc),
             errors: comp.errors,
-            dynamic: self.dynamic,
+            reads: if self.dynamic {
+                FrameReads::untracked()
+            } else {
+                reads
+            },
         })
     }
 }
@@ -1918,6 +1932,10 @@ fn render_worker(
             evaluated = Some(job.scene.key.revision);
         }
         engine.extended = job.scene.key.float;
+        // RenderComp includes nested instances at the times they showed.
+        // The trace adds expressions and the shutter's off-center samples.
+        let deps = job.rc.dependencies();
+        let reads = Arc::new(job.reads);
         // A frame kept through an edit: shown again without drawing when its
         // content key is unchanged, dropped when it is not.
         let frame_key = job.scene.key.frame(job.time);
@@ -1937,8 +1955,8 @@ fn render_worker(
             if state.epoch == job.epoch && state.is_current(&job.scene) {
                 let cache = &mut state.cache;
                 if same {
-                    cache.ram.confirm(&frame_key);
-                    cache.frames.confirm(&frame_key);
+                    cache.ram.confirm_with(&frame_key, &deps, reads.clone());
+                    cache.frames.confirm_with(&frame_key, &deps, reads.clone());
                 } else {
                     cache.ram.remove(&frame_key);
                     cache.frames.remove(&frame_key);
@@ -1960,15 +1978,6 @@ fn render_worker(
             }
         }
         let (epoch, time) = (job.epoch, job.time);
-        // What the frame depends on (selective invalidation), unless it reads
-        // other times, nested comps or motion-blur samples.
-        let deps = job.rc.dependencies();
-        let dynamic_rc = job.rc.motion_blur.is_some()
-            || job
-                .rc
-                .layers
-                .iter()
-                .any(|l| matches!(l.content, bae_render::LayerContent::Comp(_)));
         let scene = job.scene.clone();
         // A stored frame that reads back faster than it renders: the disk thread
         // reads it while this one goes on with the next frame.
@@ -2015,7 +2024,7 @@ fn render_worker(
                     match registry.publish(slot.id, &slot.texture, wgpu::FilterMode::Linear) {
                         Ok(()) => {
                             let ram = Some(Arc::new(RamFrame::from_disk(&slot, pixels)));
-                            deliver(&shared, epoch, &scene, slot, deps, true, ram);
+                            deliver(&shared, epoch, &scene, slot, deps, reads, ram);
                         }
                         Err(e) => failed(&shared, epoch, &scene, time, &e.to_string()),
                     }
@@ -2117,7 +2126,11 @@ fn render_worker(
                     started.elapsed().as_secs_f64() * 1e3,
                     shared.state.lock().unwrap().epoch
                 );
-                let dynamic = job.dynamic || temporal || dynamic_rc;
+                let reads = if temporal {
+                    Arc::new(FrameReads::untracked())
+                } else {
+                    reads
+                };
                 let frame =
                     Duration::try_from_secs_f64(job.rc.frame_rate.frame_duration().as_seconds())
                         .unwrap_or_default();
@@ -2140,7 +2153,7 @@ fn render_worker(
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
                     let (shared, slot) = (shared.clone(), slot.clone());
-                    let (scene, deps) = (scene.clone(), deps.clone());
+                    let (scene, deps, reads) = (scene.clone(), deps.clone(), reads.clone());
                     let eager = {
                         let state = shared.state.lock().unwrap();
                         state.epoch == epoch
@@ -2161,7 +2174,7 @@ fn render_worker(
                                     deps,
                                     slot.content_key,
                                 );
-                                state.cache.dynamic |= dynamic;
+                                state.cache.frames.set_reads(&scene.key.frame(time), reads);
                             }
                             publish(&shared, state, Ready { slot, current }, false);
                         }
@@ -2208,7 +2221,7 @@ fn render_worker(
                     scene,
                     slot,
                     deps,
-                    dynamic,
+                    reads,
                     store,
                     frame,
                     cost,
@@ -2229,7 +2242,7 @@ struct CacheWrite {
     scene: Arc<Scene>,
     slot: Arc<Slot>,
     deps: Vec<bae_render::Dependency>,
-    dynamic: bool,
+    reads: Arc<FrameReads>,
     store: Option<(Arc<DiskFrames>, u64)>,
     frame: Duration,
     cost: Arc<std::sync::OnceLock<Duration>>,
@@ -2295,7 +2308,7 @@ fn cache_worker(
             &write.scene,
             write.slot,
             write.deps,
-            write.dynamic,
+            write.reads,
             ram,
         );
     }
@@ -2308,7 +2321,7 @@ fn deliver(
     scene: &Scene,
     slot: Arc<Slot>,
     deps: Vec<bae_render::Dependency>,
-    dynamic: bool,
+    reads: Arc<FrameReads>,
     ram: Option<Arc<RamFrame>>,
 ) {
     let mut state = shared.state.lock().unwrap();
@@ -2343,16 +2356,21 @@ fn deliver(
         cache
             .ram
             .insert(key.clone(), frame, bytes, deps.clone(), slot.content_key);
+        cache.ram.set_reads(&key, reads.clone());
     }
     if requested && !cache.ram.contains(&key) && !cache.uncached.contains(&time) {
         cache.uncached.push(time);
     }
     if requested && !cache.frames.contains(&key) {
-        cache
-            .frames
-            .insert(key, slot.clone(), slot.bytes, deps, slot.content_key);
+        cache.frames.insert(
+            key.clone(),
+            slot.clone(),
+            slot.bytes,
+            deps,
+            slot.content_key,
+        );
+        cache.frames.set_reads(&key, reads);
     }
-    cache.dynamic |= dynamic;
     cache.revision += 1;
     if requested {
         let current = true;
@@ -2384,6 +2402,10 @@ fn publish(
 ) {
     if retire {
         state.queued.retain(|t| *t != slot.time);
+    }
+    if !slot.current && !state.allow_old {
+        shared.changed.notify_all();
+        return;
     }
     state.ready.retain(|s| s.time != slot.time);
     state.ready.push_back(slot);

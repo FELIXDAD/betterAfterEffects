@@ -55,7 +55,7 @@ pub use expr::{
     count_expressions, expression_compiles, expression_counts, expression_refusal,
     set_compiled_expressions,
 };
-pub use reads::{ExprRead, ReadKind, reads_touched};
+pub use reads::{ExprRead, FrameReads, ReadKind, reads_touched};
 pub use rename::{fix_expressions, follow_renames};
 pub use samples::{ImageSamples, SampleKey, SampleRequests};
 pub use time::{LayerTiming, MotionBlur};

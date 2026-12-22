@@ -10,6 +10,7 @@ pub(super) struct Reads {
     comps: HashSet<PrimPath>,
     disabled: HashSet<PrimPath>,
     pub(super) dynamic: bool,
+    pub(super) expressions: bool,
 }
 
 impl Reads {
@@ -33,7 +34,11 @@ impl Reads {
                 if !r.comps.iter().any(|c| c.is_prefix_of(p)) {
                     continue;
                 }
-                if dynamic_spec(spec) || !spec.references.is_empty() {
+                r.expressions |= spec
+                    .attrs
+                    .values()
+                    .any(|a| a.expression.as_ref().is_some_and(|e| e.enabled));
+                if !spec.references.is_empty() {
                     r.dynamic = true;
                 }
                 if spec.attrs.contains_key("enabled")
@@ -67,7 +72,9 @@ impl Reads {
     }
 
     pub(super) fn unrelated(&self, stage: &Stage, c: &bae_model::Change) -> bool {
-        if self.dynamic {
+        // An unevaluated time may take a different branch. Advance the
+        // snapshot even when all frames evaluated so far can stay.
+        if self.dynamic || self.expressions {
             return false;
         }
         let outside = |p| query::owning_comp(stage, p).is_some_and(|c| !self.comps.contains(&c));
@@ -99,7 +106,7 @@ impl Reads {
                 !matches!(attr.as_str(), "kind" | "source" | "enabled")
                     && a.expression
                         .as_ref()
-                        .is_none_or(|e| !e.enabled || time_arithmetic(&e.source))
+                        .is_none_or(|e| !e.enabled || self.expressions)
                     && (a.value.is_some() || !a.keyframes.is_empty())
                     && a.value
                         .iter()
@@ -115,93 +122,5 @@ impl Reads {
                             )
                         })
             })
-    }
-}
-
-/// A deliberately small grammar. Accept only pure numeric Math members,
-/// time and arithmetic. Never match substrings in property names, strings,
-/// dynamic lookups, Math.random or arbitrary JS calls.
-fn time_arithmetic(mut source: &str) -> bool {
-    while !source.is_empty() {
-        let ch = source.as_bytes()[0];
-        if ch.is_ascii_digit() || ch.is_ascii_whitespace() || b"+-*/%().,;".contains(&ch) {
-            source = &source[1..];
-            continue;
-        }
-        let math = source.starts_with("Math.");
-        if math {
-            source = &source[5..];
-        }
-        let n = source
-            .bytes()
-            .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
-            .count();
-        let (word, rest) = source.split_at(n);
-        if !(if math {
-            matches!(
-                word,
-                "sin"
-                    | "cos"
-                    | "tan"
-                    | "asin"
-                    | "acos"
-                    | "atan"
-                    | "atan2"
-                    | "abs"
-                    | "floor"
-                    | "ceil"
-                    | "round"
-                    | "min"
-                    | "max"
-                    | "pow"
-                    | "sqrt"
-                    | "exp"
-                    | "log"
-                    | "sign"
-                    | "trunc"
-                    | "hypot"
-                    | "PI"
-                    | "E"
-            )
-        } else {
-            word == "time"
-        }) {
-            return false;
-        }
-        source = rest;
-    }
-    true
-}
-
-fn dynamic_spec(spec: &bae_model::PrimSpec) -> bool {
-    spec.attrs.values().any(|a| {
-        a.expression
-            .as_ref()
-            .is_some_and(|e| e.enabled && !time_arithmetic(&e.source))
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn pure_math_has_no_hidden_project_reads() {
-        for source in [
-            "Math.sin(time)",
-            "50 + 20 * Math.cos(2 * Math.PI * time);",
-            "Math.max(1, Math.abs(time))",
-            "time*1000",
-        ] {
-            assert!(super::time_arithmetic(source), "{source}");
-        }
-        for source in [
-            "Math.random()",
-            "Math.sin(thisComp.time)",
-            "comp('B').layer(1)",
-            "valueAtTime(time-1)",
-            "Math['sin'](time)",
-            "sampleImage([0,0])",
-        ] {
-            assert!(!super::time_arithmetic(source), "{source}");
-        }
     }
 }
