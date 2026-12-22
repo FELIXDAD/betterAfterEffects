@@ -41,6 +41,8 @@
 
 ## 进度
 
+- 2026-12-22（用户反馈 7）：窗口每一帧最多送一个鼠标按键事件（`bae_ui::clicks::split_passes`），一帧比一次点击还长时，按下和松开不再挤在同一帧里。面板用 `PanelContext::notice` 在状态栏说明“为什么没有变化”，只读项目里点击改不动的控件由 `bae_ui::read_only::refused` 说明。新写的开关和工具：不要判断窗口有没有键盘焦点来决定点击算不算。
+
 - 2026-12-20：Windows 原生浮动面板使用工具窗口，标题条跟随主窗口主题，只留关闭按钮。窗口的辅助功能名称取自面板，拖动标题条后保留新位置。Windows 默认仍用内嵌浮窗。[改前](../test-reports/windows-floating-tool-window/before.png) · [改后](../test-reports/windows-floating-tool-window/after.png)。
 
 - 2026-12-20：Windows 主窗口首次安装菜单后，按实际减少的客户区高度调整普通窗口，再显示窗口（#1171）。模拟菜单占用 20、30、60 个物理像素，连续六次保存与恢复后高度保持不变。实机重启复测待协作测试结束后进行。
@@ -228,4 +230,3 @@
 1. **`wake` 不能只接 egui 的 `request_repaint`。** `Hello` 和在线状态心跳只在 `Connection::pump` 里发，Hub 60 秒收不到客户端的任何字节就断开它。窗口最小化或被遮住时 egui 可能不出帧，只接 `request_repaint` 的话不会 `pump`，链路会断。希望外壳提供一个"尽快在主线程上调用一次"的唤醒（例如经 `EventLoopProxy` 发用户事件，在 `Shell::about_to_wait` 里处理，不依赖重绘），再加一个定时兜底（例如每秒一次 `ControlFlow::WaitUntil`），`wake` 接到前者上。`wake` 在后台线程上调用，不能阻塞。
 2. **状态和错误的文字按 `Failure` 本地化。** `ConnectionState::Offline { error }`、`Failed { reason }`、`ConnectionOutcome::errors`、关闭结果、`Connection::link_notes().last_error` 都是英文的内部错误文字。状态栏和对话框请按 `Failure`（令牌不对、没有权限、工程不存在、这个 ID 已在别处打开、地址不能用……）和状态（离线、N 秒后重试、"NAS 无响应"）显示中英文文案（i18n），原文放在可展开的详细信息里。`link_notes().not_written` 不为空时提示"这些工程层的修改没有写进共享目录，请用新版本打开"。
 3. **离线合并汇总放到后台线程。** 重连后的 `ConflictTracker::caught_up` 要导出、导入旧版本快照，大工程会卡住界面：用 `caught_up_detached`，把返回的 `DetachedMerge` 交给后台线程 `summarize()`，结果再送回界面。
-- 2026-12-22（用户反馈 7）：窗口每一帧最多送一个鼠标按键事件（`bae_ui::clicks::split_passes`），一帧比一次点击还长时，按下和松开不再挤在同一帧里。面板用 `PanelContext::notice` 在状态栏说明“为什么没有变化”，只读项目里点击改不动的控件由 `bae_ui::read_only::refused` 说明。新写的开关和工具：不要判断窗口有没有键盘焦点来决定点击算不算。
