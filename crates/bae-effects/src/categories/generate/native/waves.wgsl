@@ -12,10 +12,14 @@ struct Waves {
     polygon:vec4f,
     // The image contour's centre, channel and threshold.
     contour:vec4f,
-    // Pre-blur, tolerance, contour, inverted.
+    // Pre-blur, how far the outline reaches in radii, contour, inverted.
     threshold:vec4f,
-    // The layer's size; how far its outline reaches in radii; points of a mask.
+    // The layer's size; points of a mask; how near the outline comes to the
+    // middle, in radii.
     layer:vec4f,
+    // Whether all waves have one place and shrink from the first to the last
+    // (1), and their widest stroke; where this band of the output starts.
+    order:vec4f,
     points:array<vec4f,128>,
     waves:array<Wave,512>,
 }
@@ -65,23 +69,67 @@ fn in_polygon(rel:vec2f,turn:f32,radius:f32,segments:u32,first:u32)->f32 {
     return d*radius;
 }
 
-// The same for a mask's outline, any shape: the distance to it.
-fn in_mask(rel:vec2f,turn:f32,radius:f32)->f32 {
-    let q=turned(rel,-turn)/radius;
-    let count=u32(u.layer.w);
-    var inside=false;
-    var best=1e12;
+// A mask's outline by its two edges nearest to `q`: how deep it is in each
+// and which way is deeper, and how the two meet.
+struct Edges {depths:vec2f,first:vec2f,second:vec2f,meet:u32}
+const ALONE=0u;
+const TIP=1u;
+const NOTCH=2u;
+fn off(q:vec2f,a:vec2f,b:vec2f)->f32 {
+    let e=b-a;
+    let v=q-a-e*saturate(dot(q-a,e)/max(dot(e,e),1e-12));
+    return dot(v,v);
+}
+fn inwards(a:vec2f,b:vec2f)->vec2f { let e=b-a; return vec2f(-e.y,e.x)/max(length(e),1e-12); }
+fn nearest_edges(q:vec2f)->Edges {
+    let count=u32(u.layer.z);
+    var near=vec2u(0u);
+    var best=vec2f(1e12);
     var a=point(count-1u);
     for(var i=0u;i<count;i++) {
         let b=point(i);
-        let e=b-a;
-        let v=q-a;
-        let off=v-e*saturate(dot(v,e)/max(dot(e,e),1e-12));
-        best=min(best,dot(off,off));
-        if (a.y>q.y)!=(b.y>q.y) && q.x<e.x*(q.y-a.y)/e.y+a.x {inside=!inside;}
+        let d=off(q,a,b);
+        if d<best.x {
+            best=vec2f(d,best.x);
+            near=vec2u(i,near.x);
+        } else if d<best.y {
+            best.y=d;
+            near.y=i;
+        }
         a=b;
     }
-    return select(-1.,1.,inside)*sqrt(best)*radius;
+    // Edge i runs to point i.
+    let a0=point((near.x+count-1u)%count);
+    let a1=point(near.x);
+    let b0=point((near.y+count-1u)%count);
+    let b1=point(near.y);
+    var out:Edges;
+    out.first=inwards(a0,a1);
+    out.second=inwards(b0,b1);
+    out.depths=vec2f(dot(q-a0,out.first),dot(q-b0,out.second));
+    out.meet=ALONE;
+    if (near.x+1u)%count==near.y || (near.y+1u)%count==near.x {
+        let turn=out.first.x*out.second.y-out.first.y*out.second.x;
+        let ahead=(near.x+1u)%count==near.y;
+        out.meet=select(NOTCH,TIP,(turn>0.)==ahead);
+    }
+    return out;
+}
+fn deep(e:Edges,d:vec2f)->f32 {
+    switch e.meet {
+        case ALONE:{return d.x;}
+        case TIP:{return min(d.x,d.y);}
+        default:{return max(d.x,d.y);}
+    }
+}
+// How deep a point is, on a grid over the square around the outline: enough to
+// pass by the waves that are not on a pixel.
+const GRID=512.;
+const SPAN=1.02;
+fn on_grid(q:vec2f)->f32 {
+    let at=(q/SPAN*0.5+0.5)*GRID;
+    if any(at<vec2f(0)) || any(at>=vec2f(GRID)) {return -1e6;}
+    return textureLoad(map,vec2u(at),0).r;
 }
 
 fn contour_value(p:vec2f)->f32 {
@@ -111,7 +159,6 @@ fn in_wave(w:Wave,p:vec2f)->f32 {
     let rel=p-w.geom.xy;
     switch u32(u.shape.y) {
         case 2u:{return in_contour(rel,w.geom.w,w.geom.z);}
-        case 3u:{return in_mask(rel,w.geom.w,w.geom.z);}
         default:{return in_polygon(rel,w.geom.w,w.geom.z,u32(w.stroke.z),u32(w.stroke.w));}
     }
 }
@@ -138,13 +185,40 @@ fn on_pixel(w:Wave,corner:vec2f,side:vec2f)->f32 {
     let samples=u32(u.polygon.w);
     let q=f32(samples);
     let width=w.stroke.y;
+    let radius=w.geom.z;
     let edge=select(vec2f(0),u.layer.xy,side>vec2f(0));
     let mirrored=side!=vec2f(0);
-    let middle_at=corner+0.5;
-    let here=select(middle_at,2.*edge-middle_at,mirrored);
-    if kind!=2u && any(abs(here-w.geom.xy)>vec2f(w.geom.z*u.layer.z+1.)) {return 0.;}
+    let centre=corner+0.5;
+    let rel=select(centre,2.*edge-centre,mirrored)-w.geom.xy;
+    if kind!=2u {
+        let far=length(rel);
+        if far>radius*u.threshold.y+1. || far<radius*u.layer.w-width-1. {return 0.;}
+    }
     // AE's samples lie at the right and top of their cells.
-    let at=corner+vec2f(q+1.,q-1.)/(2.*q);
+    let middle_at=vec2f(q+1.,q-1.)/(2.*q);
+    if kind==3u {
+        let at=turned(rel,-w.geom.w)/radius;
+        let rough=on_grid(at)*radius;
+        // As far as the middle of a grid cell can be from its corner.
+        let slack=1.+0.004*radius;
+        if rough< -slack || rough>width+slack {return 0.;}
+        let e=nearest_edges(at);
+        // Each edge's depth changes evenly over the pixel.
+        let turn=select(vec2f(1),vec2f(-1),mirrored);
+        let first=turned(e.first,w.geom.w)*turn;
+        let second=turned(e.second,w.geom.w)*turn;
+        let depths=e.depths*radius-0.5*vec2f(first.x+first.y,second.x+second.y);
+        let middle=deep(e,depths+vec2f(dot(first,middle_at),dot(second,middle_at)));
+        if middle< -1. || middle>width+1. {return 0.;}
+        if middle>1. && middle<width-1. {return stroke(middle,width);}
+        var sum=0.;
+        for(var y=0u;y<samples;y++) { for(var x=0u;x<samples;x++) {
+            let at=vec2f((f32(x)+0.999)/q,(f32(y)+0.001)/q);
+            sum+=stroke(deep(e,depths+vec2f(dot(first,at),dot(second,at))),width);
+        }}
+        return sum/(q*q);
+    }
+    let at=corner+middle_at;
     let middle=in_wave(w,select(at,2.*edge-at,mirrored));
     if middle< -1. || middle>width+1. {return 0.;}
     if middle>1. && middle<width-1. {return stroke(middle,width);}
@@ -156,20 +230,45 @@ fn on_pixel(w:Wave,corner:vec2f,side:vec2f)->f32 {
     return sum/(q*q);
 }
 
+// The first of `count` waves, large to small, with a radius under `radius`.
+fn smaller_than(radius:f32,count:u32)->u32 {
+    var low=0u;
+    var high=count;
+    while low<high {
+        let middle=(low+high)/2u;
+        if u.waves[middle].geom.z<radius {high=middle;} else {low=middle+1u;}
+    }
+    return low;
+}
+
 @compute @workgroup_size(8,8)
 fn main(@builtin(global_invocation_id) id:vec3u) {
     let p=u.roi.xy+vec2i(id.xy);
     if any(p>=u.roi.zw){return;}
+    if u.shape.y==4. {
+        let e=nearest_edges(((vec2f(id.xy)+0.5)/GRID-0.5)*2.*SPAN);
+        textureStore(out,vec2i(id.xy),vec4f(deep(e,e.depths)));
+        return;
+    }
     let corner=vec2f(p);
     let sides=select(1u,9u,(u32(u.polygon.x)&2u)!=0u);
+    // The waves from the last, on top, to the first: none under a full one.
+    var top=u32(u.shape.x);
+    var bottom=0u;
+    if u.order.x!=0. {
+        // Those as large as the pixel is far, and not too large.
+        let far=length(corner+0.5-u.waves[0].geom.xy);
+        top=smaller_than((far-1.)/u.threshold.y,top);
+        bottom=smaller_than((far+u.order.y+1.)/max(u.layer.w,1e-6),top);
+    }
     var result=vec4f(0);
-    for(var i=0u;i<u32(u.shape.x);i++){
-        let w=u.waves[i];
-        for(var k=0u;k<sides;k++) {
-            let side=vec2f(f32((k+1u)%3u),f32((k/3u+1u)%3u))-1.;
+    for(var i=top;i>bottom && result.a<0.999;i--) {
+        let w=u.waves[i-1u];
+        for(var k=sides;k>0u;k--) {
+            let side=vec2f(f32(k%3u),f32(((k-1u)/3u+1u)%3u))-1.;
             let alpha=on_pixel(w,corner,side)*w.stroke.x*w.color.a;
-            result=vec4f(w.color.rgb*alpha,alpha)+result*(1.0-alpha);
+            result+=vec4f(w.color.rgb*alpha,alpha)*(1.-result.a);
         }
     }
-    textureStore(out,vec2i(id.xy),result);
+    textureStore(out,vec2i(id.xy)+vec2i(u.order.zw),result);
 }

@@ -25,7 +25,7 @@ pub(super) struct RadioWaves {
 const MAX_WAVES: usize = 512;
 /// Points of outlines, two to a uniform vector.
 const MAX_POINTS: usize = 256;
-const POINTS_AT: usize = 160;
+const POINTS_AT: usize = 176;
 const WAVES_AT: usize = POINTS_AT + MAX_POINTS * 8;
 pub(super) const PASS: Pass = Pass {
     label: "bae.effects.radio-waves",
@@ -45,7 +45,20 @@ struct Outline {
     convex: [bool; 2],
     /// How far a curved corner's handles stand off its chord, at most.
     corner: f64,
+    /// How far from its middle it reaches, and how near it comes.
     reach: f64,
+    near: f64,
+}
+
+/// How near the lines between `points` come to the middle.
+fn nearest(points: impl Iterator<Item = (DVec2, DVec2)>) -> f64 {
+    points
+        .map(|(a, b)| {
+            let edge = b - a;
+            let t = -a.dot(edge) / edge.length_squared().max(1e-24);
+            (a + edge * t.clamp(0., 1.)).length()
+        })
+        .fold(1., f64::min)
 }
 
 /// Segments AE draws a curved corner with: twice as many once its handles
@@ -94,6 +107,7 @@ impl Outline {
             }
         }
         Self {
+            near: nearest(points.windows(2).map(|w| (w[0], w[1]))),
             points,
             convex: [convex(&corners[..3]), convex(&corners[1..4])],
             corner: if size > 0. {
@@ -128,15 +142,29 @@ impl Outline {
             tolerance *= 2.;
         }
         let far = points.iter().map(|p| p.length()).fold(0., f64::max);
-        if points.len() < 3 || !far.is_finite() || far <= 0. {
+        if !far.is_finite() || far <= 0. {
             return None;
         }
         points.iter_mut().for_each(|p| *p /= far);
+        points.dedup_by(|a, b| a.distance(*b) < 1e-6);
+        if points.len() > 1 && points[0].distance(points[points.len() - 1]) < 1e-6 {
+            points.pop();
+        }
+        if points.len() < 3 {
+            return None;
+        }
+        // The way round a polygon goes: the inner side is on the same hand.
+        let edges = || points.iter().zip(points.iter().cycle().skip(1));
+        let near = nearest(edges().map(|(a, b)| (*a, *b)));
+        if edges().map(|(a, b)| a.perp_dot(*b)).sum::<f64>() < 0. {
+            points.reverse();
+        }
         Some(Self {
             points,
             convex: [true; 2],
             corner: 0.,
             reach: 1.,
+            near,
         })
     }
 
@@ -257,11 +285,16 @@ impl TargetEffect for RadioWaves {
                 convex: [true; 2],
                 corner: 0.,
                 reach: 1.,
+                near: 0.,
             }),
             _ => Outline::mask(p, size / p.scale / 2.),
         };
         let mut u = UniformWriter::with_size(PASS.bytes as usize);
         let mut count = 0;
+        // Waves at one place, each smaller than the one before (`order`).
+        let mut last: Option<([f32; 2], f64)> = None;
+        let mut ordered = true;
+        let mut widest = 0f64;
         let births = if outline.is_some() {
             self.births(p)
         } else {
@@ -295,6 +328,9 @@ impl TargetEffect for RadioWaves {
             }
             let width = at.f(50) + (at.f(52) - at.f(50)) * (age / life).min(1.);
             let [segments, first] = outline.curve(radius);
+            ordered &= last.is_none_or(|(place, larger)| place == origin && radius <= larger);
+            last = Some((origin, radius));
+            widest = widest.max(width * p.scale);
             u.f32s(index, &origin)
                 .f32(index + 8, radius as f32)
                 .f32(
@@ -322,6 +358,10 @@ impl TargetEffect for RadioWaves {
             ],
         );
         let star = kind == 1 && v.b(14);
+        // Hundreds of waves of a mask of many points go in bands: one pass
+        // must not hold up the GPU for long (Windows resets it after two
+        // seconds).
+        let heavy = kind == 3 && count * outline.points.len() > 10_000;
         u.f32s(
             96,
             &[
@@ -338,7 +378,7 @@ impl TargetEffect for RadioWaves {
             128,
             &[
                 v.f(28) as f32 * p.scale as f32,
-                v.f(30) as f32,
+                outline.reach as f32,
                 v.f(32) as f32,
                 f32::from(v.b(24)),
             ],
@@ -348,13 +388,41 @@ impl TargetEffect for RadioWaves {
             &[
                 size.x as f32,
                 size.y as f32,
-                outline.reach as f32,
                 outline.points.len() as f32,
+                outline.near as f32,
             ],
         );
-        for (i, point) in outline.points.iter().enumerate() {
-            u.f32s(POINTS_AT + i * 8, &[point.x as f32, point.y as f32]);
+        let ordered = ordered && kind != 2 && count > 0 && !v.b(62);
+        u.f32s(160, &[f32::from(ordered), widest as f32]);
+        let points = |u: &mut UniformWriter| {
+            for (i, point) in outline.points.iter().enumerate() {
+                u.f32s(POINTS_AT + i * 8, &[point.x as f32, point.y as f32]);
+            }
+        };
+        points(&mut u);
+        // A mask of many points: first roughly how deep everything is in it.
+        let map = if kind == 3 && count > 0 {
+            let mut grid = UniformWriter::with_size(PASS.bytes as usize);
+            grid.f32(84, 4.).f32(152, outline.points.len() as f32);
+            points(&mut grid);
+            let square = IRect::from_size(512, 512);
+            Some(PASS.encode(target, p, [input, input], square, grid)?)
+        } else {
+            source
+        };
+        let images = [input, map.as_ref().unwrap_or(input)];
+        if !heavy {
+            return PASS.encode(target, p, images, roi, u);
         }
-        PASS.encode(target, p, [input, source.as_ref().unwrap_or(input)], roi, u)
+        let grid = image_grid::grid_scale(p, input);
+        let out = target.allocate(image_grid::pixel_rect(roi, grid), grid)?;
+        let step = (roi.height() / 16).max(32) as usize;
+        for y in (roi.y0..roi.y1).step_by(step) {
+            let band = IRect::new(roi.x0, y, roi.x1, (y + step as i32).min(roi.y1));
+            let mut u = u.clone();
+            u.f32(172, (y - roi.y0) as f32);
+            PASS.encode_into(target, grid, images, band, u, &out)?;
+        }
+        Ok(out)
     }
 }
