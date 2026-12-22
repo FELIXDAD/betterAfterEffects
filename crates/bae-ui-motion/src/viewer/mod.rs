@@ -491,11 +491,35 @@ pub struct CompositionViewer {
 impl CompositionViewer {
     fn has_3d_layers(&mut self, stage: &bae_model::Stage, path: &bae_model::PrimPath) -> bool {
         let revision = stage.revision();
-        if let Some((comp, rev, result)) = &self.preview_3d
+        if let Some((comp, rev, result)) = &mut self.preview_3d
             && comp == path
-            && *rev == revision
         {
-            return *result;
+            // Without one, only the layers that changed can be one.
+            let layers = path.child("layers").ok();
+            let mut looked = None;
+            let mut may_differ = |change: &bae_model::Change| {
+                use bae_model::Change;
+                if matches!(change, Change::AttrChanged { attr, .. }
+                    if !matches!(attr.as_str(), "three_d" | "kind"))
+                {
+                    return false;
+                }
+                let at = change.path();
+                if *result || layers.as_ref().is_none_or(|l| at.is_prefix_of(l)) {
+                    return true;
+                }
+                let layer = layers.as_ref().and_then(|l| at.child_of_holding(l));
+                if layer.is_none() || looked == layer {
+                    return false;
+                }
+                let is = layer.as_ref().is_some_and(|l| common::is_3d(stage, l));
+                looked = layer;
+                is
+            };
+            if stage.holds_since(*rev, &mut may_differ) {
+                *rev = revision;
+                return *result;
+            }
         }
         let result = query::comp_layers(stage, path)
             .iter()
