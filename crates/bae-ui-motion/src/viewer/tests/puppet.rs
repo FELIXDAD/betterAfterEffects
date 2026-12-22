@@ -326,3 +326,88 @@ fn what_follows_a_pin_moves_while_it_is_dragged() {
     assert!((at(&h) - 140.0).abs() < 1.0, "{}", at(&h));
     h.release((360.0, 180.0), Modifiers::NONE);
 }
+
+/// Alt/Option drags a marquee on the layer too; Select All with a pin
+/// selected picks the others of its kind; the Timeline's rows are the
+/// selection, so it is the pins that are copied and pasted.
+#[test]
+fn pins_are_selected_with_alt_and_select_all() {
+    let mut h = H::new();
+    // Comp x 220…420, y 130…230.
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    for (x, y) in [(250.0, 160.0), (320.0, 200.0), (390.0, 160.0)] {
+        let r = h.click(x, y, Modifiers::NONE);
+        h.apply(&r);
+    }
+    h.tools().lock().set(Tool::PuppetOverlap);
+    let r = h.click(300.0, 150.0, Modifiers::NONE);
+    h.apply(&r);
+    let effect = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    let pins = bae_motion::puppet::pins_of(&h.stage, &effect);
+    assert_eq!(pins.len(), 4);
+    // An Overlap pin does something from the start, as in AE.
+    assert_eq!(h.value(&pins[3], "in_front"), Some(Value::Float(50.0)));
+    assert_eq!(h.value(&pins[3], "extent"), Some(Value::Float(15.0)));
+    h.tools().lock().set(Tool::PuppetPosition);
+    let row = |p: &PrimPath| format!("{solid}#{p}");
+    let [a, b] = [h.screen(235.0, 145.0), h.screen(340.0, 215.0)];
+    h.move_to(a, Modifiers::ALT, Vec::new());
+    let r = h.pointer_button(a, true, Modifiers::ALT);
+    assert!(r.invocations.is_empty(), "a pin added: {:?}", r.invocations);
+    h.move_to(b, Modifiers::ALT, Vec::new());
+    h.pointer_button(b, false, Modifiers::ALT);
+    let rows = |h: &H| h.session().lock().selected_groups.clone();
+    assert_eq!(rows(&h), [row(&pins[0]), row(&pins[1]), row(&pins[3])]);
+    // One pin, then all like it.
+    h.click(250.0, 160.0, Modifiers::NONE);
+    assert_eq!(rows(&h), [row(&pins[0])]);
+    h.action_with(crate::actions::ids::SELECT_ALL, json!({}));
+    assert_eq!(rows(&h), [row(&pins[0]), row(&pins[1]), row(&pins[2])]);
+    assert_eq!(
+        h.session().lock().selected_layers,
+        std::slice::from_ref(&solid)
+    );
+}
+
+/// Every selected pin is recorded, each from where it is.
+#[test]
+fn recording_moves_all_selected_pins() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    for x in [260.0, 380.0] {
+        let r = h.click(x, 180.0, Modifiers::NONE);
+        h.apply(&r);
+    }
+    h.click(260.0, 180.0, Modifiers::NONE);
+    h.click(380.0, 180.0, Modifiers::SHIFT);
+    let m = Modifiers::COMMAND;
+    let a = h.screen(260.0, 180.0);
+    h.move_to(a, m, Vec::new());
+    h.pointer_button(a, true, m);
+    for i in 1..=30 {
+        let b = h.screen(260.0, 180.0 + f64::from(i));
+        h.move_to(b, m, Vec::new());
+    }
+    let r = h.release((260.0, 210.0), m);
+    assert_eq!(r.invocations.len(), 1, "one undo step: {:?}", r.invocations);
+    h.apply(&r);
+    let effect = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    for (pin, x) in bae_motion::puppet::pins_of(&h.stage, &effect)
+        .iter()
+        .zip([40.0, 160.0])
+    {
+        let spec = query::attr_spec(&h.stage, pin, "position").unwrap();
+        let (_, last) = spec.keyframes.iter().next_back().unwrap();
+        assert!(spec.keyframes.len() >= 2);
+        assert!(
+            close(vec2v(Some(last.value.clone())), [x, 80.0]),
+            "{last:?}"
+        );
+    }
+}

@@ -436,55 +436,168 @@ impl AeToolbar {
             Group::Type | Group::Brush | Group::CloneStamp | Group::Eraser => {
                 auto_open(ui, cx, &mut o);
             }
-            Group::Puppet => {
-                // Mesh: Show draws the selected layers' meshes; Expansion and
-                // Density are the new Puppet effect's.
-                ui.label(small(tr("Mesh:")));
-                widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"))
-                    .on_hover_text(tr("Show the underlying structure used by the Puppet tool"));
-                for (value, label, tip, range) in [
-                    (
-                        &mut o.puppet_expansion,
-                        "Expansion:",
-                        "Expansion of intrinsic shape used for deformation",
-                        0.0..=100.0,
-                    ),
-                    (
-                        &mut o.puppet_density,
-                        "Density:",
-                        "Target mesh triangle density",
-                        1.0..=100.0,
-                    ),
-                ] {
-                    ui.label(small(tr(label))).on_hover_text(tr(tip));
-                    ui.add(
-                        egui::DragValue::new(value)
-                            .range(range)
-                            .speed(0.25)
-                            .max_decimals(0),
-                    )
-                    .labeled(egui::WidgetType::DragValue, tr(label.trim_end_matches(':')))
-                    .on_hover_text(tr(tip));
-                }
-                let tip = if cfg!(target_os = "macos") {
-                    "To record pin motion, Command-click and drag pins"
-                } else {
-                    "To record pin motion, Ctrl-click and drag pins"
-                };
-                if widgets::link(ui, tr("Record Options"))
-                    .on_hover_text(tr(tip))
-                    .clicked()
-                {
-                    crate::dialogs::open(
-                        cx.resources,
-                        crate::dialogs::Dialog::PuppetRecordOptions(o.puppet_record),
-                    );
-                }
-            }
+            Group::Puppet => puppet_options(ui, cx, &session, tool, &selected, &mut o),
             Group::Hand | Group::Zoom | Group::Mesh | Group::Roto => {}
         }
         if o != before {
             self.tools.lock().options = o;
+        }
+    }
+}
+
+/// The Puppet tools' options. Mesh: Show draws the selected layers' meshes. The
+/// numbers are those of the selected layers' Puppet effects or, with the
+/// Overlap and Starch tools, of the selected pins; with none, a new one's.
+fn puppet_options(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    session: &crate::session::SharedSession,
+    tool: Tool,
+    layers: &[PrimPath],
+    o: &mut ToolOptions,
+) {
+    use bae_effects::effects::puppet::{DENSITY, ENGINE, EXPANSION};
+    let param = bae_model::effect::param_attr;
+    let stage = cx.stage;
+    let now = session.lock().active_time();
+    let effects: Vec<PrimPath> = layers
+        .iter()
+        .filter_map(|l| bae_motion::puppet::effect_on(stage, l))
+        .collect();
+    let number = |p: &PrimPath, attr: &str| {
+        let kt = query::to_key_time(stage, p, now);
+        query::sample_attr(stage, p, attr, kt)?.as_f64()
+    };
+    let legacy = effects
+        .iter()
+        .any(|e| number(e, &param(ENGINE)) == Some(1.0));
+    let kind = match tool {
+        Tool::PuppetOverlap => "overlap",
+        // The Advanced engine's Starch pins have no strength.
+        Tool::PuppetStarch if legacy => "starch",
+        _ => "",
+    };
+    let mut pins = crate::viewer::puppet_tool::selected_pins(stage, &session.lock());
+    pins.retain(|p| {
+        let v = stage
+            .prim(p)
+            .and_then(|v| query::static_value(&v, "pin_type"));
+        v.as_ref().and_then(Value::as_str) == Some(kind)
+    });
+    ui.label(small(tr("Mesh:")));
+    widgets::checkbox(ui, &mut o.puppet_show_mesh, tr("Show"))
+        .on_hover_text(tr("Show the underlying structure used by the Puppet tool"));
+    let expansion = param(EXPANSION);
+    let density = param(DENSITY);
+    type Number<'a> = (
+        &'a mut f64,
+        &'a [PrimPath],
+        // Where it is and what it is when it is not set.
+        (&'a str, f64),
+        [&'static str; 2],
+        std::ops::RangeInclusive<f64>,
+    );
+    let numbers: [Number<'_>; 2] = match kind {
+        "overlap" => [
+            (
+                &mut o.puppet_in_front,
+                &pins,
+                ("in_front", 0.0),
+                ["In Front:", "Relative occlusion level"],
+                -100.0..=100.0,
+            ),
+            (
+                &mut o.puppet_overlap_extent,
+                &pins,
+                ("extent", 15.0),
+                ["Extent:", "Distance from the pin that In Front reaches"],
+                0.0..=10_000.0,
+            ),
+        ],
+        "starch" => [
+            (
+                &mut o.puppet_starch_amount,
+                &pins,
+                ("amount", 0.3),
+                ["Amount:", "Strength of the starch"],
+                -100.0..=100.0,
+            ),
+            (
+                &mut o.puppet_starch_extent,
+                &pins,
+                ("extent", 15.0),
+                ["Extent:", "Distance from the pin that the starch reaches"],
+                0.0..=10_000.0,
+            ),
+        ],
+        _ => [
+            (
+                &mut o.puppet_expansion,
+                &effects,
+                (&expansion, 3.0),
+                [
+                    "Expansion:",
+                    "Expansion of intrinsic shape used for deformation",
+                ],
+                0.0..=100.0,
+            ),
+            (
+                &mut o.puppet_density,
+                &effects,
+                (&density, 10.0),
+                ["Density:", "Target mesh triangle density"],
+                1.0..=100.0,
+            ),
+        ],
+    };
+    for (new, of, (attr, unset), [label, tip], range) in numbers {
+        ui.label(small(tr(label))).on_hover_text(tr(tip));
+        let id = ui.id().with(("puppet option", label));
+        let held = ui.data(|d| d.get_temp::<f64>(id));
+        let mut v = match (held, of.first()) {
+            (Some(v), _) => v,
+            (None, Some(p)) => number(p, attr).unwrap_or(unset),
+            (None, None) => *new,
+        };
+        let whole = attr != "amount";
+        let resp = ui
+            .add(
+                egui::DragValue::new(&mut v)
+                    .range(range)
+                    .speed(if whole { 0.25 } else { 0.01 })
+                    .max_decimals(if whole { 0 } else { 2 })
+                    .suffix(if attr == "in_front" { "%" } else { "" }),
+            )
+            .labeled(egui::WidgetType::DragValue, tr(label.trim_end_matches(':')))
+            .on_hover_text(tr(tip));
+        // Live while it is dragged, one undo step at the end.
+        let busy = resp.dragged() || resp.has_focus();
+        if resp.changed() || held.is_some() {
+            *new = v;
+            let values: Vec<_> = of.iter().map(|p| (p.clone(), Value::Float(v))).collect();
+            crate::viewer::puppet_tool::edit_pins(cx, session, attr, &values, now, !busy);
+            ui.data_mut(|d| {
+                d.remove_temp::<f64>(id);
+                if busy {
+                    d.insert_temp(id, v);
+                }
+            });
+        }
+    }
+    if kind.is_empty() {
+        let tip = if cfg!(target_os = "macos") {
+            "To record pin motion, Command-click and drag pins"
+        } else {
+            "To record pin motion, Ctrl-click and drag pins"
+        };
+        if widgets::link(ui, tr("Record Options"))
+            .on_hover_text(tr(tip))
+            .clicked()
+        {
+            crate::dialogs::open(
+                cx.resources,
+                crate::dialogs::Dialog::PuppetRecordOptions(o.puppet_record),
+            );
         }
     }
 }

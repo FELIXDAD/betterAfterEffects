@@ -1109,10 +1109,6 @@ impl Panel for CompositionViewer {
                     None => false,
                 }
             }
-            crate::actions::ids::DELETE if self.puppet.has_selection() => {
-                self.puppet.delete_selected(cx);
-                true
-            }
             crate::actions::ids::DELETE if self.camera_tracks.has_selection() => {
                 self.camera_tracks.delete_selected(cx)
             }

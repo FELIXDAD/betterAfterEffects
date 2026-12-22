@@ -507,6 +507,14 @@ pub fn content_container(
         return Some(nested);
     }
     let folder = rel.split('/').next()?;
+    // Puppet pins and paint strokes go under the layer's effect of the kind
+    // they were in, whatever its name.
+    if folder == "effects" && rel.contains('/') {
+        let kind = |e: &PrimPath| stage.prim(e)?.value("match_name").cloned();
+        let of = kind(&copied.parent()?)?;
+        let effects = crate::effect::effects_of(stage, layer);
+        return effects.into_iter().find(|e| kind(e).as_ref() == Some(&of));
+    }
     let top = PrimPath::new(&format!("{layer}/{folder}")).ok()?;
     // Masks, effects and text animators make the folder on the first paste.
     let creatable = match folder {
