@@ -32,7 +32,7 @@
 //! and the last auto-save copy is what is left.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, LazyLock, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
 use bae_prefs::{Preferences, keys};
@@ -246,10 +246,12 @@ fn custom_folder(prefs: &Preferences) -> Option<PathBuf> {
 
 /// How a project's copies are named in `folder(location)`: the file name
 /// (a `.bae` without its extension), with a tag of the full path in
-/// a custom folder; `name` for an untitled project.
-pub fn copy_name(location: Option<&Path>, name: &str, prefs: &Preferences) -> String {
+/// a custom folder; `name` for an untitled project. The first look at it
+/// resolves the path on disk: not on the UI thread.
+pub fn copy_name(location: Option<&Path>, name: &str, prefs: &Preferences) -> CopyName {
     let Some(path) = location else {
-        return name.to_owned();
+        let name = name.to_owned();
+        return CopyName::new(Box::new(|| name));
     };
     let base = if path.extension().is_some_and(|e| e == "bae") {
         path.file_stem()
@@ -259,12 +261,15 @@ pub fn copy_name(location: Option<&Path>, name: &str, prefs: &Preferences) -> St
     .map_or_else(|| name.to_owned(), |s| s.to_string_lossy().into_owned());
     // The copies' names are longer than the project's.
     let base = bae_model::project::shortened(&base, 120).unwrap_or(base);
-    if custom_folder(prefs).is_some() {
-        format!("{base} {}", path_tag(path))
-    } else {
-        base
-    }
+    let tagged = custom_folder(prefs).is_some().then(|| path.to_owned());
+    CopyName::new(Box::new(move || match tagged {
+        Some(path) => format!("{base} {}", path_tag(&path)),
+        None => base,
+    }))
 }
+
+/// See [`copy_name`].
+pub type CopyName = LazyLock<String, Box<dyn FnOnce() -> String + Send>>;
 
 /// Eight hex digits of the project's absolute path (FNV-1a: the same in
 /// every build and on every machine).
@@ -282,7 +287,7 @@ fn path_tag(path: &Path) -> String {
 #[derive(Debug)]
 pub struct Slots {
     dir: PathBuf,
-    name: String,
+    name: CopyName,
     max: usize,
 }
 
@@ -304,7 +309,7 @@ impl Slots {
     }
 
     fn path(&self, k: usize) -> PathBuf {
-        self.dir.join(format!("{} auto-save {k}.bae", self.name))
+        self.dir.join(format!("{} auto-save {k}.bae", *self.name))
     }
 
     /// The copies there now, oldest first: every `<name> auto-save <k>.bae`
@@ -312,7 +317,7 @@ impl Slots {
     /// names); an earlier version wrote them as folders. A name taken by
     /// anything that is not a project is not one of them and is left alone.
     pub fn copies(&self) -> Vec<PathBuf> {
-        let prefix = format!("{} auto-save ", self.name);
+        let prefix = format!("{} auto-save ", *self.name);
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return Vec::new();
         };

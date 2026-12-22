@@ -423,6 +423,18 @@ impl Sublayer {
         self.by_path.keys()
     }
 
+    /// Paths of the specs with an opinion about `attr` (unordered).
+    pub(crate) fn paths_with(&self, attr: &str) -> impl Iterator<Item = &PrimPath> {
+        let says = self.nodes.iter();
+        let says = says.filter(move |(_, node)| node.spec.attrs.contains_key(attr));
+        let shown = says.filter(|(id, node)| self.by_path.get(&node.path) == Some(*id));
+        shown.map(|(_, node)| &node.path)
+    }
+
+    pub(crate) fn has_references(&self) -> bool {
+        self.nodes.values().any(|n| !n.spec.references.is_empty())
+    }
+
     /// Parent-first traversal in the tree's authored sibling order, including
     /// `under` itself. Unlike `paths`, this is suitable for transferring specs.
     pub fn ordered_paths(&self, under: Option<&PrimPath>) -> Vec<PrimPath> {

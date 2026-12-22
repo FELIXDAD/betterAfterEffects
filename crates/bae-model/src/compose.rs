@@ -276,6 +276,22 @@ impl Stage {
         out
     }
 
+    /// The prims that say something about `attr`, by path. Without composing
+    /// all of them, as [`Stage::traverse`] does, unless there are references.
+    pub fn prims_with(&self, attr: &str) -> Vec<PrimPath> {
+        let layers = || self.stack.iter().map(|id| &self.sublayers[id]);
+        let mut found: Vec<PrimPath> = if layers().any(Sublayer::has_references) {
+            let says = |p: &PrimPath| self.attr_opinion(p, attr).is_some();
+            self.traverse().into_iter().filter(says).collect()
+        } else {
+            let paths = layers().flat_map(|l| l.paths_with(attr));
+            paths.filter(|p| self.has_prim(p)).cloned().collect()
+        };
+        found.sort();
+        found.dedup();
+        found
+    }
+
     /// Winning opinion about an attribute.
     pub fn attr_opinion(&self, path: &PrimPath, attr: &str) -> Option<(Opinion<'_>, &AttrSpec)> {
         self.opinions(path).into_iter().find_map(|o| {

@@ -3,7 +3,8 @@
 //! NSDocumentController, for the Dock menu).
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{OnceLock, mpsc};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -65,6 +66,44 @@ pub fn note(dirs: &bae_platform::AppDirs, path: &Path) {
     if let Err(error) = written {
         tracing::debug!("recent projects: {error}");
     }
+}
+
+/// [`note`] of `path`, then `listed` gets [`paths`], both on a thread of
+/// their own, in the order asked for: a project of the list may be on a
+/// share that takes its time to answer.
+pub fn note_aside(
+    dirs: &bae_platform::AppDirs,
+    path: Option<&Path>,
+    listed: impl FnOnce(Vec<PathBuf>) + Send + 'static,
+) {
+    let (dirs, path) = (dirs.clone(), path.map(Path::to_owned));
+    aside(move || {
+        if let Some(path) = path {
+            note(&dirs, &path);
+        }
+        listed(paths(&dirs));
+    });
+}
+
+/// Waits until what [`note_aside`] was asked for is written, but not for a
+/// share that does not answer: before BAE ends.
+pub fn finish() {
+    let (tx, rx) = mpsc::channel::<()>();
+    aside(move || drop(tx));
+    let _ = rx.recv_timeout(Duration::from_secs(1));
+}
+
+fn aside(job: impl FnOnce() + Send + 'static) {
+    type Job = Box<dyn FnOnce() + Send>;
+    static JOBS: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+    let jobs = JOBS.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let _ = std::thread::Builder::new()
+            .name("bae-recent".into())
+            .spawn(move || rx.into_iter().for_each(|job| job()));
+        tx
+    });
+    let _ = jobs.send(Box::new(job));
 }
 
 fn noted(mut list: Vec<RecentProject>, path: &Path, opened: u64) -> Vec<RecentProject> {
