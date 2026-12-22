@@ -1,24 +1,25 @@
 // AE's 3D Glasses: a left and a right view (layers, or this layer) combined
-// for stereo viewing. Scene Convergence moves the views apart horizontally,
-// Vertical Alignment vertically (pixels or % of the source's width).
+// for stereo viewing. Scene Convergence moves the left view right and the
+// right one left, Vertical Alignment the left down and the right up: each by
+// so many pixels, or half that share of the layer.
 fn views_offset()->vec2f {
-    var d=vec2f(value(3u),value(7u));
-    if value(8u)>1.5 { d=d*0.01*f32(u.layer.z-u.layer.x); }
-    return d*0.5*u.scale;
+    let d=vec2f(value(3u),value(7u));
+    if value(8u)<=1.5 { return d*u.scale; }
+    return floor(d*0.005*vec2f(u.layer.zw-u.layer.xy)/u.scale+0.5)*u.scale;
 }
-fn view(left:bool,p:vec2f)->vec4f {
-    let swap=enabled(4u);
-    let d=views_offset();
-    let first=left!=swap;
-    if first {
-        if has(0u) { return aux_a(p+d); }
-        return src(p+d);
-    }
-    if has(1u) { return aux_b(p-d); }
-    return src(p-d);
+fn on_layer(p:vec2f)->bool { return all(p>=vec2f(u.layer.xy)) && all(p<vec2f(u.layer.zw)); }
+// Beside each other a view that is not chosen is empty; laid over each other
+// it is this layer.
+fn view(left:bool,p:vec2f,over:bool)->vec4f {
+    let first=left!=enabled(4u);
+    let at=p+views_offset()*select(1.,-1.,left);
+    if first && has(0u) { return aux_a(at); }
+    if !first && has(1u) { return aux_b(at); }
+    if over { return src(at); }
+    return vec4f(0);
 }
-fn luma(c:vec4f)->f32 { return dot(c.rgb,vec3f(0.299,0.587,0.114)); }
 fn evaluate(p:vec2f)->vec4f {
+    if !has(0u) && !has(1u) { return vec4f(0); }
     let mode=u32(round(value(5u)));
     let lo=vec2f(u.layer.xy);
     let size=vec2f(u.layer.zw-u.layer.xy);
@@ -58,35 +59,35 @@ fn evaluate(p:vec2f)->vec4f {
         case 4u, 6u, 7u, 9u, 10u, 12u: { which=3u; }
         default: {}
     }
+    // Where one view ends there is nothing, of the other either.
+    let d=views_offset();
+    if !on_layer(at-d) || !on_layer(at+d) { return vec4f(0); }
     var l=vec4f(0.0);
     var r=vec4f(0.0);
-    if which!=2u { l=view(true,at); }
-    if which!=1u { r=view(false,at); }
-    if which==1u { return l; }
-    if which==2u { return r; }
+    if which!=2u { l=view(true,at,which==3u); }
+    if which!=1u { r=view(false,at,which==3u); }
+    if which==1u { return output(l.rgb,l.a); }
+    if which==2u { return output(r.rgb,r.a); }
     let b=clamp(value(6u)*0.01,0.0,0.5);
+    // The views' transparent parts are black here.
+    let x=l.rgb*l.a;
+    let y=r.rgb*r.a;
+    let alpha=(l.a+r.a)*0.5;
+    let lx=dot(x,vec3f(0.299,0.587,0.114));
+    let ly=dot(y,vec3f(0.299,0.587,0.114));
+    // Balanced, against ghosting: lighter the darker both views are.
+    let ghost=0.59*b*(1.-lx-ly);
     switch mode {
         // Difference.
-        case 4u: { return output(abs(l.rgb-r.rgb),max(l.a,r.a)); }
-        // Red Green LR / Red Blue LR: each view's luminance in its colour.
-        case 6u, 7u: {
-            let rl=luma(r);
-            let c=select(vec3f(luma(l),0.0,rl),vec3f(luma(l),rl,0.0),mode==6u);
-            return output(c,max(l.a,r.a));
-        }
-        // Balanced Red Green / Red Blue: Balance mixes some of each view's
-        // other channels in, against ghosting.
-        case 9u, 10u: {
-            let left=mix(luma(l),l.r,b);
-            let right=select(mix(luma(r),r.b,b),mix(luma(r),r.g,b),mode==9u);
-            let c=select(vec3f(left,0.0,right),vec3f(left,right,0.0),mode==9u);
-            return output(c,max(l.a,r.a));
-        }
-        // Balanced Colored Red Blue (12): the left view's red, the right
-        // view's green and blue.
-        default: {
-            let red=mix(l.r,luma(l),b);
-            return output(vec3f(red,r.g,r.b),max(l.a,r.a));
-        }
+        case 4u: { return output(abs(x-y),max(l.a,r.a)); }
+        // Red Green LR / Red Blue LR: each view's luminance in its colour,
+        // the green darker, as bright as the others look.
+        case 6u: { return output(vec3f(lx,0.8*ly,0.),alpha); }
+        case 7u: { return output(vec3f(lx,0.55*ly,ly),alpha); }
+        case 9u: { return output(vec3f(lx+ghost,0.8*ly+ghost,0.),alpha); }
+        case 10u: { return output(vec3f(0.905*lx,0.56*ly,ly)+ghost,alpha); }
+        // Balanced Colored Red Blue: both views' colours, and with Balance the
+        // left's brightness in red, the right's in green and blue.
+        default: { return output((x+y)*0.5+b*(lx-ly)*vec3f(7.78,-4.85,-8.65),alpha); }
     }
 }
