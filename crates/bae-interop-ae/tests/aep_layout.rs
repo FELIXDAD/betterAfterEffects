@@ -512,6 +512,79 @@ fn empty_paths_and_variable_feather_are_laid_out_as_ae() {
     assert_eq!(ae, bae);
 }
 
+/// BAE's files of before 0.2 said there was room for 4 keyframes, or 12
+/// points of a path, however many there were, and gave a plug-in's sliders
+/// no range; AE does not open them. Saved again they have both. What AE
+/// wrote stays as it is.
+#[test]
+fn what_old_versions_left_out_is_mended() {
+    use bae_interop_ae::aep::mended;
+    let theirs = fixture("long_lists");
+    let written = written_by_bae("long_lists", &theirs);
+    let mut old = written.clone();
+    let heads: Vec<usize> = (0..old.len() - 40)
+        .filter(|&i| old[i..].starts_with(b"lhd3\0\0\0\x34\0\xd0\x0b\xee"))
+        .collect();
+    let mut without = 0;
+    for at in heads {
+        let head = &mut old[at + 8..at + 60];
+        let [count, _, size, step, ..] = words(&head[8..32])[..] else {
+            panic!("short header");
+        };
+        let groups = if size == 8 { 3 } else { 1 };
+        if count > groups * step {
+            head[12..16].copy_from_slice(&groups.to_be_bytes());
+            head[28..32].copy_from_slice(&(groups * step).to_be_bytes());
+            without += 1;
+        }
+    }
+    assert!(without >= 7, "{without}");
+    assert!(mended(&old).unwrap() == written, "not as it is written now");
+    assert!(mended(&written).is_none());
+
+    // A slider's stream without its range.
+    let chunk = |id: &[u8; 4], data: &[u8]| {
+        let mut out = [&id[..], &(data.len() as u32).to_be_bytes(), data].concat();
+        out.resize(out.len().next_multiple_of(2), 0);
+        out
+    };
+    let list = |kind: &[u8; 4], of: &[Vec<u8>]| chunk(b"LIST", &[&kind[..], &of.concat()].concat());
+    let effect = |kind: u8, stream: &[Vec<u8>]| {
+        let mut pard = [0; 148];
+        pard[15] = kind;
+        let name = chunk(b"tdmn", b"Test-0001\0");
+        let part = list(b"parT", &[name.clone(), chunk(b"pard", &pard)]);
+        let after = chunk(b"odd ", &[1, 2, 3]);
+        let group = list(b"tdgp", &[name, list(b"tdbs", stream), after]);
+        chunk(
+            b"RIFX",
+            &[&b"Egg!"[..], &list(b"sspc", &[part, group])].concat(),
+        )
+    };
+    let value = chunk(b"cdat", &250f64.to_be_bytes());
+    let (min, max) = (
+        chunk(b"tdum", &0f64.to_be_bytes()),
+        chunk(b"tduM", &250f64.to_be_bytes()),
+    );
+    let whole = effect(10, &[value.clone(), min, max]);
+    assert_eq!(mended(&whole), None);
+    let without = [value];
+    assert_eq!(mended(&effect(10, &without)), Some(whole));
+    // Not one: an angle.
+    assert_eq!(mended(&effect(3, &without)), None);
+
+    let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
+    let mut aes = 0;
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        if let Some(name) = name.strip_suffix(".aep.gz") {
+            assert!(mended(&fixture(name)).is_none(), "{name}");
+            aes += 1;
+        }
+    }
+    assert!(aes >= 40, "{aes}");
+}
+
 /// puppet and puppet_layers: a Puppet effect's settings and pins.
 #[test]
 fn puppet_pins_are_laid_out_as_ae() {
