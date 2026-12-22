@@ -3,6 +3,7 @@
 //! scans. A compacted log is a new file; the next scan supplies its handle.
 //! No tail ever acknowledges data, creates files or advances the scan cursor.
 use super::*;
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::JoinHandle;
 
@@ -85,6 +86,8 @@ enum Publish {
     State,
     Logs(Vec<DocKey>),
     Slots(bool),
+    /// An update we appended to a log, as its record is there.
+    Wrote(Vec<u8>),
     Stop,
 }
 
@@ -100,6 +103,8 @@ pub(super) struct Live {
     active: Arc<Mutex<Option<Instant>>>,
     /// Who began to drag since the transport last looked.
     dragging: Arc<Mutex<Vec<ClientId>>>,
+    /// When a sample of our own drag was last written.
+    own_drag: Arc<Mutex<Option<Instant>>>,
 }
 
 impl Drop for Live {
@@ -131,6 +136,7 @@ impl DirTransport {
             wrote: None,
             active,
             dragging: Arc::default(),
+            own_drag: Arc::default(),
         };
         let follow = sink.clone();
         live.workers
@@ -159,8 +165,9 @@ impl DirTransport {
             let (motion, move_rx) = Mailbox::new();
             let pending = Arc::clone(&motion.latest);
             let pointer = writer.clone();
+            let own_drag = Arc::clone(&live.own_drag);
             live.workers.push(spawn("bae-pointer", move || {
-                pointer.moves(move_rx, pending, slots, announce)
+                pointer.moves(move_rx, pending, slots, announce, own_drag)
             })?);
             live.motion = Some(motion.tx.clone());
             publishers.push(motion);
@@ -190,6 +197,21 @@ impl Live {
             .iter()
             .flatten()
             .any(|t| now.saturating_duration_since(*t) < Duration::from_millis(360))
+    }
+    /// We are dragging something: where we let go of it is to be written at
+    /// once.
+    pub(super) fn drags(&self, now: Instant) -> bool {
+        self.own_drag
+            .lock()
+            .unwrap()
+            .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(500))
+    }
+    /// `record`, an update, is in our log: tell the others.
+    pub(super) fn wrote(&mut self, record: Vec<u8>) {
+        self.wrote = Some(Instant::now());
+        if let Some(tx) = &self.motion {
+            let _ = tx.send(Publish::Wrote(record));
+        }
     }
     pub(super) fn dragging(&self) -> Vec<ClientId> {
         std::mem::take(&mut *self.dragging.lock().unwrap())
@@ -347,7 +369,7 @@ fn read_slots(file: &mut File, buf: &mut Vec<u8>, stride: &mut usize) -> io::Res
 // Very large selections travel intact on the normal heartbeat. Bound
 // motion memory even for pathological input, preserving cursor and time.
 fn motion_record(msg: &Message, limit: usize) -> Option<Vec<u8>> {
-    let cap = limit.min(MAX_SLOT - RECORD_HEADER - PREFIX);
+    let cap = limit.min(MAX_SLOT - RECORD_HEADER - PREFIX - SAID_ROOM);
     if msg.encoded_len() <= cap {
         return encode_record(&msg.encode(), cap).ok();
     }
@@ -379,34 +401,142 @@ fn motion_record(msg: &Message, limit: usize) -> Option<Vec<u8>> {
     encode_record(&msg.encode(), cap).ok()
 }
 
-struct Peer {
-    client: ClientId,
-    file: Option<File>,
-    stride: usize,
-    seq: u64,
-    due: Instant,
-    last: Instant,
-    moving: bool,
+/// Whether a presence shows values that are being dragged.
+fn previews(msg: &Message) -> bool {
+    let Message::Presence {
+        state: Some(state), ..
+    } = msg
+    else {
+        return false;
+    };
+    serde_json::from_slice::<crate::PresenceState>(state)
+        .is_ok_and(|s| s.extra.contains_key("preview"))
 }
 
-fn newest(bytes: &[u8], client: &ClientId, after: u64) -> Option<Message> {
+/// Our last updates go along with our presence, once they are in our logs:
+/// those who follow us have them without opening a log, or finding a new one
+/// first. They are numbered, so that a reader knows whether it saw them all;
+/// what it missed, or is too large, the next scan reads from the log.
+struct Said {
+    last: u64,
+    recent: VecDeque<(Instant, Vec<u8>)>,
+}
+
+/// Starts the updates in a slot: the number of the last one, how many.
+const SAID: &[u8] = b"bae.said.1";
+/// Bytes of updates in a slot at most, and how long each stays there.
+const SAID_BYTES: usize = 16 * 1024;
+const SAID_FOR: Duration = Duration::from_secs(3);
+const SAID_ROOM: usize = SAID_BYTES + 2 * RECORD_HEADER + SAID.len() + 12;
+
+impl Said {
+    fn new() -> Self {
+        // A later link of ours counts on from more than this one can reach.
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        Self {
+            last: now.map_or(0, |t| t.as_micros() as u64),
+            recent: VecDeque::new(),
+        }
+    }
+
+    fn add(&mut self, record: Vec<u8>) {
+        self.last += 1;
+        if record.len() > SAID_BYTES {
+            self.recent.clear();
+            return;
+        }
+        self.recent.push_back((Instant::now(), record));
+        let mut bytes: usize = self.recent.iter().map(|(_, r)| r.len()).sum();
+        while bytes > SAID_BYTES {
+            bytes -= self.recent.pop_front().map_or(0, |(_, r)| r.len());
+        }
+    }
+
+    fn append_to(&mut self, slot: &mut Vec<u8>) {
+        while self
+            .recent
+            .front()
+            .is_some_and(|(at, _)| at.elapsed() > SAID_FOR)
+        {
+            self.recent.pop_front();
+        }
+        let mut head = SAID.to_vec();
+        head.extend(self.last.to_le_bytes());
+        head.extend((self.recent.len() as u32).to_le_bytes());
+        slot.extend(encode_record(&head, MAX_RECORD).expect("a short record"));
+        self.recent.iter().for_each(|(_, r)| slot.extend(r));
+    }
+}
+
+/// What a slot says.
+struct Heard<'a> {
+    seq: u64,
+    presence: Message,
+    /// The number of the last of `updates`.
+    last: u64,
+    updates: Vec<&'a [u8]>,
+}
+
+fn hear<'a>(slot: &'a [u8], client: &ClientId) -> Option<Heard<'a>> {
+    let (payload, used) = next_record(slot)?;
+    let presence = Message::decode(payload).ok()?;
+    let seq = match &presence {
+        Message::Presence {
+            client: owner, seq, ..
+        } if owner == client => *seq,
+        _ => return None,
+    };
+    // Half written: the presence alone.
+    let (last, updates) = hear_updates(&slot[used..]).unwrap_or_default();
+    Some(Heard {
+        seq,
+        presence,
+        last,
+        updates,
+    })
+}
+
+fn hear_updates(said: &[u8]) -> Option<(u64, Vec<&[u8]>)> {
+    let (head, mut at) = next_record(said)?;
+    let (last, count) = head.strip_prefix(SAID)?.split_at_checked(8)?;
+    let count = u32::from_le_bytes(count.try_into().ok()?);
+    let mut updates = Vec::new();
+    for _ in 0..count {
+        let (update, used) = next_record(&said[at..])?;
+        updates.push(update);
+        at += used;
+    }
+    Some((u64::from_le_bytes(last.try_into().ok()?), updates))
+}
+
+/// What `client` said last, of the two slots.
+fn heard<'a>(bytes: &'a [u8], client: &ClientId) -> Option<Heard<'a>> {
     let stride = bytes.len() / 2;
     bytes
         .get(PREFIX..)?
         .chunks(stride)
         .take(2)
-        .filter_map(|slot| {
-            let (payload, _) = next_record(slot)?;
-            let msg = Message::decode(payload).ok()?;
-            match &msg {
-                Message::Presence {
-                    client: owner, seq, ..
-                } if owner == client && *seq > after => Some((*seq, msg)),
-                _ => None,
-            }
-        })
-        .max_by_key(|(seq, _)| *seq)
-        .map(|(_, msg)| msg)
+        .filter_map(|slot| hear(slot, client))
+        .max_by_key(|h| (h.seq, h.last))
+}
+
+struct Peer {
+    client: ClientId,
+    file: Option<File>,
+    stride: usize,
+    seq: u64,
+    /// The number of their last update we have ([`Said`]).
+    said: u64,
+    due: Instant,
+    last: Instant,
+    moving: bool,
+}
+
+#[cfg(test)]
+fn newest(bytes: &[u8], client: &ClientId, after: u64) -> Option<Message> {
+    heard(bytes, client)
+        .filter(|h| h.seq > after)
+        .map(|h| h.presence)
 }
 
 impl Peer {
@@ -433,26 +563,37 @@ impl Peer {
         };
         if read().is_err() {
             self.file = None;
-        } else if let Some(msg) = newest(buf, &self.client, self.seq)
-            && let Message::Presence { seq, state, .. } = &msg
-        {
-            self.seq = *seq;
-            self.last = now;
-            let was_moving = self.moving;
-            self.moving = state
-                .as_ref()
-                .and_then(|b| serde_json::from_slice::<crate::PresenceState>(b).ok())
-                .is_some_and(|s| s.extra.contains_key("preview"));
-            if self.moving {
-                *sink.2.lock().unwrap() = Some(now);
-                if !was_moving {
-                    dragging.lock().unwrap().push(self.client.clone());
+        } else if let Some(heard) = heard(buf, &self.client) {
+            if heard.last > self.said {
+                // Their edits first: a drag's preview ends with its value.
+                let first = heard.last + 1 - heard.updates.len() as u64;
+                for (n, update) in (first..).zip(&heard.updates) {
+                    if n > self.said
+                        && let Ok(msg @ Message::Updates { .. }) = Message::decode(update)
+                    {
+                        sink.send(Ok(msg));
+                    }
                 }
-            } else if was_moving {
-                // The final value travels on the durable channel.
-                scan.store(true, Ordering::Relaxed);
+                if first > self.said + 1 {
+                    // Missed some, or too large: in their log.
+                    scan.store(true, Ordering::Relaxed);
+                }
+                self.said = heard.last;
+                self.last = now;
             }
-            sink.send(Ok(msg));
+            if heard.seq > self.seq {
+                self.seq = heard.seq;
+                self.last = now;
+                let was_moving = self.moving;
+                self.moving = previews(&heard.presence);
+                if self.moving {
+                    *sink.2.lock().unwrap() = Some(now);
+                    if !was_moving {
+                        dragging.lock().unwrap().push(self.client.clone());
+                    }
+                }
+                sink.send(Ok(heard.presence));
+            }
         }
         let idle = self.last.elapsed();
         self.due = now
@@ -461,7 +602,7 @@ impl Peer {
             } else if idle < Duration::from_secs(1) {
                 120
             } else {
-                320
+                240
             });
     }
 }
@@ -490,6 +631,7 @@ fn peers_read(
                     file: None,
                     stride: SLOT,
                     seq,
+                    said: 0,
                     due: now,
                     last: now,
                     moving: false,
@@ -575,29 +717,58 @@ impl Writer {
         pending: Pending,
         mut file: Option<Slots>,
         announce: Sender<Publish>,
+        own_drag: Arc<Mutex<Option<Instant>>>,
     ) {
         let path = self.path();
-        while let Ok(Publish::State) = rx.recv() {
-            let Some(msg) = pending.lock().unwrap().take() else {
-                continue;
-            };
-            if !matches!(&*msg, Message::Presence {client, ..} if *client == self.client) {
-                continue;
+        let mut presence = None;
+        let mut said = Said::new();
+        while let Ok(first) = rx.recv() {
+            let (mut stop, mut changed) = (false, false);
+            for item in std::iter::once(first).chain(rx.try_iter()) {
+                match item {
+                    Publish::State => {
+                        let Some(msg) = pending.lock().unwrap().take() else {
+                            continue;
+                        };
+                        if !matches!(&*msg, Message::Presence {client, ..} if *client == self.client)
+                        {
+                            continue;
+                        }
+                        if previews(&msg) {
+                            *own_drag.lock().unwrap() = Some(Instant::now());
+                        }
+                        if let Some(record) = motion_record(&msg, self.limit) {
+                            presence = Some(record);
+                            changed = true;
+                        }
+                    }
+                    Publish::Wrote(record) => {
+                        said.add(record);
+                        changed = true;
+                    }
+                    Publish::Stop => stop = true,
+                    Publish::Logs(_) | Publish::Slots(_) => {}
+                }
             }
-            let Some(bytes) = motion_record(&msg, self.limit) else {
-                continue;
-            };
-            let ready = file.is_some();
-            if !ready {
-                file = self.create_slots(&path).ok();
+            // Nobody listens before our first presence; the logs have it all.
+            if let (true, Some(presence)) = (changed, &presence) {
+                let ready = file.is_some();
+                if !ready {
+                    file = self.create_slots(&path).ok();
+                }
+                let mut bytes = presence.clone();
+                said.append_to(&mut bytes);
+                if let Some(f) = &mut file
+                    && f.write(&bytes).is_err()
+                {
+                    file = None;
+                }
+                if ready != file.is_some() {
+                    let _ = announce.send(Publish::Slots(file.is_some()));
+                }
             }
-            if let Some(f) = &mut file
-                && f.write(&bytes).is_err()
-            {
-                file = None;
-            }
-            if ready != file.is_some() {
-                let _ = announce.send(Publish::Slots(file.is_some()));
+            if stop {
+                break;
             }
         }
         // The file stays, for the day after which the presence scan clears it.
@@ -632,6 +803,7 @@ impl Writer {
                         logs = docs;
                         announce = true;
                     }
+                    Publish::Wrote(_) => {}
                     Publish::Stop => stop = true,
                 }
             }
@@ -779,6 +951,40 @@ mod tests {
         ));
         assert!(newest(&buf, &writer, 20).is_none());
         assert!(newest(&buf[..SLOT + old.len() - 1], &writer, 0).is_none());
+    }
+
+    #[test]
+    fn updates_go_along_numbered_and_large_ones_leave_a_gap() {
+        let writer = ClientId::new("writer").unwrap();
+        let presence = encode_record(&sample(4, "editor").encode(), MAX_RECORD).unwrap();
+        let record = |bytes: &[u8]| encode_record(bytes, MAX_RECORD).unwrap();
+        let mut said = Said::new();
+        let start = said.last;
+        said.add(record(b"one"));
+        said.add(record(b"two"));
+        let slot = |said: &mut Said| {
+            let mut slot = presence.clone();
+            said.append_to(&mut slot);
+            slot
+        };
+        let both = slot(&mut said);
+        let got = hear(&both, &writer).unwrap();
+        assert_eq!((got.seq, got.last - start), (4, 2));
+        assert_eq!(got.updates, [b"one", b"two"]);
+        // Torn inside the last update: the presence still counts.
+        let got = hear(&both[..both.len() - 1], &writer).unwrap();
+        assert_eq!((got.seq, got.last, got.updates.len()), (4, 0, 0));
+        // Too large to go along: a reader misses number three.
+        said.add(record(&vec![0; SAID_BYTES + 1]));
+        said.add(record(b"four"));
+        let after = slot(&mut said);
+        let got = hear(&after, &writer).unwrap();
+        assert_eq!((got.last - start, got.updates.len()), (4, 1));
+        // No more of them than fit.
+        for _ in 0..40 {
+            said.add(record(&[7; 1000]));
+        }
+        assert!(slot(&mut said).len() <= presence.len() + SAID_ROOM);
     }
 
     #[test]
@@ -951,7 +1157,14 @@ mod tests {
         drop(hold);
         front.send(sample(18, "available")).unwrap();
         follow(18);
-        wait(|| fs::read(&heartbeat).is_ok_and(|b| b != first));
+        // Not the one before, which waited for its reader to let go.
+        wait(|| {
+            fs::read(&heartbeat).is_ok_and(|bytes| {
+                let (records, _) = parse_records(&bytes);
+                let first = records.first().and_then(|p| Message::decode(p).ok());
+                matches!(first, Some(Message::Presence { seq: 17, .. }))
+            })
+        });
         let mut legacy = DirTransport::open_read_only(
             tmp.path(),
             ClientId::new("legacy").unwrap(),
