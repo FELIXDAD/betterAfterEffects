@@ -50,7 +50,7 @@ fn starting_the_queue_saves_the_changed_project_when_enabled() {
             frame(&mut h);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert_eq!(backup.join("project.json").is_file(), on);
+        assert_eq!(backup.is_file(), on);
     }
     let recovered = crate::document::Document::load(&backup).unwrap();
     assert!(recovered.project.stage.prim(&layer).is_some());

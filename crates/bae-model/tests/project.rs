@@ -64,7 +64,7 @@ fn directory_package_roundtrip() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     let mut project = Project::from_stage(sample(&reg));
-    project.save_as(&dir).unwrap();
+    project.save_as_folder(&dir).unwrap();
     for f in [
         "project.json",
         "sublayers/root.loro",
@@ -511,7 +511,7 @@ fn save_as_takes_embedded_files_to_another_package_or_a_folder() {
 
     // As a folder: the files are extracted where their relative paths point.
     let folder = tmp.path().join("Work.bae");
-    project.save_as(&folder).unwrap();
+    project.save_as_folder(&folder).unwrap();
     for (name, (_, bytes)) in &files {
         let file = name.split('/').fold(folder.clone(), |p, s| p.join(s));
         assert_eq!(&fs::read(&file).unwrap(), bytes, "{name}");
@@ -539,12 +539,16 @@ fn a_package_that_cannot_be_read_any_more_is_not_replaced() {
     assert_eq!(fs::read(&baez).unwrap(), b"not a zip any more");
     assert!(leftovers(tmp.path()).is_empty());
 
-    // Gone: nothing is left to keep, the project data is written.
+    // Gone: nothing is written in its place without them; the project data
+    // can be saved somewhere else.
     fs::remove_file(&baez).unwrap();
-    project.save().unwrap();
-    assert!(embedded(&baez).is_empty());
+    assert!(matches!(project.save(), Err(ProjectError::FilesGone(p)) if p == baez));
+    assert!(!baez.exists());
+    let copy = tmp.path().join("Copy.baez");
+    project.save_as(&copy).unwrap();
+    assert!(embedded(&copy).is_empty());
     assert_eq!(
-        flat(&Project::open(&baez).unwrap().stage),
+        flat(&Project::open(&copy).unwrap().stage),
         flat(&project.stage)
     );
 }
@@ -554,7 +558,9 @@ fn a_listed_sublayer_without_its_file_fails_the_open() {
     let reg = CommandRegistry::with_builtins();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
-    Project::from_stage(sample(&reg)).save_as(&dir).unwrap();
+    Project::from_stage(sample(&reg))
+        .save_as_folder(&dir)
+        .unwrap();
     fs::remove_file(dir.join("sublayers/anim/shot010.loro")).unwrap();
     assert!(matches!(
         Project::open(&dir),

@@ -17,7 +17,8 @@ pub struct Workspace {
     pub project: Project,
     pub registry: CommandRegistry,
     /// Named versions (`bae-sync`): metadata next to the stage, not in it. Loaded
-    /// from and saved to `history.loro` in a `.bae` folder; in memory otherwise.
+    /// from and saved to `history.loro` in the project; in memory until it is
+    /// saved.
     pub history: History,
 }
 
@@ -174,10 +175,10 @@ impl WorkspaceMut<'_> {
         }
     }
 
-    /// Writes the named versions into the project's `.bae` folder
-    /// (`history.loro`): the versions already in the file are merged in first,
-    /// so the file always keeps them. `Ok(false)`: the project has no folder
-    /// (unsaved, or a `.baez`), they stay in memory. A file that cannot be
+    /// Writes the named versions into the project (`history.loro` in its file
+    /// or `.bae` folder): the versions already there are merged in first,
+    /// so it always keeps them. `Ok(false)`: the project is not saved
+    /// anywhere, they stay in memory. A `history.loro` that cannot be
     /// read is not written over ([`HistoryError::Unreadable`]); the versions
     /// in memory are written by the first save after it can be read again.
     pub fn save_history(&mut self) -> Result<bool, HistoryError> {
@@ -189,10 +190,10 @@ impl WorkspaceMut<'_> {
         Ok(true)
     }
 
-    /// Merges the named versions in the project's `.bae` folder into the ones
-    /// in memory: versions saved there since (by someone else), or all of them
-    /// when the file could not be read when the project was opened. `Ok(false)`:
-    /// the project has no folder.
+    /// Merges the named versions in the saved project into the ones in
+    /// memory: versions saved there since (by someone else), or all of them
+    /// when they could not be read when the project was opened. `Ok(false)`:
+    /// the project is not saved anywhere.
     pub fn reload_history(&mut self) -> Result<bool, HistoryError> {
         reload_named_versions(self.project, self.history)
     }
@@ -256,9 +257,9 @@ pub enum HistoryError {
     Sync(#[from] SyncError),
 }
 
-/// The project's named versions (`history.loro` in its `.bae` folder). Empty
-/// for an unsaved project, a `.baez` file or a folder without the file; a file
-/// that is there but cannot be read is [`HistoryError::Unreadable`].
+/// The project's named versions (`history.loro` in its file or `.bae`
+/// folder). Empty for an unsaved project or one without any; ones that are
+/// there but cannot be read are [`HistoryError::Unreadable`].
 pub fn load_named_versions(project: &Project) -> Result<History, HistoryError> {
     match history_dir(project) {
         Some(dir) => load_from(&dir),
@@ -276,10 +277,10 @@ pub fn named_versions(project: &Project) -> History {
     })
 }
 
-/// Merges the named versions in the project's `.bae` folder into `history`
+/// Merges the named versions in the saved project into `history`
 /// (a CRDT merge: nothing in `history` is lost): the versions saved there
 /// since it was read, or all of them when the file could not be read then.
-/// `Ok(false)`: the project has no folder. [`WorkspaceMut::reload_history`]
+/// `Ok(false)`: the project is not saved. [`WorkspaceMut::reload_history`]
 /// for the agent, the desktop app before it saves versions it could not read.
 pub fn reload_named_versions(
     project: &Project,
@@ -294,7 +295,11 @@ pub fn reload_named_versions(
 
 fn load_from(dir: &Path) -> Result<History, HistoryError> {
     History::load(dir).map_err(|source| HistoryError::Unreadable {
-        path: dir.join(HISTORY_FILE),
+        path: if dir.is_dir() {
+            dir.join(HISTORY_FILE)
+        } else {
+            dir.to_owned()
+        },
         source,
     })
 }
@@ -307,10 +312,10 @@ fn merge_saved(dir: &Path, history: &mut History) -> Result<(), HistoryError> {
     Ok(())
 }
 
-/// The `.bae` folder named versions are stored in, if the project has one.
+/// The project's file or `.bae` folder, which named versions are stored in.
 fn history_dir(project: &Project) -> Option<PathBuf> {
     project
         .location()
-        .filter(|p| p.is_dir())
+        .filter(|p| p.exists())
         .map(Path::to_path_buf)
 }

@@ -23,7 +23,7 @@ fn project_dir() -> (tempfile::TempDir, PathBuf) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     Project::from_stage(client_stage(&base_snapshots()))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     (tmp, dir)
 }
@@ -782,7 +782,7 @@ fn a_folder_that_is_not_there_yet_is_retried_with_backoff() {
 
     // The share comes back: the connection joins it and writes what it has.
     Project::from_stage(client_stage(&base))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     a.conn.retry();
     wait("online and synced", LONG, || {
@@ -825,7 +825,7 @@ fn an_app_that_pumps_only_when_woken_retries_and_sends_held_back_edits() {
         a.conn.connect_attempts() >= 3
     });
     Project::from_stage(client_stage(&base))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     wait("online once it is there", LONG, || {
         pump_if_woken(&mut a);

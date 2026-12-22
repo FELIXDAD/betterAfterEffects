@@ -699,11 +699,8 @@ fn pack_writes_a_baez_and_names_the_file_on_errors() {
     let project = dir.join("打包 工程.bae");
     let want = make_project(&project);
     // The desktop app's saved view rides along in project.json.
-    let manifest = project.join("project.json");
-    let mut m: Json = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     let view = json!({"comps": [{"path": "/comps/x", "time": 705600000}], "active": "/comps/x"});
-    m["view"] = view.clone();
-    std::fs::write(&manifest, serde_json::to_vec_pretty(&m).unwrap()).unwrap();
+    set_manifest_fields(&project, [("view", view.clone())]);
 
     // Default output: next to the project, same name.
     let out = bae()
@@ -1168,19 +1165,34 @@ fn a_lock_from_another_sublayer_binds_the_agent() {
 
 // ---- Retest of #131 / #111 (dev 277f11a): bae pack, CLI errors ----
 
+/// Sets top-level fields of a saved project's project.json that are not
+/// project data.
+fn set_manifest_fields<const N: usize>(path: &Path, fields: [(&str, Json); N]) {
+    let mut project = Project::open(path).unwrap();
+    for (key, value) in fields {
+        project.manifest.extra.insert(key.to_owned(), value);
+    }
+    project.save().unwrap();
+}
+
 /// A `.bae` with two comps, a saved view (second comp active at 1 s) and a
 /// field this version does not know.
 fn project_with_view(path: &Path) {
     make_project(path);
-    let manifest = path.join("project.json");
-    let mut j: Json = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
     let comp = bae_motion::query::comps(&Project::open(path).unwrap().stage)[0].to_string();
-    j["view"] = json!({"comps": [{"path": comp, "time": SEC}], "active": comp});
-    j["x_future_field"] = json!({"keep": "me"});
-    std::fs::write(&manifest, serde_json::to_vec_pretty(&j).unwrap()).unwrap();
+    set_manifest_fields(
+        path,
+        [
+            (
+                "view",
+                json!({"comps": [{"path": comp, "time": SEC}], "active": comp}),
+            ),
+            ("x_future_field", json!({"keep": "me"})),
+        ],
+    );
 }
 
-/// The top-level fields of a `.baez`'s project.json that are not project data.
+/// The top-level fields of a project's project.json that are not project data.
 fn baez_manifest(path: &Path) -> Json {
     let project = Project::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     Json::Object(project.manifest.extra.clone())
@@ -1192,10 +1204,7 @@ fn bae_pack_keeps_the_view_and_unknown_fields_and_guards_overwrites() {
     let dir = tricky(tmp.path());
     let project = dir.join("打包 测试.bae");
     project_with_view(&project);
-    let want_view =
-        serde_json::from_slice::<Json>(&std::fs::read(project.join("project.json")).unwrap())
-            .unwrap()["view"]
-            .clone();
+    let want_view = baez_manifest(&project)["view"].clone();
     // Default output: next to the project, same name.
     let out = bae()
         .arg("pack")
@@ -1317,10 +1326,7 @@ fn mcp_package_pack_keeps_the_view() {
     let dir = tricky(tmp.path());
     let project = dir.join("智能体 打包.bae");
     project_with_view(&project);
-    let want =
-        serde_json::from_slice::<Json>(&std::fs::read(project.join("project.json")).unwrap())
-            .unwrap()["view"]
-            .clone();
+    let want = baez_manifest(&project)["view"].clone();
     let out = dir.join("智能体 打包.baez");
     {
         let mut mcp = Mcp::start(&project);
@@ -1457,12 +1463,8 @@ fn every_entry_point_explains_open_failures_the_same_way() {
     ];
     // English and Chinese UI; the system's / model's own text never shows.
     for (lang, missing_why, damaged_why) in [
-        (
-            "en",
-            "does not exist",
-            "is damaged or is not a .baez project package",
-        ),
-        ("zh", "不存在", "已损坏，或者不是 .baez 项目包"),
+        ("en", "does not exist", "is damaged or was not saved by BAE"),
+        ("zh", "不存在", "已损坏，或者不是 BAE 保存的"),
     ] {
         for (path, why) in [(&missing, missing_why), (&garbage, damaged_why)] {
             let file = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -1495,25 +1497,17 @@ fn every_entry_point_explains_open_failures_the_same_way() {
 #[test]
 fn mcp_autosave_failures_are_explained() {
     use std::os::unix::fs::PermissionsExt;
-    fn set_mode(dir: &Path, dir_mode: u32, file_mode: u32) {
-        for e in std::fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                set_mode(&p, dir_mode, file_mode);
-            } else {
-                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(file_mode)).unwrap();
-            }
-        }
-        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(dir_mode)).unwrap();
-    }
+    let set_mode = |file: &Path, mode: u32| {
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
     let tmp = tempfile::tempdir().unwrap();
     let project = tricky(tmp.path()).join("只读 自动保存.bae");
     let mut mcp = Mcp::start(&project);
     let first = mcp.call("comp_create", json!({"name": "A", "fps": 30}));
     assert_eq!(first["saved"], true, "{first}");
-    set_mode(&project, 0o555, 0o444);
+    set_mode(&project, 0o444);
     let reply = mcp.call("comp_create", json!({"name": "B", "fps": 30}));
-    set_mode(&project, 0o755, 0o644);
+    set_mode(&project, 0o644);
     if std::env::var("USER").is_ok_and(|u| u == "root") {
         return;
     }
@@ -1538,9 +1532,9 @@ fn every_entry_says_the_same_sentence_in_both_languages() {
         (
             "en",
             "does not exist.",
-            "is damaged or is not a .baez project package.",
+            "is damaged or was not saved by BAE.",
         ),
-        ("zh", "不存在。", "已损坏，或者不是 .baez 项目包。"),
+        ("zh", "不存在。", "已损坏，或者不是 BAE 保存的。"),
     ] {
         let entries: Vec<Vec<std::ffi::OsString>> = vec![
             vec!["--headless".into()],
@@ -1910,20 +1904,45 @@ fn folder_bytes(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 
-/// A project folder being shared was last saved when the sharing started:
-/// everyone's edits since are in its logs (`updates/`). Every command that
-/// reads a project without joining its sharing reads them too (sync spec
-/// 4.9): `export-json` and `pack` have them, `--headless` counts their
-/// prims, `render` renders a composition only the logs have. None of them
-/// changes a byte of the folder, nor adds a file to it.
+/// While people have a project open, their edits since its last save are in
+/// the logs of its team folder (`updates/`). Every command that reads a
+/// project without joining them reads those too (sync spec 4.9):
+/// `export-json` and `pack` have them, `--headless` counts their prims,
+/// `render` renders a composition only the logs have. None of them changes a
+/// byte of the project or the folder, nor adds a file to it.
+#[test]
+fn the_command_line_reads_a_project_with_the_edits_since_its_last_save() {
+    reads_the_edits_since_the_last_save(false);
+}
+
+/// The same for a `.bae` folder of an earlier version, which has the logs in
+/// itself.
 #[test]
 fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
+    reads_the_edits_since_the_last_save(true);
+}
+
+fn reads_the_edits_since_the_last_save(old_folder: bool) {
     use bae_sync::{ClientId, DirConfig, DirTransport, SessionConfig, SyncSession, Transport};
 
     let tmp = tempfile::tempdir().unwrap();
     let dir = tricky(tmp.path());
     let project = dir.join("共享 工程.bae");
     let saved = make_project(&project);
+    if old_folder {
+        let mut p = Project::open(&project).unwrap();
+        std::fs::remove_file(&project).unwrap();
+        p.save_as_folder(&project).unwrap();
+    }
+    let on_disk = || {
+        if old_folder {
+            return folder_bytes(&project);
+        }
+        let mut files = folder_bytes(&bae_model::project::team_folder(&project));
+        assert!(!files.is_empty(), "no team folder");
+        files.insert(project.clone(), std::fs::read(&project).unwrap());
+        files
+    };
     // Its runs keep their settings, state, caches, plug-ins and crash
     // markers apart from the other tests' `bae` processes running meanwhile
     // (`--headless` starts like the app: it reads and writes them).
@@ -1983,7 +2002,7 @@ fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
     link.close().unwrap();
     let want = bae_model::export_flattened_json(&stage);
     assert_ne!(want, saved, "the edits are only in the logs");
-    let before = folder_bytes(&project);
+    let before = on_disk();
 
     let out = bae()
         .arg("export-json")
@@ -2053,5 +2072,5 @@ fn the_command_line_reads_a_shared_folder_with_the_edits_since_its_last_save() {
     let packed: Json = serde_json::from_slice(&exported.stdout).unwrap();
     assert_eq!(packed, want, "the package lacks the edits in the logs");
 
-    assert_eq!(folder_bytes(&project), before, "the shared folder changed");
+    assert_eq!(on_disk(), before, "the project or its folder changed");
 }

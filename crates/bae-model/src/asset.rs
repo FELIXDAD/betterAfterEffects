@@ -234,7 +234,7 @@ impl AssetResolver {
     /// Check the recorded reference and team mappings without walking a directory.
     pub fn resolve_recorded(&self, file: &AssetFile) -> Resolution {
         if let (Some(base), Some(rel)) = (&self.base_dir, &file.relative) {
-            let p = base.join(from_slash(rel));
+            let p = join_relative(base, rel);
             if p.is_file() {
                 return Resolution::Relative(p);
             }
@@ -434,6 +434,29 @@ fn from_slash(s: &str) -> String {
     } else {
         s.to_owned()
     }
+}
+
+/// `relative` (`/`-separated) from the project's base ([`crate::project::base_dir`]).
+/// `..` is taken off by name: the base may be the project file itself, which
+/// no file system looks into.
+pub fn join_relative(base: &Path, relative: &str) -> PathBuf {
+    let mut path = base.to_owned();
+    let relative = PathBuf::from(from_slash(relative));
+    for part in relative.components() {
+        match part {
+            std::path::Component::ParentDir
+                if !matches!(
+                    path.components().next_back(),
+                    None | Some(std::path::Component::ParentDir)
+                ) =>
+            {
+                path.pop();
+            }
+            std::path::Component::CurDir => {}
+            part => path.push(part),
+        }
+    }
+    path
 }
 
 fn relative_path(base: &Path, path: &Path) -> Option<String> {

@@ -27,7 +27,10 @@ fn file(dirs: &bae_platform::AppDirs) -> PathBuf {
 pub fn load(dirs: &bae_platform::AppDirs) -> Vec<RecentProject> {
     read(&file(dirs))
         .into_iter()
-        .filter(|r| r.path.exists())
+        // One BAE was turning from a folder into a file when it ended is there
+        // under another, hidden name: back first (nobody else would do it, as
+        // it is nowhere to be seen).
+        .filter(|r| r.path.exists() || bae_model::project::recover_upgrade(&r.path))
         .collect()
 }
 
@@ -95,6 +98,21 @@ mod tests {
             list.iter().filter(|r| r.path.ends_with("10.bae")).count(),
             1
         );
+    }
+
+    /// A project folder that was being turned into a file when BAE ended
+    /// stays in the list, and is back in its place.
+    #[test]
+    fn a_project_cut_off_in_its_upgrade_is_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(dir.path().join("state"));
+        let path = dir.path().join("Film.bae");
+        bae_model::Project::new().save_as_folder(&path).unwrap();
+        note(&dirs, &path);
+        let hidden = bae_model::project::team_folder(&path);
+        std::fs::rename(&path, &hidden).unwrap();
+        assert_eq!(paths(&dirs), std::slice::from_ref(&path));
+        assert!(path.is_dir() && !hidden.exists());
     }
 
     /// Open Most Recent Project opens the newest project that still exists.

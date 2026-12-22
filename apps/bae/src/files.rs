@@ -49,15 +49,46 @@ pub const QUIT_ANYWAY: &str = "Quit Anyway";
 /// Why Save As does not replace a shared project's folder (`{file}`: it).
 pub const SHARED_TARGET: &str = "“{file}” is a shared project. Replacing it would delete the changes and versions your collaborators keep in it. Choose another name.";
 
+/// Saving a project whose file held footage and is not there any more.
+pub const FILES_GONE: &str = "“{file}” was moved or deleted, and it holds footage of this project. Put it back and save again, or use Save As to save the project without that footage.";
+
+/// The status bar while a save runs: how much of a file full of footage it
+/// has copied (`progress`: bytes, of bytes).
+pub fn saving_text(progress: Option<(u64, u64)>) -> String {
+    match progress {
+        Some((copied, total)) if copied > 0 && total > 0 => {
+            tr("Saving project: {percent}% of {size}...")
+                .replace("{percent}", &(copied * 100 / total).to_string())
+                .replace("{size}", &size_text(total))
+        }
+        // A copy the file server makes itself says nothing until it is done.
+        Some((_, total)) => tr("Saving project ({size})...").replace("{size}", &size_text(total)),
+        None => tr("Saving project...").to_owned(),
+    }
+}
+
+fn size_text(bytes: u64) -> String {
+    const MB: f64 = 1e6;
+    let bytes = bytes as f64;
+    match bytes {
+        b if b >= 1000.0 * MB => format!("{:.1} GB", b / (1000.0 * MB)),
+        b if b >= MB => format!("{:.1} MB", b / MB),
+        b => format!("{:.0} KB", (b / 1000.0).ceil()),
+    }
+}
+
+/// Why a project is not saved where it was opened from (`{file}`: there).
+pub const REPLACED_MEANWHILE: &str = "“{file}” was replaced by another project since it was opened. Save this project under another name.";
+
 /// How long a shared project's link gets to finish writing before the
 /// project goes away (and, together, every other link before quitting).
 pub const LINK_WAIT: Duration = Duration::from_secs(5);
 
 /// The dialogs the file commands need.
 pub trait FileDialogs {
-    /// Choose a project to open: a `.bae` folder or a `.baez` file (or the
-    /// `project.json` inside a `.bae` folder), or an After Effects project
-    /// (`.aep`). `None` = cancelled.
+    /// Choose a project to open: a `.bae` or `.baez` file, a `.bae` folder of
+    /// an earlier version (or the `project.json` inside it), or an After
+    /// Effects project (`.aep`). `None` = cancelled.
     fn pick_project(&mut self) -> Option<PathBuf>;
     /// Choose where to save; `name` is the suggested file name, `dir` the folder
     /// to start in. `None` = cancelled.
@@ -374,6 +405,11 @@ pub enum FileOutcome {
     Read(PathBuf),
     /// The project was written.
     Saved,
+    /// The project is being written on another thread
+    /// ([`Document::poll_save`] tells how it went). A command that asked to
+    /// save first (close, open, quit) has done nothing else yet: it runs again
+    /// once the project is saved.
+    Saving,
     /// The user cancelled a dialog or the unsaved-changes question.
     Cancelled,
     /// It failed; the error was reported through [`FileDialogs::error`].
@@ -487,8 +523,9 @@ pub fn run(
             {
                 match Document::load_template(path) {
                     Ok(opened) => {
-                        if !confirm_discard(doc, dialogs) {
-                            return Some(FileOutcome::Cancelled);
+                        match discard(doc, dialogs) {
+                            Discard::Go => {}
+                            stopped => return Some(stopped.outcome()),
                         }
                         doc.replace(opened);
                         return Some(FileOutcome::Replaced);
@@ -506,17 +543,16 @@ pub fn run(
             // `project.close(CloseOptions…)` discards or saves without asking.
             match inv.params.get("changes").and_then(|c| c.as_str()) {
                 Some("discard") => {}
-                Some("save") if doc.is_dirty() => {
-                    if !matches!(save(doc, dialogs), FileOutcome::Saved) {
-                        return Some(FileOutcome::Cancelled);
-                    }
-                }
+                Some("save") if doc.is_dirty() => match save(doc, dialogs) {
+                    FileOutcome::Saved => {}
+                    FileOutcome::Saving => return Some(FileOutcome::Saving),
+                    _ => return Some(FileOutcome::Cancelled),
+                },
                 Some("save") => {}
-                _ => {
-                    if !confirm_discard(doc, dialogs) {
-                        return Some(FileOutcome::Cancelled);
-                    }
-                }
+                _ => match discard(doc, dialogs) {
+                    Discard::Go => {}
+                    stopped => return Some(stopped.outcome()),
+                },
             }
             doc.new_project();
             FileOutcome::Replaced
@@ -538,22 +574,63 @@ pub fn run(
     })
 }
 
-/// Before the open project goes away (close, new, open, quit): when it has
-/// unsaved changes, ask Save / Don't Save / Cancel. `true` = go ahead (saved or
-/// discarded), `false` = keep the project open. A shared project is asked
-/// about what may not have reached the shared folder or hub instead
-/// ([`confirm_unsent`]).
+/// Whether the open project may go away ([`discard`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Discard {
+    /// Saved, or its changes given up.
+    Go,
+    /// It stays open.
+    Stay,
+    /// It is being saved: ask again when it is.
+    Saving,
+}
+
+impl Discard {
+    fn outcome(self) -> FileOutcome {
+        match self {
+            Discard::Saving => FileOutcome::Saving,
+            _ => FileOutcome::Cancelled,
+        }
+    }
+
+    fn after(save: FileOutcome) -> Self {
+        match save {
+            FileOutcome::Saved => Discard::Go,
+            FileOutcome::Saving => Discard::Saving,
+            _ => Discard::Stay,
+        }
+    }
+}
+
+/// [`discard`]: `true` = go ahead.
+#[cfg(test)]
 pub fn confirm_discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> bool {
-    if let Some(go) = confirm_unsent(doc, dialogs) {
-        return go;
+    discard(doc, dialogs) == Discard::Go
+}
+
+/// Before the open project goes away (close, new, open, quit): when it has
+/// unsaved changes, ask Save / Don't Save / Cancel. A `.bae` folder or a
+/// project on a hub is asked about what may not have reached the others
+/// instead ([`confirm_unsent`]).
+pub fn discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> Discard {
+    if doc.is_saving() {
+        // Save, then Quit right away: what is being saved is not asked about.
+        return Discard::Saving;
+    }
+    doc.give_up_changes(false);
+    if let Some(answer) = confirm_unsent(doc, dialogs) {
+        return answer;
     }
     if !doc.is_dirty() {
-        return true;
+        return Discard::Go;
     }
     match dialogs.ask_unsaved(&doc.display_name()) {
-        UnsavedChoice::Save => save(doc, dialogs) == FileOutcome::Saved,
-        UnsavedChoice::DontSave => true,
-        UnsavedChoice::Cancel => false,
+        UnsavedChoice::Save => Discard::after(save(doc, dialogs)),
+        UnsavedChoice::DontSave => {
+            doc.give_up_changes(true);
+            Discard::Go
+        }
+        UnsavedChoice::Cancel => Discard::Stay,
     }
 }
 
@@ -565,8 +642,15 @@ pub fn confirm_discard(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> boo
 /// or the link is still writing them, ask Save As (a project of their own,
 /// not shared) / Don't Save / Cancel. The same for a project whose link is
 /// still closing (Stop Sharing just before). `None`: neither, ask about
-/// unsaved changes as usual.
-fn confirm_unsent(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> Option<bool> {
+/// unsaved changes as usual. That is also how a project that is one file is
+/// asked about: what did not reach the others can be saved into the file,
+/// which they read.
+fn confirm_unsent(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> Option<Discard> {
+    if doc.is_private() && !doc.own_link_closing() {
+        // Nobody else is there: what is not in the file is unsaved, wherever
+        // the link has it.
+        return None;
+    }
     let shared = doc.sharing().is_some();
     if !shared && !doc.own_link_closing() {
         return None;
@@ -579,10 +663,16 @@ fn confirm_unsent(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> Option<b
         // asked about as usual.
         return None;
     }
+    if doc.is_file() {
+        if doc.own_link_closing() {
+            doc.count_unsent_as_unsaved();
+        }
+        return None;
+    }
     Some(match dialogs.ask_unsent(&doc.display_name()) {
-        UnsentChoice::SaveAs => save_as(doc, dialogs) == FileOutcome::Saved,
-        UnsentChoice::DontSave => true,
-        UnsentChoice::Cancel => false,
+        UnsentChoice::SaveAs => Discard::after(save_as(doc, dialogs)),
+        UnsentChoice::DontSave => Discard::Go,
+        UnsentChoice::Cancel => Discard::Stay,
     })
 }
 
@@ -614,13 +704,16 @@ pub fn open(
     dialogs: &mut dyn FileDialogs,
     path: Option<PathBuf>,
 ) -> FileOutcome {
+    if doc.is_saving() {
+        return FileOutcome::Saving;
+    }
     let Some(path) = path.or_else(|| dialogs.pick_project()) else {
         return FileOutcome::Cancelled;
     };
-    if !confirm_discard(doc, dialogs) {
-        return FileOutcome::Cancelled;
+    match discard(doc, dialogs) {
+        Discard::Go => FileOutcome::Read(path),
+        stopped => stopped.outcome(),
     }
-    FileOutcome::Read(path)
 }
 
 /// Reads the project Open Project chose ([`FileOutcome::Read`]): a BAE one,
@@ -664,7 +757,7 @@ pub fn save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
         return save_as(doc, dialogs);
     }
     match doc.save() {
-        Ok(()) => FileOutcome::Saved,
+        Ok(()) => written(doc),
         Err(error) => {
             let location = doc.location().map(Path::to_owned).unwrap_or_default();
             report_save_error(dialogs, &location, &error);
@@ -673,7 +766,16 @@ pub fn save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     }
 }
 
-/// Ask for a project folder, package, or AE project.
+/// A save was begun: written already, or by another thread.
+fn written(doc: &Document) -> FileOutcome {
+    if doc.is_saving() {
+        FileOutcome::Saving
+    } else {
+        FileOutcome::Saved
+    }
+}
+
+/// Ask where to save: a project file, or an AE project.
 pub fn save_as(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     let location = doc.location().map(Path::to_owned);
     let name = location
@@ -712,10 +814,9 @@ pub(crate) fn save_picked(
     {
         return FileOutcome::Cancelled;
     }
-    // A `.baez` others edit keeps their edits since its last save in the
-    // hidden folder next to it: another project must not take its place
-    // (and their edits).
-    if crate::document::is_baez(&path) && !is_open_project && crate::collab::others_edit(&path) {
+    // Somebody has the project there open: another one must not take its
+    // place under them.
+    if !is_bae_project_dir(&path) && !is_open_project && crate::collab::others_edit(&path) {
         dialogs.error(&format!(
             "{}\n\n{}",
             tr("Could not save the project."),
@@ -757,8 +858,8 @@ pub(crate) fn save_picked(
     };
     match result {
         Ok(()) => {
-            tracing::info!("saved {}", path.display());
-            FileOutcome::Saved
+            tracing::info!("saving {}", path.display());
+            written(doc)
         }
         Err(error) => {
             report_save_error(dialogs, &path, &error);
@@ -769,7 +870,7 @@ pub(crate) fn save_picked(
 
 /// Save a Copy: ask for a location and write the project there; the open
 /// project keeps its location and its unsaved state (AE).
-pub fn save_a_copy(doc: &Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
+pub fn save_a_copy(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     let location = doc.location().map(Path::to_owned);
     let stem = location
         .as_deref()
@@ -802,8 +903,8 @@ pub fn save_a_copy(doc: &Document, dialogs: &mut dyn FileDialogs) -> FileOutcome
     }
     match doc.save_a_copy(&path) {
         Ok(()) => {
-            tracing::info!("saved a copy at {}", path.display());
-            FileOutcome::Saved
+            tracing::info!("saving a copy at {}", path.display());
+            written(doc)
         }
         Err(error) => {
             report_save_error(dialogs, &path, &error);
@@ -822,8 +923,8 @@ pub fn increment_and_save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> 
     let path = incremented(&location);
     match doc.save_as(&path) {
         Ok(()) => {
-            tracing::info!("saved {}", path.display());
-            FileOutcome::Saved
+            tracing::info!("saving {}", path.display());
+            written(doc)
         }
         Err(error) => {
             report_save_error(dialogs, &path, &error);
@@ -868,6 +969,9 @@ pub fn revert(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome 
     if !doc.is_dirty() || !dialogs.confirm_revert() {
         return FileOutcome::Cancelled;
     }
+    // Alone with the project, what is not in its file goes; edits shared with
+    // others are theirs, too.
+    doc.give_up_changes(true);
     match doc.open(&path) {
         Ok(()) => {
             tracing::info!("reverted {}", path.display());
@@ -929,11 +1033,32 @@ fn with_project_extension(path: PathBuf) -> PathBuf {
 }
 
 fn report_save_error(dialogs: &mut dyn FileDialogs, path: &Path, error: &anyhow::Error) {
+    dialogs.error(&save_error(path, error));
+}
+
+/// The alert text when the project could not be saved to `path`.
+pub fn save_error(path: &Path, error: &anyhow::Error) -> String {
     let mut reason = crate::file_error::describe_save(path, error);
     // "Save as AE project" refused: what and where, as it says.
     let refused = error.downcast_ref::<crate::document::AeRefused>();
+    let replaced = error.chain().any(|e| {
+        matches!(
+            e.downcast_ref::<bae_model::ProjectError>(),
+            Some(bae_model::ProjectError::OtherProject(_))
+        )
+    });
+    let files_gone = error.chain().any(|e| {
+        matches!(
+            e.downcast_ref::<bae_model::ProjectError>(),
+            Some(bae_model::ProjectError::FilesGone(_))
+        )
+    });
     if let Some(refused) = refused {
         reason = refused.0.clone();
+    } else if files_gone {
+        reason = tr(FILES_GONE).replace("{file}", &path.display().to_string());
+    } else if replaced {
+        reason = tr(REPLACED_MEANWHILE).replace("{file}", &path.display().to_string());
     } else if is_ae_project(path) {
         match error.downcast_ref::<std::io::Error>().map(std::io::Error::kind) {
             Some(std::io::ErrorKind::AlreadyExists) => reason=tr("The file changed on disk. Save as a different file to keep both versions.").to_owned(),
@@ -941,11 +1066,7 @@ fn report_save_error(dialogs: &mut dyn FileDialogs, path: &Path, error: &anyhow:
             _=>{}
         }
     }
-    dialogs.error(&format!(
-        "{}\n\n{}",
-        tr("Could not save the project."),
-        reason
-    ));
+    format!("{}\n\n{}", tr("Could not save the project."), reason)
 }
 
 #[cfg(test)]
@@ -1234,7 +1355,7 @@ mod tests {
             doc.location(),
             Some(dir.path().join("Film 3.bae").as_path())
         );
-        assert!(is_bae_project_dir(&dir.path().join("Film.bae")));
+        assert!(dir.path().join("Film.bae").is_file());
         assert_eq!(
             incremented(Path::new("/x/Shot_v09.baez")),
             Path::new("/x/Shot_v10.baez")
@@ -1448,16 +1569,17 @@ mod tests {
         let mut doc = Document::new(None);
         let mut d = Script::default();
         edit(&mut doc, "/Comp1");
-        // A regular file where the .bae folder should go.
-        let blocked = dir.path().join("Blocked.bae");
-        fs::write(&blocked, "x").unwrap();
-        d.save.push_back(Some(blocked));
+        // A regular file where the folder should be.
+        let file = dir.path().join("A file");
+        fs::write(&file, "x").unwrap();
+        let blocked = file.join("Blocked.bae");
+        d.save.push_back(Some(blocked.clone()));
         assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Failed);
         assert_eq!(d.errors.len(), 1);
         assert!(doc.is_dirty() && doc.location().is_none());
         // Quitting after a failed save keeps the app open.
         d.answers.push_back(UnsavedChoice::Save);
-        d.save.push_back(Some(dir.path().join("Blocked.bae")));
+        d.save.push_back(Some(blocked));
         assert!(!confirm_discard(&mut doc, &mut d));
         // The non-interactive dialogs never discard changes.
         assert!(!confirm_discard(&mut doc, &mut NoDialogs));
@@ -1557,8 +1679,13 @@ mod tests {
         assert!(alerts.is_empty());
         assert!(dir.path().join("Kept.bae").exists() && !has(&doc, "/Keep"));
 
-        // Save As onto it: the replace question, then the same path again
-        // without a second save dialog.
+        // Save As onto a project folder of an earlier version (the system's
+        // dialog only asks about files): the replace question, then the same
+        // path again without a second save dialog.
+        fs::remove_file(dir.path().join("Kept.bae")).unwrap();
+        bae_model::Project::new()
+            .save_as_folder(dir.path().join("Kept.bae"))
+            .unwrap();
         edit(&mut doc, "/Other");
         d.save.push_back(Some(dir.path().join("Kept.bae")));
         let save_as = Invocation::new(ids::SAVE_AS);

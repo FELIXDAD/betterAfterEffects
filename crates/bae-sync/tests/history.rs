@@ -282,7 +282,7 @@ fn checkpoints_travel_through_the_shared_folder() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("Film.bae");
     Project::from_stage(client_stage(&base_snapshots()))
-        .save_as(&dir)
+        .save_as_folder(&dir)
         .unwrap();
     let config = DirConfig {
         poll_interval: Duration::ZERO,

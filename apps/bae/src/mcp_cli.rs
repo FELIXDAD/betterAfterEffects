@@ -30,7 +30,7 @@ impl AppModule for McpCliModule {
                 Arg::new("project")
                     .value_name("PROJECT")
                     .value_parser(clap::value_parser!(PathBuf))
-                    .help("A .bae directory or .baez file (omitted: an unsaved, empty project)"),
+                    .help("The project, .bae or .baez (omitted: an unsaved, empty project)"),
             )
             .arg(
                 Arg::new("create")
@@ -97,6 +97,9 @@ impl AppModule for McpCliModule {
             let (project, history) = match m.get_one::<PathBuf>("project") {
                 Some(path) if !path.exists() && m.get_flag("create") => {
                     let mut project = Project::new();
+                    if let Some(parent) = path.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
                     project.save_as(path)?;
                     (project, None)
                 }

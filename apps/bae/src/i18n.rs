@@ -188,8 +188,8 @@ const ZH: &[(&str, &str)] = &[
     ("Open in BAE", "用 BAE 打开"),
     ("BAE Package", "BAE 打包项目"),
     (
-        "BAE Project (.baez, project.json)",
-        "BAE 项目（.baez、project.json）",
+        "BAE Project (.bae, .baez, project.json)",
+        "BAE 项目（.bae、.baez、project.json）",
     ),
     ("Format:", "格式："),
     // AE 2026 zh_CN: SaveAlert.
@@ -232,6 +232,22 @@ const ZH: &[(&str, &str)] = &[
         "清除所有版本的 3D 缓存。",
     ),
     ("Could not open the project.", "无法打开项目。"),
+    ("Saving project...", "正在保存项目…"),
+    (
+        "Saving project: {percent}% of {size}...",
+        "正在保存项目：已完成 {percent}%，共 {size}…",
+    ),
+    ("Saving project ({size})...", "正在保存项目（{size}）…"),
+    ("Save canceled.", "已取消保存。"),
+    (
+        crate::files::FILES_GONE,
+        "“{file}”被移走或删除了，里面有这个项目的素材。请把它放回原处再保存，或者用“另存为”保存一份没有这些素材的项目。",
+    ),
+    ("Project saved.", "项目已保存。"),
+    (
+        crate::files::REPLACED_MEANWHILE,
+        "“{file}”打开以后被换成了另一个项目。请把当前项目另存为别的名字。",
+    ),
     ("RAM Available for BAE:", "BAE 可用内存："),
     ("Memory Usage Details", "内存使用情况详细信息"),
     ("Resident Memory:", "驻留内存："),
@@ -251,12 +267,12 @@ const ZH: &[(&str, &str)] = &[
         "“{file}”是一个文件夹，但不是 BAE 项目：里面没有 project.json。",
     ),
     (
-        "“{file}” is not a BAE project. Open a .bae project folder or a .baez file.",
-        "“{file}”不是 BAE 项目。请打开 .bae 项目文件夹或 .baez 文件。",
+        "“{file}” is not a BAE project. Open a .bae or .baez file.",
+        "“{file}”不是 BAE 项目。请打开 .bae 或 .baez 文件。",
     ),
     (
-        "“{file}” is damaged or is not a .baez project package.",
-        "“{file}”已损坏，或者不是 .baez 项目包。",
+        "“{file}” is damaged or was not saved by BAE.",
+        "“{file}”已损坏，或者不是 BAE 保存的。",
     ),
     (
         "“{file}” is shared, and some of its edits were saved by a newer version of BAE. Update BAE to open it.",
@@ -307,6 +323,10 @@ const ZH: &[(&str, &str)] = &[
     (
         "“{file}” is in use by another program. Close it there, then save again.",
         "“{file}”正被别的程序占用。请在那个程序里关掉它，再保存一次。",
+    ),
+    (
+        "The name “{name}” is too long. Save the project under a shorter name.",
+        "“{name}”这个名字太长，请换一个短一些的名字再保存。",
     ),
     (
         "The path “{file}” is too long. Save it in a shorter folder or under a shorter name.",
@@ -525,7 +545,7 @@ mod tests {
                 "Save As",
                 "BAE Project",
                 "BAE Package",
-                "BAE Project (.baez, project.json)",
+                "BAE Project (.bae, .baez, project.json)",
                 "All Acceptable Files",
                 "After Effects Project (.aep)",
                 "Opening project...",

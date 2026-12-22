@@ -393,7 +393,8 @@ async fn agent_builds_animates_renders_and_proposes() {
         .await,
     );
     assert_eq!(cp["saved"], true);
-    assert!(project_path.join("history.loro").is_file());
+    let saved = bae_sync::History::load(&project_path).unwrap();
+    assert_eq!(saved.checkpoints(&bae_sync::Line::Main).len(), 1);
     let cp_id = cp["checkpoint"]["id"].as_str().unwrap().to_owned();
     ok_json(
         &call(

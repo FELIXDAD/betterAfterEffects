@@ -1,5 +1,7 @@
 //! [`Transport`]: how protocol messages reach the other side.
 
+use std::path::PathBuf;
+
 use std::collections::BTreeSet;
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 
@@ -115,6 +117,24 @@ pub struct LinkNotes {
     /// `not_written`, as [`NotWritten::TooLarge`]. Found to be of a newer
     /// format, it is only in `not_written`, as [`NotWritten::NewerFormat`].
     pub not_compacted: Vec<DocKey>,
+    /// About the file of a project that is one.
+    pub file: FileNotes,
+}
+
+/// What a link knows of the file of a project that is one (spec 4.10).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileNotes {
+    /// The logs of others hold edits that are not in the file yet: nobody
+    /// saved since. Then the file has to get them when the last one closes
+    /// the project, whoever that is.
+    pub others_unsaved: bool,
+    /// The file was renamed since the link was made for the path it had: the
+    /// link goes on with it there, and so should whoever shows the project.
+    pub moved_to: Option<PathBuf>,
+    /// The folder next to the file held edits of another project that was
+    /// there before (BAE ended without closing it). They are in this folder
+    /// now, for when that project is back.
+    pub set_aside: Option<PathBuf>,
 }
 
 impl LinkNotes {

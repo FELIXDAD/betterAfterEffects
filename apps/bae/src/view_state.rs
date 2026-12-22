@@ -164,7 +164,7 @@ pub fn run_file_command(
             let requests = app.resource::<bae_ui_motion::script_services::Requests>()?;
             Some((id, requests.clone(), requests.take_save(id)?))
         });
-    let outcome = if let Some((_, _, Some(target))) = &script {
+    let mut outcome = if let Some((_, _, Some(target))) = &script {
         if files::save_target(target) != *target {
             Some(FileOutcome::Failed)
         } else {
@@ -180,6 +180,20 @@ pub fn run_file_command(
             prefs.as_deref().and_then(files::template_path),
         )
     };
+    if script.is_some() && outcome == Some(FileOutcome::Saving) {
+        // The script goes on once the file is there.
+        let saved = std::iter::from_fn(|| doc.wait_save()).last();
+        outcome = Some(match saved {
+            Some(done) => match done.result {
+                Ok(()) => FileOutcome::Saved,
+                Err(error) => {
+                    dialogs.error(&files::save_error(&done.target, &error));
+                    FileOutcome::Failed
+                }
+            },
+            None => FileOutcome::Failed,
+        });
+    }
     if let Some((id, requests, _)) = script {
         requests.finish(
             id,
@@ -244,11 +258,17 @@ pub fn confirm_quit(
     doc: &mut Document,
     workspace: &crate::ui::Workspace,
     dialogs: &mut dyn FileDialogs,
-) -> bool {
+) -> files::Discard {
     workspace.remember_project_workspace(doc);
     remember(app, doc);
+    if doc.is_saving() {
+        return files::Discard::Saving;
+    }
     files::wait_for_links(doc);
-    files::confirm_discard(doc, dialogs) && files::confirm_links_done(doc, dialogs)
+    match files::discard(doc, dialogs) {
+        files::Discard::Go if !files::confirm_links_done(doc, dialogs) => files::Discard::Stay,
+        answer => answer,
+    }
 }
 
 fn remember(app: &App, doc: &mut Document) {

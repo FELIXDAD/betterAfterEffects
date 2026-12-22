@@ -102,6 +102,11 @@ impl PackageReader {
         packaged(&found)
     }
 
+    /// It has another name now.
+    pub(crate) fn moved_to(&mut self, path: &Path) {
+        self.path = path.to_owned();
+    }
+
     /// The `.baez` file.
     pub fn path(&self) -> &Path {
         &self.path

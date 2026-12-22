@@ -1040,6 +1040,11 @@ impl Connection {
             _ => None,
         };
         self.keep_notes(fresh);
+        // The next link is to the file where it is now.
+        if let (Target::Folder(path), Some(now)) = (&mut self.target, &self.raw_notes.file.moved_to)
+        {
+            path.clone_from(now);
+        }
     }
 
     fn keep_notes(&mut self, fresh: Option<(u64, LinkNotes)>) {
@@ -1064,6 +1069,7 @@ impl Connection {
                 .filter(|doc| held.contains(*doc))
                 .cloned()
                 .collect(),
+            file: self.raw_notes.file.clone(),
         };
         if shown != self.link_notes {
             self.link_notes = shown;
@@ -3920,6 +3926,7 @@ mod tests {
             last_error: Some("unreadable".into()),
             not_written: vec![(b.clone(), NotWritten::Rewriting)],
             not_compacted: vec![b.clone()],
+            ..LinkNotes::default()
         };
         let only_error = LinkNotes {
             last_error: notes.last_error.clone(),

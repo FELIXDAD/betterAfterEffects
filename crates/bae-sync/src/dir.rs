@@ -35,8 +35,12 @@ use crate::transport::{LinkNotes, NotWritten, Transport};
 
 pub(crate) mod live;
 mod read;
+mod single;
 
 pub use read::{LogsRead, read_logs};
+pub(crate) use single::file_error;
+use single::{FileBase, Place, place};
+pub use single::{Folded, Kept, discard, document_of, fold, fold_with, is_open};
 
 /// `format` of a log header.
 pub const LOG_FORMAT: &str = "bae.sync.log";
@@ -523,7 +527,14 @@ enum OwnerLock {
 /// NAS: run it on a background thread with [`crate::ThreadedTransport`].
 pub struct DirTransport {
     live: Option<live::Live>,
+    /// The folder with `updates/` and `presence/`: the project's own folder,
+    /// or the team folder of one that is a single file.
     root: PathBuf,
+    /// The project's file, if it is one.
+    file: Option<FileBase>,
+    /// What the logs of the others claim to hold, by document: compared with
+    /// what the project's file has.
+    others: BTreeMap<DocKey, VersionVector>,
     client: ClientId,
     config: DirConfig,
     /// Held while attached (one session per client ID). `None`: read-only.
@@ -654,7 +665,9 @@ impl std::fmt::Debug for DirTransport {
 }
 
 impl DirTransport {
-    /// Attach to the `.bae` project directory `project` as `client`.
+    /// Attach to the project at `project` as `client`: its file, with the
+    /// logs in the team folder next to it (made here, spec 4.10), or a
+    /// `.bae` directory.
     ///
     /// Takes an advisory lock on `updates/<client>.lock` so two sessions on one
     /// machine cannot share a client ID ([`SyncError::ClientIdInUse`]). File
@@ -677,19 +690,26 @@ impl DirTransport {
         client: ClientId,
         config: DirConfig,
     ) -> Result<Self, SyncError> {
-        let root = project.as_ref().to_owned();
-        if !root.is_dir() {
-            return Err(SyncError::NotADirectory(root));
-        }
+        let mut place = place(project.as_ref());
+        // A project that is one file: the file says whether the project is
+        // there, its team folder is made whenever somebody opens it.
+        let file = match place.file {
+            Some(_) => Some(FileBase::open(&mut place, true)?),
+            None if !place.root.is_dir() => return Err(SyncError::NotADirectory(place.root)),
+            None => None,
+        };
+        let root = place.root;
         let updates = root.join(UPDATES);
-        if config.rejoin {
+        if config.rejoin && file.is_none() {
             require_dir(&updates)?;
         } else {
             make_dir(&updates)?;
         }
         make_dir(&root.join(PRESENCE))?;
         let (lock, locked) = lock_client(&updates.join(format!("{client}.{LOCK_EXT}")), &client)?;
-        Ok(Self::new(root, client, config, Some(lock), locked))
+        let mut t = Self::new(root, client, config, Some(lock), locked);
+        t.file = file;
+        Ok(t)
     }
 
     /// Attach to `project` without writing anything, for a folder whose
@@ -714,12 +734,15 @@ impl DirTransport {
         client: ClientId,
         config: DirConfig,
     ) -> Result<Self, SyncError> {
-        let root = project.as_ref().to_owned();
-        if !root.is_dir() {
-            return Err(SyncError::NotADirectory(root));
-        }
+        let mut place = place(project.as_ref());
+        let file = match place.file {
+            Some(_) => Some(FileBase::open(&mut place, false)?),
+            None if !place.root.is_dir() => return Err(SyncError::NotADirectory(place.root)),
+            None => None,
+        };
+        let root = place.root;
         let updates = root.join(UPDATES);
-        let has_updates = if config.rejoin {
+        let has_updates = if config.rejoin && file.is_none() {
             require_dir(&updates)?;
             true
         } else {
@@ -727,6 +750,7 @@ impl DirTransport {
         };
         let mut t = Self::new(root, client, config, None, false);
         t.has_updates = has_updates;
+        t.file = file;
         Ok(t)
     }
 
@@ -746,7 +770,30 @@ impl DirTransport {
     /// gives that error until the deletion completes, after any wait. Blocks
     /// like `open` (a few round trips to the file server).
     pub(crate) fn probe_writable(project: &Path, client: &ClientId) -> io::Result<bool> {
-        let probe = write_probe_path(project, client);
+        let Place { root, file, .. } = place(project);
+        if file.as_deref().is_some_and(single::is_read_only) {
+            return Ok(false);
+        }
+        if file.is_some() && !root.join(UPDATES).is_dir() {
+            // Nobody has it open: whether the folder can be made.
+            return Ok(
+                match make_dir(&root).and_then(|()| make_dir(&root.join(UPDATES))) {
+                    Ok(()) => true,
+                    Err(SyncError::Io { source, .. })
+                        if !matches!(
+                            source.kind(),
+                            io::ErrorKind::PermissionDenied
+                                | io::ErrorKind::ReadOnlyFilesystem
+                                | io::ErrorKind::NotFound
+                        ) =>
+                    {
+                        return Err(source);
+                    }
+                    Err(_) => false,
+                },
+            );
+        }
+        let probe = write_probe_path(&root, client);
         match OpenOptions::new().write(true).create_new(true).open(&probe) {
             Ok(f) => {
                 drop(f);
@@ -774,7 +821,8 @@ impl DirTransport {
     /// `ReadOnlyFilesystem`: a read-only file, another user's, or on Windows
     /// one being deleted). Opens it without locking or changing it. Blocks.
     pub(crate) fn probe_lock(project: &Path, client: &ClientId) -> io::Result<bool> {
-        let path = project.join(UPDATES).join(format!("{client}.{LOCK_EXT}"));
+        let Place { root, .. } = place(project);
+        let path = root.join(UPDATES).join(format!("{client}.{LOCK_EXT}"));
         match OpenOptions::new().write(true).open(&path) {
             Ok(_) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
@@ -803,6 +851,8 @@ impl DirTransport {
         let mut t = DirTransport {
             live: None,
             root,
+            file: None,
+            others: BTreeMap::new(),
             client,
             config,
             has_updates: lock.is_some(),
@@ -1040,7 +1090,9 @@ impl DirTransport {
         match watcher {
             Ok(mut w) => {
                 // The project folder itself, for the folders made in it later.
-                if let Err(e) = w.watch(&self.root, RecursiveMode::NonRecursive) {
+                if self.root.is_dir()
+                    && let Err(e) = w.watch(&self.root, RecursiveMode::NonRecursive)
+                {
                     self.set_error(format!("watch {}: {e}", self.root.display()));
                 }
                 self._watcher = Some(w);
@@ -1093,6 +1145,18 @@ impl DirTransport {
     /// folder's place (the mount point of an unmounted share) is not the
     /// folder.
     fn check_folder(&self) -> Result<(), SyncError> {
+        if let Some(file) = self.file.as_ref().filter(|f| f.is_gone()) {
+            // Moved away or deleted, and not found under another name: edits
+            // from now on would never get into it.
+            return Err(SyncError::io(&file.path)(io::ErrorKind::NotFound.into()));
+        }
+        if let (Some(file), false) = (&self.file, self.has_updates) {
+            // Opened read-only while nobody had the project open.
+            return match fs::metadata(&file.path) {
+                Ok(_) => Ok(()),
+                Err(e) => Err(SyncError::io(&file.path)(e)),
+            };
+        }
         if self.has_updates {
             require_dir(&self.root.join(UPDATES))
         } else {
@@ -1111,8 +1175,16 @@ impl DirTransport {
                 .polls
                 .is_multiple_of(u64::from(self.config.full_check_every));
         let found = walk(&self.root.join(UPDATES), LOG_EXT);
-        let bases = walk(&self.root.join(SUBLAYERS), SNAPSHOT_EXT);
-        let branch_bases = walk(&self.root.join(crate::lines::BRANCHES_DIR), SNAPSHOT_EXT);
+        // A single file has the base snapshots in it. (A team folder that was
+        // the project's own folder may still have old ones: not read.)
+        let (bases, branch_bases) = if self.file.is_some() {
+            (Vec::new(), Vec::new())
+        } else {
+            (
+                walk(&self.root.join(SUBLAYERS), SNAPSHOT_EXT),
+                walk(&self.root.join(crate::lines::BRANCHES_DIR), SNAPSHOT_EXT),
+            )
+        };
         for (dir_rel, stem, path) in found {
             let Ok(doc) = DocKey::parse(&dir_rel) else {
                 continue;
@@ -1156,8 +1228,11 @@ impl DirTransport {
             }
         }
         self.poll_presence();
+        let r = self.poll_file();
+        self.note(r);
+        self.note_others();
         let history = self.root.join(crate::history::HISTORY_FILE);
-        if history.is_file() {
+        if self.file.is_none() && history.is_file() {
             self.sources
                 .entry(history.clone())
                 .or_insert_with(|| Source {
@@ -1179,6 +1254,50 @@ impl DirTransport {
             self.inbox.push_back(self.hello());
         } else {
             self.maybe_cleanup();
+        }
+    }
+
+    /// The base snapshots of a project that is one file, whenever somebody
+    /// saved it.
+    fn poll_file(&mut self) -> Result<(), SyncError> {
+        let Some(file) = &mut self.file else {
+            return Ok(());
+        };
+        let before = file.notes.clone();
+        let stamp = file.look()?;
+        // Followed to its new name.
+        let moved = file.notes != before;
+        let docs = if stamp.is_none() || file.seen == stamp {
+            Vec::new()
+        } else {
+            let docs = file.read()?;
+            file.seen = stamp;
+            docs
+        };
+        if moved {
+            self.notes_changed();
+        }
+        for (doc, version, data) in docs {
+            if !self.forgotten.contains(&doc) {
+                self.deliver(Message::Snapshot { doc, version, data });
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether somebody else's edits wait in the folder to get into the
+    /// project's file ([`FileNotes::others_unsaved`]).
+    fn note_others(&mut self) {
+        let Some(file) = &mut self.file else {
+            return;
+        };
+        let unsaved = self.others.iter().any(|(doc, claim)| {
+            !self.forgotten.contains(doc)
+                && !file.versions.get(doc).is_some_and(|v| v.includes_vv(claim))
+        });
+        if file.notes.others_unsaved != unsaved {
+            file.notes.others_unsaved = unsaved;
+            self.notes_changed();
         }
     }
 
@@ -1408,6 +1527,7 @@ impl DirTransport {
             return Ok(());
         }
         let mut out = Vec::new();
+        let is_log = src.kind == SourceKind::Log;
         match src.kind {
             SourceKind::Base => {
                 let bytes = fs::read(path).map_err(SyncError::io(path))?;
@@ -1465,6 +1585,12 @@ impl DirTransport {
             }
         }
         for msg in out {
+            if is_log
+                && let Message::Updates { doc, version, .. }
+                | Message::Snapshot { doc, version, .. } = &msg
+            {
+                self.others.entry(doc.clone()).or_default().merge(version);
+            }
             self.deliver(msg);
         }
         Ok(())
@@ -1584,6 +1710,9 @@ impl DirTransport {
             .filter(|(doc, v)| !theirs.get(*doc).is_some_and(|t| t.includes_vv(v)))
             .map(|(doc, _)| doc.clone())
             .collect();
+        if let Some(file) = self.file.as_mut().filter(|_| !missing.is_empty()) {
+            file.seen = None;
+        }
         for doc in &missing {
             for src in self.sources.values_mut().filter(|s| &s.doc == doc) {
                 src.generation = None;
@@ -2774,6 +2903,11 @@ impl Transport for DirTransport {
             last_error: self.last_error.clone(),
             not_written: self.not_written(),
             not_compacted: self.not_compacted(),
+            file: self
+                .file
+                .as_ref()
+                .map(|f| f.notes.clone())
+                .unwrap_or_default(),
         }
     }
 
