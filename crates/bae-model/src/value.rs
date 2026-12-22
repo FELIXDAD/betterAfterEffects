@@ -257,6 +257,17 @@ pub mod base64_bytes {
 
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
+    /// The value of each character, 64 for the others.
+    const VALUES: [u8; 256] = {
+        let mut values = [64; 256];
+        let mut i = 0;
+        while i < 64 {
+            values[ALPHABET[i] as usize] = i as u8;
+            i += 1;
+        }
+        values
+    };
+
     pub fn encode(data: &[u8]) -> String {
         let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
         for chunk in data.chunks(3) {
@@ -283,11 +294,11 @@ pub mod base64_bytes {
         let mut acc = 0u32;
         let mut bits = 0;
         for c in s.bytes() {
-            let v = ALPHABET
-                .iter()
-                .position(|&a| a == c)
-                .ok_or("invalid base64")? as u32;
-            acc = (acc << 6) | v;
+            let v = VALUES[usize::from(c)];
+            if v == 64 {
+                return Err("invalid base64");
+            }
+            acc = (acc << 6) | u32::from(v);
             bits += 6;
             if bits >= 8 {
                 bits -= 8;

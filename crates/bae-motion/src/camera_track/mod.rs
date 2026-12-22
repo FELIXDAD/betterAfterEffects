@@ -89,6 +89,8 @@ pub struct Frame {
     /// Maps composition pixels back to the analyzed layer for overlays and export.
     pub layer_from_comp: [f64; 6],
     pub camera: Pose,
+    #[serde(with = "packed")]
+    #[schemars(with = "String")]
     pub samples: Vec<Sample>,
 }
 /// What a shot was solved as (the effect's "Method Used").
@@ -98,6 +100,40 @@ pub enum Method {
     Typical,
     Flat,
     Tripod,
+}
+/// The samples are most of a solution: twelve bytes each, in base64. Older
+/// projects have them as plain JSON.
+mod packed {
+    use super::Sample;
+    use bae_model::base64_bytes;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(samples: &[Sample], s: S) -> Result<S::Ok, S::Error> {
+        let rows = samples.iter().flat_map(|s| {
+            let [x, y] = s.pixel.map(f32::to_le_bytes);
+            [s.id.to_le_bytes(), x, y]
+        });
+        base64_bytes::serialize(rows.collect::<Vec<_>>().as_flattened(), s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Sample>, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Samples {
+            Packed(String),
+            Plain(Vec<Sample>),
+        }
+        let text = match Samples::deserialize(d)? {
+            Samples::Packed(text) => text,
+            Samples::Plain(samples) => return Ok(samples),
+        };
+        let bytes = base64_bytes::decode(&text).map_err(D::Error::custom)?;
+        let rows = bytes.as_chunks::<4>().0.as_chunks::<3>().0;
+        let samples = rows.iter().map(|&[id, x, y]| Sample {
+            id: u32::from_le_bytes(id),
+            pixel: [x, y].map(f32::from_le_bytes),
+        });
+        Ok(samples.collect())
+    }
 }
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Solution {

@@ -333,3 +333,34 @@ fn solve_survey() {
         }
     }
 }
+
+/// Samples are packed in the project; ones saved as plain JSON still open.
+#[test]
+fn samples_read_back_packed_and_plain() {
+    use bae_motion::camera_track::Frame;
+    let samples = [(7, [1.5, -2.25]), (u32::MAX, [0.1, 3e5])];
+    let frame = Frame {
+        time: Time(5),
+        layer_from_comp: [0.; 6],
+        camera: Pose {
+            center: [0.; 3],
+            rotation: [0., 0., 0., 1.],
+            zoom: 1.,
+        },
+        samples: samples.map(|(id, pixel)| Sample { id, pixel }).to_vec(),
+    };
+    let mut json = serde_json::to_value(&frame).unwrap();
+    assert!(json["samples"].is_string());
+    let read = |json: &serde_json::Value| {
+        let frame: Frame = serde_json::from_value(json.clone()).unwrap();
+        frame
+            .samples
+            .iter()
+            .map(|s| (s.id, s.pixel))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&json), samples);
+    json["samples"] = serde_json::to_value(&frame.samples).unwrap();
+    assert!(json["samples"].is_array());
+    assert_eq!(read(&json), samples);
+}
