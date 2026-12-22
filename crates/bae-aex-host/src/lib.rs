@@ -91,6 +91,7 @@ pub mod suites;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 pub mod time;
+pub mod turns;
 pub mod ui;
 
 /// Plug-ins render on the GPU when this is `1` (until that is measured

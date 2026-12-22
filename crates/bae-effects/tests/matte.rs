@@ -664,26 +664,39 @@ fn roto_connects_a_multicolour_subject_without_selecting_the_backdrop() {
     for at in [[80., 20.], [80., 40.], [80., 90.], [45., 85.], [115., 85.]] {
         bae_vision::append_stroke(&mut strokes, bae_model::Time::ZERO, 4., &[at]);
     }
-    let mask = common::run(
-        &gpu,
-        F16,
-        common::builtin(bae_vision::ROTO),
-        vec![(0, Value::FloatList(strokes))],
-        &pixels,
-        rect,
-        1.,
-    );
-    let mut hit = [0; 4];
-    let mut total = [0; 4];
-    for y in 0..144 {
-        for x in 0..160 {
-            let class = subject(x, y);
-            total[class] += 1;
-            hit[class] += i32::from(mask.get(x, y)[3] > 0.5);
+    // The texels of each class in the matte, and all of them.
+    let select = |strokes, mode| {
+        let mask = common::run(
+            &gpu,
+            F16,
+            common::builtin(bae_vision::ROTO),
+            vec![
+                (0, Value::FloatList(strokes)),
+                (bae_vision::STROKE_MODES, Value::FloatList(vec![mode; 5])),
+            ],
+            &pixels,
+            rect,
+            1.,
+        );
+        let mut hit = [0; 4];
+        let mut total = [0; 4];
+        for y in 0..144 {
+            for x in 0..160 {
+                let class = subject(x, y);
+                total[class] += 1;
+                hit[class] += i32::from(mask.get(x, y)[3] > 0.5);
+            }
         }
-    }
-    eprintln!("hits {hit:?} of {total:?}");
+        eprintln!("mode {mode}: hits {hit:?} of {total:?}");
+        (hit, total)
+    };
+    let (hit, total) = select(strokes, 0.);
     assert!(hit[0] < total[0] / 50 && (1..4).all(|i| hit[i] * 10 > total[i] * 9));
+    // Quick Selection: one dab on the shirt gets the shirt around it.
+    let mut dab = Vec::new();
+    bae_vision::append_stroke(&mut dab, bae_model::Time::ZERO, 4., &[[80., 90.]]);
+    let (hit, total) = select(dab, 2.);
+    assert!(hit[0] < total[0] / 50 && hit[3] * 4 > total[3], "{hit:?}");
 }
 
 #[test]
@@ -776,7 +789,10 @@ fn roto_follows_a_moving_subject_from_frame_to_frame() {
         let frame = t.0 as f64 / step.0 as f64;
         [40. + 5. * frame, 50. + 1.5 * frame]
     };
-    let scene = |t: Time, corrected: bool| {
+    // A stroke on frame 6: its radius (negative: background) and its ends
+    // from the subject's corner.
+    type Fix = Option<(f64, [[f64; 2]; 2])>;
+    let scene = |t: Time, fix: Fix| {
         let mut sub = RenderComp::new(path("/comps/sub"), SIZE[0], SIZE[1]);
         let [x, y] = corner(t);
         let red = [0.75, 0.2, 0.15, 1.];
@@ -798,14 +814,10 @@ fn roto_follows_a_moving_subject_from_frame_to_frame() {
             .push(block("back", [0., 0.], SIZE, [0.3, 0.5, 0.7, 1.]));
         let mut strokes = Vec::new();
         append_stroke(&mut strokes, at(0), 4., &[[65., 60.], [65., 110.]]);
-        if corrected {
-            let [x, y] = corner(at(6));
-            append_stroke(
-                &mut strokes,
-                at(6),
-                -4.,
-                &[[x + 25., y + 5.], [x + 25., y + 20.]],
-            );
+        if let Some((radius, ends)) = fix {
+            let corner = corner(at(6));
+            let ends = ends.map(|p| [0, 1].map(|i| corner[i] + p[i]));
+            append_stroke(&mut strokes, at(6), radius, &ends);
         }
         let mut layer =
             bae_render::RenderLayer::new(path(CLIP), bae_render::LayerContent::Comp(sub.into()));
@@ -836,37 +848,47 @@ fn roto_follows_a_moving_subject_from_frame_to_frame() {
         }
         f64::from(both) / f64::from(either)
     };
-    let shot = |renderer: &mut _, frame: i64, corrected: bool| {
-        pixels(renderer, |t| scene(t, corrected), at(frame).as_seconds())
+    let shot = |renderer: &mut _, frame: i64, fix: Fix| {
+        pixels(renderer, |t| scene(t, fix), at(frame).as_seconds())
     };
     let (Some(mut forth), Some(mut back)) = (renderer(), renderer()) else {
         return;
     };
-    let last = shot(&mut forth, 20, false);
+    let last = shot(&mut forth, 20, None);
     assert!(
         overlap(&last, at(20), false) > 0.93,
         "{}",
         overlap(&last, at(20), false)
     );
     for frame in [0, 7, 13] {
-        let image = shot(&mut forth, frame, false);
+        let image = shot(&mut forth, frame, None);
         let same = overlap(&image, at(frame), false);
         assert!(same > 0.93, "frame {frame}: {same}");
-        assert_eq!(image, shot(&mut back, frame, false), "frame {frame}");
+        assert_eq!(image, shot(&mut back, frame, None), "frame {frame}");
     }
-    assert_eq!(last, shot(&mut back, 20, false));
-    let before = shot(&mut forth, 5, true);
+    assert_eq!(last, shot(&mut back, 20, None));
+    let behead = Some((-4., [[25., 5.], [25., 20.]]));
+    let before = shot(&mut forth, 5, behead);
     assert!(overlap(&before, at(5), false) > 0.93);
     for frame in [6, 12] {
-        let image = shot(&mut forth, frame, true);
+        let image = shot(&mut forth, frame, behead);
         let same = overlap(&image, at(frame), true);
         assert!(same > 0.9, "corrected, frame {frame}: {same}");
+    }
+    // Strokes on what is on their side already change nothing.
+    let plain = shot(&mut back, 6, None);
+    for (radius, ends) in [
+        (4., [[20., 45.], [30., 55.]]),
+        (-4., [[90., 60.], [120., 60.]]),
+    ] {
+        let image = shot(&mut back, 6, Some((radius, ends)));
+        assert!(image == plain, "a stroke of {radius} at {ends:?}");
     }
     // A preview plans several frames before it draws the first.
     let Some(mut preview) = renderer() else {
         return;
     };
-    let plain = |t| scene(t, false);
+    let plain = |t| scene(t, None);
     let plans: Vec<_> = (0..6)
         .map(|frame| {
             let comp = plain(at(frame)).into();

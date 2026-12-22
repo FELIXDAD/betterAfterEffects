@@ -19,7 +19,8 @@ use std::collections::BTreeSet;
 /// The Character panel's size in a new project.
 const TEXT_SIZE: f64 = 36.;
 pub(super) const GROUND: &str = "tracker:ground";
-pub(super) const CAMERA: &str = "tracker:camera";
+/// The camera made from the solution.
+pub const CAMERA: &str = "tracker:camera";
 pub fn solution(stage: &Stage, fx: &PrimPath) -> Result<Solution, CommandError> {
     let Some(Value::Bytes(data)) =
         query::attr_spec(stage, fx, SOLUTION).and_then(|s| s.value.as_ref())
@@ -33,6 +34,8 @@ pub fn solution(stage: &Stage, fx: &PrimPath) -> Result<Solution, CommandError> 
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     Ground,
+    /// Only the camera (the Create Camera button).
+    Camera,
     Text,
     Solid,
     Null,
@@ -181,7 +184,7 @@ impl Command for Attach {
             .frames
             .get(index)
             .ok_or_else(|| fail("Missing solved frame"))?;
-        if p.points.is_empty()
+        if p.action != Action::Camera && p.points.is_empty()
             || p.points
                 .iter()
                 .any(|id| !frame.samples.iter().any(|s| s.id == *id))
@@ -213,8 +216,9 @@ impl Command for Attach {
             .collect();
         let places: Vec<_> = points.iter().map(|(_, p)| *p).collect();
         let target = Plane::through(&places, eye.position(), eye.quat())
-            .ok_or_else(|| fail("Select solved track points"))?;
+            .ok_or_else(|| fail("Select solved track points"));
         if p.action == Action::Ground {
+            let target = target?;
             let mut data = target.origin.to_array().to_vec();
             data.extend(target.basis.to_array());
             set(tx, &p.effect, GROUND, Value::FloatList(data))?;
@@ -273,6 +277,10 @@ impl Command for Attach {
             set(tx, &p.effect, CAMERA, Value::PrimRef(cam.clone()))?;
             paths.push(cam);
         }
+        if p.action == Action::Camera {
+            return Ok(LayersOutput { paths });
+        }
+        let target = target?;
         let target_size = bae_anim::Evaluator::new()
             .evaluate_attribute(
                 tx.stage(),
