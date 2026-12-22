@@ -21,20 +21,41 @@ const COMPS: usize = 6;
 /// UI frames each is shown for.
 const FRAMES: usize = 12;
 
-struct Counts {
+#[derive(PartialEq)]
+pub(super) struct Counts {
     comps: usize,
     layers: usize,
     effects: usize,
+    texts: usize,
 }
 
-fn counts(stage: &Stage) -> Counts {
+impl std::fmt::Display for Counts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Counts {
+            comps,
+            layers,
+            effects,
+            texts,
+        } = self;
+        write!(
+            f,
+            "{comps} comps, {layers} layers, {effects} effects, {texts} texts"
+        )
+    }
+}
+
+pub(super) fn counts(stage: &Stage) -> Counts {
     let comps = bae_motion::query::comps(stage);
     let layers: Vec<_> = (comps.iter())
         .flat_map(|c| bae_motion::query::comp_layers(stage, c))
         .collect();
     let effects = |l| bae_motion::effect::effects_of(stage, l).len();
+    let is_text = |l: &&bae_model::PrimPath| {
+        bae_motion::query::layer_kind(stage, l).as_deref() == Some("text")
+    };
     Counts {
         comps: comps.len(),
+        texts: layers.iter().filter(is_text).count(),
         effects: layers.iter().map(effects).sum(),
         layers: layers.len(),
     }
@@ -61,10 +82,7 @@ fn one(line: usize, file: &Path, dir: &Path, notes: &mut Vec<String>) {
     let mut h = open(&copy, notes);
     let there = counts(h.state().stage());
     notes.push(format!(
-        "{} comps, {} layers, {} effects, open in {:.1} s",
-        there.comps,
-        there.layers,
-        there.effects,
+        "{there}, open in {:.1} s",
         began.elapsed().as_secs_f64()
     ));
     if there.comps == 0 {
@@ -125,11 +143,8 @@ fn one(line: usize, file: &Path, dir: &Path, notes: &mut Vec<String>) {
             }
             let again = open(&aep, notes);
             let now = counts(again.state().stage());
-            if (now.comps, now.layers, now.effects) != (there.comps, there.layers, there.effects) {
-                notes.push(format!(
-                    "!! .aep: {} comps, {} layers, {} effects",
-                    now.comps, now.layers, now.effects
-                ));
+            if now != there {
+                notes.push(format!("!! .aep: {now}"));
             } else {
                 notes.push(".aep ok".into());
             }

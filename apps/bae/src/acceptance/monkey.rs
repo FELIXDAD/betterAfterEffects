@@ -11,7 +11,10 @@
 //! ```
 //!
 //! `BAE_MONKEY_GPU=1`: with the GPU preview. `BAE_MONKEY_PROJECT=<file>`: in a
-//! copy of that project instead of a small one.
+//! copy of that project instead of a small one; of a `.txt` with a path per
+//! line each seed takes the next. `BAE_MONKEY_KEEP=<folder>`: what it made is
+//! saved there as AE projects, to open in After Effects
+//! (`tools/ae/open_all.jsx`), and what is in each is printed.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -179,7 +182,7 @@ impl Monkey {
             slowest: (Duration::ZERO, String::new()),
             checked: 0,
         };
-        match std::env::var_os("BAE_MONKEY_PROJECT").map(PathBuf::from) {
+        match project(seed) {
             // (A copy: it saves over what it opened.)
             Some(file) => {
                 let copy = dir.join(file.file_name().expect("a file"));
@@ -484,6 +487,31 @@ impl Monkey {
         same(&now, &lines(again.stage()), "save and open");
         self.checked = self.did.len();
     }
+
+    /// The project as an AE project, for After Effects to open: what was
+    /// edited of an `.aep` is changed in it.
+    fn keep(&mut self, seed: u64, folder: &Path) {
+        let name = format!("{seed}-{}.aep", self.did.len());
+        let doc = &mut self.h.state_mut().doc;
+        match doc.save_a_copy(&folder.join(&name)) {
+            Ok(()) => println!("KEPT\t{name}\t{}", corpus::counts(doc.stage())),
+            Err(e) => println!("REFUSED\t{name}\t{}", format!("{e:#}").replace('\n', " / ")),
+        }
+    }
+}
+
+/// The project to work in, if not a small new one.
+fn project(seed: u64) -> Option<PathBuf> {
+    let file = PathBuf::from(std::env::var_os("BAE_MONKEY_PROJECT")?);
+    if file.extension().is_none_or(|e| e != "txt") {
+        return Some(file);
+    }
+    let list = std::fs::read_to_string(file).expect("the list");
+    let lines = list
+        .lines()
+        .map(|l| l.trim_start_matches('\u{feff}').trim());
+    let files: Vec<&str> = lines.filter(|l| !l.is_empty()).collect();
+    Some(files[seed as usize % files.len()].into())
 }
 
 pub(super) fn lines(stage: &Stage) -> String {
@@ -515,6 +543,7 @@ pub(super) fn difference(a: &str, b: &str) -> Option<String> {
 fn run(seed: u64, steps: usize) {
     let dir = tempfile::tempdir().unwrap();
     let mut monkey = Monkey::new(seed, dir.path());
+    let kept = std::env::var_os("BAE_MONKEY_KEEP");
     let began = Instant::now();
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for i in 1..=steps {
@@ -525,6 +554,9 @@ fn run(seed: u64, steps: usize) {
             }
             if i % 60 == 0 {
                 monkey.check();
+                if let Some(folder) = &kept {
+                    monkey.keep(seed, Path::new(folder));
+                }
             }
         }
     }));
