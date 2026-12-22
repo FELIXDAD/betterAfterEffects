@@ -163,6 +163,11 @@ impl AnimEvaluator {
         self
     }
 
+    /// Preview conversion, including nested comps, must never probe the filesystem.
+    pub fn set_preview_files(&mut self, files: Arc<std::collections::HashMap<PrimPath, PathBuf>>) {
+        self.assets.set_preview_files(files);
+    }
+
     /// Preview or final (guide layers render only in a top-level preview).
     #[must_use]
     pub fn with_purpose(mut self, purpose: RenderPurpose) -> Self {

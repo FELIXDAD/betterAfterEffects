@@ -4,10 +4,12 @@
 //! extracted once into a cache directory (decoders open files by path); an
 //! image sequence's whole folder is extracted with its first frame.
 
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use bae_model::{AssetFile, PathMapping, PrimView, Project};
+use bae_model::{AssetFile, PathMapping, PrimPath, PrimView, Project};
 use bae_package::{AssetLocation, AssetLocator};
 use rustc_hash::FxHasher;
 
@@ -18,6 +20,7 @@ use crate::error::RenderError;
 pub struct AssetFiles {
     locator: AssetLocator,
     cache_dir: PathBuf,
+    preview: Option<Arc<HashMap<PrimPath, PathBuf>>>,
 }
 
 impl AssetFiles {
@@ -47,7 +50,11 @@ impl AssetFiles {
         let cache_dir = std::env::temp_dir()
             .join("bae-render-assets")
             .join(format!("{:016x}", h.finish()));
-        Self { locator, cache_dir }
+        Self {
+            locator,
+            cache_dir,
+            preview: None,
+        }
     }
 
     /// The locator (for reports and relinking).
@@ -58,13 +65,23 @@ impl AssetFiles {
     /// The file for an `Asset` prim: `Ok(None)` when it is missing, `Err` when a
     /// packaged entry could not be extracted.
     pub fn file(&self, asset: &PrimView<'_>) -> Result<Option<PathBuf>, String> {
+        if let Some(files) = &self.preview {
+            return Ok(files.get(asset.path()).cloned());
+        }
         let Some(reference) = AssetFile::from_prim(asset) else {
             return Ok(None);
         };
         self.resolve_file(&reference)
     }
 
-    pub(crate) fn resolve_file(&self, reference: &AssetFile) -> Result<Option<PathBuf>, String> {
+    /// Install the complete set of paths resolved for a preview scene. A
+    /// missing key means offline, including for proxies and effect inputs.
+    pub(crate) fn set_preview_files(&mut self, files: Arc<HashMap<PrimPath, PathBuf>>) {
+        self.preview = Some(files);
+    }
+
+    /// Resolve and, if packaged, extract a reference on a file worker.
+    pub fn resolve_file(&self, reference: &AssetFile) -> Result<Option<PathBuf>, String> {
         match self.locator.locate(reference) {
             AssetLocation::File { path, .. } => Ok(Some(path)),
             AssetLocation::Missing => Ok(None),

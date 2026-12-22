@@ -97,7 +97,7 @@ mod imp {
             &self,
             path: &Path,
             _footage: &crate::input::FootageRef,
-        ) -> Result<Arc<dyn LayerSource>, String> {
+        ) -> Result<Option<Arc<dyn LayerSource>>, String> {
             Err(format!(
                 "footage {}: bae-render was built without the `media` feature",
                 path.display()
@@ -148,6 +148,7 @@ mod imp {
         path: PathBuf,
         open: OpenOptions,
         request: FrameRequest,
+        source: bae_media::SourceInfo,
         size: [u32; 2],
         rate: Option<FrameRate>,
         /// A movie: decoded smaller when drawn smaller ([`downscale_for`]).
@@ -180,28 +181,25 @@ mod imp {
             sequence: Option<FrameRate>,
             psd_layer: Option<bae_model::psd::LayerImage>,
         ) -> Result<Self, RenderError> {
-            Self::open_with_options(
-                library,
-                gpu,
-                path,
-                open_options(sequence, false, psd_layer),
-                Arc::default(),
-            )
+            let open = open_options(sequence, false, psd_layer);
+            let info = library
+                .source_info(path, &open)
+                .map_err(|e| RenderError::Footage {
+                    path: path.to_owned(),
+                    message: e.to_string(),
+                })?;
+            Self::from_info(library, gpu, path, open, Arc::default(), info)
         }
 
-        fn open_with_options(
+        fn from_info(
             library: Arc<MediaLibrary>,
             gpu: Arc<MediaGpu>,
             path: &Path,
             open: OpenOptions,
             color: Arc<FootageColor>,
+            source: bae_media::SourceInfo,
         ) -> Result<Self, RenderError> {
-            let info = library
-                .info(path, &open)
-                .map_err(|e| RenderError::Footage {
-                    path: path.to_path_buf(),
-                    message: e.to_string(),
-                })?;
+            let info = &source.info;
             let video = info.video.as_ref().ok_or_else(|| RenderError::Footage {
                 path: path.to_path_buf(),
                 message: "no video stream".into(),
@@ -212,6 +210,7 @@ mod imp {
                     .frame_rate
                     .filter(|_| info.kind != bae_media::MediaKind::Still),
                 movie: info.kind == bae_media::MediaKind::Movie,
+                source,
                 library,
                 gpu,
                 path: path.to_path_buf(),
@@ -277,11 +276,7 @@ mod imp {
         }
 
         fn content_hash(&self, time: Time) -> u64 {
-            let frame = self
-                .library
-                .content_hash(&self.path, &self.open, &self.request, time)
-                .unwrap_or(0);
-            frame ^ self.color_hash
+            self.source.content_hash(&self.request, time) ^ self.color_hash
         }
 
         fn frame_rate(&self) -> Option<FrameRate> {
@@ -399,6 +394,7 @@ mod imp {
 
     /// Footage sources by path, over one [`MediaLibrary`].
     pub(crate) struct FootageCache {
+        background: bool,
         library: Arc<MediaLibrary>,
         gpu: Arc<MediaGpu>,
         revisions: FxHashMap<bae_model::PrimPath, i64>,
@@ -457,6 +453,7 @@ mod imp {
         pub fn new(gpu: Arc<GpuContext>) -> Self {
             let (library, gpu) = shared_library(&gpu);
             Self {
+                background: false,
                 library,
                 gpu,
                 revisions: FxHashMap::default(),
@@ -467,6 +464,12 @@ mod imp {
         /// Uses a shared library.
         pub fn set_library(&mut self, library: Arc<MediaLibrary>) {
             self.library = library;
+            self.sources.clear();
+        }
+
+        /// The status worker already closed the changed files in the shared library.
+        pub fn refresh_preview(&mut self) {
+            self.background = true;
             self.sources.clear();
         }
 
@@ -481,7 +484,7 @@ mod imp {
             &mut self,
             path: &Path,
             footage: &crate::input::FootageRef,
-        ) -> Result<Arc<dyn LayerSource>, String> {
+        ) -> Result<Option<Arc<dyn LayerSource>>, String> {
             let revision = footage.file_revision;
             if self
                 .revisions
@@ -495,19 +498,36 @@ mod imp {
             let options = open_options(footage.sequence, footage.alphabetical, footage.psd_layer);
             let key = (path.to_path_buf(), options, footage.color.clone());
             if let Some(entry) = self.sources.get(&key) {
-                return entry.clone().map(|s| s as Arc<dyn LayerSource>);
+                return entry.clone().map(|s| Some(s as Arc<dyn LayerSource>));
             }
-            let entry = FootageSource::open_with_options(
+            let info = if self.background {
+                self.library.preview_info(path, &options)
+            } else {
+                self.library
+                    .source_info(path, &options)
+                    .map(Some)
+                    .map_err(|e| e.to_string())
+            };
+            let source = match info {
+                Ok(Some(source)) => source,
+                Ok(None) => return Ok(None),
+                Err(message) => {
+                    self.sources.insert(key, Err(message.clone()));
+                    return Err(message);
+                }
+            };
+            let entry = FootageSource::from_info(
                 self.library.clone(),
                 self.gpu.clone(),
                 path,
                 options,
                 footage.color.clone(),
+                source,
             )
             .map(Arc::new)
             .map_err(|e| e.to_string());
             self.sources.insert(key, entry.clone());
-            entry.map(|s| s as Arc<dyn LayerSource>)
+            entry.map(|s| Some(s as Arc<dyn LayerSource>))
         }
 
         pub fn channels(

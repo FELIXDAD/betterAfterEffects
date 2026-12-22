@@ -6066,9 +6066,19 @@ fn find_missing_footage_lists_footage_without_a_file() {
     let r = h.action(&mut viewer, Invocation::new(ids::FIND_MISSING_FOOTAGE));
     assert!(r.open.iter().any(|p| p.as_str() == "project"));
     let mut project = crate::project::ProjectPanel::default();
-    h.frame("project", &mut project, Vec::new());
-    let shown = project.shown_items(&h.stage, None);
-    assert!(shown.contains(&gone_item), "{shown:?}");
+    let started = std::time::Instant::now();
+    let shown = loop {
+        h.frame("project", &mut project, Vec::new());
+        let rows = project.shown_items(&h.stage, None);
+        if rows.contains(&gone_item) {
+            break rows;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{rows:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
     assert_eq!(
         shown
             .iter()
@@ -6341,7 +6351,23 @@ fn previews_draw_proxies_at_the_item_size() {
         "item.set_proxy_enabled",
         json!({"items": [item], "enabled": true}),
     );
+    let proxy = bae_model::asset::proxy_of(&h.stage, &item).unwrap();
+    let mut files = std::collections::HashMap::from([
+        (proxy.clone(), small.clone()),
+        (item.clone(), clip.clone()),
+    ]);
+    preview.set_preview_files(std::sync::Arc::new(files.clone()));
     std::fs::remove_file(&small).unwrap();
+    assert!(
+        footage(&mut preview, &h.stage).1,
+        "preview only reads its snapshot"
+    );
+    files.remove(&proxy);
+    preview.set_preview_files(std::sync::Arc::new(files));
+    assert!(
+        !footage(&mut preview, &h.stage).1,
+        "the next snapshot takes the proxy offline"
+    );
     let mut fresh = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
     assert!(
         !footage(&mut fresh, &h.stage).1,

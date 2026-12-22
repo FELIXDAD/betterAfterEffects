@@ -92,6 +92,7 @@ pub(super) struct PlaybackGraph {
 }
 
 pub(super) struct RenderEngine {
+    files: Option<u64>,
     pub(super) channels: Option<Arc<ChannelFrame>>,
     pub(super) renderer: Renderer,
     pub(super) anim: AnimEvaluator,
@@ -120,6 +121,7 @@ pub(super) struct RenderEngine {
 impl RenderEngine {
     pub(super) fn new(gpu: Arc<GpuContext>, cache: u64) -> Self {
         Self {
+            files: None,
             channels: None,
             renderer: Renderer::with_config(
                 gpu,
@@ -138,6 +140,16 @@ impl RenderEngine {
             color: 0,
             ahead: Vec::new(),
         }
+    }
+
+    pub(super) fn sync_files(&mut self, snapshot: &crate::footage_status::Snapshot) -> bool {
+        if self.files == Some(snapshot.generation) {
+            return false;
+        }
+        self.renderer.refresh_preview_footage();
+        self.files = Some(snapshot.generation);
+        self.anim.set_preview_files(snapshot.files.clone());
+        true
     }
 
     /// Prepare on the graph thread. Channel pickers read the
@@ -498,6 +510,7 @@ pub(crate) struct GpuPreview {
     continuous: bool,
     /// Asks for a repaint, so the continuous mode ends once frames stop.
     repaint: Option<egui::Context>,
+    files: Arc<crate::footage_status::Snapshot>,
 }
 
 type PixelKey = (u32, u32, u64);
@@ -584,6 +597,7 @@ impl GpuPreview {
             last_render: None,
             continuous: false,
             repaint: None,
+            files: Arc::default(),
         }
     }
 
@@ -657,6 +671,21 @@ impl GpuPreview {
             .get::<Arc<GpuContext>>()
             .is_some_and(|g| Arc::ptr_eq(g, &self.gpu))
             && !self.gpu.is_lost()
+    }
+
+    fn sync_files(&mut self, resources: &Resources, stage: &Stage) -> Option<()> {
+        if let Some(ctx) = &self.repaint {
+            let snapshot = crate::footage_status::FootageStatus::shared(ctx)
+                .snapshot(stage, resources, ctx)?;
+            if self.engine.sync_files(&snapshot) {
+                self.files = snapshot;
+                self.live_scene = None;
+                self.live_sent = None;
+                self.last = None;
+                self.shown = None;
+            }
+        }
+        Some(())
     }
 
     fn sync_sources(&mut self, resources: &Resources) {
@@ -791,6 +820,7 @@ impl GpuPreview {
             self.pending_pixel = None;
         }
         self.end_continuous_if_idle();
+        self.sync_files(resources, stage)?;
         self.sync_sources(resources);
         self.sync_effects(resources, stage);
         // A value or keyframe drag in a panel: motion blur samples and effects
@@ -1198,6 +1228,7 @@ impl GpuPreview {
             _ => {
                 let scene = Arc::new(crate::live_preview::LiveScene {
                     key: scene_key,
+                    files: self.files.clone(),
                     nested_switches,
                     snapshot: crate::preview_snapshot::PreviewSnapshot::take(stage),
                     sources: sources.cloned(),
@@ -1254,7 +1285,10 @@ impl GpuPreview {
         comp: &Arc<EvaluatedComp>,
         resolution: [u32; 2],
     ) {
-        if self.playback.projects_restored() == 0 || self.playback.preparing() {
+        if self.playback.projects_restored() == 0
+            || self.playback.preparing()
+            || self.sync_files(resources, stage).is_none()
+        {
             return;
         }
         let scene = self.live_scene(resources, stage);
@@ -1435,6 +1469,10 @@ impl GpuPreview {
         }
         if let Some(frame) = self.live.take() {
             self.preparing = frame.source.is_none();
+            if self.preparing {
+                // The pointer can stop while the decoder opens. Resubmit the same value.
+                self.live_sent = None;
+            }
             if let Some(source) = frame.source {
                 if self.live_texture.as_ref() != Some(frame.view.texture()) {
                     if let Err(e) = self.registry.publish_view(

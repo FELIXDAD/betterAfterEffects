@@ -18,6 +18,7 @@ use crate::preview_snapshot::PreviewSnapshot;
 /// The project version and the layer sources and effects a live frame
 /// renders with (the same for the whole drag).
 pub(crate) struct LiveScene {
+    pub files: Arc<crate::footage_status::Snapshot>,
     /// Stage revision, the sources' registry generation and the version of
     /// the effects the project uses.
     pub key: (u64, Option<u64>, Option<u64>),
@@ -318,17 +319,20 @@ fn prepare(
     new: &Arc<LiveScene>,
     shared: &Shared,
 ) -> bool {
-    if scene
-        .as_ref()
-        .is_some_and(|(s, _)| s.key == new.key && s.nested_switches == new.nested_switches)
+    let changed = engine.sync_files(&new.files);
+    if !changed
+        && scene
+            .as_ref()
+            .is_some_and(|(s, _)| s.key == new.key && s.nested_switches == new.nested_switches)
     {
         return true;
     }
     // The same sources and effects: compiled comps stay but what the edit
     // touched.
-    let same_inputs = scene.as_ref().is_some_and(|(s, _)| {
-        s.key.1 == new.key.1 && s.key.2 == new.key.2 && s.nested_switches == new.nested_switches
-    });
+    let same_inputs = !changed
+        && scene.as_ref().is_some_and(|(s, _)| {
+            s.key.1 == new.key.1 && s.key.2 == new.key.2 && s.nested_switches == new.nested_switches
+        });
     // An edit since: import its operations into the project already
     // restored (milliseconds), rather than restoring it again (seconds on a
     // large one).

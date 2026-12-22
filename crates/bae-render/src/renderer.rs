@@ -522,7 +522,8 @@ impl SourceResolver for Resolver<'_> {
             return self.placeholder(footage).map(Some);
         };
         match self.footage.get(file, footage) {
-            Ok(source) => Ok(Some(source)),
+            Ok(Some(source)) => Ok(Some(source)),
+            Ok(None) => Err(crate::warming_up("a footage decoder")),
             // Not silently transparent (a codec the system lacks): AE's bars.
             Err(message) => {
                 self.warnings.push(format!(
@@ -714,6 +715,15 @@ impl Renderer {
     /// Drops cached frames affected by `event`; returns how many.
     pub fn invalidate(&mut self, event: &StageEvent) -> usize {
         self.frames.invalidate(event)
+    }
+
+    /// Switch to a new preview file snapshot. The shared decoder cache has
+    /// already been updated by the scanner. Retry cold opens on workers.
+    #[cfg(feature = "media")]
+    pub fn refresh_preview_footage(&mut self) {
+        self.footage.refresh_preview();
+        self.frames.clear();
+        self.clear_layers();
     }
 
     /// Shares a media library so footage frames are decoded and cached once for every consumer.

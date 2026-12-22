@@ -88,6 +88,27 @@ struct SourceKey {
     options: OpenOptions,
 }
 
+/// The identity and timing needed by a render graph. Keeping this does not
+/// pin a decoder or reopen an evicted one when computing a frame key.
+pub struct SourceInfo {
+    id: u64,
+    pub info: MediaInfo,
+}
+
+impl SourceInfo {
+    pub fn content_hash(&self, request: &FrameRequest, time: Time) -> u64 {
+        frame_hash(self.id, &self.info, request, time)
+    }
+}
+
+fn frame_hash(id: u64, info: &MediaInfo, request: &FrameRequest, time: Time) -> u64 {
+    let index = clamp_index(info, frame_at(info, time));
+    let key = FrameKey::new(id, &FrameRequest { index, ..*request });
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    key.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// An opened file.
 struct OpenFile {
     /// Cache identity: path, size and modification time at open, and the
@@ -289,6 +310,7 @@ struct Slot {
 
 #[derive(Default)]
 struct Sources {
+    pending: std::collections::HashSet<SourceKey>,
     slots: HashMap<SourceKey, Slot>,
     tick: u64,
 }
@@ -306,7 +328,7 @@ pub struct MediaLibrary {
     janitor: AtomicBool,
     /// Held while a file opens (a file asked for by several threads at once
     /// opens once).
-    opening: Mutex<()>,
+    opening: [Mutex<()>; 4],
     /// Serializes admission across all movies; decoding runs outside it.
     admission: Mutex<()>,
     /// The cache's budget under GPU memory pressure.
@@ -349,7 +371,7 @@ impl MediaLibrary {
             limits: DecoderLimits::default(),
             load: Arc::new(AtomicU64::new(0)),
             janitor: AtomicBool::new(false),
-            opening: Mutex::new(()),
+            opening: Default::default(),
             admission: Mutex::new(()),
             generation: std::sync::atomic::AtomicU64::new(0),
             extract_dir: std::env::temp_dir().join("bae-media-extract"),
@@ -520,15 +542,21 @@ impl MediaLibrary {
             return Ok(file);
         }
         // One thread opens it; the others wait and take that.
-        let _opening = self.opening.lock();
+        // Unrelated paths can open concurrently. Equal keys always use the same lock.
+        let mut lane = std::collections::hash_map::DefaultHasher::new();
+        key.hash(&mut lane);
+        let _opening = self.opening[lane.finish() as usize % self.opening.len()].lock();
         if let Some(file) = open() {
             return Ok(file);
         }
         // Open outside the sources lock: probing a movie can take milliseconds.
+        let generation = self.generation.load(Ordering::Acquire);
         let source = match self.formats.open_for_library(path, options) {
             Ok(source) => source,
             Err(error) => {
-                self.failed(path, &error);
+                if self.generation.load(Ordering::Acquire) == generation {
+                    self.failed(path, &error);
+                }
                 return Err(error);
             }
         };
@@ -541,9 +569,7 @@ impl MediaLibrary {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         source_id_for(path).hash(&mut hasher);
         options.hash(&mut hasher);
-        self.generation
-            .load(std::sync::atomic::Ordering::Relaxed)
-            .hash(&mut hasher);
+        generation.hash(&mut hasher);
         let movie = source.info().kind == MediaKind::Movie;
         let info = source.info().clone();
         let (sessions, unopened) = if movie {
@@ -562,6 +588,10 @@ impl MediaLibrary {
             self.start_janitor();
         }
         let mut sources = self.sources.lock();
+        if self.generation.load(Ordering::Acquire) != generation {
+            // A relink or a disk change superseded this open.
+            return Ok(opened);
+        }
         sources.tick += 1;
         let tick = sources.tick;
         // Another thread may have opened it meanwhile; keep the first.
@@ -701,6 +731,62 @@ impl MediaLibrary {
         Ok(Some((session, NOT_ASKED)))
     }
 
+    /// Source identity and timing for a synchronous render.
+    pub fn source_info(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+    ) -> Result<SourceInfo, MediaError> {
+        let file = self.file(path, options)?;
+        Ok(SourceInfo {
+            id: file.id,
+            info: file.info.clone(),
+        })
+    }
+
+    /// Preview graph construction uses only already-open files. Missing
+    /// descriptors start bounded background opens. A later graph visit picks
+    /// up the result, so a seek never queues the rest of an obsolete scene.
+    pub fn preview_info(
+        self: &Arc<Self>,
+        path: &Path,
+        options: &OpenOptions,
+    ) -> Result<Option<SourceInfo>, String> {
+        let key = SourceKey {
+            path: path.to_owned(),
+            options: *options,
+        };
+        {
+            let mut sources = self.sources.lock();
+            if let Some(slot) = sources.slots.get(&key) {
+                return Ok(Some(SourceInfo {
+                    id: slot.file.id,
+                    info: slot.file.info.clone(),
+                }));
+            }
+            if let Some(why) = self.open_error(path) {
+                return Err(why);
+            }
+            if sources.pending.len() >= self.opening.len() || !sources.pending.insert(key.clone()) {
+                return Ok(None);
+            }
+        }
+        let library = self.clone();
+        let job = key.clone();
+        if let Err(e) = std::thread::Builder::new()
+            .name("bae-media-open".into())
+            .spawn(move || {
+                let _ = library.file(&job.path, &job.options);
+                library.sources.lock().pending.remove(&job);
+                bae_gpu::warm_up::request_redraw();
+            })
+        {
+            self.sources.lock().pending.remove(&key);
+            return Err(e.to_string());
+        }
+        Ok(None)
+    }
+
     /// Metadata of a file (opening it if needed).
     pub fn info(&self, path: &Path, options: &OpenOptions) -> Result<MediaInfo, MediaError> {
         Ok(self.file(path, options)?.info.clone())
@@ -729,11 +815,7 @@ impl MediaLibrary {
         time: Time,
     ) -> Result<u64, MediaError> {
         let file = self.file(path, options)?;
-        let index = clamp_index(&file.info, frame_at(&file.info, time));
-        let key = FrameKey::new(file.id, &FrameRequest { index, ..*request });
-        let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        key.hash(&mut hasher);
-        Ok(hasher.finish())
+        Ok(frame_hash(file.id, &file.info, request, time))
     }
 
     /// Ask idle decoders before picking a playhead to move or opening one.
@@ -882,7 +964,11 @@ impl MediaLibrary {
         time: Time,
         gpu: &Arc<MediaGpu>,
     ) {
-        let Ok(file) = self.file(path, options) else {
+        let key = SourceKey {
+            path: path.to_owned(),
+            options: *options,
+        };
+        let Some(file) = self.sources.lock().slots.get(&key).map(|s| s.file.clone()) else {
             return;
         };
         if file.info.kind != MediaKind::Movie {
