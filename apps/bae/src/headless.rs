@@ -119,7 +119,16 @@ fn render_offscreen(
         .and_then(|s| s.parse().ok())
         .filter(|s| (1..=3).contains(s))
         .unwrap_or(1);
-    let [width, height] = SMOKE_SIZE.map(|v| v * scale);
+    // `BAE_SMOKE_SIZE=<w>x<h>`: the window in points (default 1280x720), e.g.
+    // 1920x1080 with `BAE_SMOKE_SCALE=2` for a 3840x2160 screenshot.
+    let size: [u32; 2] = std::env::var("BAE_SMOKE_SIZE")
+        .ok()
+        .and_then(|s| {
+            let (w, h) = s.split_once('x')?;
+            Some([w.parse().ok()?, h.parse().ok()?])
+        })
+        .unwrap_or(SMOKE_SIZE);
+    let [width, height] = size.map(|v| v * scale);
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("bae.smoke-test"),
@@ -188,7 +197,7 @@ fn render_offscreen(
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(SMOKE_SIZE[0] as f32, SMOKE_SIZE[1] as f32),
+                egui::vec2(size[0] as f32, size[1] as f32),
             )),
             time: Some(start.elapsed().as_secs_f64()),
             max_texture_side: Some(gpu.limits().max_texture_dimension_2d as usize),
@@ -237,6 +246,22 @@ fn render_offscreen(
             // of its pages).
             if inv.id == bae_ui::settings::ACTION {
                 workspace.show_settings(inv.params.get("page").and_then(|p| p.as_str()));
+                continue;
+            }
+            // `smoke.time{"frame":n}`: the active comp's current time at frame
+            // `n` (screenshots of a given moment).
+            if inv.id == "smoke.time" {
+                if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
+                    let comp = session.lock().active_comp.clone();
+                    if let Some(comp) = comp
+                        && let Some(info) = bae_motion::query::comp_info(document.stage(), &comp)
+                    {
+                        let f = inv.params["frame"].as_i64().unwrap_or(0);
+                        session
+                            .lock()
+                            .set_time(&info, info.frame_rate.frame_to_time(f));
+                    }
+                }
                 continue;
             }
             // `smoke.select{"layers":[...],"items":[...]}`: the selection a
