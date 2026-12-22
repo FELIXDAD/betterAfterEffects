@@ -451,6 +451,16 @@ fn every_shape_item_is_laid_out_as_ae() {
     }
 }
 
+/// puppet and puppet_layers: a Puppet effect's settings and pins.
+#[test]
+fn puppet_pins_are_laid_out_as_ae() {
+    for (name, pins) in [("puppet", 12), ("puppet_layers", 9)] {
+        let (_, ours) = compare(name);
+        let places = |p: &&String| p.ends_with("/ADBE FreePin3 PosPin Position#1");
+        assert_eq!(ours.keys().filter(places).count(), pins, "{name}");
+    }
+}
+
 /// Every named layer's `ldta` (its header) by layer name.
 fn layer_headers<'a>(nodes: &[Node<'a>], out: &mut HashMap<String, &'a [u8]>) {
     for n in nodes {

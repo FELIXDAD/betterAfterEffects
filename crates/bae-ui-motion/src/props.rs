@@ -1051,7 +1051,8 @@ fn puppet_mesh(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Option<Nod
 }
 
 /// The Paint effect's strokes, newest first (AE): each with its Path, Stroke
-/// Options and Transform: <stroke> (all keyframable, previewed live).
+/// Options and Transform: <stroke> (previewed live). Its eye, blend mode and
+/// duration bar are on its own row (`timeline::stroke_row`).
 fn paint_strokes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node> {
     const OPTIONS: &[(&str, &str)] = &[
         ("start", "Start"),
@@ -1065,6 +1066,10 @@ fn paint_strokes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node
         ("channels", "Channels"),
         ("opacity", "Opacity"),
         ("flow", "Flow"),
+        ("clone:source", "Clone Source"),
+        ("clone:offset", "Clone Position"),
+        ("clone:time", "Clone Time"),
+        ("clone:time_shift", "Clone Time Shift"),
     ];
     const TRANSFORM: &[(&str, &str)] = &[
         ("transform:anchor_point", "Anchor Point"),
@@ -1072,20 +1077,36 @@ fn paint_strokes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node
         ("transform:scale", "Scale"),
         ("transform:rotation", "Rotation"),
     ];
-    let props = |s: &PrimPath, attrs: &[(&str, &str)]| -> Vec<Node> {
-        attrs
-            .iter()
-            .map(|(attr, label)| Node::Prop {
-                path: s.clone(),
-                attr: (*attr).to_owned(),
-                label: tr(label).to_owned(),
-            })
-            .collect()
-    };
     bae_motion::paint::strokes_of(stage, effect)
         .into_iter()
         .rev()
         .map(|s| {
+            let view = stage.prim(&s);
+            let value = |attr: &str| {
+                let view = view.as_ref()?;
+                query::static_value(view, attr)
+            };
+            let tool = value("tool").and_then(|v| v.as_str().map(str::to_owned));
+            let tool = tool.as_deref().unwrap_or("brush");
+            let locked = value("clone:lock_time").and_then(|v| v.as_bool()) == Some(true);
+            // What each tool has (AE): only the Brush a color; the Clone
+            // Stamp its source, at the shift or at the locked time.
+            let has = |attr: &str| match attr {
+                "color" => tool == "brush",
+                "clone:time" => tool == "clone" && locked,
+                "clone:time_shift" => tool == "clone" && !locked,
+                a => !a.starts_with("clone:") || tool == "clone",
+            };
+            let props = |attrs: &[(&str, &str)]| -> Vec<Node> {
+                let shown = attrs.iter().filter(|(attr, _)| has(attr));
+                shown
+                    .map(|(attr, label)| Node::Prop {
+                        path: s.clone(),
+                        attr: (*attr).to_owned(),
+                        label: tr(label).to_owned(),
+                    })
+                    .collect()
+            };
             let label = stroke_label(stage, &s);
             Node::Group {
                 id: format!("{layer}#{s}"),
@@ -1099,12 +1120,12 @@ fn paint_strokes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node
                     Node::Group {
                         id: format!("{layer}#{s}#options"),
                         label: tr("Stroke Options").to_owned(),
-                        children: props(&s, OPTIONS),
+                        children: props(OPTIONS),
                     },
                     Node::Group {
                         id: format!("{layer}#{s}#transform"),
                         label: format!("{} {label}", tr("Transform:")),
-                        children: props(&s, TRANSFORM),
+                        children: props(TRANSFORM),
                     },
                 ],
             }

@@ -36,6 +36,9 @@ pub struct Changes {
     parameters: Vec<Parameter>,
     controls: ParamControls,
     message: String,
+    /// The plug-in answered a change of the user's ([`DialogAction::is_quiet`]):
+    /// what the user changed since stays.
+    quiet: bool,
 }
 
 pub struct Writeback {
@@ -62,6 +65,9 @@ impl Changes {
         }
         let edit = |attr: &str, value: Value| json!({"path":self.effect,"attr":attr,"time":self.time,"value":value});
         for p in self.parameters {
+            if self.quiet && current.attr(&p.attr) != p.before.as_ref() {
+                continue;
+            }
             if write.conflict.is_none() && current.attr(&p.attr) != p.before.as_ref() {
                 write.conflict = Some(p.name);
             }
@@ -94,6 +100,168 @@ fn find(name: &str) -> Option<Arc<AexEffect>> {
         .find(|e| e.def.match_name == name)
 }
 
+fn plugin_of(stage: &Stage, effect: &PrimPath) -> Option<Arc<AexEffect>> {
+    let prim = stage.prim(effect)?;
+    if !prim.is_a(&PrimType::EFFECT) {
+        return None;
+    }
+    find(prim.value("match_name")?.as_str()?)
+}
+
+/// Whether there are AE plug-ins at all.
+pub fn any() -> bool {
+    PLUGINS.lock().iter().any(|p| p.strong_count() > 0)
+}
+
+/// What the plug-in of `effect` is asked after the user changed its `attr`, if
+/// it wants to know: it may change other parameters (a preset menu), or show
+/// others. With the parameter's disk id, as [`Request`] has it.
+fn asked_after(stage: &Stage, effect: &PrimPath, attr: &str) -> Option<DialogAction> {
+    let id = bae_model::effect::param_id(attr)?;
+    let fx = plugin_of(stage, effect)?;
+    let param = fx.params.iter().find(|p| p.disk_id.0 == id)?;
+    if param.flags.supervise && !matches!(param.kind, ParamKind::Button { .. }) {
+        Some(DialogAction::Changed(id))
+    } else {
+        fx.caps
+            .send_update_params_ui
+            .then_some(DialogAction::Update)
+    }
+}
+
+/// Whether the plug-in of `effect` says which of its controls to show.
+fn shows_controls(stage: &Stage, effect: &PrimPath) -> bool {
+    plugin_of(stage, effect).is_some_and(|fx| fx.caps.send_update_params_ui)
+}
+
+/// [`shows_controls`], and it was not asked yet.
+pub fn controls_unasked(stage: &Stage, effect: &PrimPath) -> bool {
+    stage.prim(effect).is_some_and(|p| p.attr(UI).is_none()) && shows_controls(stage, effect)
+}
+
+/// The revision before a command [`questions`] looks at.
+pub fn before(stage: &Stage) -> u64 {
+    // A stage keeps its changes from the first time somebody asks for them.
+    let revision = stage.revision();
+    let _ = stage.changes_since(revision);
+    revision
+}
+
+/// What AE plug-ins are asked about the changes since revision `before`; `edit`:
+/// the user changed values, so a plug-in that wants to know a parameter
+/// changed may change others.
+pub fn questions(stage: &Stage, before: u64, edit: bool) -> Vec<(PrimPath, DialogAction)> {
+    let changes = || {
+        let events = stage.changes_since(before).into_iter().flatten();
+        events.flat_map(|event| &event.changes)
+    };
+    let mut ask: Vec<(PrimPath, DialogAction)> = Vec::new();
+    for change in changes() {
+        // (An edit of somebody else's effect makes it once more, in the
+        // sublayer of the user: it is not new.)
+        if let bae_model::Change::PrimCreated { path } = change
+            && !edit
+            && controls_unasked(stage, path)
+        {
+            ask.push((path.clone(), DialogAction::Update));
+        }
+    }
+    let created = ask.len();
+    for change in changes() {
+        let bae_model::Change::AttrChanged { path, attr, .. } = change else {
+            continue;
+        };
+        if ask[..created].iter().any(|(new, _)| new == path) {
+            continue;
+        }
+        let Some(mut action) = asked_after(stage, path, attr) else {
+            continue;
+        };
+        if !edit {
+            if !shows_controls(stage, path) {
+                continue;
+            }
+            action = DialogAction::Update;
+        }
+        if ask.contains(&(path.clone(), action)) {
+            continue;
+        }
+        // The answer to a changed parameter says which controls to show too.
+        let update = (path.clone(), DialogAction::Update);
+        if action == DialogAction::Update {
+            if ask[created..].iter().any(|(effect, _)| effect == path) {
+                continue;
+            }
+        } else if let Some(i) = ask.iter().position(|a| *a == update) {
+            ask.remove(i);
+        }
+        ask.push((path.clone(), action));
+    }
+    ask
+}
+
+/// How long a runner for quiet questions stays after the last one.
+const QUIET_FOR: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// A runner that answers quiet questions, its plug-in loaded.
+struct QuietRunner {
+    plugin: std::path::PathBuf,
+    runner: Arc<Mutex<Option<Runner>>>,
+    asked: Instant,
+}
+
+static QUIET: Mutex<Vec<QuietRunner>> = Mutex::new(Vec::new());
+
+/// Asks `plugin` a quiet question in a runner of its own: not the one that
+/// renders, which may be busy with a frame.
+fn ask_quietly(plugin: &Plugin, dialog: Dialog) -> Result<DialogResult, RunnerError> {
+    let runner = {
+        let mut all = QUIET.lock();
+        let first = all.is_empty();
+        let i = all
+            .iter()
+            .position(|q| q.plugin == plugin.path)
+            .unwrap_or_else(|| {
+                all.push(QuietRunner {
+                    plugin: plugin.path.clone(),
+                    runner: Arc::default(),
+                    asked: Instant::now(),
+                });
+                all.len() - 1
+            });
+        all[i].asked = Instant::now();
+        if first {
+            // Ends with the last of them.
+            let _ = std::thread::Builder::new()
+                .name("bae-aex-quiet".into())
+                .spawn(|| {
+                    loop {
+                        std::thread::sleep(QUIET_FOR / 4);
+                        let mut all = QUIET.lock();
+                        let (stay, over) = std::mem::take(&mut *all)
+                            .into_iter()
+                            .partition(|q| q.asked.elapsed() < QUIET_FOR);
+                        *all = stay;
+                        let last = all.is_empty();
+                        drop(all);
+                        // Its plug-in is set down without the lock.
+                        drop::<Vec<QuietRunner>>(over);
+                        if last {
+                            break;
+                        }
+                    }
+                });
+        }
+        all[i].runner.clone()
+    };
+    let mut runner = runner.lock();
+    let runner = match &mut *runner {
+        Some(runner) if runner.alive() => runner,
+        gone => gone.insert(Runner::start(&plugin.runner_exe)?),
+    };
+    runner.dialog(plugin.path.clone(), plugin.effect, dialog, |_, _| None)
+}
+
 pub fn controls(stage: &Stage, effect: &PrimPath) -> ParamControls {
     stage
         .prim(effect)
@@ -120,6 +288,7 @@ impl AexEffect {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn changes(
         &self,
         stage: &Stage,
@@ -128,6 +297,7 @@ impl AexEffect {
         time: Time,
         previous: &ParamControls,
         result: DialogResult,
+        quiet: bool,
     ) -> Result<Changes, String> {
         let descriptor = |index: u32| {
             self.params
@@ -165,6 +335,7 @@ impl AexEffect {
             parameters,
             controls,
             message: result.message,
+            quiet,
         })
     }
 }
@@ -217,6 +388,10 @@ pub fn run(
             .ok_or("unavailable button")?;
         action = DialogAction::Button(p.index);
     }
+    if let DialogAction::Changed(id) = action {
+        let p = fx.params.iter().find(|p| p.disk_id.0 == id);
+        action = DialogAction::Changed(p.ok_or("unknown parameter")?.index);
+    }
     let mut frames = bae_render::eval::EvaluatorFrames {
         stage,
         evaluator: &mut eval,
@@ -268,6 +443,11 @@ pub fn run(
             .filter_map(|p| Some((p.index, previous.get(&p.disk_id.0)?.clone())))
             .collect(),
     };
+    let (own, at) = (l.path.clone(), l.time);
+    if action.is_quiet() {
+        let result = ask_quietly(&fx.plugin, dialog).map_err(|e| e.to_string())?;
+        return fx.changes(stage, effect, own, at, &previous, result, true);
+    }
     let mut runner = Runner::start(&fx.plugin.runner_exe).map_err(|e| e.to_string())?;
     foreground(runner.pid());
     let mut renderer = std::cell::LazyCell::new(make_renderer);
@@ -337,7 +517,7 @@ pub fn run(
         )
         .map_err(|e| e.to_string())?;
     let result = check_preview(result, preview_error)?;
-    fx.changes(stage, effect, l.path.clone(), l.time, &previous, result)
+    fx.changes(stage, effect, own, at, &previous, result, false)
 }
 
 // Editors can keep working after a failed checkout. Preserve their answers,
@@ -425,6 +605,7 @@ mod tests {
             }],
             controls: ParamControls::new(),
             message: String::new(),
+            quiet: false,
         };
         (stage, commands, user, changes)
     }
@@ -508,6 +689,174 @@ mod tests {
             stage.prim(&effect).unwrap().value(&attr),
             Some(&Value::Float(2.))
         );
+    }
+
+    /// The plug-in's answer to a change does not undo what the user did since,
+    /// and is one step with the change.
+    #[test]
+    fn an_answer_joins_the_users_change_and_yields_to_later_ones() {
+        let (mut stage, commands, user, mut changes) = opened();
+        let effect = changes.effect.clone();
+        let step = bae_model::UndoGroup::new();
+        let set = |stage: &mut Stage, id: u32, value: f64, step| {
+            let value = Value::Float(value);
+            let mut params = json!({"path":effect,"attr":param_attr(id),"value":value});
+            params[bae_model::UNDO_GROUP] = json!(step);
+            commands.execute(stage, &user, "attr.set", params).unwrap();
+        };
+        let value = |stage: &Stage, id: u32| {
+            let prim = stage.prim(&effect).unwrap();
+            prim.value(&param_attr(id)).cloned()
+        };
+        let edited = |id: u32, value: f64| Parameter {
+            attr: param_attr(id),
+            name: format!("P{id}"),
+            before: None,
+            value: Value::Float(value),
+        };
+        changes.quiet = true;
+        changes.parameters.extend([edited(14, 8.), edited(15, 9.)]);
+        set(&mut stage, 13, 1., step);
+        let prepared = |changes: Changes, stage: &Stage| {
+            let write = changes.prepare(stage).unwrap();
+            assert_eq!(write.conflict, None);
+            json!({"edits":write.edits, bae_model::UNDO_GROUP:step})
+        };
+        let answer = prepared(changes, &stage);
+        commands
+            .execute(&mut stage, &user, "attr.set_many", answer)
+            .unwrap();
+        assert_eq!(value(&stage, 12), Some(Value::Float(5.)));
+        assert_eq!(value(&stage, 15), Some(Value::Float(9.)));
+        stage.undo(&user).unwrap();
+        let undone = [12, 13, 14, 15].map(|id| value(&stage, id));
+        assert_eq!(undone, [Some(Value::Float(1.)), None, None, None]);
+
+        let (mut stage, commands, user, mut changes) = opened();
+        changes.quiet = true;
+        changes.parameters.push(edited(14, 8.));
+        let later = json!({"path":effect,"attr":param_attr(12),"value":Value::Float(3.)});
+        commands
+            .execute(&mut stage, &user, "attr.set", later)
+            .unwrap();
+        let write = changes.prepare(&stage).unwrap();
+        assert_eq!(write.edits.len(), 1);
+        assert_eq!(write.edits[0]["attr"], param_attr(14));
+    }
+
+    /// Which questions a change leads to: one per changed parameter the plug-in
+    /// watches, only the controls for others, and for an effect just applied;
+    /// none for effects that are no AE plug-ins.
+    #[test]
+    fn a_change_asks_the_plugin_what_it_wants_to_know() {
+        let param = |index: u32, id: u32, supervise: bool| ParamDescriptor {
+            index,
+            disk_id: bae_aex_host::params::DiskId(id),
+            name: bae_aex_host::params::ParamName::new(format!("p{index}")).unwrap(),
+            kind: ParamKind::NoData,
+            flags: bae_aex_host::params::ParamFlags {
+                supervise,
+                ..Default::default()
+            },
+            ui: Default::default(),
+            custom_ui_size: None,
+        };
+        let plugin = |name: &str, send_update_params_ui: bool| {
+            let def = EffectDef {
+                match_name: name.into(),
+                name: name.into(),
+                category: String::new(),
+                plugin: None,
+                params: Vec::new(),
+                thread_safe: false,
+                gpu: false,
+            };
+            let caps = EffectCaps {
+                send_update_params_ui,
+                ..EffectCaps::default()
+            };
+            let params = vec![param(1, 11, true), param(2, 12, false)];
+            let runner = Arc::new(Plugin::new(
+                "none.plugin".into(),
+                0,
+                name.to_owned(),
+                "no-runner".into(),
+                bae_plugin::Notices::default(),
+                name.to_owned(),
+                Arc::new(crate::learned::Learned::load("none.json".into())),
+            ));
+            let effect = Arc::new(AexEffect::new(def, runner, params, caps));
+            AexEffect::track(&effect);
+            effect
+        };
+        let _shows = plugin("TEST Asked Shows", true);
+        let _still = plugin("TEST Asked Still", false);
+        let mut stage = Stage::new();
+        let registry = CommandRegistry::with_builtins();
+        let user = AuthorId::new("user:editor").unwrap();
+        let path = |name: &str| PrimPath::new(&format!("/{name}")).unwrap();
+        for (name, match_name) in [
+            ("shows", "TEST Asked Shows"),
+            ("still", "TEST Asked Still"),
+            ("other", "TEST Asked Nobody"),
+        ] {
+            let before = before(&stage);
+            let named = Value::String(match_name.into());
+            let commands = [
+                (
+                    "prim.create",
+                    json!({"path":path(name),"prim_type":"Effect"}),
+                ),
+                (
+                    "attr.set",
+                    json!({"path":path(name),"attr":"match_name","value":named}),
+                ),
+                (
+                    "attr.set",
+                    json!({"path":path(name),"attr":param_attr(11),"value":Value::Float(1.)}),
+                ),
+            ]
+            .map(|(id, params)| (registry.get(id).unwrap(), params));
+            let applied = stage.transact(&user, "Apply", |tx| {
+                for (command, params) in commands {
+                    command.run_json(tx, params)?;
+                }
+                Ok::<_, bae_model::CommandError>(())
+            });
+            applied.unwrap();
+            let expected = (name == "shows").then(|| (path(name), DialogAction::Update));
+            let asked = questions(&stage, before, false);
+            assert_eq!(asked, Vec::from_iter(expected), "{name}");
+        }
+        // Somebody else's effect: the user's first edit makes it in their own
+        // sublayer.
+        stage
+            .create_sublayer(bae_model::SublayerId::new("user").unwrap(), 0)
+            .unwrap();
+        stage
+            .set_edit_target(&bae_model::SublayerId::new("user").unwrap())
+            .unwrap();
+        let mut value = 1.;
+        let mut set = |name: &str, ids: &[u32], edit: bool| {
+            let mut asked = Vec::new();
+            for id in ids {
+                let before = before(&stage);
+                value += 1.;
+                let value = Value::Float(value);
+                let params = json!({"path":path(name),"attr":param_attr(*id),"value":value});
+                registry
+                    .execute(&mut stage, &user, "attr.set", params)
+                    .unwrap();
+                asked.extend(questions(&stage, before, edit));
+            }
+            Vec::from_iter(asked.into_iter().map(|(_, action)| action))
+        };
+        use DialogAction::{Changed, Update};
+        assert_eq!(set("shows", &[11, 12, 13], true), [Changed(11), Update]);
+        assert_eq!(set("shows", &[11], false), [Update]);
+        assert_eq!(set("still", &[11, 12], true), [Changed(11)]);
+        assert_eq!(set("still", &[11, 12], false), []);
+        assert_eq!(set("other", &[11, 12], true), []);
     }
 
     #[test]

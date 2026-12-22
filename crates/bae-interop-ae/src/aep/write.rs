@@ -2,7 +2,7 @@
 //! Layouts measured from our own AE 26 projects, not a project template.
 use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error, trackers};
 use crate::{Error, Interchange, names};
-use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
+use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, PrimType, Time, Value};
 use std::collections::{BTreeMap, HashMap};
 
 mod ae_params;
@@ -11,6 +11,7 @@ mod effects;
 mod layer_styles;
 mod paint;
 mod property;
+mod puppet;
 mod streams;
 mod text;
 
@@ -807,13 +808,9 @@ impl<'a> Index<'a> {
         // Effects' points are a fraction of the source's size (the comp's
         // for text, shapes and collapsed layers).
         let collapsed = flag(t, "collapse_transformation", false);
-        let fx_size = match reference(t, "source") {
-            Some(p)
-                if kind != "audio"
-                    && !bae_model::effect::effects_in_comp_space(kind, collapsed) =>
-            {
-                size(self.trees[p])?
-            }
+        let sourced = kind != "audio" && !bae_model::effect::effects_in_comp_space(kind, collapsed);
+        let fx_size = match reference(t, "source").filter(|_| sourced) {
+            Some(p) => size(self.trees[p])?,
             _ => comp_size,
         };
         if changed("effects") {
@@ -823,11 +820,14 @@ impl<'a> Index<'a> {
                 t,
                 timing,
                 id,
-                [
-                    f64::from(fx_size.0),
-                    f64::from(fx_size.1),
-                    f64::from(fx_size.1),
-                ],
+                (
+                    [
+                        f64::from(fx_size.0),
+                        f64::from(fx_size.1),
+                        f64::from(fx_size.1),
+                    ],
+                    sourced,
+                ),
                 &layer_id,
                 self.defs,
             )?;

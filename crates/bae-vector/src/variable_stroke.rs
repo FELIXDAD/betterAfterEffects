@@ -488,6 +488,87 @@ pub fn outline(path: &BezPath, style: &StrokeStyle, tolerance: f64) -> BezPath {
     out
 }
 
+/// The outline of `path` stroked with `style` when the stroke is wider than a
+/// closed contour of it is long: then the inside of the stroke comes out on
+/// the other side and would cancel out there, a hole AE does not leave. Every
+/// piece and join is a shape of its own here, all turning the same way, to be
+/// filled non-zero. `None`: the usual outline does.
+pub fn merged(path: &BezPath, style: &StrokeStyle, tolerance: f64) -> Option<BezPath> {
+    if style.width <= smallest_contour(path)?
+        || !style.profile.is_uniform()
+        || !style.dashes.is_empty()
+    {
+        return None;
+    }
+    let mut out = BezPath::new();
+    let half = style.width / 2.0;
+    // The far side of a tight curve is longer than the curve.
+    for sub in flatten(path, tolerance / 4.0) {
+        if !sub.closed {
+            open(&mut out, &sub.nodes, &|_| half, style);
+            continue;
+        }
+        let nodes = &sub.nodes;
+        let dirs = directions(nodes);
+        let n = dirs.len();
+        for i in 0..n {
+            let (p, q, d) = (nodes[i].p, nodes[i + 1].p, dirs[i]);
+            let side = left(d, half);
+            out.move_to(p + side);
+            out.line_to(q + side);
+            out.line_to(q - side);
+            out.line_to(p - side);
+            out.close_path();
+            let t = Turn {
+                p,
+                before: dirs[(i + n - 1) % n],
+                after: d,
+                r_before: half,
+                r_after: half,
+                slope_before: 0.0,
+                slope_after: 0.0,
+                corner: nodes[i].corner,
+            };
+            let t = if t.before.cross(t.after) < 0.0 {
+                t.back()
+            } else {
+                t
+            };
+            out.move_to(p);
+            turn(&mut out, &t, style);
+            out.close_path();
+        }
+    }
+    Some(out)
+}
+
+/// The longer side of the smallest box around a closed contour of `path`.
+pub fn smallest_contour(path: &BezPath) -> Option<f64> {
+    let mut least: Option<f64> = None;
+    let mut around: Option<kurbo::Rect> = None;
+    for el in path.iter() {
+        let mut grow = |points: &[Point]| {
+            for p in points {
+                let r = around.unwrap_or(kurbo::Rect::from_points(*p, *p));
+                around = Some(r.union_pt(*p));
+            }
+        };
+        match el {
+            PathEl::MoveTo(p) => around = Some(kurbo::Rect::from_points(p, p)),
+            PathEl::LineTo(p) => grow(&[p]),
+            PathEl::QuadTo(a, p) => grow(&[a, p]),
+            PathEl::CurveTo(a, b, p) => grow(&[a, b, p]),
+            PathEl::ClosePath => {
+                if let Some(r) = around {
+                    let side = r.width().max(r.height());
+                    least = Some(least.map_or(side, |l| l.min(side)));
+                }
+            }
+        }
+    }
+    least
+}
+
 /// How the half width changes along each piece between `nodes`.
 fn slopes(nodes: &[Node], radius: &dyn Fn(f64) -> f64) -> Vec<f64> {
     nodes
@@ -747,5 +828,47 @@ mod tests {
         let ring = outline(&square, &style, 0.01);
         assert_eq!(ring.winding(Point::new(-4.9, -4.9)), 0);
         assert_ne!(ring.winding(Point::new(-2.0, -2.0)), 0);
+    }
+
+    /// A stroke wider than the contour it goes round leaves no hole (AE
+    /// 26.2.1), whichever way the contour turns.
+    #[test]
+    fn a_stroke_wider_than_its_contour_fills_it() {
+        let style = |width: f64, join| StrokeStyle {
+            width,
+            join,
+            ..StrokeStyle::default()
+        };
+        let circle = kurbo::Circle::new((0.0, 0.0), 5.0).to_path(0.01);
+        let backwards = circle.reverse_subpaths();
+        for path in [&circle, &backwards] {
+            // As wide as it is: the usual outline does.
+            assert!(merged(path, &style(9.0, LineJoin::Miter), 0.01).is_none());
+            let o = merged(path, &style(20.0, LineJoin::Miter), 0.01).unwrap();
+            for i in 0..48 {
+                let d = Vec2::from_angle(f64::from(i) * TAU / 48.0);
+                for r in [0.0, 1.0, 3.0, 4.9, 5.1, 12.0, 14.9] {
+                    let p = Point::ZERO + d * r;
+                    assert!(o.winding(p) != 0, "{r} from the middle, {i}");
+                }
+                assert_eq!(o.winding(Point::ZERO + d * 15.1), 0);
+            }
+        }
+        // A square of 6 with miters: a square of 26.
+        let square = kurbo::Rect::new(0.0, 0.0, 6.0, 6.0).to_path(0.01);
+        let miter = merged(&square, &style(20.0, LineJoin::Miter), 0.01).unwrap();
+        let bevel = merged(&square, &style(20.0, LineJoin::Bevel), 0.01).unwrap();
+        assert!(miter.winding(Point::new(3.0, 3.0)) != 0);
+        assert!(miter.winding(Point::new(-9.5, -9.5)) != 0);
+        assert_eq!(bevel.winding(Point::new(-9.5, -9.5)), 0);
+        assert_eq!(
+            miter.bounding_box(),
+            kurbo::Rect::new(-10.0, -10.0, 16.0, 16.0)
+        );
+        // An open path has no contour to fill.
+        let mut line = BezPath::new();
+        line.move_to((0.0, 0.0));
+        line.line_to((3.0, 0.0));
+        assert!(merged(&line, &style(20.0, LineJoin::Miter), 0.01).is_none());
     }
 }

@@ -8,8 +8,8 @@
 //! * point text: the first baseline is at y = 0; Left starts lines at x = 0,
 //!   Center centres them on x = 0, Right ends them at x = 0;
 //! * paragraph text: lines wrap at the box width; the first baseline is the box
-//!   top plus the first line's ascender height; lines that do not fit in the box
-//!   height are overset (not drawn, not counted);
+//!   top plus the first line's ascender height; lines whose baseline is below the
+//!   box are overset (not drawn, not counted);
 //! * baselines step down by the leading (auto = 120 % of the font size);
 //! * tracking (1/1000 em) is added after every character and left out of the
 //!   measured line width; baseline shift moves glyphs up.
@@ -1411,7 +1411,8 @@ fn shape_paragraph(
         };
         if let Some(b) = paragraph
             && line_index > 0
-            && baseline + descent > b.y1 + 1e-6
+            // Its baseline has to be in the box, its descenders not (AE).
+            && baseline > b.y1 + 1e-6
         {
             out.overset = true;
             break;

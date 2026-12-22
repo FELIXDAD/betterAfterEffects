@@ -887,7 +887,7 @@ impl Command for MoveItems {
             }
             let to = child(
                 &folder,
-                &query::unique_child_name(tx.stage(), &folder, item.name()),
+                &query::free_child_name(tx.stage(), &folder, item.name()),
             )?;
             bae_model::commands::MovePrim.run(
                 tx,

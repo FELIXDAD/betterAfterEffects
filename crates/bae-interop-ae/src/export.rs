@@ -440,6 +440,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
     // out (`aep::paint`).
     const STROKE: &[&str] = &[
         "name",
+        "enabled",
         "tool",
         "erase",
         "in_point",
@@ -452,6 +453,8 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "pressure:angle",
         "pressure:roundness",
     ];
+    // A pin's; its properties are kept with their keyframes.
+    const PIN: &[&str] = &["match_name", "name", "pin_type", "rest"];
     const ITEM: &[&str] = &["match_name", "name", "enabled", "operator"];
     let list = match prim_type {
         "Project" => PROJECT,
@@ -463,6 +466,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "Marker" => MARKER,
         "MotionTracker" => TRACKER,
         "PaintStroke" => STROKE,
+        "PuppetPin" => PIN,
         _ => ITEM,
     };
     list.contains(&attr)
@@ -513,6 +517,10 @@ pub fn ae_match_name(prim_type: &str, token: impl Fn(&str) -> Option<String>) ->
             "MotionTracker" => "ADBE MTracker",
             "TrackPoint" => "ADBE MTracker Pt",
             "PaintStroke" => "ADBE Paint Atom",
+            "PuppetPin" => match token("pin_type").as_deref() {
+                Some("overlap") => "ADBE FreePin3 HghtPin Atom",
+                _ => "ADBE FreePin3 PosPin Atom",
+            },
             "ShapeGroup" => "ADBE Vector Group",
             "Path" => "ADBE Vector Shape - Group",
             "Rect" => "ADBE Vector Shape - Rect",
@@ -579,6 +587,7 @@ fn exportable(prim_type: &str) -> bool {
             | "MotionTracker"
             | "TrackPoint"
             | "PaintStroke"
+            | "PuppetPin"
             | "EssentialProperty"
             | "EssentialGroup"
             | "EssentialComment"
@@ -959,6 +968,10 @@ impl Exporter {
         }
         // Kept from an AE import, or an effect parameter (param:NNNN is AE's number).
         if name.starts_with(names::PREFIX) {
+            return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
+        }
+        // A puppet pin's properties go by BAE's names (`aep::write::puppet`).
+        if prim_type == "PuppetPin" && !matches!(name, "name" | "pin_type" | "rest") {
             return Some((name.to_owned(), self.property(spec, Conv::Same, ctx)));
         }
         // Effect parameters: BAE's checkboxes and popups are bool / int, AE's floats.

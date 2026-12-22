@@ -1,6 +1,8 @@
 //! Interactive acceptance with an installed plug-in, never copied.
 //! Set BAE_AEX_RUNNER, BAE_AEX_DIALOG_PLUGIN (path), BAE_AEX_DIALOG_BUTTON
 //! (disk id). Choose a preset which changes both the controls and the image.
+//! [`installed_plugin_answers_a_change`] opens nothing: BAE_AEX_DIALOG_CHANGE
+//! is a disk id and an integer value (`5=2`).
 
 use super::*;
 use crate::effect::dialog::{self, DialogAction, Request};
@@ -9,15 +11,21 @@ use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, Time, project::Proje
 use bae_render::{AnimEvaluator, CompEvaluator, EffectParams, IRect, testing};
 use serde_json::json;
 
-#[test]
-#[ignore = "opens the installed effect's preset browser"]
-fn preset_round_trip() {
+/// The installed effect of BAE_AEX_DIALOG_PLUGIN on a solid.
+struct Applied {
+    registries: AppEffectRegistries,
+    match_name: String,
+    commands: CommandRegistry,
+    author: AuthorId,
+    stage: Stage,
+    comp: PrimPath,
+    effect: PrimPath,
+    dir: PathBuf,
+}
+
+fn applied() -> Applied {
     let runner = crate::runner_exe().unwrap();
     let path = PathBuf::from(std::env::var_os("BAE_AEX_DIALOG_PLUGIN").unwrap());
-    let button = std::env::var("BAE_AEX_DIALOG_BUTTON")
-        .unwrap()
-        .parse()
-        .unwrap();
     let installed = Installed {
         descriptor: bae_aex_host::binary::read_plugin(&path)
             .unwrap()
@@ -64,10 +72,93 @@ fn preset_round_trip() {
     );
     let effect = PrimPath::new(out["effects"][0].as_str().unwrap()).unwrap();
     let comp = PrimPath::new(comp["path"].as_str().unwrap()).unwrap();
-    let fx = registries
-        .effects
-        .get(&registry_id(&info.match_name))
+    Applied {
+        registries,
+        match_name: info.match_name,
+        commands: reg,
+        author,
+        stage,
+        comp,
+        effect,
+        dir,
+    }
+}
+
+/// The plug-in hears that a parameter changed, and says what else changes and
+/// what it shows; asked again, it says so sooner.
+#[test]
+#[ignore = "asks the installed effect"]
+fn installed_plugin_answers_a_change() {
+    let mut a = applied();
+    let change = std::env::var("BAE_AEX_DIALOG_CHANGE").unwrap();
+    let (id, value) = change.split_once('=').unwrap();
+    let attr = bae_model::effect::param_attr(id.parse().unwrap());
+    let value = bae_model::Value::Int(value.parse().unwrap());
+    let shown = |a: &mut Applied, what: &str, questions: Vec<(PrimPath, DialogAction)>| {
+        for (effect, action) in questions {
+            let began = std::time::Instant::now();
+            let request = Request {
+                effect,
+                time: Time::ZERO,
+                action,
+            };
+            let stage = a.stage.snapshot_reader()().unwrap();
+            let changes = dialog::run(&stage, request, 0, |_| {}, || unreachable!(), None);
+            let answer = changes.unwrap().prepare(&a.stage).unwrap();
+            println!("{what}: {action:?} in {:?}", began.elapsed());
+            for edit in &answer.edits {
+                let (attr, value) = (&edit["attr"], &edit["value"]);
+                match attr.as_str() {
+                    Some(bae_model::effect::AEX_CONTROLS_ATTR) => {}
+                    _ => println!("  {attr} = {value}"),
+                }
+            }
+            if !answer.edits.is_empty() {
+                let edits = json!({"edits":answer.edits});
+                a.commands
+                    .execute(&mut a.stage, &a.author, "attr.set_many", edits)
+                    .unwrap();
+            }
+            for (id, ui) in dialog::controls(&a.stage, &a.effect) {
+                println!(
+                    "  {id} {} hidden {} disabled {}",
+                    ui.name, ui.hidden, ui.disabled
+                );
+            }
+        }
+    };
+    let update = (a.effect.clone(), DialogAction::Update);
+    shown(&mut a, "applied", vec![update]);
+    for value in [value.clone(), bae_model::Value::Int(1), value] {
+        let before = dialog::before(&a.stage);
+        let set = json!({"path":a.effect,"attr":attr,"value":value});
+        a.commands
+            .execute(&mut a.stage, &a.author, "attr.set", set)
+            .unwrap();
+        let questions = dialog::questions(&a.stage, before, true);
+        shown(&mut a, "changed", questions);
+    }
+    std::fs::remove_dir_all(a.dir).unwrap();
+}
+
+#[test]
+#[ignore = "opens the installed effect's preset browser"]
+fn preset_round_trip() {
+    let button = std::env::var("BAE_AEX_DIALOG_BUTTON")
+        .unwrap()
+        .parse()
         .unwrap();
+    let Applied {
+        registries,
+        match_name,
+        commands: reg,
+        author,
+        mut stage,
+        comp,
+        effect,
+        dir,
+    } = applied();
+    let fx = registries.effects.get(&registry_id(&match_name)).unwrap();
     let gpu = bae_gpu::testing::shared_context().unwrap();
     let roi = IRect::from_size(320, 180);
     let pixels: Vec<_> = (0..320 * 180)
@@ -104,7 +195,7 @@ fn preset_round_trip() {
     };
     let def = registries
         .definitions
-        .get(&registry_id(&info.match_name))
+        .get(&registry_id(&match_name))
         .unwrap();
     assert!(dialog::registered(&def).unwrap().button(button).is_some());
     let before = read(&stage);

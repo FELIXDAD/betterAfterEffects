@@ -1667,6 +1667,12 @@ impl Session {
         self.playback.is_some()
     }
 
+    /// While playing: up to which frame, counted from the first and across
+    /// loops, the pictures have reached the window.
+    pub fn preview_pictures(&self) -> Option<u64> {
+        self.is_playing().then_some(self.playback_stats.next_source)
+    }
+
     /// Playback follows the audio device's clock (it plays the comp's mix).
     #[cfg(test)]
     pub(crate) fn audio_clock(&self) -> bool {

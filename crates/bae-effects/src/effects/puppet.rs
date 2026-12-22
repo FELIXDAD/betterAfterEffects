@@ -25,7 +25,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use bae_anim::EvaluatedPrim;
-use bae_anim::puppet::{Mesh, Rig, drawing_order, made_for, rig_of_ae};
+use bae_anim::puppet::{Mesh, Rig, drawing_order, made_for, outlines_of_ae, rig_of_ae};
 use bae_gpu::wgpu::{self, util::DeviceExt};
 use bae_model::{EffectDef, ParamKind, PrimPath, Value};
 use bae_render::puppet::{self, Pin, PinKind};
@@ -111,7 +111,8 @@ pub(crate) fn puppet_effect() -> Builtin {
         OUTLINES,
         "Auto-traced Shapes",
         "自动追踪形状",
-        ParamKind::CurvePoints,
+        // BAE's numbers, or the bytes a project from AE has.
+        ParamKind::ArbitraryData,
         Some(Value::FloatList(Vec::new())),
     );
     let mut def = def.ae_match_name("ADBE FreePin3 Outlines").static_param();
@@ -247,6 +248,44 @@ impl Mask {
         Value::FloatList(f)
     }
 
+    /// The cells of a layer (`min .. max`) inside `outlines`.
+    fn from_outlines(outlines: &[Vec<DVec2>], min: DVec2, max: DVec2) -> Mask {
+        let size = (max - min).max(DVec2::ONE);
+        let step = (size.max_element() / TRACE_CELLS).max(1.0);
+        let (cols, rows) = (
+            (size.x / step).ceil() as usize,
+            (size.y / step).ceil() as usize,
+        );
+        let mut on = vec![false; cols * rows];
+        for row in 0..rows {
+            let y = min.y + (row as f64 + 0.5) * step;
+            for outline in outlines {
+                // Where the row's middle goes in and out.
+                let mut sides: Vec<f64> = (0..outline.len())
+                    .filter_map(|i| {
+                        let (a, b) = (outline[i], outline[(i + 1) % outline.len()]);
+                        ((a.y > y) != (b.y > y))
+                            .then(|| a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y))
+                    })
+                    .collect();
+                sides.sort_by(f64::total_cmp);
+                for span in sides.as_chunks::<2>().0 {
+                    let [from, to] = span.map(|x| ((x - min.x) / step - 0.5).ceil().max(0.0));
+                    for col in from as usize..(to as usize).min(cols) {
+                        on[row * cols + col] = true;
+                    }
+                }
+            }
+        }
+        Mask {
+            origin: min,
+            step,
+            cols,
+            rows,
+            on,
+        }
+    }
+
     /// The mask a value from [`Mask::to_value`] holds (`None` when empty).
     pub fn from_value(v: &Value) -> Option<Mask> {
         let Value::FloatList(f) = v else {
@@ -289,7 +328,16 @@ pub fn mesh_of(outlines: Option<&Value>, bounds: IRect, expansion: f64, density:
     let grow = 1.5 * expansion.max(0.0);
     let min = DVec2::new(f64::from(bounds.x0), f64::from(bounds.y0)) - grow;
     let max = DVec2::new(f64::from(bounds.x1), f64::from(bounds.y1)) + grow;
-    match outlines.and_then(Mask::from_value) {
+    let mask = match outlines {
+        // From AE, as it keeps them.
+        Some(Value::Bytes(b)) if !b.is_empty() => Some(Mask::from_outlines(
+            &outlines_of_ae(b),
+            min + grow,
+            max - grow,
+        )),
+        other => other.and_then(Mask::from_value),
+    };
+    match mask {
         Some(mask) => traced(min, max, density, &mask.grown(grow)),
         None => grid(min, max, density),
     }
@@ -1112,6 +1160,36 @@ mod tests {
         // Expansion grows it: the gap narrows.
         let grown = mesh_of(Some(&mask.to_value()), IRect::new(0, 0, 80, 20), 6.0, 10.0);
         assert!(grown.rest.iter().any(|p| p.x > 21.0 && p.x < 30.0));
+    }
+
+    /// Outlines as AE keeps them, two triangles in a 100 × 60 layer: the mesh
+    /// is made over them, in two parts.
+    #[test]
+    fn outlines_from_ae_shape_the_mesh() {
+        let mut data = 2u32.to_be_bytes().to_vec();
+        for left in [0.0f32, 60.0] {
+            data.extend([2, 0]);
+            data.extend([0; 16]);
+            data.extend(9u32.to_be_bytes());
+            let corners = [[left, 0.0], [left + 30.0, 0.0], [left, 60.0]];
+            for p in corners.iter().flat_map(|p| [p, p, p]).flatten() {
+                data.extend(p.to_be_bytes());
+            }
+        }
+        let bounds = IRect::new(0, 0, 100, 60);
+        let mesh = mesh_of(Some(&Value::Bytes(data)), bounds, 0.0, 10.0);
+        let in_one = |p: &DVec2, left: f64| {
+            p.x > left - 2.0 && p.x < left + 32.0 && (p.x - left) / 30.0 + p.y / 60.0 < 1.1
+        };
+        assert!(mesh.rest.len() > 100, "{}", mesh.rest.len());
+        assert!(
+            mesh.rest.iter().all(|p| in_one(p, 0.0) || in_one(p, 60.0)),
+            "off the outlines"
+        );
+        assert!(mesh.tris.iter().all(|t| {
+            let first = mesh.rest[t[0] as usize].x < 45.0;
+            t.iter().all(|v| (mesh.rest[*v as usize].x < 45.0) == first)
+        }));
     }
 
     #[test]

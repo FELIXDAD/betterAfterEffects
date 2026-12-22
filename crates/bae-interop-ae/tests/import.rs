@@ -3459,6 +3459,98 @@ fn puppet_pins_deform_as_in_ae() {
     assert_eq!([over.in_front, over.extent], [-80.0, 30.0]);
 }
 
+/// Puppet effects as BAE writes them: AE's meshes go back byte for byte, with
+/// the pins, their keyframes and the settings (puppet_layers: a tall layer and
+/// a shape layer, put together from AE's chunks and saved by AE). With a pin
+/// gone AE gets the outline and the rest of the pins to make a mesh of.
+#[test]
+fn puppet_effects_go_back_to_ae() {
+    fn effects(t: &bae_model::PrimTree, out: &mut Vec<bae_model::PrimTree>) {
+        let name = t
+            .spec
+            .attrs
+            .get("match_name")
+            .and_then(|a| a.value.as_ref());
+        if name.and_then(Value::as_str) == Some("ADBE FreePin3") {
+            out.push(t.clone());
+        }
+        t.children.iter().for_each(|c| effects(c, out));
+    }
+    let all = |doc: &bae_interop_ae::Interchange| {
+        let mut out = vec![];
+        doc.prims.iter().for_each(|t| effects(t, &mut out));
+        out
+    };
+    let dir = tempdir();
+    for (name, count) in [("puppet", 4), ("puppet_layers", 3)] {
+        let bytes = fixture_bytes(name);
+        let file = dir.join(format!("{name}.aep"));
+        let mut r = Run::new();
+        import_aep(&mut r, name);
+        let mut doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+        let sent = all(&doc);
+        assert_eq!(sent.len(), count);
+        let defs = ae_defs(&bytes);
+        std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+        let back = all(&bae_interop_ae::read_project(&file).unwrap());
+        assert_eq!(back.len(), count);
+        for (sent, back) in sent.iter().zip(&back) {
+            for (key, a) in &sent.spec.attrs {
+                if key.starts_with("param:") {
+                    assert_eq!(back.spec.attrs.get(key), Some(a), "{name}: {key}");
+                }
+            }
+            assert_eq!(back.children.len(), sent.children.len());
+            for (sent, back) in sent.children.iter().zip(&back.children) {
+                for key in ["name", "pin_type", "rest", "position", "scale", "rotation"] {
+                    let [sent, back] = [sent, back].map(|p| p.spec.attrs.get(key));
+                    let (Some(sent), Some(back)) = (sent, back) else {
+                        // AE leaves out what is at its default.
+                        let value = sent.and_then(|a| a.value.as_ref()?.as_f64());
+                        assert!(matches!(value, None | Some(0.0 | 100.0)), "{key}");
+                        continue;
+                    };
+                    assert_eq!(sent.value, back.value, "{name}: {key}");
+                    assert_eq!(sent.keyframes.len(), back.keyframes.len(), "{key}");
+                    for ((t, a), (u, b)) in sent.keyframes.iter().zip(&back.keyframes) {
+                        assert_eq!((t, &a.value), (u, &b.value), "{name}: {key}");
+                    }
+                }
+            }
+        }
+        // Without its first pin.
+        fn drop_pin(t: &mut bae_model::PrimTree) {
+            let is_pin = |t: &bae_model::PrimTree| {
+                t.spec.prim_type.as_ref() == Some(&bae_model::PrimType::PUPPET_PIN)
+            };
+            if t.children.first().is_some_and(is_pin) {
+                t.children.remove(0);
+            }
+            t.children.iter_mut().for_each(drop_pin);
+        }
+        doc.prims.iter_mut().for_each(drop_pin);
+        std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+        for (left, sent) in all(&bae_interop_ae::read_project(&file).unwrap())
+            .iter()
+            .zip(&sent)
+        {
+            assert_eq!(left.children.len(), sent.children.len() - 1);
+            for (left, sent) in left.children.iter().zip(&sent.children[1..]) {
+                let [Some(Value::Vec2(a)), Some(Value::Vec2(b))] =
+                    [left, sent].map(|p| p.spec.attrs.get("rest").and_then(|a| a.value.clone()))
+                else {
+                    panic!("{name}: a pin without a place");
+                };
+                assert!((a[0] - b[0]).hypot(a[1] - b[1]) < 1e-6, "{a:?} {b:?}");
+            }
+        }
+        if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+            std::fs::copy(&file, keep.join(format!("{name}_less.aep"))).unwrap();
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.

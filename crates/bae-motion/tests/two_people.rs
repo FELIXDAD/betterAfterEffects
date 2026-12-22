@@ -1,7 +1,7 @@
 //! Two people who make layers of the same name at once: each one's undo and
 //! redo are of their own, and both see the same project.
 
-use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, SublayerId};
+use bae_model::{AuthorId, CommandRegistry, PrimPath, Stage, SublayerId, Value};
 use serde_json::{Value as Json, json};
 
 struct Person {
@@ -62,11 +62,11 @@ fn exchange(a: &mut Person, b: &mut Person) {
 }
 
 /// A null and a solid parented to it, called the same whoever makes them.
-fn null_and_solid(who: &mut Person, comp: &PrimPath, whose: &str) {
+fn null_and_solid(who: &mut Person, comp: &PrimPath, whose: &str, red: f64) {
     let mut make = |kind: &str| {
         let made = who.run(
             "layer.create",
-            json!({"comp": comp, "kind": kind, "name": kind}),
+            json!({"comp": comp, "kind": kind, "name": kind, "color": [red, 0.0, 0.0, 1.0]}),
         );
         let path = made["path"].clone();
         let value = json!({"type": "string", "value": whose});
@@ -98,8 +98,8 @@ fn undo_after_the_same_names_at_once_is_of_ones_own() {
             json!({"comp": comp, "kind": "solid", "name": "first"}),
         );
         exchange(&mut a, &mut b);
-        null_and_solid(&mut a, &comp, "a");
-        null_and_solid(&mut b, &comp, "b");
+        null_and_solid(&mut a, &comp, "a", 1.0);
+        null_and_solid(&mut b, &comp, "b", 0.0);
         let whose = |p: &Person| -> Vec<String> {
             let mut l: Vec<_> = p.layers(&comp).into_iter().map(|(_, w)| w).collect();
             l.sort();
@@ -134,5 +134,147 @@ fn undo_after_the_same_names_at_once_is_of_ones_own() {
         assert_eq!(whose(&a), [""], "round {round}");
         exchange(&mut a, &mut b);
         same(&a, &b, "all undone");
+    }
+}
+
+/// A film with one layer, open at two people's.
+fn film() -> (Person, Person, Json, Json) {
+    let (mut a, mut b) = (Person::new("a"), Person::new("b"));
+    let film = json!({"width": 64, "height": 36, "fps": 30, "name": "Film"});
+    let comp = a.run("comp.create", film)["path"].clone();
+    let layer = json!({"comp": comp, "kind": "shape", "name": "L"});
+    let layer = a.run("layer.create", layer)["path"].clone();
+    exchange(&mut a, &mut b);
+    (a, b, comp, layer)
+}
+
+/// Commands that put something into a folder made for the first of its kind.
+fn firsts(comp: &Json, layer: &Json) -> Vec<(&'static str, Json, &'static str)> {
+    let rect = [0.0, 0.0, 9.0, 9.0];
+    vec![
+        (
+            "layer.create",
+            json!({"comp": comp, "kind": "solid"}),
+            bae_motion::query::SOLIDS_FOLDER,
+        ),
+        (
+            "mask.create",
+            json!({"layer": layer, "kind": "rect", "rect": rect}),
+            "/comps/Film/layers/L/masks",
+        ),
+        (
+            "marker.add",
+            json!({"owner": layer, "time": 0}),
+            "/comps/Film/layers/L/markers",
+        ),
+        (
+            "marker.add",
+            json!({"owner": comp, "time": 0}),
+            "/comps/Film/markers",
+        ),
+    ]
+}
+
+/// Two people each put the first of something into the same place at once:
+/// both things are there for both, and undo takes only one's own away.
+#[test]
+fn the_first_of_something_at_once_is_in_one_folder() {
+    let (_, _, comp, layer) = film();
+    for (id, params, folder) in firsts(&comp, &layer) {
+        let folder = PrimPath::new(folder).unwrap();
+        // Whose folder it becomes is up to their documents' numbers.
+        for round in 0..6 {
+            let (mut a, mut b, ..) = film();
+            a.run(id, params.clone());
+            b.run(id, params.clone());
+            for _ in 0..3 {
+                exchange(&mut a, &mut b);
+            }
+            let what = format!("{id} in {folder}, round {round}");
+            assert_eq!(a.stage.children(&folder).len(), 2, "{what}");
+            assert_eq!(a.text(), b.text(), "{what}");
+            let beside = a.stage.children(&folder.parent().unwrap());
+            let like_it = |p: &&PrimPath| p.name().starts_with(folder.name());
+            assert_eq!(beside.iter().filter(like_it).count(), 1, "{what}");
+            a.stage.undo(&a.author.clone()).unwrap();
+            for _ in 0..3 {
+                exchange(&mut a, &mut b);
+            }
+            assert_eq!(a.stage.children(&folder).len(), 1, "{what}, undone");
+            assert_eq!(a.text(), b.text(), "{what}, undone");
+            a.stage.redo(&a.author.clone()).unwrap();
+            for _ in 0..3 {
+                exchange(&mut a, &mut b);
+            }
+            assert_eq!(a.stage.children(&folder).len(), 2, "{what}, redone");
+            assert_eq!(a.text(), b.text(), "{what}, redone");
+        }
+    }
+}
+
+/// Undoing the step that made a folder leaves what somebody else has put in.
+#[test]
+fn undoing_the_first_of_something_leaves_the_others() {
+    let (mut a, mut b, comp, layer) = film();
+    for (id, params, folder) in firsts(&comp, &layer) {
+        let folder = PrimPath::new(folder).unwrap();
+        a.run(id, params.clone());
+        exchange(&mut a, &mut b);
+        b.run(id, params);
+        exchange(&mut a, &mut b);
+        a.stage.undo(&a.author.clone()).unwrap();
+        exchange(&mut a, &mut b);
+        assert_eq!(b.stage.children(&folder).len(), 1, "{id} in {folder}");
+        assert_eq!(a.text(), b.text(), "{id} in {folder}");
+    }
+}
+
+/// Layers made at once under one name keep to their own: what a layer refers
+/// to by path (its solid, its parent, its matte) is what its maker chose. The
+/// names people see are the same as ever.
+#[test]
+fn what_is_made_at_once_refers_to_its_own() {
+    for round in 0..6 {
+        let (mut a, mut b, comp, _) = film();
+        let comp = PrimPath::new(comp.as_str().unwrap()).unwrap();
+        for (who, whose, red) in [(&mut a, "a", 1.0), (&mut b, "b", 0.0)] {
+            who.stage.set_names_apart(true);
+            null_and_solid(who, &comp, whose, red);
+        }
+        for _ in 0..3 {
+            exchange(&mut a, &mut b);
+        }
+        assert_eq!(a.text(), b.text(), "round {round}");
+        let layers = a.layers(&comp);
+        assert_eq!(layers.len(), 5, "{layers:?}");
+        for (whose, red) in [("a", 1.0), ("b", 0.0)] {
+            let own = |path: &PrimPath| {
+                let v = a.stage.prim(path).unwrap();
+                v.value("comment")
+                    .and_then(|v| v.as_str().map(str::to_owned))
+            };
+            let solids: Vec<_> = bae_motion::query::comp_layers(&a.stage, &comp)
+                .into_iter()
+                .filter(|l| own(l).as_deref() == Some(whose))
+                .filter(|l| bae_motion::query::display_name_of(&a.stage, l) == "solid")
+                .collect();
+            let [solid] = &solids[..] else {
+                panic!("{solids:?}");
+            };
+            let v = a.stage.prim(solid).unwrap();
+            let to = |attr: &str| v.value(attr).and_then(Value::as_prim_ref).cloned();
+            assert_eq!(
+                own(&to("parent").unwrap()).as_deref(),
+                Some(whose),
+                "round {round}"
+            );
+            let color = a.stage.prim(&to("source").unwrap()).unwrap();
+            let color = color.value("solid_color").cloned();
+            assert_eq!(
+                color,
+                Some(Value::Color([red, 0.0, 0.0, 1.0])),
+                "round {round}"
+            );
+        }
     }
 }

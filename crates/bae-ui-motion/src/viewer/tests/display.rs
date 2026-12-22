@@ -112,7 +112,7 @@ fn previews_from_disk(ram: bool) {
         json!({"path": solid, "attr": "transform:rotation", "source": "time*1000"}),
     );
     // Only a bound for a hang: every wait below is for a condition.
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = crate::tests::hang_deadline();
     while !cache.enabled() {
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(5));
@@ -217,7 +217,7 @@ fn zoom_quality_changes_the_displayed_gpu_texture_in_playback_and_at_rest() {
         let mut p = (*store.current()).clone();
         p.set("previews.zoom_quality", setting);
         store.set(p).unwrap();
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for slot in registry.snapshot() {
                 if slot.texture.is_some() && slot.display_handle.is_none() {

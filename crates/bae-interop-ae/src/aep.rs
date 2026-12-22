@@ -2903,15 +2903,23 @@ impl Effects<'_> {
     fn read(&self, parade: &Chunk<'_>, report: &mut Vec<ReportItem>) -> Vec<PrimTree> {
         let mut out: Vec<PrimTree> = Vec::new();
         let mut current: Option<String> = None;
+        let mut engine = 0;
         for c in &parade.children {
             if c.is(b"tdmn") {
                 let mn = Fields(c.data).cstr(0, c.data.len());
                 current = (mn != "ADBE Group End").then_some(mn);
+                engine = 0;
+            } else if c.is(b"engv") {
+                engine = Fields(c.data).u32(0).unwrap_or(0);
             } else if c.is_list(b"sspc")
                 && let Some(mn) = current.take()
             {
                 let taken: Vec<String> = out.iter().map(|t| t.name.clone()).collect();
-                out.push(self.effect(&mn, c, &taken, report));
+                let mut effect = self.effect(&mn, c, &taken, report);
+                if mn == puppet::EFFECT && engine < 2 {
+                    puppet::from_before_the_advanced_engine(&mut effect.spec);
+                }
+                out.push(effect);
             }
         }
         out
@@ -3549,6 +3557,7 @@ pub(crate) const DEFAULT_APERTURE: f64 = 25.309_336_332_958_4;
 #[derive(Clone, Copy)]
 struct Clock {
     base: f64,
+    /// The frame rate whose frames times snap to; infinite: they do not.
     fps: f64,
 }
 
@@ -3785,8 +3794,18 @@ fn raw_prop<'a>(c: &'a Chunk<'a>) -> RawProp<'a> {
         .filter(|k| k.is(b"Utf8"))
         .map(|k| String::from_utf8_lossy(k.data))
         .find(|s| !s.is_empty() && s != "-_0_/-")
+        .map(std::borrow::Cow::into_owned)
+        // Older files: a NUL-terminated string.
+        .or_else(|| {
+            let e = tdbs.child(b"expr")?.data;
+            let e = &e[..e.iter().position(|b| *b == 0).unwrap_or(e.len())];
+            (!e.is_empty()).then(|| match std::str::from_utf8(e) {
+                Ok(text) => text.to_owned(),
+                Err(_) => e.iter().map(|b| char::from(*b)).collect(),
+            })
+        })
         .map(|source| Expression {
-            source: source.into_owned(),
+            source,
             // The switch beside it in the Timeline.
             enabled: tdb4.is_none_or(|t| t.get(119) != Some(&1)),
         });

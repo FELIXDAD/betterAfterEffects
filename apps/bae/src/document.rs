@@ -2632,6 +2632,11 @@ impl Document {
     /// marks the project offline; once back online and caught up, the merge
     /// of what happened meanwhile comes out to be summarized.
     pub fn pump_sync(&mut self) -> Option<SyncPump> {
+        // What we make now must not meet a prim of the same name: others are
+        // here, or may be while there is no link.
+        let sharing = self.sharing.as_ref();
+        let apart = sharing.is_some_and(|s| s.others_here || !s.online);
+        self.project.stage.set_names_apart(apart);
         // Our layout, name and new sublayers' places before the pump, so
         // they go out with it and count as ours until the remote has them.
         self.publish_layout();
