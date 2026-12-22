@@ -210,7 +210,7 @@ impl Region {
             })
             .with_miter_limit(v.f(58).max(1.));
         let outline = kurbo::stroke(bez.iter(), &stroke, &StrokeOpts::default(), 0.1);
-        kurbo::flatten(outline.iter(), 0.1, |item| match item {
+        bae_render::mask::flatten(outline.iter(), 0.1, |item| match item {
             PathEl::MoveTo(p) => region.outline.push(vec![DVec2::new(p.x, p.y)]),
             PathEl::LineTo(p) => region
                 .outline

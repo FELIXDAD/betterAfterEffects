@@ -129,7 +129,7 @@ impl Outline {
         let mut tolerance = 0.05;
         loop {
             points.clear();
-            kurbo::flatten(path.elements().iter().copied(), tolerance, |el| {
+            bae_render::mask::flatten(path.elements().iter().copied(), tolerance, |el| {
                 if let kurbo::PathEl::MoveTo(p) | kurbo::PathEl::LineTo(p) = el {
                     points.push(DVec2::new(p.x, p.y) - middle);
                 }

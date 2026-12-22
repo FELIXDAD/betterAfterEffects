@@ -284,7 +284,7 @@ impl Path {
 
     fn from_elements(elements: &[kurbo::PathEl]) -> Self {
         let mut points = Vec::new();
-        kurbo::flatten(elements.iter().copied(), 0.05, |el| match el {
+        bae_render::mask::flatten(elements.iter().copied(), 0.05, |el| match el {
             kurbo::PathEl::MoveTo(p) | kurbo::PathEl::LineTo(p) => {
                 points.push(DVec2::new(p.x, p.y))
             }
