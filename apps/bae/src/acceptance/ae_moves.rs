@@ -20,8 +20,7 @@ fn open(file: &Path) -> Ui {
 }
 
 /// What each prim says, by its path.
-fn everything(h: &Ui) -> BTreeMap<String, Vec<String>> {
-    let stage = h.state().stage();
+fn everything(stage: &Stage) -> BTreeMap<String, Vec<String>> {
     let prims = stage.traverse().into_iter();
     prims
         .map(|p| {
@@ -48,7 +47,13 @@ fn lost(h: &mut Ui, file: &Path) -> Vec<String> {
         let name = file.file_name().unwrap().to_str().unwrap();
         std::fs::copy(file, Path::new(&keep).join(format!("{kind}-{name}"))).unwrap();
     }
-    let (sent, back) = (everything(h), everything(&open(file)));
+    let back = open(file);
+    differs(h.state().stage(), back.state().stage())
+}
+
+/// What `sent` says and `back` does not, and what is new there.
+fn differs(sent: &Stage, back: &Stage) -> Vec<String> {
+    let (sent, back) = (everything(sent), everything(back));
     let mut out = Vec::new();
     for (path, attrs) in &sent {
         match back.get(path) {
@@ -215,4 +220,76 @@ fn views_without_an_item(file: &[u8]) -> usize {
     }
     let size = u32::from_be_bytes(file[4..8].try_into().unwrap()) as usize;
     count(&file[12..8 + size], false)
+}
+
+/// How the comps of `sent` and `back` look different, layer by layer, at a few
+/// times: what is drawn, not how it is written. (Prims can have other names.)
+pub(super) fn looks_different(sent: &Stage, back: &Stage) -> Vec<String> {
+    let comps = |stage: &Stage| {
+        let mut out = BTreeMap::<String, Vec<PrimPath>>::new();
+        for c in bae_motion::query::comps(stage) {
+            let name = bae_motion::query::display_name_of(stage, &c);
+            out.entry(name).or_default().push(c);
+        }
+        out
+    };
+    let (ours, theirs) = (comps(sent), comps(back));
+    let mut out = Vec::new();
+    for (name, paths) in &ours {
+        let others = theirs.get(name).map_or(&[][..], Vec::as_slice);
+        if others.len() != paths.len() {
+            out.push(format!("{name}: {} comps, {}", paths.len(), others.len()));
+            continue;
+        }
+        // Of the same name: in which order is not said.
+        for (a, b) in paths.iter().zip(others).filter(|_| paths.len() == 1) {
+            let info = bae_motion::query::comp_info(sent, a).unwrap();
+            for part in 0..3 {
+                let time = bae_model::Time(info.duration.0 / 3 * part);
+                let look = |stage: &Stage, comp| {
+                    let mut eval = bae_anim::Evaluator::new();
+                    let done = eval.evaluate_comp(stage, comp, time).unwrap();
+                    let layers = done.layers.iter();
+                    layers
+                        .map(|l| plain(&format!("{l:#?}")))
+                        .collect::<Vec<_>>()
+                };
+                let (a, b) = (look(sent, a), look(back, b));
+                if a.len() != b.len() {
+                    out.push(format!("{name}: {} layers, {}", a.len(), b.len()));
+                    break;
+                }
+                for (a, b) in a.iter().zip(&b) {
+                    let at = a.iter().zip(b).position(|(a, b)| a != b);
+                    let at = at.or((a.len() != b.len()).then(|| a.len().min(b.len())));
+                    if let Some(i) = at {
+                        let line = |l: &[String]| l.get(i).cloned().unwrap_or_default();
+                        let around = a[i.saturating_sub(3)..i].join(" ");
+                        let who = a.iter().find(|l| l.starts_with("name:")).unwrap();
+                        out.push(format!(
+                            "{name}\t{who}\tpart {part}\t{around}\t{} | {}",
+                            line(a),
+                            line(b)
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The lines of a layer, without paths, numbers to a thousandth.
+fn plain(text: &str) -> Vec<String> {
+    let lines = text.lines().map(str::trim);
+    let number = |word: &str| match word.trim_end_matches(',').parse::<f64>() {
+        Ok(n) if word.contains('.') => format!("{:.2}", (n * 100.0).round() / 100.0 + 0.0),
+        _ => word.to_owned(),
+    };
+    lines
+        .map(|l| match l.find('/') {
+            Some(at) => l[..at].to_owned(),
+            None => l.split(' ').map(number).collect::<Vec<_>>().join(" "),
+        })
+        .collect()
 }
