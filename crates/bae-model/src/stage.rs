@@ -674,7 +674,7 @@ impl Stage {
                 } = tx;
                 for (sublayer, edit) in inverse.into_iter().rev() {
                     if let Some(layer) = self.sublayers.get_mut(&sublayer) {
-                        let _ = layer.revert(&edit);
+                        let _ = layer.revert(&edit, None);
                     }
                 }
                 if !self.previewing {
@@ -850,11 +850,13 @@ impl Stage {
         let mut inverse = Vec::new();
         let mut changes = Vec::new();
         let mut touched: Vec<SublayerId> = Vec::new();
+        let mut emptied = FxHashMap::<SublayerId, FxHashSet<PrimPath>>::default();
         for (sublayer, edit) in entry.edits {
             let Some(layer) = self.sublayers.get_mut(&sublayer) else {
                 continue;
             };
-            if let Ok((back, changed)) = layer.revert(&edit) {
+            let emptied = (self.names_apart).then(|| emptied.entry(sublayer.clone()).or_default());
+            if let Ok((back, changed)) = layer.revert(&edit, emptied) {
                 changes.extend(changed);
                 if !touched.contains(&sublayer) {
                     touched.push(sublayer.clone());
