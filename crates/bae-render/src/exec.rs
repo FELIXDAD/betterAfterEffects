@@ -1017,6 +1017,7 @@ pub(crate) fn execute(
                 }),
             );
             ctx.flush_writes();
+            gpu.flush_writes();
             submitter.send(gpu, done, std::mem::take(&mut recorded), paced);
             in_parts = true;
         }
@@ -1052,6 +1053,7 @@ pub(crate) fn execute(
         out.record(device, ctx.pipelines, &mut encoder, &image, incomplete)
     });
     ctx.flush_writes();
+    gpu.flush_writes();
     if in_parts {
         submitter.send(gpu, encoder, recorded, paced);
         submitter.wait()?;
@@ -1579,18 +1581,18 @@ impl ExecCtx<'_> {
     /// buffer instead of one per composite and per depth-of-field pass (each
     /// write stages its own buffer).
     fn flush_writes(&mut self) {
-        let queue = self.gpu.queue();
+        let later = self.gpu.later_writes();
         let p = &mut self.pending;
         if !p.draws.is_empty() {
             let first = u64::from(self.next_draw) - p.draws.len() as u64;
             let offset = first * std::mem::size_of::<DrawData>() as u64;
-            queue.write_buffer(self.buffer, offset, bytemuck::cast_slice(&p.draws));
+            later.push(self.buffer, offset, bytemuck::cast_slice(&p.draws));
             p.draws.clear();
         }
         if !p.samples.is_empty() {
             let first = u64::from(self.next_sample) - p.samples.len() as u64;
             let offset = first * std::mem::size_of::<SampleData>() as u64;
-            queue.write_buffer(
+            later.push(
                 self.samples_buffer,
                 offset,
                 bytemuck::cast_slice(&p.samples),
@@ -1599,7 +1601,7 @@ impl ExecCtx<'_> {
         }
         if !p.lighting.is_empty() {
             let first = u64::from(self.next_lighting) - p.lighting.len() as u64;
-            queue.write_buffer(
+            later.push(
                 self.lighting_buffer,
                 first * 16,
                 bytemuck::cast_slice(&p.lighting),
@@ -1607,7 +1609,7 @@ impl ExecCtx<'_> {
             p.lighting.clear();
         }
         if p.dof.len() > p.dof_flushed {
-            queue.write_buffer(
+            later.push(
                 self.dof_uniforms,
                 p.dof_flushed as u64,
                 &p.dof[p.dof_flushed..],

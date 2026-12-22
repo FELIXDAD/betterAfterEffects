@@ -35,6 +35,12 @@ const MAX_REUSE_AREA: u64 = 2;
 /// Frames an idle texture survives.
 const MAX_IDLE_FRAMES: u64 = 120;
 
+/// While frames are continuous, what one of the last frames used is likely to
+/// be needed again: layers that move or grow a little ask for another size
+/// every few frames. (A comp of 600 draws made 170 textures a frame with only
+/// the last frame's kept, 60 with four frames', 8 with sixteen.)
+const WORKING_FRAMES: u64 = 16;
+
 struct Slot {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -71,6 +77,8 @@ pub struct TexturePool {
     slots: Vec<Slot>,
     frame: u64,
     idle_budget: u64,
+    /// See [`Self::set_working_budget`].
+    working_budget: u64,
     created: u64,
     /// Frames are coming one after another: the last frame's textures count
     /// as in use ([`Self::set_continuous`]).
@@ -102,6 +110,7 @@ impl TexturePool {
             slots: Vec::new(),
             frame: 0,
             idle_budget,
+            working_budget: 0,
             created: 0,
             continuous: false,
             reuse_larger: false,
@@ -288,49 +297,51 @@ impl TexturePool {
         }
     }
 
+    /// How many bytes of what the frames before the last used stay, too, while
+    /// frames are continuous ([`WORKING_FRAMES`]).
+    pub fn set_working_budget(&mut self, bytes: u64) {
+        self.working_budget = bytes;
+    }
+
     /// Drops textures idle for too long and idle textures beyond the idle
     /// budget (least recently used first). The textures the last frame used
     /// are not held to the idle budget, and while frames are continuous not
-    /// to the GPU budget shared with the frame caches either; every other idle
-    /// texture is counted there and dropped when it does not fit.
+    /// to the GPU budget shared with the frame caches either (nor those of a
+    /// few frames before, up to the working budget); every other idle texture
+    /// is counted there and dropped when it does not fit.
     fn fit(&mut self) {
-        let frame = self.frame;
-        let last = frame.checked_sub(1);
-        self.slots
-            .retain(|s| !s.is_free() || frame - s.last_used <= MAX_IDLE_FRAMES);
-        let spare = |s: &Slot| s.is_free() && Some(s.last_used) != last;
-        let mut idle: u64 = self
-            .slots
-            .iter()
-            .filter(|s| spare(s))
-            .map(|s| s.bytes)
-            .sum();
-        while idle > self.idle_budget {
-            let Some((i, _)) = self
-                .slots
-                .iter()
-                .enumerate()
-                .filter(|(_, s)| spare(s))
-                .min_by_key(|(_, s)| s.last_used)
-            else {
-                break;
-            };
-            idle -= self.slots.swap_remove(i).bytes;
-        }
-        let continuous = self.continuous;
-        self.slots.retain_mut(|s| {
-            if !s.is_free() {
-                return true;
-            }
-            if continuous && Some(s.last_used) == last {
+        let mut free: Vec<usize> = (0..self.slots.len())
+            .filter(|&i| self.slots[i].is_free())
+            .collect();
+        free.sort_by_key(|&i| std::cmp::Reverse(self.slots[i].last_used));
+        let mut working = self.working_budget;
+        let mut idle = self.idle_budget;
+        // Once something does not fit nothing older stays.
+        let take = |left: &mut u64, bytes: u64| {
+            let fits = bytes <= *left;
+            *left = if fits { *left - bytes } else { 0 };
+            fits
+        };
+        let mut gone = vec![false; self.slots.len()];
+        for i in free {
+            let s = &mut self.slots[i];
+            let ago = self.frame - s.last_used;
+            let last = ago <= 1;
+            if self.continuous && (last || ago <= WORKING_FRAMES && take(&mut working, s.bytes)) {
                 s.idle_charge = None;
-                return true;
+                continue;
+            }
+            if ago > MAX_IDLE_FRAMES || !last && !take(&mut idle, s.bytes) {
+                gone[i] = true;
+                continue;
             }
             if s.idle_charge.is_none() {
                 s.idle_charge = crate::cache::RetainedGpuBytes::claim(s.bytes);
             }
-            s.idle_charge.is_some() && crate::cache::RetainedGpuBytes::within_budget()
-        });
+            gone[i] = s.idle_charge.is_none() || !crate::cache::RetainedGpuBytes::within_budget();
+        }
+        let mut gone = gone.into_iter();
+        self.slots.retain(|_| !gone.next().unwrap_or(false));
     }
 
     /// An interactive preview (the viewer, playback) takes a free texture
@@ -385,6 +396,39 @@ mod tests {
             pool.end_frame();
             assert_eq!(pool.stats().textures, 0, "an unused frame later");
         }
+    }
+
+    /// Images that change size every frame, a few sizes in turn: while frames
+    /// are continuous each is made once, within the working budget.
+    #[test]
+    fn sizes_that_come_again_are_not_made_again() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let device = gpu.device();
+        let format = wgpu::TextureFormat::Rgba16Float;
+        let frames = |pool: &mut TexturePool| {
+            let before = pool.stats().created;
+            for frame in 0..24 {
+                let size = 64 * (1 + frame % 6);
+                let image = pool.acquire(device, format, IRect::from_size(size, 64), 1.0);
+                drop(image.unwrap());
+                pool.end_frame();
+            }
+            pool.stats().created - before
+        };
+        let mut pool = TexturePool::new(0);
+        assert_eq!(frames(&mut pool), 24, "one by one");
+        pool.set_continuous(true);
+        assert_eq!(frames(&mut pool), 24, "no budget for them");
+        pool.set_working_budget(u64::MAX);
+        assert_eq!(frames(&mut pool), 5, "the last size is still there");
+        // Room for the two newest.
+        pool.set_working_budget(8 * 64 * 64 * (6 + 5));
+        pool.end_frame();
+        assert_eq!(pool.stats().textures, 2);
+        pool.set_continuous(false);
+        assert_eq!(pool.stats().textures, 0);
     }
 
     /// For a preview, without a texture of the bucketed size the smallest

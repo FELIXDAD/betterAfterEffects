@@ -266,6 +266,7 @@ impl EncodeContext<'_> {
         {
             tracing::warn!("a part of the frame was not drawn: {lost}");
         }
+        self.gpu.flush_writes();
         std::mem::replace(self.encoder, fresh)
     }
 

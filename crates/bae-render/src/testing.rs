@@ -115,6 +115,7 @@ pub fn with_encode_context<R>(
         };
         f(&mut ctx)
     };
+    gpu.flush_writes();
     gpu.queue().submit([encoder.finish()]);
     result
 }

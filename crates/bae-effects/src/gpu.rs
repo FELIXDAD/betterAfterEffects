@@ -98,21 +98,25 @@ pub(crate) enum Resource<'a> {
     Buffer(&'a wgpu::Buffer),
 }
 
-/// Uniform ring: one buffer, slots handed out round-robin and written with
-/// `queue.write_buffer` (ordered before the next submission).
+/// Uniform ring: one buffer, slots handed out round-robin and written together
+/// before the next submission ([`bae_gpu::LaterWrites`]).
 struct UniformRing {
     buffer: wgpu::Buffer,
     align: u64,
     cursor: AtomicU64,
+    later: Arc<bae_gpu::LaterWrites>,
 }
 
 impl UniformRing {
-    fn push(&self, queue: &wgpu::Queue, bytes: &[u8]) -> u32 {
+    fn push(&self, bytes: &[u8]) -> u32 {
         let len = (bytes.len().max(16) as u64).div_ceil(self.align) * self.align;
         loop {
             let at = self.cursor.fetch_add(len, Ordering::Relaxed) % RING_SIZE;
             if at + len <= RING_SIZE {
-                queue.write_buffer(&self.buffer, at, bytes);
+                // The whole slot, so that the next one follows it.
+                let mut slot = bytes.to_vec();
+                slot.resize(len as usize, 0);
+                self.later.push(&self.buffer, at, &slot);
                 return at as u32;
             }
         }
@@ -159,15 +163,14 @@ pub(crate) fn runtime(gpu: &Arc<GpuContext>) -> Arc<Runtime> {
     {
         return rt.clone();
     }
-    let rt = Arc::new_cyclic(|this| {
-        Runtime::new(gpu.device().clone(), gpu.queue().clone(), this.clone())
-    });
+    let rt = Arc::new_cyclic(|this| Runtime::new(gpu, this.clone()));
     list.push((Arc::downgrade(gpu), rt.clone()));
     rt
 }
 
 impl Runtime {
-    fn new(device: wgpu::Device, queue: wgpu::Queue, this: Weak<Runtime>) -> Self {
+    fn new(gpu: &GpuContext, this: Weak<Runtime>) -> Self {
+        let (device, queue) = (gpu.device().clone(), gpu.queue().clone());
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bae.effects.uniform_ring"),
             size: RING_SIZE,
@@ -204,6 +207,7 @@ impl Runtime {
                 buffer,
                 align,
                 cursor: AtomicU64::new(0),
+                later: gpu.later_writes().clone(),
             },
             placeholder,
             linear: OnceLock::new(),
@@ -237,7 +241,13 @@ impl Runtime {
 
     /// Writes `bytes` into a ring slot; returns its dynamic offset.
     pub fn uniform(&self, bytes: &[u8]) -> u32 {
-        self.ring.push(&self.queue, bytes)
+        self.ring.push(bytes)
+    }
+
+    /// Submits commands recorded outside a frame's encoder.
+    pub fn submit(&self, commands: wgpu::CommandBuffer) {
+        self.ring.later.flush(&self.queue);
+        self.queue.submit([commands]);
     }
 
     /// Uniform ring binding for a pipeline with a dynamic viewport offset.
