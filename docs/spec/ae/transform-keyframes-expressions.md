@@ -320,19 +320,28 @@ Conventions used in this file (apply to every item unless an item says otherwise
 ### AE-ANI-017 · Parent assignment compensation (指定父级时的变换补偿)
 
 - **What it does:** When a parent is assigned or removed, AE rewrites the child's transform so it stays visually where it was at the current time.
-- **Exact semantics:**
+- **Exact semantics** (AE 26.2.1, 65 set-ups compared value by value):
 
   ```
-  on set_parent(child, P_new) at comp time t:          // default (no modifier)
-      W  = world(child, t)                              // with the old parent
-      L' = inverse(world(P_new, t)) * W                 // desired new local matrix
-      decompose L' into position, scale, rotation (2D) or position, scale, orientation/rotation (3D)
-      apply the same correction to every keyframe of Position, Scale, Rotation using the parent's
-      matrix at time t (a static re-basing, not per-keyframe-time)   // UNVERIFIED: AE re-bases all keys with the CTI matrix
+  D = inverse(world(P_new, t)) * world(P_old, t)       // t: the current time, for every keyframe
+  if world(P_old) or world(P_new) is singular: nothing changes
+  Position, Point of Interest:  p' = D p; spatial handles h' = lin(D) h; speeds stay
+  2D child:  M = lin(D); if det(M) < 0: M = M * diag(-1, 1)      // f = -1, else f = 1
+             M = R(d) * [a s; 0 b]                                // the slant s is dropped
+             Rotation  r' = d + f r
+             Scale     x' = f k x, y' = (a b / k) y, k = |(a cos r, b sin r)|
+  3D child:  M = lin(D); if det(M) < 0: M = -M                    // f = -1, else f = 1
+             M = Q * U                                            // Q a turn, U upper triangular
+             Orientation  O' = Q * O (as angles from 0 to 360); X, Y, Z Rotation stay
+             Scale     s'_i = f s_i * diag(U')_i, diag(U) * O * Rx Ry Rz = Q' * U'
   ```
 
-  - Anchor Point is never changed. Opacity is never changed.
-  - If L' contains skew (non-uniform parent scale + rotation), the decomposition cannot be exact; the child's look changes. UNVERIFIED: AE keeps scale/rotation from a polar decomposition and accepts the error.
+  - `r` and `O Rx Ry Rz` are the child's own at the time of the scale keyframe; Scale's speeds change like its values.
+  - Separated X, Y and Z Position: each keyframe of one goes by where the others are at its time; one without keyframes stays without.
+  - A 2D child takes 3D parents as 2D (AE-ANI-016). For a 3D child of a 2D parent, D takes the parent to scale z by `sqrt(|sx sy|)`, though it does not when drawn: the child's depth can change.
+  - Cameras and lights: Orientation turns only without a point of interest (one-node camera, point and ambient light). A layer oriented along its path keeps its rotation.
+  - Anchor Point and Opacity are never changed. Deleting the parent does the same as removing it.
+  - BAE differs in one thing: in a mirrored 2D space it turns Rotation's speeds round, too, so that the motion stays the same (AE keeps their sign).
   - Modifier variant (Alt/Option while choosing the parent): no compensation; the child's existing local values are reinterpreted in the new parent space (it "jumps"). See project-comp-layers.md, Parenting, for the exact modifier mapping.
 - **Priority:** P0
 - **Owner:** bae-motion (+ bae-anim)

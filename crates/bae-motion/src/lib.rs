@@ -111,6 +111,7 @@ pub mod project_settings;
 pub mod proxy;
 pub mod puppet;
 pub mod query;
+mod reparent;
 pub mod replace_source;
 pub mod roto;
 pub mod scene_edit;

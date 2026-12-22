@@ -3462,3 +3462,307 @@ fn puppet_pins_go_from_effect_to_effect() {
     assert_eq!(into(&b), Some(bones));
     assert_eq!(into(&none), None);
 }
+
+/// What After Effects 26.2.1 makes of a layer's values when it gets a parent:
+/// (parent, child, child under it), each `attribute=numbers`.
+#[test]
+fn a_new_parent_changes_a_layers_values_as_in_ae() {
+    const TILTED: &str = "three_d position=300,200,50 anchor_point=10,20,5 rotation_x=20 \
+        rotation_y=30 rotation=40 orientation=10,0,50";
+    const CHILD: &str = "position=500,400,0 rotation=10 scale=80,120,100";
+    const CHILD_3D: &str = "three_d position=500,400,-30 rotation_x=5 rotation_y=15 rotation=25 \
+        orientation=0,20,0 scale=80,120,100";
+    let three = |scale: &str| format!("{TILTED} scale={scale}");
+    let cases: [(&str, String, &str, &str); 12] = [
+        (
+            "turned and scaled",
+            "position=300,200,0 anchor_point=10,20,0 rotation=30 scale=150,150,100".into(),
+            CHILD,
+            "position=192.1367,68.8034,0 rotation=-20 scale=53.3333,80,100",
+        ),
+        (
+            "slanting",
+            "position=300,200,0 rotation=30 scale=200,50,100".into(),
+            "position=500,400,0 rotation=20",
+            "rotation=-46.5868 scale=107.1026,93.3684,100",
+        ),
+        (
+            "mirrored",
+            "position=300,200,0 rotation=15 scale=-100,100,100".into(),
+            CHILD,
+            "rotation=5 scale=-80,120,100",
+        ),
+        (
+            "mirrored in y",
+            "position=300,200,0 rotation=15 scale=100,-100,100".into(),
+            CHILD,
+            "rotation=-175 scale=-80,120,100",
+        ),
+        (
+            "squashed flat",
+            "position=300,200,0 scale=0,100,100".into(),
+            CHILD,
+            CHILD,
+        ),
+        (
+            "3D",
+            three("150,150,150"),
+            CHILD_3D,
+            "position=122.0707,-136.8853,40.0307 rotation=25 rotation_x=5 rotation_y=15 \
+             orientation=346.4564,359.0639,261.9830 scale=53.3333,80,66.6667",
+        ),
+        (
+            "3D and slanting",
+            three("200,50,100"),
+            CHILD_3D,
+            "position=94.0531,-450.6559,57.5460 rotation=25 \
+             orientation=1.8011,3.1841,266.4403 scale=115.3660,67.2221,123.7888",
+        ),
+        (
+            "3D and mirrored",
+            three("-100,100,100"),
+            CHILD_3D,
+            "orientation=166.4564,359.0639,261.9830 scale=-80,-120,-100",
+        ),
+        (
+            "2D in a 3D one",
+            three("150,150,150"),
+            CHILD,
+            "position=197.8443,36.4342,0 rotation=-30 scale=53.3333,80,100",
+        ),
+        (
+            "3D in a 2D one",
+            "position=300,200,0 anchor_point=10,20,0 rotation=30 scale=150,150,100".into(),
+            CHILD_3D,
+            "position=192.1367,68.8034,-20 orientation=10.3141,17.2294,328.4333 \
+             scale=53.3333,80,66.6667",
+        ),
+        (
+            "a camera that looks at a point",
+            three("150,150,150"),
+            "camera position=500,200,-900 point_of_interest=400,300,0",
+            "position=-28.7006,-438.0072,-450.6539 \
+             point_of_interest=65.8198,-62.1058,16.9494 orientation=0,0,0",
+        ),
+        (
+            "a camera that does not",
+            three("150,150,150"),
+            "camera one_node position=500,200,-900 rotation_y=12",
+            "position=-28.7006,-438.0072,-450.6539 rotation_y=12 \
+             orientation=326.6493,1.8534,262.1432",
+        ),
+    ];
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let make = |fx: &mut Fx, what: &str| {
+        let kind = match what.starts_with("camera") {
+            true => "camera",
+            false => "solid",
+        };
+        let layer = fx.layer(&comp, kind, json!({}));
+        for part in what.split_whitespace() {
+            let (attr, value) = match part.split_once('=') {
+                Some((attr, v)) => {
+                    let n: Vec<f64> = v.split(',').map(|n| n.parse().unwrap()).collect();
+                    let value = match n[..] {
+                        [x, y, z] => Value::Vec3([x, y, z]),
+                        _ => Value::Float(n[0]),
+                    };
+                    (format!("transform:{attr}"), value)
+                }
+                None if part == "three_d" => (part.to_owned(), Value::Bool(true)),
+                None if part == "one_node" => ("auto_orient".to_owned(), Value::Enum("off".into())),
+                None => continue,
+            };
+            fx.run(
+                "attr.set",
+                json!({"path": layer, "attr": attr, "value": value}),
+            );
+        }
+        layer
+    };
+    for (name, parent, child, after) in cases {
+        let (parent, layer) = (make(&mut fx, &parent), make(&mut fx, child));
+        fx.run(
+            "layer.set_parent",
+            json!({"layers": [layer], "parent": parent}),
+        );
+        let want = make(&mut fx, after);
+        for part in after.split_whitespace().filter(|p| p.contains('=')) {
+            let attr = format!("transform:{}", part.split_once('=').unwrap().0);
+            let [got, want] = [&layer, &want].map(|l| match fx.value(l, &attr) {
+                Some(Value::Vec3(v)) => v,
+                Some(Value::Float(v)) => [v, 0.0, 0.0],
+                other => panic!("{name}: {attr} is {other:?}"),
+            });
+            let off = got.iter().zip(want).map(|(a, b)| (a - b).abs());
+            assert!(
+                off.fold(0.0, f64::max) < 2e-3,
+                "{name}: {attr} {got:?}, in AE {want:?}"
+            );
+        }
+    }
+}
+
+/// Keyframes: each scale goes by the rotation at its time, X and Y Position by
+/// each other (AE 26.2.1).
+#[test]
+fn a_new_parent_changes_keyframes_as_in_ae() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let set = |fx: &mut Fx, l: &PrimPath, attr: &str, v: Value| {
+        fx.run("attr.set", json!({"path": l, "attr": attr, "value": v}));
+    };
+    let key = |fx: &mut Fx, l: &PrimPath, attr: &str, t: i64, v: Value| {
+        if t == 0 {
+            let params = json!({"path": l, "attr": attr, "animated": true, "time": 0});
+            fx.run("attr.set_animated", params);
+        }
+        let params = json!({"path": l, "attr": attr, "time": t * SEC, "value": v});
+        fx.run("attr.set_at", params);
+    };
+    let parent = fx.layer(&comp, "null", json!({}));
+    set(
+        &mut fx,
+        &parent,
+        "transform:anchor_point",
+        Value::Vec3([0.0; 3]),
+    );
+    set(
+        &mut fx,
+        &parent,
+        "transform:position",
+        Value::Vec3([300.0, 200.0, 0.0]),
+    );
+    set(&mut fx, &parent, "transform:rotation", Value::Float(30.0));
+    set(
+        &mut fx,
+        &parent,
+        "transform:scale",
+        Value::Vec3([200.0, 50.0, 100.0]),
+    );
+    let l = fx.layer(&comp, "solid", json!({}));
+    for (t, r, s) in [(0, 20.0, [100.0; 3]), (1, 70.0, [80.0, 120.0, 100.0])] {
+        key(&mut fx, &l, "transform:rotation", t, Value::Float(r));
+        key(&mut fx, &l, "transform:scale", t, Value::Vec3(s));
+    }
+    fx.run("layer.set_parent", json!({"layers": [l], "parent": parent}));
+    let keys = |fx: &Fx, l: &PrimPath, attr: &str| -> Vec<Vec<f64>> {
+        let spec = query::attr_spec(&fx.stage, l, attr).unwrap();
+        let values = spec.keyframes.values().map(|k| match &k.value {
+            Value::Vec3(v) => v.to_vec(),
+            v => vec![v.as_f64().unwrap()],
+        });
+        values.collect()
+    };
+    let close = |got: Vec<Vec<f64>>, want: &[&[f64]]| {
+        let same = |a: &Vec<f64>, b: &&[f64]| a.iter().zip(*b).all(|(a, b)| (a - b).abs() < 2e-3);
+        assert!(
+            got.len() == want.len() && got.iter().zip(want).all(|(a, b)| same(a, b)),
+            "{got:?}"
+        );
+    };
+    close(
+        keys(&fx, &l, "transform:rotation"),
+        &[&[-46.5868], &[3.4132]],
+    );
+    close(
+        keys(&fx, &l, "transform:scale"),
+        &[&[107.1026, 93.3684, 100.0], &[75.1536, 127.7385, 100.0]],
+    );
+    // The parent of the first case above; X keyed at 0 and 1 s, Y at 0 and 2 s.
+    set(
+        &mut fx,
+        &parent,
+        "transform:anchor_point",
+        Value::Vec3([10.0, 20.0, 0.0]),
+    );
+    set(
+        &mut fx,
+        &parent,
+        "transform:scale",
+        Value::Vec3([150.0, 150.0, 100.0]),
+    );
+    let l = fx.layer(&comp, "solid", json!({}));
+    fx.run(
+        "transform.separate_dimensions",
+        json!({"layers": [l], "separated": true}),
+    );
+    for (attr, t, v) in [
+        ("x", 0, 500.0),
+        ("x", 1, 100.0),
+        ("y", 0, 400.0),
+        ("y", 2, 50.0),
+    ] {
+        key(
+            &mut fx,
+            &l,
+            &format!("transform:position_{attr}"),
+            t,
+            Value::Float(v),
+        );
+    }
+    fx.run("layer.set_parent", json!({"layers": [l], "parent": parent}));
+    close(
+        keys(&fx, &l, "transform:position_x"),
+        &[&[192.1367], &[-97.1367]],
+    );
+    close(
+        keys(&fx, &l, "transform:position_y"),
+        &[&[68.8034], &[0.0641]],
+    );
+}
+
+/// 3D turned off: what only a 3D layer has is gone (AE 26.2.1), not kept for
+/// the next time.
+#[test]
+fn a_layer_no_longer_3d_loses_its_depth() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let l = fx.layer(&comp, "solid", json!({}));
+    let switch = |fx: &mut Fx, on: bool| {
+        let params = json!({"layers": [l], "attr": "three_d", "value": Value::Bool(on)});
+        fx.run("layer.set_attr", params);
+    };
+    switch(&mut fx, true);
+    for (attr, v) in [
+        ("transform:position", Value::Vec3([500.0, 400.0, -30.0])),
+        ("transform:anchor_point", Value::Vec3([10.0, 20.0, 30.0])),
+        ("transform:scale", Value::Vec3([80.0, 120.0, 70.0])),
+        ("transform:orientation", Value::Vec3([0.0, 20.0, 0.0])),
+        ("transform:rotation_y", Value::Float(15.0)),
+        ("transform:rotation", Value::Float(25.0)),
+        ("material:ambient", Value::Float(40.0)),
+    ] {
+        fx.run("attr.set", json!({"path": l, "attr": attr, "value": v}));
+    }
+    let animated = json!({"path": l, "attr": "transform:rotation_x", "animated": true, "time": 0});
+    fx.run("attr.set_animated", animated);
+    let key = json!({"path": l, "attr": "transform:rotation_x", "time": SEC, "value": Value::Float(50.0)});
+    fx.run("attr.set_at", key);
+    switch(&mut fx, false);
+    switch(&mut fx, true);
+    let vec = |attr: &str| fx.value(&l, attr);
+    assert_eq!(
+        vec("transform:position"),
+        Some(Value::Vec3([500.0, 400.0, 0.0]))
+    );
+    assert_eq!(
+        vec("transform:anchor_point"),
+        Some(Value::Vec3([10.0, 20.0, 0.0]))
+    );
+    assert_eq!(
+        vec("transform:scale"),
+        Some(Value::Vec3([80.0, 120.0, 100.0]))
+    );
+    assert_eq!(vec("transform:rotation"), Some(Value::Float(25.0)));
+    let view = fx.stage.prim(&l).unwrap();
+    for gone in [
+        "transform:orientation",
+        "transform:rotation_x",
+        "transform:rotation_y",
+        "material:ambient",
+    ] {
+        assert!(view.attr(gone).is_none(), "{gone}");
+    }
+}

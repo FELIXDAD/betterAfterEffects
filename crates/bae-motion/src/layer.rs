@@ -1,7 +1,7 @@
 //! Layer commands: `layer.create`, `layer.reorder`, `layer.duplicate`, `layer.split`,
 //! `layer.trim`, `layer.set_parent`, `layer.set_attr`.
 
-use bae_anim::glam::{DMat4, DVec3};
+use bae_anim::glam::DVec3;
 use bae_model::{
     AttrSpec, Command, CommandError, Keyframe, LayerKind, ModelError, Op, PrimPath, PrimType,
     Stage, TextDocument, Time, Transaction, Value,
@@ -1155,15 +1155,6 @@ fn parent_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
         .filter(|p| query::is_layer(stage, p))
 }
 
-/// 2D part of a transform: rotation (degrees) and axis scales.
-fn decompose(m: &DMat4) -> (f64, [f64; 2]) {
-    let (a, b, c, d) = (m.x_axis.x, m.x_axis.y, m.y_axis.x, m.y_axis.y);
-    let sx = (a * a + b * b).sqrt();
-    let det = a * d - b * c;
-    let sy = if sx > 0.0 { det / sx } else { 0.0 };
-    (b.atan2(a).to_degrees(), [sx, sy])
-}
-
 fn map_values(spec: &mut AttrSpec, mut f: impl FnMut(&Value) -> Option<Value>) {
     if let Some(v) = spec.value.as_ref().and_then(&mut f) {
         spec.value = Some(v);
@@ -1212,21 +1203,17 @@ impl Command for SetParent {
         } else {
             None
         };
-        let world = |path: &Option<PrimPath>| -> DMat4 {
-            match (path, &evaluated) {
-                (Some(path), Some(e)) => e.layer(path).map_or(DMat4::IDENTITY, |l| l.world_matrix),
-                _ => DMat4::IDENTITY,
-            }
-        };
-        let new_world = world(&p.parent);
         for layer in &p.layers {
             let old_parent = parent_of(tx.stage(), layer);
             if old_parent == p.parent {
                 continue;
             }
-            if evaluated.is_some() {
-                let delta = new_world.inverse() * world(&old_parent);
-                compensate(tx, layer, &delta)?;
+            if let Some(e) = &evaluated
+                && let Some(l) = e.layer(layer)
+            {
+                let at = |parent: &Option<PrimPath>| e.layer(parent.as_ref()?);
+                let (old, new) = (at(&old_parent), at(&p.parent));
+                crate::reparent::keep_in_place(tx, l, old, new, p.time)?;
             }
             if let (true, Some(parent)) = (p.move_to_parent, &p.parent) {
                 move_to(tx, layer, parent, p.time)?;
@@ -1284,65 +1271,6 @@ fn move_to(
         _ => None,
     });
     write_attr(tx, layer, POSITION, position)
-}
-
-/// Rewrite a layer's position, rotation and scale (static values and keyframes) by
-/// the parent-space change `delta`, so the layer stays where it is on screen.
-fn compensate(
-    tx: &mut Transaction<'_>,
-    layer: &PrimPath,
-    delta: &DMat4,
-) -> Result<(), CommandError> {
-    if delta.abs_diff_eq(DMat4::IDENTITY, 1e-12) {
-        return Ok(());
-    }
-    let (d_rot, d_scale) = decompose(delta);
-    let stage = tx.stage();
-    let view = stage
-        .prim(layer)
-        .ok_or_else(|| ModelError::NoSuchPrim(layer.clone()))?;
-    let spec_or_default = |attr: &str| -> AttrSpec {
-        view.attr(attr).cloned().unwrap_or_else(|| AttrSpec {
-            value: query::static_value(&view, attr),
-            ..Default::default()
-        })
-    };
-    let mut position = spec_or_default("transform:position");
-    let mut rotation = spec_or_default("transform:rotation");
-    let mut scale = spec_or_default("transform:scale");
-    map_values(&mut position, |v| match v {
-        Value::Vec3(p) => {
-            let q = delta.transform_point3(DVec3::from_array(*p));
-            Some(Value::Vec3(q.to_array()))
-        }
-        Value::Vec2(p) => {
-            let q = delta.transform_point3(DVec3::new(p[0], p[1], 0.0));
-            Some(Value::Vec2([q.x, q.y]))
-        }
-        _ => None,
-    });
-    // Spatial tangents rotate and scale with the path.
-    for k in position.keyframes.values_mut() {
-        for t in [&mut k.spatial_in, &mut k.spatial_out]
-            .into_iter()
-            .flatten()
-        {
-            let v = delta.transform_vector3(DVec3::from_array(*t));
-            *t = v.to_array();
-        }
-    }
-    map_values(&mut rotation, |v| {
-        v.as_f64().map(|r| Value::Float(r + d_rot))
-    });
-    map_values(&mut scale, |v| match v {
-        Value::Vec3(s) => Some(Value::Vec3([s[0] * d_scale[0], s[1] * d_scale[1], s[2]])),
-        Value::Vec2(s) => Some(Value::Vec2([s[0] * d_scale[0], s[1] * d_scale[1]])),
-        _ => None,
-    });
-    write_attr(tx, layer, "transform:position", position)?;
-    write_attr(tx, layer, "transform:rotation", rotation)?;
-    write_attr(tx, layer, "transform:scale", scale)?;
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -1730,6 +1658,9 @@ impl Command for SetLayerAttr {
         for l in &p.layers {
             tx.stage().require_prim(l)?;
             let in_comp = crate::effect::effects_in_comp_space(tx.stage(), l);
+            if p.attr == "three_d" && p.value.as_bool() == Some(false) {
+                flatten(tx, l)?;
+            }
             set(tx, l, &p.attr, p.value.clone())?;
             if p.attr == "collapse_transformation" {
                 crate::source_size::collapsed(tx, l, in_comp)?;
@@ -1740,6 +1671,72 @@ impl Command for SetLayerAttr {
         }
         Ok(())
     }
+}
+
+/// What turning 3D off takes from a layer (AE 26.2.1): its depth, Orientation,
+/// X and Y Rotation, Geometry and Material Options, keyframes and expressions
+/// included, and a text's Per-character 3D. Turned on again it starts anew.
+fn flatten(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<(), CommandError> {
+    let view = tx.stage().require_prim(layer)?;
+    let is_3d = query::static_value(&view, "three_d").and_then(|v| v.as_bool());
+    if is_3d != Some(true) {
+        return Ok(());
+    }
+    let own = |a: &&str| {
+        a.starts_with("material:")
+            || a.starts_with("geometry:")
+            || matches!(
+                *a,
+                "transform:orientation"
+                    | "transform:rotation_x"
+                    | "transform:rotation_y"
+                    | "transform:position_z"
+            )
+    };
+    let gone: Vec<String> = view
+        .attr_names()
+        .into_iter()
+        .filter(own)
+        .map(str::to_owned)
+        .collect();
+    let depths = [
+        ("transform:position", 0.0),
+        ("transform:anchor_point", 0.0),
+        ("transform:scale", 100.0),
+    ];
+    let mut edited = Vec::new();
+    for (attr, depth) in depths {
+        let Some(mut spec) = view.attr(attr).cloned() else {
+            continue;
+        };
+        map_values(&mut spec, |v| match v {
+            Value::Vec3([x, y, _]) => Some(Value::Vec3([*x, *y, depth])),
+            _ => None,
+        });
+        for k in spec.keyframes.values_mut() {
+            for t in [&mut k.spatial_in, &mut k.spatial_out]
+                .into_iter()
+                .flatten()
+            {
+                t[2] = 0.0;
+            }
+        }
+        edited.push((attr, spec));
+    }
+    crate::text_outlines::PerCharacter3d.run(
+        tx,
+        crate::text_outlines::PerCharacter3dParams {
+            layers: vec![layer.clone()],
+            enabled: Some(false),
+        },
+    )?;
+    for attr in gone {
+        write_attr(tx, layer, &attr, AttrSpec::default())?;
+    }
+    for (attr, spec) in edited {
+        write_attr(tx, layer, attr, spec)?;
+    }
+    Ok(())
 }
 
 pub struct SoloOnly;
