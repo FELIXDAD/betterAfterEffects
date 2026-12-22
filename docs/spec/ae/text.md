@@ -1309,16 +1309,19 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 ### AE-TXT-074 · Randomize Order and Random Seed (随机排序 / 随机植入)
 
 - **What it does:** Applies the range selection to units in a pseudo-random order.
-- **Exact semantics:**
+- **Exact semantics** (measured in AE 26.2.1 on 2026-12-22):
   ```
-  perm = seeded permutation of [0, N)  // AE algorithm proprietary
-  value(unit i) = F_shape(perm[i])     // the shape is evaluated at the permuted position
-  seed = RandomSeed != 0 ? RandomSeed : f(animator group identity)   // seed 0 = derived from the animator group, so duplicated animators randomize differently
+  start  = the start for the Random Seed (rounded to a whole number, 0–10000)
+           seed 0: for the selector's place (its animator's number, its own number in it)
+  n[0]   = start;  n[i+1] = n[i] * 1664525 + 1013904223  (mod 2^32)      // one number for each unit
+  order  = the units by their number, largest first
+  value(unit i) = F_shape(order[i])                                      // the shape is evaluated at the unit it stands in for
   ```
-  - The permutation is stable over time (does not change per frame) and depends on N (changing the text reshuffles).
+  - One more unit joins the order without moving the others. The order does not depend on time, the layer, its name or the comp. Only seed 0 depends on the animator and selector, so two animators with seed 0 differ; every other seed gives the same order everywhere.
+  - The generator is the one behind `random()` in expressions. How AE gets from a seed to its start is not known (the usual hashes do not fit), so the starts are a table, `crates/bae-anim/src/random_order.bin`: the 10001 seeds, then seed 0 of the first 32 animators' first 8 selectors. They follow from what AE draws: with Shape = Ramp Up over 100 characters, each character's fill shows the unit it got, and only one start gives that order (lattice reduction on the generator, then checked against the whole order: all 10257 come out exactly).
 - **Priority:** P1
 - **Owner:** bae-text
-- **Notes:** lottie-web uses `Math.random()` (non-deterministic) and Skottie a fixed mt19937 seed 42, so neither reproduces AE's order. BAE decision: Fisher–Yates with a PCG32 seeded by `(seed, N)` (seed 0 → stable hash of the animator's persistent ID); document that orders differ from AE. Random Seed matchName `ADBE Text Random Seed`.
+- **Notes:** lottie-web uses `Math.random()` (non-deterministic) and Skottie a fixed mt19937 seed 42, so neither reproduces AE's order. matchNames `ADBE Text Randomize Order`, `ADBE Text Random Seed` (keyframable in AE).
 
 ### AE-TXT-075 · Wiggly Selector (摆动选择器)
 
