@@ -12,9 +12,9 @@
 use bae_model::BezierPath;
 use kurbo::{BezPath, PathEl, Point, Vec2};
 
-/// `[x, y]` as a point.
+/// `[x, y]` as a point ([`bae_model::drawable`]).
 pub fn point(a: [f64; 2]) -> Point {
-    Point::new(a[0], a[1])
+    Point::new(bae_model::drawable(a[0]), bae_model::drawable(a[1]))
 }
 
 /// A point or vector as `[x, y]`.
@@ -27,7 +27,7 @@ pub fn xy(p: impl Into<(f64, f64)>) -> [f64; 2] {
 fn segment(path: &BezierPath, i: usize, j: usize) -> (Point, Point, Point, Point) {
     let v = |k: usize| point(path.vertices[k]);
     let tangent =
-        |list: &[[f64; 2]], k: usize| list.get(k).map_or(Vec2::ZERO, |t| Vec2::new(t[0], t[1]));
+        |list: &[[f64; 2]], k: usize| list.get(k).map_or(Vec2::ZERO, |t| point(*t).to_vec2());
     let p0 = v(i);
     let p3 = v(j);
     let c1 = p0 + tangent(&path.out_tangents, i);

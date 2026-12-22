@@ -160,7 +160,9 @@ impl SpatialSegment {
     /// Curve parameter at arc length `s` (clamped to the segment).
     pub(crate) fn param_at_length(&self, s: f64) -> f64 {
         let len = self.length();
-        if len <= 0.0 || s <= 0.0 {
+        // Points of a damaged project can be infinite: then there is no
+        // length, and nothing to look up.
+        if !len.is_finite() || s.is_nan() || len <= 0.0 || s <= 0.0 {
             return 0.0;
         }
         if s >= len {
@@ -170,10 +172,7 @@ impl SpatialSegment {
             return s / len;
         }
         // Interval containing s, then Newton on u with the interval as a bracket.
-        let i = match self
-            .table
-            .binary_search_by(|v| v.partial_cmp(&s).expect("finite"))
-        {
+        let i = match self.table.binary_search_by(|v| v.total_cmp(&s)) {
             Ok(i) => return i as f64 / ARC_INTERVALS as f64,
             Err(i) => i - 1,
         };
@@ -250,6 +249,19 @@ mod tests {
                 let u = solve_monotonic_x(x1, x2, 1.0, x);
                 let back = cubic(0.0, x1, x2, 1.0, u);
                 assert!((back - x).abs() < 1e-10, "{x1} {x2} {x}: {back}");
+            }
+        }
+    }
+
+    /// A damaged project: no panic, the segment's start.
+    #[test]
+    fn a_segment_to_nowhere_has_no_length() {
+        for far in [f64::INFINITY, f64::NAN, 1e300] {
+            let seg = SpatialSegment::new([1.0; 3], [far, 0.0, 0.0], [2.0; 3], [3.0; 3]);
+            for s in [0.0, 0.5, 100.0, far] {
+                let u = seg.param_at_length(s);
+                assert!((0.0..=1.0).contains(&u), "{far} {s}: {u}");
+                seg.point_at_length(s);
             }
         }
     }
