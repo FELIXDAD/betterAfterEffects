@@ -73,8 +73,8 @@ pub fn prepare_distribution(gpu: &GpuContext) {
 }
 
 pub(super) struct Matcher {
-    /// The scores of every place, and the peak between them.
-    stages: [wgpu::ComputePipeline; 2],
+    /// [`STAGES`].
+    stages: [wgpu::ComputePipeline; 6],
     layout: wgpu::BindGroupLayout,
     /// Buffers and bindings reused from frame to frame (one analysis runs
     /// at a time).
@@ -94,10 +94,23 @@ struct Slot {
     params: wgpu::Buffer,
     scores: wgpu::Buffer,
     peak: wgpu::Buffer,
+    /// A large region and its feature by blocks.
+    small: wgpu::Buffer,
     /// Bindings by (reference, current) texture: the analysed
     /// frames come from a few reused textures.
     groups: Vec<(wgpu::Texture, wgpu::Texture, wgpu::BindGroup)>,
 }
+
+/// Passes in their order: for a large region the search by blocks, and then
+/// around its best place; for all others every place; the peak between them.
+const STAGES: [&str; 6] = [
+    "shrink",
+    "correlate_far",
+    "peak_far",
+    "correlate_near",
+    "correlate",
+    "peak",
+];
 
 /// Regions analysed in one submission at most.
 const MAX_REGIONS: usize = 8;
@@ -119,6 +132,62 @@ pub(super) struct Options {
     pub enhance: u32,
     pub field: u32,
     pub radius: u32,
+}
+
+/// Pairs of pixels compared in one submission at most, a few milliseconds:
+/// Windows resets a GPU that takes two seconds for one.
+const MOST_WORK: u64 = 64 << 20;
+/// Work submitted at most before the GPU has done it: the app draws after it.
+const MOST_AHEAD: u64 = 4 * MOST_WORK;
+
+/// How many pixels apart a region is searched first: a large one by blocks,
+/// or a frame would take seconds (300 by 300 pixels searched in 1500 by 1000).
+fn step(feature: [u32; 2], grid: [u32; 2]) -> u32 {
+    let pairs = pairs(feature, grid);
+    let mut step = 1;
+    let most = feature[0].min(feature[1]) / 4;
+    if pairs > MOST_WORK {
+        while pairs / u64::from(step).pow(4) > 24 << 20 && 2 * step <= most {
+            step *= 2;
+        }
+    }
+    step
+}
+fn pairs(feature: [u32; 2], grid: [u32; 2]) -> u64 {
+    feature.into_iter().chain(grid).map(u64::from).product()
+}
+
+/// One pass over a region: rows of places from `first`, and its work.
+struct Part {
+    region: usize,
+    first: u32,
+    tiles: [u32; 2],
+    work: u64,
+}
+/// A search of `grid` places in parts of at most [`MOST_WORK`].
+fn parts(region: usize, grid: [u32; 2], work: u64) -> impl Iterator<Item = Part> {
+    let rows = grid[1].div_ceil(8);
+    let count = work.div_ceil(MOST_WORK).clamp(1, rows.into()) as u32;
+    let each = rows.div_ceil(count);
+    (0..rows).step_by(each as usize).map(move |first| {
+        let rows_here = each.min(rows - first);
+        Part {
+            region,
+            first: 8 * first,
+            tiles: [grid[0].div_ceil(8), rows_here],
+            work: work * u64::from(rows_here) / u64::from(rows),
+        }
+    })
+}
+
+/// Waits until the GPU has done all that is submitted.
+fn settle(gpu: &GpuContext) -> Result<(), String> {
+    let (tx, done) = std::sync::mpsc::channel();
+    gpu.queue().on_submitted_work_done(move || {
+        let _ = tx.send(());
+    });
+    gpu.wait_until(|| done.try_recv().is_ok())
+        .map_err(|e| e.to_string())
 }
 
 /// Regions being matched.
@@ -159,6 +228,7 @@ impl Matcher {
                 entry(2, buffer(wgpu::BufferBindingType::Uniform)),
                 entry(3, storage),
                 entry(4, storage),
+                entry(5, storage),
             ],
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -177,21 +247,25 @@ impl Matcher {
             })
         };
         Self {
-            stages: ["correlate", "peak"].map(build),
+            stages: STAGES.map(build),
             layout,
             state: Mutex::default(),
         }
     }
 
-    /// Slot `n` with a scores buffer of at least `bytes`.
+    /// Slot `n` with buffers for the scores and the blocks of at least `bytes`.
     fn slot<'s>(
         &self,
         d: &wgpu::Device,
         slots: &'s mut Vec<Slot>,
         n: usize,
-        bytes: u64,
+        bytes: [u64; 2],
     ) -> &'s mut Slot {
-        if slots.get(n).is_none_or(|s| s.scores.size() < bytes) {
+        let held = slots
+            .get(n)
+            .map_or([0; 2], |s| [s.scores.size(), s.small.size()]);
+        if held[0] < bytes[0] || held[1] < bytes[1] {
+            let bytes = [held[0].max(bytes[0]), held[1].max(bytes[1])];
             let buf = |label, size, usage| {
                 d.create_buffer(&wgpu::BufferDescriptor {
                     label: Some(label),
@@ -205,7 +279,8 @@ impl Matcher {
                 64,
                 wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             );
-            let scores = buf("tracking scores", bytes, wgpu::BufferUsages::STORAGE);
+            let scores = buf("tracking scores", bytes[0], wgpu::BufferUsages::STORAGE);
+            let small = buf("tracking blocks", bytes[1], wgpu::BufferUsages::STORAGE);
             let peak = buf(
                 "tracking peak",
                 16,
@@ -215,6 +290,7 @@ impl Matcher {
                 params,
                 scores,
                 peak,
+                small,
                 groups: Vec::new(),
             };
             if n < slots.len() {
@@ -263,6 +339,7 @@ impl Matcher {
             })
         });
         let mut groups = Vec::new();
+        let mut stages: [Vec<Part>; STAGES.len()] = Default::default();
         for (n, r) in regions.iter().enumerate() {
             let f = r.feature.map(|n| n.max(2));
             let search = [r.search[0].max(f[0]), r.search[1].max(f[1])];
@@ -279,6 +356,11 @@ impl Matcher {
                 r.search_center[0] - (grid[0] / 2) as i32,
                 r.search_center[1] - (grid[1] / 2) as i32,
             ];
+            let step = step(f, grid);
+            let cells = f.map(|n| n / step);
+            let far = grid.map(|n| n.div_ceil(step));
+            let mut blocks = u64::from(cells[0]) * u64::from(cells[1]);
+            blocks += u64::from(cells[0] + far[0] - 1) * u64::from(cells[1] + far[1] - 1);
             let words = [
                 r.center[0] as u32,
                 r.center[1] as u32,
@@ -294,11 +376,12 @@ impl Matcher {
                 opts.radius,
                 r.field,
                 opts.field,
-                0,
+                step,
                 0,
             ];
             let data: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
-            let slot = self.slot(d, slots, n, bytes);
+            let blocks = if step > 1 { 16 * blocks } else { 16 };
+            let slot = self.slot(d, slots, n, [bytes, blocks]);
             gpu.queue().write_buffer(&slot.params, 0, &data);
             let cached = slot
                 .groups
@@ -315,6 +398,7 @@ impl Matcher {
                         slot.params.as_entire_binding(),
                         slot.scores.as_entire_binding(),
                         slot.peak.as_entire_binding(),
+                        slot.small.as_entire_binding(),
                     ];
                     let entries: Vec<_> = (0..)
                         .zip(resources)
@@ -334,17 +418,59 @@ impl Matcher {
                 }
             };
             let group = &slot.groups[at].2;
-            groups.push((group.clone(), grid.map(|n| n.div_ceil(8))));
+            // To enhance a pixel or to fill in its field takes more of them.
+            let enhanced = if opts.enhance == 0 { 1 } else { 5 };
+            let cost = enhanced * (1 + u64::from(opts.field.max(r.field).min(1)));
+            let one = |region| parts(region, [1; 2], 0);
+            if step > 1 {
+                let region = [cells[0] + far[0] - 1, cells[1] + far[1] - 1];
+                let near = grid.map(|n| n.min(2 * step + 1));
+                let shrunk = cost * pairs(region, [step; 2]);
+                stages[0].extend(parts(n, region, 0).map(|p| Part { work: shrunk, ..p }));
+                stages[1].extend(parts(n, far, pairs(cells, far)));
+                stages[2].extend(one(n));
+                stages[3].extend(parts(n, near, 0).map(|p| Part {
+                    work: cost * pairs(near, [64; 2]),
+                    ..p
+                }));
+            } else {
+                stages[4].extend(parts(n, grid, cost * pairs(f, grid)));
+            }
+            stages[5].extend(one(n));
+            groups.push((group.clone(), data));
         }
         // All regions at once, stage by stage.
         let mut enc = d.create_command_encoder(&Default::default());
-        for (stage, pipeline) in self.stages.iter().enumerate() {
-            let mut pass = enc.begin_compute_pass(&Default::default());
-            pass.set_pipeline(pipeline);
-            for (group, grid) in &groups {
-                let [x, y] = if stage == 0 { *grid } else { [1, 1] };
+        let (mut work, mut ahead) = (0, 0);
+        let mut set = vec![0; groups.len()];
+        for (pipeline, parts) in self.stages.iter().zip(&stages) {
+            for part in parts {
+                let (group, params) = &groups[part.region];
+                let moved = set[part.region] != part.first;
+                if work > 0 && (moved || work + part.work > MOST_WORK) {
+                    let full =
+                        std::mem::replace(&mut enc, d.create_command_encoder(&Default::default()));
+                    gpu.queue().submit([full.finish()]);
+                    ahead += work;
+                    work = 0;
+                    if ahead > MOST_AHEAD {
+                        settle(gpu)?;
+                        ahead = 0;
+                    }
+                }
+                if moved {
+                    set[part.region] = part.first;
+                    let mut params = params.clone();
+                    params[60..64].copy_from_slice(&part.first.to_le_bytes());
+                    let slot = &slots[part.region];
+                    gpu.queue().write_buffer(&slot.params, 0, &params);
+                }
+                let mut pass = enc.begin_compute_pass(&Default::default());
+                pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, group, &[]);
-                pass.dispatch_workgroups(x, y, 1);
+                pass.dispatch_workgroups(part.tiles[0], part.tiles[1], 1);
+                drop(pass);
+                work += part.work.max(1);
             }
         }
         for (n, slot) in slots.iter().take(regions.len()).enumerate() {
@@ -392,5 +518,36 @@ impl Matcher {
         staging.unmap();
         self.state.lock().map_err(|e| e.to_string())?.staging = Some(staging);
         Ok(peaks)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_search_keeps_the_gpu_long() {
+        for (feature, search) in [
+            ([20, 20], [60, 60]),
+            ([300, 300], [1500, 1000]),
+            ([1000, 1000], [3840, 2160]),
+            ([4, 4], [3840, 2160]),
+            ([2000, 10], [3840, 2160]),
+        ] {
+            let grid = [search[0] - feature[0] + 1, search[1] - feature[1] + 1];
+            let step = step(feature, grid);
+            let far = grid.map(|n: u32| n.div_ceil(step));
+            let work = pairs(feature.map(|n| n / step), far);
+            let mut rows = 0;
+            for part in parts(0, far, work) {
+                assert_eq!(part.first, 8 * rows);
+                rows += part.tiles[1];
+                // At least one row of tiles.
+                let row = work / u64::from(far[1].div_ceil(8));
+                assert!(part.work <= MOST_WORK + row, "{feature:?} {search:?}");
+            }
+            assert_eq!(rows, far[1].div_ceil(8));
+        }
+        assert_eq!(step([20, 20], [41, 41]), 1);
     }
 }
