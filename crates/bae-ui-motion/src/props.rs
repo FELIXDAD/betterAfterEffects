@@ -896,9 +896,9 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                 .into_iter()
                 .filter(|n| n.starts_with("param:"))
                 // The Puppet effect's traced outline and AE's meshes are data,
-                // shown as its Mesh group (AE's Auto-traced Shapes has no value).
+                // its Expansion and Density are in its Mesh group.
                 .filter(|n| {
-                    let data = matches!(*n, "param:0006" | "param:0007");
+                    let data = ("param:0004"..="param:0007").contains(n);
                     !(match_name_of == bae_motion::puppet::PUPPET && data)
                 })
                 .collect();
@@ -930,7 +930,7 @@ pub(crate) fn effect_nodes(stage: &Stage, layer: &PrimPath) -> Vec<Node> {
                 })
                 .collect();
             if match_name == bae_motion::puppet::PUPPET {
-                children.extend(puppet_mesh(stage, layer, &e));
+                children.extend(puppet_meshes(stage, layer, &e));
             }
             if match_name == bae_motion::paint::PAINT {
                 children.extend(paint_strokes(stage, layer, &e));
@@ -968,13 +968,49 @@ fn stroke_label(stage: &Stage, stroke: &PrimPath) -> String {
         .unwrap_or(name)
 }
 
-/// The Puppet effect's Mesh 1 group (AE): Deform with the Position, Bend and
-/// Advanced pins, then Overlap and Starch with theirs.
-fn puppet_mesh(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Option<Node> {
-    let pins = bae_motion::puppet::pins_of(stage, effect);
-    if pins.is_empty() {
-        return None;
+/// The Puppet effect's meshes (AE), Mesh 1 unless it is from a project of AE's
+/// with more of them.
+fn puppet_meshes(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Vec<Node> {
+    let mut meshes: Vec<(String, Vec<PrimPath>)> = Vec::new();
+    for pin in bae_motion::puppet::pins_of(stage, effect) {
+        let name = stage
+            .prim(&pin)
+            .and_then(|v| query::static_value(&v, "mesh"))
+            .and_then(|v| v.as_str().filter(|m| !m.is_empty()).map(str::to_owned))
+            .unwrap_or_else(|| "Mesh 1".to_owned());
+        match meshes.iter_mut().find(|(m, _)| *m == name) {
+            Some((_, pins)) => pins.push(pin),
+            None => meshes.push((name, vec![pin])),
+        }
     }
+    let meshes = meshes.iter().enumerate();
+    meshes
+        .map(|(i, (name, pins))| puppet_mesh(stage, layer, effect, i, name, pins))
+        .collect()
+}
+
+/// A mesh: Density and Expansion (BAE has one of each: with the first), Deform
+/// with the pins that hold it, then Overlap and, with the Legacy engine, Starch
+/// with theirs.
+fn puppet_mesh(
+    stage: &Stage,
+    layer: &PrimPath,
+    effect: &PrimPath,
+    index: usize,
+    name: &str,
+    pins: &[PrimPath],
+) -> Node {
+    let id = |group: &str| match index {
+        0 => format!("{layer}#{effect}#{group}"),
+        i => format!("{layer}#{effect}#{group}_{}", i + 1),
+    };
+    let number = |id: u32| Node::Prop {
+        path: effect.clone(),
+        attr: bae_model::effect::param_attr(id),
+        label: crate::effects::param_label_of(bae_motion::puppet::PUPPET, id)
+            .unwrap_or_else(|| tr(["Expansion", "Density"][id as usize - 4]).to_owned()),
+    };
+    let legacy = bae_motion::puppet::is_legacy(stage, effect);
     let kind = |p: &PrimPath| {
         stage
             .prim(p)
@@ -994,13 +1030,15 @@ fn puppet_mesh(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Option<Nod
             })
             .collect(),
     };
+    const HELD: &[(&str, &str)] = &[("pin_type", "Pin Type"), ("position", "Position")];
     // Bend and Advanced pins also turn and scale.
     const TURNED: &[(&str, &str)] = &[
+        ("pin_type", "Pin Type"),
         ("position", "Position"),
         ("scale", "Scale"),
         ("rotation", "Rotation"),
     ];
-    let group = |id: &str, label: &str, kinds: &[&str], attrs: &[(&str, &str)]| {
+    let group = |at: &str, label: &str, kinds: &[&str], attrs: &[(&str, &str)]| {
         let children: Vec<Node> = pins
             .iter()
             .filter(|p| kinds.contains(&kind(p).as_str()))
@@ -1010,47 +1048,61 @@ fn puppet_mesh(stage: &Stage, layer: &PrimPath, effect: &PrimPath) -> Option<Nod
             })
             .collect();
         (!children.is_empty()).then(|| Node::Group {
-            id: format!("{layer}#{effect}#{id}"),
+            id: id(at),
             label: tr(label).to_owned(),
             children,
         })
     };
-    let children: Vec<Node> = [
-        group(
-            "deform",
-            "Deform",
-            &["position", "bend", "advanced"],
-            &[("position", "Position")],
-        ),
-        group(
-            "overlap",
-            "Overlap",
-            &["overlap"],
-            &[
-                ("position", "Position"),
-                ("in_front", "In Front"),
-                ("extent", "Extent"),
-            ],
-        ),
-        group(
-            "starch",
-            "Starch",
-            &["starch"],
-            &[
-                ("position", "Position"),
-                ("amount", "Amount"),
-                ("extent", "Extent"),
-            ],
-        ),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    Some(Node::Group {
-        id: format!("{layer}#{effect}#mesh"),
-        label: format!("{} 1", tr("Mesh")),
-        children,
-    })
+    let shared = match index {
+        0 => vec![number(5), number(4)],
+        _ => Vec::new(),
+    };
+    let children = shared.into_iter().chain(
+        [
+            group(
+                "deform",
+                "Deform",
+                match legacy {
+                    true => &["position", "bend", "advanced"][..],
+                    false => &["position", "starch", "bend", "advanced"][..],
+                },
+                HELD,
+            ),
+            group(
+                "overlap",
+                "Overlap",
+                &["overlap"],
+                &[
+                    ("position", "Position"),
+                    ("in_front", "In Front"),
+                    ("extent", "Extent"),
+                ],
+            ),
+            group(
+                "starch",
+                "Starch",
+                match legacy {
+                    true => &["starch"][..],
+                    false => &[],
+                },
+                &[
+                    ("position", "Position"),
+                    ("amount", "Amount"),
+                    ("extent", "Extent"),
+                ],
+            ),
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    Node::Group {
+        id: id("mesh"),
+        label: match name.strip_prefix("Mesh ") {
+            Some(n) => format!("{} {n}", tr("Mesh")),
+            None => name.to_owned(),
+        },
+        children: children.collect(),
+    }
 }
 
 /// The Paint effect's strokes, newest first (AE): each with its Path, Stroke

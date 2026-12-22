@@ -85,10 +85,12 @@ impl Command for AddPin {
             return Err(fail(format!("unknown pin type `{}`", p.pin_type)));
         }
         let effect = puppet_effect(tx, layer, p.expansion, p.density)?;
+        // The Advanced engine's Starch pins are Puppet Pins of that type.
+        let starch = p.pin_type == "starch" && is_legacy(tx.stage(), &effect);
         // AE: "Puppet Pin 1", "Overlap 1" …, numbered per kind.
         let (base, title) = match p.pin_type.as_str() {
             "overlap" => ("overlap", "Overlap"),
-            "starch" => ("starch", "Starch"),
+            "starch" if starch => ("starch", "Starch"),
             _ => ("pin", "Puppet Pin"),
         };
         let n = (1..)
@@ -107,7 +109,7 @@ impl Command for AddPin {
                 ("in_front", Some(p.in_front.unwrap_or(IN_FRONT))),
                 ("extent", p.extent),
             ],
-            "starch" => [("amount", p.amount), ("extent", p.extent)],
+            "starch" if starch => [("amount", p.amount), ("extent", p.extent)],
             _ => [("in_front", None), ("extent", None)],
         };
         for (attr, v) in own {
@@ -118,8 +120,9 @@ impl Command for AddPin {
         // AE keys a new pin's properties at once: Position, and a Bend or
         // Advanced pin's Rotation and Scale.
         let keyed: &[(&str, Value)] = match p.pin_type.as_str() {
-            "starch" | "overlap" => &[],
-            "position" => &[("position", Value::Vec2(p.at))],
+            "overlap" => &[],
+            "starch" if starch => &[],
+            "position" | "starch" => &[("position", Value::Vec2(p.at))],
             _ => &[
                 ("position", Value::Vec2(p.at)),
                 ("rotation", Value::Float(0.0)),
