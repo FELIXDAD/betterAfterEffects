@@ -490,3 +490,67 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
             .is_empty()
     );
 }
+
+#[test]
+fn camera_search_reaches_fast_motion_on_a_portrait_plate() {
+    let Some(gpu) = shared_context() else {
+        return;
+    };
+    let tracker = super::features::Features::new(gpu.device());
+    let texture = |dy: u32| {
+        let mut pixels = Vec::new();
+        for y in 0u32..768 {
+            for x in 0u32..432 {
+                let seed = (x / 5).wrapping_mul(747796405)
+                    ^ (y.wrapping_sub(dy) / 5).wrapping_mul(2891336453);
+                let value = ((seed ^ (seed >> 15)).wrapping_mul(2246822519) >> 24) as u8;
+                pixels.extend_from_slice(&[value, value, value, 255]);
+            }
+        }
+        create_texture_with_data(
+            &gpu,
+            &wgpu::TextureDescriptor {
+                label: Some("Portrait camera plate"),
+                size: wgpu::Extent3d {
+                    width: 432,
+                    height: 768,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            &pixels,
+        )
+        .unwrap()
+    };
+    let a = texture(0);
+    for (detailed, dy) in [(false, 37), (true, 69)] {
+        let b = texture(dy);
+        let mut ids = Vec::new();
+        let seeds = tracker
+            .measure(&gpu, &a, &a, 0, detailed, &mut ids)
+            .unwrap();
+        let moved = tracker
+            .measure(&gpu, &a, &b, 1, detailed, &mut ids)
+            .unwrap();
+        let hits = moved
+            .iter()
+            .filter(|s| {
+                seeds.iter().any(|p| {
+                    p.id == s.id
+                        && (s.pixel[0] - p.pixel[0]).hypot(s.pixel[1] - p.pixel[1] - dy as f32)
+                            < 0.5
+                })
+            })
+            .count();
+        assert!(
+            hits * 4 > seeds.len() * 3,
+            "{hits}/{} at {dy} px",
+            seeds.len()
+        );
+    }
+}

@@ -4,6 +4,21 @@ use std::collections::BTreeMap;
 
 type Pair = (DVec3, DVec3);
 
+pub(super) fn sample<const N: usize>(len: usize, state: &mut u32) -> [usize; N] {
+    let mut indices = [0; N];
+    for i in 0..N {
+        loop {
+            *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            let index = ((*state as u64 * len as u64) >> 32) as usize;
+            if !indices[..i].contains(&index) {
+                indices[i] = index;
+                break;
+            }
+        }
+    }
+    indices
+}
+
 fn fundamental(pairs: &[Pair], scale: f64) -> Option<DMat3> {
     if pairs.len() < 8 {
         return None;
@@ -27,26 +42,29 @@ fn fundamental(pairs: &[Pair], scale: f64) -> Option<DMat3> {
             })
             .collect()
     };
-    let mut best = vec![];
+    let mut best = fit(pairs).map_or_else(Vec::new, inliers);
     let mut state = 17u32;
-    for _ in 0..64 {
-        let mut indices = Vec::with_capacity(8);
-        while indices.len() < 8 {
-            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            let index = ((state as u64 * pairs.len() as u64) >> 32) as usize;
-            if !indices.contains(&index) {
-                indices.push(index);
-            }
+    for _ in 0..128 {
+        if best.len() == pairs.len() {
+            break;
         }
-        if let Some(f) = fit(&indices.iter().map(|&i| pairs[i]).collect::<Vec<_>>()) {
+        let indices = sample::<8>(pairs.len(), &mut state);
+        if let Some(f) = fit(&indices.map(|i| pairs[i])) {
             let keep = inliers(f);
             if keep.len() > best.len() {
                 best = keep;
             }
-            if best.len() == pairs.len() {
-                break;
-            }
         }
+    }
+    for _ in 0..2 {
+        if best.len() < 8 {
+            return None;
+        }
+        let keep = inliers(fit(&best)?);
+        if keep.len() < best.len() {
+            break;
+        }
+        best = keep;
     }
     (best.len() >= 8).then(|| fit(&best)).flatten()
 }
@@ -72,13 +90,19 @@ pub(super) fn bootstrap(
             .min_by(|&a, &b| {
                 let cost = |z| {
                     essential(z).map_or(f64::MAX, |(_, s, _)| {
-                        (s.x - s.y) / s.x.max(1e-12) + 1e-8 * (z / width).ln().abs()
+                        (s.x - s.y) / s.x.max(1e-12) + 0.006 * (z / width).ln().abs()
                     })
                 };
                 cost(a).total_cmp(&cost(b))
             })
             .unwrap_or(width)
     });
+    // Straight translation and small baselines leave the focal unconstrained.
+    let zoom = if focal.is_none() && !(0.35..=3.).contains(&(zoom / width)) {
+        width
+    } else {
+        zoom
+    };
     let (u, _, v) = essential(zoom)?;
     let w = DMat3::from_cols(DVec3::Y, -DVec3::X, DVec3::Z);
     let origin = Pose::new(zoom);
@@ -129,9 +153,18 @@ pub(super) fn refine(
     scene: &BTreeMap<u32, DVec3>,
     pan: bool,
     zoom: bool,
+    incremental: bool,
 ) -> Option<Pose> {
     let mut damping = 1e-4;
-    for _ in 0..18 {
+    for iteration in 0..15 {
+        let robust = !incremental || iteration >= 3;
+        let rho = |r: f64| {
+            if robust {
+                2. * (1. + r * r / 4.).ln()
+            } else {
+                huber(r)
+            }
+        };
         let mut h = [[0.; 7]; 7];
         let mut g = [0.; 7];
         let mut cost = 0.;
@@ -147,7 +180,11 @@ pub(super) fn refine(
             let xy = p.truncate() / p.z;
             let pixel = xy * pose.zoom;
             let error = obs.xy() - pixel;
-            let weight = (2. / error.length().max(2.)).min(1.);
+            let weight = if robust {
+                1. / (1. + error.length_squared() / 4.)
+            } else {
+                2. / error.length().max(2.)
+            };
             let deriv = |v: DVec3| (v.truncate() - xy * v.z) * (pose.zoom / p.z);
             let axes = [DVec3::X, DVec3::Y, DVec3::Z];
             let mut j = [DVec2::ZERO; 7];
@@ -166,7 +203,7 @@ pub(super) fn refine(
                     h[i][k] += weight * j[i].dot(j[k]);
                 }
             }
-            cost += huber(error.length());
+            cost += rho(error.length());
             count += 1;
         }
         if count < 6 {
@@ -189,13 +226,13 @@ pub(super) fn refine(
             .filter_map(|s| {
                 let &p = scene.get(&s.id)?;
                 pose.pixel(p)?;
-                Some(trial.pixel(p).map_or(1e10, |xy| huber(xy.distance(s.xy()))))
+                Some(trial.pixel(p).map_or(1e10, |xy| rho(xy.distance(s.xy()))))
             })
             .sum();
         if next <= cost {
             pose = trial;
             damping = (damping * 0.3).max(1e-8);
-            if (cost - next).abs() < 1e-7 {
+            if robust && (cost - next).abs() < 1e-6 {
                 break;
             }
         } else {
@@ -208,12 +245,60 @@ fn huber(r: f64) -> f64 {
     if r < 2. { r * r * 0.5 } else { 2. * r - 2. }
 }
 
-pub(super) fn flatten(scene: &mut BTreeMap<u32, DVec3>) {
-    let center = scene.values().sum::<DVec3>() / scene.len() as f64;
-    let normal = DVec3::from_array(math::null_vector(
-        scene.values().map(|p| (*p - center).to_array()),
-    ));
-    for p in scene.values_mut() {
-        *p -= normal * normal.dot(*p - center);
+/// Minimize pixel residuals rather than distances between rays. A missed
+/// observation must not pull a good point away from all the other cameras.
+pub(super) fn adjust_point(
+    cameras: &[Pose],
+    obs: &[(usize, DVec2)],
+    old: Option<DVec3>,
+) -> Option<DVec3> {
+    if obs.len() < 2 {
+        return None;
     }
+    let cost = |p: DVec3| -> f64 {
+        obs.iter()
+            .map(|&(i, xy)| {
+                cameras[i]
+                    .pixel(p)
+                    .map_or(f64::INFINITY, |x| (1. + x.distance_squared(xy) / 4.).ln())
+            })
+            .sum()
+    };
+    let candidate = triangulate(obs.iter().map(|&(i, xy)| (cameras[i], xy)));
+    let (mut p, mut best) = old
+        .into_iter()
+        .chain(candidate)
+        .map(|p| (p, cost(p)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    if !best.is_finite() {
+        return None;
+    }
+    let mut h = DMat3::ZERO;
+    let mut g = DVec3::ZERO;
+    for &(i, xy) in obs {
+        let c = cameras[i];
+        let a = c.quat().conjugate() * (p - c.position());
+        let uv = a.truncate() / a.z;
+        let residual = xy - uv * c.zoom;
+        let w = 1. / (1. + residual.length_squared() / 4.);
+        for (axis, error) in [
+            (DVec3::new(1., 0., -uv.x), residual.x),
+            (DVec3::new(0., 1., -uv.y), residual.y),
+        ] {
+            let j = c.quat() * axis * (c.zoom / a.z);
+            h += DMat3::from_cols(j * j.x, j * j.y, j * j.z) * w;
+            g += j * (error * w);
+        }
+    }
+    let damping = 1e-6 * (h.x_axis.x + h.y_axis.y + h.z_axis.z);
+    let lhs = h + DMat3::IDENTITY * damping;
+    if lhs.determinant() > 1e-14 {
+        let trial = p + lhs.inverse() * g;
+        let next = cost(trial);
+        if next < best {
+            p = trial;
+            best = next;
+        }
+    }
+    (old.is_some() || best < obs.len() as f64).then_some(p)
 }
