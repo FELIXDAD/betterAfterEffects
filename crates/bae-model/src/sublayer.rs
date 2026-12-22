@@ -297,12 +297,26 @@ impl Sublayer {
     }
 
     /// Pin a revision now and copy its tree on the caller's background thread.
-    pub(crate) fn snapshot_reader(&self) -> impl FnOnce() -> Result<Self> + Send + use<> {
+    /// `aside`: edits go on meanwhile ([`copy_in_steps`]); it waits for the one
+    /// that is open.
+    pub(crate) fn snapshot_reader(
+        &self,
+        aside: bool,
+    ) -> impl FnOnce() -> Result<Self> + Send + use<> {
         let doc = self.doc.clone();
         let version = doc.state_frontiers();
         let id = self.id.clone();
         move || {
-            let doc = doc.fork_at(&version)?;
+            // Going back from what was edited since happens in the copy: in
+            // `doc` it held up the next edit (150 ms with 1000 layers).
+            let doc = match aside {
+                true => copy_in_steps(&doc)?,
+                false => doc,
+            };
+            let doc = match aside && doc.state_frontiers() == version {
+                true => doc,
+                false => doc.fork_at(&version)?,
+            };
             let mut layer = Self {
                 tree: doc.get_tree(TREE),
                 doc,
@@ -1962,6 +1976,16 @@ pub fn export_in_steps(doc: &LoroDoc) -> Result<(Vec<u8>, VersionVector)> {
     let bytes = doc.export(ExportMode::Snapshot).map_err(storage)?;
     let version = LoroDoc::decode_import_blob_meta(&bytes, false)?.partial_end_vv;
     Ok((bytes, version))
+}
+
+/// A document of its own with all `doc` has, made on a thread of its own while
+/// `doc` is edited on another ([`export_in_steps`]).
+pub fn copy_in_steps(doc: &LoroDoc) -> Result<LoroDoc> {
+    let (bytes, _) = export_in_steps(doc)?;
+    let copy = LoroDoc::new();
+    copy.set_record_timestamp(true);
+    copy.import(&bytes)?;
+    Ok(copy)
 }
 
 fn validate_tree(children: &[PrimTree]) -> Result<()> {

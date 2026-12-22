@@ -477,3 +477,42 @@ fn a_move_elsewhere_still_wins_over_a_delete_made_at_once() {
         assert!(s.has_prim(&p("/g/l")));
     }
 }
+
+/// A copy pinned for another thread is what the project was then, while it is
+/// edited on.
+#[test]
+fn a_copy_is_read_while_the_project_is_edited() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = Stage::new();
+    for i in 0..300 {
+        let path = format!("/comp_{i}");
+        run(
+            &reg,
+            &mut stage,
+            "prim.create",
+            json!({"path": path, "prim_type": "Comp"}),
+        );
+    }
+    let edit = |stage: &mut Stage, i: usize| {
+        let value = json!({"type": "int", "value": i});
+        run(
+            &reg,
+            stage,
+            "attr.set",
+            json!({"path": format!("/comp_{}", i % 7), "attr": "width", "value": value}),
+        );
+    };
+    for i in 0..20 {
+        let pinned = stage.flatten();
+        let read = stage.snapshot_reader();
+        // Also when it was edited before anybody reads.
+        if i % 2 == 0 {
+            edit(&mut stage, i);
+        }
+        let reading = std::thread::spawn(move || read().unwrap().flatten());
+        while !reading.is_finished() {
+            edit(&mut stage, i);
+        }
+        assert_eq!(reading.join().unwrap(), pinned);
+    }
+}
