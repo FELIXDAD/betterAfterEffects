@@ -5,7 +5,7 @@
 # checks, the release size budget (`cargo xtask size`), a headless smoke run, packaging
 # (`cargo xtask dist`) and the macOS bundle signature.
 #
-# When: every push to main/dev, version tags and manual runs. Pull requests only run the
+# When: every push to main/dev and manual runs; version tags make the packages only. Pull requests only run the
 # fast tier (ci-fast.yml); the merge train merges once that is green. This full run is the
 # backstop: if it goes red on dev, the merge train pauses until it is fixed (2026-11-24,
 # simplified so a PR waits ~10 min instead of queueing for scarce macOS runners). CI uses
@@ -37,12 +37,15 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
   CARGO_INCREMENTAL: 0
+  # A version tag is put on a commit whose full run has passed: only its packages are made.
+  PACKAGES_ONLY: ${{ inputs.packages_only || github.ref_type == 'tag' }}
 
 jobs:
   full:
-    name: ${{ inputs.packages_only && 'package' || 'full' }} / ${{ matrix.name }}
+    name: ${{ (inputs.packages_only || github.ref_type == 'tag') && 'package' || 'full' }} / ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    # The Windows runner takes about two hours for all of it.
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       matrix:
@@ -87,20 +90,20 @@ jobs:
           save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev') }}
 
       - name: Format
-        if: (!inputs.packages_only && runner.os == 'macOS')
+        if: (env.PACKAGES_ONLY != 'true' && runner.os == 'macOS')
         run: cargo fmt --all --check
 
       - name: Clippy
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Mark the start of the tests (crash reports)
-        if: (!inputs.packages_only && runner.os == 'macOS')
+        if: (env.PACKAGES_ONLY != 'true' && runner.os == 'macOS')
         run: touch "$RUNNER_TEMP/tests-started"
 
       - name: Test
         id: test
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # GPU tests skip themselves when no adapter is available (Windows runners have WARP).
         # Windows runners have the D3D12 debug layer installed; debug builds would turn it
         # on (GpuContextDescriptor::validation), so this pass runs without it, like user
@@ -115,14 +118,14 @@ jobs:
       - name: Test with the D3D12 debug layer
         # Same test binaries (no rebuild) with D3D12 validation on, so debug-layer errors
         # still fail CI. GPU tests share one context per test process (bae_gpu::testing).
-        if: (!inputs.packages_only && runner.os == 'Windows')
+        if: (env.PACKAGES_ONLY != 'true' && runner.os == 'Windows')
         env:
           BAE_GPU_VALIDATION: "1"
         run: cargo test --workspace --locked --no-fail-fast
 
       - name: Test the UI crates one by one
         id: test-ui
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # `--workspace` unifies features across all crates, so a test that only passes
         # with a feature some other crate enables (e.g. egui's bundled fonts, through a
         # dev-dependency) still passes there and fails when the crate is tested alone.
@@ -169,13 +172,13 @@ jobs:
           retention-days: 14
 
       - name: One wgpu in the dependency graph
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # Errors ("specification `wgpu` is ambiguous") when two wgpu versions are resolved:
         # renderer, UI and plugins must share one wgpu::Device (docs/spec/dependencies.md).
         run: cargo tree --locked -p bae-dep-probe -i wgpu --edges normal
 
       - name: One font stack in the app
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # egui (vendored epaint, vendor/epaint/BAE-PATCH.md), vello and parley must share one
         # skrifa / read-fonts / harfrust; a second set adds ~0.9 MiB to bae.
         run: |
@@ -221,7 +224,7 @@ jobs:
           retention-days: 90
 
       - name: Headless smoke run
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # Allowed to fail: hosted runners have no reliable GPU (paravirtualized Metal, WARP).
         # The binary path comes from the size report, so it follows the real target dir.
         continue-on-error: true
@@ -232,7 +235,7 @@ jobs:
           "$bin" --headless --smoke-test 30
 
       - name: Crash report and recovery copy (release, panic = abort)
-        if: ${{ !inputs.packages_only }}
+        if: ${{ env.PACKAGES_ONLY != 'true' }}
         # BAE_DEBUG_PANIC makes the release binary panic once a project is open
         # (headless, no GPU). The panic hook must write the crash report (message,
         # frames, backtrace) and a recovery copy of the project before the process
