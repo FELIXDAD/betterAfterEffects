@@ -9,7 +9,9 @@ use bae_motion::{
     query,
     tracker::{self, Frame, Sample},
 };
-use bae_render::{AnimEvaluator, OutputAlpha, OutputTarget, RenderPurpose, RenderRequest};
+use bae_render::{
+    AnimEvaluator, OutputAlpha, OutputTarget, RenderPurpose, RenderRequest, Resolution,
+};
 use bae_ui::PanelContext;
 use std::sync::{
     Arc,
@@ -136,6 +138,7 @@ pub(super) fn launch(
                         source: &source,
                         duration,
                         fields,
+                        most: u32::MAX,
                         project: project.as_deref(),
                         stop: &stop,
                     },
@@ -201,6 +204,8 @@ pub(super) struct FrameInput<'a> {
     pub source: &'a PrimPath,
     pub duration: i64,
     pub fields: bool,
+    /// Pictures longer than this may come at half their size.
+    pub most: u32,
     /// Where the project is ([`crate::common::project_place`]).
     pub project: Option<&'a std::path::Path>,
     pub stop: &'a AtomicBool,
@@ -216,6 +221,7 @@ pub(super) fn pictures<'a>(
         source,
         duration,
         fields,
+        most,
         project,
         stop,
     } = input;
@@ -240,6 +246,15 @@ pub(super) fn pictures<'a>(
         let (one, min) =
             crate::layer_panel::alone(&comp, source, 0).ok_or("Missing motion source")?;
         let rc = anim.convert(stage, &one, 0).map_err(|e| e.to_string())?;
+        let resolution = if rc.width.max(rc.height) > most {
+            Resolution::Half
+        } else {
+            Resolution::Full
+        };
+        let request = RenderRequest {
+            resolution,
+            ..RenderRequest::full()
+        };
         let (frame, target) = loop {
             if stop.load(Ordering::Relaxed) {
                 return Err("Tracking stopped".into());
@@ -250,13 +265,7 @@ pub(super) fn pictures<'a>(
                 .and_then(|i| Arc::try_unwrap(targets.swap_remove(i)).ok());
             // The frame and its conversion in one submission.
             let (frame, target) = renderer
-                .render_frame_output(
-                    &rc,
-                    &RenderRequest::full(),
-                    None,
-                    OutputAlpha::Straight,
-                    free,
-                )
+                .render_frame_output(&rc, &request, None, OutputAlpha::Straight, free)
                 .map_err(|e| e.to_string())?;
             // A warning (a missing effect or footage) still leaves a
             // frame to track, as in AE; only errors stop the analysis.
@@ -281,7 +290,7 @@ pub(super) fn pictures<'a>(
             + DVec2::new(
                 f64::from(frame.image.rect.x0),
                 f64::from(frame.image.rect.y0),
-            );
+            ) * f64::from(resolution.factor());
         Ok(Image {
             target,
             placement: {
@@ -293,6 +302,7 @@ pub(super) fn pictures<'a>(
                 )
             },
             origin,
+            size: f64::from(resolution.factor()),
             field,
         })
     }
@@ -305,6 +315,8 @@ pub(super) struct Image {
     pub(super) placement: bae_anim::glam::DAffine2,
     target: Arc<OutputTarget>,
     pub(super) origin: DVec2,
+    /// Layer pixels per pixel of the picture.
+    pub(super) size: f64,
     field: u32,
 }
 

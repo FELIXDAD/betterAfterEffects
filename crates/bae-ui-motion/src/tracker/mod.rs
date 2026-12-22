@@ -51,6 +51,16 @@ fn shared(resources: &Resources) -> Shared {
         .clone()
 }
 
+/// Inserts the compiled tracker for `gpu` into a harness's resources.
+#[cfg(test)]
+pub(crate) fn warmed_for_test(gpu: &Arc<bae_gpu::GpuContext>) -> impl Fn(&mut Resources) + use<> {
+    let cache = Arc::new(gpu::TrackingGpu::default());
+    bae_gpu::WarmUp::run(&*cache, gpu).unwrap();
+    move |resources| {
+        resources.insert(cache.clone());
+    }
+}
+
 /// Shows `track` as the Tracker panel's current one, for tests of the Layer
 /// panel.
 #[cfg(test)]
