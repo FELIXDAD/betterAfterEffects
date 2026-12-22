@@ -113,47 +113,51 @@ impl EffectRegistries {
 static GLOBAL: RwLock<Option<EffectRegistries>> = RwLock::new(None);
 
 pub(crate) fn set_global(registries: EffectRegistries) {
-    bae_anim::set_effect_params(Arc::new(ParamNames(registries.defs.clone())));
+    bae_anim::set_effect_params(Arc::new(ParamNames(registries.clone())));
     *GLOBAL.write().unwrap() = Some(registries);
 }
 
 /// Parameter names for expressions (`effect("Gaussian Blur")("Blurriness")`,
 /// `("模糊度")` as zh AE writes it) from the effect definitions.
-struct ParamNames(Arc<Registry<EffectDef>>);
+struct ParamNames(EffectRegistries);
 
 impl bae_anim::EffectParams for ParamNames {
     fn id(&self, match_name: &str, name: &str) -> Option<u32> {
-        let def = self.0.get(&registry_id(match_name))?;
-        def.params
-            .iter()
-            .find(|p| {
-                p.name == name
-                    || i18n::translation(&p.name) == Some(name)
-                    || p.match_name.as_deref() == Some(name)
-            })
+        let def = self.0.def(match_name)?;
+        let named = |is: &dyn Fn(&EffectParamDef) -> bool| def.params.iter().find(|p| is(p));
+        // The effect's own Chinese names first: the shared translations have
+        // not all of them ("Contrast" is missing there).
+        let info = self.0.info(match_name);
+        let zh = |id: u32| {
+            let names = info.as_ref().map_or(&[][..], |i| &i.param_names_zh);
+            names.iter().any(|(i, zh)| *i == id && zh == name)
+        };
+        named(&|p| p.name == name || p.match_name.as_deref() == Some(name))
+            .or_else(|| named(&|p| zh(p.id)))
+            .or_else(|| named(&|p| i18n::translation(&p.name) == Some(name)))
             .map(|p| p.id)
     }
 
     fn name(&self, match_name: &str, id: u32) -> Option<String> {
-        let def = self.0.get(&registry_id(match_name))?;
+        let def = self.0.def(match_name)?;
         def.param(id).map(|p| p.name.clone())
     }
 
     fn count(&self, match_name: &str) -> Option<usize> {
-        Some(ae_params(&*self.0.get(&registry_id(match_name))?).count())
+        Some(ae_params(&*self.0.def(match_name)?).count())
     }
 
     fn id_at(&self, match_name: &str, index: usize) -> Option<u32> {
-        let def = self.0.get(&registry_id(match_name))?;
+        let def = self.0.def(match_name)?;
         ae_params(&def).nth(index.checked_sub(1)?).map(|p| p.id)
     }
 
     fn position(&self, match_name: &str, id: u32) -> Option<usize> {
-        param_position(&*self.0.get(&registry_id(match_name))?, id)
+        param_position(&*self.0.def(match_name)?, id)
     }
 
     fn defaults(&self, match_name: &str) -> Vec<(u32, bae_model::Value)> {
-        let Some(def) = self.0.get(&registry_id(match_name)) else {
+        let Some(def) = self.0.def(match_name) else {
             return Vec::new();
         };
         // A point whose default is a fraction of the layer is not the same
@@ -168,7 +172,7 @@ impl bae_anim::EffectParams for ParamNames {
     }
 
     fn is_plugin(&self, match_name: &str) -> bool {
-        let def = self.0.get(&registry_id(match_name));
+        let def = self.0.def(match_name);
         def.is_some_and(|def| def.plugin.is_some())
     }
 }
