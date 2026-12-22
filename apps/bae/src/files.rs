@@ -727,7 +727,7 @@ pub fn read_project(
     path: &Path,
     effects: bae_interop_ae::EffectLookup<'_>,
 ) -> anyhow::Result<(bae_package::OpenedProject, Option<crate::document::AeRead>)> {
-    if is_ae_project(path) {
+    if opens_as_ae(path) {
         let (opened, report) = Document::load_ae(path, effects)?;
         Ok((opened, Some(report)))
     } else {
@@ -749,6 +749,12 @@ pub fn is_ae_project(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
         && !path.is_dir()
+}
+
+/// An After Effects project, or a Motion Graphics template with one in it
+/// (opened only; never a place to save to).
+pub fn opens_as_ae(path: &Path) -> bool {
+    is_ae_project(path) || bae_interop_ae::mogrt::is_template(path)
 }
 
 pub fn template_path(prefs: &bae_prefs::Preferences) -> Option<&Path> {
@@ -1222,6 +1228,44 @@ mod tests {
             .read_to_end(&mut bytes)
             .unwrap();
         fs::write(path, bytes).unwrap();
+    }
+
+    /// A Motion Graphics template opens the project in it, unpacked next to
+    /// it; Save writes that project, never the template.
+    #[test]
+    fn a_motion_graphics_template_opens_its_project() {
+        use std::io::Write as _;
+        let zip = |files: &[(&str, &[u8])]| {
+            let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            for (name, data) in files {
+                let options = zip::write::SimpleFileOptions::default();
+                out.start_file(*name, options).unwrap();
+                out.write_all(data).unwrap();
+            }
+            out.finish().unwrap().into_inner()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("t13.aep");
+        aep_fixture("t13", &aep);
+        let project = zip(&[("Titles.aep", &fs::read(&aep).unwrap())]);
+        let template = dir.path().join("Lower Third.mogrt");
+        fs::write(&template, zip(&[("project.aegraphic", &project)])).unwrap();
+        let bytes = fs::read(&template).unwrap();
+
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        d.open.push_back(Some(template.clone()));
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::Replaced
+        );
+        let project = dir.path().join("Lower Third/Titles.aep");
+        assert_eq!(doc.origin(), Some(project.as_path()));
+        assert_eq!(doc.location(), Some(project.as_path()));
+        assert!(has(&doc, "/Template"));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        assert_eq!(fs::read(&template).unwrap(), bytes);
+        assert!(!is_ae_project(&template) && opens_as_ae(&template));
     }
 
     /// Open, Save in place, Save As a native folder and reopen the recent file.

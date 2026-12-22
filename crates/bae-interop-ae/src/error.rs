@@ -10,6 +10,8 @@ pub enum Error {
     },
     #[error("not a BAE interchange file: {0}")]
     Format(String),
+    #[error("{0}")]
+    Template(#[from] crate::mogrt::UnpackError),
     #[error("unsupported interchange version {0} (this BAE reads 0.2.x)")]
     Version(String),
     #[error("{0}")]
