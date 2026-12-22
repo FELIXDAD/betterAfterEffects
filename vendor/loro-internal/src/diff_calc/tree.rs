@@ -1,13 +1,18 @@
-use std::{collections::BTreeSet, ops::RangeInclusive, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ops::RangeInclusive,
+    sync::Arc,
+};
 
 use fractional_index::FractionalIndex;
 use loro_common::{ContainerID, IdFull, IdLp, Lamport, PeerID, TreeID, ID};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     container::{idx::ContainerIdx, tree::tree_op::TreeOp},
     delta::{TreeDelta, TreeDeltaItem, TreeInternalDiff},
     event::InternalDiff,
+    history_cache::GroupedTreeOpInfo,
     state::TreeParentId,
     version::Frontiers,
     OpLog, VersionVector,
@@ -171,13 +176,12 @@ impl TreeDiffCalculator {
             if to == &tree_cache.current_vv {
                 return;
             }
-            let Some(min_lamport) = min_lamport_of_version_diff(&tree_cache.current_vv, to, oplog)
-            else {
+            let ops = tree_ops.ops();
+            let Some(min_lamport) = first_op_of_one(ops, &tree_cache.current_vv, to, oplog) else {
                 tree_cache.current_vv = to.clone();
                 return;
             };
 
-            let ops = tree_ops.ops();
             let retreat = tree_cache.retreat_range(min_lamport);
             for (idlp, op) in retreat.map(|r| ops.range(r)).into_iter().flatten() {
                 tree_cache.take(IdFull::new(idlp.peer, op.counter, idlp.lamport), &op.value);
@@ -208,8 +212,6 @@ impl TreeDiffCalculator {
             let tree_ops = h.get_tree(&self.container, mark).unwrap();
             let mut tree_cache = tree_ops.tree().lock();
             debug_assert_eq!(&tree_cache.current_vv, info.from_vv);
-            let mut parent_to_children_cache =
-                TreeParentToChildrenCache::init_from_tree_cache(&tree_cache);
             let s = tracing::span!(tracing::Level::INFO, "checkout_diff");
             let _e = s.enter();
             // CORRECTNESS: `effected` (the cycle check) of each cached op
@@ -222,8 +224,8 @@ impl TreeDiffCalculator {
             // return a meet that is not a critical version, and ops concurrent
             // with that meet can have lower lamports than it. See
             // `context/tree-checkout-window.md`.
-            let Some(min_lamport) = min_lamport_of_version_diff(info.from_vv, info.to_vv, oplog)
-            else {
+            let ops = tree_ops.ops();
+            let Some(min_lamport) = first_op_of_one(ops, info.from_vv, info.to_vv, oplog) else {
                 tree_cache.current_vv = info.to_vv.clone();
                 return TreeDelta::default();
             };
@@ -231,9 +233,50 @@ impl TreeDiffCalculator {
             let to_max_lamport = self
                 .get_max_lamport_by_frontiers(info.to_frontiers, oplog)
                 .max(min_lamport);
-            let ops = tree_ops.ops();
 
             let mut diffs = vec![];
+            // BAE patch: hundreds of nodes somebody else made since are not
+            // taken away and made again for one that comes late.
+            let window = IdLp::new(0, min_lamport)..=IdLp::new(PeerID::MAX, to_max_lamport);
+            if let Some(new) = ops_to_insert(&tree_cache, ops.range(window), &info) {
+                let mut children: Option<TreeParentToChildrenCache> = None;
+                for op in new {
+                    let (target, parent) = (op.op.target(), op.op.parent_id());
+                    let last = tree_cache.tree.get(&target).and_then(|ops| ops.last());
+                    if last.is_some_and(|last| *last > op) {
+                        tree_cache.apply(op);
+                        continue;
+                    }
+                    let (old_parent, _, _) = tree_cache.get_parent_with_id(target);
+                    let this_diff = TreeDeltaItem::new(
+                        target,
+                        parent,
+                        old_parent,
+                        op.id_full(),
+                        tree_cache.is_parent_deleted(parent),
+                        tree_cache.is_parent_deleted(old_parent),
+                        op.op.fractional_index(),
+                    );
+                    let is_back = matches!(this_diff.action, TreeInternalDiff::Create { .. })
+                        && !matches!(&*op.op, TreeOp::Create { .. });
+                    diffs.push(this_diff);
+                    let effected = tree_cache.apply(op);
+                    debug_assert!(effected);
+                    if let Some(children) = &mut children {
+                        children.record_change(target, old_parent, parent);
+                    }
+                    if is_back {
+                        let children = children.get_or_insert_with(|| {
+                            TreeParentToChildrenCache::init_from_tree_cache(&tree_cache)
+                        });
+                        tree_cache.push_children_creation(target, children, &mut diffs);
+                    }
+                }
+                tree_cache.current_vv = info.to_vv.clone();
+                return TreeDelta { diff: diffs };
+            }
+            let mut parent_to_children_cache =
+                TreeParentToChildrenCache::init_from_tree_cache(&tree_cache);
             // retreat, newest first
             let retreat = tree_cache.retreat_range(min_lamport);
             for (idlp, op) in retreat.map(|r| ops.range(r)).into_iter().flatten().rev() {
@@ -367,6 +410,88 @@ fn min_lamport_of_version_diff(
                 .unwrap_or_else(|| panic!("op {id} of a tree diff version is not in the DAG"))
         })
         .min()
+}
+
+/// BAE patch: the lamport of the first of the tree's `ops` that is in exactly
+/// one of `a` and `b`, or `None` when both contain the same.
+///
+/// Not of the first op of any container: a property edited before the last
+/// thousand nodes were made elsewhere has nothing to do with them.
+fn first_op_of_one(
+    ops: &BTreeMap<IdLp, GroupedTreeOpInfo>,
+    a: &VersionVector,
+    b: &VersionVector,
+    oplog: &OpLog,
+) -> Option<Lamport> {
+    let below = min_lamport_of_version_diff(a, b, oplog)?;
+    ops.range(IdLp::new(0, below)..)
+        .find(|(idlp, op)| {
+            let id = ID::new(idlp.peer, op.counter);
+            a.includes_id(id) != b.includes_id(id)
+        })
+        .map(|(idlp, _)| idlp.lamport)
+}
+
+/// BAE patch: the ops of `window` (all the tree's from the first new one on)
+/// that are in `to_vv` and not in `from_vv`, in order, if they can be applied
+/// to `cache` as it is, without taking back the later ones it has: `to_vv` has
+/// all `from_vv` has, and no op of the window could close a cycle, whichever of
+/// the others came before it. Then all have an effect, and a node is where the
+/// last op about it puts it.
+fn ops_to_insert<'a>(
+    cache: &TreeCacheForDiff,
+    window: impl Iterator<Item = (&'a IdLp, &'a GroupedTreeOpInfo)>,
+    info: &DiffCalcVersionInfo,
+) -> Option<Vec<MoveLamportAndID>> {
+    if !info.to_vv.includes_vv(info.from_vv) {
+        return None;
+    }
+    let (mut new, mut moves) = (Vec::new(), Vec::new());
+    for (idlp, op) in window {
+        let id = ID::new(idlp.peer, op.counter);
+        if !info.to_vv.includes_id(id) {
+            continue;
+        }
+        if let TreeOp::Move { target, parent, .. } = &*op.value {
+            moves.push((*target, *parent));
+        }
+        if !info.from_vv.includes_id(id) {
+            new.push(MoveLamportAndID {
+                id: IdFull::new(id.peer, id.counter, idlp.lamport),
+                op: op.value.clone(),
+                effected: false,
+            });
+        }
+    }
+    // (Making or deleting a node never does: nothing is below a new one, or
+    // above the deleted.)
+    if !moves.is_empty() {
+        let mut parents: FxHashMap<TreeID, Vec<TreeParentId>> = FxHashMap::default();
+        for op in &new {
+            let of = parents.entry(op.op.target()).or_default();
+            of.push(op.op.parent_id());
+        }
+        let ever = |node: TreeID| {
+            let cached = cache.tree.get(&node).into_iter().flatten();
+            let cached = cached.map(|op| op.op.parent_id());
+            cached.chain(parents.get(&node).into_iter().flatten().copied())
+        };
+        let (mut above, mut open) = (FxHashSet::default(), Vec::new());
+        for (target, parent) in moves {
+            // Wherever the parent ever was.
+            above.clear();
+            open.extend(parent);
+            while let Some(node) = open.pop() {
+                if node == target {
+                    return None;
+                }
+                if above.insert(node) {
+                    open.extend(ever(node).filter_map(|p| p.tree_id()));
+                }
+            }
+        }
+    }
+    Some(new)
 }
 
 /// All information of an operation for diff calculating of movable tree.

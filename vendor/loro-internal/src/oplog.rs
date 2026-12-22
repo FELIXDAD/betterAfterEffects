@@ -1007,7 +1007,7 @@ impl OpLog {
     /// `⋂ Events(parents)`, so the old ops that may be concurrent with a new op
     /// are `Events(from) − ⋂ Events(parents)`.
     ///
-    /// Sequence and tree containers need every concurrent op of the same
+    /// Sequence containers need every concurrent op of the same
     /// container as context, so a container with ops on both sides forces the
     /// conservative replay. Map and counter are registers: a counter diff is
     /// a commutative sum, and a map diff can be resolved per key from the
@@ -1068,6 +1068,11 @@ impl OpLog {
             .filter(|idx| new_containers.contains(idx))
             .all(|idx| match idx.get_type() {
                 ContainerType::Map => true,
+                // BAE patch: a tree's diff is made from its own ops between the
+                // two versions (`TreeDiffCalculator::checkout_diff`), whatever
+                // is replayed. Without this, all of the project's history was
+                // each time two people add layers at once.
+                ContainerType::Tree => true,
                 #[cfg(feature = "counter")]
                 ContainerType::Counter => true,
                 _ => false,
