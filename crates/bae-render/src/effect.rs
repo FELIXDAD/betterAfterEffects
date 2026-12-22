@@ -867,8 +867,10 @@ pub trait Effect: Send + Sync {
         &[]
     }
 
-    /// A spatial filter whose points, distances and directions follow composition axes
-    /// when applied to continuously rasterized 2D text or shapes.
+    /// Can filter a tightly cropped, transformed vector raster. This only
+    /// saves the transparent margins on shapes and text: all their effects
+    /// run after placement, with composition-sized `layer_bounds`. Imported
+    /// vector footage retains its opt-in placement when rasterized continuously.
     fn filters_transformed_vectors(&self, _instance: &RenderEffect) -> bool {
         false
     }

@@ -386,6 +386,12 @@ pub trait LayerSource: Send + Sync {
         IRect::from_size(w, h)
     }
 
+    /// Content before any transparent antialiasing guard band. A filter
+    /// repeating the edge must not extend that extra transparent texel.
+    fn ink_bounds(&self) -> IRect {
+        self.bounds()
+    }
+
     /// Hash of everything that affects the pixels at `time` (cache key part).
     fn content_hash(&self, time: Time) -> u64;
 

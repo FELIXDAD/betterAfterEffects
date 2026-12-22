@@ -2177,9 +2177,9 @@ impl Effect for AexEffect {
         true
     }
 
-    // A SmartFX sampling another layer needs both images in the same
-    // composition grid. Single-input jobs use the layer grid, including
-    // frames rendered ahead from the layer before this effect.
+    // Preserve the placement of continuously rasterized vector footage
+    // sampled alongside another layer. Shapes and text always use the
+    // composition grid, including their frames rendered ahead.
     fn filters_transformed_vectors(&self, instance: &bae_render::RenderEffect) -> bool {
         self.caps.smart_render && self.layer_inputs(instance).next().is_some()
     }
