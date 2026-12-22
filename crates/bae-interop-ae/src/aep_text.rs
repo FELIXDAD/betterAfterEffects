@@ -434,6 +434,7 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     s.vertical_scale = num("7").map_or(100.0, |v| v * 100.0);
     s.tracking = num("8").unwrap_or(0.0);
     s.baseline_shift = num("9").unwrap_or(0.0);
+    s.tsume = num("36").map_or(0.0, |v| v * 100.0);
     match num("12") {
         Some(1.0) => s.small_caps = true,
         // All Small Caps (3) look like All Caps: AE makes only lower case
@@ -603,6 +604,7 @@ fn named_char_style(features: &effectcraft_psd::engine_data::EValue) -> TextStyl
     s.vertical_scale = num("VerticalScale").map_or(100.0, |v| v * 100.0);
     s.tracking = num("Tracking").unwrap_or_default();
     s.baseline_shift = num("BaselineShift").unwrap_or_default();
+    s.tsume = num("Tsume").map_or(0.0, |v| v * 100.0);
     s.small_caps = num("FontCaps") == Some(1.0);
     s.all_caps = num("FontCaps") == Some(2.0);
     s.baseline_option = match num("FontBaseline") {

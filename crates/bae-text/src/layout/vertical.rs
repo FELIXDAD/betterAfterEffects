@@ -42,6 +42,8 @@ struct Metrics {
     advance: f64,
     origin_y: f64,
     spacing: f64,
+    /// How much of the space beside it goes, from 0 to 1.
+    tsume: f64,
     leading: f64,
 }
 
@@ -277,6 +279,7 @@ fn cluster_metrics(
                 origin_y: em * 0.86,
                 advance: em,
                 spacing: spacing(style),
+                tsume: style.tsume / 100.,
                 leading: style
                     .leading
                     .filter(|v| *v > 0.)
@@ -333,6 +336,16 @@ fn cluster_metrics(
                 .map_or(m.em / 2. + m.middle, |y| y * units);
             if let Some(advance) = vmtx.as_ref().and_then(|v| v.advance(id)) {
                 m.advance = f64::from(advance) * units;
+            }
+            // Tsume takes that much of the space above and below it.
+            if let Some(bounds) = gm
+                .bounds(id)
+                .filter(|b| m.tsume > 0. && !m.rotate && b.y_max > b.y_min)
+            {
+                let above = (m.origin_y - f64::from(bounds.y_max) * units).max(0.);
+                let below = (m.advance - m.origin_y + f64::from(bounds.y_min) * units).max(0.);
+                m.advance -= m.tsume * (above + below);
+                m.origin_y -= m.tsume * above;
             }
         }
     }

@@ -1180,6 +1180,73 @@ fn letter_height(
     Some(f64::from(height))
 }
 
+/// A character with Tsume: AE takes that much of the space on both sides of
+/// its outline off its advance, and moves it back by the part on its left.
+struct Tight {
+    /// Its bytes in the display text.
+    at: Range<usize>,
+    /// Its letter spacing, with that and the pair kerning that is lost
+    /// when characters are spaced one by one.
+    spacing: f32,
+    back: f64,
+}
+
+fn tightened<B: parley::Brush>(
+    layout: &parley::Layout<B>,
+    doc: &TextDocument,
+    display: &DisplayText,
+    vertical: bool,
+) -> Vec<Tight> {
+    let mut tight = Vec::new();
+    let runs = layout
+        .lines()
+        .flat_map(|line| line.runs().collect::<Vec<_>>());
+    // Characters that join are shaped together, and stay as they are.
+    for run in runs.filter(|run| !run.is_rtl()) {
+        let data = run.font();
+        let Ok(font) = skrifa::FontRef::from_index(data.data.as_ref(), data.index) else {
+            continue;
+        };
+        let coords: Vec<_> = run
+            .normalized_coords()
+            .iter()
+            .map(|c| NormalizedCoord::from_bits(c.to_bits()))
+            .collect();
+        let size = Size::new(run.font_size());
+        let metrics = font.glyph_metrics(size, LocationRef::new(&coords));
+        for cluster in run.clusters() {
+            let at = cluster.text_range();
+            let tsume = doc.style_at(display.source_at(at.start)).tsume / 100.;
+            // An upright character of a column loses what is above and below it.
+            let upright = |c| vertical && vertical::vertical_forms(c);
+            if tsume <= 0. || display.text[at.clone()].chars().any(upright) {
+                continue;
+            }
+            let mut glyphs = cluster.glyphs();
+            let (Some(glyph), None) = (glyphs.next(), glyphs.next()) else {
+                continue;
+            };
+            let id = GlyphId::new(glyph.id);
+            let Some(advance) = metrics.advance_width(id) else {
+                continue;
+            };
+            // Spaces have no outline and keep their width, and what is wider than
+            // its advance is not moved apart.
+            let (left, right) = metrics
+                .bounds(id)
+                .filter(|b| b.x_max > b.x_min)
+                .map_or((0., 0.), |b| (b.x_min.max(0.), (advance - b.x_max).max(0.)));
+            tight.push(Tight {
+                at,
+                spacing: cluster.advance() - advance - tsume as f32 * (left + right),
+                back: tsume * f64::from(left),
+            });
+        }
+    }
+    tight.sort_by_key(|t| t.at.start);
+    tight
+}
+
 fn shape_paragraph(
     fonts: &mut FontSystem,
     doc: &TextDocument,
@@ -1233,143 +1300,158 @@ fn shape_paragraph(
         .collect();
     let locale = fonts.locale().to_owned();
     let FontSystem { fcx, lcx, .. } = fonts;
-    let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
-    if let Ok(lang) = fontique::Language::parse(&locale) {
-        builder.push_default(StyleProperty::Locale(Some(lang)));
-    }
-    builder.push_default(StyleProperty::FontSize(size(base) as f32));
-    for (i, (_, style, face)) in faces.iter().enumerate() {
-        let range = range_of(i);
-        if let FontMatch::Found(face) = face {
-            builder.push(
-                StyleProperty::FontWeight(FontWeight::new(face.weight)),
-                range.clone(),
-            );
-            builder.push(
-                StyleProperty::FontStyle(if face.italic {
-                    FontStyle::Italic
-                } else {
-                    FontStyle::Normal
-                }),
-                range.clone(),
-            );
-            builder.push(
-                StyleProperty::FontWidth(FontWidth::from_ratio(face.width)),
-                range.clone(),
-            );
-            let families = vec![
-                FontFamilyName::Named(face.family.as_str().into()),
-                FontFamilyName::Generic(GenericFamily::SansSerif),
-            ];
-            builder.push(
-                StyleProperty::FontFamily(FontFamily::List(families.into())),
-                range.clone(),
-            );
-        } else {
-            let families: Vec<_> =
-                std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
-                    .chain(
-                        substitutes[i]
-                            .iter()
-                            .map(|n| FontFamilyName::Named(n.as_str().into())),
-                    )
-                    .collect();
-            builder.push(
-                StyleProperty::FontFamily(FontFamily::List(families.into())),
-                range.clone(),
-            );
+    let mut shape = |tight: &[Tight]| {
+        let mut builder = lcx.ranged_builder(fcx, &display.text, 1.0, false);
+        if let Ok(lang) = fontique::Language::parse(&locale) {
+            builder.push_default(StyleProperty::Locale(Some(lang)));
         }
-        // Horizontal scale: shaped at that much larger a size (advances,
-        // line breaks and alignment follow); the glyphs are then drawn
-        // squeezed back vertically (`scale_basis`).
-        builder.push(
-            StyleProperty::FontSize((size(style) * h_scale(style)) as f32),
-            range.clone(),
-        );
-        builder.push(
-            StyleProperty::LetterSpacing(spacing(style) as f32),
-            range.clone(),
-        );
-        let small = display.small.iter();
-        for r in small.map(|r| r.start.max(range.start)..r.end.min(range.end)) {
-            if !r.is_empty() {
-                let em = size(style) * SMALL_CAPS_SIZE;
+        builder.push_default(StyleProperty::FontSize(size(base) as f32));
+        for (i, (_, style, face)) in faces.iter().enumerate() {
+            let range = range_of(i);
+            if let FontMatch::Found(face) = face {
                 builder.push(
-                    StyleProperty::FontSize((em * h_scale(style)) as f32),
-                    r.clone(),
+                    StyleProperty::FontWeight(FontWeight::new(face.weight)),
+                    range.clone(),
                 );
                 builder.push(
-                    StyleProperty::LetterSpacing((spacing(style) * SMALL_CAPS_SIZE) as f32),
-                    r,
+                    StyleProperty::FontStyle(if face.italic {
+                        FontStyle::Italic
+                    } else {
+                        FontStyle::Normal
+                    }),
+                    range.clone(),
+                );
+                builder.push(
+                    StyleProperty::FontWidth(FontWidth::from_ratio(face.width)),
+                    range.clone(),
+                );
+                let families = vec![
+                    FontFamilyName::Named(face.family.as_str().into()),
+                    FontFamilyName::Generic(GenericFamily::SansSerif),
+                ];
+                builder.push(
+                    StyleProperty::FontFamily(FontFamily::List(families.into())),
+                    range.clone(),
+                );
+            } else {
+                let families: Vec<_> =
+                    std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
+                        .chain(
+                            substitutes[i]
+                                .iter()
+                                .map(|n| FontFamilyName::Named(n.as_str().into())),
+                        )
+                        .collect();
+                builder.push(
+                    StyleProperty::FontFamily(FontFamily::List(families.into())),
+                    range.clone(),
                 );
             }
-        }
-        builder.push(
-            StyleProperty::LineHeight(parley::LineHeight::FontSizeRelative(AUTO_LEADING as f32)),
-            range.clone(),
-        );
-        let mut tags: Vec<&str> = Vec::new();
-        if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
-            tags.extend([r#""liga" 0"#, r#""clig" 0"#, r#""dlig" 0"#]);
-        }
-        // A font without them has capitals there already ([`DisplayText`]).
-        if style.small_caps {
-            tags.push(r#""smcp" 1"#);
-        }
-        // Kerning None (AE's NO_AUTO_KERN): the font's pairs off.
-        if style.auto_kern == bae_model::AutoKern::None {
-            tags.push(r#""kern" 0"#);
-        }
-        let features = (!tags.is_empty()).then(|| tags.join(", "));
-        if out.vertical() {
-            // Apply vertical substitutions only to upright spans. A combined
-            // cell still shapes with the normal horizontal font features.
-            let mut spans = display.text[range.clone()].char_indices().peekable();
-            while let Some((start, c)) = spans.next() {
-                let upright = vertical::vertical_forms(c);
-                while spans
-                    .next_if(|(_, ch)| vertical::vertical_forms(*ch) == upright)
-                    .is_some()
-                {}
-                let end = spans.peek().map_or(range.len(), |(i, _)| *i);
-                let span = range.start + start..range.start + end;
-                if upright {
-                    let tags = match &features {
-                        Some(f) => format!(r#"{f}, "vert" 1, "vrt2" 1"#),
-                        None => r#""vert" 1, "vrt2" 1"#.into(),
-                    };
-                    builder.push(StyleProperty::FontFeatures(tags.as_str().into()), span);
-                } else if let Some(f) = &features {
-                    builder.push(StyleProperty::FontFeatures(f.as_str().into()), span);
+            // Horizontal scale: shaped at that much larger a size (advances,
+            // line breaks and alignment follow); the glyphs are then drawn
+            // squeezed back vertically (`scale_basis`).
+            builder.push(
+                StyleProperty::FontSize((size(style) * h_scale(style)) as f32),
+                range.clone(),
+            );
+            builder.push(
+                StyleProperty::LetterSpacing(spacing(style) as f32),
+                range.clone(),
+            );
+            let small = display.small.iter();
+            for r in small.map(|r| r.start.max(range.start)..r.end.min(range.end)) {
+                if !r.is_empty() {
+                    let em = size(style) * SMALL_CAPS_SIZE;
+                    builder.push(
+                        StyleProperty::FontSize((em * h_scale(style)) as f32),
+                        r.clone(),
+                    );
+                    builder.push(
+                        StyleProperty::LetterSpacing((spacing(style) * SMALL_CAPS_SIZE) as f32),
+                        r,
+                    );
                 }
             }
-        } else if let Some(f) = &features {
-            builder.push(StyleProperty::FontFeatures(f.as_str().into()), range);
-        }
-    }
-    // Variable font axes animated per character (Animate Text > Variable
-    // Font Axes): runs of characters with the same settings.
-    let byte = |index| {
-        display
-            .map
-            .get(display.map.partition_point(|(_, c)| *c < index))
-            .map_or(display.text.len(), |(b, _)| *b)
-    };
-    let mut i = source.start;
-    while i < source.end && !variations.is_empty() {
-        let mut j = i + 1;
-        while j < source.end && variations.get(j) == variations.get(i) {
-            j += 1;
-        }
-        if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
             builder.push(
-                StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
-                byte(i)..byte(j),
+                StyleProperty::LineHeight(parley::LineHeight::FontSizeRelative(
+                    AUTO_LEADING as f32,
+                )),
+                range.clone(),
             );
+            let mut tags: Vec<&str> = Vec::new();
+            if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
+                tags.extend([r#""liga" 0"#, r#""clig" 0"#, r#""dlig" 0"#]);
+            }
+            // A font without them has capitals there already ([`DisplayText`]).
+            if style.small_caps {
+                tags.push(r#""smcp" 1"#);
+            }
+            // Kerning None (AE's NO_AUTO_KERN): the font's pairs off.
+            if style.auto_kern == bae_model::AutoKern::None {
+                tags.push(r#""kern" 0"#);
+            }
+            let features = (!tags.is_empty()).then(|| tags.join(", "));
+            if out.vertical() {
+                // Apply vertical substitutions only to upright spans. A combined
+                // cell still shapes with the normal horizontal font features.
+                let mut spans = display.text[range.clone()].char_indices().peekable();
+                while let Some((start, c)) = spans.next() {
+                    let upright = vertical::vertical_forms(c);
+                    while spans
+                        .next_if(|(_, ch)| vertical::vertical_forms(*ch) == upright)
+                        .is_some()
+                    {}
+                    let end = spans.peek().map_or(range.len(), |(i, _)| *i);
+                    let span = range.start + start..range.start + end;
+                    if upright {
+                        let tags = match &features {
+                            Some(f) => format!(r#"{f}, "vert" 1, "vrt2" 1"#),
+                            None => r#""vert" 1, "vrt2" 1"#.into(),
+                        };
+                        builder.push(StyleProperty::FontFeatures(tags.as_str().into()), span);
+                    } else if let Some(f) = &features {
+                        builder.push(StyleProperty::FontFeatures(f.as_str().into()), span);
+                    }
+                }
+            } else if let Some(f) = &features {
+                builder.push(StyleProperty::FontFeatures(f.as_str().into()), range);
+            }
         }
-        i = j;
+        // Variable font axes animated per character (Animate Text > Variable
+        // Font Axes): runs of characters with the same settings.
+        let byte = |index| {
+            display
+                .map
+                .get(display.map.partition_point(|(_, c)| *c < index))
+                .map_or(display.text.len(), |(b, _)| *b)
+        };
+        let mut i = source.start;
+        while i < source.end && !variations.is_empty() {
+            let mut j = i + 1;
+            while j < source.end && variations.get(j) == variations.get(i) {
+                j += 1;
+            }
+            if let Some(v) = variations.get(i).filter(|v| !v.is_empty()) {
+                builder.push(
+                    StyleProperty::FontVariations(parley::FontVariations::List(v.clone().into())),
+                    byte(i)..byte(j),
+                );
+            }
+            i = j;
+        }
+        for t in tight {
+            builder.push(StyleProperty::LetterSpacing(t.spacing), t.at.clone());
+        }
+        builder.build(&display.text)
+    };
+    let mut layout = shape(&[]);
+    let mut tight = Vec::new();
+    if faces.iter().any(|(_, style, _)| style.tsume > 0.) {
+        // What goes beside a character shows once it is shaped.
+        layout.break_all_lines(None);
+        tight = tightened(&layout, doc, display, out.vertical());
+        layout = shape(&tight);
     }
-    let mut layout = builder.build(&display.text);
     layout.set_text_indent(p.first_line_indent as f32, Default::default());
     let box_width = paragraph.map(|r| (r.width() - p.left_indent - p.right_indent).max(1.) as f32);
     if let (Some(_), true) = (box_width, justification.is_justify()) {
@@ -1606,7 +1688,11 @@ fn shape_paragraph(
                     prev_breaks_word = kind != CharKind::Glyph;
                     let char_index = out.chars.len();
                     let origin = Point::new(pen, baseline - shift);
-                    let mut gx = pen;
+                    let start = cluster.text_range().start;
+                    let back = tight
+                        .binary_search_by_key(&start, |t| t.at.start)
+                        .map_or(0., |i| tight[i].back);
+                    let mut gx = pen - back;
                     for g in cluster.glyphs() {
                         if kind == CharKind::Glyph {
                             out_run.glyphs.push(PositionedGlyph {
