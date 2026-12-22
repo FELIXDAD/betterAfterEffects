@@ -606,21 +606,31 @@ impl<T> FrameCache<T> {
                 _ => None,
             })
             .collect();
+        // By path: a paste is thousands of changes, to hundreds of layers.
+        let mut new: FxHashMap<&str, usize> = FxHashMap::default();
+        for (i, (path, ..)) in created.iter().enumerate() {
+            new.entry(path.as_str()).or_insert(i);
+        }
         // What each change means to a list of prims, by the list.
         let mut lists: FxHashMap<*const PrimPath, Vec<Touch>> = FxHashMap::default();
         let touches = |paths: &[PrimPath]| -> Vec<Touch> {
+            let index = (event.changes.len() > 8).then(|| Places::of(paths));
             let on = |c| {
-                let new = created
-                    .iter()
-                    .find(|(l, ..)| l.is_prefix_of(Change::path(c)));
-                match new {
+                let at = Change::path(c).self_and_ancestors();
+                match at.filter_map(|p| new.get(p)).min().map(|&i| &created[i]) {
                     Some((_, comp, range)) => Touch::At {
-                        deps: places(paths, |p| p == comp),
+                        deps: match &index {
+                            Some(index) => index.at(comp).to_vec(),
+                            None => places(paths, |p| p == comp),
+                        },
                         range: *range,
                         switch: false,
                         history: None,
                     },
-                    None => Touch::of(c, paths),
+                    None => match &index {
+                        Some(index) => Touch::looked_up(c, index),
+                        None => Touch::of(c, paths),
+                    },
                 }
             };
             event.changes.iter().map(on).collect()
@@ -709,6 +719,27 @@ impl Touch {
         }
     }
 
+    /// [`Touch::of`], for many changes to the same prims.
+    fn looked_up(change: &Change, paths: &Places<'_>) -> Self {
+        match change {
+            Change::AttrChanged { path, attr, range } => {
+                let covering = paths.covering(path);
+                let itself = covering.is_some_and(|(at, _)| at == path.as_str());
+                Touch::At {
+                    deps: covering.map(|(_, deps)| deps.to_vec()).unwrap_or_default(),
+                    range: *range,
+                    switch: itself && Dependency::SWITCHES.contains(&attr.as_str()),
+                    history: Some(paths.related(path)),
+                }
+            }
+            Change::PrimMoved { from, to } => Touch::All(paths.related(from) || paths.related(to)),
+            Change::PrimRemoved { path } if !paths.at(path).is_empty() => {
+                Touch::Shown(paths.below.get(path.as_str()).cloned().unwrap_or_default())
+            }
+            other => Touch::All(paths.related(other.path())),
+        }
+    }
+
     /// Whether the frame sampled at `times` can look different; `carries`
     /// earlier frames (a feedback effect's).
     fn hits(&self, times: &[Time], carries: bool) -> bool {
@@ -737,6 +768,45 @@ impl Touch {
 fn places(paths: &[PrimPath], is: impl Fn(&PrimPath) -> bool) -> Vec<u32> {
     let all = paths.iter().enumerate();
     all.filter(|(_, p)| is(p)).map(|(i, _)| i as u32).collect()
+}
+
+/// Where the prims of a list are in it, by their paths.
+struct Places<'a> {
+    at: FxHashMap<&'a str, Vec<u32>>,
+    /// Those at or below a path.
+    below: FxHashMap<&'a str, Vec<u32>>,
+}
+
+impl<'a> Places<'a> {
+    fn of(paths: &'a [PrimPath]) -> Self {
+        let mut index = Places {
+            at: FxHashMap::with_capacity_and_hasher(paths.len(), Default::default()),
+            below: FxHashMap::with_capacity_and_hasher(paths.len(), Default::default()),
+        };
+        for (path, i) in paths.iter().zip(0..) {
+            index.at.entry(path.as_str()).or_default().push(i);
+            for above in path.self_and_ancestors().chain(["/"]) {
+                index.below.entry(above).or_default().push(i);
+            }
+        }
+        index
+    }
+
+    fn at(&self, path: &PrimPath) -> &[u32] {
+        self.at.get(path.as_str()).map_or(&[], Vec::as_slice)
+    }
+
+    /// The nearest to `path` of the prims it is or is below, and where.
+    fn covering<'p>(&self, path: &'p PrimPath) -> Option<(&'p str, &[u32])> {
+        let above = path.self_and_ancestors().chain(["/"]);
+        above
+            .into_iter()
+            .find_map(|p| Some((p, self.at.get(p)?.as_slice())))
+    }
+
+    fn related(&self, path: &PrimPath) -> bool {
+        self.below.contains_key(path.as_str()) || self.covering(path).is_some()
+    }
 }
 
 fn related(a: &PrimPath, b: &PrimPath) -> bool {
@@ -853,6 +923,53 @@ mod tests {
         let paths: Vec<PrimPath> = deps.iter().map(|d| d.path.clone()).collect();
         let times: Vec<Time> = deps.iter().map(|d| d.time).collect();
         Touch::of(change, &paths).hits(&times, false)
+    }
+
+    /// Many changes at once are looked up, a few compared: the same comes out.
+    #[test]
+    fn looked_up_as_compared() {
+        let names = [
+            "/",
+            "/c",
+            "/c/m",
+            "/c/m/l",
+            "/c/m/l/A",
+            "/c/m/l/AB",
+            "/c/m/l/A/t",
+        ];
+        let more = ["/c/m/l/B", "/c/m/l/A/t/x", "/a", "/a/S", "/c/m/l/AB/t"];
+        let all: Vec<PrimPath> = names.iter().chain(&more).map(|n| p(n)).collect();
+        for set in 0..1usize << all.len() {
+            // (A prim is in the list once for each time it is read at.)
+            let some = (0..all.len()).filter(|i| set >> i & 1 == 1);
+            let mut paths: Vec<PrimPath> = some.map(|i| all[i].clone()).collect();
+            paths.extend(paths.first().cloned());
+            let index = Places::of(&paths);
+            for path in &all {
+                let path = path.clone();
+                let attr = |attr: &str| Change::AttrChanged {
+                    path: path.clone(),
+                    attr: attr.into(),
+                    range: TimeRange::ALL,
+                };
+                for change in [
+                    attr("enabled"),
+                    attr("opacity"),
+                    Change::PrimRemoved { path: path.clone() },
+                    Change::Resynced { path: path.clone() },
+                    Change::PrimMoved {
+                        from: path.clone(),
+                        to: p("/z"),
+                    },
+                ] {
+                    assert_eq!(
+                        format!("{:?}", Touch::of(&change, &paths)),
+                        format!("{:?}", Touch::looked_up(&change, &index)),
+                        "{change:?} {paths:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// How long one edit takes to find the frames it changes, with a cached

@@ -327,12 +327,29 @@ impl ProjectPanel {
         let cacheable = !missing_footage
             && !is_search(&needle, MISSING_EFFECTS)
             && !is_search(&needle, MISSING_FONTS);
+        // Nothing in a comp shows here.
+        let mut comp: Option<PrimPath> = None;
+        let mut in_a_comp = |path: &PrimPath| {
+            if !comp.as_ref().is_some_and(|c| c.is_ancestor_of(path)) {
+                let is = |p: &PrimPath| stage.prim(p).is_some_and(|v| v.is_a(&PrimType::COMP));
+                comp = path.ancestors().find(is);
+            }
+            comp.is_some()
+        };
+        let shows = |change: &bae_model::Change| {
+            let from = match change {
+                bae_model::Change::PrimMoved { from, .. } => Some(from),
+                _ => None,
+            };
+            !in_a_comp(change.path()) || from.is_some_and(|p| !in_a_comp(p))
+        };
         if cacheable
-            && let Some(c) = self.rows_cache.borrow().as_ref()
-            && c.revision == stage.revision()
+            && let Some(c) = self.rows_cache.borrow_mut().as_mut()
             && c.search == self.search
             && c.collapsed == self.collapsed
+            && stage.holds_since(c.revision, shows)
         {
+            c.revision = stage.revision();
             return c.rows.clone();
         }
         let mut out = Vec::new();

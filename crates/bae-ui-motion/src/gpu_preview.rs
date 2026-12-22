@@ -1448,9 +1448,11 @@ impl GpuPreview {
         };
         let version = self.effects_version(resources, stage);
         let key = (comp.clone(), stage.revision(), version);
-        if let Some((k, wait)) = &self.may_wait
-            && *k == key
+        if let Some((k, wait)) = &mut self.may_wait
+            && (&k.0, k.2) == (&key.0, key.2)
+            && !effects_may_differ(stage, k.1)
         {
+            *k = key;
             return *wait;
         }
         let wait = comp_may_wait(stage, comp, &effects.0);
@@ -1986,17 +1988,11 @@ pub(crate) fn effects_may_differ(stage: &Stage, revision: u64) -> bool {
         "source",
         "match_name",
     ];
-    let Some(mut events) = stage.changes_since(revision) else {
-        return true;
-    };
-    events.any(|event| {
-        event.changes.iter().any(|change| match change {
-            bae_model::Change::AttrChanged { attr, .. } => {
-                READ.contains(&attr.as_str())
-                    || attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
-            }
-            _ => true,
-        })
+    !stage.holds_since(revision, |change| match change {
+        bae_model::Change::AttrChanged { attr, .. } => {
+            READ.contains(&attr.as_str()) || attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
+        }
+        _ => true,
     })
 }
 
