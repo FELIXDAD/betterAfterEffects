@@ -42,6 +42,7 @@ pub use write::{
 mod ffx;
 mod legacy;
 mod pard;
+mod trackers;
 mod update;
 use crate::import::{sanitize, unique_name};
 use crate::names;
@@ -1003,6 +1004,7 @@ impl<'a> Reader<'a> {
                 &mut report,
             ));
         }
+        trackers::targets(&mut layers);
         // Comp markers: on the comp's marker layer (`SecL`).
         if let Some(secl) = chunk.children.iter().find(|c| c.is_list(b"SecL")) {
             let info = LayerInfo::read(secl, self);
@@ -1206,6 +1208,7 @@ impl<'a> Reader<'a> {
                 | "ADBE Mask Parade"
                 | "ADBE Root Vectors Group"
                 | "ADBE Text Properties"
+                | "ADBE MTrackers"
                 // Essential Properties (`Reader::overrides`).
                 | "ADBE Layer Overrides" => {}
                 "ADBE Marker" if c.is_list(b"mrst") => {
@@ -1364,6 +1367,16 @@ impl<'a> Reader<'a> {
         }
         if !masks.is_empty() {
             children.push(container("masks", masks));
+        }
+        // Motion trackers.
+        if let Some(group) = list
+            .list_child(b"tdgp")
+            .and_then(|root| root.group_item("ADBE MTrackers"))
+        {
+            let trackers = trackers::read(group, &cx, &layer_ref, report);
+            if !trackers.is_empty() {
+                children.push(container(trackers::FOLDER, trackers));
+            }
         }
         // Effects: points are a fraction of the layer's size (its source's,
         // or the comp's for text and shape layers).
@@ -1755,6 +1768,7 @@ fn source_text(
         return Some(spec);
     }
     let (header, data) = keys?;
+    let clock = &raw.as_ref()?.clock(clock);
     let size = Fields(header).u32(16).unwrap_or(0) as usize;
     if size < 8 || data.len() < size * count || docs.len() < count {
         unsupported(
@@ -2080,7 +2094,9 @@ fn read_markers(
     path: &str,
     report: &mut Vec<ReportItem>,
 ) -> Vec<PrimTree> {
-    let keys = mrst.list_child(b"tdbs").and_then(|t| raw_prop(t).keys);
+    let raw = mrst.list_child(b"tdbs").map(raw_prop);
+    let keys = raw.as_ref().and_then(|r| r.keys);
+    let clock = &raw.as_ref().map_or(*clock, |r| r.clock(clock));
     let count = keys.map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
     let size = keys.map_or(0, |(h, _)| Fields(h).u32(16).unwrap_or(0) as usize);
     let records: Vec<&Chunk<'_>> = mrst
@@ -2531,6 +2547,7 @@ fn split_property(
         return Some(spec);
     }
     let (header, data) = raw.keys?;
+    let clock = &raw.clock(clock);
     let size = Fields(header).u32(16).unwrap_or(0) as usize;
     if size < 56 || data.len() < size * count || values.len() < count {
         unread(report);
@@ -3691,6 +3708,19 @@ fn raw_prop<'a>(c: &'a Chunk<'a>) -> RawProp<'a> {
 }
 
 impl RawProp<'_> {
+    /// The clock of the property's keys: `comp`'s with the ticks per second
+    /// they are stored in. AE gives a property another time base than its
+    /// comp's when its layer is stretched after it was animated (150 %: 3/2
+    /// of the comp's, so the keys stay whole numbers).
+    fn clock(&self, comp: &Clock) -> Clock {
+        let base = self
+            .tdb4
+            .and_then(|t| Fields(t).u32(12))
+            .filter(|b| *b > 0)
+            .map_or(comp.base, f64::from);
+        Clock { base, ..*comp }
+    }
+
     /// Dimensions of the value (from `tdb4`, else from `cdat`).
     fn dims(&self) -> usize {
         self.tdb4
@@ -3762,6 +3792,7 @@ impl RawProp<'_> {
             return Some(spec);
         }
         let (header, data) = self.keys?;
+        let clock = &self.clock(clock);
         let size = Fields(header).u32(16).unwrap_or(0) as usize;
         // Keys share one ease (spatial properties, colors) or have one per
         // dimension; the size tells them apart except at three dimensions,

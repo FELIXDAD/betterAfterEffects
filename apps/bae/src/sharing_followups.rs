@@ -195,7 +195,7 @@ fn sharing_an_empty_mount_point_makes_nothing_there() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("Film.bae");
     let mut doc = Document::new(None);
-    doc.save_as(&path).unwrap();
+    doc.save_as_folder(&path).unwrap();
     std::fs::remove_dir_all(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
     assert!(

@@ -96,6 +96,8 @@ flate2.workspace = true
 # egui's epaint, so no new code.
 skrifa.workspace = true
 tempfile.workspace = true
+# Damages a project file for a test (bae-model writes them with it).
+zip.workspace = true
 # Acceptance tests drive the real workbench through accesskit (labels, not coordinates).
 egui_kittest.workspace = true
 # The responsiveness benchmark reads the UI thread's CPU time (already linked).

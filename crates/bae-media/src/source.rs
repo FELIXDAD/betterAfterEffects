@@ -73,6 +73,12 @@ pub enum MediaError {
         "BAE cannot yet decode H.264 4:2:2 10-bit on Windows. Convert the footage to ProRes or H.264 4:2:0 first."
     )]
     UnsupportedH264422TenBit,
+    /// A camera raw format needs a dedicated reader.
+    #[error("Unsupported camera codec: {0}")]
+    UnsupportedRaw(&'static str),
+    /// The selected stream requires the optional shared decoder.
+    #[error("This media requires the optional FFmpeg decoder component.")]
+    DecoderComponentRequired,
     /// The system cannot decode the requested HEVC video.
     #[error(
         "HEVC decoding is unsupported. Check that Windows HEVC Video Extensions are installed."
@@ -126,6 +132,11 @@ impl MediaError {
 pub trait MediaSource: Send {
     /// Metadata, available immediately after opening.
     fn info(&self) -> &MediaInfo;
+
+    /// Signals an obsolete in-flight read without acquiring the decoder lock.
+    fn interrupt_handle(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
+        None
+    }
 
     /// Decodes frame `request.index` into CPU memory.
     ///
@@ -301,6 +312,11 @@ impl fmt::Debug for MediaFormats {
     }
 }
 
+// A sequence shares its file table and metadata with parallel readers.
+// All other sources, including movies picked with sequence detection on,
+// go through exactly the same decoder selection as a single-file import.
+type OpenedSource = (Box<dyn MediaSource>, Option<ImageSequenceSource>);
+
 impl MediaFormats {
     /// The formats compiled into this crate for the current platform.
     pub fn builtin() -> Self {
@@ -351,13 +367,14 @@ impl MediaFormats {
         options: &OpenOptions,
     ) -> Result<Box<dyn MediaSource>, MediaError> {
         self.open_using(path, options, |format| format.open(path))
+            .map(|(source, _)| source)
     }
 
     pub(crate) fn open_for_library(
         &self,
         path: &Path,
         options: &OpenOptions,
-    ) -> Result<Box<dyn MediaSource>, MediaError> {
+    ) -> Result<OpenedSource, MediaError> {
         self.open_using(path, options, |format| format.open_for_library(path))
     }
 
@@ -366,27 +383,67 @@ impl MediaFormats {
         path: &Path,
         options: &OpenOptions,
         open: impl FnOnce(&dyn MediaFormat) -> Result<Box<dyn MediaSource>, MediaError>,
-    ) -> Result<Box<dyn MediaSource>, MediaError> {
+    ) -> Result<OpenedSource, MediaError> {
         if let Some(layer) = options.psd_layer {
-            return crate::psd::open(path, Some(layer));
+            return crate::psd::open(path, Some(layer)).map(|source| (source, None));
+        }
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("braw"))
+        {
+            return Err(MediaError::UnsupportedRaw("Blackmagic RAW (BRAW)"));
         }
         let format = self.find(path)?;
-        if options.sequence == SequenceMode::Alphabetical && format.is_image() {
-            let seq = sequence::alphabetical_sequence(path)?;
-            return Ok(Box::new(ImageSequenceSource::open(
-                format,
-                seq,
-                options.sequence_frame_rate,
-            )?));
+        if format.is_image() {
+            let sequence = match options.sequence {
+                SequenceMode::Alphabetical => Some(sequence::alphabetical_sequence(path)?),
+                SequenceMode::Sequence => sequence::detect_sequence(path)?,
+                SequenceMode::Single => None,
+            };
+            if let Some(sequence) = sequence {
+                let source =
+                    ImageSequenceSource::open(format, sequence, options.sequence_frame_rate)?;
+                return Ok((Box::new(source.clone()), Some(source)));
+            }
         }
-        if options.sequence == SequenceMode::Sequence
-            && format.is_image()
-            && let Some(seq) = sequence::detect_sequence(path)?
+        let result = open(format.as_ref());
+        if result.is_err()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mov"))
+            && let Some(raw) = crate::mp4::read_moov(path)
+                .as_deref()
+                .and_then(crate::mp4::raw_codec)
         {
-            let source = ImageSequenceSource::open(format, seq, options.sequence_frame_rate)?;
-            return Ok(Box::new(source));
+            return Err(MediaError::UnsupportedRaw(raw));
         }
-        open(format.as_ref())
+        if matches!(format.id(), "mediafoundation" | "avfoundation")
+            && matches!(
+                &result,
+                Err(MediaError::UnsupportedH264422TenBit
+                    | MediaError::DecoderComponentRequired
+                    | MediaError::HevcDecoderUnavailable
+                    | MediaError::Unsupported(_)
+                    | MediaError::Platform { .. }
+                    | MediaError::Decode { .. })
+            )
+        {
+            if crate::component::installed() {
+                return crate::component::Movies
+                    .open(path)
+                    .map(|source| (source, None));
+            }
+            if matches!(
+                &result,
+                Err(MediaError::Unsupported(_)
+                    | MediaError::Platform { .. }
+                    | MediaError::Decode { .. })
+            ) && crate::component::supports(path)
+            {
+                return Err(MediaError::DecoderComponentRequired);
+            }
+        }
+        result.map(|source| (source, None))
     }
 }
 

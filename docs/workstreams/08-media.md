@@ -44,6 +44,9 @@
 
 ## 进度
 
+- Windows 的 H.264 4:2:2 10 位可通过可选共享解码组件导入。启用硬解时先尝试 NVDEC，设备不支持时从相同帧软件解码。原生可解的文件仍由系统处理。
+
+
 - [x] 视频方向：MOV / MP4 的旋转与镜像同时应用于素材尺寸、像素长宽比、CPU 解码和 GPU 预览，Windows 也读取系统方向标记。
 - [x] Windows 识别解码途中切换的 Y210 帧，保留 10 位 4:2:2 色度。读取电影音轨时跳过视频参数块。
 
@@ -161,7 +164,7 @@
 - [x] 音频文件解码（`FileAudio`，symphonia）：WAV、AIFF、MP4 / QuickTime / M4A（AAC）、MP3、FLAC，按采样帧随机读取（顺读继续解码，跳转时精确 seek）；`audio::probe` 只读文件头列出音频流，影片的 `MediaInfo.audio` 由它填写。symphonia 的 MP4 读取不处理编码器延迟，AAC 会比画面晚约 44 ms（48 kHz 下 2112 个采样）；新增的小型 box 读取器从音频轨的编辑列表或 iTunes 无缝信息（`iTunSMPB`）里取延迟和有效长度并裁掉。测试用代码生成 WAV，macOS 上测试时用系统的 `afconvert` 生成 AAC / FLAC / AIFF；AAC 在 0.5 s 处放一个脉冲，解码后位置仍在 0.5 s。
 - [ ] cpal 播放、音画同步时钟；导出时混入音频
 - [x] `MediaLibrary`（给 04 / 14 / 缩略图 / Agent）：线程安全、全部 `&self`；每个文件（按打开选项区分）只打开一次，超出上限时关掉最久没用的；素材时间 → 帧号（超出两端时停在首帧 / 末帧，与 AE 时间重映射一致）；解码结果进共享 `FrameCache`；`content_hash` 给渲染缓存用（文件版本、打开选项、交付方式、帧号）；`invalidate(path)` 也能命中以该文件为一帧的序列，并换新的内容哈希。`MediaModule` 在 `finish` 里提供共享的 `Arc<MediaLibrary>` 资源。04 的素材 `LayerSource` 只需要薄薄包一层（`frame_at` → `GpuImage::from_texture`，零拷贝），示例写在 `library.rs` 的文档里。
-- [ ] 代理与 FFmpeg 插件（`FrameRequest::downscale` 与格式注册表已预留）
+- [ ] 代理（`FrameRequest::downscale` 与格式注册表已预留）
 - [x] 裁片接口（`trim`，给 21）：`TrimRequest` 按源时间区间（`TimeRange`）+ 余量 + 模式；`plan_trim` 换算成整帧，直拷时扩展到 GOP 边界（起点取之前最近的关键帧，终点延到下一关键帧之前）；`gop_start` / `next_gop_start`；`Trimmer`（注册到 `Registry<dyn Trimmer>`）；`SequenceTrimmer`（序列只复制用到的帧，保留文件名）。
 - [x] 影片关键帧表：`AvSource::sync_frames` 用 AVSampleCursor 读样本表（不读媒体数据），经编辑列表换算成帧号。
 - [x] 影片裁片（`apple::AvTrimmer`）：直拷整 GOP 的压缩样本（视频和音频轨，AVAssetReader / AVAssetWriter 不带编码设置），或精确帧重编码成 ProRes（默认 422 HQ，有 alpha 时 4444，可在请求里指定编码）。
@@ -239,3 +242,30 @@ Windows 5090，DXVA，release，3840×2160、30 fps、210 帧、GOP 60。每轮�
 4. **（M4）代理**：按收录预设转码生成代理（复用编码器和 `RenderQueue`）、连接代理、`MediaLibrary` 按全局开关解析到代理或原片，`content_hash` 区分两者（PR-EXP-001 至 PR-EXP-003）。代理路径记在 Asset 的 `proxy:file:*`（02 的请求）。
 5. **（M4）波形峰值缓存落盘**（工程 `cache/`），长素材后台生成（PR-AUD-005、PR-AUD-022）。
 6. **（以后）** 源时间码（QuickTime `tmcd` 轨，EDL / XML 需要）、ITU-R BS.1770 响度测量与导出响度标准化（PR-AUD-013、PR-AUD-018）、按音频波形对齐（多机位、合并剪辑）、MP4 章节标记写入（PR-MRK-003）。
+
+
+### 可选解码组件
+
+系统解码器或内置读入器优先。Windows x64 导入需要组件的素材时，用户可以下载 BtbN 的 FFmpeg 8.1 LGPL 共享版。安装完成后自动重试这一批素材。选择跳过时只导入能读取的文件。离线安装请将 avutil 60、swresample 6、avcodec 62、avformat 62 四个共享库放在弹窗列出的目录。组件不随 BAE 分发，不从 PATH 查找。macOS arm64 只提供离线加载。手动运行 FFmpeg 工作流可从上游源码构建动态库，产物仅保存在 CI 中。
+
+| 容器 | 自造样片中的编码 | Windows 读入路径 |
+| --- | --- | --- |
+| MP4 | H.264 4:2:0 8 位 | Media Foundation |
+| MP4 | H.264 4:2:0 10 位、4:2:2 和 4:4:4 的 8/10 位 | 可选组件 |
+| MP4、MOV | HEVC 4:2:0 8/10 位、4:2:2 10 位、4:4:4 8 位 | Media Foundation，取决于系统解码器 |
+| MP4 | HEVC 4:2:2 8 位、4:4:4 10 位 | 可选组件 |
+| MOV | ProRes Proxy、LT、422、HQ、4444、4444 XQ、Animation、PNG | 内置 QuickTime 读入器 |
+| MOV | DNxHD、DNxHR、CineForm | 可选组件 |
+| MKV、WebM | AV1、VP9 | 可选组件 |
+| AVI、MXF、MTS、WMV、GIF | MJPEG、MPEG-2、H.264、WMV2、GIF 动画 | 可选组件 |
+| WAV、AIFF、MP3、M4A、FLAC | PCM、MP3、AAC、FLAC | 内置音频读入器 |
+| AAC、OGG、WMA | AAC、Vorbis、WMA2 | 内置读入器无法解码时由组件读取 |
+| MPG、VOB、FLV、DV、OGV | MPEG-1、MPEG-2、Sorenson Spark、DV（PAL 和 NTSC）、Theora | 可选组件 |
+| AVI、MKV、MOV | H.263、HuffYUV、Ut Video、MagicYUV、FFV1、Hap | 可选组件 |
+| WAV、W64、CAF、AC3、DTS、AMR、AWB、APE | A 律、μ 律、PCM、64 位浮点、AC-3、DTS、AMR-NB、AMR-WB、Monkey’s Audio | 内置读入器无法解码时由组件读取 |
+
+用开发机的 FFmpeg 运行 `python tools/media/generate-decoder-samples.py <新目录>`。将 `BAE_DECODER_SAMPLES` 指向该目录，`BAE_HOME` 指向装有组件的测试目录。运行 `cargo test -p bae-media --test decoder_component component_decodes_video_seeks_and_sound -- --ignored --nocapture` 检查顺序读、跳转和音轨。有显卡时可单独运行 `decoder_planes_match_cpu` 检查颜色转换。Apple ProRes RAW、ProRes RAW HQ 和 Blackmagic RAW 不在支持范围内。
+
+新增格式用另一个空目录生成，脚本加 `--additional`。需要带 AMR-NB、AMR-WB 编码的 FFmpeg。可用 `--hap-encoder` 指定支持 Hap 编码的 FFmpeg，`--ape-encoder` 指定 Monkey’s Audio 命令行编码器。将 `BAE_DECODER_SAMPLES` 切到新目录，运行 `cargo test -p bae-media --test decoder_component component_decodes_additional_formats -- --ignored --nocapture`。
+
+用同一脚本加 `--throughput` 生成 4K 29.97 帧样片。指定 `BAE_BENCH_VIDEO` 为视频路径，`BAE_BENCH_STREAMS` 为并发路数。`decoder_throughput` 中的 `multistream` 测预热后 20 秒的独立解码、颜色转换和提交等待，`random_access` 测顺序读取 80 帧及跳转 50 次。设置 `BAE_BENCH_SOFTWARE=1` 可单独检查软解跳转。

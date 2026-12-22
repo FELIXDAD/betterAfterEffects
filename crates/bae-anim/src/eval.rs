@@ -351,6 +351,16 @@ fn setting_time(view: &PrimView<'_>, prim_type: &PrimType, attr: &str) -> Option
     }
 }
 
+/// A comp's width and height.
+fn comp_size(comp: &PrimView<'_>) -> (u32, u32) {
+    let int = |attr, default| {
+        setting_f64(comp, &PrimType::COMP, attr)
+            .unwrap_or(default)
+            .max(0.0) as u32
+    };
+    (int(c::WIDTH, 1920.0), int(c::HEIGHT, 1080.0))
+}
+
 fn setting_f64(view: &PrimView<'_>, prim_type: &PrimType, attr: &str) -> Option<f64> {
     setting(view, prim_type, attr).and_then(|v| v.as_f64())
 }
@@ -431,6 +441,8 @@ pub(crate) enum CompiledSource {
         path: PrimPath,
         rate: FrameRate,
         preserve: bool,
+        /// The comp's width and height.
+        size: (u32, u32),
     },
 }
 
@@ -656,6 +668,8 @@ pub(crate) struct CompiledLayer {
     layer_styles: Option<CompiledEffect>,
     /// Layer markers, by layer time (expressions' `thisLayer.marker`).
     pub(crate) markers: Arc<[CompiledMarker]>,
+    /// Motion trackers with their points, for expressions (`motionTracker`).
+    pub(crate) trackers: Vec<CompiledPrim>,
     pub(crate) contents: Vec<CompiledPrim>,
     /// `contents` evaluated, when nothing in them animates.
     pub(crate) fixed_contents: Option<Arc<[EvaluatedPrim]>>,
@@ -774,6 +788,7 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         adaptive_limit: int(c::MOTION_BLUR_ADAPTIVE_LIMIT, 128.0).clamp(16.0, 256.0) as u32,
     };
 
+    let (width, height) = comp_size(&view);
     let paths = comp_layers(stage, path);
     let mut layers = Vec::with_capacity(paths.len());
     for i in 0..paths.len() {
@@ -792,8 +807,8 @@ fn compile_comp(stage: &Stage, path: &PrimPath) -> Result<CompiledComp, EvalErro
         layer_names: Default::default(),
         epoch: next_epoch(),
         path: path.clone(),
-        width: int(c::WIDTH, 1920.0).max(0.0) as u32,
-        height: int(c::HEIGHT, 1080.0).max(0.0) as u32,
+        width,
+        height,
         pixel_aspect: int(c::PIXEL_ASPECT, 1.0),
         frame_rate,
         display_start: setting_time(&view, ct, "display_start_time").unwrap_or(Time::ZERO),
@@ -1001,6 +1016,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                     })
                     .unwrap_or(FrameRate::FPS_30),
                 preserve: setting_bool(&sv, &PrimType::COMP, c::PRESERVE_FRAME_RATE),
+                size: comp_size(&sv),
                 path: p,
             },
             Some(av) => {
@@ -1321,6 +1337,10 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         .collect();
     let layer_styles =
         bae_model::layer_styles::effective_styles(stage, v.path()).and_then(compile_effect);
+    let trackers = child_prims(l::TRACKERS)
+        .into_iter()
+        .filter_map(|cp| compile_generic(stage, &cp, 0))
+        .collect();
     let contents: Vec<CompiledPrim> = child_prims(l::CONTENTS)
         .into_iter()
         .filter_map(|cp| compile_generic(stage, &cp, 0))
@@ -1391,6 +1411,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         effects,
         layer_styles,
         markers: compile_markers(stage, v.path()),
+        trackers,
         fixed_contents: fixed_list(&contents),
         contents,
         text,
@@ -1838,14 +1859,7 @@ impl CompiledComp {
                         layer.fixed_animators.as_ref(),
                         &cx,
                     ),
-                    text_path: layer.text_path.as_ref().map(|t| crate::TextPathOptions {
-                        mask: t.mask.clone(),
-                        reverse: t.reverse,
-                        perpendicular: t.perpendicular,
-                        force_alignment: t.force_alignment,
-                        first_margin: t.first_margin.sample(&cx).as_f64().unwrap_or(0.0),
-                        last_margin: t.last_margin.sample(&cx).as_f64().unwrap_or(0.0),
-                    }),
+                    text_path: layer.text_path_at(&cx),
                     text_fill_and_stroke: layer.text_fill_and_stroke,
                     camera: None,
                     light: None,
@@ -2333,6 +2347,7 @@ fn sample_source(layer: &CompiledLayer, cx: &Cx<'_, '_>) -> LayerSource {
             path,
             rate,
             preserve,
+            ..
         } => LayerSource::Comp {
             comp: path.clone(),
             time: nested_comp_time(source_time, *rate, *preserve),
@@ -3554,6 +3569,7 @@ impl CompiledLayer {
         self.contents
             .iter()
             .chain(&self.text_animators)
+            .chain(&self.trackers)
             .find_map(|c| c.find(prim, attr))
     }
 
@@ -3618,7 +3634,8 @@ impl CompiledLayer {
                 walk(c, visit);
             }
         }
-        for c in self.contents.iter().chain(&self.text_animators) {
+        let below = self.contents.iter().chain(&self.text_animators);
+        for c in below.chain(&self.trackers) {
             walk(c, &mut visit);
         }
         if let Some(c) = &self.camera {
@@ -3706,11 +3723,46 @@ impl CompiledLayer {
             || self.options.iter().any(|(_, p)| p.has_expression())
     }
 
-    /// Source size (footage, solid or pre-comp), for `width` / `height` in expressions.
+    /// Text layers: the animators at `cx`, their selectors' values for `text`
+    /// included.
+    pub(crate) fn evaluated_animators(&self, cx: &Cx<'_, '_>, text: &str) -> Arc<[EvaluatedPrim]> {
+        let animators = sample_prims(&self.text_animators, self.fixed_animators.as_ref(), cx);
+        if self.live_selectors {
+            finish_selectors(&self.text_animators, &animators, cx, text)
+        } else {
+            animators
+        }
+    }
+
+    /// Text layers: Path Options at `cx`, with a mask chosen.
+    pub(crate) fn text_path_at(&self, cx: &Cx<'_, '_>) -> Option<crate::TextPathOptions> {
+        self.text_path.as_ref().map(|t| crate::TextPathOptions {
+            mask: t.mask.clone(),
+            reverse: t.reverse,
+            perpendicular: t.perpendicular,
+            force_alignment: t.force_alignment,
+            first_margin: t.first_margin.sample(cx).as_f64().unwrap_or(0.0),
+            last_margin: t.last_margin.sample(cx).as_f64().unwrap_or(0.0),
+        })
+    }
+
+    /// The path of the layer's mask at `path`.
+    pub(crate) fn mask_shape(
+        &self,
+        path: &PrimPath,
+        cx: &Cx<'_, '_>,
+    ) -> Option<bae_model::BezierPath> {
+        let mask = self.masks.iter().find(|m| m.path == *path)?;
+        Some(sample_mask(mask, cx).shape)
+    }
+
+    /// The size of the layer's source (footage, solid or pre-comp), else of
+    /// its `comp`: `width` / `height` in expressions.
     pub(crate) fn source_size(&self, comp: &CompiledComp) -> (u32, u32) {
         match &self.source {
             CompiledSource::Asset(_, info) => (info.width, info.height),
-            CompiledSource::Comp { .. } | CompiledSource::None => (comp.width, comp.height),
+            CompiledSource::Comp { size, .. } => *size,
+            CompiledSource::None => (comp.width, comp.height),
         }
     }
 

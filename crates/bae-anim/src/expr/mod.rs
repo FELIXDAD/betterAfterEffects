@@ -1427,6 +1427,7 @@ const LOCALS: &[(&str, &str)] = &[
     ("sampleImage", "thisLayer.sampleImage.bind(thisLayer)"),
     ("effect", "thisLayer.effect.bind(thisLayer)"),
     ("mask", "thisLayer.mask.bind(thisLayer)"),
+    ("motionTracker", "thisLayer.motionTracker.bind(thisLayer)"),
     ("toComp", "thisLayer.toComp.bind(thisLayer)"),
     ("fromComp", "thisLayer.fromComp.bind(thisLayer)"),
     ("toWorld", "thisLayer.toWorld.bind(thisLayer)"),
@@ -2418,6 +2419,12 @@ pub(crate) fn source_rect(
     note_dependency(c, li);
     let ct = Time::from_seconds(t);
     note_read(|| ExprRead::prim(layer.path.clone(), ReadKind::Subtree, Some(ct)));
+    // A sourced layer is as large as its source.
+    if let crate::eval::CompiledSource::Asset(p, _)
+    | crate::eval::CompiledSource::Comp { path: p, .. } = &layer.source
+    {
+        note_read(|| ExprRead::prim(p.clone(), ReadKind::Prim, None));
+    }
     let cx = Cx {
         comp: c,
         layer: li,
@@ -2428,7 +2435,19 @@ pub(crate) fn source_rect(
     use bae_model::LayerKind as K;
     let measured = match layer.kind {
         K::Text => layer.text.as_ref().and_then(|p| match p.sample(&cx) {
-            Value::TextDocument(doc) => crate::bounds::source_bounds()?.text(&doc, extents),
+            Value::TextDocument(doc) => {
+                let bounds = crate::bounds::source_bounds()?;
+                let animators = layer.evaluated_animators(&cx, &doc.text);
+                let options = layer.text_path_at(&cx);
+                let mask = options
+                    .as_ref()
+                    .and_then(|o| layer.mask_shape(&o.mask, &cx));
+                bounds.text(&crate::SourceText {
+                    doc: &doc,
+                    animators: &animators,
+                    path: mask.as_ref().zip(options.as_ref()),
+                })
+            }
             _ => None,
         }),
         K::Shape => {
@@ -2702,6 +2721,36 @@ fn find_content<'a>(
     Some((items.get(index)?, index + 1))
 }
 
+/// A tracker's points: the ones its type tracks (the others are kept for when
+/// the type changes back), then the user's own.
+fn track_points(t: &crate::eval::CompiledPrim) -> Vec<&crate::eval::CompiledPrim> {
+    use crate::eval::Prop;
+    let on = |k: &str| {
+        let is = |p: &Prop| matches!(p, Prop::Static(Value::Bool(true)));
+        t.attrs.iter().any(|(n, p)| n == k && is(p))
+    };
+    let own = match t.static_str("track_type") {
+        Some("parallel" | "perspective") => 4,
+        Some("raw") => 1,
+        _ if on("rotation") || on("scale") => 2,
+        _ => 1,
+    };
+    let mut points: Vec<_> = t
+        .children
+        .iter()
+        .filter_map(|p| {
+            let name = p.path.name();
+            let (kind, n) = match name.strip_prefix("custom_point_") {
+                Some(n) => (1, n.parse::<u32>().ok()?),
+                None => (0, name.strip_prefix("point_")?.parse().ok()?),
+            };
+            (kind == 1 || n <= own).then_some(((kind, n), p))
+        })
+        .collect();
+    points.sort_by_key(|(at, _)| *at);
+    points.into_iter().map(|(_, p)| p).collect()
+}
+
 fn content_name(p: &crate::eval::CompiledPrim) -> String {
     p.static_str("name").unwrap_or(p.path.name()).to_owned()
 }
@@ -2899,6 +2948,39 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 }
                 o.set("groups", list)?;
                 Ok::<_, rquickjs::Error>(o)
+            },
+        )?,
+    )?;
+
+    // Motion trackers and their points: `motionTracker(…)(…)`.
+    h.set(
+        "tracker",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, c: i32, l: i32, which: rquickjs::Value<'js>| {
+                let comp = comp_or_throw(&ctx, c)?;
+                let li = layer_or_throw(&ctx, &comp, l)?;
+                let mut name = String::new();
+                let which = match which_of(&which, &mut name) {
+                    Some(i) => fast::Which::Index(i),
+                    None => fast::Which::Name(&name),
+                };
+                let Some((t, index)) = find_named(&comp.layers[li].trackers, which) else {
+                    return Ok::<_, rquickjs::Error>(None);
+                };
+                note_read(|| ExprRead::prim(t.path.clone(), ReadKind::Prim, None));
+                let o = Object::new(ctx.clone())?;
+                o.set("name", content_name(t))?;
+                o.set("index", index)?;
+                let points = Array::new(ctx.clone())?;
+                for (i, p) in track_points(t).into_iter().enumerate() {
+                    let e = Object::new(ctx.clone())?;
+                    e.set("path", p.path.as_str())?;
+                    e.set("name", content_name(p))?;
+                    points.set(i, e)?;
+                }
+                o.set("points", points)?;
+                Ok(Some(o))
             },
         )?,
     )?;
@@ -3521,19 +3603,13 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
             let arg = |i: usize, d: f64| a.get(i).copied().filter(|v| v.is_finite()).unwrap_or(d);
             let tick = comp.frame_rate.frame_duration().as_seconds() / 1024.0;
             let t = Time::from_seconds((arg(5, 0.0) / tick).round() * tick);
-            // AE samples shape and text layers in a comp-sized image with the
-            // layer's origin at its centre (AE 26.2).
-            let origin = match comp.layers[li].kind {
-                bae_model::LayerKind::Shape | bae_model::LayerKind::Text => {
-                    [f64::from(comp.width) / 2.0, f64::from(comp.height) / 2.0]
-                }
-                _ => [0.0, 0.0],
-            };
+            // AE's coordinates have pixel centres at whole numbers: [0, 0] is
+            // the middle of the first pixel.
             let key = crate::SampleKey::new(
                 comp.path.clone(),
                 comp.layers[li].path.clone(),
                 t,
-                [arg(0, 0.0) - origin[0], arg(1, 0.0) - origin[1]],
+                [arg(0, 0.0) + 0.5, arg(1, 0.0) + 0.5],
                 [arg(2, 0.5), arg(3, 0.5)],
                 arg(4, 1.0) != 0.0,
             );

@@ -172,7 +172,17 @@ fn pan_behind_moves_the_anchor_or_pans_the_content() {
         before,
         "the mask keeps its place"
     );
-    // Cmd/Ctrl double-click on the tool button: anchor back to the center.
+    // Cmd/Ctrl double-click on the tool button: the anchor goes to the center
+    // of what the mask shows (AE 26.2.1), where it is already.
+    h.tools().lock().center_anchor_request = true;
+    let r = h.frame(Vec::new(), Modifiers::NONE);
+    h.apply(&r);
+    assert!(close3(
+        h.v3(&a, "transform:anchor_point"),
+        [50.0, 30.0, 0.0]
+    ));
+    // Without the mask: back to the center of the layer.
+    h.run("content.delete", json!({"prims": [mask]}));
     h.tools().lock().center_anchor_request = true;
     let r = h.frame(Vec::new(), Modifiers::NONE);
     h.apply(&r);
@@ -182,6 +192,66 @@ fn pan_behind_moves_the_anchor_or_pans_the_content() {
     ));
     // The content moved by (50, 20): its center is at (370, 200) in the comp.
     assert!(close3(h.v3(&a, "transform:position"), [370.0, 200.0, 0.0]));
+}
+
+/// Layer > Transform > Center Anchor Point in Layer Content on a masked,
+/// turned, mirrored and parented solid: AE 26.2.1 takes the middle of what the
+/// masks leave (300 × 200 with a mask 100..350 × 80..300: 200, 140), and the
+/// layer stays where it is.
+#[test]
+fn centering_the_anchor_point_counts_masks_and_moves_nothing() {
+    let mut h = H::new();
+    let parent = h.solid([50.0, 50.0], [200.0, 100.0]);
+    let a = h.solid([300.0, 200.0], [320.0, 180.0]);
+    for (layer, attr, value) in [
+        (
+            &parent,
+            "transform:rotation",
+            json!({"type": "float", "value": 30.0}),
+        ),
+        (
+            &parent,
+            "transform:scale",
+            json!({"type": "vec3", "value": [130.0, 70.0, 100.0]}),
+        ),
+        (
+            &a,
+            "transform:rotation",
+            json!({"type": "float", "value": -40.0}),
+        ),
+        (
+            &a,
+            "transform:scale",
+            json!({"type": "vec3", "value": [-90.0, 110.0, 100.0]}),
+        ),
+        (&a, "parent", json!({"type": "prim_ref", "value": parent})),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": layer, "attr": attr, "value": value}),
+        );
+    }
+    h.run(
+        "mask.create",
+        json!({"layer": a, "kind": "rect", "position": [225.0, 190.0], "size": [250.0, 220.0]}),
+    );
+    h.select(&[&a]);
+    let corner = |h: &H| {
+        let comp = bae_anim::Evaluator::new()
+            .evaluate_comp(&h.stage, &h.comp, bae_model::Time::ZERO)
+            .unwrap();
+        let layer = comp.layer(&a).unwrap();
+        let point = bae_anim::glam::DVec3::new(20.0, 30.0, 0.0);
+        layer.world_matrix.transform_point3(point).to_array()
+    };
+    let before = corner(&h);
+    h.tools().lock().center_anchor_request = true;
+    let r = h.frame(Vec::new(), Modifiers::NONE);
+    h.apply(&r);
+    let anchor = h.v3(&a, "transform:anchor_point");
+    assert!(close3(anchor, [200.0, 140.0, 0.0]), "{anchor:?}");
+    let after = corner(&h);
+    assert!(close3(after, before), "{after:?}, was at {before:?}");
 }
 
 #[test]

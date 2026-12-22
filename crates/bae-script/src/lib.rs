@@ -509,9 +509,10 @@ impl bae_model::Command for RunScript {
         if state.selection_changed
             && let Some(view) = &self.view
         {
+            let comp = state.active_comp().cloned();
             view.set_selection(ScriptSelection {
-                comp: state.opened.clone().or(env.active_comp.clone()),
-                layers: state.selected,
+                layers: state.selection(comp.as_ref()),
+                comp,
                 props: state.selected_props,
                 groups: state.selected_groups,
                 keys: state.selected_keys,

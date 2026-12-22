@@ -1302,3 +1302,91 @@ fn remote_edit_keeps_unrelated_hidden_and_trimmed_frames_on_the_gpu() {
     );
     assert_ne!(get(&mut worker, &h, 0), parented);
 }
+
+/// A comp whose frames take several times longer to draw than to play: the
+/// playhead follows the clock, and the frames shown are of now, not of a
+/// while ago, spread over the comp.
+#[test]
+fn slow_frames_are_spread_and_on_time() {
+    slow_playback(false);
+}
+
+/// The same while another person drags a value: every frame is out of date
+/// before it is done.
+#[test]
+fn slow_frames_stay_on_time_through_a_stream_of_edits() {
+    slow_playback(true);
+}
+
+fn slow_playback(edits: bool) {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (path, solid, _) = h.comp_with_layers();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    // Slowed down until one frame in several can be drawn.
+    worker.slow_down(Duration::from_millis(45));
+    h.run(
+        "attr.set",
+        serde_json::json!({"path": solid, "attr": "transform:opacity",
+                           "value": {"type": "float", "value": 50.0}}),
+    );
+    let rate = FrameRate::FPS_60;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(600));
+    let start = Instant::now();
+    let (mut seen, mut late) = (Vec::new(), Vec::new());
+    let mut edited = 0;
+    loop {
+        let now = start.elapsed();
+        if now > Duration::from_secs(3) {
+            break;
+        }
+        if edits && now.as_millis() / 30 > edited {
+            edited = now.as_millis() / 30;
+            h.run(
+                "attr.set",
+                serde_json::json!({"path": solid, "attr": "transform:opacity",
+                    "value": {"type": "float", "value": 20.0 + (edited % 60) as f64}}),
+            );
+        }
+        for e in registry.snapshot() {
+            if e.texture.is_some() {
+                registry.set_display_handle(e.id, Some(e.id.raw()));
+            }
+        }
+        let frame = (now.as_secs_f64() * 60.0) as i64;
+        let shown = worker.poll(
+            &h.stage,
+            &h.resources,
+            &path,
+            rate.frame_to_time(frame),
+            rate,
+            range,
+            true,
+            0,
+            [1; 2],
+            false,
+            &h.ctx,
+        );
+        if let Some((_, actual, _)) = shown {
+            let actual = rate.time_to_frame(actual);
+            if seen.last() != Some(&actual) {
+                seen.push(actual);
+                late.push(frame - actual);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    // 45 ms each: at best 66 of the 180.
+    assert!(seen.len() >= 25, "{} shown: {seen:?}", seen.len());
+    let settled = &late[late.len() / 3..];
+    let mut sorted = settled.to_vec();
+    sorted.sort_unstable();
+    let typical = sorted[sorted.len() / 2];
+    assert!(typical <= 1, "shown {typical} frames late: {late:?}");
+    let gaps: Vec<i64> = seen.windows(2).map(|w| w[1] - w[0]).collect();
+    let widest = gaps[gaps.len() / 3..].iter().max().unwrap();
+    assert!(*widest <= 15, "gaps {gaps:?}");
+}

@@ -877,7 +877,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             choice(
                 "track_type",
                 "transform",
-                &["transform", "stabilize", "parallel", "perspective"],
+                &["transform", "stabilize", "parallel", "perspective", "raw"],
             ),
             boolean("position", true).fixed(),
             boolean("rotation", false).fixed(),

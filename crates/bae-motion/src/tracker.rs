@@ -55,6 +55,7 @@ fn count(stage: &Stage, tracker: &PrimPath) -> usize {
     match mode(stage, tracker).as_str() {
         "parallel" => 3,
         "perspective" => 4,
+        "raw" => 1,
         _ if ["rotation", "scale"]
             .iter()
             .any(|k| setting(stage, tracker, k) == Some(Value::Bool(true))) =>

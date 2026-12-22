@@ -163,7 +163,7 @@ fn args(cmd: clap::Command) -> clap::Command {
             .value_name("PROJECT")
             .required(true)
             .value_parser(clap::value_parser!(PathBuf))
-            .help("A .bae directory or .baez file"),
+            .help("The project (.bae or .baez)"),
     )
     .arg(
         Arg::new("comp")
@@ -933,6 +933,7 @@ mod tests {
         b.set(&layer, "transform:position", Value::Vec3([16.0, 8.0, 0.0]))
             .unwrap();
         let mut project = Project::from_stage(b.into_stage());
+        std::fs::create_dir_all(project_dir.parent().unwrap()).unwrap();
         project.save_as(&project_dir).unwrap();
         let baez = dir.path().join("handoff/T.baez");
         std::fs::create_dir_all(baez.parent().unwrap()).unwrap();

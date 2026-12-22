@@ -19,6 +19,7 @@ use anyhow::{Context as _, Result, bail};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
+use crate::dmg;
 use crate::icon;
 use crate::size::Budgets;
 use crate::util::{
@@ -39,6 +40,7 @@ Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
 /// (Apache-2.0 section 4: ship the license and the copyright notice) and the
 /// open-source color themes the UI skins follow (MIT).
 const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
+    ("tools/media/FFmpeg.txt", "FFmpeg.txt"),
     ("assets/icons/spectrum/LICENSE", "Spectrum-Icons/LICENSE"),
     (
         "assets/icons/spectrum/COPYRIGHT",
@@ -67,11 +69,17 @@ fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
 
 const BUNDLE_ID: &str = "io.github.felixdad.bae";
 const BUNDLE_NAME: &str = "BAE";
+/// The disk image's link to `/Applications`.
+const APPLICATIONS: &str = "Applications";
 const MIN_MACOS: &str = "12.0";
 /// `Contents/Resources/<ICON_NAME>.icns` (`CFBundleIconFile`).
 const ICON_NAME: &str = "bae";
 /// Uniform type identifiers the bundle exports for its documents.
+/// A `.bae` folder, what earlier versions saved.
 const PROJECT_UTI: &str = "io.github.felixdad.bae.project";
+/// A `.bae` file. macOS tells the two apart by what they are, as with
+/// Keynote's documents (a package or one file, both `.key`).
+const PROJECT_FILE_UTI: &str = "io.github.felixdad.bae.project-file";
 const PACKAGE_UTI: &str = "io.github.felixdad.bae.package";
 
 pub fn run(args: Vec<String>) -> Result<()> {
@@ -124,10 +132,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
         let app = assemble_macos_bundle(&ws, binaries, &version, &stage)?;
         sign_bundle_ad_hoc(&app)?;
         // The disk image holds BAE.app and a link to /Applications to drag it
-        // onto, as Mac installers do.
+        // onto, as Mac installers do, in a window that says so.
         #[cfg(unix)]
-        std::os::unix::fs::symlink("/Applications", stage.join("Applications"))
+        std::os::unix::fs::symlink("/Applications", stage.join(APPLICATIONS))
             .context("failed to link /Applications into the disk image")?;
+        dmg::add_layout(
+            &ws.workspace_root,
+            &stage,
+            BUNDLE_NAME,
+            &file_name(&app),
+            APPLICATIONS,
+        )?;
         let dmg = dist.join(format!("{name}.dmg"));
         util::run(
             Command::new("hdiutil")
@@ -449,8 +464,9 @@ pub fn info_plist(version: &str) -> String {
             Str("public.app-category.video"),
         ),
         ("NSHumanReadableCopyright", Str("Apache-2.0")),
-        // A `.bae` project is a folder: as a package Finder shows it as one document
-        // that opens in BAE on double-click. `.baez` is a single (zip) file.
+        // A `.bae` or `.baez` project is one file. A `.bae` folder of an earlier
+        // version is a package: Finder shows it as one document that opens in BAE on
+        // double-click too.
         (
             "CFBundleDocumentTypes",
             Array(vec![
@@ -489,6 +505,7 @@ pub fn info_plist(version: &str) -> String {
                         ]),
                     ),
                 ]),
+                document_type("BAE Project", PROJECT_FILE_UTI, false),
             ]),
         ),
         (
@@ -505,6 +522,12 @@ pub fn info_plist(version: &str) -> String {
                     "BAE Project Package",
                     &["public.data", "public.composite-content"],
                     "baez",
+                ),
+                exported_type(
+                    PROJECT_FILE_UTI,
+                    "BAE Project",
+                    &["public.data", "public.composite-content"],
+                    "bae",
                 ),
             ]),
         ),
@@ -707,7 +730,7 @@ mod tests {
         for (open, close) in [("<dict>", "</dict>"), ("<array>", "</array>")] {
             assert_eq!(xml.matches(open).count(), xml.matches(close).count());
         }
-        for uti in [PROJECT_UTI, PACKAGE_UTI] {
+        for uti in [PROJECT_UTI, PACKAGE_UTI, PROJECT_FILE_UTI] {
             // Declared as a document type and exported as a type.
             assert_eq!(xml.matches(&format!("<string>{uti}</string>")).count(), 2);
         }
@@ -922,6 +945,7 @@ mod tests {
                 "LICENSE",
                 "README.md",
                 "ThirdPartyNotices/",
+                "ThirdPartyNotices/FFmpeg.txt",
                 "ThirdPartyNotices/Spectrum-Icons/",
                 "ThirdPartyNotices/Spectrum-Icons/COPYRIGHT",
                 "ThirdPartyNotices/Spectrum-Icons/LICENSE",

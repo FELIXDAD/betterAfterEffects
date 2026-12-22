@@ -7,6 +7,7 @@
 //! (`f1.png … f120.png`) may vary in width.
 
 use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -15,6 +16,16 @@ use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind, SequenceInfo};
 use crate::source::{MediaError, MediaFormat, MediaSource, check_index};
 use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, is_valid_rate};
+
+pub(crate) trait ImageReader: BufRead + Seek + Send {}
+impl<T: BufRead + Seek + Send> ImageReader for T {}
+
+/// One sequence member in transit to a decoder. A member too large for
+/// its reservation keeps the same open handle and streams on demand.
+pub(crate) struct SequenceRead {
+    pub(crate) reader: Box<dyn ImageReader>,
+    pub(crate) elapsed: std::time::Duration,
+}
 
 /// A file name split around its frame number.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -382,21 +393,58 @@ impl ImageSequenceSource {
         Ok(path)
     }
 
+    pub(crate) fn read_member(
+        &self,
+        index: i64,
+        limit: u64,
+        wanted: impl Fn() -> bool,
+    ) -> Result<SequenceRead, MediaError> {
+        let start = std::time::Instant::now();
+        let path = self.frame_path(index)?;
+        let io = |e| MediaError::io(&path, e);
+        let mut file = std::fs::File::open(&path).map_err(io)?;
+        let len = file.metadata().map_err(io)?.len();
+        let reader: Box<dyn ImageReader> = if len <= limit {
+            let mut bytes = vec![0; len as usize];
+            for chunk in bytes.chunks_mut(1024 * 1024) {
+                if !wanted() {
+                    return Err(MediaError::Canceled);
+                }
+                file.read_exact(chunk).map_err(io)?;
+            }
+            Box::new(Cursor::new(bytes))
+        } else {
+            Box::new(BufReader::new(file))
+        };
+        Ok(SequenceRead {
+            reader,
+            elapsed: start.elapsed(),
+        })
+    }
+
     /// Independent members do not share a read cursor. Preserve per-frame
     /// colour and auxiliary channels without a separate header open.
     pub(crate) fn frame_gpu(
         &self,
         request: &FrameRequest,
         gpu: &MediaGpu,
+        input: Option<SequenceRead>,
     ) -> Result<GpuFrame, MediaError> {
         let path = self.frame_path(request.index)?;
         let request = FrameRequest {
             index: 0,
             ..*request
         };
-        match self.format.id() {
-            "jpeg" => gpu.upload(&crate::still::decode_jpeg(&path)?, &request),
-            "exr" => crate::still::decode_exr_gpu(&path, &request, gpu),
+        match (self.format.id(), input) {
+            ("jpeg", Some(input)) => gpu.upload(
+                &crate::still::decode_jpeg_from(&path, input.reader)?,
+                &request,
+            ),
+            ("exr", Some(input)) => {
+                crate::still::decode_exr_gpu_from(&path, input.reader, &request, gpu)
+            }
+            ("jpeg", None) => gpu.upload(&crate::still::decode_jpeg(&path)?, &request),
+            ("exr", None) => crate::still::decode_exr_gpu(&path, &request, gpu),
             _ => self.format.open(&path)?.decode_gpu(&request, gpu),
         }
     }
@@ -424,7 +472,7 @@ impl MediaSource for ImageSequenceSource {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        self.frame_gpu(request, gpu)
+        self.frame_gpu(request, gpu, None)
     }
 
     fn sync_frames(&mut self) -> Option<Vec<i64>> {

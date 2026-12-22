@@ -66,6 +66,7 @@ impl Fx {
         let mut registry = CommandRegistry::with_builtins();
         bae_package::register_commands(&mut registry);
         let mut project = Project::new();
+        fs::create_dir_all(root.join("work")).unwrap();
         project.save_as(root.join("work/Film.bae")).unwrap();
         let mut fx = Fx {
             _tmp: tmp,

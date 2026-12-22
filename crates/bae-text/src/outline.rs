@@ -140,18 +140,29 @@ pub fn layout_layer(fonts: &mut FontSystem, layer: &EvaluatedLayer) -> TextLayou
             stroke_over_fill: false,
         });
     };
-    let mut layout = crate::animator::layout_animated(fonts, doc, &layer.text_animators);
+    let path = layer.text_path.as_ref().and_then(|options| {
+        let mask = layer.masks.iter().find(|m| m.path == options.mask)?;
+        Some((&mask.shape, options))
+    });
+    let mut layout = layout_source(
+        fonts,
+        &bae_anim::SourceText {
+            doc,
+            animators: &layer.text_animators,
+            path,
+        },
+    );
     layout.fill_and_stroke = layer.text_fill_and_stroke;
+    layout
+}
+
+/// The layout of a layer's text with its animators and Path Options.
+pub(crate) fn layout_source(fonts: &mut FontSystem, text: &bae_anim::SourceText<'_>) -> TextLayout {
+    let mut layout = crate::animator::layout_animated(fonts, text.doc, text.animators);
     // Text on a path (AE: Path Options with a mask chosen).
-    if let Some(options) = &layer.text_path
-        && let Some(mask) = layer.masks.iter().find(|m| m.path == options.mask)
-    {
-        crate::path::place_on_path(
-            &mut layout,
-            &mask.shape,
-            options,
-            &doc.paragraph.justification,
-        );
+    if let Some((path, options)) = text.path {
+        let justification = &text.doc.paragraph.justification;
+        crate::path::place_on_path(&mut layout, path, options, justification);
     }
     layout
 }

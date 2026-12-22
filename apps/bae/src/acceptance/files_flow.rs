@@ -123,15 +123,11 @@ fn save_as_bae_and_baez_round_trip_exactly() {
     let before = export(&h);
     assert!(title(&h).ends_with(" *"), "no unsaved mark: {}", title(&h));
 
-    // Save As without an extension: a `.bae` folder is written.
+    // Save As without an extension: a `.bae` file is written.
     save_as(&mut h, dir.join("动画 工程 v1.2"));
     let bae = dir.join("动画 工程 v1.2.bae");
     no_surprises(&h);
-    assert!(
-        bae.join("project.json").is_file(),
-        "{} not written",
-        bae.display()
-    );
+    assert!(bae.is_file(), "{} not written", bae.display());
     assert_eq!(h.state().doc.location(), Some(bae.as_path()));
     assert_eq!(title(&h), "BAE - 动画 工程 v1.2.bae", "mark not cleared");
     assert_eq!(h.state().dialogs.suggested, ["Untitled Project.bae"]);
@@ -450,12 +446,7 @@ fn untitled_project_save_at_the_question_asks_where() {
     h.state_mut().dialogs.save.push_back(Some(path.clone()));
     go_away(&mut h, Away::Quit, tmp.path());
     assert!(h.state().quit);
-    assert!(
-        tmp.path()
-            .join("退出 前 保存.bae")
-            .join("project.json")
-            .is_file()
-    );
+    assert!(tmp.path().join("退出 前 保存.bae").is_file());
     // A clean project closes without a question.
     let mut h = gui();
     go_away(&mut h, Away::Close, tmp.path());
@@ -506,19 +497,23 @@ fn read_only_folder_reports_and_keeps_the_changes() {
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     assert_eq!(fs::read_dir(&locked).unwrap().count(), 0);
 
-    // A saved project whose folder became read-only: Cmd+S reports, stays dirty.
-    let path = tmp.path().join("later locked.bae");
+    // A saved project that became read-only (its file, then the folder it is
+    // in): Cmd+S reports, stays dirty.
+    let folder = tmp.path().join("later locked");
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("later locked.bae");
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.solid"]);
     save_as(&mut h, path.clone());
     new_solid(&mut h);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o555)).unwrap();
-    fs::set_permissions(path.join("project.json"), fs::Permissions::from_mode(0o444)).unwrap();
-    key(&mut h, Modifiers::COMMAND, Key::S);
-    let errors = h.state().dialogs.errors.clone();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    assert!(h.state().doc.is_dirty());
+    for (locked, mode, back) in [(&path, 0o444, 0o644), (&folder, 0o555, 0o755)] {
+        fs::set_permissions(locked, fs::Permissions::from_mode(mode)).unwrap();
+        key(&mut h, Modifiers::COMMAND, Key::S);
+        fs::set_permissions(locked, fs::Permissions::from_mode(back)).unwrap();
+        let errors = std::mem::take(&mut h.state_mut().dialogs.errors);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(h.state().doc.is_dirty());
+    }
 }
 
 #[test]
@@ -534,11 +529,13 @@ fn save_as_over_existing_projects_replaces_them() {
         save_as(&mut h, baez.clone());
         no_surprises(&h);
     }
+    as_old_folder(&bae);
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.solid"]);
     let mine = export(&h);
-    // A .bae is a folder on Windows (and in a bare binary on macOS): BAE asks
-    // "Replace?" itself (issue #126). For the .baez file the OS save panel asks.
+    // A .bae folder of an earlier version is just a folder on Windows (and in a
+    // bare binary on macOS): BAE asks "Replace?" itself (issue #126). For a
+    // file the OS save panel asks.
     h.state_mut().dialogs.replace.push_back(true);
     save_as(&mut h, bae.clone());
     save_as(&mut h, baez.clone());
@@ -573,6 +570,7 @@ fn save_as_into_an_existing_project_folder_replaces_it_after_asking() {
         save_as(&mut h, existing.clone());
         no_surprises(&h);
     }
+    as_old_folder(&existing);
     let old = export_file(&existing);
     let mut h = gui();
     comp_with(
@@ -599,7 +597,10 @@ fn save_as_into_an_existing_project_folder_replaces_it_after_asking() {
     assert!(!nested.exists(), "a project was nested inside another");
     assert_eq!(h.state().doc.location(), Some(existing.as_path()));
     assert!(!h.state().doc.is_dirty());
-    // Any other name inside it means the same project.
+    // Any other name inside it means the same project (open as a folder).
+    as_old_folder(&existing);
+    h.state_mut().dialogs.open.push_back(Some(existing.clone()));
+    key(&mut h, Modifiers::COMMAND, Key::O);
     new_solid(&mut h);
     let edited = export(&h);
     save_as(&mut h, existing.join("sublayers").join("别的 名字.bae"));
@@ -653,6 +654,7 @@ fn a_failed_replace_leaves_the_existing_project() {
         save_as(&mut h, existing.clone());
         no_surprises(&h);
     }
+    as_old_folder(&existing);
     let old = export_file(&existing);
     // The parent folder becomes read-only: no temporary folder can be made.
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
@@ -763,7 +765,7 @@ fn broken_files_are_reported_without_touching_the_open_project() {
         let why = match *label {
             "missing path" => "does not exist",
             "empty .bae folder" => "has no project.json",
-            l if l.ends_with(".baez") => "is damaged or is not a .baez project package",
+            l if l.ends_with(".baez") => "is damaged or was not saved by BAE",
             _ => "(project.json) in",
         };
         assert!(message.contains(why), "{label}: {message}");
@@ -897,7 +899,7 @@ fn view_changes_do_not_mark_the_project_changed_or_add_undo_steps() {
     );
 }
 
-/// Replace the `view` record in a saved `.bae`'s project.json.
+/// Replace the `view` record in a `.bae` folder's project.json.
 fn set_view(path: &Path, view: Json) {
     let manifest = path.join("project.json");
     let mut json: Json = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
@@ -911,6 +913,7 @@ fn a_broken_or_stale_view_record_falls_back_to_the_first_comp() {
     let path = tmp.path().join("视图 记录.bae");
     let mut h = gui();
     let (first, _second, _, _) = two_comps_saved(&mut h, &path);
+    as_old_folder(&path);
     let cases = [
         (
             "comps that no longer exist",
@@ -980,6 +983,7 @@ fn broken_files_are_explained_in_chinese_too() {
         comp_with(&mut h, &["motion.layer.new.solid"]);
         save_as(&mut h, good.clone());
     }
+    as_old_folder(&good);
     let copy = |name: &str| {
         let p = dir.join(name);
         let status = std::process::Command::new("cp")
@@ -998,7 +1002,7 @@ fn broken_files_are_explained_in_chinese_too() {
     cases.push(("empty folder", p, "没有 project.json"));
     let p = dir.join("坏包.baez");
     fs::write(&p, b"PK\x03\x04 nope").unwrap();
-    cases.push(("damaged baez", p, "已损坏，或者不是 .baez 项目包"));
+    cases.push(("damaged baez", p, "已损坏，或者不是 BAE 保存的"));
     let p = copy("新版本.bae");
     let manifest = p.join("project.json");
     let mut json: Json = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
@@ -1189,12 +1193,25 @@ fn saving_to_a_full_disk_says_so() {
 
 // ---- Retest of #126 (dev 5d82c2a): Save As onto an existing project ----
 
-/// A saved project with one null layer; returns its export.
+/// The project at `path` as an earlier version saved it: a folder.
+fn as_old_folder(path: &Path) {
+    let mut project = bae_model::Project::open(path).unwrap();
+    if path.is_dir() {
+        fs::remove_dir_all(path).unwrap();
+    } else {
+        fs::remove_file(path).unwrap();
+    }
+    project.save_as_folder(path).unwrap();
+}
+
+/// A project with one null layer, in a folder as an earlier version saved it;
+/// returns its export.
 fn existing_project(path: &Path) -> Json {
     let mut h = gui();
     comp_with(&mut h, &["motion.layer.new.null"]);
     save_as(&mut h, path.to_owned());
     no_surprises(&h);
+    as_old_folder(path);
     export_file(path)
 }
 
@@ -1273,7 +1290,6 @@ fn a_baez_name_or_other_case_inside_an_existing_project_never_nests() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tricky_dir(tmp.path());
     let existing = dir.join("Case 工程.bae");
-    existing_project(&existing);
     for (label, picked) in [
         ("a .baez name inside", existing.join("新的 包.baez")),
         (
@@ -1285,6 +1301,8 @@ fn a_baez_name_or_other_case_inside_an_existing_project_never_nests() {
             dir.join("case 工程.BAE"),
         ),
     ] {
+        let _ = fs::remove_file(&existing);
+        existing_project(&existing);
         let mut h = gui();
         comp_with(&mut h, &["motion.layer.new.solid"]);
         let mine = export(&h);
@@ -1400,8 +1418,9 @@ fn the_mac_save_panels_replace_question_is_not_asked_twice_but_nested_paths_stil
     };
     assert_eq!(files::save_as(&mut doc, &mut d), files::FileOutcome::Saved);
     assert!(d.asked.is_empty(), "asked again after the panel");
-    // A path inside it (the panel did not know it is a project): BAE asks;
-    // declined, nothing changes.
+    // A path inside a project folder (the panel did not know it is a project):
+    // BAE asks; declined, nothing changes.
+    as_old_folder(&existing);
     let mut doc = Document::new(None);
     doc.run(&Invocation::with_params(
         "prim.create",

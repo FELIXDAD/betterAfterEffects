@@ -55,8 +55,9 @@ pub use op::{Edit, Op};
 pub use path::{PathError, PrimPath, validate_name};
 pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, Specifier};
 pub use project::{
-    BaezAsset, OpenOptions, Project, ProjectError, ProjectManifest, export_flattened_json,
-    export_prim_json, export_sublayer_json, extract_baez, set_mirror_cache,
+    BaezAsset, OpenOptions, Project, ProjectContents, ProjectError, ProjectManifest, SideDocs,
+    WriteJob, export_flattened_json, export_prim_json, export_sublayer_json, extract_baez,
+    set_mirror_cache,
 };
 pub use stage::{
     AE_ID, DEFAULT_UNDO_LIMIT, Stage, SubscriptionId, Transaction, UndoGroup,

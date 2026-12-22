@@ -73,6 +73,7 @@ pub mod layer {
     pub const EFFECTS: &str = "effects";
     pub const CONTENTS: &str = "contents";
     pub const ANIMATORS: &str = "animators";
+    pub const TRACKERS: &str = "motion_trackers";
 }
 
 /// `Asset` prim attributes.

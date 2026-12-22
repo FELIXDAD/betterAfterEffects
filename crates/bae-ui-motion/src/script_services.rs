@@ -246,6 +246,9 @@ struct Sampler {
 }
 
 /// Runs an app action after the current script run ([`Desktop::use_actions`]).
+/// See [`Desktop::use_gpu_source`].
+type GpuSource = Arc<dyn Fn() -> Result<Arc<bae_gpu::GpuContext>> + Send + Sync>;
+
 type RunAction = Arc<dyn Fn(bae_ui::Invocation) + Send + Sync>;
 
 struct State {
@@ -268,6 +271,8 @@ struct State {
     /// The app's GPU, once it has one (`use_gpu`), and the renderer that
     /// draws what scripts' `sampleImage` reads.
     gpu: Mutex<Option<Arc<bae_gpu::GpuContext>>>,
+    /// Makes one when a script first draws, without a window (`bae mcp`).
+    gpu_source: Mutex<Option<GpuSource>>,
     /// The renderer scripts draw with.
     sampler: Mutex<Option<Sampler>>,
     /// Layer sources (shape layers …) and effects other modules registered,
@@ -320,6 +325,7 @@ impl Desktop {
             project,
             picker: Mutex::default(),
             gpu: Mutex::default(),
+            gpu_source: Mutex::default(),
             sampler: Mutex::default(),
             sources: Mutex::default(),
             effects: Mutex::default(),
@@ -339,8 +345,7 @@ impl Desktop {
             &mut crate::gpu_preview::RenderEngine,
         ) -> std::result::Result<(), bae_render::RenderError>,
     ) -> Result<()> {
-        let gpu = self.0.gpu.lock().unwrap().clone();
-        let gpu = gpu.ok_or("rendering needs the GPU")?;
+        let gpu = self.gpu()?;
         let mut slot = self.0.sampler.lock().unwrap();
         let sampler = slot.get_or_insert_with(|| Sampler {
             engine: crate::gpu_preview::RenderEngine::new(gpu, 0),
@@ -403,7 +408,7 @@ impl Desktop {
             use bae_render::CompEvaluator;
             engine.anim.set_image_samples(Some(samples.clone()));
             let mut rc = engine.anim.evaluate(stage, &comp, time)?;
-            for _ in 0..4 {
+            for _ in 0..bae_anim::SAMPLE_ROUNDS {
                 if !samples.has_requests() {
                     break;
                 }
@@ -441,6 +446,26 @@ impl Desktop {
         let run = self.0.actions.lock().unwrap().clone();
         run.ok_or("the app's commands are unavailable without its window")?(invocation);
         Ok(Value::Null)
+    }
+
+    /// The GPU made by `make` when a script first draws: for `bae mcp`, whose
+    /// scripts have no window's GPU.
+    pub fn use_gpu_source(
+        &self,
+        make: impl Fn() -> Result<Arc<bae_gpu::GpuContext>> + Send + Sync + 'static,
+    ) {
+        *self.0.gpu_source.lock().unwrap() = Some(Arc::new(make));
+    }
+
+    fn gpu(&self) -> Result<Arc<bae_gpu::GpuContext>> {
+        let mut gpu = self.0.gpu.lock().unwrap();
+        if gpu.is_none()
+            && let Some(make) = self.0.gpu_source.lock().unwrap().clone()
+        {
+            *gpu = Some(make()?);
+        }
+        gpu.clone()
+            .ok_or_else(|| "rendering needs the GPU".to_owned())
     }
 
     /// The app's GPU: scripts' `sampleImage` draws with it.

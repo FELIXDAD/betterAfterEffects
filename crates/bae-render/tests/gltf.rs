@@ -337,3 +337,350 @@ fn imported_material_chart() {
     assert_eq!(rgba.get_pixel(100, 110).0, [0, 0, 0, 255]);
     assert!((270..330).any(|x| rgba.get_pixel(x, 100)[0] > 140));
 }
+
+/// GPU throughput, including graph construction and submission, without readback.
+#[test]
+#[ignore = "manual GPU benchmark"]
+fn moving_material_chart() {
+    use bae_render::{RenderPurpose, RendererConfig};
+    let dir = tempfile::tempdir().unwrap();
+    let file = chart(dir.path());
+    let gpu = bae_gpu::testing::shared_context().expect("benchmark needs a GPU");
+    let mut r = Renderer::with_config(
+        gpu,
+        RendererConfig {
+            frame_cache_bytes: 0,
+            layer_cache: false,
+            batch: true,
+            ..Default::default()
+        },
+    );
+    let request = RenderRequest {
+        purpose: RenderPurpose::Final,
+        ..RenderRequest::full()
+    };
+    for (w, h) in [(1920, 1080), (3840, 2160)] {
+        let mut comp = scene(&file, w, h);
+        comp.lights.push(light(LightKind::Point));
+        let base = comp.layers[0].matrix_3d.unwrap();
+        let mut draw = |r: &mut Renderer, i: i64| {
+            let angle = (i as f64 * 0.12).sin();
+            comp.time = bae_model::Time::from_flicks(i * 23_520_000);
+            comp.layers[0].matrix_3d = Some(
+                base * DMat4::from_rotation_z(0.24 * angle) * DMat4::from_rotation_y(0.35 * angle),
+            );
+            let frame = r.render_frame(&comp, &request).unwrap();
+            assert!(!frame.incomplete && frame.stats.draw_calls >= 6);
+        };
+        for i in 0..48 {
+            draw(&mut r, i);
+        }
+        r.wait_idle().unwrap();
+        let start = std::time::Instant::now();
+        for i in 0..480 {
+            draw(&mut r, i);
+        }
+        r.wait_idle().unwrap();
+        println!("{w}x{h} {:.2} fps", 480. / start.elapsed().as_secs_f64());
+    }
+}
+
+fn pixels(r: &mut Renderer, comp: &RenderComp, request: &RenderRequest) -> image::RgbaImage {
+    let frame = r.render_frame(comp, request).unwrap();
+    assert!(
+        !frame.incomplete && frame.warnings.is_empty(),
+        "{:?}",
+        frame.warnings
+    );
+    let img = r.read_rgba8(&frame, OutputAlpha::Premultiplied).unwrap();
+    image::RgbaImage::from_raw(img.width, img.height, img.data).unwrap()
+}
+
+#[test]
+fn silhouette_and_transmission_composite_over_a_plane_once() {
+    use bae_render::{BitDepth, RenderPurpose, Resolution};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu);
+    let dir = tempfile::tempdir().unwrap();
+    let mut comp = scene(&chart(dir.path()), 700, 300);
+    let mut backdrop = RenderLayer::new(
+        path("/comps/main/layers/backdrop"),
+        LayerContent::Solid {
+            width: 1000,
+            height: 600,
+            color: [1., 0., 0., 1.],
+        },
+    );
+    backdrop.matrix_3d = Some(DMat4::from_translation(DVec3::new(-150., -150., 100.)));
+    let base = comp.layers[0].matrix_3d.unwrap();
+    comp.layers[0].matrix_3d = Some(base * DMat4::from_rotation_z(0.14));
+    let full = RenderRequest {
+        purpose: RenderPurpose::Final,
+        ..RenderRequest::full()
+    };
+    for req in [
+        full,
+        RenderRequest {
+            resolution: Resolution::Half,
+            ..full
+        },
+        RenderRequest {
+            depth: BitDepth::Float32,
+            ..full
+        },
+    ] {
+        let model = pixels(&mut r, &comp, &req);
+        // Only opaque boxes in the left half. Slanted silhouettes have
+        // quarter, half and three-quarter coverage, with no dark halo.
+        let mut bins = [0; 3];
+        for (x, _, p) in model.enumerate_pixels() {
+            if x < model.width() / 2 && p[3] > 0 && p[3] < 255 {
+                let sample = usize::from(p[3]).div_ceil(64) - 1;
+                assert!(
+                    sample < 3 && (i32::from(p[3]) - (sample as i32 + 1) * 64).abs() <= 2,
+                    "{p:?}"
+                );
+                bins[sample] += 1;
+            }
+        }
+        assert!(bins.iter().all(|&n| n > 20), "{bins:?}");
+        comp.layers.push(backdrop.clone());
+        let over = pixels(&mut r, &comp, &req);
+        comp.layers.pop();
+        for (p, b) in model.pixels().zip(over.pixels()) {
+            assert_eq!(b[3], 255, "{p:?} over red produced {b:?}");
+            assert!(
+                b[0].abs_diff(p[0].saturating_add(255 - p[3])) <= 2
+                    && b[1].abs_diff(p[1]) <= 2
+                    && b[2].abs_diff(p[2]) <= 2,
+                "{p:?} over red produced {b:?}"
+            );
+        }
+    }
+    let preview = pixels(
+        &mut r,
+        &comp,
+        &RenderRequest {
+            resolution: Resolution::Half,
+            ..Default::default()
+        },
+    );
+    assert!(
+        preview
+            .enumerate_pixels()
+            .all(|(x, _, p)| x >= preview.width() / 2 || matches!(p[3], 0 | 255))
+    );
+}
+
+#[test]
+fn shutter_averages_resolved_model_samples_and_lens_keeps_focus() {
+    use bae_render::{CompMotionBlur, LayerSample};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu);
+    let dir = tempfile::tempdir().unwrap();
+    let mut comp = scene(&chart(dir.path()), 350, 130);
+    let req = RenderRequest::full();
+    let base = comp.layers[0].matrix_3d.unwrap();
+    // Keep the chart below display white: 8-bit readback would clip bright
+    // metal highlights before the reference average.
+    comp.layers[0].material.accepts_lights = false;
+    let mut stills = vec![];
+    let samples = [-11., 11.].map(|x| {
+        let matrix_3d = Some(DMat4::from_translation(DVec3::X * x) * base);
+        comp.layers[0].matrix_3d = matrix_3d;
+        stills.push(pixels(&mut r, &comp, &req));
+        LayerSample {
+            matrix_3d,
+            transform: glam::DAffine2::IDENTITY,
+        }
+    });
+    comp.layers[0].matrix_3d = Some(base);
+    comp.layers[0].motion_samples = samples.into();
+    comp.motion_blur = Some(Arc::new(CompMotionBlur {
+        times: vec![
+            bae_model::Time::from_flicks(0),
+            bae_model::Time::from_flicks(1),
+        ],
+        cameras: vec![None; 2],
+        lights: vec![],
+        adaptive_limit: 128,
+    }));
+    let exposed = pixels(&mut r, &comp, &req);
+    for (i, &v) in exposed.as_raw().iter().enumerate() {
+        let expected = (u16::from(stills[0].as_raw()[i]) + u16::from(stills[1].as_raw()[i])) / 2;
+        assert!(
+            u16::from(v).abs_diff(expected) <= 2,
+            "{i} = {v}, expected {expected}"
+        );
+    }
+    comp.motion_blur = None;
+    comp.layers[0].motion_samples = Arc::default();
+    let mut camera = comp.view_camera();
+    camera.depth_of_field = true;
+    camera.aperture = 30.;
+    camera.focus_distance = camera.zoom - 0.39 * 50.;
+    comp.camera = Some(camera);
+    let focus = pixels(&mut r, &comp, &req);
+    camera.focus_distance *= 0.6;
+    comp.camera = Some(camera);
+    let blurred = pixels(&mut r, &comp, &req);
+    let soft = |img: &image::RgbaImage| {
+        img.enumerate_pixels()
+            .filter(|(x, _, p)| *x < 150 && (10..245).contains(&p[3]))
+            .count()
+    };
+    assert!(
+        soft(&blurred) > soft(&focus) + 500,
+        "{} vs {}",
+        soft(&blurred),
+        soft(&focus)
+    );
+}
+
+// A one-texel line on the interior of two large triangles. Polygon coverage
+// alone cannot antialias this kind of highlight.
+#[cfg(feature = "media")]
+mod bright_edge {
+    use super::*;
+    use bae_media::{AlphaMode, CpuFrame, PixelAspect, PixelFormat};
+    use bae_render::export::{ExportReadback, ReadbackFormat};
+
+    const ANGLE: f64 = 0.075;
+
+    fn stripe(dir: &Path, width: u32, height: u32) -> RenderComp {
+        let mut data = Chart::default();
+        let p = [
+            [-0.5f32, -0.5, 0.],
+            [0.5, -0.5, 0.],
+            [0.5, 0.5, 0.],
+            [-0.5, 0.5, 0.],
+        ];
+        let uv = [[0f32, 1.], [1., 1.], [1., 0.], [0., 0.]];
+        let positions = data.stream(bytemuck::cast_slice(&p), "VEC3", 5126, 4);
+        data.accessors[positions]["min"] = json!([-0.5, -0.5, 0]);
+        data.accessors[positions]["max"] = json!([0.5, 0.5, 0]);
+        let coords = data.stream(bytemuck::cast_slice(&uv), "VEC2", 5126, 4);
+        let indices = data.stream(
+            bytemuck::cast_slice(&[0u16, 1, 2, 0, 2, 3]),
+            "SCALAR",
+            5123,
+            6,
+        );
+        image::RgbaImage::from_fn(4, 512, |_, y| {
+            image::Rgba(if y == 255 { [255; 4] } else { [0, 0, 0, 255] })
+        })
+        .save(dir.join("line.png"))
+        .unwrap();
+        let doc = json!({
+            "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":positions,"TEXCOORD_0":coords},"indices":indices,"material":0}]}],
+            "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0,0,0,1]},"emissiveTexture":{"index":0},"emissiveFactor":[1,1,1]}],
+            "images":[{"uri":"line.png"}],"textures":[{"source":0}],
+            "buffers":[{"uri":"line.bin","byteLength":data.data.len()}],
+            "bufferViews":data.views,"accessors":data.accessors
+        });
+        std::fs::write(dir.join("line.bin"), data.data).unwrap();
+        let file = dir.join("line.gltf");
+        std::fs::write(&file, doc.to_string()).unwrap();
+        let mut comp = scene(&file, width, height);
+        // 192 / 512 = 0.375 screen pixels per source texel.
+        let (w, h) = (f64::from(width), f64::from(height));
+        comp.layers[0].matrix_3d = Some(
+            DMat4::from_translation(DVec3::new(w / 2., h / 2., 0.))
+                * DMat4::from_rotation_z(ANGLE)
+                * DMat4::from_scale(DVec3::new((w - 32.) / 512., 192. / 512., 1.)),
+        );
+        comp
+    }
+
+    fn render(dir: &Path, w: u32, h: u32) -> Option<CpuFrame> {
+        let gpu = bae_gpu::testing::shared_context()?;
+        let mut r = Renderer::new(gpu.clone());
+        let mut output = ExportReadback::new(gpu, 1);
+        let comp = stripe(dir, w, h);
+        let req = RenderRequest {
+            purpose: bae_render::RenderPurpose::Final,
+            depth: bae_render::BitDepth::Bpc16,
+            ..Default::default()
+        };
+        let frame = r.render_frame(&comp, &req).unwrap();
+        assert!(!frame.incomplete && frame.warnings.is_empty());
+        output.submit(
+            &mut r,
+            &frame,
+            OutputAlpha::Over([0.; 3]),
+            ReadbackFormat::Rgba16Float,
+            0,
+        );
+        let picture = output.wait_next().unwrap().unwrap();
+        Some(CpuFrame {
+            width: w,
+            height: h,
+            format: PixelFormat::Rgba16Float,
+            data: picture.data,
+            alpha: AlphaMode::Opaque,
+            color: bae_media::ColorInfo::srgb(),
+            pixel_aspect: PixelAspect::SQUARE,
+        })
+    }
+
+    fn gaps(image: &CpuFrame) -> usize {
+        (32..image.width - 32)
+            .filter(|&x| {
+                let center = f64::from(image.height) / 2.
+                    + ANGLE.tan() * (f64::from(x) - f64::from(image.width) / 2.);
+                let y = center as u32;
+                let brightest = (y - 2..=y + 2)
+                    .map(|j| (image.pixel_f32(x, j)[0] * 1023.).round() as u32)
+                    .max()
+                    .unwrap();
+                brightest < 64
+            })
+            .count()
+    }
+
+    #[test]
+    fn emissive_stripe_survives_main10_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let Some(image) = render(dir.path(), 512, 256) else {
+            return;
+        };
+        assert_eq!(gaps(&image), 0);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "manual 4K HEVC Main 10 hardware round trip"]
+    fn hevc_main10_round_trip() {
+        use bae_media::{
+            EncodeSettings, FrameRate, FrameRequest, MediaEncoders, MediaFormats, VideoCodec,
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("line.mp4");
+        let mut settings =
+            EncodeSettings::new(&file, VideoCodec::Hevc, 3840, 2160, FrameRate::FPS_30);
+        settings.bit_depth = 10;
+        settings.bit_rate = Some(80_000_000);
+        let mut image = render(dir.path(), 3840, 2160).unwrap();
+        image.color = settings.color.clone();
+        let before = gaps(&image);
+        let mut encoder = MediaEncoders::builtin().create(&settings).unwrap();
+        encoder.push_frame_owned(image).unwrap();
+        encoder.finish().unwrap();
+        let mut source = MediaFormats::builtin()
+            .open(&file, &Default::default())
+            .unwrap();
+        assert_eq!(source.info().video.as_ref().unwrap().bit_depth, 10);
+        let decoded = source.decode_cpu(&FrameRequest::new(0)).unwrap();
+        let after = gaps(&decoded);
+        println!(
+            "4K Main 10 gaps in {} columns: input {before}, decoded {after}",
+            decoded.width - 64
+        );
+        assert_eq!((before, after), (0, 0));
+    }
+}

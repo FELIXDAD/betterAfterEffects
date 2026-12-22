@@ -83,6 +83,8 @@ use bae_ui::Invocation;
 use bae_ui::action::ids;
 use bae_ui::dialog::{Alert, AlertButton, AlertKind};
 
+/// The status bar's Cancel while a save runs.
+const CANCEL_SAVE: &str = "file.cancel_save";
 /// The alert after a failed GPU allocation.
 pub(crate) const GPU_LOST_NOTICE: &str = "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.";
 pub(crate) const GPU_MEMORY_NOTICE: &str = "BAE ran out of GPU memory. Cached frames were dropped so you can keep working. If this happens again, lower Maximum GPU Memory Usage in Preferences > Memory & CPU, or quit other applications that use the GPU.";
@@ -424,9 +426,21 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         // A rollback's version made on another thread: applied on the next
         // turn of the event loop (`Shell::poll_restore`).
         let proxy = std::sync::Mutex::new(proxy.clone());
-        document.set_restore_wake(Arc::new(move || {
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
-        }));
+        });
+        document.set_restore_wake(wake.clone());
+        // Saving goes on while the user does ([`Shell::poll_save`]).
+        if global.smoke_test.is_none() {
+            document.save_on_worker(wake.clone());
+            // Projects whose last edits an earlier run could not put into their
+            // files get them now.
+            if let Some(dirs) = app.resource::<AppDirs>() {
+                let file = dirs.state_file(crate::document::put_away::FILE_NAME);
+                let pending = crate::document::put_away::Pending::in_file(file);
+                document.put_away_with(pending, wake);
+            }
+        }
     }
     // The Version History panel reads the open project's versions.
     app.insert_resource(document.versions().clone());
@@ -584,6 +598,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         menu_lang: bae_ui::i18n::lang(),
         menu_registry_generation: 0,
         autosave: crate::autosave::AutoSave::default(),
+        saving: None,
+        after_save: None,
         emergency: None,
         agents: None,
         reading: None,
@@ -612,8 +628,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         discovery.log();
     }
     if global.smoke_test.is_none() {
-        shell.autosave =
-            crate::autosave::AutoSave::new(crate::autosave::untitled_folder(&shell.app));
+        let proxy = std::sync::Mutex::new(shell.proxy.clone());
+        shell.autosave = crate::autosave::AutoSave::new(crate::autosave::untitled_folder(
+            &shell.app,
+        ))
+        .on_worker(Arc::new(move || {
+            let _ = proxy.lock().unwrap().send_event(UserEvent::Sync);
+        }));
         crate::file_association::register_open_with();
         shell.start_agent_endpoint();
         shell.emergency = Some(crate::emergency::Emergency::install(
@@ -629,6 +650,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     if shell.restart || shell.restart_safe {
         let safe = shell.restart_safe;
         let project = shell.document.location().map(std::path::Path::to_owned);
+        let away = shell.document.take_put_away();
         drop(shell);
         drop(instance);
         let launched = std::env::current_exe().and_then(|exe| {
@@ -650,7 +672,17 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                 .show();
             return ExitCode::FAILURE;
         }
+        away.wait();
+        return exit_code;
     }
+    // The windows are gone and BAE can be started again; the edits still go
+    // into the project's file, so it holds all of them wherever it is copied
+    // to. (A process ended before that leaves them next to the file, for the
+    // next one to open it.)
+    let away = shell.document.take_put_away();
+    drop(shell);
+    drop(instance);
+    away.wait();
     exit_code
 }
 
@@ -706,6 +738,10 @@ struct Shell {
     prefs: Arc<bae_prefs::PrefsStore>,
     prefs_generation: u64,
     autosave: crate::autosave::AutoSave,
+    /// Since when a save is being written, and whether the status bar says so.
+    saving: Option<(Instant, bool)>,
+    /// What asked to save first (Close, Open, Quit): runs again once saved.
+    after_save: Option<Invocation>,
     /// The crash recovery copy of the open project (not for smoke tests).
     emergency: Option<crate::emergency::Emergency>,
     app: App,
@@ -1099,6 +1135,10 @@ impl Shell {
             bae_ui::settings::ACTION => self
                 .workspace
                 .show_settings(inv.params.get("page").and_then(|p| p.as_str())),
+            CANCEL_SAVE => {
+                self.document.cancel_save();
+                self.set_notice(String::new());
+            }
             id if crate::collab::is_command(id) => self.run_collab(&inv),
             id if crate::collab::is_version_command(id) => self.run_version(&inv),
             id if files::is_file_command(id) => {
@@ -1198,6 +1238,9 @@ impl Shell {
                 inv,
             )
         });
+        if outcome == Some(files::FileOutcome::Saving) {
+            self.save_begun(inv);
+        }
         if let Some(files::FileOutcome::Read(path)) = &outcome {
             self.join_read = inv.params.get("join").and_then(|j| j.as_bool()) == Some(true);
             self.start_read(path.clone());
@@ -1208,47 +1251,45 @@ impl Shell {
             let text = |key: &str| hub[key].as_str().unwrap_or("").to_owned();
             self.start_hub(&text("address"), &text("project"), true);
         }
-        if self.smoke.is_none()
-            && inv.id != ids::SAVE_A_COPY
+        // A cancelled or failed save, or Save a Copy, changes nothing.
+        let placed = inv.id != ids::SAVE_A_COPY
             && matches!(
                 outcome,
                 Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
-            )
-            && let Some(path) = self.document.location()
-        {
-            if let Some(dirs) = self.app.resource::<AppDirs>() {
-                crate::recent::note(dirs, path);
-                if let Some(menu) = &mut self.menu {
-                    menu.set_recent(crate::recent::paths(dirs));
+            );
+        self.after_file_command(placed, before.as_deref());
+        outcome
+    }
+
+    /// After a file command or a save written on another thread. `placed`:
+    /// the project was opened or saved (`before`: where it was).
+    fn after_file_command(&mut self, placed: bool, before: Option<&std::path::Path>) {
+        if placed {
+            if self.smoke.is_none()
+                && let Some(path) = self.document.location()
+            {
+                if let Some(dirs) = self.app.resource::<AppDirs>() {
+                    crate::recent::note(dirs, path);
+                    if let Some(menu) = &mut self.menu {
+                        menu.set_recent(crate::recent::paths(dirs));
+                    }
                 }
+                #[cfg(target_os = "macos")]
+                open_documents::note_recent(path);
             }
-            #[cfg(target_os = "macos")]
-            open_documents::note_recent(path);
-        }
-        // A save or another project restarts the auto-save interval (as in
-        // After Effects 26); a cancelled or failed save, or Save a Copy,
-        // leaves the project unsaved and the interval running.
-        if inv.id != ids::SAVE_A_COPY
-            && matches!(
-                outcome,
-                Some(files::FileOutcome::Saved | files::FileOutcome::Replaced)
-            )
-        {
+            // A save or another project restarts the auto-save interval (as
+            // in After Effects 26).
             self.autosave.reset();
         }
         if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
             file.set(self.document.location().map(std::path::Path::to_owned));
         }
-        // A project folder or `.baez` opened or saved: edited together
-        // with whoever else has it open (nothing to share or join).
-        if matches!(
-            outcome,
-            Some(files::FileOutcome::Replaced | files::FileOutcome::Saved)
-        ) && inv.id != ids::SAVE_A_COPY
-        {
+        // Edited together with whoever else has it open (nothing to share or
+        // join).
+        if placed {
             // Somewhere else now: not known to be on a NAS (not asked
             // here, on the UI thread).
-            if before.as_deref() != self.document.location() {
+            if before != self.document.location() {
                 self.solo_on_network = false;
             }
             self.join_team();
@@ -1258,7 +1299,87 @@ impl Shell {
         // and the others go with the sharing (#737 F).
         self.publish_collaborators();
         self.publish_sync();
-        outcome
+    }
+
+    /// `inv` began a save, or waits for one: it runs again after it unless
+    /// it was the save itself.
+    fn save_begun(&mut self, inv: &Invocation) {
+        self.saving.get_or_insert((Instant::now(), false));
+        self.after_save = (!matches!(
+            inv.id.as_str(),
+            ids::SAVE | ids::SAVE_AS | ids::SAVE_A_COPY | ids::INCREMENT_AND_SAVE
+        ))
+        .then(|| inv.clone());
+    }
+
+    /// A save written on another thread that is done: what follows a save,
+    /// or the alert if it failed. Returns when to look again (the status bar
+    /// says so when a save takes longer than a moment).
+    fn poll_save(&mut self) -> Option<Instant> {
+        const SHOWN_AFTER: Duration = Duration::from_millis(400);
+        const PROGRESS_EVERY: Duration = Duration::from_millis(250);
+        while self.document.is_saving() {
+            let before = self.document.location().map(std::path::Path::to_owned);
+            let Some(done) = self.document.poll_save() else {
+                let (since, shown) = self.saving.get_or_insert((Instant::now(), false));
+                let at = *since + SHOWN_AFTER;
+                if Instant::now() < at {
+                    return Some(at);
+                }
+                // With how far it is while a file full of footage is copied.
+                let text = files::saving_text(self.document.save_progress());
+                let same = self
+                    .view
+                    .as_ref()
+                    .is_some_and(|v| v.status.notice == text && v.status.notice_at.is_some());
+                if !*shown || !same {
+                    *shown = true;
+                    self.set_notice(text);
+                    if let Some(view) = &mut self.view {
+                        view.status.notice_action = Some(ui::NoticeAction {
+                            label: tr("Cancel").to_owned(),
+                            invocation: Invocation::new(CANCEL_SAVE),
+                        });
+                    }
+                    self.request_redraw();
+                } else if let Some(view) = &mut self.view {
+                    // Stays up as long as the save goes on.
+                    view.status.notice_at = Some(Instant::now());
+                }
+                return Some(Instant::now() + PROGRESS_EVERY);
+            };
+            let after = if self.document.is_saving() {
+                None
+            } else {
+                self.after_save.take()
+            };
+            match done.result {
+                Ok(()) => {
+                    tracing::info!("saved {}", done.target.display());
+                    self.after_file_command(!done.copy, before.as_deref());
+                    self.pending.extend(after);
+                }
+                Err(error) if error.is::<crate::document::SaveCanceled>() => {
+                    tracing::info!("canceled: {}", done.target.display());
+                    self.saving = None;
+                    self.set_notice(tr("Save canceled.").to_owned());
+                }
+                Err(error) => {
+                    let message = files::save_error(&done.target, &error);
+                    tracing::error!("{message}");
+                    self.workspace
+                        .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
+                }
+            }
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+            self.request_redraw();
+        }
+        if self.saving.take().is_some_and(|(_, shown)| shown) {
+            self.set_notice(tr("Project saved.").to_owned());
+        }
+        None
     }
 
     /// Window ▸ Version History and File ▸ Save Version… (the panel's and
@@ -1353,7 +1474,10 @@ impl Shell {
         match inv.id.as_str() {
             crate::collab::ids::SHARE => {
                 // By name: no disk access on the UI thread (#1056).
-                if self.document.folder_location().is_none()
+                if !self
+                    .document
+                    .location()
+                    .is_some_and(crate::collab::is_team_project)
                     && self.run_file_command(&Invocation::new(ids::SAVE_AS))
                         != Some(files::FileOutcome::Saved)
                 {
@@ -1452,6 +1576,25 @@ impl Shell {
         self.request_redraw();
     }
 
+    /// The project's file has another name: the panels, scripts and the lists
+    /// of recent projects know it by that (the title follows by itself).
+    fn project_renamed(&mut self) {
+        let Some(path) = self.document.location().map(std::path::Path::to_owned) else {
+            return;
+        };
+        if self.smoke.is_none()
+            && let Some(dirs) = self.app.resource::<AppDirs>()
+        {
+            crate::recent::note(dirs, &path);
+            if let Some(menu) = &mut self.menu {
+                menu.set_recent(crate::recent::paths(dirs));
+            }
+        }
+        if let Some(file) = self.app.resource::<bae_ui::files::ProjectFile>() {
+            file.set(Some(path));
+        }
+    }
+
     /// Share the open project's folder; the link wakes the event loop.
     fn start_sharing(&mut self) {
         let (client, wake) = self.link_parts();
@@ -1501,6 +1644,9 @@ impl Shell {
         for notice in &notices {
             let text = crate::collab::notice_text(notice, &self.document.display_name());
             tracing::info!("editing together: {text}");
+            if let crate::document::SharingNotice::Renamed { .. } = notice {
+                self.project_renamed();
+            }
             self.set_notice(text);
         }
         let resume =
@@ -2958,7 +3104,10 @@ impl Shell {
                     dialogs,
                 )
             });
-            if !go {
+            if go == files::Discard::Saving {
+                self.save_begun(inv);
+            }
+            if go != files::Discard::Go {
                 self.report_sharing();
                 return;
             }
@@ -4384,6 +4533,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if self.workspace.take_save_request() {
             self.save_window_state();
         }
+        let save_at = self.poll_save();
         let autosave_at = self.run_autosave();
         let snapshot_at = self.document.tick_versions(Instant::now());
         self.document.prepare_versions();
@@ -4426,7 +4576,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = self.gate_deadline {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
-        if let Some(at) = autosave_at {
+        for at in autosave_at.into_iter().chain(save_at) {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if let Some(at) = snapshot_at {
@@ -4437,7 +4587,10 @@ impl ApplicationHandler<UserEvent> for Shell {
         // come through `UserEvent::Sync`.
         // Links closing in the background are looked at as often (their
         // own wake-up when done comes through `UserEvent::Sync` too).
-        if self.document.sharing().is_some() || self.document.has_closing_links() {
+        if self.document.sharing().is_some()
+            || self.document.has_closing_links()
+            || self.document.is_putting_away()
+        {
             let at = self.presence_due.map_or(now + SYNC_FALLBACK, |due| {
                 due.max(now).min(now + SYNC_FALLBACK)
             });

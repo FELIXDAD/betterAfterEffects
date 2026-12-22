@@ -54,7 +54,7 @@ impl AppModule for PackCliModule {
                         .value_name("PROJECT")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("A .bae folder or .baez file"),
+                        .help("The project (.bae or .baez)"),
                 )
                 .arg(
                     Arg::new("out")

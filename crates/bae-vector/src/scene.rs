@@ -108,6 +108,27 @@ impl DrawItem {
         }
     }
 
+    /// AE's `sourceRectAtTime(t, true)`: a stroke's box in its own space, grown
+    /// by [`crate::StrokeStyle::ae_extent`], then transformed.
+    fn extents(&self) -> Option<Rect> {
+        match self {
+            DrawItem::Fill(_) => self.bounds(false),
+            DrawItem::Stroke(s) => {
+                if s.path.is_empty() {
+                    return None;
+                }
+                let extent = s.style.ae_extent();
+                let r = s.path.bounding_box().inflate(extent, extent);
+                Some(s.transform.transform_rect_bbox(r))
+            }
+            DrawItem::Layer(l) => l
+                .items
+                .iter()
+                .filter_map(DrawItem::extents)
+                .reduce(|a, b| a.union(b)),
+        }
+    }
+
     fn hash_into(&self, h: &mut impl Hasher) {
         match self {
             DrawItem::Fill(f) => {
@@ -235,8 +256,20 @@ impl VectorScene {
         needs_passes(&self.items)
     }
 
-    /// Layer-space bounds of everything drawn (`sourceRectAtTime`, AE-SHP-009):
-    /// exact curve bounds; `with_stroke` adds stroke extents (half the width,
+    /// AE's `sourceRectAtTime` (AE-SHP-009): the paths' bounds, with
+    /// `includeExtents` grown by AE's allowance for the strokes.
+    pub fn source_rect(&self, include_extents: bool) -> Option<Rect> {
+        if include_extents {
+            self.items
+                .iter()
+                .filter_map(DrawItem::extents)
+                .reduce(|a, b| a.union(b))
+        } else {
+            self.bounds(false)
+        }
+    }
+
+    /// Layer-space bounds of everything drawn: exact curve bounds; `with_stroke` adds stroke extents (half the width,
     /// times the miter limit for miter joins). `None` when nothing is drawn.
     pub fn bounds(&self, with_stroke: bool) -> Option<Rect> {
         union_bounds(self.items.iter(), with_stroke)
@@ -569,6 +602,7 @@ mod tests {
     use super::*;
     use crate::content::{GroupTransform, MergeMode, PathItem, PathSource, TrimPaths};
     use crate::primitive::{Direction, EllipseShape, RectShape};
+    use crate::{LineCap, LineJoin};
 
     fn rect(size: f64, x: f64) -> ShapeItem {
         ShapeItem::Path(PathItem {
@@ -790,5 +824,60 @@ mod tests {
         moved.transform(Affine::translate((1.0, 0.0)));
         assert_ne!(moved.content_hash(), hash);
         assert_eq!(scene.clone().content_hash(), hash);
+    }
+
+    /// `sourceRectAtTime` of a 200 × 100 rectangle with a 20 px stroke, as
+    /// AE 26.2.1 reports it.
+    #[test]
+    fn source_rect_extents_are_aes() {
+        let item = |style: StrokeStyle, transform: Affine| {
+            DrawItem::Stroke(StrokeDraw {
+                path: Rect::new(-100.0, -50.0, 100.0, 50.0).to_path(0.1),
+                transform,
+                style,
+                brush: Brush::Solid([1.0; 4]),
+                opacity: 1.0,
+            })
+        };
+        let style = |join, cap, miter_limit| StrokeStyle {
+            width: 20.0,
+            join,
+            cap,
+            miter_limit,
+            ..Default::default()
+        };
+        for (join, cap, miter, extent) in [
+            (LineJoin::Miter, LineCap::Butt, 4.0, 50.0),
+            (LineJoin::Miter, LineCap::Butt, 1.0, 20.0),
+            (LineJoin::Miter, LineCap::Butt, 8.0, 90.0),
+            (LineJoin::Round, LineCap::Butt, 4.0, 10.0),
+            (LineJoin::Bevel, LineCap::Butt, 4.0, 10.0),
+            (LineJoin::Miter, LineCap::Projecting, 4.0, 70.710_678),
+        ] {
+            let scene = VectorScene {
+                items: vec![item(style(join, cap, miter), Affine::IDENTITY)],
+            };
+            assert_eq!(
+                scene.source_rect(false),
+                Some(Rect::new(-100.0, -50.0, 100.0, 50.0))
+            );
+            let r = scene.source_rect(true).unwrap();
+            let want = Rect::new(-100.0, -50.0, 100.0, 50.0).inflate(extent, extent);
+            assert!(
+                (r.x0 - want.x0).abs() < 1e-4 && (r.y1 - want.y1).abs() < 1e-4,
+                "{join:?} {cap:?} {miter}: {r:?}, AE has {want:?}"
+            );
+        }
+        // In a group scaled 150 % × 50 % the allowance is scaled with it.
+        let scene = VectorScene {
+            items: vec![item(
+                style(LineJoin::Miter, LineCap::Butt, 4.0),
+                Affine::scale_non_uniform(1.5, 0.5),
+            )],
+        };
+        assert_eq!(
+            scene.source_rect(true),
+            Some(Rect::new(-225.0, -50.0, 225.0, 50.0))
+        );
     }
 }

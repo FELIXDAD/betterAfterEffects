@@ -265,6 +265,9 @@ impl Spares {
 
 struct Demand {
     scene: Arc<Scene>,
+    /// The playhead.
+    at: Time,
+    /// What to draw, in this order.
     times: Vec<Time>,
     /// The initial entries are needed for display; the remainder only for caching.
     display_times: usize,
@@ -433,7 +436,7 @@ impl PlayOrder {
 
     /// Where `d`'s playback stands (its first frame is the playhead's).
     fn of(d: &Demand) -> Option<Self> {
-        Self::playing(*d.times.first()?, d.range, d.looping, d.rate)
+        Self::playing(d.at, d.range, d.looping, d.rate)
     }
 
     /// How late playback reaches `t` (higher: later). Frames it does not
@@ -516,10 +519,89 @@ struct Mailbox {
     allow_old: bool,
     queued: Vec<Time>,
     failed: Vec<Time>,
+    pace: Pace,
     epoch: u64,
     shutdown: bool,
     /// The worker is restoring the project (seconds on a large one).
     preparing: bool,
+}
+
+/// How long frames take to draw, measured as they are done.
+#[derive(Default)]
+struct Pace {
+    /// The frames being drawn: since when, and whether no other was then.
+    sent: Vec<(Time, Instant, bool)>,
+    last: Option<Instant>,
+    /// Seconds each stage needs for a frame (evaluating it, building its
+    /// graph, encoding it, the GPU's work). They work on different frames at
+    /// once, so the slowest is how often one could be done.
+    stages: [f64; 4],
+    /// Seconds from one finished frame to the next while drawing, and from
+    /// asking for one to having it.
+    every: f64,
+    latency: f64,
+}
+
+/// An entry of [`Pace::stages`].
+#[derive(Clone, Copy)]
+enum DrawStage {
+    Evaluate,
+    Graph,
+    Encode,
+    Gpu,
+}
+
+impl Pace {
+    fn mix(old: &mut f64, new: f64) {
+        *old = if *old == 0.0 {
+            new
+        } else {
+            *old * 0.7 + new * 0.3
+        };
+    }
+
+    fn stage(&mut self, stage: DrawStage, took: Duration) {
+        Self::mix(&mut self.stages[stage as usize], took.as_secs_f64());
+    }
+
+    fn sent(&mut self, time: Time, alone: bool) {
+        // Some never come (dropped by an edit or a seek).
+        if self.sent.len() > 4 * DEPTH {
+            self.sent.remove(0);
+        }
+        self.sent.push((time, Instant::now(), alone));
+    }
+
+    fn done(&mut self, time: Time, now: Instant) {
+        let Some(i) = self.sent.iter().position(|(t, ..)| *t == time) else {
+            return;
+        };
+        let (_, sent, alone) = self.sent.swap_remove(i);
+        let from = self.last.map_or(sent, |last| last.max(sent));
+        self.last = Some(now);
+        let slowest = self.stages.iter().copied().fold(0.0, f64::max);
+        let every = if alone && slowest > 0.0 {
+            // Nothing else was asked for: how long it took does not say how
+            // often one could have been done.
+            slowest
+        } else {
+            now.saturating_duration_since(from).as_secs_f64()
+        };
+        Self::mix(&mut self.every, every);
+        let latency = now.saturating_duration_since(sent).as_secs_f64();
+        Self::mix(&mut self.latency, latency);
+    }
+
+    /// The frames to draw when one is due every `period` seconds: how many
+    /// frames ahead of the playhead the first can be ready in time, and one
+    /// out of how many. `(0, 1)` while drawing keeps up.
+    fn reach(&self, period: f64) -> (i64, i64) {
+        if self.every <= period * 1.1 {
+            return (0, 1);
+        }
+        let frames = |seconds: f64| (seconds / period).ceil().clamp(1.0, 1e6) as i64;
+        (frames(self.latency), frames(self.every))
+    }
 }
 
 enum Work {
@@ -564,8 +646,8 @@ impl Mailbox {
             );
         }
         // The playhead stayed on a frame from before an edit: as it is now.
-        if let Some(&time) = d.times.first()
-            && self.ready.iter().any(|s| s.time == time && !s.current)
+        let time = d.at;
+        if self.ready.iter().any(|s| s.time == time && !s.current)
             && !self.cache.frames.contains(&d.scene.key.frame(time))
             && !self.queued.contains(&time)
             && !self.failed.contains(&time)
@@ -618,6 +700,9 @@ struct Shared {
     kept: std::sync::atomic::AtomicU64,
     /// Frames drawn (not taken from a cache).
     rendered: std::sync::atomic::AtomicU64,
+    /// Tests: how much longer each frame takes to draw, in milliseconds.
+    #[cfg(test)]
+    slower: std::sync::atomic::AtomicU64,
     /// Tests: the RAM preview's budget instead of the system's (0: that).
     #[cfg(test)]
     test_ram_budget: std::sync::atomic::AtomicU64,
@@ -626,6 +711,14 @@ struct Shared {
     test_memory: Mutex<Option<SimulatedMemory>>,
     /// Each rendered frame's render time, GPU included.
     cost: crate::frame_cost::FrameCost,
+}
+
+impl Shared {
+    /// A stage of drawing a frame is over.
+    fn took(&self, stage: DrawStage, since: Instant) {
+        let took = since.elapsed();
+        self.state.lock().unwrap().pace.stage(stage, took);
+    }
 }
 
 pub(super) struct PlaybackPreview {
@@ -776,8 +869,9 @@ impl PlaybackPreview {
         }
         if let Some(demand) = state.demand.as_mut() {
             // Keep the displayed frame first while the worker fills this batch.
-            let displayed = demand.times.first().copied();
-            demand.times.truncate(1);
+            let displayed = Some(demand.at);
+            demand.times.clear();
+            demand.times.push(demand.at);
             demand.display_times = demand.times.len();
             demand.times.extend(
                 (pass.next..limit)
@@ -812,6 +906,14 @@ impl PlaybackPreview {
         self.shared
             .rendered
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Tests: every frame takes `by` longer to draw.
+    #[cfg(test)]
+    pub(crate) fn slow_down(&self, by: Duration) {
+        self.shared
+            .slower
+            .store(by.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Tests: the RAM preview's budget instead of the one the system's
@@ -1129,6 +1231,12 @@ impl PlaybackPreview {
             state.queued.clear();
             state.ready.clear();
             state.failed.clear();
+            let same = |d: &Demand| d.scene.key.same_view(&key);
+            if state.demand.as_ref().is_some_and(same) {
+                state.pace.sent.clear();
+            } else {
+                state.pace = Pace::default();
+            }
             self.shown = None;
             state.demand = Some(Demand {
                 scene: Arc::new(Scene {
@@ -1139,6 +1247,7 @@ impl PlaybackPreview {
                     sources: sources.cloned(),
                     effects: effects.cloned(),
                 }),
+                at: time,
                 times: Vec::with_capacity(DEPTH),
                 display_times: 0,
                 present_on_submit,
@@ -1154,12 +1263,28 @@ impl PlaybackPreview {
             });
         }
         let before = self.shown.clone();
-        let d = state.demand.as_mut().unwrap();
+        // Which of the next frames to draw: all of them, or when that takes
+        // longer than playing them, those that can be ready in time.
+        let stride = i64::from(skip) + 1;
+        let (lead, step) = if playing(range, rate) {
+            let period = rate.frame_duration().as_seconds() * stride as f64;
+            state.pace.reach(period)
+        } else {
+            (0, 1)
+        };
+        let Mailbox {
+            demand,
+            cache,
+            ready,
+            queued,
+            ..
+        } = &mut *state;
+        let d = demand.as_mut().unwrap();
         d.present_on_submit = present_on_submit;
         // A loop crossing is already in the requested order. Only infer
         // reverse playback from an actual step, never from a distant seek.
-        let stride = i64::from(skip) + 1;
-        let previous = d.times.first().copied();
+        let fresh = d.times.is_empty();
+        let previous = (!fresh).then_some(d.at);
         let predicted = d.times[..d.display_times].contains(&time);
         let settings_changed =
             d.range != range || d.skip != skip || d.looping != looping || d.rate != rate;
@@ -1173,16 +1298,41 @@ impl PlaybackPreview {
         if backwards || reverse && previous != Some(time) {
             self.shown = None;
         }
-        let discontinuity = settings_changed || d.reverse != reverse || (backwards && !predicted);
+        // The clock went past the end of the loop, skipping some frames.
+        let wrapped = looping
+            && backwards
+            && previous.is_some_and(|old| {
+                let frames = rate.time_to_frame(range.duration()).max(1);
+                let ahead = rate.time_to_frame(time) - rate.time_to_frame(old);
+                ahead.rem_euclid(frames) <= frames / 2
+            });
+        let discontinuity =
+            settings_changed || d.reverse != reverse || (backwards && !predicted && !wrapped);
         d.reverse = reverse;
-        if discontinuity || d.times.first() != Some(&time) {
+        if discontinuity || previous != Some(time) {
+            d.at = time;
             d.range = range;
             d.looping = looping;
             d.skip = skip;
             d.rate = rate;
             d.times.clear();
+            let have = |t: Time| {
+                let key = d.scene.key.frame(t);
+                cache.frames.contains(&key)
+                    || cache.ram.contains(&key)
+                    || ready.iter().any(|s| s.time == t)
+            };
             let mut frame = rate.time_to_frame(time);
-            for _ in 0..DEPTH {
+            // Those at hand are shown in between, the others are `step`
+            // apart. Without a gap to skip: the next few, whatever they are.
+            let depth = DEPTH as i64;
+            let horizon = if step == 1 && lead == 0 {
+                depth
+            } else {
+                lead + step * depth + depth
+            };
+            let (mut free, mut at_hand, mut drawn) = (lead, 0, 0);
+            for k in 0..horizon {
                 let mut t = rate.frame_to_time(frame);
                 if t >= range.end || (reverse && t < range.start) {
                     if !looping {
@@ -1198,8 +1348,21 @@ impl PlaybackPreview {
                 if d.times.contains(&t) {
                     break;
                 }
-                d.times.push(t);
+                if have(t) {
+                    if at_hand < DEPTH {
+                        at_hand += 1;
+                        d.times.push(t);
+                    }
+                } else if drawn < DEPTH && (k >= free || queued.contains(&t)) {
+                    drawn += 1;
+                    free = free.max(k + step);
+                    d.times.push(t);
+                }
                 frame += if reverse { -stride } else { stride };
+            }
+            // Nothing else to do: the one the playhead is on.
+            if !d.times.contains(&time) {
+                d.times.push(time);
             }
             d.display_times = d.times.len();
             let times = d.times.clone();
@@ -1216,6 +1379,7 @@ impl PlaybackPreview {
                 d.idle_index = 0;
                 state.epoch += 1;
                 state.queued.clear();
+                state.pace.sent.clear();
                 state
                     .ready
                     .retain(|slot| slot.current && times.contains(&slot.time));
@@ -1373,10 +1537,6 @@ struct Evaluate {
     dynamic: bool,
 }
 
-/// Rounds of `sampleImage` read-backs per frame (a sampled layer whose own
-/// pixels come from samples needs one more).
-const SAMPLE_ROUNDS: usize = 4;
-
 impl Evaluate {
     fn new(scene: Arc<Scene>, gpu: Arc<GpuContext>) -> Result<Self, String> {
         let stage = scene.snapshot.restore()?;
@@ -1488,7 +1648,7 @@ impl Evaluate {
         let (mut comp, mut rc, mut reads) = self.evaluate(time)?;
         // sampleImage: not an interactive thread, so it waits for the sampled
         // pixels (as export does) and evaluates again.
-        for _ in 0..SAMPLE_ROUNDS {
+        for _ in 0..bae_anim::SAMPLE_ROUNDS {
             if !self.samples.has_requests() {
                 break;
             }
@@ -1597,6 +1757,7 @@ fn build_frames(
             .as_ref()
             .zip(disk_key)
             .is_some_and(|(d, k)| d.worth_reading(k));
+        let started = Instant::now();
         let graph = if from_disk {
             None
         } else {
@@ -1608,6 +1769,7 @@ fn build_frames(
                 }
             }
         };
+        shared.took(DrawStage::Graph, started);
         if planned
             .send(Planned {
                 job,
@@ -1658,6 +1820,10 @@ fn worker(
                     Work::Render(scene, time, stride) => {
                         state.queued.push(time);
                         let cached = state.cache.ram.get(&scene.key.frame(time)).cloned();
+                        if cached.is_none() {
+                            let alone = state.queued.len() == 1;
+                            state.pace.sent(time, alone);
+                        }
                         break (state.epoch, scene, time, stride, cached);
                     }
                     Work::CheckMore => {
@@ -1727,6 +1893,7 @@ fn worker(
         );
         match result {
             Ok(job) => {
+                shared.took(DrawStage::Evaluate, started);
                 if tx.send(job).is_err() {
                     return;
                 }
@@ -2038,6 +2205,10 @@ fn render_worker(
         // time of its own work, not the time it waited in the queue nor how
         // late its completion was noticed.
         let clock = bae_gpu::timer::FrameClock::start(&gpu);
+        #[cfg(test)]
+        std::thread::sleep(Duration::from_millis(
+            shared.slower.load(std::sync::atomic::Ordering::Relaxed),
+        ));
         let spare = spares.lock().unwrap().take();
         // Tell temporal effects which frames will be requested next.
         let stride = job.stride;
@@ -2141,10 +2312,15 @@ fn render_worker(
                 let cost = Arc::new(std::sync::OnceLock::new());
                 let (report, resolution) = (shared.cost.clone(), scene.key.resolution);
                 let timed = clock.is_some();
+                shared.took(DrawStage::Encode, started);
                 if let Some(clock) = clock {
                     let (cost, report) = (cost.clone(), report.clone());
                     let cpu = started.elapsed();
+                    let shared = shared.clone();
                     clock.stop(&gpu, move |gpu_time| {
+                        let mut state = shared.state.lock().unwrap();
+                        state.pace.stage(DrawStage::Gpu, gpu_time);
+                        drop(state);
                         let took = cpu + gpu_time;
                         let _ = cost.set(took);
                         report.record(resolution, took);
@@ -2165,6 +2341,7 @@ fn render_worker(
                         // its RAM entry exists so a cache pass cannot repeat it.
                         let mut state = shared.state.lock().unwrap();
                         if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
+                            state.pace.done(time, Instant::now());
                             let current = state.is_current(&scene);
                             if current {
                                 state.cache.frames.insert(
@@ -2685,6 +2862,43 @@ const RAM_FLOOR: u64 = 512 << 20;
 
 #[cfg(test)]
 mod tests {
+    /// Frames asked for every `spacing` ms, each `latency` ms on its way,
+    /// `every` ms after the one before at best.
+    fn paced(spacing: u64, latency: u64, every: u64, slowest: u64) -> super::Pace {
+        use super::*;
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        let mut pace = Pace::default();
+        pace.stage(DrawStage::Encode, ms(slowest));
+        let mut last = 0;
+        for n in 0..40 {
+            let sent = n * spacing;
+            let done = (sent + latency).max(last + every);
+            let time = Time::from_flicks(n as i64);
+            pace.sent.push((time, start + ms(sent), last <= sent));
+            pace.done(time, start + ms(done));
+            last = done;
+        }
+        pace
+    }
+
+    #[test]
+    fn frames_that_cannot_be_ready_in_time_are_left_out() {
+        let period = 1.0 / 30.0;
+        // Three at once, each 60 ms on its way, one done every 20: all.
+        assert_eq!(paced(33, 60, 20, 20).reach(period), (0, 1));
+        // One done every 110 ms: every fourth, asked for in time.
+        let (lead, step) = paced(33, 110, 110, 110).reach(period);
+        assert_eq!(step, 4);
+        assert!(lead >= 4, "{lead}");
+        // Asked for one in two, done in between: it could be all again.
+        assert_eq!(paced(67, 50, 20, 20).reach(period), (0, 1));
+        // Not when a single stage takes that long.
+        assert_eq!(paced(67, 60, 55, 55).reach(period).1, 2);
+        // Nothing drawn yet.
+        assert_eq!(super::Pace::default().reach(period), (0, 1));
+    }
+
     /// Free memory going up and down by a gigabyte or two (an AE plug-in's
     /// runners starting and stopping) leaves the budget where it is.
     #[test]

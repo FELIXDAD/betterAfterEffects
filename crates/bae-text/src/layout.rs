@@ -393,22 +393,31 @@ impl TextLayout {
         }
     }
 
-    /// Ink bounds of all glyphs in layer space (`sourceRectAtTime` with
-    /// `includeExtents = false`, AE-TXT-007); `with_stroke` adds half the stroke
+    /// Ink bounds of all glyphs in layer space; `with_stroke` adds half the stroke
     /// width (times the miter limit for miter joins). `None` when nothing is drawn.
     pub fn bounds(&self, with_stroke: bool) -> Option<Rect> {
+        self.ink_bounds(|paint| match (with_stroke, paint.stroke) {
+            (true, Some(s)) => {
+                let k = match s.join {
+                    LineJoin::Miter => s.miter_limit.max(1.0),
+                    _ => 1.0,
+                };
+                s.width.max(0.0) / 2.0 * k
+            }
+            _ => 0.0,
+        })
+    }
+
+    /// AE's `sourceRectAtTime` (AE-TXT-007): the glyphs' ink, each grown by its
+    /// whole stroke width whatever the join and whether the stroke is over or
+    /// under the fill (AE 26.2.1).
+    pub fn source_rect(&self) -> Option<Rect> {
+        self.ink_bounds(|paint| paint.stroke.map_or(0.0, |s| s.width.max(0.0)))
+    }
+
+    fn ink_bounds(&self, stroke: impl Fn(&TextPaint) -> f64) -> Option<Rect> {
         let mut out: Option<Rect> = None;
         for run in &self.runs {
-            let stroke = match (with_stroke, run.paint.stroke) {
-                (true, Some(s)) => {
-                    let k = match s.join {
-                        LineJoin::Miter => s.miter_limit.max(1.0),
-                        _ => 1.0,
-                    };
-                    s.width.max(0.0) / 2.0 * k
-                }
-                _ => 0.0,
-            };
             let Some(boxes) = glyph_boxes(run) else {
                 continue;
             };
@@ -431,11 +440,10 @@ impl TextLayout {
                     f64::from(x_max) + lean * top.max(0.0) + grow,
                     -bottom + grow,
                 );
+                let style = self.styles.get(g.char_index);
+                let stroke = stroke(style.map_or(&run.paint, |s| &s.paint));
                 let r = run.basis.transform_rect_bbox(r.inflate(stroke, stroke)) + Vec2::new(x, y);
-                let r = self
-                    .styles
-                    .get(g.char_index)
-                    .map_or(r, |s| s.transform.transform_rect_bbox(r));
+                let r = style.map_or(r, |s| s.transform.transform_rect_bbox(r));
                 out = Some(out.map_or(r, |o| o.union(r)));
             }
         }

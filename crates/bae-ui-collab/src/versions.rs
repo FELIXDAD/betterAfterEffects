@@ -181,6 +181,12 @@ impl Versions {
         self.saved = self.history.version();
     }
 
+    /// The history at `version` is on disk (a save that ran while it may
+    /// have gone on).
+    pub fn mark_saved_at(&mut self, version: VersionVector) {
+        self.saved = version;
+    }
+
     /// Preferences ▸ Project ▸ Version History.
     pub fn apply_prefs(&mut self, enabled: bool, interval_minutes: u64, keep_all: bool) {
         self.auto.enabled = enabled;

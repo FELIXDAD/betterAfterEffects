@@ -188,7 +188,17 @@ impl MediaFormat for AvFoundationFormat {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        Ok(Box::new(AvSource::open(path)?))
+        Ok(Box::new(AvSource::open_checked(path)?))
+    }
+
+    fn open_for_library(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        let mut source = AvSource::open_checked(path)?;
+        // A source kept just for metadata must not retain the probe's
+        // VideoToolbox session or output surfaces outside the decoder budget.
+        source.cancel_reader();
+        source.seeked = None;
+        source.direct = Direct::Untried;
+        Ok(Box::new(source))
     }
 }
 
@@ -403,6 +413,26 @@ fn describe(desc: &CMFormatDescription, video: &mut VideoInfo) {
 }
 
 impl AvSource {
+    fn open_checked(path: &Path) -> Result<Self, MediaError> {
+        let mut source = AvSource::open(path)?;
+        // A track and its sample descriptions can be readable even when
+        // AVFoundation cannot produce pixels (e.g. DNxHR or CineForm).
+        // Probe the real output format. The source retains frame zero.
+        // SAFETY: the track is retained by the source.
+        if !unsafe { source.track.isDecodable() } {
+            return Err(MediaError::DecoderComponentRequired);
+        }
+        let first = source.pixel_buffer(0).map_err(|error| {
+            tracing::debug!("AVFoundation could not decode the first frame: {error}");
+            MediaError::DecoderComponentRequired
+        })?;
+        let video = source.info.video.as_ref().expect("movies have a picture");
+        if video.codec == "h264" && video.bit_depth > 8 && native_yuv_bits(&first) != Some(10) {
+            return Err(MediaError::DecoderComponentRequired);
+        }
+        Ok(source)
+    }
+
     /// Opens the first video track of `path`.
     pub fn open(path: &Path) -> Result<Self, MediaError> {
         let path_str = path
@@ -489,19 +519,30 @@ impl AvSource {
             .as_deref()
             .and_then(crate::mp4::orientation)
             .unwrap_or_default();
+        // BitsPerComponent can be absent or report 8 for High 10 AVC.
+        // AVFoundation can deliver 10-bit bi-planar 4:2:0 for all AVC
+        // chroma layouts. Verify the actual first buffer in open_checked.
+        if video.codec == "h264" {
+            if let Some((_, depth)) = moov.as_deref().and_then(crate::mp4::avc_layout) {
+                video.bit_depth = depth;
+            }
+            if video.bit_depth > 10 {
+                return Err(MediaError::DecoderComponentRequired);
+            }
+        }
         if video.alpha.has_alpha()
             && let Some((alpha, matte)) = moov.as_deref().and_then(crate::mp4::adobe_alpha)
         {
             video.alpha = alpha;
             video.matte = matte;
         }
-        // H.264 and HEVC come as the decoder's own 4:2:0 and convert in
+        // Request 4:2:0 output for H.264 and HEVC and convert it in
         // BAE's shader, as After Effects converts them (chroma position,
         // precision: #1138): VideoToolbox's conversion of 10-bit HEVC to half
         // floats also gave one of two results under load (#1082), its 8-bit
-        // BGRA differed from AE by up to 0.11 at colour edges. 10-bit H.264,
-        // constant-luminance BT.2020 and alpha keep VideoToolbox's conversion.
-        let native_yuv = (video.codec == "hevc" || (video.codec == "h264" && video.bit_depth <= 8))
+        // BGRA differed from AE by up to 0.11 at colour edges. Constant-
+        // luminance BT.2020 and alpha keep VideoToolbox's conversion.
+        let native_yuv = matches!(video.codec.as_str(), "hevc" | "h264")
             && !video.alpha.has_alpha()
             && matches!(
                 video.color.matrix,
@@ -635,10 +676,7 @@ impl AvSource {
     /// Starts a new reader on frame `index` (single-frame range when
     /// scrubbing, open-ended for playback).
     fn start_reader(&mut self, index: i64, single: bool) -> Result<(), MediaError> {
-        if let Some(old) = self.reader.take() {
-            // SAFETY: cancelling an AVAssetReader is always allowed.
-            unsafe { old.reader.cancelReading() };
-        }
+        self.cancel_reader();
         let settings = self.output_settings();
         let range = self.frame_range(index, single);
         // SAFETY: plain AVFoundation calls with valid arguments.
@@ -1537,12 +1575,18 @@ impl MediaSource for AvSource {
     }
 }
 
-impl Drop for AvSource {
-    fn drop(&mut self) {
+impl AvSource {
+    fn cancel_reader(&mut self) {
         if let Some(reader) = self.reader.take() {
             // SAFETY: cancelling is always allowed.
             unsafe { reader.reader.cancelReading() };
         }
+    }
+}
+
+impl Drop for AvSource {
+    fn drop(&mut self) {
+        self.cancel_reader();
     }
 }
 

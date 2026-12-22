@@ -2743,6 +2743,73 @@ fn anchor_points_of_every_layer_kind_are_aes() {
     }
 }
 
+/// build_t34.jsx: layers stretched after they were animated keep their keys in
+/// a time base of their own. Every key and marker, set at 0.4 s and 2 s of
+/// the unstretched layer, is there in layer time (AE's comp times 0.6 and 3
+/// at 150 %, 0.32 and 1.6 at 80 %, -0.6 and -3 at -150 %), read from AE's
+/// file and from BAE's own.
+#[test]
+fn keys_of_stretched_layers_are_where_ae_has_them() {
+    fn check(r: &Run, report: &ImportReport) {
+        assert_eq!(report.comps.len(), 4);
+        for comp in &report.comps {
+            let (mut animated, mut markers) = (0, Vec::new());
+            let mut todo = vec![comp.clone()];
+            while let Some(p) = todo.pop() {
+                let v = r.stage.prim(&p).unwrap();
+                for attr in v.attr_names() {
+                    let keys = r.keys(p.as_str(), attr);
+                    if keys.is_empty() {
+                        continue;
+                    }
+                    animated += 1;
+                    let times: Vec<f64> = keys.iter().map(|t| t.as_seconds()).collect();
+                    let close = times.len() == 2
+                        && (times[0] - 0.4).abs() < 1e-4
+                        && (times[1] - 2.0).abs() < 1e-4;
+                    assert!(close, "{p} {attr}: {times:?}");
+                }
+                if v.prim_type() == Some(&bae_model::PrimType::MARKER) {
+                    markers.push(v.value("time").and_then(Value::as_time).unwrap());
+                }
+                todo.extend(r.stage.children(&p));
+            }
+            // Position, Opacity, the mask's path, Source Text.
+            assert_eq!(animated, 4, "{comp}");
+            markers.sort();
+            let times: Vec<f64> = markers.iter().map(|t| t.as_seconds()).collect();
+            assert_eq!(times.len(), 2, "{comp}");
+            assert!((times[0] - 0.4).abs() < 1e-4 && (times[1] - 2.0).abs() < 1e-4);
+        }
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t34");
+    check(&r, &report);
+    // At comp time 1 s the 150 % layer is 1/6 of the way (AE).
+    let comp = report
+        .comps
+        .iter()
+        .find(|c| r.value(c.as_str(), "name") == Some(Value::String("150".into())))
+        .unwrap();
+    let evaluated = bae_anim::evaluate_comp(&r.stage, comp, Time::ONE_SECOND).unwrap();
+    let solid = evaluated
+        .layers
+        .iter()
+        .find(|l| &*l.name == "solid")
+        .unwrap();
+    let x = solid.transform.position.x;
+    assert!((x - (50.0 + 350.0 / 6.0)).abs() < 0.01, "{x}");
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &ae_defs(&fixture_bytes("t34"))).unwrap();
+    let dir = tempdir();
+    let file = dir.join("t34_bae.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.
@@ -3035,4 +3102,88 @@ fn psd_layers_are_read_and_round_trip_through_a_new_aep() {
     want.sort_by_key(|s| format!("{s:?}"));
     assert_eq!(seen, want);
     assert_fresh_aep_round_trip("t29");
+}
+
+/// build_t38.jsx: motion trackers of every type, with their options and
+/// targets, their points' keys and expression. Nothing is reported, the
+/// values are AE's, and BAE's `.aep` brings each back.
+#[test]
+fn motion_trackers_import_and_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t38");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
+    let layers = format!("{}/layers", report.comps[0]);
+    let src = format!("{layers}/src");
+    let folder = PrimPath::new(&format!("{src}/motion_trackers")).unwrap();
+    let trackers = r.stage.children(&folder);
+    let text = |at: &PrimPath, k: &str| match r.value(at.as_str(), k) {
+        Some(Value::String(s) | Value::Enum(s)) => s,
+        Some(Value::PrimRef(p)) => p.name().to_owned(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Float(f)) => f.to_string(),
+        other => format!("{other:?}"),
+    };
+    let rows: Vec<String> = trackers
+        .iter()
+        .map(|t| {
+            let switches = ["position", "rotation", "scale", "subpixel"];
+            let on: String = switches
+                .iter()
+                .map(|k| if text(t, k) == "true" { 'x' } else { '-' })
+                .collect();
+            let points = r.stage.children(t);
+            [
+                text(t, "name"),
+                text(t, "track_type"),
+                on,
+                text(t, "channel"),
+                text(t, "enhance"),
+                text(t, "threshold"),
+                text(t, "low_confidence"),
+                points.len().to_string(),
+            ]
+            .join(" ")
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            "one transform x--x rgb sharpen 55 adapt 1",
+            "two transform xxx- saturation none 80 stop 2",
+            "still stabilize -x-x luminance none 80 adapt 2",
+            "corner parallel x--x luminance none 80 adapt 4",
+            "wide perspective x--x luminance none 80 extrapolate 4",
+            "raw raw x--x luminance none 80 adapt 2",
+            "point transform x--x luminance none 80 adapt 1",
+        ]
+    );
+    // What the motion goes to: the layer, nothing, an effect's point.
+    let mover = PrimPath::new(&format!("{layers}/mover")).unwrap();
+    let target = |i: usize| r.value(trackers[i].as_str(), "target");
+    assert_eq!(target(0), Some(Value::PrimRef(mover.clone())));
+    assert_eq!(target(5), None);
+    let effects = r.stage.children(&mover.child("effects").unwrap());
+    assert_eq!(target(6), Some(Value::PrimRef(effects[1].clone())));
+    assert_eq!(text(&trackers[6], "target_property"), "param:0001");
+    // The first point's values at 0.6 s, as AE reads them (its return value).
+    let point = &r.stage.children(&trackers[0])[0];
+    let at = Time::from_seconds(0.6);
+    for (attr, want) in [
+        ("feature_center", [220.769_895, 126.153_288]),
+        ("feature_size", [30.0, 22.0]),
+        ("search_offset", [3.0, -4.0]),
+        ("search_size", [80.0, 60.0]),
+        ("attach_point", [234.0, 111.0]),
+        ("attach_offset", [6.0, 5.0]),
+    ] {
+        let Ok(Value::Vec2(got)) = bae_anim::evaluate_attribute(&r.stage, point, attr, at) else {
+            panic!("{attr}: no value");
+        };
+        let close = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3);
+        assert!(close, "{attr}: {got:?}, AE {want:?}");
+    }
+    let confidence = bae_anim::evaluate_attribute(&r.stage, point, "confidence", at).unwrap();
+    assert!((confidence.as_f64().unwrap() - 88.846_153).abs() < 1e-3);
+    assert_fresh_aep_round_trip("t38");
 }
