@@ -242,7 +242,6 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
     use aep::Unwritable;
     match what {
         Unwritable::LayerKind(k) => tr("a layer of kind {kind}").replace("{kind}", k),
-        Unwritable::FootageFormat(e) => tr("footage in .{ext} format").replace("{ext}", e),
         Unwritable::EffectData(e) => {
             tr("the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)")
                 .replace("{effect}", e)

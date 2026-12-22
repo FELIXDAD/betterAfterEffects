@@ -695,7 +695,7 @@ fn footage_items(nodes: &[Node<'_>], out: &mut BTreeMap<String, Vec<String>>) {
             let byte = |i: usize| format!("{i}:{:02x}", sspc[i]);
             let mut fields = vec![
                 format!("importer {:?}", String::from_utf8_lossy(&sspc[22..26])),
-                format!("options {:?}", &opti[..10]),
+                format!("options {:?}", opti.get(..10)),
                 format!(
                     "folder {:?}",
                     alias.as_ref().map(|a| a["target_is_folder"].clone())
@@ -738,13 +738,23 @@ fn footage_items(nodes: &[Node<'_>], out: &mut BTreeMap<String, Vec<String>>) {
 /// it (a file there marked gone opens, a gone one marked there is missing).
 #[test]
 fn footage_is_laid_out_as_ae() {
-    compare("t23");
-    let ae_bytes = fixture("t23");
-    let bae_bytes = written_by_bae("t23", &ae_bytes);
+    footage_as_ae("t23", 18);
+}
+
+/// formats (build_formats.jsx): a file in each format AE imports, 71 in all.
+#[test]
+fn every_format_ae_imports_is_laid_out_as_ae() {
+    footage_as_ae("formats", 71);
+}
+
+fn footage_as_ae(name: &str, count: usize) {
+    compare(name);
+    let ae_bytes = fixture(name);
+    let bae_bytes = written_by_bae(name, &ae_bytes);
     let (mut theirs, mut ours) = (BTreeMap::new(), BTreeMap::new());
     footage_items(&top(&ae_bytes), &mut theirs);
     footage_items(&top(&bae_bytes), &mut ours);
-    assert_eq!(theirs.len(), 18, "{:?}", theirs.keys());
+    assert_eq!(theirs.len(), count, "{:?}", theirs.keys());
     for (file, fields) in &mut theirs {
         // Files and sequence folders (the placeholder has no path).
         if file.starts_with('/') {
@@ -761,7 +771,9 @@ fn footage_is_laid_out_as_ae() {
             continue;
         };
         for (a, b) in fields.iter().zip(o) {
-            if a != b {
+            // How an EXR's alpha is taken goes by whether it has one.
+            let alpha = file.ends_with("xr") && ["69:", "73:"].iter().any(|at| a.starts_with(at));
+            if a != b && !alpha {
                 errors.push(format!("{file}: AE {a}, BAE {b}"));
             }
         }

@@ -462,7 +462,6 @@ const ZH: &[(&str, &str)] = &[
         "这个项目暂时不能另存为 AE 项目。以下内容还不支持：",
     ),
     ("a layer of kind {kind}", "{kind} 类型的图层"),
-    ("footage in .{ext} format", ".{ext} 格式的素材"),
     (
         "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
         "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",

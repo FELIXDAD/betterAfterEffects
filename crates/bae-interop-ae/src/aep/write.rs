@@ -1117,6 +1117,25 @@ struct Importer {
 }
 
 impl Importer {
+    /// The importer of asset `t`, the file named `file_name`. AE has none for
+    /// some formats BAE reads (WebM, FLAC): one of what the file holds, a
+    /// movie, sound or a still; AE then shows the footage as missing.
+    fn of_asset(t: &PrimTree, file_name: &str) -> Self {
+        let ext = extension(file_name).unwrap_or("").to_ascii_lowercase();
+        let holds = if !flag(t, "has_video", true) {
+            "wav"
+        } else if time(t, "duration", 0.) > 0. && string(t, "kind") != Some("sequence") {
+            "mov"
+        } else {
+            "bmp"
+        };
+        Self::of(&ext)
+            .or_else(|| Self::of(holds))
+            .expect("in the table")
+    }
+
+    /// The importer of files named `.extension`, measured by importing one
+    /// of each into AE 26.2.1.
     fn of(extension: &str) -> Option<Self> {
         const NONE: [u8; 4] = [255; 4];
         let generic = |code, container, creator, format, depth, alpha| Importer {
@@ -1137,34 +1156,50 @@ impl Importer {
             movie: false,
             audio: false,
         };
+        // The codec inside is read from the file.
+        let media = |code, container| Importer {
+            movie: true,
+            audio: true,
+            ..generic(code, container, NONE, [0; 4], 24, 3)
+        };
+        let data = |code| generic(code, *b"bvh\0", NONE, [0; 4], 0, 3);
         Some(match extension {
             "png" => own(*b"png!", 322, 1, 64, 3),
             "jpg" | "jpeg" => generic(*b"ZPEG", *b"JPEG", NONE, *b"jpeg", 24, 3),
+            "jpe" | "jfif" => generic(*b"ZPEG", *b"GEPJ", NONE, *b"jpeg", 24, 3),
             "tif" | "tiff" => own(*b"TIF ", 602, 0x0109, 24, 3),
-            "psd" => own(*b"8BPS", 602, 0x0109, 24, 3),
-            "exr" => own(*b"oEXR", 9750, 1, 128, 1),
-            "tga" => own(*b"TPIC", 30, 0x2e, 24, 3),
+            "psd" | "psb" => own(*b"8BPS", 602, 0x0109, 24, 3),
+            "exr" | "sxr" | "mxr" => own(*b"oEXR", 9750, 1, 128, 1),
+            "tga" | "vda" | "icb" | "vst" => own(*b"TPIC", 30, 0x2e, 24, 3),
+            "sgi" | "bw" | "rgb" => own(*b"SGI ", 30, 0x2e, 24, 3),
+            "hdr" | "rgbe" | "xyze" => own(*b"RHDR", 30, 0x2e, 96, 3),
+            "dpx" | "cin" => own(*b"sDPX", 48, 3, 24, 3),
             // Vector footage (Illustrator files are PDF inside).
-            "pdf" | "ai" => own(*b"TEXT", 596, 8, 32, 0),
+            "pdf" | "ai" | "eps" => own(*b"TEXT", 596, 8, 32, 0),
+            "svg" => own(*b"\0SVG", 10, 1, 32, 0),
             "gif" => generic(*b"IMIO", *b" fig", NONE, *b"UNKN", 32, 0),
-            "bmp" => generic(*b"IMIO", *b" PMB", *b"MIB8", *b"UNKN", 32, 0),
-            // The codec inside is read from the file.
-            "mov" | "mp4" | "m4v" => Importer {
+            "bmp" | "dib" | "rle" => generic(*b"IMIO", *b" PMB", *b"MIB8", *b"UNKN", 32, 0),
+            "heic" | "heif" => generic(*b"AIDE", [1, 0, 0, 0], NONE, *b"UNKN", 24, 3),
+            "webp" => generic(*b"AIDE", *b"CIEH", NONE, *b"UNKN", 24, 3),
+            "mov" | "mp4" | "m4v" | "3gp" | "m4a" => media(*b"MOoV", *b"VooM"),
+            "avi" => media(*b"AVI ", *b" IVA"),
+            "mkv" => media(*b"MKV ", *b" IVA"),
+            "mxf" => media(*b"MXFF", *b"FFXM"),
+            "mpg" | "mpeg" | "mpe" | "m1v" | "m2v" | "mpv" | "m2p" | "vob" | "ts" | "m2t"
+            | "mts" | "m2ts" | "avc" | "264" | "f4v" | "aac" | "ac3" | "mp2" | "mpa" => {
+                media(*b"MPEG", *b"GEPM")
+            }
+            "mp3" => media(*b"MP3A", *b"GEPM"),
+            "wav" | "bwf" => media(*b"WAVE", *b"EVAW"),
+            "aif" | "aiff" => media(*b"AIFC", *b"FFIA"),
+            // 3D models: AE keeps no options of theirs.
+            "obj" | "glb" | "gltf" => Importer {
                 movie: true,
-                ..generic(*b"MOoV", *b"VooM", NONE, [0; 4], 24, 3)
+                ..own(*b"LDOM", 0, 0, 32, 0)
             },
-            "m4a" => Importer {
-                audio: true,
-                ..generic(*b"MOoV", *b"VooM", NONE, [0; 4], 0, 3)
-            },
-            "wav" => Importer {
-                audio: true,
-                ..generic(*b"WAVE", *b"EVAW", NONE, [0; 4], 0, 3)
-            },
-            "aif" | "aiff" => Importer {
-                audio: true,
-                ..generic(*b"AIFC", *b"FFIA", NONE, [0; 4], 0, 3)
-            },
+            "json" => data(*b"nosj"),
+            "csv" => data(*b"\0vsc"),
+            "tsv" => data(*b"\0vst"),
             _ => return None,
         })
     }
@@ -1177,6 +1212,9 @@ impl Importer {
     fn options(&self, w: u16, h: u16, file_name: &str, name: &str) -> Vec<u8> {
         let (size, version) = self.record;
         let mut opt = vec![0; size as usize];
+        if opt.is_empty() {
+            return opt;
+        }
         put(&mut opt, 0, self.code);
         put(&mut opt, 4, version.to_be_bytes());
         word(&mut opt, 6, size);
@@ -1184,7 +1222,7 @@ impl Importer {
             put(&mut opt, 30, container);
             put(&mut opt, 34, creator);
             put(&mut opt, 38, format);
-            opt[42] = u8::from(!self.audio);
+            opt[42] = u8::from(w > 0);
             opt[46] = 1;
         }
         match &self.code {
@@ -1214,6 +1252,16 @@ impl Importer {
                 opt[46] = 4;
             }
             b"TPIC" => opt[10] = 5,
+            b"SGI " => opt[10] = 3,
+            b"RHDR" => opt[10] = 2,
+            // The Cineon Converter as AE starts it, 10 bits.
+            b"sDPX" => {
+                put(&mut opt, 16, 1023u16.to_be_bytes());
+                double(&mut opt, 26, 1.);
+                double(&mut opt, 34, 1.);
+                opt[45] = 1;
+                opt[46] = 10;
+            }
             // A PSD: the whole file, merged (a layer's index replaces -1,
             // `psd_layer`); with 0, AE shows only the bottom layer.
             b"8BPS" => opt[14..18].fill(255),
@@ -1261,7 +1309,7 @@ fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
 /// A file path's folder and file name. Split at `/` and `\` on every
 /// system, so the file is written the same wherever BAE runs (on macOS
 /// `Path` takes `C:\clips\a.mov` for one name).
-pub(super) fn split_path(path: &str) -> (Option<&str>, &str) {
+fn split_path(path: &str) -> (Option<&str>, &str) {
     let Some(at) = path.rfind(['/', '\\']) else {
         return (None, path);
     };
@@ -1276,7 +1324,7 @@ pub(super) fn split_path(path: &str) -> (Option<&str>, &str) {
 
 /// A file name's extension, as `Path::extension` takes it (none for
 /// `.hidden`).
-pub(super) fn extension(file_name: &str) -> Option<&str> {
+fn extension(file_name: &str) -> Option<&str> {
     file_name
         .rsplit_once('.')
         .filter(|(stem, _)| !stem.is_empty())
@@ -1395,7 +1443,8 @@ fn psd_layers(path: &str) -> Option<PsdLayers> {
 }
 
 fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
-    let (w, h) = if !flag(t, "has_video", true) && flag(t, "has_audio", false) {
+    // Sound and data files have none.
+    let (w, h) = if !flag(t, "has_video", true) {
         (0, 0)
     } else {
         size(t)?
@@ -1444,18 +1493,14 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         word(&mut s, 152, rate.2);
     } else if let Some(path) = string(t, "file:original") {
         let (folder, file_name) = split_path(path);
-        let extension = extension(file_name)
-            .ok_or_else(|| format_error("missing footage extension"))?
-            .to_ascii_lowercase();
-        let importer = Importer::of(&extension)
-            .ok_or_else(|| format_error(format!("footage format .{extension}")))?;
+        let importer = Importer::of_asset(t, file_name);
         let sequence = string(t, "kind") == Some("sequence");
         let codec = importer.code;
         put(&mut s, 22, codec);
-        s[63] = importer.depth;
+        s[63] = if w > 0 { importer.depth } else { 0 };
         s[64] = 1;
         s[65] = 1;
-        s[69] = u8::from(&codec == b"oEXR");
+        s[69] = u8::from(matches!(&codec, b"oEXR" | b"LDOM"));
         s[73] = importer.alpha;
         s[79] = 1;
         word(&mut s, 208, number(t, "file:size", 0.) as u32);
@@ -1490,15 +1535,15 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         } else if sequence {
             s[114] = 8;
         }
-        let audio = importer.audio && !flag(t, "has_video", false);
+        let audio = importer.audio && w == 0;
         if audio {
-            // WAV needs its sample rate (and channels) from the file; an
-            // offline one, or another kind, is taken at 48 kHz stereo.
-            let (rate, channels) = if &codec == b"WAVE" && present {
-                wave_format(path)?
-            } else {
-                (48000, 2)
-            };
+            // WAV needs its sample rate (and channels) from the file; one that
+            // is offline or cannot be read, or another kind, is taken at
+            // 48 kHz stereo.
+            let (rate, channels) = (&codec == b"WAVE" && present)
+                .then(|| wave_format(path).ok())
+                .flatten()
+                .unwrap_or((48000, 2));
             word(
                 &mut s,
                 38,
@@ -1513,7 +1558,8 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             let (frames, rate) = timing_of(t)?;
             word(&mut s, 38, frames);
             word(&mut s, 42, rate.0);
-            word(&mut s, 50, if sequence { 600 } else { rate.0 });
+            let still = sequence || &codec == b"LDOM";
+            word(&mut s, 50, if still { 600 } else { rate.0 });
             word(&mut s, 58, rate.2);
             word(&mut s, 152, rate.2);
             // A movie's sound (AE reads its rate and channels from the file).
@@ -1524,8 +1570,13 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
                 double(&mut s, 160, 48000.);
             }
         } else {
-            // A still: AE's rate of 600 (PNG 1, EXR 100).
+            // A still: AE's rate of 600 (PNG and SVG 1, EXR 100).
             let rate = match &codec {
+                b"\0SVG" => {
+                    // 72 units to the inch.
+                    (s[105], s[109]) = (72, 72);
+                    1
+                }
                 b"png!" => 1,
                 b"oEXR" => 100,
                 _ => 600,
