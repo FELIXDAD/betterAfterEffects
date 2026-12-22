@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use zip::ZipArchive;
 use zip::read::{ArchiveOffset, Config};
@@ -916,15 +916,17 @@ impl<'a> AtEnd<'a> {
     /// `put` adds. `None`: somebody put another file in its place meanwhile, or
     /// wrote into it; this one is in nobody's way, and to be done again.
     ///
-    /// If it fails or is stopped, the file is as it was.
+    /// If it fails or is stopped, the file is as it was; with what somebody
+    /// else saved, if they went on in our place.
     pub fn write(
         self,
         id: &str,
         goes: &dyn Fn(&[u8]) -> bool,
-        put: impl FnOnce(&mut zip::ZipWriter<Tail>) -> Result<(), ProjectError>,
+        put: impl FnOnce(&mut zip::ZipWriter<Tail<'_>>) -> Result<(), ProjectError>,
     ) -> Result<Option<Stamp>, ProjectError> {
         let written = self.write_rest(id, goes, put);
-        if written.is_err() {
+        // (Whoever went on in our place cut off what we left.)
+        if written.is_err() && self.lock.is_ours() {
             let _ = cut(&self.file, self.before);
             let _ = settle(&self.file);
         }
@@ -992,7 +994,7 @@ impl<'a> AtEnd<'a> {
         &self,
         id: &str,
         goes: &dyn Fn(&[u8]) -> bool,
-        put: impl FnOnce(&mut zip::ZipWriter<Tail>) -> Result<(), ProjectError>,
+        put: impl FnOnce(&mut zip::ZipWriter<Tail<'_>>) -> Result<(), ProjectError>,
     ) -> Result<Option<(u64, Vec<u8>)>, ProjectError> {
         let there = end_record(&self.file, self.before)
             .map_err(ZipError::Io)?
@@ -1012,13 +1014,19 @@ impl<'a> AtEnd<'a> {
 
         // The entries, as an archive of their own that starts at the end of
         // the file; its directory is only kept in memory.
-        let tail = Tail::new(self.file.try_clone().map_err(ZipError::Io)?, self.before);
+        let file = self.file.try_clone().map_err(ZipError::Io)?;
+        let tail = Tail::new(file, self.before, self.lock);
         let mut zip = zip::ZipWriter::new(tail.clone());
-        put(&mut zip)?;
-        // An entry is finished when the next one begins.
-        let plain = zip::write::SimpleFileOptions::default();
-        zip.start_file("end", plain)?;
-        zip.abort_file()?;
+        let written = put(&mut zip).and_then(|()| {
+            // An entry is finished when the next one begins.
+            let plain = zip::write::SimpleFileOptions::default();
+            zip.start_file("end", plain)?;
+            Ok(zip.abort_file()?)
+        });
+        if !tail.goes_on() {
+            return Ok(None);
+        }
+        written?;
         tail.hold();
         zip.finish()?;
         let (entries, own) = tail.held();
@@ -1069,11 +1077,17 @@ fn settle(file: &fs::File) -> io::Result<()> {
 
 /// The end of a file, written like a file of its own.
 #[derive(Clone, Debug)]
-pub(super) struct Tail(Rc<RefCell<TailState>>);
+pub(super) struct Tail<'a>(Rc<RefCell<TailState<'a>>>);
 
 #[derive(Debug)]
-struct TailState {
+struct TailState<'a> {
     file: fs::File,
+    lock: &'a SavingLock,
+    /// When the lock was known to be ours. By the clock: that of an [`Instant`]
+    /// stands still while the computer sleeps.
+    ours: SystemTime,
+    /// Somebody else went on in our place.
+    lost: bool,
     start: u64,
     at: u64,
     end: u64,
@@ -1081,15 +1095,36 @@ struct TailState {
     held: Option<Vec<u8>>,
 }
 
-impl Tail {
-    fn new(file: fs::File, start: u64) -> Self {
+impl TailState<'_> {
+    /// Nobody took over. Whoever did, after the share did not answer or the
+    /// computer slept, has written where we would go on. Asked after every
+    /// pause long before somebody does.
+    fn goes_on(&mut self) -> bool {
+        let pause = self.ours.elapsed();
+        if !self.lost && pause.map_or(true, |pause| pause >= left_after() / 5) {
+            self.lost = !self.lock.is_ours();
+            self.ours = SystemTime::now();
+        }
+        !self.lost
+    }
+}
+
+impl<'a> Tail<'a> {
+    fn new(file: fs::File, start: u64, lock: &'a SavingLock) -> Self {
         Tail(Rc::new(RefCell::new(TailState {
             file,
+            lock,
+            ours: SystemTime::UNIX_EPOCH,
+            lost: false,
             start,
             at: 0,
             end: 0,
             held: None,
         })))
+    }
+
+    fn goes_on(&self) -> bool {
+        self.0.borrow_mut().goes_on()
     }
 
     /// The entries end where the writer is.
@@ -1106,7 +1141,7 @@ impl Tail {
     }
 }
 
-impl Write for Tail {
+impl Write for Tail<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let tail = &mut *self.0.borrow_mut();
         if let Some(held) = &mut tail.held {
@@ -1118,7 +1153,15 @@ impl Write for Tail {
             held.resize(held.len().max(at + buf.len()), 0);
             held[at..at + buf.len()].copy_from_slice(buf);
         } else {
-            write_at(&tail.file, tail.start + tail.at, buf)?;
+            let written = match tail.goes_on() {
+                true => write_at(&tail.file, tail.start + tail.at, buf),
+                false => Err(io::Error::other("somebody else saves into it")),
+            };
+            if let Err(e) = written {
+                // What failed may have been a header further in front.
+                tail.at = tail.end;
+                return Err(e);
+            }
             tail.end = tail.end.max(tail.at + buf.len() as u64);
         }
         tail.at += buf.len() as u64;
@@ -1130,7 +1173,7 @@ impl Write for Tail {
     }
 }
 
-impl Seek for Tail {
+impl Seek for Tail<'_> {
     fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
         let tail = &mut *self.0.borrow_mut();
         let end = tail.end + tail.held.as_ref().map_or(0, |held| held.len() as u64);
@@ -1925,6 +1968,66 @@ pub(super) mod tests {
         assert!(!team_folder(&path).exists());
         desk.save_with(&path, vec![more], None).unwrap();
         assert!(has(&Project::open(&path).unwrap(), "/B"));
+    }
+
+    /// The share did not answer, or the computer slept, in the middle of a save,
+    /// and somebody else saved in our place meanwhile: ours goes on after it, or
+    /// leaves it alone if it is stopped or fails.
+    #[test]
+    fn a_save_that_stood_still_leaves_what_was_saved_meanwhile() {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Then {
+            GoesOn,
+            Stopped,
+            Fails,
+        }
+        for then in [Then::GoesOn, Then::Stopped, Then::Fails] {
+            KEPT_OUT_BY.set(KeptOutBy::Note);
+            LEFT_AFTER.set(Some(Duration::from_millis(20)));
+            let mut desk = Desk::new();
+            let path = desk.path.clone();
+            make(&mut desk.project, "/Ours");
+            let ours = desk.footage("ours.mov", &noise(9, 3_000_000));
+            let gone = desk.footage("gone.mov", &noise(9, 10));
+            let theirs = desk.footage("theirs.mov", &noise(8, 9000));
+            let (stop, slept) = (AtomicBool::new(false), AtomicBool::new(false));
+            let sleep = |done: u64, _: u64, _: &str| {
+                if done == 0 || slept.swap(true, Ordering::AcqRel) {
+                    return;
+                }
+                let (path, theirs) = (&path, theirs.clone());
+                std::thread::scope(|scope| {
+                    scope.spawn(move || {
+                        AT_END.set(Some(true));
+                        KEPT_OUT_BY.set(KeptOutBy::Note);
+                        LEFT_AFTER.set(Some(Duration::from_millis(20)));
+                        let mut project = Project::open(path).unwrap();
+                        assert!(!has(&project, "/Ours"), "not there yet");
+                        make(&mut project, "/Theirs");
+                        let contents = project.contents().embed(vec![theirs]);
+                        contents.write(path, WriteJob::default()).unwrap();
+                    });
+                });
+                match then {
+                    Then::GoesOn => {}
+                    Then::Stopped => stop.store(true, Ordering::Release),
+                    Then::Fails => fs::remove_file(&gone.source).unwrap(),
+                }
+            };
+            let contents = desk.project.contents().embed(vec![ours, gone.clone()]);
+            let job = WriteJob {
+                progress: Some(&sleep),
+                cancel: Some(&stop),
+            };
+            let saved = contents.write(&path, job);
+            assert!(slept.load(Ordering::Acquire));
+            assert_eq!(saved.is_ok(), then == Then::GoesOn, "{saved:?}");
+            let now = Project::open(&path).unwrap();
+            assert!(has(&now, "/Theirs") && !now.had_unfinished_save());
+            assert_eq!(has(&now, "/Ours"), then == Then::GoesOn);
+            assert_eq!(plain_contents(&path)["assets/theirs.mov"], noise(8, 9000));
+            assert!(!team_folder(&path).exists());
+        }
     }
 
     /// Several people save at once, one of them puts a new file in the place of
