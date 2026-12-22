@@ -2,7 +2,7 @@
 //! the installed document's, never the version of work in flight.
 use super::{ProjectDocs, Route};
 use crate::{ConnectionOutcome, DocKey, DocSet, SyncError};
-use bae_model::{PreparedImport, StageEvent, loro::VersionVector};
+use bae_model::{PreparedImport, Stage, StageEvent, SublayerId, loro::VersionVector};
 use std::collections::VecDeque;
 use std::sync::{Arc, mpsc};
 
@@ -28,6 +28,16 @@ pub struct BackgroundImports {
 }
 
 impl<'a> ProjectDocs<'a> {
+    // Retain the original destination if the user switches branches while
+    // a worker is running. Idle stage events stay out of the active UI.
+    fn target<'k>(&mut self, key: &'k DocKey) -> Option<(&mut Stage, &'k SublayerId, bool)> {
+        match self.route(key) {
+            Route::Stage(id) => Some((self.stage, id, true)),
+            Route::Idle(line, id) => Some((self.lines_mut().stage_mut(&line)?, id, false)),
+            _ => None,
+        }
+    }
+
     /// The desktop's ordinary pump, plus a single prepared import handoff.
     /// Publish before the version summary. A racing edit triggers another
     /// merge, and unrelated documents continue through the regular session.
@@ -100,34 +110,36 @@ impl BackgroundImports {
         let job = self.active.take().unwrap();
         let batch = job.batch;
         if docs.retired(&batch.key) {
+            if let Ok(Ok(Some(prepared))) = result {
+                let _ = job.release.send(prepared);
+            }
             return Ok(None);
         }
-        match docs.route(&batch.key) {
-            Route::Stage(id) if docs.stage.sublayer(id).is_some() => {
-                if let Ok(merge) = result {
-                    let Some(mut prepared) = merge? else {
-                        self.queued.push_front(batch);
-                        return Ok(None);
-                    };
-                    let installed = docs.stage.install_import(&mut prepared);
-                    // Releasing a Loro tree can itself take several frames.
-                    let _ = job.release.send(prepared);
-                    if let Some(event) = installed? {
-                        return Ok(Some(event));
-                    }
-                    self.queued.push_front(batch);
-                    Ok(None)
-                } else {
-                    // The worker stopped unexpectedly. Keep the original bytes.
-                    Ok(Some(docs.stage.import_updates_batch(id, &batch.blobs)?))
-                }
+        let Some((stage, id, active)) = docs.target(&batch.key) else {
+            if let Ok(Ok(Some(prepared))) = result {
+                let _ = job.release.send(prepared);
             }
-            Route::Idle(line, id) => {
+            if let Route::Idle(line, id) = docs.route(&batch.key) {
                 docs.lines_mut().import(&line, id, &batch.blobs)?;
-                Ok(None)
             }
-            _ => Ok(None),
+            return Ok(None);
+        };
+        let event = match result {
+            Ok(Ok(Some(mut prepared))) => {
+                let installed = stage.install_import(&mut prepared);
+                // Releasing a Loro tree can itself take several frames.
+                let _ = job.release.send(prepared);
+                installed
+            }
+            Ok(Ok(None)) => None,
+            Ok(Err(e)) => return Err(e.into()),
+            // The worker stopped unexpectedly. Keep the original bytes.
+            Err(_) => Some(stage.import_updates_batch(id, &batch.blobs)?),
+        };
+        if event.is_none() && stage.sublayer(id).is_some() {
+            self.queued.push_front(batch);
         }
+        Ok(event.filter(|_| active))
     }
 
     /// Start at most one job after reading this pump's incoming messages.
@@ -146,47 +158,43 @@ impl BackgroundImports {
         if docs.retired(&batch.key) {
             return;
         }
-        match docs.route(&batch.key) {
-            Route::Stage(id) => {
-                let Some(layer) = docs.stage.sublayer(id) else {
-                    return;
-                };
-                {
-                    let prepare = layer.prepare_import();
-                    let blobs = batch.blobs.clone();
-                    let (send, result) = mpsc::channel();
-                    let (release, retire) = mpsc::channel();
-                    let wake = wake.clone();
-                    let started = std::thread::Builder::new()
-                        .name("bae-sync-import".into())
-                        .spawn(move || {
-                            let result = prepare(&blobs);
-                            if send.send(result).is_ok() {
-                                wake();
-                                let _ = retire.recv();
-                            }
-                        });
-                    if started.is_ok() {
-                        self.active = Some(Running {
-                            batch,
-                            result,
-                            release,
-                        });
-                        return;
-                    }
-                }
-                match docs.stage.import_updates_batch(id, &batch.blobs) {
-                    Ok(event) if !event.is_empty() => out.events.push(event),
-                    Ok(_) => {}
-                    Err(e) => out.errors.push(e.into()),
-                }
+        let Some((stage, id, active)) = docs.target(&batch.key) else {
+            if let Route::Idle(line, id) = docs.route(&batch.key)
+                && let Err(e) = docs.lines_mut().import(&line, id, &batch.blobs)
+            {
+                out.errors.push(e);
             }
-            Route::Idle(line, id) => {
-                if let Err(e) = docs.lines_mut().import(&line, id, &batch.blobs) {
-                    out.errors.push(e);
+            return;
+        };
+        let Some(layer) = stage.sublayer(id) else {
+            return;
+        };
+        let prepare = layer.prepare_import();
+        let blobs = batch.blobs.clone();
+        let (send, result) = mpsc::channel();
+        let (release, retire) = mpsc::channel();
+        let wake = wake.clone();
+        let started = std::thread::Builder::new()
+            .name("bae-sync-import".into())
+            .spawn(move || {
+                let result = prepare(&blobs);
+                if send.send(result).is_ok() {
+                    wake();
+                    let _ = retire.recv();
                 }
+            });
+        if started.is_ok() {
+            self.active = Some(Running {
+                batch,
+                result,
+                release,
+            });
+        } else {
+            match stage.import_updates_batch(id, &batch.blobs) {
+                Ok(event) if active && !event.is_empty() => out.events.push(event),
+                Ok(_) => {}
+                Err(e) => out.errors.push(e.into()),
             }
-            _ => {}
         }
     }
 }
