@@ -11,6 +11,7 @@ use bae_model::{
     Time, Value,
 };
 use glam::{DMat4, DVec3};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use rquickjs::Ctx;
 
@@ -652,6 +653,9 @@ pub(crate) struct CompiledLight {
 #[derive(Debug)]
 pub(crate) struct CompiledLayer {
     pub(crate) path: PrimPath,
+    /// It names a parent, light source or matte that is no other layer of the
+    /// comp: one that comes may be it.
+    unresolved: bool,
     /// Shared with every frame's evaluated layer (no per-frame copies).
     pub(crate) name: Arc<str>,
     pub(crate) kind: LayerKind,
@@ -755,6 +759,26 @@ fn comp_layers(stage: &Stage, comp: &PrimPath) -> Vec<PrimPath> {
         .collect()
 }
 
+/// [`comp_layers`] of a comp that had the layers `was`, of which only `dirty`
+/// changed themselves: the others are looked for, not at.
+fn comp_layers_since(
+    stage: &Stage,
+    comp: &PrimPath,
+    was: &FxHashMap<&PrimPath, usize>,
+    dirty: &FxHashSet<&PrimPath>,
+) -> Vec<PrimPath> {
+    let Ok(folder) = comp.child(c::LAYERS) else {
+        return Vec::new();
+    };
+    let is_layer = |p: &PrimPath| {
+        was.contains_key(p) && !dirty.contains(p)
+            || stage.prim(p).is_some_and(|v| v.is_a(&PrimType::LAYER))
+    };
+    let mut layers = stage.children(&folder);
+    layers.retain(is_layer);
+    layers
+}
+
 /// Timing of a layer prim (used by `evaluate_attribute` without compiling the comp).
 /// Shared layer source-time mapping and active interval for picture and sound.
 pub fn layer_timing(view: &PrimView<'_>, comp_duration: Time) -> LayerTiming {
@@ -849,7 +873,12 @@ fn compile_layer_at(
     i: usize,
     duration: Time,
 ) -> Result<CompiledLayer, EvalError> {
-    let index_of = |p: &PrimPath| paths.iter().position(|q| q == p);
+    let mut unresolved = false;
+    let mut index_of = |p: &PrimPath| {
+        let found = paths.iter().position(|q| q == p).filter(|&q| q != i);
+        unresolved |= found.is_none();
+        found
+    };
     let lv = stage
         .prim(&paths[i])
         .ok_or_else(|| EvalError::NoSuchPrim(paths[i].clone()))?;
@@ -867,24 +896,19 @@ fn compile_layer_at(
     {
         layer.switches.enabled = false;
     }
-    layer.parent = setting_ref(&lv, l::PARENT)
-        .and_then(|p| index_of(&p))
-        .filter(|&p| p != i);
+    layer.parent = setting_ref(&lv, l::PARENT).and_then(|p| index_of(&p));
     if let Some(light) = &mut layer.light {
-        light.source = setting_ref(&lv, li::SOURCE)
-            .and_then(|p| index_of(&p))
-            .filter(|&p| p != i);
+        light.source = setting_ref(&lv, li::SOURCE).and_then(|p| index_of(&p));
     }
     // AE 2023+ track mattes: a layer of the comp is the matte. Without one
     // the type (which AE keeps after the matte is removed) does nothing.
     if layer.track_matte != TrackMatte::None {
-        layer.track_matte_layer = setting_ref(&lv, l::TRACK_MATTE_LAYER)
-            .and_then(|p| index_of(&p))
-            .filter(|&m| m != i);
+        layer.track_matte_layer = setting_ref(&lv, l::TRACK_MATTE_LAYER).and_then(|p| index_of(&p));
         if layer.track_matte_layer.is_none() {
             layer.track_matte = TrackMatte::None;
         }
     }
+    layer.unresolved = unresolved;
     Ok(layer)
 }
 
@@ -893,9 +917,10 @@ fn compile_layer_at(
 /// are compiled into the layers).
 fn comp_deps(comp: &PrimPath, layers: &[CompiledLayer]) -> Vec<PrimPath> {
     let mut deps = vec![comp.clone()];
+    let mut seen = FxHashSet::from_iter([comp]);
     for layer in layers {
         if let CompiledSource::Comp { path, .. } | CompiledSource::Asset(path, _) = &layer.source
-            && !deps.contains(path)
+            && seen.insert(path)
         {
             deps.push(path.clone());
         }
@@ -911,20 +936,44 @@ fn expression_flags(layers: &[CompiledLayer]) -> (bool, bool) {
 }
 
 /// `comp` with the layers `dirty` compiled again from `stage`, the others
-/// kept. `None` when its layer list changed (or a layer fails to compile):
-/// the caller compiles the whole comp.
+/// kept, wherever they are in the comp now: layers that come (somebody else's
+/// paste, by the piece) cost what they are, not what the comp is. `None` when
+/// a layer fails to compile: the caller compiles the whole comp.
 fn recompile_layers(
     stage: &Stage,
     mut comp: CompiledComp,
     dirty: &[PrimPath],
 ) -> Option<CompiledComp> {
-    let paths: Vec<PrimPath> = comp.layers.iter().map(|l| l.path.clone()).collect();
-    if comp_layers(stage, &comp.path) != paths {
-        return None;
-    }
-    for layer in dirty {
-        let i = paths.iter().position(|p| p == layer)?;
-        comp.layers[i] = compile_layer_at(stage, &paths, i, comp.duration).ok()?;
+    let was: Vec<PrimPath> = comp.layers.iter().map(|l| l.path.clone()).collect();
+    let places: FxHashMap<&PrimPath, usize> = was.iter().zip(0..).collect();
+    let dirty: FxHashSet<&PrimPath> = dirty.iter().collect();
+    let paths = comp_layers_since(stage, &comp.path, &places, &dirty);
+    if paths == was {
+        for i in dirty.iter().filter_map(|&l| places.get(l).copied()) {
+            comp.layers[i] = compile_layer_at(stage, &paths, i, comp.duration).ok()?;
+        }
+    } else {
+        // Where each of the old ones is now.
+        let mut now = vec![None; was.len()];
+        for (i, path) in paths.iter().enumerate() {
+            if let Some(&from) = places.get(path) {
+                now[from] = Some(i);
+            }
+        }
+        let grown = paths.iter().any(|p| !places.contains_key(p));
+        let old = std::mem::replace(&mut comp.layers, Vec::with_capacity(paths.len()));
+        let mut old: Vec<Option<CompiledLayer>> = old.into_iter().map(Some).collect();
+        for (i, path) in paths.iter().enumerate() {
+            let from = places.get(path).filter(|_| !dirty.contains(path));
+            let kept = from
+                .and_then(|&from| old[from].take())
+                .filter(|l| !(grown && l.unresolved))
+                .and_then(|l| moved(l, &now));
+            comp.layers.push(match kept {
+                Some(layer) => layer,
+                None => compile_layer_at(stage, &paths, i, comp.duration).ok()?,
+            });
+        }
     }
     comp.deps = comp_deps(&comp.path, &comp.layers);
     (comp.has_expressions, comp.has_js_expressions) = expression_flags(&comp.layers);
@@ -932,6 +981,21 @@ fn recompile_layers(
     comp.layer_names = Default::default();
     comp.epoch = next_epoch();
     Some(comp)
+}
+
+/// `layer` in a comp whose layers are at `now`; `None` when one it refers to
+/// is gone.
+fn moved(mut layer: CompiledLayer, now: &[Option<usize>]) -> Option<CompiledLayer> {
+    let source = layer.light.as_mut().map(|l| &mut l.source);
+    let refers = [
+        Some(&mut layer.parent),
+        Some(&mut layer.track_matte_layer),
+        source,
+    ];
+    for index in refers.into_iter().flatten().flatten() {
+        *index = now[*index]?;
+    }
+    Some(layer)
 }
 
 /// The layer of `comp` that a change at `path` stays inside: `path` is the
@@ -960,6 +1024,30 @@ fn change_touches(change: &bae_model::Change, path: &PrimPath) -> bool {
         }
         other => path.is_prefix_of(other.path()),
     }
+}
+
+/// The layers of `comp` that `changes` changed, came, went or moved, for
+/// [`recompile_layers`]; `None` when they changed something else of it.
+fn layers_to_compile(comp: &CompiledComp, changes: &[bae_model::Change]) -> Option<Vec<PrimPath>> {
+    use bae_model::Change;
+    let folder = comp.path.child(c::LAYERS).ok()?;
+    let mut out: Vec<PrimPath> = Vec::new();
+    for change in changes {
+        if !comp.deps.iter().any(|d| change_touches(change, d)) {
+            continue;
+        }
+        let from = match change {
+            Change::PrimMoved { from, .. } => Some(from),
+            _ => None,
+        };
+        for path in from.into_iter().chain([change.path()]) {
+            let layer = path.child_of_holding(&folder)?;
+            if out.last() != Some(&layer) {
+                out.push(layer);
+            }
+        }
+    }
+    Some(out)
 }
 
 /// The layers of `comp` that `changes` changed, when they changed nothing else
@@ -1469,6 +1557,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         published,
         light,
         path: lpath,
+        unresolved: false,
     }
 }
 
@@ -2639,24 +2728,27 @@ impl Evaluator {
             })
             .map(|(p, _)| p.clone())
             .collect();
+        let mut stale = Vec::with_capacity(touched.len());
         for path in touched {
             let c = self.comps.remove(&path).expect("listed");
-            if let Some(dirty) = dirty_layers(&c, changes) {
-                self.stale.insert(path, (c, dirty));
+            if let Some(dirty) = layers_to_compile(&c, changes) {
+                stale.push((path, (c, dirty)));
             }
         }
         self.stale
-            .retain(|_, (c, dirty)| match dirty_layers(c, changes) {
+            .retain(|_, (c, dirty)| match layers_to_compile(c, changes) {
                 Some(more) => {
-                    for l in more {
-                        if !dirty.contains(&l) {
-                            dirty.push(l);
-                        }
+                    dirty.extend(more);
+                    // Kept to what it says, however long nobody looks.
+                    if dirty.len() > 2 * c.layers.len().max(64) {
+                        dirty.sort_unstable();
+                        dirty.dedup();
                     }
                     true
                 }
                 None => false,
             });
+        self.stale.extend(stale);
     }
 
     /// Evaluate `comp` at comp time `time`.

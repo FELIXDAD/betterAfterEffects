@@ -100,7 +100,7 @@ impl PrimPath {
         if self.is_root() {
             0
         } else {
-            self.0.matches('/').count()
+            self.0.bytes().filter(|b| *b == b'/').count()
         }
     }
 
@@ -128,7 +128,22 @@ impl PrimPath {
         std::iter::successors(self.parent(), PrimPath::parent)
     }
 
-    /// Replace the prefix `from` with `to`. `None` if `from` is not a prefix of `self`.
+    /// The child of `folder` that this path is or is below.
+    pub fn child_of_holding(&self, folder: &PrimPath) -> Option<PrimPath> {
+        if !folder.is_ancestor_of(self) {
+            return None;
+        }
+        let start = if folder.is_root() {
+            1
+        } else {
+            folder.0.len() + 1
+        };
+        Some(match self.0[start..].find('/') {
+            Some(end) => Self::from_ancestor(&self.0[..start + end]),
+            None => self.clone(),
+        })
+    }
+
     /// An ancestor string from [`Self::self_and_ancestors`] as a path again
     /// (a prefix of a valid path needs no checking).
     pub(crate) fn from_ancestor(s: &str) -> PrimPath {
@@ -147,6 +162,7 @@ impl PrimPath {
         })
     }
 
+    /// Replace the prefix `from` with `to`. `None` if `from` is not a prefix of `self`.
     pub fn reparent(&self, from: &PrimPath, to: &PrimPath) -> Option<PrimPath> {
         if !from.is_prefix_of(self) {
             return None;
