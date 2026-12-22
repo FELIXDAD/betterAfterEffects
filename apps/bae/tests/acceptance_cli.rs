@@ -336,9 +336,21 @@ impl Mcp {
         Self::spawn(bae_in(env), project)
     }
 
-    fn spawn(mut command: Command, project: &Path) -> Mcp {
+    fn spawn(command: Command, project: &Path) -> Mcp {
+        Self::spawn_as(command, project, "acceptance", "own-layer")
+    }
+
+    fn spawn_as(mut command: Command, project: &Path, name: &str, permission: &str) -> Mcp {
         let mut child = command
-            .args(["mcp", "--create", "--name", "acceptance", "--audit-log"])
+            .args([
+                "mcp",
+                "--create",
+                "--name",
+                name,
+                "--permission",
+                permission,
+                "--audit-log",
+            ])
             .arg(project.with_extension("audit.jsonl"))
             .arg(project)
             .stdin(Stdio::piped())
@@ -418,6 +430,133 @@ impl Drop for Mcp {
         }
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn proposal_accept_preserves_the_mcp_layer_stack() {
+    let tmp = tempfile::tempdir().unwrap();
+    for scope in ["all", "layer", "name"] {
+        let project = tmp.path().join(format!("{scope}.bae"));
+        let mut mcp = Mcp::spawn_as(bae(), &project, "author-a", "any-layer");
+        let comp = mcp.call("comp_create", json!({"name":"Comp"}))["output"]["path"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for name in ["bottom", "middle", "top"] {
+            mcp.call(
+                "layer_create",
+                json!({"comp":comp,"kind":"null","name":name}),
+            );
+        }
+        let children = |mcp: &mut Mcp| {
+            mcp.call("prim_get", json!({"path":format!("{comp}/layers")}))["children"].clone()
+        };
+        let expected = json!(["top", "middle", "bottom"]);
+        assert_eq!(children(&mut mcp), expected);
+        let mut accept = json!({"sublayer":"agent/author-a"});
+        if scope != "all" {
+            accept["path"] = json!(format!("{comp}/layers/bottom"));
+        }
+        if scope == "name" {
+            accept["attr"] = json!("name");
+        }
+        mcp.call("proposal_accept", accept);
+        assert_eq!(children(&mut mcp), expected, "{scope}");
+    }
+}
+
+/// Exercise the actual agent tool, the saved Loro trees and a fresh
+/// renderer each time, so a preview cache cannot hide a lost operator.
+#[test]
+fn accepting_a_proposal_keeps_nested_shape_pixels() {
+    let tmp = tempfile::tempdir().unwrap();
+    let project = tmp.path().join("shapes.bae");
+    let mut mcp = Mcp::spawn_as(bae(), &project, "author-a", "any-layer");
+    let comp = mcp.call(
+        "comp_create",
+        json!({"name":"Shapes","width":384,"height":128}),
+    )["output"]["path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let shape = mcp.call("shape_add",json!({
+        "comp":comp, "kind":"path",
+        "path":{"vertices":[[-128.,32.],[-100.,-32.],[-72.,32.]],
+            "in_tangents":[[0.,0.],[0.,0.],[0.,0.]],"out_tangents":[[0.,0.],[0.,0.],[0.,0.]],"closed":true},
+        "fill":{"color":[1.,0.,0.,1.]}, "stroke":{"width":4.,"color":[0.,1.,0.,1.]}
+    }));
+    let grouped = mcp.call("shape_group", json!({"items":[shape["output"]["group"]]}));
+    let outer = grouped["output"]["prims"][0].as_str().unwrap();
+    let contents = format!("{outer}/contents");
+    let tree = mcp.call("prim_get", json!({"path":contents}));
+    let inner = format!("{contents}/{}", tree["children"][0].as_str().unwrap());
+    let op = mcp.call(
+        "shape_add_item",
+        json!({"targets":[inner],"item":"repeater"}),
+    );
+    let repeater = &op["output"]["items"][0];
+    mcp.call(
+        "attr_set",
+        json!({"path":repeater,"attr":"repeater:copies","value":{"type":"float","value":3.}}),
+    );
+    mcp.call("attr_set",json!({"path":repeater,"attr":"repeater:position","value":{"type":"vec2","value":[100.,0.]}}));
+    let render = |name: &str| {
+        let out = bae()
+            .arg("render")
+            .arg(&project)
+            .args(["--comp", &comp, "--frames", "0-0", "-o"])
+            .arg(tmp.path().join(format!("{name}_####.png")))
+            .output_within_limit()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let data = std::fs::read(tmp.path().join(format!("{name}_0000.png"))).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(data))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        let channels = info.color_type.samples();
+        // Require both paints in each copy, not two equally blank frames.
+        for x in [92, 192, 292] {
+            let area = pixels
+                .chunks_exact(channels)
+                .enumerate()
+                .filter(|(i, _)| (i % 384).abs_diff(x) < 34)
+                .map(|(_, p)| p);
+            assert!(
+                area.clone().any(|p| p[0] > 200 && p[1] < 50),
+                "missing fill at {x}"
+            );
+            assert!(
+                area.clone().any(|p| p[1] > 200 && p[0] < 50),
+                "missing stroke at {x}"
+            );
+        }
+        pixels
+    };
+    let before = render("proposed");
+    let check = |name| {
+        let after = render(name);
+        assert_eq!(before.len(), after.len());
+        assert_eq!(
+            before.iter().zip(&after).filter(|(a, b)| a != b).count(),
+            0,
+            "{name}"
+        );
+    };
+    mcp.call(
+        "proposal_accept",
+        json!({"sublayer":"agent/author-a","path":repeater,"attr":"repeater:copies"}),
+    );
+    check("partial");
+    mcp.call("history_undo", json!({}));
+    mcp.call("proposal_accept", json!({"sublayer":"agent/author-a"}));
+    drop(mcp);
+    check("accepted");
 }
 
 #[test]

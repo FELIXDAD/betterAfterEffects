@@ -692,6 +692,7 @@ pub(crate) fn apply_order(
     folder: &PrimPath,
     order: &[PrimPath],
 ) -> Result<(), CommandError> {
+    tx.order_children(folder, order);
     let stack: Vec<_> = tx.stage().layer_stack().to_vec();
     for id in stack {
         let Some(layer) = tx.stage().sublayer(&id) else {

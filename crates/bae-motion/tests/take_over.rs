@@ -487,3 +487,37 @@ fn moving_up_under_a_proposal_takes_the_proposal_over() {
         Some(Value::Float(90.0))
     );
 }
+
+#[test]
+fn taking_over_the_background_keeps_it_last_until_an_explicit_reorder() {
+    let mut fx = Fx::new();
+    let comp = fx.comp.clone();
+    let layers: Vec<_> = (0..30)
+        .map(|i| {
+            path(
+                &fx.agent(
+                    "layer.create",
+                    json!({"comp":comp,"name":format!("Layer{i}"),"kind":"null"}),
+                )["path"],
+            )
+        })
+        .collect();
+    let before = query::comp_layers(&fx.stage, &comp);
+    assert_eq!(before.last(), Some(&layers[0]));
+    let (_, notes) = fx.run_user(
+        "attr.set",
+        set(&layers[0], "name", "string", json!("Background")),
+    );
+    assert_eq!(notes, vec![taken(&layers[0], "name")]);
+    assert_eq!(query::comp_layers(&fx.stage, &comp), before);
+    fx.user("layer.reorder", json!({"layers":[layers[0]],"index":4}));
+    let mut moved = before.clone();
+    moved.pop();
+    moved.insert(4, layers[0].clone());
+    assert_eq!(query::comp_layers(&fx.stage, &comp), moved);
+    fx.stage.undo(&fx.user).unwrap();
+    assert_eq!(query::comp_layers(&fx.stage, &comp), before);
+    fx.stage.undo(&fx.user).unwrap();
+    assert!(fx.proposes(&layers[0], "name"));
+    assert_eq!(query::comp_layers(&fx.stage, &comp), before);
+}

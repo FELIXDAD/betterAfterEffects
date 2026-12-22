@@ -479,8 +479,13 @@ impl Stage {
             restoring: false,
             existed: Vec::new(),
             next_ae_id: None,
+            transfers: Default::default(),
         };
-        let done = f(&mut tx).and_then(|r| tx.number_new().map(|()| r).map_err(E::from));
+        let done = f(&mut tx).and_then(|r| {
+            std::mem::take(&mut tx.transfers).finish(&mut tx)?;
+            tx.number_new()?;
+            Ok(r)
+        });
         match done {
             Ok(r) => {
                 let Transaction {
@@ -782,6 +787,7 @@ impl Stage {
 
 /// An open, undoable step. Created by [`Stage::transact`].
 pub struct Transaction<'s> {
+    pub(crate) transfers: crate::child_order::Transfers,
     stage: &'s mut Stage,
     target: SublayerId,
     inverse: Vec<Edit>,
@@ -1429,6 +1435,12 @@ impl Transaction<'_> {
         })
     }
 
+    /// A transfer may also change the weakest occurrence of a name when
+    /// both sides already have a spec (for example after taking over an attr).
+    pub(crate) fn preserve_position(&mut self, sublayer: &SublayerId, path: &PrimPath) {
+        self.transfers.remember(self.stage, sublayer, path);
+    }
+
     /// Make sure `sublayer` has a spec at `path`, creating `over` specs for it and any
     /// missing ancestors (USD `CreatePrimInLayer`).
     pub fn ensure_spec_in(&mut self, sublayer: &SublayerId, path: &PrimPath) -> Result<()> {
@@ -1448,6 +1460,9 @@ impl Transaction<'_> {
             .collect();
         missing.reverse();
         for p in missing {
+            if self.stage.has_prim(&p) {
+                self.preserve_position(sublayer, &p);
+            }
             self.apply_to(
                 sublayer,
                 Op::CreatePrim {

@@ -36,7 +36,8 @@
 - **Prim 是否存在：** 父 Prim 存在，并且至少有一条意见是 `def`。只有 `over` 的路径不算存在（不会出现在遍历里）。
 - **属性：** 第一条对该属性有意见的生效，整条意见（值 + 关键帧 + 表达式）一起生效。`PrimView::attr_origin` 返回生效的意见：来自哪个工程、哪一层、层里的哪个路径，以及是不是经过引用来的。界面上"这个值来自哪一层"就用它。
 - **类型、引用：** 取最强的非空意见。同一个 Prim 在多层都写了引用列表时，最强的那份生效（暂不做列表合并）。
-- **子 Prim 顺序：** 最弱的来源（被引用的内容、弱层）里的顺序在前，强的来源新增的子 Prim 排在后面。
+- **子 Prim 顺序**由各来源的 Loro 树从弱到强合成。先列被引用的内容和弱层的子项，再追加强层新出现的子项。同名子项只占第一次出现的位置（包括 `over`），没有定义的项不显示。
+- 接受提案、用户接手属性或合并工程层时，按树中同级顺序迁移，目标树按迁移前的可见顺序排列。若分属不同工程层的子项需要交错显示，目标层为父路径保存 `child_order`。合成时从弱到强应用这些记录，只重排仍存在的同名子项，未列入的项留在原位。显式排序会更新记录，树本身可以表达顺序时移除记录。没有记录的旧工程沿用原顺序。
 - **在强层里改弱层定义的 Prim：** 命令会自动在目标层为该 Prim 及其祖先补 `over` 空壳（`Transaction::ensure_spec`），再写属性。
 - **删除、移动、改名是命名空间操作：** 作用于层叠里所有在该路径上有意见的层，覆盖会跟着 Prim 走。只能对本工程层叠里有 `def` 的 Prim 做；经引用来的 Prim 只能覆盖属性（报 `ProvidedByReference`）。
 
@@ -91,14 +92,14 @@
   - `type`：类型（可选）
   - `refs`：引用列表的 JSON（可选）
   - `attrs`：可合并 map，属性名 → 可合并 map：`value`（Value 的 JSON）、`expr`（表达式 JSON）、`keys`（可合并 map，flicks 十进制字符串 → 关键帧 JSON）
-- map `meta`：工程层自己的元数据（不属于任何 Prim，不参与合成），键 → 字符串。读写用 `Sublayer::meta(key)` / `meta_with_prefix(prefix)` 和 Op `set_meta`。现在只有 Agent 提案层用它记指纹（见第 5 节“提案的指纹”）。没有这个 map 的旧版本读到它时直接忽略：Loro 只解出读取方要的根容器，旧版本照常读写 `prims`，保存时原样保留 `meta`。Hub 把每个文档当普通 Loro 文档转发，同样原样保留（有测试）。
+- map `meta`：工程层自己的元数据，键 → 字符串。读写用 `Sublayer::meta(key)` / `meta_with_prefix(prefix)` 和 Op `set_meta`。`child_order <父路径>` 存子项名称的 JSON 数组，参与子项排序。Agent 提案层另用它记指纹（见第 5 节“提案的指纹”）。没有这个 map 的旧版本读到它时直接忽略：Loro 只解出读取方要的根容器，旧版本照常读写 `prims`，保存时原样保留 `meta`。Hub 把每个文档当普通 Loro 文档转发，同样原样保留（有测试）。
 - 每个字段各自"后写者胜"，所以两个人改同一 Prim 的不同属性、同一属性的不同关键帧，都能干净合并。用"可合并容器"（`ensure_mergeable_map`），两端同时创建同一个属性时不会互相覆盖。
 - 两端并发创建同名的兄弟 Prim 时两者都保留，后出现的那个路径变成 `<名字>_<peer>_<counter>`，各端结果确定且一致。
 - 读取不经过 Loro：每层在内存里维护一份按路径索引的镜像；本地 Op 增量更新镜像，导入远端更新时重建镜像，并对比前后差异生成事件。
 
 ## 5. Op、事务与撤销
 
-Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_prim`（恢复整棵子树）、`move_prim`（移动 / 改名 / 重排）、`set_prim_type`、`set_specifier`（def ↔ over）、`set_value`、`set_keyframe`、`remove_keyframe`、`set_expression`、`set_attr`（整条意见替换或清除）、`set_references`、`set_meta`（工程层元数据的一项，`value` 为空就删除；不报 `Change`）。
+Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_prim`（恢复整棵子树）、`move_prim`（移动 / 改名 / 重排）、`set_prim_type`、`set_specifier`（def ↔ over）、`set_value`、`set_keyframe`、`remove_keyframe`、`set_expression`、`set_attr`（整条意见替换或清除）、`set_references`、`set_meta`（工程层元数据的一项，`value` 为空就删除，子项顺序变更会报告父路径的 `Resynced`，其他元数据不报 `Change`）。
 
 - 每个 Op 在应用前完成全部校验，失败时这一层不会被改动；应用后返回逆 Op。
 - `Stage::transact(author, label, |tx| ...)`：一个撤销单元。闭包失败时，已经应用的 Op 按逆序撤回，不发事件，也不进撤销栈。提交时给每个被修改的 Loro 文档写一条提交信息 `{"author", "label"}`（供历史和审计）。
