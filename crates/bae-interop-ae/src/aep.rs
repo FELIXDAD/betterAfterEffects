@@ -19,8 +19,8 @@
 //! audio and material options, masks
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
-//! parameter values and keyframes, layer parameters, expressions). What is
-//! not read yet (gradient midpoints, other effects' custom data, essential
+//! parameter values and keyframes, layer parameters, expressions) and paint
+//! strokes. What is not read yet (gradient midpoints, other effects' custom data, essential
 //! properties…)
 //! is listed in the report, never guessed.
 
@@ -41,6 +41,7 @@ pub use write::{
 };
 mod ffx;
 mod legacy;
+mod paint;
 mod pard;
 mod puppet;
 mod trackers;
@@ -2884,7 +2885,8 @@ const PARAM_NO_VALUE: &[u8] = &[9, 13, 14, 15];
 /// parameter) -9999990, and numbers of any length. Negative numbers key as
 /// their 32 bits, as the plug-in runner keys AE's ids.
 fn param_key(mn: &str) -> Option<(i32, String)> {
-    if let Some((_, id)) = puppet::PARAMS.iter().find(|(name, _)| *name == mn) {
+    let mut named = puppet::PARAMS.iter().chain(&paint::PARAMS);
+    if let Some((_, id)) = named.find(|(name, _)| *name == mn) {
         return Some((*id, bae_model::effect::param_attr(*id as u32)));
     }
     let (head, digits) = mn.rsplit_once('-')?;
@@ -2969,16 +2971,21 @@ impl Effects<'_> {
             _ => {}
         }
         let mut children = Vec::new();
-        if let Some(arap) = group
-            .filter(|_| match_name == puppet::EFFECT)
-            .and_then(|g| g.group_item(puppet::GROUP))
-        {
-            let cx = PropContext {
-                clock: self.clock,
-                layer: self.layer,
-                path: &path,
-            };
+        let own = |effect: &str, mn: &str| {
+            group
+                .filter(|_| match_name == effect)
+                .and_then(|g| g.group_item(mn))
+        };
+        let cx = PropContext {
+            clock: self.clock,
+            layer: self.layer,
+            path: &path,
+        };
+        if let Some(arap) = own(puppet::EFFECT, puppet::GROUP) {
             children = puppet::read(arap, &mut spec, self.size, &cx, report);
+        }
+        if let Some(strokes) = own(paint::EFFECT, paint::GROUP) {
+            children = paint::read(strokes, self.size, &cx, self.layer_ref, report);
         }
         PrimTree {
             name,
@@ -3033,8 +3040,8 @@ impl Effects<'_> {
             };
             if mn == "ADBE Effect Built In Params" {
                 self.compositing(c, spec, path, report);
-            } else if mn == puppet::GROUP {
-                // `puppet::read` has it.
+            } else if mn == puppet::GROUP || mn == paint::GROUP {
+                // `puppet::read`, `paint::read` have it.
             } else if c.is_list(b"tdgp") {
                 self.params(c, spec, path, written, report);
             } else if c.is_list(b"tdbs") {

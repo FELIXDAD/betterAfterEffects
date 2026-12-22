@@ -581,6 +581,21 @@ impl Importer<'_> {
                 });
             }
         }
+        // When paint strokes show: layer times.
+        for effect in t
+            .children
+            .iter_mut()
+            .filter(|c| c.name == "effects")
+            .flat_map(|c| &mut c.children)
+        {
+            for stroke in &mut effect.children {
+                if stroke.spec.prim_type.as_ref() == Some(&PrimType::PAINT_STROKE) {
+                    for attr in ["in_point", "out_point"] {
+                        convert_time(&mut stroke.spec, attr, |v| import_time(v, ae, bae));
+                    }
+                }
+            }
+        }
         self.report.counts.layers += 1;
         self.rewrite_tree(t, &crumbs[..crumbs.len() - 1], Some(&clock));
     }

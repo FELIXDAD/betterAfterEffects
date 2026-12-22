@@ -130,9 +130,9 @@ impl Command for AddStroke {
         if !matches!(p.tool.as_str(), "brush" | "clone" | "eraser") {
             return Err(fail(format!("unknown paint tool `{}`", p.tool)));
         }
-        let Some(first) = p.points.first() else {
+        if p.points.is_empty() {
             return Err(fail("a stroke needs at least one point"));
-        };
+        }
         let effect = paint_effect(tx, layer)?;
         let base = match p.tool.as_str() {
             "clone" => "Clone",
@@ -194,8 +194,7 @@ impl Command for AddStroke {
             }
         }
         if p.tool == "clone" {
-            let src = [first[0] + p.clone_offset[0], first[1] + p.clone_offset[1]];
-            set(tx, &stroke, "clone:position", Value::Vec2(src))?;
+            set(tx, &stroke, "clone:offset", Value::Vec2(p.clone_offset))?;
             set(
                 tx,
                 &stroke,

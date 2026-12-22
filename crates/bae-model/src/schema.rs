@@ -148,6 +148,10 @@ const fn prim_ref(n: &'static str) -> AttrDef {
 const fn bezier(n: &'static str) -> AttrDef {
     AttrDef::new(n, ValueType::Bezier, DefaultValue::EmptyPath, true)
 }
+/// A list of number pairs, not animated.
+const fn pairs(n: &'static str) -> AttrDef {
+    AttrDef::new(n, ValueType::FloatList, DefaultValue::None, false)
+}
 const fn choice(
     n: &'static str,
     default: &'static str,
@@ -1022,7 +1026,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             )
             .fixed(),
             prim_ref("clone:source").doc("Clone Stamp: the source layer (none = this layer)."),
-            vec2("clone:position", [0.0, 0.0]).doc("Clone Stamp: where the source is sampled."),
+            vec2("clone:offset", [0.0, 0.0]).doc("Clone Stamp: where the source is sampled, relative to the path (AE's Clone Position)."),
             time("clone:time", 0).doc("Clone Stamp: the source time (Lock Source Time)."),
             time("clone:time_shift", 0).doc("Clone Stamp: source time offset."),
             boolean("clone:lock_time", false).fixed(),
@@ -1032,6 +1036,12 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("transform:rotation", 0.0),
             time("in_point", 0).fixed(),
             time("out_point", 0).fixed(),
+            pairs("timing").doc("When the brush passed each vertex of the path: pairs of the time (0 to 1 over the drawing) and the vertex's number (none: at an even speed). Start and End are percent of this time."),
+            pairs("pressure:diameter").doc("What the pen made of the diameter: pairs of the time (as `timing`) and a factor (none: 1)."),
+            pairs("pressure:opacity").doc("What the pen made of the opacity, as `pressure:diameter`."),
+            pairs("pressure:flow").doc("What the pen made of the flow, as `pressure:diameter`."),
+            pairs("pressure:angle").doc("What the pen made of the angle, as `pressure:diameter`."),
+            pairs("pressure:roundness").doc("What the pen made of the roundness, as `pressure:diameter`."),
         ],
     },
     PrimSchema {

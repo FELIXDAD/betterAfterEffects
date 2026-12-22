@@ -126,7 +126,13 @@ pub fn strokes(children: &[EvaluatedPrim], t: Time) -> Vec<Stroke> {
                 Some(Value::Color(c)) => c.map(|v| v as f32),
                 _ => [1.0; 4],
             };
-            let clone = v2("clone:position", [0.0; 2]) - all.first().copied().unwrap_or_default();
+            // Strokes of earlier versions say where the first point samples.
+            let clone = match p.get("clone:position") {
+                Some(Value::Vec2(at)) => {
+                    DVec2::from_array(*at) - all.first().copied().unwrap_or_default()
+                }
+                _ => v2("clone:offset", [0.0; 2]),
+            };
             let clone_source = match p.get("clone:source") {
                 Some(Value::PrimRef(r)) => Some(r.clone()),
                 _ => None,

@@ -9,6 +9,7 @@ mod ae_params;
 mod check;
 mod effects;
 mod layer_styles;
+mod paint;
 mod property;
 mod streams;
 mod text;
