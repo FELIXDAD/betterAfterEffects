@@ -416,6 +416,21 @@ pub fn true_color_texture(ctx: &Context) -> egui::TextureId {
     tid
 }
 
+/// An empty mesh for content colors ([`true_color_texture`]); its vertices are
+/// [`true_color_vertex`]s (`Mesh::colored_vertex` is for egui's own texture).
+pub fn true_color_mesh(ctx: &Context) -> egui::Mesh {
+    egui::Mesh::with_texture(true_color_texture(ctx))
+}
+
+/// A vertex of a [`true_color_mesh`].
+pub fn true_color_vertex(pos: egui::Pos2, color: Color32) -> egui::epaint::Vertex {
+    egui::epaint::Vertex {
+        pos,
+        uv: egui::pos2(0.5, 0.5),
+        color,
+    }
+}
+
 /// Fills `rect` with `color` as it is, unchanged by the skin
 /// ([`true_color_texture`]).
 pub fn paint_true_color(painter: &egui::Painter, rect: egui::Rect, color: Color32) {

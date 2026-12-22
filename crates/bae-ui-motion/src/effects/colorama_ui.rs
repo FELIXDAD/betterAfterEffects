@@ -11,9 +11,9 @@
 //! in the colour picker), double-clicking a triangle changes its colour, and
 //! a wheel holds 1–64 colours.
 
-use bae_ui::theme::color;
+use bae_ui::theme::{self, color};
 use bae_ui::{Accessible as _, tr};
-use egui::epaint::{Mesh, Vertex, WHITE_UV};
+use egui::epaint::{Vertex, WHITE_UV};
 use egui::{Color32, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
 use crate::common::Edit;
@@ -101,7 +101,7 @@ pub(super) fn area(ui: &mut Ui, id: Id, stops: &[[f32; 5]], blend: bool) -> Opti
     );
     let center = pos2(panel_left + CENTER[0], area.top() + CENTER[1]);
     // The wheel: a ring of quads coloured around the circle.
-    let mut mesh = Mesh::default();
+    let mut mesh = theme::true_color_mesh(painter.ctx());
     let steps = 180;
     for k in 0..=steps {
         let phase = k as f32 / steps as f32;
@@ -165,15 +165,20 @@ pub(super) fn area(ui: &mut Ui, id: Id, stops: &[[f32; 5]], blend: bool) -> Opti
                 vec2(check, check),
             )
             .intersect(strip);
-            painter.rect_filled(r, 0.0, Color32::from_gray(if light { 255 } else { 204 }));
+            theme::paint_true_color(
+                &painter,
+                r,
+                Color32::from_gray(if light { 255 } else { 204 }),
+            );
         }
     }
     if let Some(s) = stops.get(selected) {
-        let mut ramp = Mesh::default();
+        let mut ramp = theme::true_color_mesh(painter.ctx());
         for (x, a) in [(strip.left(), 0.0), (strip.right(), 1.0)] {
             let c = rgba(&[s[0], s[1], s[2], s[3], a]);
-            ramp.colored_vertex(pos2(x, strip.top()), c);
-            ramp.colored_vertex(pos2(x, strip.bottom()), c);
+            for y in [strip.top(), strip.bottom()] {
+                ramp.vertices.push(theme::true_color_vertex(pos2(x, y), c));
+            }
         }
         ramp.add_triangle(0, 1, 2);
         ramp.add_triangle(1, 3, 2);

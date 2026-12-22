@@ -829,7 +829,8 @@ fn count(stage: &Stage, item: &PrimPath, attr: &str, default: usize) -> usize {
 
 /// A gradient's colors left to right, along its midpoints' curves.
 fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
-    let mut mesh = egui::Mesh::default();
+    // The gradient's own colors, whatever the skin.
+    let mut mesh = theme::true_color_mesh(p.ctx());
     let mut ts = g.ramp_positions(15);
     ts.insert(0, 0.0);
     ts.push(1.0);
@@ -839,8 +840,9 @@ fn paint_gradient(p: &egui::Painter, r: Rect, g: &GradientColors) {
         let c = Color32::from_rgb(cr, cg, cb);
         let x = r.left() + r.width() * t as f32;
         let i = mesh.vertices.len() as u32;
-        mesh.colored_vertex(pos2(x, r.top()), c);
-        mesh.colored_vertex(pos2(x, r.bottom()), c);
+        for y in [r.top(), r.bottom()] {
+            mesh.vertices.push(theme::true_color_vertex(pos2(x, y), c));
+        }
         if i >= 2 {
             mesh.add_triangle(i - 2, i - 1, i);
             mesh.add_triangle(i - 1, i, i + 1);
