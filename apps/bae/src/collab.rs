@@ -36,6 +36,8 @@ pub mod ids {
     pub const STOP: &str = "collab.stop";
     /// The status popup's Retry.
     pub const RETRY: &str = "collab.retry";
+    /// What the last reconnect merged (the link of its notice).
+    pub const SHOW_MERGED: &str = "collab.show_merged";
     /// Work offline (a toggle; no longer offered): the link closes until
     /// it is chosen again; then what merged meanwhile is summarized.
     pub const OFFLINE: &str = "collab.offline";
@@ -45,7 +47,14 @@ pub fn is_command(id: &str) -> bool {
     use bae_ui_collab::ids::{JOIN_HUB, SHARE_HUB};
     matches!(
         id,
-        ids::SHARE | ids::JOIN | ids::STOP | ids::RETRY | ids::OFFLINE | SHARE_HUB | JOIN_HUB
+        ids::SHARE
+            | ids::JOIN
+            | ids::STOP
+            | ids::RETRY
+            | ids::SHOW_MERGED
+            | ids::OFFLINE
+            | SHARE_HUB
+            | JOIN_HUB
     )
 }
 
@@ -1650,6 +1659,7 @@ pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> Strin
 /// Chinese strings.
 pub const ZH: &[(&str, &str)] = &[
     ("Collaborate", "协作"),
+    ("Show Changes", "查看修改"),
     // Window ▸ Collaborators (the panel is the motion workspace's).
     ("Collaborators", "协作者"),
     ("Share Project to Folder...", "共享项目到文件夹..."),

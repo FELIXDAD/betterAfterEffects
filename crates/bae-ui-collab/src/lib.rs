@@ -88,19 +88,37 @@ impl AppModule for CollabUiModule {
     }
 }
 
-/// The dialog open over the workbench and the merge summary waiting to be
-/// shown (an app resource).
+/// The dialog open over the workbench and what the last reconnect merged (an
+/// app resource).
 #[derive(Default)]
-pub(crate) struct Dialogs(
-    Mutex<Option<panel::OpenDialog>>,
-    Mutex<Option<MergeSummary>>,
-);
+pub(crate) struct Dialogs(Mutex<Option<panel::OpenDialog>>, Mutex<Option<Merged>>);
 
-/// After a shared project's reconnect: the window saying what merged (shown
-/// over the workbench until OK).
-pub fn show_merge_summary(resources: &Resources, summary: MergeSummary) {
+struct Merged {
+    summary: MergeSummary,
+    /// Its window is open.
+    shown: bool,
+}
+
+/// After a shared project's reconnect: keeps what merged for who asks
+/// ([`show_merge_summary`]). Nothing opens by itself; the notice to show is
+/// returned.
+pub fn keep_merge_summary(resources: &Resources, summary: MergeSummary) -> String {
+    let text = conflicts::reconnect_text(&summary);
     if let Some(dialogs) = resources.get::<Arc<Dialogs>>() {
-        *dialogs.1.lock().unwrap() = Some(summary);
+        *dialogs.1.lock().unwrap() = Some(Merged {
+            summary,
+            shown: false,
+        });
+    }
+    text
+}
+
+/// Opens the window with what the last reconnect merged.
+pub fn show_merge_summary(resources: &Resources) {
+    if let Some(dialogs) = resources.get::<Arc<Dialogs>>()
+        && let Some(merged) = dialogs.1.lock().unwrap().as_mut()
+    {
+        merged.shown = true;
     }
 }
 
@@ -120,25 +138,25 @@ struct Host;
 
 impl DialogHost for Host {
     fn is_open(&self, resources: &Resources) -> bool {
-        resources
-            .get::<Arc<Dialogs>>()
-            .is_some_and(|d| d.0.lock().unwrap().is_some() || d.1.lock().unwrap().is_some())
+        resources.get::<Arc<Dialogs>>().is_some_and(|d| {
+            d.0.lock().unwrap().is_some() || d.1.lock().unwrap().as_ref().is_some_and(|m| m.shown)
+        })
     }
 
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         let Some(dialogs) = cx.resources.get::<Arc<Dialogs>>().cloned() else {
             return;
         };
-        let mut summary = dialogs.1.lock().unwrap();
-        if let Some(s) = summary.as_ref() {
+        let mut merged = dialogs.1.lock().unwrap();
+        if let Some(m) = merged.as_mut().filter(|m| m.shown) {
             let id = egui::Id::new("bae-ui-collab.merge-summary");
             let names = bae_ui::history::AuthorNames::of(cx.resources);
-            if conflicts::summary_ui(ctx, id, s, cx.stage, cx.author, &names).is_some() {
-                *summary = None;
-            }
+            let summary = &m.summary;
+            m.shown =
+                conflicts::summary_ui(ctx, id, summary, cx.stage, cx.author, &names).is_none();
             return;
         }
-        drop(summary);
+        drop(merged);
         let mut open = dialogs.0.lock().unwrap();
         let Some(answer) = open.as_mut().and_then(|d| d.ui(ctx, cx)) else {
             return;
