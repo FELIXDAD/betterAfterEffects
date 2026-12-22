@@ -170,6 +170,58 @@ fn fractal_noise_means_follow_the_lattice_distribution() {
     }
 }
 
+/// Turbulent Noise is gradient noise on a lattice of Scale: 0.5 at each of its
+/// points when Evolution is a whole turn, and as spread as AE 26.2.1's on this
+/// frame (0.079, and by type below; the pattern is another).
+#[test]
+fn turbulent_noise_is_gradient_noise() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(960, 540);
+    let src = Pixels::new(rect, |_, _| [0.5, 0.5, 0.5, 1.]);
+    let render = |fractal_type: i64, evolution: f64| {
+        let params = vec![
+            (1, Value::Int(fractal_type)),
+            (15, Value::Float(1.)),
+            (20, Value::Float(evolution)),
+        ];
+        let effect = builtin("ADBE AIF Perlin Noise 3D");
+        run(&gpu, F32, effect, params, &src, rect, 1.)
+    };
+    let statistics = |image: &Pixels| {
+        let n = image.data.len() as f64;
+        let mean = image.data.iter().map(|p| f64::from(p[0])).sum::<f64>() / n;
+        let square = image
+            .data
+            .iter()
+            .map(|p| f64::from(p[0]).powi(2))
+            .sum::<f64>()
+            / n;
+        (mean, (square - mean * mean).sqrt())
+    };
+    for (evolution, still) in [(0., true), (720., true), (180., false)] {
+        let image = render(8, evolution);
+        let off = |(x, y)| (image.get(80 + 100 * x, 70 + 100 * y)[0] - 0.5).abs();
+        let most = (0..9)
+            .flat_map(|x| (0..5).map(move |y| (x, y)))
+            .map(off)
+            .fold(0., f32::max);
+        assert_eq!(most < 0.006, still, "{evolution} degrees: {most}");
+    }
+    for (fractal_type, mean, spread) in [
+        (1, 0.505, 0.079),
+        (3, 0.039, 0.050),
+        (4, 0.094, 0.109),
+        (5, 0.258, 0.168),
+        (11, 0.159, 0.118),
+    ] {
+        let got = statistics(&render(fractal_type, 0.));
+        assert!(
+            (got.0 - mean).abs() < 0.03 && (got.1 - spread).abs() < 0.02,
+            "type {fractal_type}: {got:?}, AE {mean} {spread}"
+        );
+    }
+}
+
 #[test]
 fn unsupported_sample_controls_are_disabled() {
     for id in [60, 61, 62, 63] {
