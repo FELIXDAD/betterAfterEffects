@@ -275,6 +275,8 @@ impl Source {
             if !crate::time::is_valid_rate(rate) {
                 return Err(MediaError::decode(path, "missing video frame rate"));
             }
+            // Measured in 100 ns: some rates come out a little off.
+            let rate = crate::time::common_rate(rate.as_f64()).unwrap_or(rate);
             let orientation = moov
                 .as_deref()
                 .and_then(crate::mp4::orientation)

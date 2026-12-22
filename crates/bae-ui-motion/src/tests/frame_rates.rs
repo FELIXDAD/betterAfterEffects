@@ -9,7 +9,7 @@ use bae_model::{FrameRate, PrimPath, Time, TimeRange};
 use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const W: u32 = 160;
 const H: u32 = 96;
@@ -54,15 +54,24 @@ struct Scene {
     registry: Arc<ViewportTextureRegistry>,
     worker: PlaybackPreview,
     gpu: Arc<bae_gpu::GpuContext>,
+    /// The grey each footage frame comes out as.
+    greys: Vec<i64>,
 }
 
 impl Scene {
-    fn new(gpu: Arc<bae_gpu::GpuContext>, file: &Path) -> Self {
+    fn new(gpu: Arc<bae_gpu::GpuContext>, file: &Path, rate: FrameRate) -> Self {
         let mut h = Harness::new();
         let source = bae_media::MediaFormats::builtin()
             .find(file)
             .and_then(|f| f.open(file))
             .unwrap();
+        let video = source.info().video.as_ref().unwrap();
+        assert_eq!(
+            (video.frame_rate, video.frame_count),
+            (Some(rate), Some(FRAMES as u64)),
+            "{}",
+            file.display()
+        );
         let attrs: serde_json::Map<String, serde_json::Value> = source
             .info()
             .asset_attributes()
@@ -82,6 +91,25 @@ impl Scene {
             worker: PlaybackPreview::new(gpu.clone(), registry.clone()),
             registry,
             gpu,
+            greys: Vec::new(),
+        }
+    }
+
+    /// Sees what the encoder and decoder made of each grey (some are off by
+    /// half the way to the next), in a comp of the footage's own rate: each
+    /// of its frames is one of the footage.
+    fn learn_greys(&mut self, rate: FrameRate) {
+        let comp = self.comp("Own rate", rate);
+        let asset = self.asset.clone();
+        self.layer(&comp, "footage", &asset);
+        self.greys = (0..FRAMES).map(|n| self.grey_at(&comp, rate, n)).collect();
+        for (n, pair) in self.greys.windows(2).enumerate() {
+            // Two mixed half and half are off by 2 or more from either.
+            assert!(
+                pair[1] - pair[0] >= 4,
+                "frames {n} and on: {:?}",
+                self.greys
+            );
         }
     }
 
@@ -106,9 +134,21 @@ impl Scene {
 
     /// The footage frame `comp` shows at its `frame`, by its grey.
     fn shown(&mut self, comp: &PrimPath, rate: FrameRate, frame: i64) -> i64 {
+        let value = self.grey_at(comp, rate, frame);
+        let greys = self.greys.iter().map(|grey| (grey - value).abs());
+        let (n, off) = greys.enumerate().min_by_key(|(_, off)| *off).unwrap();
+        assert!(
+            off <= 1,
+            "grey {value} is between two frames of {:?}",
+            self.greys
+        );
+        n as i64
+    }
+
+    fn grey_at(&mut self, comp: &PrimPath, rate: FrameRate, frame: i64) -> i64 {
         let time = rate.frame_to_time(frame);
         let range = TimeRange::new(time, rate.frame_to_time(frame + 1));
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut patience = super::Patience::new(self.worker.debug_state());
         loop {
             for e in self.registry.snapshot() {
                 if e.texture.is_some() {
@@ -130,20 +170,14 @@ impl Scene {
             if actual == Some(time) {
                 break;
             }
-            assert!(Instant::now() < deadline, "no frame {frame}");
+            patience.check(self.worker.debug_state(), format_args!("frame {frame}"));
             std::thread::sleep(Duration::from_millis(1));
         }
         let texture = self.worker.shown_texture().unwrap().texture;
         let image = bae_gpu::transfer::read_texture(&self.gpu, &texture).unwrap();
         let bpp = (image.bytes_per_row / image.width) as usize;
         let at = (H / 2 * image.bytes_per_row) as usize + (W / 2) as usize * bpp;
-        let value = i64::from(image.data[at]);
-        let n = (value - 20 + 4).div_euclid(9);
-        assert!(
-            (value - i64::from(grey(n))).abs() <= 3,
-            "grey {value} is between two frames"
-        );
-        n
+        i64::from(image.data[at])
     }
 }
 
@@ -174,7 +208,8 @@ fn footage_plays_at_its_own_speed_in_a_comp_of_any_frame_rate() {
             .path()
             .join(format!("{}-{}.mp4", source_rate.num, comp_rate.num));
         movie(&file, source_rate);
-        let mut s = Scene::new(gpu.clone(), &file);
+        let mut s = Scene::new(gpu.clone(), &file, source_rate);
+        s.learn_greys(source_rate);
         let asset = s.asset.clone();
         let seconds = FRAMES as f64 / source_rate.as_f64();
         let last = (seconds * comp_rate.as_f64()).ceil() as i64 - 1;
@@ -230,10 +265,14 @@ fn footage_plays_at_its_own_speed_in_a_comp_of_any_frame_rate() {
         for frame in [0, last / 4, last / 2] {
             let expected = due(comp_rate, source_rate, frame, 0.5);
             let shown = s.shown(&comp, comp_rate, frame);
-            assert!(
-                (shown - expected).abs() <= 1,
-                "{what}, remapped: frame {frame} shows {shown}, not {expected}"
-            );
+            if (shown - expected).abs() > 1 {
+                // An old picture kept, or a wrong one decoded?
+                s.worker = PlaybackPreview::new(s.gpu.clone(), s.registry.clone());
+                let fresh = s.shown(&comp, comp_rate, frame);
+                panic!(
+                    "{what}, remapped: frame {frame} shows {shown}, not {expected}; a new viewer shows {fresh}"
+                );
+            }
         }
     }
 }

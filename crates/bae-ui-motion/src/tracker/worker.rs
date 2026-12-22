@@ -108,7 +108,10 @@ pub(super) fn launch(
     std::thread::Builder::new()
         .name("motion-tracker".into())
         .spawn(move || {
-            bae_gpu::warm_up::lower_priority();
+            // Tests on every core would leave it no time at all.
+            if !cfg!(test) {
+                bae_gpu::warm_up::lower_priority();
+            }
             let result = (|| {
                 let stage = snapshot().map_err(|e| e.to_string())?;
                 let mut renderer = gpu.renderer.lock().map_err(|e| e.to_string())?;

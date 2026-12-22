@@ -240,7 +240,7 @@ fn playback(gpu: &Arc<GpuContext>, frames: i64) {
     let range = TimeRange::new(Time::ZERO, RATE.frame_to_time(frames));
     let get = |worker: &mut PlaybackPreview, s: &Scene, frame: i64| {
         let time = RATE.frame_to_time(frame);
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let deadline = crate::tests::hang_deadline();
         loop {
             for e in registry.snapshot() {
                 if e.texture.is_some() {

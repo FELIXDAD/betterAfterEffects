@@ -157,7 +157,7 @@ fn contrasting_mask_uses_the_rendered_pixel_at_the_start_of_the_drag() {
     h.tools().lock().set(Tool::Rectangle);
     let at = h.screen(180.0, 140.0);
     h.move_to(at, Modifiers::NONE, Vec::new());
-    let timeout = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let timeout = crate::tests::hang_deadline();
     loop {
         for (i, entry) in registry.snapshot().into_iter().enumerate() {
             if entry.texture.is_some() && entry.display_handle.is_none() {
