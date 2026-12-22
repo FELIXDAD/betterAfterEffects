@@ -7,8 +7,8 @@ pub(crate) fn register(registry: &mut Registry) {
     );
     registry.effects.extend(aliases::entries());
     registry.native(
-        |rt, format| aliases::GROW_BOUNDS.kernel(rt, format).map(drop),
-        [aliases::grow_bounds()],
+        aliases::prewarm,
+        [aliases::grow_bounds(), aliases::cineon_converter()],
     );
     registry.effects.push(effects::lut::builtin());
 }
