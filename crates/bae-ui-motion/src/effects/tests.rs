@@ -2060,6 +2060,44 @@ fn eight_bpc_effects_are_marked_in_deeper_projects() {
     assert!(!below_project_depth(&fx.stage, "ADBE Lens Flare"));
 }
 
+/// Echo with more echoes than GPU memory has room for says so by its name,
+/// until its settings ask for no more than it had.
+#[test]
+fn an_effect_short_of_memory_is_marked() {
+    let mut fx = Fx::new();
+    let layer = fx.comp_with_layer();
+    let echo = fx.apply(&layer, "ADBE Echo");
+    let count = bae_model::effect::param_attr(2);
+    let mut set = |n: i64| {
+        fx.run(
+            "attr.set",
+            json!({"path": echo, "attr": count, "value": {"type": "int", "value": n}}),
+        );
+        let def = global().unwrap().def("ADBE Echo").unwrap();
+        let session = fx.resources.get::<SharedSession>().unwrap().clone();
+        let mut eval = Default::default();
+        controls::short_of_memory(
+            &session,
+            &mut eval,
+            &fx.stage,
+            &echo,
+            &def,
+            bae_model::Time::ZERO,
+        )
+    };
+    assert_eq!(set(60), None);
+    let instance = bae_render::RenderEffect {
+        path: echo.clone(),
+        effect: "ADBE Echo".into(),
+        enabled: true,
+        params: Vec::new(),
+    };
+    let p = bae_render::EffectParams::new(&instance);
+    bae_render::effect::effect_short(&p, "Echo", 40, 60);
+    assert!(set(60).unwrap().contains("40"));
+    assert_eq!(set(40), None);
+}
+
 /// AE 26.2: an effect whose plug-in is not loaded shows as "Missing: <name>"
 /// in Effect Controls and the Timeline; FF reveals the missing effects.
 #[test]
