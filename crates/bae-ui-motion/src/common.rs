@@ -322,6 +322,7 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "animator:tracking" => "Tracking Amount",
         "animator:line_anchor" => "Line Anchor",
         "animator:line_spacing" => "Line Spacing",
+        "animator:character_alignment" => "Character Alignment",
         "animator:character_range" => "Character Range",
         "animator:character_value" => "Character Value",
         "animator:character_offset" => "Character Offset",

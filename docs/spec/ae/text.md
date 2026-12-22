@@ -1121,36 +1121,38 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 - **Owner:** bae-text
 - **Notes:** matchName `ADBE Text Line Spacing`. Lottie `t.a[].a.ls` (not implemented in lottie-web).
 
-### AE-TXT-066 · Character Offset, Character Value and Character Range (字符位移 / 字符值 / 字符范围)
+### AE-TXT-066 · Character Offset, Character Value, Character Range and Character Alignment (字符位移 / 字符值 / 字符范围 / 字符对齐方式)
 
 - **What it does:** Replaces displayed characters by shifting their Unicode values or by a fixed code point, e.g. for "decoder" effects.
-- **Exact semantics:**
+- **Exact semantics:** measured in AE 26.2.1 from rendered frames and, for one animator, `sourceRectAtTime` (which takes only the first of several animators into account; the frame takes them all).
 
   | Property (中文) | Type | Default | Values / Range | Notes |
   |---|---|---|---|---|
-  | Character Range (字符范围) | enum | Preserve Case & Digits (保留大小写及数字) | Preserve Case & Digits / Full Unicode (完整的 Unicode) | added automatically with either property below |
-  | Character Value (字符值) | integer | 0 (UNVERIFIED) | 0 – 0x10FFFF (UNVERIFIED) | replaces the code point |
-  | Character Offset (字符位移) | integer | 0 | unbounded | added to the code point |
+  | Character Alignment (字符对齐方式) | enum | Left or Top (左侧或顶部) | Left or Top / Center (中心) / Right or Bottom (右侧或底部) / Adjust Kerning (调整字偶间距) | added with either property below; not animatable |
+  | Character Range (字符范围) | enum | Preserve Case & Digits (保留大小写及数位) | Preserve Case & Digits / Full Unicode (完整的 Unicode) | the same |
+  | Character Value (字符值) | integer | 0 | 0 – 65535 | 0: none |
+  | Character Offset (字符位移) | integer | 0 | ±65535 | only used while Character Value is 0 |
 
   ```
-  off = round(Σ_j CharacterOffset_j * m_ij)            // UNVERIFIED rounding (AE shows integer steps)
-  if Character Value present and m != 0: cp = CharacterValue    (UNVERIFIED: replacement only when |m| >= 0.5)
-  cp' = cp + off
-  Preserve Case & Digits: wrap within the character's class:
-      'a'..'z' (26), 'A'..'Z' (26), '0'..'9' (10),
-      the 32 ASCII symbols !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ in this order (32; verified in AE 26.2.1:
-      offset 1 turns '/' into ':', '@' into '[', '`' into '{', '~' into '!'; offset 32 changes nothing),
-      other classes (katakana, hiragana, CJK, Hangul, Hebrew...) wrap within their Unicode block (UNVERIFIED; BAE moves them freely);
-      cp' = classStart + mod(cp - classStart + off, classSize)
-  Full Unicode: cp' = cp + off with no wrapping (invalid/unassigned results render as .notdef or nothing, UNVERIFIED)
-  Spaces and line breaks are never changed (UNVERIFIED).
+  near(x) = floor(x + 0.5)
+  for each animator, top to bottom, c the character so far, w its selection (first component):
+    Character Value V != 0:
+      Full Unicode:            c = near(c + (V - c) * w)
+      Preserve Case & Digits:  c = way[near(from + (to - from) * w)]
+          way = c's kind, then V's kind if V > c, else V's kind, then c's kind   (one kind: only it)
+          from, to = where c and V are in way; past its ends c stays
+    else:                      c = c + near(CharacterOffset * w), within c's kind for Preserve Case & Digits (it wraps)
+  kinds: a–z, A–Z, 0–9, the 32 ASCII symbols !"#$%&'()*+,-./:;<=>?@[\]^_`{|}~ in this order
   ```
+  - Spaces and line breaks never change. A control character, or no character at all (a code below 0), draws nothing and needs no room.
+  - Outside ASCII, Preserve Case & Digits moves freely in BAE. In AE `é` + 1 is `a`: UNVERIFIED rule.
   - Example from Adobe: offset 5 turns "offset" into "tkkxjy"; value 65 turns "value" into "AAAAA".
-  - The replaced glyph is shaped with the run's font (fallback applies); its advance replaces the original (no reflow of paragraph line breaks, UNVERIFIED).
-  - Universal Text Engine: correct Unicode ranges for Korean and Hebrew (help: "Character Offset identifies the correct Unicode range for Korean and Hebrew").
+  - Where the new character sits: at the left of the old one's room, in its middle or at its right; the characters around it do not move. Adjust Kerning gives it its own advance: the line grows, and in a centered or right-aligned line the drawn end of the last character keeps its place, not the end of its advance. The old text's kerning stays, new pairs are not kerned. A line's only character starts where the old one did, whatever the alignment.
+  - The first animator that changes a character decides how it sits; a later one that changes it again only changes the glyph.
+  - Scale, Rotation and the like turn it about the middle of the old character's advance.
 - **Priority:** P1
 - **Owner:** bae-text
-- **Notes:** matchNames `ADBE Text Character Offset`, `ADBE Text Character Replace` (Character Value), Character Range UNVERIFIED `ADBE Text Character Change Type`. Not in Lottie.
+- **Notes:** matchNames `ADBE Text Character Offset`, `ADBE Text Character Replace` (Character Value), `ADBE Text Character Range`, `ADBE Text Character Change Type` (Character Alignment). Not in Lottie.
 
 ### AE-TXT-067 · Blur animator property (模糊)
 
@@ -1272,7 +1274,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   // i = unit index (0-based), unit cell = [i, i+1), centre c = i + 0.5; s,e from AE-TXT-070; E() = ease curve (AE-TXT-073)
   Square:     cov = overlap length of [i, i+1) with [s, e], clamped to [0,1]   // partial coverage at fractional s/e
               (lottie-web: if i >= floor(s): cov = clamp(i < s ? min(e,1)-(s-i) : e-i, 0, 1) ... equivalent for e >= s+1)
-              cov = E(cov); then Smoothness (below)
+              Smoothness (below), then E()
   Ramp Up:    e == s ? (i >= e ? 1 : 0) : clamp((c - s)/(e - s), 0, 1);  then E()
   Ramp Down:  e == s ? (i >= e ? 0 : 1) : 1 - clamp((c - s)/(e - s), 0, 1);  then E()
   Triangle:   e == s ? 0 : u = clamp((c - s)/(e - s), 0, 1); tri = u < 0.5 ? 2u : 2 - 2u;  then E()
@@ -1284,7 +1286,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
      else: thr = 0.5 - sm/2;  v = v < thr ? 0 : min((v - thr)/max(sm, 1e-8), 1)
      (sm = 0: hard step — a unit is selected iff at least half its cell is inside [s,e])
   ```
-  - These are lottie-web's formulas (reference reproducing AE). Skottie uses cubic approximations for Round (`(0,.5),(.5,1)`) and Smooth (`(.5,0),(.5,1)`) and implements Smoothness by widening the range edges by `sm/2` units with a linear ramp; both agree at Smoothness 100% and 0%. UNVERIFIED which of the two matches AE at intermediate smoothness; BAE decision: use lottie-web formulas and add AE reference tests.
+  - These are lottie-web's formulas (reference reproducing AE). Skottie uses cubic approximations for Round (`(0,.5),(.5,1)`) and Smooth (`(.5,0),(.5,1)`) and implements Smoothness by widening the range edges by `sm/2` units with a linear ramp; both agree at Smoothness 100% and 0%. AE 26.2.1 follows lottie-web's Smoothness, but applies it before the ease (measured at Smoothness 100, 50 and 0 % with Ease Low 0 and 100 %).
 - **Priority:** P0 (Square, Ramp Up/Down); P1 (Triangle, Round, Smooth, Smoothness < 100)
 - **Owner:** bae-text
 - **Notes:** Shape names in Lottie enum: 1 Square, 2 Ramp Up, 3 Ramp Down, 4 Triangle, 5 Round, 6 Smooth.
@@ -1661,7 +1663,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   | Fill Color, Hue, Saturation, Brightness, Opacity | `ADBE Text Fill Color`, `ADBE Text Fill Hue`, `ADBE Text Fill Saturation`, `ADBE Text Fill Brightness`, `ADBE Text Fill Opacity` | yes |
   | Stroke Color, Hue, Saturation, Brightness, Opacity, Width | `ADBE Text Stroke Color`, `ADBE Text Stroke Hue`, `ADBE Text Stroke Saturation`, `ADBE Text Stroke Brightness`, `ADBE Text Stroke Opacity`, `ADBE Text Stroke Width` | yes |
   | Line Anchor / Tracking Type / Tracking Amount | `ADBE Text Line Anchor` / `ADBE Text Track Type` / `ADBE Text Tracking Amount` | yes |
-  | Character Value / Character Offset / Character Range | `ADBE Text Character Replace` / `ADBE Text Character Offset` / `ADBE Text Character Change Type` | yes / yes / UNVERIFIED |
+  | Character Value / Character Offset / Character Range / Character Alignment | `ADBE Text Character Replace` / `ADBE Text Character Offset` / `ADBE Text Character Range` / `ADBE Text Character Change Type` | yes / yes / yes / yes |
   | Line Spacing / Blur | `ADBE Text Line Spacing` / `ADBE Text Blur` | yes |
   | Wiggly children | `ADBE Text Wiggly Max Amount`, `ADBE Text Wiggly Min Amount`, `ADBE Text Temporal Freq`, `ADBE Text Character Correlation`, `ADBE Text Temporal Phase`, `ADBE Text Spatial Phase`, `ADBE Text Wiggly Lock Dim`, `ADBE Text Wiggly Random Seed` | UNVERIFIED |
   | Expression selector Amount | `ADBE Text Expressible Amount` | UNVERIFIED |

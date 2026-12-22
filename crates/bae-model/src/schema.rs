@@ -1101,6 +1101,13 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "preserve_case_digits",
                 &["preserve_case_digits", "full_unicode"],
             ),
+            // AE-TXT-066: where a replaced character sits in the room of the
+            // one it stands for; `adjust_kerning` gives it its own.
+            choice(
+                "animator:character_alignment",
+                "left_or_top",
+                &["left_or_top", "center", "right_or_bottom", "adjust_kerning"],
+            ),
             float("animator:character_value", 0.0),
             float("animator:character_offset", 0.0),
             // Horizontal and vertical blur radius, pixels (AE: Blur).
