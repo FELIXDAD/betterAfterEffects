@@ -168,7 +168,7 @@ fn outline_ink(op: Op, p: vec2f, shape: f32, near: vec3f) -> Ink {
             let lit=soft_at(op.soft,p);
             light=select(lit.a,lit.r,away);
         } else {
-            light=facing(op,p,select(1.,-1.,away));
+            light=facing(op,slope(op,p),select(1.,-1.,away));
         }
         if light>=level {
             let alpha=select(0.,(light-level)/(1.-level),level<1.);
