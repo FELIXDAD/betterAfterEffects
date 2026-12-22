@@ -1,0 +1,48 @@
+# The Windows part of `ci.yml`'s full tests in six jobs side by side: under an hour instead of two and a half. Only on
+# branches made for it: `release/*-splitN`.
+name: Full tests, split
+
+on:
+  push:
+    branches: ['release/*-split*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: one, args: '-p bae-effects --lib --test ae_golden --test cc --test distort --test stylize --test perspective --test generate --test registry', layer: false }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Test
+        env:
+          BAE_GPU_VALIDATION: '0'
+        run: cargo test ${{ matrix.args }} --locked --no-fail-fast
+      - name: Test with the D3D12 debug layer
+        if: ${{ !cancelled() && matrix.layer }}
+        env:
+          BAE_GPU_VALIDATION: '1'
+        run: cargo test ${{ matrix.args }} --locked --no-fail-fast
+
