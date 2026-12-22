@@ -7,7 +7,7 @@
 //! * The same match name twice: the higher effect version wins.
 //! * Adobe's own effects (match names `ADBE …` inside an After Effects
 //!   application folder) are left to BAE's native effects.
-//! * Cineware is passed over ([`bae_model::effect::left_out`]).
+//! * Cineware and mocha shape are passed over ([`bae_model::effect::left_out`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -301,6 +301,10 @@ mod tests {
         bundle(
             &root.join("Vendor/Movie.plugin"),
             &effect("CINEMA 4D Effect", 1),
+        );
+        bundle(
+            &root.join("mochashape4ae_adobe.plugin"),
+            &effect("ISL MochaShapeImporter", 1),
         );
         bundle(
             &root.join("Vendor/Cineware Look.plugin"),
