@@ -819,15 +819,18 @@ impl Sublayer {
         if let Some(old) = orders {
             changes.extend(old.changes(&self.orders));
         }
-        self.join_folders(&mut changes);
+        self.join_twins(&mut changes);
         Ok(changes)
     }
 
     /// Two people who put the first of something into the same place at once
     /// (a mask on a layer, a solid in the project) each made the folder for
-    /// it. Whoever's folder now goes by another name ([`child_path`]), where
-    /// nothing looks, moves what is in it into the other and removes it.
-    fn join_folders(&mut self, changes: &mut Vec<Change>) {
+    /// it. Likewise their agents, whose first proposals each made the way to
+    /// what they are about, or both changed one layer; or one accepted a
+    /// proposed layer that the other changed. Whoever's now goes by another
+    /// name ([`child_path`]), where nothing looks, moves what is in it into the
+    /// other and removes it.
+    fn join_twins(&mut self, changes: &mut Vec<Change>) {
         let me = self.doc.peer_id();
         let mut mine = Vec::new();
         for change in changes.iter() {
@@ -850,7 +853,7 @@ impl Sublayer {
                 continue;
             };
             let into = parent.child_unchecked(name);
-            if !self.is_folder(&from) || !self.is_folder(&into) {
+            if !self.is_the_same(&from, &into) {
                 continue;
             }
             self.pour(&from, &into, changes);
@@ -863,17 +866,62 @@ impl Sublayer {
         }
     }
 
-    fn is_folder(&self, path: &PrimPath) -> bool {
-        let spec = self.spec(path);
-        spec.is_some_and(|s| s.prim_type.as_ref() == Some(&PrimType::FOLDER))
+    /// Two folders, or one of them only says something about what the other is:
+    /// an edit of a proposed layer that somebody else accepted by then, say.
+    fn is_the_same(&self, one: &PrimPath, other: &PrimPath) -> bool {
+        let (Some(one), Some(other)) = (self.spec(one), self.spec(other)) else {
+            return false;
+        };
+        let folder = |s: &PrimSpec| s.prim_type.as_ref() == Some(&PrimType::FOLDER);
+        only_says(one) || only_says(other) || folder(one) && folder(other)
     }
 
-    /// Moves what is in the folder `from` into the folder `into`, folders both
-    /// have likewise, and removes `from`.
+    /// Moves what is in `from` into `into`, the same one ([`Self::is_the_same`]),
+    /// and what is in what both have likewise, and removes `from`. An attribute
+    /// both have stays as it is.
     fn pour(&mut self, from: &PrimPath, into: &PrimPath, changes: &mut Vec<Change>) {
+        if let (Some(is), Some(says)) = (self.spec(from), self.spec(into))
+            && only_says(says)
+            && !only_says(is)
+        {
+            let (path, is) = (into.clone(), is.clone());
+            for op in [
+                Op::SetSpecifier {
+                    path: path.clone(),
+                    specifier: is.specifier,
+                },
+                Op::SetPrimType {
+                    path: path.clone(),
+                    prim_type: is.prim_type,
+                },
+                Op::SetReferences {
+                    path,
+                    references: is.references,
+                },
+            ] {
+                if let Ok(applied) = self.apply(&op) {
+                    changes.extend(applied.changes);
+                }
+            }
+        }
+        let attrs = |path: &PrimPath| self.spec(path).map(|s| s.attrs.clone()).unwrap_or_default();
+        let has = attrs(into);
+        for (attr, spec) in attrs(from) {
+            if has.contains_key(&attr) {
+                continue;
+            }
+            let op = Op::SetAttr {
+                path: into.clone(),
+                attr,
+                spec: Some(spec),
+            };
+            if let Ok(applied) = self.apply(&op) {
+                changes.extend(applied.changes);
+            }
+        }
         for child in self.children(from) {
             let to = into.child_unchecked(child.name());
-            if self.is_folder(&child) && self.is_folder(&to) {
+            if self.is_the_same(&child, &to) {
                 self.pour(&child, &to, changes);
                 continue;
             }
@@ -1120,14 +1168,18 @@ impl Sublayer {
     ) -> Result<(Revert, Vec<Change>)> {
         let op = self.aimed(revert)?;
         // A folder made for the first of something stays for what others have
-        // put into it since, or are putting into it: that would go with it.
+        // put into it since, or are putting into it: that would go with it. So
+        // does the way to what a proposal is about.
         if let Op::DeletePrim { path } = &op
             && let Some(id) = self.by_path.get(path)
         {
-            let is_folder = self.nodes[id].spec.prim_type == Some(PrimType::FOLDER);
+            let spec = &self.nodes[id].spec;
+            let is_folder = spec.prim_type == Some(PrimType::FOLDER);
             let made_for_it = emptied.as_ref().is_some_and(|e| e.contains(path));
             let theirs = |within: &TreeID| within.peer != self.doc.peer_id();
-            let stays = is_folder && (made_for_it || self.subtree_ids(*id).iter().any(theirs));
+            let stays = is_folder && made_for_it
+                || (is_folder || spec.specifier == Specifier::Over)
+                    && self.subtree_ids(*id).iter().any(theirs);
             if let (Some(emptied), Some(parent)) = (emptied, path.parent()) {
                 emptied.insert(parent);
             }
@@ -1901,6 +1953,11 @@ fn child_path(
         Ok(path) if !taken(&path) => path,
         _ => parent.child_unchecked(&format!("{}{}", sanitize(name), apart(id))),
     }
+}
+
+/// Nothing but opinions on a prim that is made elsewhere.
+fn only_says(spec: &PrimSpec) -> bool {
+    spec.specifier == Specifier::Over && spec.prim_type.is_none() && spec.references.is_empty()
 }
 
 fn apart(id: TreeID) -> String {
