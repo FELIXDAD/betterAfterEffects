@@ -472,10 +472,6 @@ const ZH: &[(&str, &str)] = &[
         "效果“{effect}”的一个参数",
     ),
     (
-        "the disabled expression on {property}",
-        "{property} 上已停用的表达式",
-    ),
-    (
         "the variable-width feather of the mask “{mask}”",
         "蒙版“{mask}”的可变宽度羽化",
     ),
