@@ -65,6 +65,11 @@ pub trait EffectTarget {
     fn effect_mask(&self, _select: &MaskSelect) -> Option<&GpuImage> {
         None
     }
+    /// Whether an input is still to change ([`EncodeContext::late`]): nothing
+    /// made of it may be kept for another render.
+    fn late(&self) -> bool {
+        false
+    }
 
     /// A working-format image covering `rect` (contents undefined), usable as a
     /// storage texture.
@@ -138,6 +143,9 @@ impl EffectTarget for EncodeContext<'_> {
 
     fn effect_mask(&self, select: &MaskSelect) -> Option<&GpuImage> {
         EncodeContext::effect_mask(self, select)
+    }
+    fn late(&self) -> bool {
+        EncodeContext::late(self)
     }
 
     fn allocate_format(

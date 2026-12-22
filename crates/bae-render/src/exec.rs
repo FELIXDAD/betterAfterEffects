@@ -422,6 +422,8 @@ pub(crate) fn execute(
 
     let mut incomplete = false;
     let mut unfinished = false;
+    // Per node: its image is not what it will be when the frame is complete.
+    let mut late = vec![graph.incomplete || ctx.incomplete; graph.nodes.len()];
     let mut histogram = None;
     let mut node_times = vec![std::time::Duration::ZERO; if timed { graph.nodes.len() } else { 0 }];
     let order = schedule(graph);
@@ -440,6 +442,10 @@ pub(crate) fn execute(
             }
             continue;
         }
+        // Whether anything before this node was incomplete.
+        let earlier = std::mem::take(&mut incomplete) | std::mem::take(&mut ctx.incomplete);
+        node.kind
+            .for_each_input(|id| late[index] |= late[id.index()]);
         // Depth of field waiting for its batch: encoded before its readers.
         if !ctx.dof_batch.is_empty() {
             let mut reads = false;
@@ -488,6 +494,8 @@ pub(crate) fn execute(
         // overwrite.
         let mut fresh_composite = false;
         let mut effect_owned = false;
+        // Only what was complete is kept.
+        late[index] &= cached.is_none();
         let mut image = match (&node.kind, cached) {
             (_, Some(image)) => {
                 surface_key = None;
@@ -567,6 +575,7 @@ pub(crate) fn execute(
                     effect_masks: &[],
                     compute: None,
                     before: Some(&*submitter),
+                    late: late[index],
                 };
                 // A file drawn as colour bars names this layer.
                 let _layer = crate::footage::drawing_layer(&src.layer);
@@ -644,7 +653,7 @@ pub(crate) fn execute(
                         !tainted[index]
                             && c.frames.stats().budget > 0
                             && !graph.incomplete
-                            && !incomplete
+                            && !earlier
                             && !ctx.incomplete
                     })
                     .map(|c| crate::cache::IntermediateImages {
@@ -663,6 +672,7 @@ pub(crate) fn execute(
                     effect_masks: &effect_masks,
                     compute: None,
                     before: Some(&*submitter),
+                    late: late[index],
                 };
                 let mut image = match fx.effect.render(&mut ectx, &params, &input, node.rect) {
                     Ok(image) => image,
@@ -997,9 +1007,13 @@ pub(crate) fn execute(
             }
             l.cache.make_room(fresh_bytes);
         }
+        late[index] |= incomplete | ctx.incomplete;
+        incomplete |= earlier;
         // A tainted image has no identity: its key does not cover the history.
+        // Nor has one still to change.
         if (graph.traced || graph.time_dependent && intermediates.stats().budget > 0)
             && !tainted[index]
+            && !late[index]
         {
             use std::hash::{Hash, Hasher};
             let mut identity = rustc_hash::FxHasher::default();
