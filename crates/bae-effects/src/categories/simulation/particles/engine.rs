@@ -94,7 +94,8 @@ impl Engine {
 
     fn new(device: &wgpu::Device) -> Result<Self, RenderError> {
         use wgpu::ShaderStages as Stage;
-        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let invalid = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let failed = device.push_error_scope(wgpu::ErrorFilter::Internal);
         let source = [
             bae_gpu::wgsl!("shared.wgsl"),
             bae_gpu::wgsl!("motion.wgsl"),
@@ -238,7 +239,8 @@ impl Engine {
                 cache: None,
             })
         });
-        if let Some(err) = pollster::block_on(scope.pop()) {
+        let failed = pollster::block_on(failed.pop());
+        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
             return Err(RenderError::Other(format!("{LABEL}: {err}")));
         }
         Ok(Self {
