@@ -1723,3 +1723,35 @@ fn frames_in_ram_do_not_wait_behind_the_ones_being_drawn() {
     let took = start.elapsed();
     assert!(took < Duration::from_secs(2), "{took:?}");
 }
+
+/// The comp stands still on screen: every lane compiles it before it plays,
+/// and again after an edit.
+#[test]
+fn the_lanes_know_the_comp_before_it_plays() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, 60);
+    let deadline = crate::tests::hang_deadline();
+    let still = |p: &mut Playing, times: u64| {
+        while !p.shows_parked(3) || p.worker.lanes_readied() < times {
+            assert!(Instant::now() < deadline, "{}", p.worker.debug_state());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    still(&mut p, 0);
+    // The one that drew the picture knows it.
+    let others = p.worker.lanes() as u64 - 1;
+    still(&mut p, others);
+    let drawn = p.worker.frames_rendered();
+    let solid = p.solid.clone();
+    p.h.run(
+        "attr.set",
+        serde_json::json!({"path": solid, "attr": "transform:opacity",
+            "value": {"type": "float", "value": 40.0}}),
+    );
+    still(&mut p, 2 * others);
+    if p.colors.len() == 1 {
+        assert_eq!(p.worker.frames_rendered(), drawn + 1, "only the picture");
+    }
+}

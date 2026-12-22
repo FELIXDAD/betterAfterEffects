@@ -367,6 +367,12 @@ impl Coming {
 
 enum Task {
     Edit(Arc<[bae_model::StageEvent]>),
+    /// Compile the comp with its frame at `time`, before frames are asked for.
+    Ready {
+        version: Version,
+        epoch: u64,
+        time: Time,
+    },
     Frame {
         version: Version,
         epoch: u64,
@@ -384,6 +390,9 @@ struct Lane {
     /// The comp it has compiled ([`comp_id`]; 0: none yet).
     knows: Arc<AtomicU64>,
 }
+
+/// How long nothing happens before the lanes compile the comp on screen.
+const QUIET: Duration = Duration::from_millis(300);
 
 fn comp_id(scene: &Scene) -> u64 {
     use std::hash::{BuildHasher, BuildHasherDefault};
@@ -462,6 +471,41 @@ impl Lanes {
         }
     }
 
+    /// Whether one of `count` lanes has not compiled `scene`'s comp as it is
+    /// now, and none is doing it.
+    fn cold(&self, scene: &Scene, count: usize) -> bool {
+        let comp = comp_id(scene);
+        let lanes = self.list.iter().take(count);
+        let done = lanes
+            .clone()
+            .filter(|l| l.knows.load(Ordering::Relaxed) == comp)
+            .count();
+        // The first has it from the picture on screen.
+        done > 0
+            && done < count
+            && lanes
+                .into_iter()
+                .all(|l| l.load.load(Ordering::Relaxed) == 0)
+    }
+
+    /// Has the first cold lane ([`Self::cold`]) compile the comp of `version`.
+    fn get_ready(&mut self, version: Version, count: usize, epoch: u64, time: Time) {
+        let comp = comp_id(&version.scene);
+        let knows = |l: &Lane| l.knows.load(Ordering::Relaxed) == comp;
+        let lane = self.list.iter().take(count).position(|l| !knows(l));
+        let lane = lane.unwrap_or_else(|| {
+            self.start();
+            self.list.len() - 1
+        });
+        let lane = &self.list[lane];
+        lane.load.fetch_add(1, Ordering::Relaxed);
+        let _ = lane.tasks.send(Task::Ready {
+            version,
+            epoch,
+            time,
+        });
+    }
+
     fn edited(&self, events: Vec<bae_model::StageEvent>) {
         let events: Arc<[_]> = events.into();
         for lane in &self.list {
@@ -501,6 +545,38 @@ fn run_lane(
                 if let Some(local) = &mut local {
                     local.edited(&events);
                 }
+                // What it compiled may have changed.
+                knows.store(0, Ordering::Relaxed);
+                continue;
+            }
+            Task::Ready {
+                version,
+                epoch,
+                time,
+            } => {
+                bae_gpu::warm_up::raise_priority(false);
+                let started = Instant::now();
+                let scene = version.scene.clone();
+                if shared.state.lock().unwrap().epoch == epoch {
+                    let local =
+                        local.get_or_insert_with(|| Evaluate::new(scene.clone(), gpu.clone()));
+                    local.retarget(&scene);
+                    // (An error comes again with the frame itself.)
+                    let done = local
+                        .frame(version, epoch, time, 1)
+                        .and_then(|job| local.plan(job, None).map(drop));
+                    tracing::debug!(
+                        "playback: {} compiled in {:.0} ms ({})",
+                        scene.key.path,
+                        started.elapsed().as_secs_f64() * 1e3,
+                        done.err().unwrap_or_else(|| "ready".into())
+                    );
+                    knows.store(comp_id(&scene), Ordering::Relaxed);
+                    #[cfg(test)]
+                    shared.readied.fetch_add(1, Ordering::Relaxed);
+                }
+                load.fetch_sub(1, Ordering::Relaxed);
+                shared.changed.notify_all();
                 continue;
             }
             Task::Frame {
@@ -596,6 +672,8 @@ pub(super) fn worker(
     // Frames prepared ahead of their turn.
     let mut ahead: Vec<Coming> = Vec::new();
     loop {
+        // Since when there is nothing to do.
+        let mut quiet: Option<Instant> = None;
         let (epoch, scene, time, stride, cached, show, urgent, count, until) = {
             let mut state = shared.state.lock().unwrap();
             loop {
@@ -667,6 +745,24 @@ pub(super) fn worker(
                         continue;
                     }
                     Work::Wait => {}
+                }
+                // The comp stands still on screen: the lanes compile it one
+                // after the other, before the user plays it.
+                let still = state.demand.as_ref().filter(|d| d.stands_still());
+                let still = still.map(|d| (d.scene.clone(), d.at));
+                if let Some((scene, at)) = still
+                    && state.queued.is_empty()
+                    && let Some(p) = &current
+                    && Arc::ptr_eq(&p.version.scene, &scene)
+                    && lanes.cold(&scene, state.lanes)
+                {
+                    let since = *quiet.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= QUIET && !bae_gpu::warm_up::user_is_busy() {
+                        lanes.get_ready(p.version.clone(), state.lanes, state.epoch, at);
+                    } else {
+                        state = shared.changed.wait_timeout(state, QUIET).unwrap().0;
+                        continue;
+                    }
                 }
                 // Frames finishing on the GPU or a new demand wake us.
                 state = shared.changed.wait(state).unwrap();

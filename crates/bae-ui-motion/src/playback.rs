@@ -293,6 +293,11 @@ struct Demand {
 }
 
 impl Demand {
+    /// One picture is asked for: nothing plays.
+    fn stands_still(&self) -> bool {
+        self.range.duration() <= self.rate.frame_duration()
+    }
+
     /// The `n`th frame from the playhead on, in the direction it plays.
     fn beyond(&self, n: i64) -> Option<Time> {
         let (first, end) = (
@@ -790,8 +795,7 @@ impl Mailbox {
         let Some(d) = &self.demand else {
             return Work::Wait;
         };
-        let playing = d.range.duration() > d.rate.frame_duration();
-        if !playing || d.display_times < d.times.len() {
+        if d.stands_still() || d.display_times < d.times.len() {
             return Work::Wait;
         }
         let ram = &self.cache.ram;
@@ -862,6 +866,9 @@ struct Shared {
     /// Tests: frames evaluated.
     #[cfg(test)]
     prepared: std::sync::atomic::AtomicU64,
+    /// Tests: lanes that compiled a comp before it played.
+    #[cfg(test)]
+    readied: std::sync::atomic::AtomicU64,
     /// Tests: the RAM preview's budget instead of the system's (0: that).
     #[cfg(test)]
     test_ram_budget: std::sync::atomic::AtomicU64,
@@ -1075,6 +1082,14 @@ impl PlaybackPreview {
     pub(crate) fn frames_prepared(&self) -> u64 {
         self.shared
             .prepared
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Tests: how often a lane compiled the comp on screen before it played.
+    #[cfg(test)]
+    pub(crate) fn lanes_readied(&self) -> u64 {
+        self.shared
+            .readied
             .load(std::sync::atomic::Ordering::Relaxed)
     }
 
