@@ -107,29 +107,8 @@ fn rough_border(p: Params<'_>) -> f64 {
     p.f(2).clamp(0., 500.) * p.p.scale
 }
 
-/// The deviation of Roughen Edges' blur for its Border (AE 26.2.1, from
-/// steps at 0 Edge Sharpness).
 fn rough_sigma(p: Params<'_>) -> [f64; 2] {
-    const SMALL: [(f64, f64); 9] = [
-        (0., 0.5),
-        (0.5, 0.598),
-        (1., 0.709),
-        (1.5, 0.965),
-        (2., 1.105),
-        (2.5, 1.335),
-        (3., 1.633),
-        (4., 2.1),
-        (5., 2.36),
-    ];
-    let border = p.f(2).clamp(0., 500.);
-    let sigma = match SMALL.windows(2).find(|w| border < w[1].0) {
-        Some(w) => {
-            let ((a, from), (b, to)) = (w[0], w[1]);
-            from + (to - from) * (border - a) / (b - a)
-        }
-        None => 0.37 * border + 0.5,
-    };
-    [sigma * p.p.scale; 2]
+    [blur::border_sigma(p.f(2).clamp(0., 500.)) * p.p.scale; 2]
 }
 
 fn shadow_zoom(p: Params<'_>) -> f64 {
@@ -188,7 +167,7 @@ impl Effect for Stylize {
             }
             Kind::Cartoon => cartoon_field(p, roi).inflate(cartoon_radius(p).ceil() as i32),
             Kind::Roughen => blur::plan_shape(
-                blur::Shape::ThreeBoxes,
+                blur::Shape::Boxes,
                 IRect::EMPTY,
                 rough_sigma(p),
                 Edge::Transparent,
@@ -444,7 +423,7 @@ fn roughen(
         return Ok(input.clone());
     }
     let soft = blur::plan_shape(
-        blur::Shape::ThreeBoxes,
+        blur::Shape::Boxes,
         input.rect,
         rough_sigma(p),
         Edge::Transparent,

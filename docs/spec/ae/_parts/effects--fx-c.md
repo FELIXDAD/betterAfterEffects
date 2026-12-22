@@ -618,17 +618,24 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   | 4 | Feather (羽化) | `-0004` (obs.) | Float slider | 0 | ≥ 0 | px | Softens block edges. |
   | 5 | Soft Edges (Best Quality) (柔化边缘(最佳品质)) | `-0005` (obs.) | Checkbox | On | — | — | Only affects Best quality: sub-pixel block placement with soft edges. |
 
+  Measured in AE 26.2.1 on 2026-12-22 (every block of a 16 × 16 grid over 1,000 completions, eleven other grids):
+
   ```
-  cell = floor(p / (BlockWidth, BlockHeight))             // grid anchored at layer origin (UNVERIFIED)
-  r    = hash2(cell)                                      // fixed pseudo-random value in [0,1); no seed parameter
-  m    = r >= c ? 1 : 0                                   // blocks vanish as Completion passes their r
-  if Feather > 0 or (Best && SoftEdges): soften block borders (UNVERIFIED profile)
-  out  = src * m
+  inv    = round(65536 / block size);  block = (p * inv) >> 16              // from the layer's top left
+  C, R   = floor(layer size / block size) + 2                              // one more around
+  order  : a shift register over bits(C) + bits(R) bits, from 1:
+           s = (s >> 1) ^ (s & 1 ? feedback[bits] : 0)                      // Graphics Gems, "A Digital Dissolve Effect"
+           its low bits(C) bits are the column, the rest the row; numbers outside the grid are skipped;
+           (0, 0), which it never comes to, is first
+  gone   = the first floor(Completion/100 * C * R) + 1 blocks
+  m      = block + 1 gone ? 0 : 1;  Soft Edges: bilinear between the blocks' middles
+  Feather: m through box blurs, one to 1 px, two to 2 px, else three (the blur of Roughen Edges' Border)
+  out    = src * m
   ```
-  - Randomness: the block order is a deterministic function of block position and size only (no Random Seed parameter; the pattern does not change over time). AE's PRNG is not documented, so pixel-exact order cannot match AE.
+  - There is nothing random in it: the order depends on the number of rows and columns only.
 - **Priority:** P1
 - **Owner:** bae-effects
-- **Notes:** BAE decision: use a documented stable integer hash (e.g. PCG on (cell.x, cell.y)) so renders are deterministic across GPUs and versions; document that the order differs from AE. Help: Draft = pixel-precise sharp blocks; Best = sub-pixel soft blocks.
+- **Notes:** Help: Draft = pixel-precise sharp blocks; Best = sub-pixel soft blocks.
 
 ### AE-FX-621 · Gradient Wipe (渐变擦除)
 
