@@ -242,19 +242,55 @@ pub fn spec_with_value_at(
     let mut spec = query::attr_spec(stage, path, attr)
         .cloned()
         .unwrap_or_default();
+    set_value_at(stage, path, attr, &mut spec, time, value, auto_key);
+    spec
+}
+
+/// Every attribute `edits` change, as [`SetMany`] leaves it: what a drag shows
+/// before it ends.
+pub fn specs_with_edits(
+    stage: &bae_model::Stage,
+    edits: Vec<ValueEdit>,
+    auto_key: bool,
+) -> Vec<(PrimPath, String, AttrSpec)> {
+    let mut specs: Vec<(PrimPath, String, AttrSpec)> = Vec::new();
+    for e in edits {
+        // Several keyframes of one: the masks that stay put under Pan Behind.
+        let at = specs
+            .iter()
+            .position(|(path, attr, _)| (path, attr) == (&e.path, &e.attr))
+            .unwrap_or_else(|| {
+                let spec = query::attr_spec(stage, &e.path, &e.attr).cloned();
+                specs.push((e.path, e.attr, spec.unwrap_or_default()));
+                specs.len() - 1
+            });
+        let (path, attr, spec) = &mut specs[at];
+        set_value_at(stage, path, attr, spec, e.time, e.value, auto_key);
+    }
+    specs
+}
+
+fn set_value_at(
+    stage: &bae_model::Stage,
+    path: &PrimPath,
+    attr: &str,
+    spec: &mut AttrSpec,
+    time: Time,
+    value: Value,
+    auto_key: bool,
+) {
     if spec.is_animated() || (auto_key && check_animatable(stage, path, attr).is_ok()) {
         match spec.keyframes.get_mut(&time) {
             Some(k) => k.value = value,
             None => {
-                let k = new_key(attr, &spec, value);
+                let k = new_key(attr, spec, value);
                 spec.keyframes.insert(time, k);
             }
         }
     } else {
         spec.value = Some(value);
     }
-    refresh_auto(attr, &mut spec);
-    spec
+    refresh_auto(attr, spec);
 }
 
 // ---------------------------------------------------------------------------

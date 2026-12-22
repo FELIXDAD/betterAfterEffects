@@ -491,6 +491,10 @@ pub(crate) struct GpuPreview {
     /// had input, so the edit may have changed. Set before each
     /// [`Self::frame`].
     pub live_edit: Option<bool>,
+    /// The values a drag in the viewer has reached, when the comp shown was
+    /// evaluated with them ([`crate::viewer`]): samples of other times are,
+    /// too. Set before each [`Self::frame`].
+    pub edit_overrides: Vec<bae_anim::AttrOverride>,
     /// The live target the registry shows.
     live_texture: Option<wgpu::Texture>,
     live_generation: u64,
@@ -589,6 +593,7 @@ impl GpuPreview {
             presence: Presence::default(),
             live_sent: None,
             live_edit: None,
+            edit_overrides: Vec::new(),
             live_texture: None,
             live_generation: 0,
             samples,
@@ -829,6 +834,8 @@ impl GpuPreview {
             .get::<crate::session::SharedSession>()
             .map(|s| s.lock().live_overrides(stage))
             .unwrap_or_default();
+        let overrides =
+            crate::viewer::merged(&overrides, &std::mem::take(&mut self.edit_overrides));
         let live_edit = self.live_edit.take();
         // An AE plug-in's frame waits on its runner for as long as the
         // plug-in works on it: never on this (the UI's) thread. The

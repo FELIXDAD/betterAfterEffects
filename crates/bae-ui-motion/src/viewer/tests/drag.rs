@@ -186,3 +186,178 @@ fn shift_drop_snaps_to_the_comp_center() {
         json!([center[0] + 6.0, center[1] + 4.0])
     );
 }
+
+/// A drag as `h.drag_to`, the button still down, and the comp the viewer shows.
+fn dragged(h: &mut H, from: (f64, f64), to: (f64, f64)) -> std::sync::Arc<bae_anim::EvaluatedComp> {
+    h.drag_to(from, to, Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.viewer.last_comp.clone().expect("a comp was shown")
+}
+
+fn expression(h: &mut H, prim: &PrimPath, attr: &str, source: &str) {
+    h.run(
+        "attr.set_expressions",
+        json!({"items": [{"path": prim, "attr": attr, "source": source}]}),
+    );
+}
+
+/// What expressions tie to a layer moves with it while it is dragged, not only
+/// once it is let go: another layer, and its own other properties.
+#[test]
+fn expressions_follow_a_drag_as_it_goes() {
+    let mut h = H::new();
+    let lead = h.solid([100.0, 100.0], [320.0, 180.0]);
+    let follower = h.solid([20.0, 20.0], [50.0, 50.0]);
+    let position = format!(
+        "var p = thisComp.layer({:?}).position; [p[0] / 2, 300]",
+        h.name(&lead)
+    );
+    expression(&mut h, &follower, "transform:position", &position);
+    expression(&mut h, &lead, "transform:rotation", "position[0]");
+    h.tools().lock().set(Tool::Selection);
+    h.select(&[&lead]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let before = h.viewer.last_comp.clone().unwrap();
+    assert_eq!(before.layer(&follower).unwrap().transform.position.x, 160.0);
+    let shown = dragged(&mut h, (320.0, 180.0), (400.0, 200.0));
+    let at = shown.layer(&lead).unwrap().transform;
+    assert!((at.position.x - 400.0).abs() < 1.5, "{at:?}");
+    let followed = shown.layer(&follower).unwrap();
+    assert_eq!(followed.transform.position.x, at.position.x / 2.0);
+    assert_eq!(followed.world_matrix.w_axis.y, 290.0, "anchor at (10, 10)");
+    assert_eq!(at.rotation.z, at.position.x, "its own rotation");
+    // Let go: what was shown is what is there.
+    let last = followed.transform.position;
+    let r = h.release((400.0, 200.0), Modifiers::NONE);
+    h.apply(&r);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let after = h.viewer.last_comp.clone().unwrap();
+    assert_eq!(after.layer(&follower).unwrap().transform.position, last);
+}
+
+/// Create Nulls From Paths, Points Follow Nulls: the shape's path goes with the
+/// null that is dragged.
+#[test]
+fn a_shape_follows_the_null_that_drives_it() {
+    let mut h = H::new();
+    let null = path(
+        &h.run(
+            "layer.create",
+            json!({"comp": h.comp, "kind": "null", "position": [200.0, 100.0]}),
+        )["path"],
+    );
+    let added = h.run(
+        "shape.add",
+        json!({"comp": h.comp, "kind": "path", "position": [0.0, 0.0], "path": {
+            "vertices": [[200.0, 100.0], [400.0, 100.0], [400.0, 200.0]],
+            "in_tangents": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]],
+            "out_tangents": [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]], "closed": true}}),
+    );
+    let (shape, group) = (path(&added["layer"]), path(&added["group"]));
+    let prim = h
+        .stage
+        .traverse()
+        .into_iter()
+        .find(|p| {
+            p.as_str().starts_with(group.as_str())
+                && h.stage.prim(p).unwrap().is_a(&bae_model::PrimType::PATH)
+        })
+        .expect("a Path item");
+    let source = format!(
+        "var p = fromComp(thisComp.layer({:?}).toComp([0, 0])); \
+         createPath([p, [400, 100], [400, 200]], [], [], true)",
+        h.name(&null)
+    );
+    expression(&mut h, &prim, "path", &source);
+    h.tools().lock().set(Tool::Selection);
+    h.select(&[&null]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    fn first_vertex(items: &[bae_anim::EvaluatedPrim], prim: &PrimPath) -> Option<[f64; 2]> {
+        items.iter().find_map(|i| match i.get("path") {
+            Some(Value::Bezier(b)) if i.path == *prim => b.vertices.first().copied(),
+            _ => first_vertex(&i.children, prim),
+        })
+    }
+    let vertex = |comp: &bae_anim::EvaluatedComp| {
+        first_vertex(&comp.layer(&shape).unwrap().contents, &prim).unwrap()
+    };
+    let before = vertex(h.viewer.last_comp.as_ref().unwrap());
+    let shown = dragged(&mut h, (210.0, 110.0), (260.0, 150.0));
+    let moved = shown.layer(&null).unwrap().transform.position;
+    assert!(
+        (moved.x - 250.0).abs() < 1.5 && (moved.y - 140.0).abs() < 1.5,
+        "{moved:?}"
+    );
+    let now = vertex(&shown);
+    let by = [now[0] - before[0], now[1] - before[1]];
+    assert!(close(by, [moved.x - 200.0, moved.y - 100.0]), "{by:?}");
+}
+
+/// Nulls Follow Points: the null goes with the point of the mask that is
+/// dragged.
+#[test]
+fn a_null_follows_the_point_of_a_path() {
+    let mut h = H::new();
+    let layer = h.solid([400.0, 200.0], [320.0, 180.0]);
+    h.run(
+        "mask.create",
+        json!({"layer": layer, "kind": "rect", "position": [100.0, 50.0], "size": [100.0, 50.0]}),
+    );
+    let mask = h.children(&layer.child("masks").unwrap())[0].clone();
+    let null = h.layer("null");
+    let source = format!(
+        "var l = thisComp.layer({:?}); l.toComp(l.mask(1).maskPath.points()[0])",
+        h.name(&layer)
+    );
+    expression(&mut h, &null, "transform:position", &source);
+    h.tools().lock().set(Tool::Selection);
+    h.select(&[&layer]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let at = |h: &H| {
+        let comp = h.viewer.last_comp.clone().unwrap();
+        comp.layer(&null).unwrap().transform.position
+    };
+    let start = at(&h);
+    let first = h.bezier(&mask).vertices[0];
+    // The mask is in the layer's pixels; its corner is at (120, 80).
+    let (x, y) = (first[0] + 120.0, first[1] + 80.0);
+    assert!(close([start.x, start.y], [x, y]), "{start:?}");
+    h.click(x, y, Modifiers::NONE);
+    dragged(&mut h, (x, y), (x + 30.0, y + 20.0));
+    let now = at(&h);
+    assert!(
+        (now.x - start.x - 30.0).abs() < 2.0 && (now.y - start.y - 20.0).abs() < 2.0,
+        "{start:?} to {now:?}"
+    );
+}
+
+/// Where nothing but its children follows, only the layer is moved, as the
+/// evaluator would: a 2D child of a 3D layer lies by its 2D side.
+#[test]
+fn a_drag_nothing_follows_only_moves_the_layer() {
+    let mut h = H::new();
+    let lead = h.solid([100.0, 100.0], [320.0, 180.0]);
+    let other = h.solid([20.0, 20.0], [50.0, 50.0]);
+    expression(&mut h, &other, "transform:rotation", "time * 10");
+    // (A 2D child of a 3D layer.)
+    let child = h.solid([20.0, 20.0], [300.0, 100.0]);
+    h.run(
+        "layer.set_parent",
+        json!({"layers": [child], "parent": lead}),
+    );
+    for (attr, value) in [
+        ("three_d", Value::Bool(true)),
+        ("transform:rotation_y", Value::Float(40.0)),
+    ] {
+        h.run(
+            "attr.set",
+            json!({"path": lead, "attr": attr, "value": value}),
+        );
+    }
+    h.tools().lock().set(Tool::Selection);
+    h.select(&[&lead]);
+    let shown = dragged(&mut h, (320.0, 180.0), (400.0, 200.0));
+    let x = shown.layer(&lead).unwrap().transform.position.x;
+    assert!(x > 390.0, "{x}");
+    assert!(!h.viewer.followers.follow());
+}
