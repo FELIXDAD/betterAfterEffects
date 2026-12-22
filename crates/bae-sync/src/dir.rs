@@ -4055,7 +4055,7 @@ mod tests {
         let b = blobs();
         let mut a = transport(tmp.path(), "a", quick());
         let sent = a.start_live(Arc::new(|| {})).unwrap();
-        let presence = |seq, preview: bool| {
+        let presence = |seq: u64, preview: bool| {
             let mut state = crate::PresenceState::default();
             if preview {
                 state.extra.insert("preview".into(), seq.into());
