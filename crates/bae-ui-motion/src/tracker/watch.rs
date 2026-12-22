@@ -1,5 +1,6 @@
 //! What a running analysis reads of the project: edits elsewhere leave it be.
-use bae_model::{Change, PrimPath, Stage};
+use bae_anim::LayerTiming;
+use bae_model::{Change, PrimPath, Stage, Time};
 use bae_motion::{query, tracker};
 
 pub(super) struct Watch {
@@ -9,6 +10,8 @@ pub(super) struct Watch {
     sources: Vec<PrimPath>,
     /// The layer is analyzed without these.
     unseen: Vec<PrimPath>,
+    /// The layer's place in time when the analysis began.
+    timing: LayerTiming,
 }
 impl Watch {
     pub fn new(stage: &Stage, comp: &PrimPath, layer: &PrimPath) -> Self {
@@ -40,6 +43,14 @@ impl Watch {
             comp: comp.clone(),
             sources,
             unseen: unseen.iter().flat_map(|name| layer.child(name)).collect(),
+            timing: query::key_timing(stage, layer),
+        }
+    }
+    /// Where the layer has what was found at `times` now.
+    pub fn follow<'a>(&self, stage: &Stage, times: impl Iterator<Item = &'a mut Time>) {
+        let now = query::key_timing(stage, &self.sources[0]);
+        for t in times {
+            *t = query::moved_time(*t, &self.timing, &now);
         }
     }
     /// Whether an edit since the last call changed the picture, or by what
@@ -82,7 +93,7 @@ fn harmless(change: &Change) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bae_model::{AuthorId, CommandRegistry, Time, Value};
+    use bae_model::{AuthorId, CommandRegistry, Value};
     use bae_ui::{DialogHost as _, PanelContext, PanelId, PanelRequests};
     use serde_json::json;
 
@@ -150,7 +161,7 @@ mod tests {
     }
 
     /// The frames an analysis found stay when an edit of its track ends it,
-    /// or its layer is locked meanwhile.
+    /// or its layer is locked or moved meanwhile.
     #[test]
     fn frames_found_before_an_edit_are_kept() {
         use super::super::{Host, Shared, shared, stabilizer, worker};
@@ -196,7 +207,9 @@ mod tests {
             let kept = requests.invocations.first();
             kept.map(|kept| {
                 assert_eq!(kept.id, "tracker.record");
-                kept.params["frames"].as_array().unwrap().len()
+                let frames = kept.params["frames"].as_array().unwrap().iter();
+                let times = frames.map(|f| f["time"].as_i64().unwrap());
+                times.collect::<Vec<_>>()
             })
         };
         let running = || shared(&resources).lock().unwrap().job.is_some();
@@ -207,7 +220,7 @@ mod tests {
         assert!(running());
         let point = tracker::points(&p.stage, &track).remove(0);
         p.set(&point, "search_size", Value::Vec2([80.; 2]));
-        assert_eq!(frames(&p), Some(3));
+        assert_eq!(frames(&p), Some(vec![0, 1, 2]));
         assert!(!running());
 
         let worker = analyze(&p);
@@ -215,7 +228,12 @@ mod tests {
         p.set(&layer, "locked", Value::Bool(true));
         assert_eq!(frames(&p), None);
         p.set(&layer, "locked", Value::Bool(false));
-        assert_eq!(frames(&p), Some(3));
+        assert_eq!(frames(&p), Some(vec![0, 1, 2]));
         assert!(!running());
+
+        // A layer moved meanwhile takes them along.
+        let _worker = analyze(&p);
+        p.set(&layer, "start_time", Value::Time(Time(100)));
+        assert_eq!(frames(&p), Some(vec![100, 101, 102]));
     }
 }
