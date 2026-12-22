@@ -1,10 +1,11 @@
 //! Opt-in test adapter. Each logical filesystem call pays one round trip,
 //! even if the OS serves it from cache. Seeking a handle is local.
+use std::collections::BTreeMap;
 pub use std::fs::*;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{
-    OnceLock,
+    Mutex, OnceLock,
     atomic::{AtomicU64, Ordering},
 };
 
@@ -39,9 +40,52 @@ macro_rules! delayed {
         pub(super) fn $name(p:impl AsRef<Path>)->io::Result<$out>{delay();std::fs::$name(p)}
     )*}
 }
-delayed!(read_dir:ReadDir,metadata:Metadata,symlink_metadata:Metadata,read:Vec<u8>,remove_dir:(),create_dir:(),remove_file:());
+delayed!(read_dir:ReadDir,metadata:Metadata,symlink_metadata:Metadata,remove_dir:(),create_dir:(),remove_file:());
+// Simulate a server refusing to replace an open file, even if the local
+// OS permits renames. Track the entire read round trip (or handle lifetime).
+static READERS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
+
+#[derive(Debug)]
+pub(super) struct Reader(PathBuf);
+
+impl Reader {
+    pub(super) fn hold(path: &Path) -> Self {
+        *READERS.lock().unwrap().entry(path.to_owned()).or_default() += 1;
+        Self(path.to_owned())
+    }
+    fn open(path: &Path) -> Option<Self> {
+        static BLOCK: OnceLock<bool> = OnceLock::new();
+        (*BLOCK.get_or_init(|| std::env::var_os("BAE_TEST_NAS_SHARE_CONFLICT").is_some())
+            && matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("presence" | "live")
+            ))
+        .then(|| Self::hold(path))
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        let mut readers = READERS.lock().unwrap();
+        let n = readers.get_mut(&self.0).unwrap();
+        *n -= 1;
+        if *n == 0 {
+            readers.remove(&self.0);
+        }
+    }
+}
+
+pub(super) fn read(p: impl AsRef<Path>) -> io::Result<Vec<u8>> {
+    let _guard = Reader::open(p.as_ref());
+    delay();
+    std::fs::read(p)
+}
+
 pub(super) fn rename(a: impl AsRef<Path>, b: impl AsRef<Path>) -> io::Result<()> {
     delay();
+    if READERS.lock().unwrap().contains_key(b.as_ref()) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
     std::fs::rename(a, b)
 }
 pub(super) fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<()> {
@@ -50,53 +94,67 @@ pub(super) fn write(p: impl AsRef<Path>, bytes: impl AsRef<[u8]>) -> io::Result<
 }
 
 #[derive(Debug)]
-pub(crate) struct File(std::fs::File);
+pub(crate) struct File {
+    inner: std::fs::File,
+    _reader: Option<Reader>,
+}
 impl File {
+    #[cfg(test)]
+    pub(super) fn options() -> std::fs::OpenOptions {
+        std::fs::File::options()
+    }
     pub(super) fn open(p: impl AsRef<Path>) -> io::Result<Self> {
         delay();
-        std::fs::File::open(p).map(Self)
+        let guard = Reader::open(p.as_ref());
+        std::fs::File::open(p).map(|f| Self {
+            inner: f,
+            _reader: guard,
+        })
     }
     pub(super) fn create(p: impl AsRef<Path>) -> io::Result<Self> {
         delay();
-        std::fs::File::create(p).map(Self)
+        std::fs::File::create(p).map(|f| Self {
+            inner: f,
+            _reader: None,
+        })
     }
     pub(super) fn metadata(&self) -> io::Result<Metadata> {
         delay();
-        self.0.metadata()
+        self.inner.metadata()
     }
     pub(super) fn set_len(&self, n: u64) -> io::Result<()> {
         delay();
-        self.0.set_len(n)
+        self.inner.set_len(n)
     }
 }
 impl std::ops::Deref for File {
     type Target = std::fs::File;
     fn deref(&self) -> &Self::Target {
-        &self.0
+        &self.inner
     }
 }
 impl Read for File {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         delay();
-        self.0.read(buf)
+        self.inner.read(buf)
     }
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
         delay();
-        self.0.read_to_end(buf)
+        self.inner.read_to_end(buf)
     }
 }
 impl Write for File {
     fn write(&mut self, b: &[u8]) -> io::Result<usize> {
         delay();
-        self.0.write(b)
+        self.inner.write(b)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.0.flush()
+        self.inner.flush()
     }
 }
 impl Seek for File {
     fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
-        self.0.seek(pos)
+        self.inner.seek(pos)
     }
 }
 pub(super) struct OpenOptions(std::fs::OpenOptions);
@@ -112,6 +170,9 @@ impl OpenOptions {
     options!(read, write, create, create_new, truncate, append);
     pub(super) fn open(&self, p: impl AsRef<Path>) -> io::Result<File> {
         delay();
-        self.0.open(p).map(File)
+        self.0.open(p).map(|f| File {
+            inner: f,
+            _reader: None,
+        })
     }
 }

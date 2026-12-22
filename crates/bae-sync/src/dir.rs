@@ -1033,7 +1033,15 @@ impl DirTransport {
         use notify::{RecursiveMode, Watcher};
         let wake = self.wake.clone();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if res.is_ok() {
+            // The motion reader follows its own handles. A full directory
+            // scan on each cursor sample would swamp a network share.
+            if let Ok(event) = res
+                && (event.paths.is_empty()
+                    || event
+                        .paths
+                        .iter()
+                        .any(|p| p.extension().and_then(|s| s.to_str()) != Some(live::LIVE_EXT)))
+            {
                 wake.store(true, Ordering::Relaxed);
             }
         });
@@ -1274,7 +1282,7 @@ impl DirTransport {
                         ..
                     } = &msg
                 {
-                    live.peer(&path, *seq);
+                    live.peer(&path, client.clone(), *seq);
                 }
                 self.inbox.push_back(msg);
             }
@@ -4345,7 +4353,7 @@ mod tests {
         const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
         // Open like that program, and close again after a moment.
         fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
-            let f = OpenOptions::new()
+            let f = std::fs::OpenOptions::new()
                 .read(true)
                 .share_mode(share)
                 .open(path)
@@ -4408,7 +4416,7 @@ mod tests {
         drain(&mut t);
         t.send(updates(&b.v1, &b.snap1)).unwrap();
         let path = t.log_path(&root());
-        let held = OpenOptions::new()
+        let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0x1)
             .open(&path)

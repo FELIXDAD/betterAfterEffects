@@ -306,9 +306,13 @@ fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64)
     let mut pumps = Vec::new();
     let mut pointer = None;
     let mut delivered = 0;
+    let mut last = None;
+    let mut gap = Duration::ZERO;
     let start = Instant::now();
     let mut ops = 0;
-    for i in 0..840 {
+    let seconds = 20;
+    let frames = 120 + seconds * 60;
+    for i in 0..frames {
         let now = Instant::now();
         if i == 120 {
             ops = bae_sync::test_file_operations();
@@ -388,17 +392,21 @@ fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64)
             value(a, path)
         };
         if got > seen {
+            let received = Instant::now();
             if i >= 120 {
+                gap = gap.max(received.duration_since(last.unwrap_or(times[120])));
                 latency.push(ms(times[got - 2]));
                 delivered += 1;
             }
+            last = Some(received);
             seen = got;
         }
         std::thread::sleep(
             (start + TICK * (i + 1) as u32).saturating_duration_since(Instant::now()),
         );
     }
-    let ops = (bae_sync::test_file_operations() - ops) as f64 / 12.;
+    gap = gap.max(last.unwrap_or(times[120]).elapsed());
+    let ops = (bae_sync::test_file_operations() - ops) as f64 / seconds as f64;
     latency.sort_by(f64::total_cmp);
     pumps.sort_by(f64::total_cmp);
     let p95 = |v: &[f64]| {
@@ -407,8 +415,8 @@ fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64)
             .unwrap_or_default()
     };
     eprintln!(
-        "CADENCE pointer={pointer_ms} delivered={delivered} rate={:.2} p95={:.2} max={:?} ops={ops:.1} pump={:.3}",
-        delivered as f64 / 12.,
+        "CADENCE pointer={pointer_ms} delivered={delivered} rate={:.2} p95={:.2} max={:?} gap={gap:?} ops={ops:.1} pump={:.3}",
+        delivered as f64 / seconds as f64,
         p95(&latency),
         latency.last(),
         p95(&pumps)
@@ -416,7 +424,7 @@ fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64)
     let end = Instant::now();
     if live {
         assert_eq!(value(a, path), 1);
-        drag(b, path, 841, 9);
+        drag(b, path, frames + 1, 9);
         let mut release = sent.unwrap().0;
         release.extra.remove("preview");
         b.sharing_mut()
@@ -425,7 +433,7 @@ fn cadence(a: &mut Document, b: &mut Document, path: &PrimPath, pointer_ms: u64)
             .unwrap()
             .set_presence(release);
     }
-    while value(a, path) != 841 {
+    while value(a, path) != frames + 1 {
         assert!(end.elapsed() < Duration::from_secs(60));
         a.pump_sync();
         b.pump_sync();
