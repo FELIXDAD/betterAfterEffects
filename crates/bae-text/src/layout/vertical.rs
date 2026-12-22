@@ -1,6 +1,13 @@
 //! Vertical-rl composition. Parley supplies font fallback, styled glyph clusters
 //! and hard breaks. Columns wrap at Unicode line-break opportunities, using the
 //! vertical advances of the shaped glyphs and an indivisible cell for tate-chu-yoko.
+//!
+//! Where AE 26.2.1 puts them (`sourceRectAtTime`): upright characters are
+//! centred on the column; a sideways letter has the middle of its font's
+//! capitals (half the height of `H`) there. The first column of a box is as far
+//! from its edge as the ascenders (`d`) then reach, and a column shows while
+//! 0.45 of them still fit on its other side. Horizontal Scale is the screen's
+//! horizontal one for sideways letters too.
 use super::*;
 use bae_model::BaselineDirection;
 use icu_properties::{CodePointMapData, props::VerticalOrientation};
@@ -15,13 +22,23 @@ fn orientation(c: char) -> VerticalOrientation {
     CodePointMapData::<VerticalOrientation>::new().get(c)
 }
 
+/// How much of the ascenders' height has to fit to the left of a column.
+const FITS: f64 = 0.45;
+
+/// Lengths at the character's size, without its scales.
 #[derive(Clone, Copy)]
 struct Metrics {
     rotate: bool,
     word_char: bool,
     combine: bool,
     em: f64,
-    ascent: f64,
+    /// Horizontal and Vertical Scale as factors.
+    scale: [f64; 2],
+    /// Half the height of the font's capitals: a sideways baseline is as far
+    /// to the left of the column's centre.
+    middle: f64,
+    /// The height of the font's ascenders.
+    ascender: f64,
     advance: f64,
     origin_y: f64,
     spacing: f64,
@@ -32,6 +49,9 @@ struct Cell {
     chars: Range<usize>,
     advance: f64,
     em: f64,
+    /// How far it reaches to the right of the column's centre.
+    right: f64,
+    ascender: f64,
     leading: f64,
     trailing: f64,
     break_before: bool,
@@ -50,6 +70,11 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
             .next()
             .unwrap_or(' ')
     };
+    apple_vertical_forms(&mut layout.runs, |i| {
+        let c = &layout.chars[i];
+        doc.style_at(c.source.start).baseline_direction != BaselineDirection::TateChuYoko
+            && vertical_forms(first(c))
+    });
     let metrics = cluster_metrics(layout, doc, first);
     let mut placements = vec![(Affine::IDENTITY, Vec2::ZERO); layout.chars.len()];
     let mut visible = 0;
@@ -98,15 +123,17 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
             } else {
                 0.
             };
+            let widest = |side: fn(&Cell) -> f64| {
+                let drawn = |c: &&Cell| layout.chars[c.chars.start].kind != CharKind::LineBreak;
+                group.iter().filter(drawn).map(side).reduce(f64::max)
+            };
+            let right = widest(|c| c.right).unwrap_or(em / 2.);
+            let left = widest(|c| c.ascender).unwrap_or(em) * FITS;
             let column = layout.lines.last().map_or_else(
-                || layout.box_rect.map_or(0., |r| r.x1 - em / 2.),
+                || layout.box_rect.map_or(0., |r| r.x1 - right),
                 |l| l.baseline - leading,
             ) - gap;
-            if layout
-                .box_rect
-                .is_some_and(|r| column - em / 2. < r.x0 - 1e-6)
-                && !layout.lines.is_empty()
-            {
+            if layout.box_rect.is_some_and(|r| column - left < r.x0 - 1e-6) {
                 layout.overset = true;
                 break;
             }
@@ -182,6 +209,41 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
     place_glyphs(layout, &placements);
 }
 
+/// Vertical forms of the characters `upright` holds for, in fonts that have them
+/// in Apple's `morx` table alone (STHeiti): shaping applies those to vertical
+/// lines only, and these are shaped horizontally.
+fn apple_vertical_forms(runs: &mut [GlyphRun], upright: impl Fn(usize) -> bool) {
+    use skrifa::raw::tables::morx::SubtableKind;
+    for run in runs {
+        let Ok(font) = skrifa::FontRef::from_index(run.font.data.as_ref(), run.font.index) else {
+            continue;
+        };
+        let (Err(_), Ok(morx)) = (font.gsub(), font.morx()) else {
+            continue;
+        };
+        let forms: Vec<_> = morx
+            .chains()
+            .iter()
+            .flatten()
+            .flat_map(|chain| chain.subtables().iter())
+            .flatten()
+            .filter(|t| t.is_vertical() && !t.is_all_directions())
+            .filter_map(|t| match t.kind() {
+                Ok(SubtableKind::NonContextual(forms)) => Some(forms),
+                _ => None,
+            })
+            .collect();
+        for g in run.glyphs.iter_mut().filter(|g| upright(g.char_index)) {
+            for forms in &forms {
+                let form = u16::try_from(g.id).ok().and_then(|id| forms.value(id).ok());
+                if let Some(form) = form.filter(|form| *form != 0) {
+                    g.id = form.into();
+                }
+            }
+        }
+    }
+}
+
 fn cluster_metrics(
     layout: &TextLayout,
     doc: &TextDocument,
@@ -205,8 +267,11 @@ fn cluster_metrics(
                     && c.kind != CharKind::LineBreak
                     && style.baseline_direction == BaselineDirection::TateChuYoko,
                 em,
-                ascent: em * 0.8,
-                origin_y: em * 0.8,
+                scale: [style.horizontal_scale, style.vertical_scale]
+                    .map(|v| (v / 100.).clamp(0.01, 100.)),
+                middle: em * 0.36,
+                ascender: em * 0.72,
+                origin_y: em * 0.86,
                 advance: em,
                 spacing: spacing(style),
                 leading: style
@@ -226,34 +291,43 @@ fn cluster_metrics(
             .map(|&v| NormalizedCoord::from_bits(v))
             .collect();
         let location = LocationRef::new(&coords);
-        let size = Size::new(run.em);
-        let fm = font.metrics(size, location);
-        let units = f64::from(run.em) / f64::from(fm.units_per_em.max(1));
-        let gm = font.glyph_metrics(size, location);
+        // In font units, for the size of each character.
+        let fm = font.metrics(Size::unscaled(), location);
+        let gm = font.glyph_metrics(Size::unscaled(), location);
         let cmap = font.charmap();
+        let height = |letter: char| {
+            let bounds = cmap.map(letter).and_then(|id| gm.bounds(id));
+            bounds.map(|b| f64::from(b.y_max)).filter(|h| *h > 0.)
+        };
+        let ascent = f64::from(fm.ascent);
+        let ascender = height('d').unwrap_or(ascent);
+        let capitals = height('H').or_else(|| fm.cap_height.map(f64::from));
+        let middle = capitals.unwrap_or(ascent * 0.8) / 2.;
         let vorg = font.vorg().ok();
         let vmtx = font.vmtx().ok();
         for group in run.glyphs.chunk_by(|a, b| a.char_index == b.char_index) {
             let g = group[0];
             let id = GlyphId::new(g.id);
             let m = &mut metrics[g.char_index];
+            let units = m.em / f64::from(fm.units_per_em.max(1));
             let ch = first(&layout.chars[g.char_index]);
             if orientation(ch) == VerticalOrientation::TransformedRotated
                 && cmap.map(ch) != Some(id)
             {
                 m.rotate = false;
             }
-            m.ascent = f64::from(fm.ascent);
+            m.middle = middle * units;
+            m.ascender = ascender * units;
             m.origin_y = vorg
                 .as_ref()
-                .map(|v| f64::from(v.vertical_origin_y(id)) * units)
+                .map(|v| f64::from(v.vertical_origin_y(id)))
                 .or_else(|| {
                     Some(
                         f64::from(gm.bounds(id)?.y_max)
-                            + f64::from(vmtx.as_ref()?.side_bearing(id)?) * units,
+                            + f64::from(vmtx.as_ref()?.side_bearing(id)?),
                     )
                 })
-                .unwrap_or((m.em + f64::from(fm.ascent + fm.descent)) * 0.5);
+                .map_or(m.em / 2. + m.middle, |y| y * units);
             if let Some(advance) = vmtx.as_ref().and_then(|v| v.advance(id)) {
                 m.advance = f64::from(advance) * units;
             }
@@ -292,16 +366,22 @@ fn make_cells(
         let advance = if c.kind == CharKind::LineBreak {
             0.
         } else if m.combine {
-            em + trailing
+            em * m.scale[1] + trailing
         } else if m.rotate {
-            c.advance
+            // Shaped at the horizontal scale, along the column now.
+            (c.advance - m.spacing) * m.scale[1] / m.scale[0] + trailing
         } else {
-            m.advance + trailing
+            m.advance * m.scale[1] + trailing
         };
         cells.push(Cell {
             chars: begin..i,
             advance,
             em,
+            right: group
+                .iter()
+                .map(|m| m.ascender - m.middle)
+                .fold(0., f64::max),
+            ascender: group.iter().map(|m| m.ascender).fold(0., f64::max),
             leading,
             trailing,
             word_char: m.word_char,
@@ -373,12 +453,7 @@ fn place_cell(
         .map(|c| c.advance)
         .sum::<f64>()
         - cell.trailing;
-    let scale = if combined && natural > cell.em {
-        cell.em / natural
-    } else {
-        1.
-    };
-    let mut left = column - natural * scale / 2.;
+    let mut left = column - natural / 2.;
     for i in cell.chars.clone() {
         let c = &mut chars[i];
         let m = metrics[i];
@@ -386,25 +461,27 @@ fn place_cell(
         let shift = old_baseline - old.y;
         let center = column + shift;
         let ink_width = (c.advance - m.spacing).max(0.);
+        let [h, v] = m.scale;
         let (basis, origin) = if combined {
-            let origin = Point::new(left + shift, y + (cell.em - m.em) / 2. + m.origin_y);
-            c.origin = Point::new(left + shift, y + cell.em / 2.);
-            c.advance *= scale;
+            let down = ((cell.em - m.em) / 2. + m.origin_y) * v;
+            let origin = Point::new(left + shift, y + down);
+            c.origin = Point::new(left + shift, y + cell.em * v / 2.);
             left += c.advance;
             c.combined_em = Some(cell.em);
-            (Affine::scale_non_uniform(scale, 1.), origin)
+            (Affine::IDENTITY, origin)
         } else {
             c.origin = Point::new(center, y);
             c.advance = cell.advance;
             if m.rotate {
+                // Its two scales change places with its sides.
                 (
-                    Affine::new([0., 1., -1., 0., 0., 0.]),
-                    Point::new(center - m.ascent + m.em / 2., y),
+                    Affine::new([0., v / h, -h / v, 0., 0., 0.]),
+                    Point::new(center - m.middle * h, y),
                 )
             } else {
                 (
                     Affine::IDENTITY,
-                    Point::new(center - ink_width / 2., y + m.origin_y),
+                    Point::new(center - ink_width / 2., y + m.origin_y * v),
                 )
             }
         };
