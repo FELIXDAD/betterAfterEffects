@@ -1,8 +1,8 @@
 //! AE's Paint effect (`ADBE Paint`): the Brush, Clone Stamp and Eraser strokes
 //! painted in the Layer panel. The comp conversion hands over the strokes
 //! visible at the frame (`bae_render::paint`); each is a row of brush dabs
-//! along its path. All of them go on in one pass, newest on top, split only
-//! where the Clone Stamp needs another image to read.
+//! along its path. All of them go on in one pass, newest on top, split where
+//! the Clone Stamp needs another image to read, and in very heavy paintings.
 
 use std::hash::Hasher as _;
 use std::ops::Range;
@@ -12,7 +12,7 @@ use bae_gpu::wgpu::{self, util::DeviceExt};
 use bae_model::Time;
 use bae_model::Value;
 use bae_render::effect::LayerDependency;
-use bae_render::paint::{self, CloneTime, Erase, Stroke, Tool};
+use bae_render::paint::{self, CloneTime, Dab, Erase, Stroke, Tool};
 use bae_render::{EffectParams, GpuImage, IRect, RenderError};
 use glam::{DMat2, DVec2, IVec2};
 use parking_lot::Mutex;
@@ -37,6 +37,10 @@ const SILHOUETTE_LUMA: u32 = 100;
 /// Bytes of a stroke and of a dab in the shader's buffers.
 const STROKE: usize = 64;
 const DAB: usize = 64;
+/// The most dabs of one pass, and entries of its tiles (a dab in each tile it
+/// reaches): the buffers stay well within every GPU's limit, and a pass short.
+const PASS_DABS: usize = 1 << 19;
+const PASS_ENTRIES: usize = 1 << 22;
 
 /// The edge of a dab `radius` grid pixels wide, as AE 26.2.1's stamps have
 /// it (measured from 1 to 120 px brushes).
@@ -124,6 +128,8 @@ struct Geometry {
     strokes: Vec<u8>,
     dabs: Vec<u8>,
     tiles: Vec<Vec<u32>>,
+    /// The dabs in all tiles, counted.
+    entries: usize,
     columns: u32,
     roi: IRect,
 }
@@ -139,6 +145,7 @@ impl Geometry {
             strokes: Vec::new(),
             dabs: Vec::new(),
             tiles: vec![Vec::new(); (columns * rows) as usize],
+            entries: 0,
             columns,
             roi,
         }
@@ -148,7 +155,7 @@ impl Geometry {
     fn add(&mut self, s: &Stroke, grid: f64) {
         let index = (self.strokes.len() / STROKE) as u32;
         let first = self.dabs.len();
-        for dab in s.dabs() {
+        for dab in self.affordable(s, grid) {
             let brush = s.brush(dab.roundness);
             // Collapsed to nothing (a scale of 0).
             if brush.determinant().abs() < 1e-9 {
@@ -199,17 +206,58 @@ impl Geometry {
         self.strokes.extend(bytes([origin.x, origin.y, 0.0, 0.0]));
     }
 
+    /// Whether another stroke would better go into a pass of its own.
+    fn full(&self) -> bool {
+        self.dabs.len() / DAB > PASS_DABS || self.entries > PASS_ENTRIES
+    }
+
+    /// The dabs of `s`, further apart where a huge brush with a tiny step
+    /// would fill more tiles than a pass has room for.
+    fn affordable(&self, s: &Stroke, grid: f64) -> Vec<Dab> {
+        let mut dabs = s.dabs();
+        let mut apart = 0.0;
+        for _ in 0..4 {
+            let entries: f64 = dabs.iter().map(|d| self.tiles_of(s, d, grid)).sum();
+            let over = entries / PASS_ENTRIES as f64;
+            if over <= 1.0 {
+                break;
+            }
+            let steps = dabs.windows(2).map(|d| d[0].center.distance(d[1].center));
+            let mean = steps.sum::<f64>() / (dabs.len() - 1).max(1) as f64;
+            apart = mean.max(apart) * over * 1.1;
+            dabs = s.dabs_apart(apart);
+        }
+        dabs
+    }
+
+    /// About how many tiles `dab` is put in.
+    fn tiles_of(&self, s: &Stroke, dab: &Dab, grid: f64) -> f64 {
+        let center = s.transform.transform_point2(dab.center) / grid;
+        let edge = Edge::new(dab.radius / grid, s.hardness);
+        let reach = edge.reach(largest(s.brush(dab.roundness)));
+        self.range(center, reach).map_or(0.0, |(lo, hi)| {
+            let size = hi - lo + IVec2::ONE;
+            f64::from(size.x) * f64::from(size.y)
+        })
+    }
+
+    /// The first and the last tile around `center`, `reach` pixels each way.
+    fn range(&self, center: DVec2, reach: f64) -> Option<(IVec2, IVec2)> {
+        let origin = DVec2::new(f64::from(self.roi.x0), f64::from(self.roi.y0));
+        let rows = self.tiles.len() as i32 / self.columns.max(1) as i32;
+        let at = |p: DVec2| ((p - origin) / f64::from(TILE)).floor().as_ivec2();
+        let lo = at(center - reach).max(IVec2::ZERO);
+        let hi = at(center + reach).min(IVec2::new(self.columns as i32 - 1, rows - 1));
+        (center.is_finite() && lo.x <= hi.x && lo.y <= hi.y).then_some((lo, hi))
+    }
+
     /// Puts dab `n` in the tiles it can reach; whether there are any.
     fn bin(&mut self, n: u32, center: DVec2, reach: f64) -> bool {
         let tile = f64::from(TILE);
         let origin = DVec2::new(f64::from(self.roi.x0), f64::from(self.roi.y0));
-        let rows = self.tiles.len() as i32 / self.columns.max(1) as i32;
-        let at = |p: DVec2| ((p - origin) / tile).floor().as_ivec2();
-        let lo = at(center - reach).max(IVec2::ZERO);
-        let hi = at(center + reach).min(IVec2::new(self.columns as i32 - 1, rows - 1));
-        if lo.x > hi.x || lo.y > hi.y {
+        let Some((lo, hi)) = self.range(center, reach) else {
             return false;
-        }
+        };
         let mut any = false;
         for y in lo.y..=hi.y {
             for x in lo.x..=hi.x {
@@ -217,6 +265,7 @@ impl Geometry {
                 let nearest = center.clamp(corner, corner + tile);
                 if nearest.distance_squared(center) <= reach * reach {
                     self.tiles[(y * self.columns as i32 + x) as usize].push(n);
+                    self.entries += 1;
                     any = true;
                 }
             }
@@ -233,7 +282,7 @@ fn largest(m: DMat2) -> f64 {
     ((sum + (sum * sum - 4.0 * det * det).max(0.0).sqrt()) / 2.0).sqrt()
 }
 
-/// A batch on the GPU: its dabs, strokes and the dabs of each tile.
+/// One pass on the GPU: its dabs, strokes and the dabs of each tile.
 struct Buffers {
     dabs: wgpu::Buffer,
     strokes: wgpu::Buffer,
@@ -242,7 +291,7 @@ struct Buffers {
 }
 
 impl Buffers {
-    /// `None`: nothing of the batch is in its rectangle.
+    /// `None`: nothing of the pass is in its rectangle.
     fn new(rt: &gpu::Runtime, batch: Geometry) -> Result<Option<Self>, RenderError> {
         if batch.strokes.is_empty() {
             return Ok(None);
@@ -280,7 +329,7 @@ impl Buffers {
 /// The batches laid out last: strokes that do not change from frame to frame
 /// (most) are laid out once.
 #[derive(Default)]
-pub(super) struct Laid(Mutex<Vec<(Key, Option<Arc<Buffers>>)>>);
+pub(super) struct Laid(Mutex<Vec<(Key, Arc<[Buffers]>)>>);
 
 /// Which strokes (a hash of all the effect's, and the batch's range), where.
 struct Key {
@@ -299,8 +348,8 @@ impl Laid {
         &self,
         rt: &Arc<gpu::Runtime>,
         key: Key,
-        lay: impl FnOnce() -> Geometry,
-    ) -> Result<Option<Arc<Buffers>>, RenderError> {
+        lay: impl FnOnce() -> Vec<Geometry>,
+    ) -> Result<Arc<[Buffers]>, RenderError> {
         let mut laid = self.0.lock();
         let same = |k: &Key| {
             k.runtime.ptr_eq(&key.runtime)
@@ -315,7 +364,10 @@ impl Laid {
         }
         // Other frames may be laid out meanwhile.
         drop(laid);
-        let buffers = Buffers::new(rt, lay())?.map(Arc::new);
+        let passes = lay().into_iter();
+        let buffers: Arc<[Buffers]> = passes
+            .filter_map(|pass| Buffers::new(rt, pass).transpose())
+            .collect::<Result<_, _>>()?;
         let mut laid = self.0.lock();
         if laid.len() >= Self::KEPT {
             laid.remove(0);
@@ -383,28 +435,40 @@ pub(super) fn render(
             roi,
         };
         let buffers = laid.get(&rt, key, || {
-            let mut geometry = Geometry::new(roi);
-            for i in &batch {
-                geometry.add(&strokes[*i], grid);
-            }
-            geometry
+            lay(batch.iter().map(|i| &strokes[*i]), grid, roi)
         })?;
-        if let Some(buffers) = buffers {
-            // No source: this layer, with the paint so far.
-            let source = source.unwrap_or_else(|| image.clone());
-            image = draw(ctx, p, [&image, input, &source], &buffers, roi)?;
+        // No source: this layer, with the paint so far.
+        let source = source.unwrap_or_else(|| image.clone());
+        for pass in buffers.iter() {
+            image = draw(ctx, p, [&image, input, &source], pass, roi)?;
         }
     }
     Ok(image)
 }
 
-/// `image` with a batch of strokes on it; `original` is the layer before any
+/// The passes `strokes` are drawn in: one, unless there are very many dabs.
+/// An eraser of the last stroke stays in the pass of that stroke.
+fn lay<'a>(strokes: impl Iterator<Item = &'a Stroke>, grid: f64, roi: IRect) -> Vec<Geometry> {
+    let mut passes = vec![Geometry::new(roi)];
+    for s in strokes {
+        let with_last = s.tool == Tool::Eraser && s.erase == Erase::LastStroke;
+        if !with_last && passes.last().is_some_and(Geometry::full) {
+            passes.push(Geometry::new(roi));
+        }
+        if let Some(pass) = passes.last_mut() {
+            pass.add(s, grid);
+        }
+    }
+    passes
+}
+
+/// `image` with a pass of strokes on it; `original` is the layer before any
 /// paint, `source` what the Clone Stamp reads.
 fn draw(
     target: &mut dyn EffectTarget,
     p: &EffectParams<'_>,
     [image, original, source]: [&GpuImage; 3],
-    batch: &Buffers,
+    pass: &Buffers,
     roi: IRect,
 ) -> Result<GpuImage, RenderError> {
     let grid = image_grid::grid_scale(p, image);
@@ -416,7 +480,7 @@ fn draw(
     image_grid::image_coords(&mut u, 32, original, grid);
     image_grid::image_coords(&mut u, 64, source, grid);
     u.i32s(96, &image_grid::rect4(roi))
-        .u32(112, batch.columns)
+        .u32(112, pass.columns)
         .u32(116, u32::from(p.float));
     let offset = gpu::push_uniform(&rt, &u);
     let group = rt.bind_group(
@@ -425,9 +489,9 @@ fn draw(
             Resource::Uniform,
             Resource::View(&image.view),
             Resource::View(&out.view),
-            Resource::Buffer(&batch.dabs),
-            Resource::Buffer(&batch.bins),
-            Resource::Buffer(&batch.strokes),
+            Resource::Buffer(&pass.dabs),
+            Resource::Buffer(&pass.bins),
+            Resource::Buffer(&pass.strokes),
             Resource::View(&original.view),
             Resource::View(&source.view),
         ],
@@ -526,6 +590,55 @@ mod tests {
                 assert!(end <= edge.reach(1.0), "{radius} {hardness}");
             }
         }
+    }
+
+    /// Very many strokes go in several passes, each within the limits; a
+    /// huge brush with a tiny step lays fewer dabs; a last-stroke eraser
+    /// stays with its stroke.
+    #[test]
+    fn heavy_paintings_take_several_passes() {
+        let line = |to: f64| bae_model::BezierPath {
+            vertices: vec![[0.0, 500.0], [to, 500.0]],
+            in_tangents: vec![[0.0; 2]; 2],
+            out_tangents: vec![[0.0; 2]; 2],
+            ..Default::default()
+        };
+        let roi = IRect::new(0, 0, 3840, 2160);
+        let fine = Stroke {
+            path: line(3800.0),
+            diameter: 4.0,
+            spacing: 0.01,
+            ..Default::default()
+        };
+        let one = lay([&fine].into_iter(), 1.0, roi);
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].dabs.len() / DAB, 15_200);
+        let mut many = vec![fine.clone(); 80];
+        many.push(Stroke {
+            tool: Tool::Eraser,
+            erase: Erase::LastStroke,
+            ..fine
+        });
+        let passes = lay(many.iter(), 1.0, roi);
+        let strokes: Vec<usize> = passes.iter().map(|p| p.strokes.len() / STROKE).collect();
+        assert_eq!(strokes.iter().sum::<usize>(), 81);
+        assert!(
+            strokes.len() > 1 && strokes.iter().all(|n| *n > 0),
+            "{strokes:?}"
+        );
+        for p in &passes {
+            assert!(p.dabs.len() / DAB <= PASS_DABS + 2 * 15_200);
+        }
+        let huge = Stroke {
+            path: line(3800.0),
+            diameter: 2000.0,
+            roundness: 0.01,
+            spacing: 0.01,
+            ..Default::default()
+        };
+        let passes = lay([&huge].into_iter(), 1.0, roi);
+        assert!(passes[0].entries <= PASS_ENTRIES + PASS_ENTRIES / 8);
+        assert!(passes[0].entries > PASS_ENTRIES / 4);
     }
 
     #[test]
