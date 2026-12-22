@@ -5814,3 +5814,31 @@ fn footage_without_a_file_goes_into_a_new_aep() {
     assert_eq!(again.assets.len(), report.assets.len());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// AE does not render an Invert without data of its own (and stops answering
+/// with a Color Stabilizer without): one added in BAE goes into an .aep with
+/// what a new one has in AE.
+#[test]
+fn effects_added_in_bae_have_the_data_ae_needs() {
+    let mut r = Run::new();
+    import_aep(&mut r, "t4");
+    let mut all = r.stage.traverse().into_iter();
+    let effect = all
+        .find(|p| r.value(p.as_str(), "match_name") == Some(Value::String("ADBE Invert".into())))
+        .unwrap();
+    assert!(r.value(effect.as_str(), "state").is_some());
+    let op = bae_model::Op::SetValue {
+        path: effect.clone(),
+        attr: "state".into(),
+        value: None,
+    };
+    r.stage
+        .transact(&r.author, "Edit", |tx| tx.apply(op))
+        .unwrap();
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let aes = ae_defs(&fixture_bytes("t4"));
+    let ours = bae_interop_ae::aep::encode(&doc, &aes).unwrap();
+    let mut new = b"sdat\0\0\x24\x20".to_vec();
+    new.resize(8 + 9248, 0);
+    assert_eq!(ours.windows(new.len()).filter(|w| *w == new).count(), 1);
+}

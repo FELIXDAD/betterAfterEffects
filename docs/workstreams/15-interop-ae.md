@@ -111,6 +111,8 @@ AE 工程能进来，也能回去。让团队里只用 AE 的人照常工作，�
 
 - AE 的序列数据：在 `.aep` 里是每个效果 `LIST sspc` 里的 `sdat`，紧跟在参数（`LIST tdgp`）后面、`pgui` 前面。读进效果的 `state`（`bae_model::effect::STATE_ATTR`），写回时原样写出，不看内容，装没装插件都一样；`.ffx` 预设也带。文件头 `EfdG` 里的定义也有一份，那是新建效果时的初值，不读。
 - AE 自带的色阶、曲线、发光、反转、自动对比度也有。它们只是缓存：在 BAE 里改了参数、旧数据照写，AE 26.2.1 的画面和不写时逐像素相同。
+- 有 6 个自带效果没有它不行（`write/effects.rs` 的 `new_state`）：颜色配置文件转换器一打开、颜色稳定器一渲染，AE 就卡死，OCIO 外观变换偶尔也会；反转、OCIO 显示变换、OCIO 颜色空间变换在不用 GPU 渲染时出不来画面。BAE 里新加的这几个效果写的是 AE 新建时的内容。其他自带效果和蓝宝石、Deep Glow 2、Glyph Flow 缺了没事，逐个试过，画面相同。
+- 在 AE 里比画面，只有这块数据不同的两个工程要先清缓存（`app.purge`），并且换成软件渲染（`project.gpuAccelType`）也比一次：AE 会把上一个工程的画面直接拿来用。
 - 用 CC Particle World、mocha AE、S_Glow、Deep Glow 2 做的工程在 AE 26.2.1 里核对过：打开、渲染、再存一次，数据逐字节不变。mocha AE 的编号每次打开都由插件换新，AE 自己存的文件也这样。
 - 效果上只给 BAE 自己用的属性（`aex:controls`，插件把哪些控件藏起来或变灰）要列进 `export.rs` 的 `kept_out_of_ae`，否则整个工程不能另存为 AE 项目。
 
