@@ -130,14 +130,10 @@ pub(crate) fn poll(ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         Ok(result) => result,
         Err(mpsc::TryRecvError::Empty) => {
             drop(state);
-            let modal = egui::Modal::new(egui::Id::new("locate-footage")).show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label(tr("Finding missing footage…"));
-                });
-                ui.button(tr("Cancel")).clicked()
-            });
-            if modal.inner || modal.should_close() {
+            let id = egui::Id::new("locate-footage");
+            let title = tr("Replace Footage File");
+            let text = tr("Finding missing footage…");
+            if bae_ui::dialog::busy(ctx, id, title, text, true) {
                 session.lock().locating = None;
             }
             ctx.request_repaint_after(Duration::from_millis(80));

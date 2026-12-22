@@ -1,5 +1,7 @@
 //! File Name and Location Templates for a single Output Module.
 use super::*;
+use bae_ui::dialog::{self, Outcome};
+use bae_ui::widgets::menu_dropdown;
 use chrono::{Datelike, Local, Timelike};
 
 const SIMPLE: &str = "[compName].[extension]";
@@ -211,94 +213,108 @@ impl Editor {
         let Some(module) = item.outputs.get_mut(self.index) else {
             return true;
         };
-        let mut close = false;
-        let popup = egui::Modal::new(ui.id().with("filename_template")).show(ui.ctx(), |ui| {
-            ui.heading(tr("File Name and Location Templates"));
-            let library = store.snapshot();
-            bae_ui::widgets::menu_button(ui, tr("Preset:"), |ui| {
-                for (title, p) in PRESETS.iter().map(|(n, p)| (tr(n), *p)).chain(
-                    library
-                        .iter()
-                        .flat_map(|l| l.names.iter().map(|(n, p)| (n.as_str(), p.as_str()))),
-                ) {
-                    if ui.radio(self.pattern == p, title).clicked() {
-                        self.pattern = p.to_owned();
-                        ui.close();
-                    }
+        let (ctx, id) = (ui.ctx(), ui.id().with("filename_template"));
+        let title = tr("File Name and Location Templates");
+        let library = store.snapshot();
+        let mut save = false;
+        let shown = dialog::window(ctx, id, title, |ui| {
+            dialog::tall(ui);
+            ui.set_width(520.0);
+            let labels = [tr("Preset:"), tr("Template:"), tr("Name:")];
+            let column = dialog::widest(ui, &labels);
+            let saved = library.iter().flat_map(|l| l.names.iter());
+            let presets: Vec<(&str, &str)> = PRESETS
+                .iter()
+                .map(|(name, pattern)| (tr(name), *pattern))
+                .chain(saved.map(|(name, pattern)| (name.as_str(), pattern.as_str())))
+                .collect();
+            dialog::row(ui, column, labels[0], |ui| {
+                let current = presets.iter().position(|(_, p)| *p == self.pattern);
+                let shown = current.map_or(tr("Custom"), |i| presets[i].0);
+                let names: Vec<_> = presets.iter().map(|(name, _)| Some(*name)).collect();
+                let width = ui.available_width();
+                let menu = id.with("preset");
+                if let Some(i) = menu_dropdown(ui, menu, shown, &names, width, labels[0]) {
+                    self.pattern = presets[i].1.to_owned();
                 }
             });
-            let edit = ui
-                .horizontal(|ui| {
-                    ui.label(tr("Template:"));
-                    ui.text_edit_singleline(&mut self.pattern)
-                })
-                .inner;
-            bae_ui::widgets::menu_button(ui, tr("Add Property..."), |ui| {
-                for property in PROPERTIES {
-                    if ui.button(format!("[{property}]")).clicked() {
-                        let selected = egui::TextEdit::load_state(ui.ctx(), edit.id)
-                            .and_then(|s| s.cursor.char_range());
-                        let idx = |n: usize| {
-                            self.pattern
-                                .char_indices()
-                                .nth(n)
-                                .map_or(self.pattern.len(), |(i, _)| i)
-                        };
-                        let (a, b) =
-                            selected.map_or((self.pattern.len(), self.pattern.len()), |r| {
-                                let [a, b] = r.sorted_cursors();
-                                (idx(a.index.into()), idx(b.index.into()))
-                            });
-                        self.pattern.replace_range(a..b, &format!("[{property}]"));
-                        ui.close();
-                    }
+            let edit = dialog::row(ui, column, labels[1], |ui| {
+                let width = ui.available_width();
+                ui.add(dialog::text_edit(&mut self.pattern, width))
+                    .labeled(egui::WidgetType::TextEdit, labels[1])
+            });
+            dialog::row(ui, column, "", |ui| {
+                let label = tr("Add Property...");
+                let properties: Vec<_> =
+                    PROPERTIES.iter().map(|p| Some(format!("[{p}]"))).collect();
+                let menu = id.with("property");
+                if let Some(i) = menu_dropdown(ui, menu, label, &properties, 180.0, label) {
+                    let property = properties[i].as_deref().unwrap_or_default();
+                    self.insert(ui.ctx(), edit.id, property);
                 }
             });
             let path = context.path(module, &self.pattern);
-            if let Some(path) = &path {
-                ui.label(path.display().to_string());
-            }
-            ui.horizontal(|ui| {
-                ui.label(tr("Name:"));
-                ui.text_edit_singleline(&mut self.name);
+            let example = path.as_ref().map(|p| p.display().to_string());
+            dialog::row(ui, column, "", |ui| {
+                let example = egui::RichText::new(example.unwrap_or_default());
+                ui.add(egui::Label::new(example.color(color::TEXT_DIM)).truncate());
+            });
+            let name = self.name.trim();
+            let free = !name.is_empty()
+                && !PRESETS
+                    .iter()
+                    .any(|(n, _)| name.eq_ignore_ascii_case(n) || name.eq_ignore_ascii_case(tr(n)))
+                && library
+                    .as_ref()
+                    .is_some_and(|l| !l.names.keys().any(|key| key.eq_ignore_ascii_case(name)));
+            dialog::row(ui, column, labels[2], |ui| {
+                let button = dialog::widest(ui, &[tr("Save")]) + 28.0;
+                let width = ui.available_width() - button - ui.spacing().item_spacing.x;
+                ui.add(dialog::text_edit(&mut self.name, width))
+                    .labeled(egui::WidgetType::TextEdit, labels[2]);
+                let enabled = path.is_some() && free;
+                let add = |ui: &mut egui::Ui| dialog::button(ui, tr("Save"), button);
+                save = dialog::enabled_ui(ui, enabled, add).clicked();
             });
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
-            ui.horizontal(|ui| {
-                if ui.button(tr("Cancel")).clicked() {
-                    close = true;
-                }
-                let name = self.name.trim();
-                let valid_name = !name.is_empty()
-                    && !PRESETS.iter().any(|(n, _)| {
-                        name.eq_ignore_ascii_case(n) || name.eq_ignore_ascii_case(tr(n))
-                    })
-                    && library
-                        .as_ref()
-                        .is_some_and(|l| !l.names.keys().any(|key| key.eq_ignore_ascii_case(name)));
-                if ui
-                    .add_enabled(path.is_some() && valid_name, egui::Button::new(tr("Save")))
-                    .clicked()
-                {
-                    match store.save(name, &Template::Filename(self.pattern.clone())) {
-                        Ok(()) => {
-                            context.apply(module, &self.pattern);
-                            close = true;
-                        }
-                        Err(e) => self.error = Some(e),
-                    }
-                }
-                if ui
-                    .add_enabled(path.is_some(), egui::Button::new(tr("OK")))
-                    .clicked()
-                {
-                    context.apply(module, &self.pattern);
-                    close = true;
-                }
-            });
+            dialog::buttons(ui, path.is_some())
         });
-        close || popup.should_close()
+        if save {
+            match store.save(self.name.trim(), &Template::Filename(self.pattern.clone())) {
+                Ok(()) => {
+                    context.apply(module, &self.pattern);
+                    return true;
+                }
+                Err(e) => self.error = Some(e),
+            }
+        }
+        match shown {
+            Some(Outcome::Ok) => {
+                context.apply(module, &self.pattern);
+                true
+            }
+            Some(Outcome::Cancel) => true,
+            None => dialog::closed_by_title_bar(ctx, id),
+            _ => false,
+        }
+    }
+
+    /// Puts `property` in the template: over what is selected in the field,
+    /// else at the end.
+    fn insert(&mut self, ctx: &egui::Context, field: egui::Id, property: &str) {
+        let end = self.pattern.len();
+        let at = |n: usize| {
+            let mut chars = self.pattern.char_indices();
+            chars.nth(n).map_or(end, |(i, _)| i)
+        };
+        let selected = egui::TextEdit::load_state(ctx, field).and_then(|s| s.cursor.char_range());
+        let (from, to) = selected.map_or((end, end), |range| {
+            let [from, to] = range.sorted_cursors();
+            (at(from.index.into()), at(to.index.into()))
+        });
+        self.pattern.replace_range(from..to, property);
     }
 }
 

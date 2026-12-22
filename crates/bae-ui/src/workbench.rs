@@ -240,10 +240,11 @@ impl Workbench {
         self
     }
 
-    /// Whether a modal dialog is open (naming a workspace, a module dialog, or
-    /// one of the host's). Hosts use it to disable the native menu bar, like AE.
+    /// Whether a modal dialog is open (naming or editing workspaces, a module
+    /// dialog, or one of the host's). Hosts use it to disable the native menu bar, like AE.
     pub fn modal_open(&self, resources: &bae_app::Resources) -> bool {
         self.dialogs.naming_workspace()
+            || self.dialogs.edit_open
             || self.external_modal
             || self.editor.open
             || self

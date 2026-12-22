@@ -273,6 +273,7 @@ impl CameraSettings {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
+        dialog::tall(ui);
         let (panel, _) = ui.allocate_exact_size(PANEL, Sense::hover());
         // Whole points, so the 1 pt lines stay crisp wherever the window is.
         let origin = panel.min.round();

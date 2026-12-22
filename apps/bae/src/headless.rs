@@ -275,7 +275,7 @@ fn render_offscreen(
                 }
                 continue;
             }
-            // `smoke.select{"layers":[...],"items":[...]}`: the selection a
+            // `smoke.select{"layers":[...],"keys":"...","items":[...]}`: the selection a
             // dialog works on (screenshots of Layer Settings and the like).
             if inv.id == "smoke.select" {
                 if let Some(session) = resources.get::<bae_ui_motion::SharedSession>() {
@@ -300,8 +300,23 @@ fn render_offscreen(
                             }
                         }
                     }
+                    // `"keys":"transform:position"`: that property's keyframes
+                    // on the layers (the keyframe dialogs).
+                    let mut keys = Vec::new();
+                    if let Some(attr) = inv.params["keys"].as_str() {
+                        for layer in &layers {
+                            let spec = bae_motion::query::attr_spec(document.stage(), layer, attr);
+                            let times = spec.iter().flat_map(|spec| spec.keyframes.keys());
+                            keys.extend(times.map(|time| bae_motion::KeyRef {
+                                path: layer.clone(),
+                                attr: attr.to_owned(),
+                                time: *time,
+                            }));
+                        }
+                    }
                     let mut s = session.lock();
                     s.selected_layers = layers;
+                    s.selected_keys = keys;
                     s.selected_items = paths("items");
                 }
                 continue;
