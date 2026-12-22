@@ -84,7 +84,7 @@ fn a_stroke_keeps_how_it_was_drawn() {
         view.value("timing").cloned()
     };
     let want = vec![0.0, 0.0, 0.75, 1.0, 1.0, 2.0];
-    assert_eq!(timing(json!([0.0, 0.3, 0.4])), Some(Value::FloatList(want)));
+    assert_eq!(timing(json!([0.0, 3.0, 4.0])), Some(Value::FloatList(want)));
     // Times of other points are left out.
     assert_eq!(timing(json!([0.0, 0.3])), None);
     assert_eq!(timing(json!([])), None);
