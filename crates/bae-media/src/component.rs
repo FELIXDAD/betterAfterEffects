@@ -197,6 +197,14 @@ impl Movie {
     }
 }
 impl MediaSource for Movie {
+    fn native_read_ahead(&self) -> u64 {
+        if self.queue.compact() {
+            0
+        } else {
+            LOOKAHEAD as u64
+        }
+    }
+
     fn conserve_memory(&mut self) -> Result<(), MediaError> {
         if self.queue.compact() {
             return Ok(());

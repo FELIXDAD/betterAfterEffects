@@ -144,6 +144,11 @@ pub trait MediaSource: Send {
     /// [`Self::decode_gpu`] there.
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError>;
 
+    /// Pictures queued by the decoder itself during sequential playback.
+    fn native_read_ahead(&self) -> u64 {
+        0
+    }
+
     /// Relinquish hardware surfaces and speculative buffers for the rest
     /// of this session. Sources without a decoder pool need no change.
     fn conserve_memory(&mut self) -> Result<(), MediaError> {

@@ -169,6 +169,7 @@ struct Session {
     decoded: AtomicI64,
     prefetching: AtomicBool,
     compact: AtomicBool,
+    native_ahead: u64,
     /// Last use, milliseconds after the library was created.
     used: AtomicU64,
     /// A read-ahead job runs on it.
@@ -196,6 +197,7 @@ impl Session {
             decoded: AtomicI64::new(NOT_ASKED),
             prefetching: AtomicBool::new(false),
             compact: AtomicBool::new(false),
+            native_ahead: decoder.native_read_ahead(),
             used: AtomicU64::new(now),
             reading_ahead: AtomicBool::new(false),
             interrupt: decoder.interrupt_handle(),
@@ -295,6 +297,17 @@ const REUSE_IDLE_MS: u64 = 250;
 /// the frames they decode stay cached until playback takes them (an evicted
 /// frame the decoder has passed costs a seek back).
 const READ_AHEAD_SHARE: u64 = 2;
+/// The component already queues native pictures. Do not advance its
+/// decoder into an undersized RGBA cache just to meet the two-picture
+/// minimum: eviction before display would force a seek on every frame.
+fn movie_lookahead(fitting: u64, ceiling: u64, native: u64) -> i64 {
+    match ceiling {
+        0 => 0,
+        u64::MAX => fitting.min(READ_AHEAD_FRAMES) as i64,
+        _ => fitting.clamp(2, READ_AHEAD_FRAMES).saturating_sub(native) as i64,
+    }
+}
+
 /// Most frames one read-ahead job keeps ahead of its playhead.
 const READ_AHEAD_FRAMES: u64 = 8;
 /// Largest step between two asked frames that still counts as playing on
@@ -493,7 +506,7 @@ impl QueueState {
         }
     }
 
-    fn replace(&mut self, jobs: Vec<FrameJob>, cache: &FrameCache) {
+    fn replace(&mut self, jobs: Vec<FrameJob>, cache: &FrameCache, constrained: bool) {
         self.budget = cache.stats().budget;
         self.visible_movies.clear();
         self.visible_movies.extend(
@@ -534,11 +547,17 @@ impl QueueState {
             self.previous.push(key);
             self.schedule(job, cache);
         }
-        remaining = remaining.min(self.budget / READ_AHEAD_SHARE);
-        if crate::memory::under_pressure() || crate::memory::decoder_pressure() != Pressure::Normal
-        {
-            streams.clear();
-        }
+        // The current budget already reflects system and GPU pressure.
+        // Let all streams request two frames before extending any one
+        // stream's horizon. No speculative job can exceed free space.
+        let pair = if constrained {
+            streams.iter().fold(0u64, |total, (job, ..)| {
+                total.saturating_add(job.output_bytes().saturating_mul(2))
+            })
+        } else {
+            0
+        };
+        remaining = remaining.min((self.budget / READ_AHEAD_SHARE).max(pair));
         for distance in 1..=READ_AHEAD_FRAMES as i64 {
             for (job, step, horizon) in &streams {
                 if distance > *horizon
@@ -655,7 +674,11 @@ fn guarded_decode<T>(
 impl DecodeQueue {
     fn submit(self: &Arc<Self>, library: &Arc<MediaLibrary>, jobs: Vec<FrameJob>) {
         let mut state = self.state.lock();
-        state.replace(jobs, &library.cache);
+        state.replace(
+            jobs,
+            &library.cache,
+            library.scale.ceiling.load(Ordering::Relaxed) < u64::MAX,
+        );
         // Reuse workers across layers. Hardware decoders separately
         // reserve their surfaces when the actual stream format is known.
         let cores = std::thread::available_parallelism().map_or(2, usize::from);
@@ -1471,7 +1494,15 @@ impl MediaLibrary {
             let share = self.cache.stats().budget / READ_AHEAD_SHARE;
             let allowance = share.saturating_mul(session.cost)
                 / self.load.load(Ordering::Relaxed).max(session.cost).max(1);
-            let count = (allowance / bytes).min(READ_AHEAD_FRAMES) as i64;
+            let count = movie_lookahead(
+                allowance / bytes.max(1),
+                self.scale.ceiling.load(Ordering::Relaxed),
+                if session.compact.load(Ordering::Relaxed) {
+                    0
+                } else {
+                    session.native_ahead
+                },
+            );
             if count == 0 {
                 session.reading_ahead.store(false, Ordering::Relaxed);
                 return Ok(frame);
@@ -1870,7 +1901,7 @@ fn least_recently_used(
 struct CacheScale {
     base: u64,
     seen: AtomicU64,
-    constrained: AtomicBool,
+    ceiling: AtomicU64,
 }
 
 impl CacheScale {
@@ -1878,13 +1909,17 @@ impl CacheScale {
         Arc::new(CacheScale {
             base: cache.stats().budget,
             seen: AtomicU64::new(crate::memory::epoch()),
-            constrained: AtomicBool::new(false),
+            ceiling: AtomicU64::new(u64::MAX),
         })
     }
 
     fn set_pressure(&self, cache: &FrameCache, pressure: Pressure) {
-        let constrained = pressure != Pressure::Normal;
-        if self.constrained.swap(constrained, Ordering::Relaxed) != constrained {
+        let ceiling = match pressure {
+            Pressure::Normal => u64::MAX,
+            Pressure::Warning => self.base / 4,
+            Pressure::Critical => 0,
+        };
+        if self.ceiling.swap(ceiling, Ordering::Relaxed) != ceiling {
             self.resize(cache);
         }
         self.apply(cache);
@@ -1892,11 +1927,7 @@ impl CacheScale {
 
     fn resize(&self, cache: &FrameCache) {
         let budget = crate::memory::scaled(self.base);
-        cache.set_budget(if self.constrained.load(Ordering::Relaxed) {
-            budget.min(self.base / 16)
-        } else {
-            budget
-        });
+        cache.set_budget(budget.min(self.ceiling.load(Ordering::Relaxed)));
     }
 
     fn apply(&self, cache: &FrameCache) {
@@ -2120,8 +2151,22 @@ mod tests {
         let cache = FrameCache::new(16 << 20);
         let scale = CacheScale::new(&cache);
         scale.set_pressure(&cache, Pressure::Warning);
-        assert_eq!(cache.stats().budget, 1 << 20);
+        assert_eq!(cache.stats().budget, 4 << 20);
+        let ceiling = scale.ceiling.load(Ordering::Relaxed);
+        assert_eq!(movie_lookahead(0, ceiling, 0), 2);
+        assert_eq!(movie_lookahead(1, ceiling, 2), 0);
+        assert_eq!(movie_lookahead(5, ceiling, 2), 3);
+        scale.set_pressure(&cache, Pressure::Critical);
+        assert_eq!(cache.stats().budget, 0);
+        assert_eq!(
+            movie_lookahead(5, scale.ceiling.load(Ordering::Relaxed), 0),
+            0
+        );
         scale.set_pressure(&cache, Pressure::Normal);
+        assert_eq!(
+            movie_lookahead(1, scale.ceiling.load(Ordering::Relaxed), 0),
+            1
+        );
         assert_eq!(cache.stats().budget, 16 << 20);
     }
 
@@ -2399,29 +2444,32 @@ mod tests {
             pixels: Vec::new(),
         };
         let mut state = QueueState::default();
-        state.replace(vec![job(1)], &cache);
-        state.replace(vec![job(2), job(2)], &cache);
+        state.replace(vec![job(1)], &cache, false);
+        state.replace(vec![job(2), job(2)], &cache, false);
         assert_eq!(state.pending[0].request.index, 2);
-        assert_eq!(
-            state.pending.len(),
-            if crate::memory::under_pressure() {
-                1
-            } else {
-                2
-            }
-        );
+        assert_eq!(state.pending.len(), 2);
         let (active, _) = state.take(Stage::Decode).unwrap();
         assert!(state.take(Stage::Decode).is_none());
-        state.replace(vec![job(1)], &cache);
+        state.replace(vec![job(1)], &cache, false);
         assert!(!state.wanted.contains(&active.key()));
         assert!(state.pending.iter().all(|j| j.request.index <= 1));
 
+        // With a three-frame budget, demand and the next two fit. A
+        // critical budget leaves no speculative work queued.
+        let reduced = FrameCache::new(bytes * 3);
+        let mut warning = QueueState::default();
+        warning.replace(vec![job(0)], &reduced, true);
+        warning.replace(vec![job(1)], &reduced, true);
+        assert_eq!(warning.pending.len(), 3);
+        reduced.set_budget(0);
+        warning.replace(vec![job(2)], &reduced, true);
+        assert!(warning.pending.is_empty());
         let large = FrameCache::new(1 << 20);
         let mut state = QueueState {
             readers: 1,
             ..QueueState::default()
         };
-        state.replace(vec![job(0)], &large);
+        state.replace(vec![job(0)], &large, false);
         assert!(state.take(Stage::Decode).is_none());
         let (first, _) = state.take(Stage::Read).unwrap();
         let input = file
@@ -2432,7 +2480,7 @@ mod tests {
             .unwrap();
         state.ready.push_back((first, input));
         assert!(state.working_bytes > 0);
-        state.replace(vec![job(5)], &large);
+        state.replace(vec![job(5)], &large, false);
         assert!(state.ready.is_empty() && state.running.is_empty());
         assert_eq!(state.working_bytes, 0);
 

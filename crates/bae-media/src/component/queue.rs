@@ -206,8 +206,8 @@ impl Queue {
             let current = state.head.expect("queued picture has a frame index");
             state.head = current.checked_add(1);
             if current == index {
-                // One random request alone does not establish playback.
-                if !continuing {
+                // A random seek and a compact session both stop at demand.
+                if !continuing || self.compact {
                     state.capacity = 0;
                 }
                 self.shared.wake.notify_one();
