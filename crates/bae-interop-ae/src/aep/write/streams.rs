@@ -772,7 +772,7 @@ fn shape(
     }
     let mut shape = Chunks::default();
     shape.leaf(b"shph", &header);
-    shape.grouped_records(8, 4, 3, &data);
+    shape.records(8, 4, &data);
     if let Some(t) = stroke {
         shape.list(b"pnts", super::paint::drawing(t, p));
     }
