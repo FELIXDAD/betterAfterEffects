@@ -5,6 +5,7 @@
 use std::ops::Range;
 
 use bae_anim::EvaluatedLayer;
+use bae_vector::variable_stroke::smallest_contour;
 use kurbo::{Affine, BezPath, Diagonal2, Join};
 
 use crate::fonts::FontSystem;
@@ -52,6 +53,68 @@ pub fn glyph_outlines(run: &GlyphRun) -> Vec<Option<BezPath>> {
             Some(Affine::translate((f64::from(g.x), f64::from(g.y))) * run.basis * path)
         })
         .collect()
+}
+
+/// `run` with one glyph only.
+pub(crate) fn run_of(run: &GlyphRun, glyph: crate::layout::PositionedGlyph) -> GlyphRun {
+    GlyphRun {
+        font: run.font.clone(),
+        normalized_coords: run.normalized_coords.clone(),
+        glyphs: vec![glyph],
+        ..*run
+    }
+}
+
+/// Whether a stroke of `width` is wider than one of the glyph's contours is
+/// long (a dot, the hole of an o), give or take: animated text asks for every
+/// glyph of every frame, so each one is worked out once.
+pub(crate) fn wider_than_a_contour(run: &GlyphRun, glyph: u32, width: f64) -> bool {
+    /// By font, face and variation, the glyphs' smallest contours in ems.
+    type Smallest = rustc_hash::FxHashMap<(u64, u32, Vec<i16>), rustc_hash::FxHashMap<u32, f64>>;
+    thread_local! {
+        static SMALLEST: std::cell::RefCell<Smallest> = Default::default();
+    }
+    let size = f64::from(run.font_size);
+    if width <= 0.0 || size <= 0.0 {
+        return false;
+    }
+    let ems = SMALLEST.with_borrow_mut(|fonts| {
+        if fonts.len() > 256 {
+            fonts.clear();
+        }
+        let key = (
+            run.font.data.id(),
+            run.font.index,
+            run.normalized_coords.clone(),
+        );
+        *fonts
+            .entry(key)
+            .or_default()
+            .entry(glyph)
+            .or_insert_with(|| {
+                let plain = GlyphRun {
+                    font_size: 1000.0,
+                    basis: Affine::IDENTITY,
+                    embolden: 0.0,
+                    skew_degrees: 0.0,
+                    ..run_of(
+                        run,
+                        crate::layout::PositionedGlyph {
+                            id: glyph,
+                            x: 0.0,
+                            y: 0.0,
+                            char_index: 0,
+                        },
+                    )
+                };
+                let path = glyph_outlines(&plain).pop().flatten();
+                let smallest = path.and_then(|p| smallest_contour(&p));
+                smallest.map_or(f64::INFINITY, |n| n / 1000.0)
+            })
+    });
+    let [a, b, c, d, ..] = run.basis.as_coeffs();
+    let scale = a.hypot(b).min(c.hypot(d));
+    width >= ems * size * scale - 2.0 * f64::from(run.embolden)
 }
 
 /// Collects a skrifa outline into a kurbo path.
