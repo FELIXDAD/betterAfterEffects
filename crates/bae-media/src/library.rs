@@ -170,6 +170,8 @@ struct Session {
     used: AtomicU64,
     /// A read-ahead job runs on it.
     reading_ahead: AtomicBool,
+    interrupt: Option<Arc<AtomicBool>>,
+    speculative: AtomicI64,
     decoder: Mutex<Box<dyn MediaSource>>,
     /// Its share of [`DecoderLimits::budget`] ([`decoder_cost`]), given back
     /// to `load` when the decoder closes.
@@ -192,6 +194,8 @@ impl Session {
             prefetching: AtomicBool::new(false),
             used: AtomicU64::new(now),
             reading_ahead: AtomicBool::new(false),
+            interrupt: decoder.interrupt_handle(),
+            speculative: AtomicI64::new(NOT_ASKED),
             decoder: Mutex::new(decoder),
             cost,
             load: load.clone(),
@@ -240,14 +244,26 @@ pub struct DecoderLimits {
     pub idle: Duration,
 }
 
+fn default_decoder_budget() -> u64 {
+    let baseline = 8 * 3840 * 2160;
+    // Each 10-bit picture sample represents two bytes of luma. The
+    // reservation includes chroma and up to 24 resident pictures, while
+    // leaving half of the configured GPU limit for compositing.
+    #[cfg(windows)]
+    if let Some(m) = crate::gpu_memory() {
+        return baseline.max(m.limit() / 96);
+    }
+    baseline
+}
+
 impl Default for DecoderLimits {
-    /// Four decoders of 4K 10-bit video (eight of 4K 8-bit, 32 of 1080p);
+    /// At least four decoders of 4K 10-bit video, scaled up on larger Windows GPUs;
     /// extra decoders close after 30 s unused, the last one of a movie after
     /// 60 s, so looping playback and scrubbing find them again instead of
     /// opening new ones (the budget bounds what they hold).
     fn default() -> Self {
         Self {
-            budget: 8 * 3840 * 2160,
+            budget: default_decoder_budget(),
             extra_idle: Duration::from_secs(30),
             idle: Duration::from_secs(60),
         }
@@ -682,6 +698,9 @@ impl MediaLibrary {
     }
 
     fn failed(&self, path: &Path, error: &MediaError) {
+        if matches!(error, MediaError::Canceled) {
+            return;
+        }
         self.failed
             .lock()
             .insert(path.to_owned(), error.to_string());
@@ -1453,6 +1472,11 @@ impl MediaLibrary {
         };
         for slot in removed {
             self.queue.remove(slot.file.id);
+            for session in slot.file.sessions.lock().iter() {
+                if let Some(flag) = &session.interrupt {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
             self.cache.remove_source(slot.file.id);
         }
     }
@@ -1584,7 +1608,12 @@ fn close_idle(
     let mut closed = Vec::new();
     sessions.retain(|s| {
         let used = s.used.load(Ordering::Relaxed);
-        let limit = if used == newest { last } else { extra };
+        let mut limit = if used == newest { last } else { extra };
+        // Component decoders keep GPU surfaces as well as an asynchronous
+        // frame queue. Release them soon after playback goes idle.
+        if s.interrupt.is_some() {
+            limit = limit.min(2_000);
+        }
         let keep = now.saturating_sub(used) < limit || s.busy();
         if !keep {
             closed.push(s.clone());
@@ -1768,6 +1797,15 @@ fn decode(
     request: &FrameRequest,
     gpu: &MediaGpu,
 ) -> Result<GpuFrame, MediaError> {
+    // A foreground seek can preempt speculative reads. Other foreground
+    // playheads may still need their frames, so leave those requests alive.
+    let speculative = session.speculative.load(Ordering::Acquire);
+    if speculative != NOT_ASKED
+        && speculative != request.index
+        && let Some(flag) = &session.interrupt
+    {
+        flag.store(true, Ordering::Relaxed);
+    }
     let mut decoder = session.decoder.lock();
     // Its read-ahead job may have decoded the frame while this waited (not
     // a second miss in the statistics when it has not).
@@ -1796,8 +1834,13 @@ fn try_next(
     if cursor.checked_add(1) != Some(request.index) || !file.can_read_past(cursor, cache) {
         return false;
     }
-    cache.contains(&key)
-        || decode_locked(session, decoder.as_mut(), cache, key, request, gpu).is_ok()
+    if cache.contains(&key) {
+        return true;
+    }
+    session.speculative.store(request.index, Ordering::Release);
+    let ok = decode_locked(session, decoder.as_mut(), cache, key, request, gpu).is_ok();
+    session.speculative.store(NOT_ASKED, Ordering::Release);
+    ok
 }
 
 fn decode_locked(

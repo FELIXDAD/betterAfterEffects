@@ -263,6 +263,11 @@ impl Source {
                 if h264_422_10(&native) {
                     return Err(MediaError::UnsupportedH264422TenBit);
                 }
+                // The Windows decoder advertises NV12 even for High 10,
+                // High 4:2:2 and High 4:4:4, then fails at the first sample.
+                if matches!(native.GetUINT32(&MF_MT_MPEG2_PROFILE), Ok(110 | 122 | 244)) {
+                    return Err(MediaError::DecoderComponentRequired);
+                }
                 "h264"
             } else if subtype == MFVideoFormat_HEVC {
                 "hevc"
@@ -309,10 +314,15 @@ impl Source {
             };
             let count = frame_index(duration, rate);
             let (x, y) = pair(native.GetUINT64(&MF_MT_PIXEL_ASPECT_RATIO).unwrap_or(0));
+            let hevc = moov.as_deref().and_then(crate::mp4::hevc_layout);
+            // Avoid interpreting YUY2, AYUV or Y410 buffers as NV12.
+            if subtype == MFVideoFormat_HEVC && matches!(hevc, Some((3, 10) | (2, 8))) {
+                return Err(MediaError::DecoderComponentRequired);
+            }
             let ten_bit = subtype == MFVideoFormat_HEVC
                 && (native.GetUINT32(&MF_MT_MPEG2_PROFILE).ok()
                     == Some(eAVEncH265VProfile_Main_420_10.0 as u32)
-                    || moov.as_deref().and_then(crate::mp4::hevc_depth) == Some(10));
+                    || matches!(hevc, Some((_, 10))));
             let video = VideoInfo {
                 width,
                 height,
@@ -946,9 +956,16 @@ impl MediaSource for Source {
         let sample = self.read_picture(request.index, self.can_retain_preroll(gpu))?;
         self.report(&sample);
         if self.packed_422 {
-            // The two-plane shared texture path only accepts NV12 or P010.
-            // decode_cpu reuses the sample retained by read_picture.
-            return gpu.upload(&self.decode_cpu(request)?, request);
+            let bytes = self.pixels(&sample)?;
+            return gpu.upload_planes(
+                &[(&bytes, self.layout.width.div_ceil(2) * 8)],
+                self.info.video.as_ref().unwrap(),
+                10,
+                6,
+                [2, 1],
+                self.display.orientation,
+                request,
+            );
         }
         if !self.share_failed {
             match self.convert_shared(&sample, request, gpu) {

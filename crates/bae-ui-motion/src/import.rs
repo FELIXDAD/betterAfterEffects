@@ -13,8 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 pub(crate) mod auto_reload;
+mod decoder;
 pub(crate) mod locate;
 mod verify;
+pub use decoder::DecoderDialog;
 pub(crate) use verify::FrameChecks;
 
 use bae_media::sequence::{ScannedItem, scan_directory};
@@ -34,11 +36,12 @@ pub(crate) fn formats() -> &'static MediaFormats {
 
 /// Probed files ready for `item.import`, and the names of those that cannot
 /// be imported.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Probed {
     pub files: Vec<ImportFile>,
     pub photoshop: Vec<(PathBuf, Option<String>)>,
     pub failed: Vec<String>,
+    needs_decoder: bool,
     notices: Vec<String>,
     sequences_to_verify: Vec<(PathBuf, String, SequenceMode)>,
     /// Indexes of `files` whose alpha the file does not label.
@@ -311,6 +314,14 @@ fn probe_file(
     };
     let info = match bae_media::audio::file_info(path) {
         Some(info) => Ok(info),
+        None if path.extension().is_some_and(|ext| {
+            ["ogg", "wma", "aac"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
+        }) && !bae_media::component::installed() =>
+        {
+            Err(bae_media::MediaError::DecoderComponentRequired)
+        }
         None => formats()
             .open(path, &options)
             .map(|source| source.info().clone()),
@@ -385,11 +396,18 @@ fn probe_file(
         }
         Err(
             error @ (bae_media::MediaError::HevcDecoderUnavailable
+            | bae_media::MediaError::DecoderComponentRequired
             | bae_media::MediaError::UnsupportedH264422TenBit),
         ) => {
+            out.needs_decoder |= !bae_media::component::installed();
             out.failed
                 .push(format!("{} — {}", file_name(path), tr(&error.to_string())));
         }
+        Err(bae_media::MediaError::UnsupportedRaw(name)) => out.failed.push(format!(
+            "{} — {} {name}",
+            file_name(path),
+            tr("Unsupported camera codec")
+        )),
         Err(_) => out.failed.push(file_name(path)),
     }
 }
@@ -636,7 +654,35 @@ fn import_into(
         return;
     }
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
-    let mut probed = probe_selected(&paths, &defaults, sequence);
+    let probed = probe_selected(&paths, &defaults, sequence);
+    let job = decoder::ImportJob {
+        paths,
+        defaults,
+        sequence,
+        parent,
+        comp,
+        create_comp,
+        photoshop_kind,
+    };
+    if probed.needs_decoder {
+        crate::dialogs::shared(cx.resources)
+            .lock()
+            .decoder_queue
+            .push_back(DecoderDialog::new(job, probed));
+    } else {
+        finish_import(cx, &job, probed);
+    }
+}
+
+fn finish_import(cx: &mut PanelContext<'_>, job: &decoder::ImportJob, mut probed: Probed) {
+    let decoder::ImportJob {
+        ref defaults,
+        ref parent,
+        ref comp,
+        create_comp,
+        photoshop_kind,
+        ..
+    } = *job;
     if let Some(cache) = cx
         .resources
         .get::<Arc<bae_media::conform::ConformedAudio>>()
@@ -1125,6 +1171,31 @@ pub(crate) fn import_multiple(cx: &mut PanelContext<'_>, session: &SharedSession
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    ("Unsupported camera codec", "暂不支持这种相机编码"),
+    (
+        "This media requires the optional FFmpeg decoder component.",
+        "素材需要安装可选的 FFmpeg 解码组件。",
+    ),
+    (
+        "Some files require the optional FFmpeg decoder component.",
+        "部分素材需要安装可选的 FFmpeg 解码组件。",
+    ),
+    ("Download decoder component", "下载解码组件"),
+    ("Downloading the decoder component…", "正在下载解码组件…"),
+    (
+        "Download the Windows x64 LGPL shared build from BtbN (82 MB). BAE will retry the import automatically.",
+        "从 BtbN 下载 Windows x64 LGPL 动态库（82 MB）。安装后 BAE 会自动重试导入。",
+    ),
+    (
+        "BAE could not install the decoder. Check the network or install it offline.",
+        "解码组件安装失败。请检查网络或离线安装。",
+    ),
+    (
+        "For offline installation, place the FFmpeg 8.1 shared libraries in this folder, then retry.",
+        "离线安装时，请将 FFmpeg 8.1 动态库放入下方目录，再点“重试”。",
+    ),
+    ("Retry", "重试"),
+    ("Skip unavailable files", "跳过无法读取的文件"),
     ("Relink Assets", "批量重新链接素材"),
     ("Finding missing footage…", "正在查找缺失素材…"),
     ("Additional footage items found:", "自动找回的其他素材："),
@@ -1188,6 +1259,12 @@ mod tests {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../bae-media/tests/fixtures/h264-422-10.mp4");
         let result = probe(&[path], &ImportDefaults::default());
+        if bae_media::component::installed() {
+            assert_eq!(result.files.len(), 1);
+            assert!(!result.needs_decoder);
+            return;
+        }
+        assert!(result.needs_decoder);
         let message = bae_media::MediaError::UnsupportedH264422TenBit.to_string();
         assert!(result.files.is_empty());
         assert_eq!(
@@ -1197,6 +1274,35 @@ mod tests {
         assert!(crate::render_queue::ZH.iter().any(|(en, zh)| *en == message
             && zh.contains("H.264 4:2:2 10 位")
             && zh.contains("ProRes")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn component_import_keeps_a_mixed_selection_in_one_batch() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bae-media/tests/fixtures");
+        let plain = dir.join("h264-192x128.mp4");
+        let paths = [plain.clone(), dir.join("h264-422-10.mp4"), plain];
+        let result = probe(&paths, &ImportDefaults::default());
+        let available = bae_media::component::installed();
+        assert_eq!(result.needs_decoder, !available);
+        assert_eq!(result.files.len(), 1 + usize::from(available));
+        assert_eq!(result.failed.len(), usize::from(!available));
+    }
+
+    #[test]
+    fn component_import_names_unsupported_camera_raw_without_suggesting_a_download() {
+        let path = PathBuf::from("clip.braw");
+        let mut result = Probed::default();
+        probe_file(
+            &path,
+            None,
+            SequenceMode::Single,
+            &ImportDefaults::default(),
+            &mut HashSet::new(),
+            &mut result,
+        );
+        assert!(!result.needs_decoder);
+        assert!(result.failed[0].contains("Blackmagic RAW"));
     }
 
     #[test]

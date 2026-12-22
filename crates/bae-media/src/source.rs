@@ -73,6 +73,9 @@ pub enum MediaError {
         "BAE cannot yet decode H.264 4:2:2 10-bit on Windows. Convert the footage to ProRes or H.264 4:2:0 first."
     )]
     UnsupportedH264422TenBit,
+    /// A camera raw format needs a dedicated reader.
+    #[error("Unsupported camera codec: {0}")]
+    UnsupportedRaw(&'static str),
     /// The selected stream requires the optional shared decoder.
     #[error("This media requires the optional FFmpeg decoder component.")]
     DecoderComponentRequired,
@@ -129,6 +132,11 @@ impl MediaError {
 pub trait MediaSource: Send {
     /// Metadata, available immediately after opening.
     fn info(&self) -> &MediaInfo;
+
+    /// Signals an obsolete in-flight read without acquiring the decoder lock.
+    fn interrupt_handle(&self) -> Option<Arc<std::sync::atomic::AtomicBool>> {
+        None
+    }
 
     /// Decodes frame `request.index` into CPU memory.
     ///
@@ -373,6 +381,12 @@ impl MediaFormats {
         if let Some(layer) = options.psd_layer {
             return crate::psd::open(path, Some(layer));
         }
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("braw"))
+        {
+            return Err(MediaError::UnsupportedRaw("Blackmagic RAW (BRAW)"));
+        }
         let format = self.find(path)?;
         if options.sequence == SequenceMode::Alphabetical && format.is_image() {
             let seq = sequence::alphabetical_sequence(path)?;
@@ -390,11 +404,39 @@ impl MediaFormats {
             return Ok(Box::new(source));
         }
         let result = open(format.as_ref());
-        #[cfg(windows)]
-        if matches!(&result, Err(MediaError::UnsupportedH264422TenBit))
-            && crate::component::installed()
+        if result.is_err()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("mov"))
+            && let Some(raw) = crate::mp4::read_moov(path)
+                .as_deref()
+                .and_then(crate::mp4::raw_codec)
         {
-            return crate::component::Movies.open(path);
+            return Err(MediaError::UnsupportedRaw(raw));
+        }
+        if matches!(format.id(), "mediafoundation" | "avfoundation")
+            && matches!(
+                &result,
+                Err(MediaError::UnsupportedH264422TenBit
+                    | MediaError::DecoderComponentRequired
+                    | MediaError::HevcDecoderUnavailable
+                    | MediaError::Unsupported(_)
+                    | MediaError::Platform { .. }
+                    | MediaError::Decode { .. })
+            )
+        {
+            if crate::component::installed() {
+                return crate::component::Movies.open(path);
+            }
+            if matches!(
+                &result,
+                Err(MediaError::Unsupported(_)
+                    | MediaError::Platform { .. }
+                    | MediaError::Decode { .. })
+            ) && crate::component::supports(path)
+            {
+                return Err(MediaError::DecoderComponentRequired);
+            }
         }
         result
     }

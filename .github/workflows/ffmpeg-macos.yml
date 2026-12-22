@@ -1,0 +1,22 @@
+name: Optional FFmpeg decoder for macOS
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install signature verifier
+        run: command -v gpg >/dev/null || brew install gnupg
+      - name: Build the arm64 shared libraries
+        run: bash tools/media/build-ffmpeg-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BAE-FFmpeg-arm64
+          path: BAE-FFmpeg-arm64.tar.gz
+          if-no-files-found: error

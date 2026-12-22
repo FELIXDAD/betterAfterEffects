@@ -49,7 +49,6 @@ pub mod apple;
 pub mod audio;
 mod audio_fx;
 mod cache;
-#[cfg(windows)]
 pub mod component;
 pub mod conform;
 pub mod export;
@@ -117,6 +116,7 @@ pub fn builtin_formats() -> Vec<Arc<dyn MediaFormat>> {
     formats.push(Arc::new(apple::AvFoundationFormat));
     #[cfg(windows)]
     formats.push(Arc::new(media_foundation::MediaFoundationFormat));
+    formats.push(Arc::new(component::Movies));
     formats
 }
 

@@ -39,6 +39,7 @@ Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
 /// (Apache-2.0 section 4: ship the license and the copyright notice) and the
 /// open-source color themes the UI skins follow (MIT).
 const THIRD_PARTY_NOTICES: &[(&str, &str)] = &[
+    ("tools/media/FFmpeg.txt", "FFmpeg.txt"),
     ("assets/icons/spectrum/LICENSE", "Spectrum-Icons/LICENSE"),
     (
         "assets/icons/spectrum/COPYRIGHT",
@@ -922,6 +923,7 @@ mod tests {
                 "LICENSE",
                 "README.md",
                 "ThirdPartyNotices/",
+                "ThirdPartyNotices/FFmpeg.txt",
                 "ThirdPartyNotices/Spectrum-Icons/",
                 "ThirdPartyNotices/Spectrum-Icons/COPYRIGHT",
                 "ThirdPartyNotices/Spectrum-Icons/LICENSE",

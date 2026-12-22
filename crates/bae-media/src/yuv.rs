@@ -121,7 +121,7 @@ impl YuvTransform {
 /// row `j` sits at luma row `2j + 1/4`, so luma row `y` reads at chroma row
 /// `y / 2 − 1/8` (where After Effects reads 4:2:0, measured in #1138).
 #[cfg_attr(not(any(windows, target_vendor = "apple")), allow(dead_code))] // tested everywhere
-fn chroma_rows(y: u32, rows: u32) -> (u32, u32, f32) {
+pub(crate) fn chroma_rows(y: u32, rows: u32) -> (u32, u32, f32) {
     let last = rows.saturating_sub(1);
     let j = y / 2;
     if y.is_multiple_of(2) {

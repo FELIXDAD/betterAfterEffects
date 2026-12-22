@@ -1,238 +1,119 @@
-//! Optional movie reader. FFmpeg's tools load their sibling shared libraries
-//! in a separate process. No codecs are linked into the application.
+//! In-process optional decoder. Resolve only the pinned ABI in BAE's data
+//! directory. No system search, external executable or temporary movie.
 use crate::{
-    AlphaMode, AudioInfo, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
-    MediaInfo, MediaKind, MediaSource, PixelAspect, PixelFormat, SampleType, VideoInfo,
+    AlphaMode, ColorInfo, CpuFrame, FrameRate, FrameRequest, GpuFrame, MediaError, MediaFormat,
+    MediaGpu, MediaInfo, MediaKind, MediaSource, PixelAspect, SampleType, VideoInfo,
 };
-use serde_json::Value;
-use std::io::{self, Read};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-
-/// Per-user component folder. Never discover executables on PATH or next to a movie.
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, atomic::AtomicBool},
+};
+mod admission;
+#[cfg(windows)]
+mod cuda;
+mod ffi;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod install;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use install::install;
+mod pixels;
+mod queue;
+mod reader;
+mod sound;
+use reader::Reader;
+pub(crate) use sound::Sound;
+/// Directory for the separately installed shared libraries.
 pub fn directory() -> Option<PathBuf> {
     bae_platform::dirs::AppDirs::resolve()
         .ok()
         .map(|d| d.data.join("Decoders").join("ffmpeg"))
 }
-
-fn binary(name: &str) -> Option<PathBuf> {
-    let bin = directory()?
-        .join("bin")
-        .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    (bin.is_absolute() && bin.is_file()).then_some(bin)
-}
-
-/// Both tools are required, including for offline installation.
+/// Every required library and entry point must be available at the expected ABI.
 pub fn installed() -> bool {
-    binary("ffmpeg").is_some() && binary("ffprobe").is_some()
+    ffi::api().is_some()
 }
 
-fn command(name: &str) -> Result<Command, MediaError> {
-    let exe = binary(name).ok_or(MediaError::DecoderComponentRequired)?;
-    let mut cmd = Command::new(&exe);
-    cmd.current_dir(exe.parent().unwrap())
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt as _;
-        cmd.creation_flags(0x0800_0000);
-    }
-    cmd.args([
-        "-v",
-        "error",
-        "-protocol_whitelist",
-        "file,pipe",
-        "-format_whitelist",
-        "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpegts,mxf,gif,ogg,aac,wav,aiff,flac,mp3",
-    ]);
-    Ok(cmd)
-}
-
-fn probe(path: &Path) -> Result<Value, MediaError> {
-    let output = command("ffprobe")?
-        .args(["-show_streams", "-show_format", "-of", "json", "-i"])
-        .arg(std::path::absolute(path).map_err(|e| MediaError::io(path, e))?)
-        .output()
-        .map_err(|e| MediaError::decode(path, e))?;
-    if !output.status.success() {
-        return Err(MediaError::decode(path, "cannot read media headers"));
-    }
-    serde_json::from_slice(&output.stdout).map_err(|e| MediaError::decode(path, e))
-}
-
-fn duration(stream: &Value, doc: &Value) -> Option<f64> {
-    [&stream["duration"], &doc["format"]["duration"]]
-        .into_iter()
-        .find_map(|x| {
-            x.as_str()?
-                .parse::<f64>()
-                .ok()
-                .filter(|s| s.is_finite() && *s > 0.)
-        })
-}
-
-fn ratio(s: &Value) -> Option<(u32, u32)> {
-    let (a, b) = s.as_str()?.split_once(['/', ':'])?;
-    let a = a.parse().ok()?;
-    let b = b.parse().ok()?;
-    (a != 0 && b != 0).then_some((a, b))
-}
-
-fn audio_info(s: &Value, doc: &Value) -> Option<AudioInfo> {
-    if s["codec_type"] != "audio" {
-        return None;
-    }
-    let sample_rate = s["sample_rate"].as_str()?.parse::<u32>().ok()?;
-    let channels = u16::try_from(s["channels"].as_u64()?).ok()?;
-    if !(1..=64).contains(&channels) || !(1..=768000).contains(&sample_rate) {
-        return None;
-    }
-    Some(AudioInfo {
-        sample_rate,
-        channels,
-        frame_count: duration(s, doc).map(|d| (d * sample_rate as f64).round() as u64),
-        codec: s["codec_name"].as_str()?.into(),
+const MOVIES: &[&str] = &[
+    "mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "mxf", "mts", "m2ts", "ts", "gif",
+];
+pub(crate) fn supports(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        MOVIES
+            .iter()
+            .chain(
+                [
+                    "mp3", "wav", "aac", "m4a", "flac", "ogg", "wma", "aiff", "aif",
+                ]
+                .iter(),
+            )
+            .any(|s| s.eq_ignore_ascii_case(e))
     })
 }
-
-fn metadata(path: &Path, doc: &Value) -> Result<MediaInfo, MediaError> {
-    let bad = |m| MediaError::decode(path, m);
-    let streams = doc["streams"].as_array().ok_or_else(|| bad("no tracks"))?;
-    let v = streams
-        .iter()
-        .find(|v| v["codec_type"] == "video" && v["disposition"]["attached_pic"] != 1)
-        .ok_or_else(|| bad("no video stream"))?;
-    let (num, den) = ratio(&v["avg_frame_rate"])
-        .or_else(|| ratio(&v["r_frame_rate"]))
-        .ok_or_else(|| bad("unknown video rate"))?;
-    let rate = FrameRate::new(num, den);
-    if !crate::time::is_valid_rate(rate) {
-        return Err(bad("invalid video rate"));
+fn dimensions(path: &Path, w: i32, h: i32) -> Result<(u32, u32), MediaError> {
+    if !(1..=32768).contains(&w)
+        || !(1..=32768).contains(&h)
+        || i64::from(w) * i64::from(h) > 134_217_728
+    {
+        return Err(MediaError::decode(path, "invalid video dimensions"));
     }
-    let dimension = |x: &Value| {
-        x.as_u64()
-            .filter(|v| (1..=32768).contains(v))
-            .map(|v| v as u32)
-            .ok_or_else(|| bad("invalid video dimensions"))
-    };
-    let (width, height) = (dimension(&v["width"])?, dimension(&v["height"])?);
-    if u64::from(width) * u64::from(height) > 134217728 {
-        return Err(bad("picture too large"));
+    Ok((w as u32, h as u32))
+}
+fn metadata(reader: &Reader) -> Result<MediaInfo, MediaError> {
+    let s = reader.stream();
+    let p = reader.params();
+    let (width, height) = dimensions(&reader.path, p.width, p.height)?;
+    let rate = if s.rate.valid() { s.rate } else { s.guessed };
+    if !rate.valid() {
+        return Err(MediaError::decode(&reader.path, "unknown frame rate"));
     }
-    let (x, y) = ratio(&v["sample_aspect_ratio"]).unwrap_or((1, 1));
-    let pix = v["pix_fmt"].as_str().unwrap_or("");
-    let depth = v["bits_per_raw_sample"]
-        .as_str()
-        .and_then(|s| s.parse::<u8>().ok())
-        .filter(|&n| n > 0)
-        .unwrap_or_else(|| {
-            if pix.contains("10") {
-                10
-            } else if pix.contains("12") {
-                12
-            } else if pix.contains("16") {
-                16
-            } else {
-                8
-            }
-        });
-    let alpha = if pix.starts_with("yuva")
-        || pix.starts_with("gbrap")
-        || matches!(
-            pix,
-            "rgba" | "bgra" | "argb" | "abgr" | "pal8" | "rgba64le" | "rgba64be"
-        ) {
-        AlphaMode::Straight
+    let count = if s.frames > 0 {
+        Some(s.frames as u64)
     } else {
-        AlphaMode::Opaque
+        reader
+            .duration(s)
+            .map(|v| (v * rate.seconds()).round().max(1.) as u64)
     };
-    let codec = v["codec_name"]
-        .as_str()
-        .ok_or_else(|| bad("unknown video codec"))?;
-    let prim = match v["color_primaries"].as_str() {
-        Some("bt2020") => 9,
-        Some("smpte432") => 12,
-        Some("bt709") => 1,
-        _ => 2,
+    let aspect = if p.aspect.valid() {
+        PixelAspect::new(p.aspect.num as u32, p.aspect.den as u32)
+    } else {
+        PixelAspect::new(1, 1)
     };
-    let trc = match v["color_transfer"].as_str() {
-        Some("smpte2084") => 16,
-        Some("arib-std-b67") => 18,
-        Some("bt709") => 1,
-        Some("iec61966-2-1") => 13,
-        _ => 2,
-    };
-    let frame_count = v["nb_frames"]
-        .as_str()
-        .and_then(|s| s.parse().ok())
-        .filter(|n| *n != 0)
-        .or_else(|| duration(v, doc).map(|d| (d * num as f64 / den as f64).round().max(1.) as u64));
+    let pixel = pixels::descriptor(reader.api, p.format)?;
+    let depth = pixel.planes[0].bits as u8;
+    let rgb = pixel.flags & 32 != 0;
     let video = VideoInfo {
         width,
         height,
-        frame_rate: Some(rate),
-        frame_count,
-        pixel_aspect: PixelAspect::new(x, y),
+        frame_rate: Some(FrameRate::new(rate.num as u32, rate.den as u32)),
+        frame_count: count,
+        pixel_aspect: aspect,
         bit_depth: depth,
         sample_type: SampleType::UInt,
-        alpha,
+        alpha: if pixel.flags & 128 != 0 {
+            AlphaMode::Straight
+        } else {
+            AlphaMode::Opaque
+        },
         alpha_unlabeled: false,
         matte: [0; 3],
-        color: ColorInfo::from_cicp(prim, trc, 0, true),
-        codec: codec.into(),
+        color: ColorInfo::from_cicp(
+            p.primaries as u8,
+            p.transfer as u8,
+            if rgb { 0 } else { p.matrix as u8 },
+            rgb || p.range == 2,
+        ),
+        codec: reader.name(p),
     };
     Ok(MediaInfo {
-        path: path.into(),
+        path: reader.path.clone(),
         kind: MediaKind::Movie,
         format: "ffmpeg".into(),
         video: Some(video),
-        audio: streams.iter().filter_map(|s| audio_info(s, doc)).collect(),
+        audio: reader.audio_tracks(),
         timecode: None,
         sequence: None,
     })
 }
-
-/// One decoder per active stream. A sequential read advances the pipe; a
-/// discontinuity closes and reaps the child before the next accurate seek.
-struct Pipe(Child);
-
-impl Drop for Pipe {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-impl Pipe {
-    fn open(
-        path: &Path,
-        seconds: f64,
-        options: &[&str],
-        output: &[&str],
-    ) -> Result<Self, MediaError> {
-        let mut cmd = command("ffmpeg")?;
-        cmd.args(["-nostdin", "-threads", "2", "-filter_threads", "1"])
-            .args(options);
-        if seconds > 0. {
-            cmd.args(["-ss", &format!("{seconds:.9}")]);
-        }
-        cmd.arg("-i")
-            .arg(std::path::absolute(path).map_err(|e| MediaError::io(path, e))?)
-            .args(output)
-            .arg("pipe:1")
-            .stdout(Stdio::piped())
-            .spawn()
-            .map(Self)
-            .map_err(|e| MediaError::decode(path, e))
-    }
-
-    fn read(&mut self, data: &mut [u8]) -> io::Result<()> {
-        self.0.stdout.as_mut().unwrap().read_exact(data)
-    }
-}
-
 #[derive(Debug)]
 pub(crate) struct Movies;
 impl MediaFormat for Movies {
@@ -240,7 +121,7 @@ impl MediaFormat for Movies {
         "ffmpeg"
     }
     fn extensions(&self) -> &[&str] {
-        &["mov", "mp4", "m4v"]
+        MOVIES
     }
     fn sniff(&self, _: &[u8]) -> bool {
         false
@@ -252,109 +133,111 @@ impl MediaFormat for Movies {
         false
     }
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        let doc = probe(path)?;
-        let info = metadata(path, &doc)?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        #[cfg(windows)]
+        let try_hw = crate::media_foundation::hardware_enabled();
+        #[cfg(not(windows))]
+        let try_hw = false;
+        let reader = Reader::open(path, 0, try_hw, cancel)?;
+        let info = metadata(&reader)?;
         let orientation = crate::mp4::read_moov(path)
             .as_deref()
             .and_then(crate::mp4::orientation)
             .unwrap_or_default();
         let display = crate::orientation::Display::new(&info, orientation);
-        #[cfg(windows)]
-        let cuda = crate::media_foundation::hardware_enabled()
-            && info
-                .video
-                .as_ref()
-                .is_some_and(|v| v.codec == "h264" && v.bit_depth == 10)
-            && doc["streams"]
-                .as_array()
-                .is_some_and(|s| s.iter().any(|v| v["pix_fmt"] == "yuv422p10le"));
-        #[cfg(not(windows))]
-        let cuda = false;
+        let video = info.video.as_ref().unwrap();
         Ok(Box::new(Movie {
+            queue: queue::Queue::new(reader, video.frame_rate.unwrap(), video.frame_count),
             info,
             display,
-            cuda,
-            pipe: None,
-            next: 0,
+            #[cfg(windows)]
+            bridge: None,
         }))
     }
 }
-
 struct Movie {
+    queue: queue::Queue,
     info: MediaInfo,
     display: crate::orientation::Display,
-    cuda: bool,
-    pipe: Option<Pipe>,
-    next: i64,
+    #[cfg(windows)]
+    bridge: Option<cuda::Bridge>,
 }
-
+impl Movie {
+    fn get(&mut self, index: i64) -> Result<reader::Image, MediaError> {
+        crate::source::check_index(&self.info, index)?;
+        self.queue.get(index)
+    }
+    fn cpu_picture<'a>(
+        &'a self,
+        img: &'a mut reader::Image,
+    ) -> Result<pixels::Picture<'a>, MediaError> {
+        crate::timing::note_decoder(
+            if img.frame().format == ffi::CUDA {
+                "FFmpeg NVDEC readback"
+            } else {
+                "FFmpeg software"
+            }
+            .into(),
+        );
+        img.download()?;
+        pixels::Picture::new(
+            img.api,
+            img.frame(),
+            self.info.video.as_ref().unwrap(),
+            self.display.orientation,
+        )
+    }
+}
 impl MediaSource for Movie {
     fn info(&self) -> &MediaInfo {
         self.display.info(&self.info)
     }
+    fn interrupt_handle(&self) -> Option<Arc<AtomicBool>> {
+        Some(self.queue.cancel())
+    }
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
-        crate::source::check_index(&self.info, request.index)?;
-        let v = self.info.video.as_ref().unwrap();
-        let rate = v.frame_rate.unwrap();
-        let wide = v.bit_depth > 8;
-        let (fmt, pix) = if wide {
-            (PixelFormat::Rgba16, "rgba64le")
-        } else {
-            (PixelFormat::Rgba8, "rgba")
-        };
-        if request.index != self.next {
-            self.pipe = None;
-        }
-        let mut data =
-            vec![0; v.width as usize * v.height as usize * fmt.bytes_per_pixel() as usize];
-        loop {
-            if self.pipe.is_none() {
-                let seconds = rate.frame_to_time(request.index).as_seconds();
-                let input: &[&str] = if self.cuda {
-                    &["-noautorotate", "-hwaccel", "cuda"]
-                } else {
-                    &["-noautorotate"]
-                };
-                self.pipe = Some(Pipe::open(
-                    &self.info.path,
-                    seconds,
-                    input,
-                    &[
-                        "-map",
-                        "0:V:0",
-                        "-fps_mode",
-                        "passthrough",
-                        "-pix_fmt",
-                        pix,
-                        "-threads",
-                        "1",
-                        "-f",
-                        "rawvideo",
-                    ],
-                )?);
-            }
-            match self.pipe.as_mut().unwrap().read(&mut data) {
-                Ok(()) => break,
+        let mut img = self.get(request.index)?;
+        self.cpu_picture(&mut img)?.cpu()
+    }
+    fn decode_gpu(
+        &mut self,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+    ) -> Result<GpuFrame, MediaError> {
+        let mut img = self.get(request.index)?;
+        #[cfg(windows)]
+        if img.frame().format == ffi::CUDA {
+            let frame = img.frame();
+            let video = self.info.video.as_ref().unwrap();
+            let result = (|| {
+                if self.bridge.is_none() {
+                    self.bridge = Some(cuda::Bridge::new(gpu, img.api, frame)?);
+                }
+                self.bridge.as_mut().unwrap().convert(
+                    gpu,
+                    request,
+                    frame,
+                    video,
+                    self.display.orientation,
+                )
+            })();
+            match result {
+                Ok(out) => {
+                    crate::timing::note_decoder("FFmpeg NVDEC D3D12".into());
+                    return Ok(out);
+                }
                 Err(e) => {
-                    // NVDEC may reject a profile after initialization. Reopen
-                    // at this exact frame in software, once per source.
-                    self.pipe = None;
-                    if !self.cuda {
-                        return Err(MediaError::decode(&self.info.path, e));
-                    }
-                    self.cuda = false;
+                    tracing::warn!("Direct CUDA handoff unavailable: {e}");
+                    self.bridge = None;
+                    // Avoid a device-to-host transfer on every subsequent
+                    // frame when the renderer uses a different adapter.
+                    let reader = Reader::open(&self.info.path, 0, false, self.queue.cancel())?;
+                    self.queue =
+                        queue::Queue::new(reader, video.frame_rate.unwrap(), video.frame_count);
+                    img = self.get(request.index)?;
                 }
             }
         }
-        self.next = request.index + 1;
-        Ok(self.display.orientation.frame(CpuFrame {
-            width: v.width,
-            height: v.height,
-            format: fmt,
-            data,
-            alpha: v.alpha,
-            color: v.color.clone(),
-            pixel_aspect: v.pixel_aspect,
-        }))
+        self.cpu_picture(&mut img)?.gpu(request, gpu)
     }
 }

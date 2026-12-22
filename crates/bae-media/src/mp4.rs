@@ -339,17 +339,26 @@ pub(crate) fn preserve_matrix(source: &Path, output: &Path) -> Result<(), crate:
         .map_err(|e| MediaError::write(output, e))
 }
 
+pub(crate) fn raw_codec(moov: &[u8]) -> Option<&'static str> {
+    let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
+    match stsd.get(12..16)? {
+        b"aprn" => Some("Apple ProRes RAW"),
+        b"aprh" => Some("Apple ProRes RAW HQ"),
+        _ => None,
+    }
+}
+
 /// Range Extensions is a family of HEVC profiles, not a bit depth.
-/// Read bitDepthLumaMinus8 from the configuration record in the visual sample entry.
+/// Read chromaFormat and bitDepthLumaMinus8 from the configuration record in the visual sample entry.
 #[cfg(windows)]
-pub(crate) fn hevc_depth(moov: &[u8]) -> Option<u8> {
+pub(crate) fn hevc_layout(moov: &[u8]) -> Option<(u8, u8)> {
     let stsd = find_path(video_track(moov)?, &[b"mdia", b"minf", b"stbl", b"stsd"])?;
     let entry = stsd.get(8..)?;
     if !matches!(entry.get(4..8)?, b"hvc1" | b"hev1") {
         return None;
     }
     let config = find(entry.get(86..be_u32(entry, 0)? as usize)?, b"hvcC")?;
-    Some(8 + (*config.get(17)? & 7))
+    Some((*config.get(16)? & 3, 8 + (*config.get(17)? & 7)))
 }
 
 /// The media time shown first: that of the track's only non-empty edit (0
@@ -911,6 +920,23 @@ mod tests {
         // Fragmented movie.
         let fragmented = [moov(&[video_trak(&[], false, None)]), boxed(b"mvex", &[])].concat();
         assert!(video_samples(&fragmented).is_none());
+    }
+
+    #[test]
+    fn raw_codec_checks_the_video_entry_not_the_file_name() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/h264-192x128.mp4");
+        let mut body = read_moov(&path).unwrap();
+        let stsd = find_path(
+            video_track(&body).unwrap(),
+            &[b"mdia", b"minf", b"stbl", b"stsd"],
+        )
+        .unwrap();
+        let at = stsd.as_ptr() as usize - body.as_ptr() as usize + 12;
+        assert_eq!(raw_codec(&body), None);
+        body[at..at + 4].copy_from_slice(b"aprn");
+        assert_eq!(raw_codec(&body), Some("Apple ProRes RAW"));
+        body[at..at + 4].copy_from_slice(b"aprh");
+        assert_eq!(raw_codec(&body), Some("Apple ProRes RAW HQ"));
     }
 
     #[test]
