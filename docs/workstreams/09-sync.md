@@ -82,7 +82,7 @@
   - 心跳文件超过一天才删，这个"一天"按服务器时钟算。
   - 两个清理者真正交错的单元测试（原来的集成测试里一个清理者先删完了）。
   - 修了 PR1 和清理分支交叉时漏掉的测试编译错误（`Client::collide`）。
-- 写清理的压力测试时发现一个可能属于 02 的问题（还没转给 02）：几个客户端并发创建同名的 Prim 后，两个客户端的 Loro 版本向量完全相同，镜像（`to_trees`）里的命名却不同（一个叫 `shared`，另一个叫 `shared_<peer>_<counter>`），大约每 5 次出现 1 次。猜测和"本地操作增量更新镜像、远端导入整体重建"有关，未确认。同步本身已经收敛，只是看到的路径不同；关掉清理也一样出现。压力测试里避开了同名创建。
+- 写清理的压力测试时发现一个可能属于 02 的问题（还没转给 02）：几个客户端并发创建同名的 Prim 后，两个客户端的 Loro 版本向量完全相同，镜像（`to_trees`）里的命名却不同（一个叫 `shared`，另一个叫 `shared_<peer>_<counter>`），大约每 5 次出现 1 次。猜测和"本地操作增量更新镜像、远端导入整体重建"有关，未确认。同步本身已经收敛，只是看到的路径不同；关掉清理也一样出现。已修：每一步提交后按兄弟顺序重新定名，撤销按节点找 Prim（`docs/spec/sync.md` 5.3），压力测试和多进程测试恢复了同名创建。
 - 连接管理（`collab/sync-connection`，叠在 `collab/sync-hub-requests` 上）：`bae_sync::Connection`，应用（11）和 Agent 在持有 Stage 的线程上每帧 `pump`，连接、握手、丢弃断开的链路、关闭都在后台线程（spec 第 7 节）。
   - Hub 拒绝握手改为 `SyncError::HubRefused { status, message }`；握手响应带 `x-bae-access`（`HubTransport::accept_granting` / `access()`），10 的 Hub 已经发送。
   - 只读：会话不发任何文档数据（原来是 `SessionConfig::read_only`，合并 #808 后统一成 dev 的 `SessionConfig::send_data`）；`DirTransport::open_read_only`（`updates/` 不可写的共享目录，什么都不写）。
