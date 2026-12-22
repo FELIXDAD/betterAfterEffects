@@ -2,6 +2,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -14,6 +15,9 @@ use super::Result;
 const MOST: usize = 64;
 /// A connection to this computer that is accepted or refused is so at once.
 const CONNECT_NOW: Duration = Duration::from_millis(20);
+/// How long a receive waits before it looks whether the client was closed:
+/// Windows does not end one that waits then.
+const LOOK: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Default)]
 pub(super) struct Clients(Arc<Mutex<Table>>);
@@ -30,6 +34,7 @@ struct Client {
     scope: u64,
     /// Once connected.
     stream: OnceLock<TcpStream>,
+    closed: AtomicBool,
     io: Mutex<Buffers>,
 }
 
@@ -48,6 +53,15 @@ enum Wait {
     /// Not at all: what is not done is left for a later call.
     No,
     Until(Instant),
+}
+
+impl Wait {
+    fn is_over(self) -> bool {
+        match self {
+            Wait::No => true,
+            Wait::Until(until) => Instant::now() >= until,
+        }
+    }
 }
 
 fn text(error: std::io::Error) -> String {
@@ -150,6 +164,7 @@ impl Clients {
             Arc::new(Client {
                 scope: scope_id,
                 stream: OnceLock::new(),
+                closed: AtomicBool::new(false),
                 io: Mutex::default(),
             }),
         );
@@ -185,6 +200,7 @@ impl Clients {
 impl Client {
     /// Also ends a call that waits on another thread.
     fn shut_down(&self) -> bool {
+        self.closed.store(true, Ordering::Release);
         self.stream
             .get()
             .is_some_and(|stream| stream.shutdown(Shutdown::Both).is_ok())
@@ -207,7 +223,7 @@ impl Client {
             return Err(ErrorKind::TimedOut.into());
         }
         if reading {
-            stream.set_read_timeout(Some(left))
+            stream.set_read_timeout(Some(left.min(LOOK)))
         } else {
             stream.set_write_timeout(Some(left))
         }
@@ -280,7 +296,9 @@ impl Client {
                 Ok(0) => io.ended = true,
                 Ok(n) => io.input.extend_from_slice(&chunk[..n]),
                 Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(_) if self.closed.load(Ordering::Acquire) => io.ended = true,
                 Err(e) if is_timeout(&e) && matches!(wait, Wait::No) => return Ok(None),
+                Err(e) if is_timeout(&e) && !wait.is_over() => {}
                 Err(e) => return Err(text(e)),
             }
         }
@@ -391,10 +409,16 @@ mod tests {
             peer.write_all(b"hello\n").unwrap();
             assert_eq!(waiting.join().unwrap()["text"], "hello\n");
         });
-        // More than the system takes at once.
+        // More than the system takes: Windows takes all of a first one, however
+        // large it is.
         let large = "0123456789".repeat(1 << 20);
         let write = json!({"now": true, "text": large});
-        assert_eq!(now("socketWrite", write), waits);
+        let written = 1
+            + (0..20)
+                .take_while(|_| now("socketWrite", write.clone()) == true)
+                .count();
+        assert!(written <= 20, "it never waits");
+        let large = large.repeat(written);
         std::thread::scope(|scope| {
             let sending = scope.spawn(|| now("socketWrite", json!({})));
             let mut got = vec![0; large.len()];
@@ -421,8 +445,11 @@ mod tests {
         let (clients, args) = (script.clients.clone(), script.args.clone());
         let waiting = std::thread::spawn(move || clients.call(None, "socketRead", &args));
         std::thread::sleep(Duration::from_millis(50));
+        let ended = Instant::now();
         script.scope = RunScope::default();
         assert_eq!(waiting.join().unwrap().unwrap()["eof"], true);
+        let took = ended.elapsed();
+        assert!(took < Duration::from_secs(1), "a thread stays for {took:?}");
         assert_eq!(script.open(), 1);
         assert_eq!(peers[0].read(&mut [0; 4]).unwrap(), 0, "the peer hears it");
         script.connect();
