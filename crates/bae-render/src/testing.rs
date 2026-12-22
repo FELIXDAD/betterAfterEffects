@@ -111,6 +111,7 @@ pub fn with_encode_context<R>(
             writable_inputs: &[],
             effect_masks: &[],
             compute: None,
+            before: None,
         };
         f(&mut ctx)
     };

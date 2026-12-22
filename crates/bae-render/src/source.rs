@@ -218,6 +218,9 @@ pub struct EncodeContext<'a> {
     pub(crate) effect_masks: &'a [(MaskSelect, GpuImage)],
     /// The compute pass open on `encoder` ([`Self::compute_pass`]).
     pub(crate) compute: Option<wgpu::ComputePass<'static>>,
+    /// Parts of the frame recorded before `encoder` that may still be on their
+    /// way to the queue.
+    pub(crate) before: Option<&'a crate::exec::submitter::Submitter>,
 }
 
 impl EncodeContext<'_> {
@@ -254,9 +257,15 @@ impl EncodeContext<'_> {
     }
 
     /// Puts `fresh` in place of the frame's encoder and returns the one with
-    /// the work so far (to submit it mid-frame), the open compute pass ended.
+    /// the work so far (to submit it mid-frame: everything recorded before it
+    /// is on the queue then), the open compute pass ended.
     pub fn replace_encoder(&mut self, fresh: wgpu::CommandEncoder) -> wgpu::CommandEncoder {
         self.end_compute_pass();
+        if let Some(before) = self.before
+            && let Err(lost) = before.wait()
+        {
+            tracing::warn!("a part of the frame was not drawn: {lost}");
+        }
         std::mem::replace(self.encoder, fresh)
     }
 
@@ -278,6 +287,7 @@ impl EncodeContext<'_> {
             writable_inputs: &[],
             effect_masks,
             compute: None,
+            before: self.before,
         }
     }
 
