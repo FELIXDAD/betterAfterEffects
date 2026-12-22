@@ -388,6 +388,8 @@ pub struct Renderer {
     /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
     /// an edit that changed nothing drawn finds the frame again.
     roots: rustc_hash::FxHashMap<FrameKey, u64>,
+    /// A lookup hint only. The image stays in the budgeted frame cache.
+    last_frame: Option<FrameKey>,
     /// The effect whose input histogram Effect Controls shows
     /// ([`Renderer::set_histogram_probe`]), and the content key of the input
     /// the last histogram was taken of.
@@ -576,6 +578,7 @@ impl Renderer {
             frames: FrameCache::shared(config.frame_cache_bytes),
             layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
             roots: Default::default(),
+            last_frame: None,
             probe: None,
             probe_pass: Default::default(),
             histogram: Default::default(),
@@ -996,6 +999,34 @@ impl Renderer {
         Ok((frame, target.expect("display output requested")))
     }
 
+    fn cache_frame(
+        &mut self,
+        comp: &RenderComp,
+        key: FrameKey,
+        hash: u64,
+        root: Option<u64>,
+        image: &GpuImage,
+    ) {
+        if let Some(root) = root {
+            self.roots.insert(key.clone(), root);
+            self.last_frame = Some(key.clone());
+        } else {
+            self.roots.remove(&key);
+        }
+        self.frames.insert(
+            key,
+            image.clone(),
+            image.byte_size(),
+            comp.dependencies(),
+            hash,
+        );
+        // Keys of frames the cache no longer holds.
+        if self.roots.len() > 2 * self.frames.stats().entries + 64 {
+            let frames = &self.frames;
+            self.roots.retain(|key, _| frames.contains(key));
+        }
+    }
+
     fn render(
         &mut self,
         comp: &RenderComp,
@@ -1077,14 +1108,33 @@ impl Renderer {
             // Not in this frame (hidden, another comp): nothing to wait for.
             *taken = Some(0);
         }
-        // Nothing drawn changed (an empty or invisible layer added, a hidden
-        // one edited): the cached frame is the same picture.
+        // A static frame can survive even when its full-size intermediate
+        // layers did not fit in the layer cache. Only the graph's content
+        // key knows about effects that advance without parameter changes.
+        let cached = |key: &FrameKey, root: u64| {
+            if self.roots.get(key) == Some(&root) && self.frames.contains(key) {
+                return Some(key.clone());
+            }
+            let last = self.last_frame.as_ref()?;
+            (!graph.time_dependent
+                && !graph.incomplete
+                && last.comp == key.comp
+                && last.request == key.request
+                && self.roots.get(last) == Some(&root))
+            .then(|| last.clone())
+        };
         if let (Some((key, hash)), Some(root)) = (&lookup, root)
             && probe.is_none()
-            && self.roots.get(key) == Some(&root)
-            && let Some(image) = self.frames.get(key).cloned()
+            && let Some(hit) = cached(key, root)
+            && let Some(image) = self.frames.get(&hit).cloned()
         {
-            self.frames.set_content_hash(key, *hash);
+            if hit == *key {
+                self.frames.set_content_hash(key, *hash);
+            } else {
+                // Keep the new timeline entry and its own invalidation
+                // dependencies. Cloning the image shares the GPU texture.
+                self.cache_frame(comp, key.clone(), *hash, Some(root), &image);
+            }
             let output = output.map(|out| match out.available {
                 // The target already shows this picture.
                 Some(target) if shown == Some(root) => target,
@@ -1198,21 +1248,7 @@ impl Renderer {
             && image.byte_size() <= self.frames.stats().budget
             && let Some((key, hash)) = lookup
         {
-            if let Some(root) = root {
-                self.roots.insert(key.clone(), root);
-            }
-            self.frames.insert(
-                key,
-                image.clone(),
-                image.byte_size(),
-                comp.dependencies(),
-                hash,
-            );
-            // Keys of frames the cache no longer holds.
-            if self.roots.len() > 2 * self.frames.stats().entries + 64 {
-                let frames = &self.frames;
-                self.roots.retain(|key, _| frames.contains(key));
-            }
+            self.cache_frame(comp, key, hash, root, &image);
         }
         for w in &warnings {
             tracing::debug!(comp = %comp.path, "{w}");

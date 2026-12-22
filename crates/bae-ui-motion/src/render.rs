@@ -328,6 +328,21 @@ pub(crate) fn shape_draws(layer: &EvaluatedLayer) -> Vec<Draw> {
     shape_items(&layer.contents, &DMat4::IDENTITY, 1.0).1
 }
 
+/// Full-resolution effect input, independent of the viewer zoom or ROI.
+pub(crate) fn effect_bounds(
+    comp: &EvaluatedComp,
+    layer: &EvaluatedLayer,
+) -> Option<(DVec2, DVec2)> {
+    if bae_model::effect::effects_in_comp_space(layer.kind.as_str()) {
+        Some((
+            DVec2::ZERO,
+            DVec2::new(comp.width.into(), comp.height.into()),
+        ))
+    } else {
+        layer_bounds(layer)
+    }
+}
+
 /// Bounds of a layer's content in layer space (for selection and hit testing).
 pub(crate) fn layer_bounds(layer: &EvaluatedLayer) -> Option<(DVec2, DVec2)> {
     match &layer.source {

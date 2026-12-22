@@ -74,10 +74,11 @@ pub(super) fn frame(
     }
     let stage = cx.stage;
     let selected = session.lock().selected_layers.clone();
-    let paths: Vec<EditablePath> = overlay::editable_paths(stage, comp, &selected, None)
-        .into_iter()
-        .filter(|p| stage.prim(&p.prim).is_some_and(|v| v.is_a(&PrimType::MASK)))
-        .collect();
+    let paths: Vec<EditablePath> =
+        overlay::editable_paths(stage, comp, &selected, None, Some(view))
+            .into_iter()
+            .filter(|p| stage.prim(&p.prim).is_some_and(|v| v.is_a(&PrimType::MASK)))
+            .collect();
     // Feather boundaries and points of the selected layers' masks.
     for p in &paths {
         let stroke = Stroke::new(1.0, p.color.gamma_multiply(0.6));
@@ -165,7 +166,7 @@ pub(super) fn frame(
             let q = d
                 .to_comp
                 .inverse()
-                .transform_point3(DVec3::new(c.x, c.y, 0.0));
+                .project_point3(DVec3::new(c.x, c.y, 0.0));
             let r = (q.x - at[0]) * n[0] + (q.y - at[1]) * n[1];
             let fp = &mut d.path.feather[d.index];
             fp.radius = r.abs();

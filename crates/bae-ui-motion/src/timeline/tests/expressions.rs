@@ -981,3 +981,51 @@ fn a_copied_property_brings_its_expression_with_its_keys() {
             .is_none_or(|s| s.expression.is_none() && s.keyframes.is_empty())
     );
 }
+
+#[test]
+fn a_text_effect_point_follows_a_null_in_composition_space() {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    bae_motion::effect::register_effect_commands(
+        &mut h.reg,
+        app.build().registry::<bae_model::EffectDef>(),
+    );
+    let text = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Control","position":[105.,42.]}),
+        )["path"],
+    );
+    h.run(
+        "attr.set",
+        json!({"path":text,"attr":"transform:rotation","value":Value::Float(32.)}),
+    );
+    let fx = path(
+        &h.run(
+            "effect.apply",
+            json!({"layers":[text],"match_name":"ADBE Twirl"}),
+        )["effects"][0],
+    );
+    let attr = "param:0003";
+    h.run(
+        "attr.set",
+        json!({"path":fx,"attr":attr,"value":Value::Vec2([134.,72.])}),
+    );
+    let mut tl = h.bars();
+    h.session().lock().selected_props = vec![(fx.clone(), attr.to_owned())];
+    let request = h.action(&mut tl, Invocation::new(crate::path_nulls::POSITIONAL));
+    assert_eq!(
+        request.invocations[0].params["points"][0]["position"],
+        json!([134., 72., 0.])
+    );
+    h.apply(&request);
+    let controller = query::comp_layers(&h.stage, &h.comp)[0].clone();
+    h.run(
+        "attr.set",
+        json!({"path":controller,"attr":POS,"value":Value::Vec3([213.,118.,0.])}),
+    );
+    let mut evaluator = bae_anim::Evaluator::new();
+    let point = crate::common::current_value(&mut evaluator, &h.stage, &fx, attr, Time::ZERO);
+    assert_eq!(point, Some(Value::Vec2([213., 118.])));
+}

@@ -183,7 +183,10 @@ fn shown_value(
         .and_then(|s| s.value_for(effect, &param_attr(id)))
         .cloned()
         .or_else(|| common::current_value(eval.get(stage), stage, effect, &param_attr(id), now))
-        .or_else(|| def.param(id).and_then(|p| p.default.clone()))
+        .or_else(|| {
+            let layer = bae_motion::effect::layer_of_effect(effect)?;
+            bae_motion::effect::instance_default(stage, &layer, def.param(id)?)
+        })
 }
 
 /// `id`'s value the instance holds now (live while it is dragged), without

@@ -502,6 +502,17 @@ pub enum LayerKind {
 }
 
 impl LayerKind {
+    /// The corresponding model kind token for the effect coordinate rule.
+    /// AV and model layers have no more specific kind at this point.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Av => "av",
+            Self::Model => "model",
+            Self::Text => "text",
+            Self::Shape => "shape",
+        }
+    }
+
     /// The kind of a layer with `content`.
     pub fn of(content: &crate::input::LayerContent) -> Self {
         use crate::input::LayerContent;

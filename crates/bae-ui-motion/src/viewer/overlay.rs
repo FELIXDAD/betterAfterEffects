@@ -1,6 +1,4 @@
-//! Viewer overlays drawn over the image: mask paths of the selected layers (the
-//! renderer does not draw masks yet; AE draws the outlines in the mask color
-//! anyway), and helpers to draw Bezier paths given in a layer's space.
+//! Viewer overlays for layer-local mask and shape paths.
 
 use bae_anim::EvaluatedComp;
 use bae_anim::glam::{DMat4, DVec2, DVec3};
@@ -52,7 +50,7 @@ pub(super) fn precomp_bounds(
 
 /// Screen position of a point in a layer's space.
 pub(super) fn to_screen(view: &View, m: &DMat4, p: [f64; 2]) -> Pos2 {
-    let w = m.transform_point3(DVec3::new(p[0], p[1], 0.0));
+    let w = m.project_point3(DVec3::new(p[0], p[1], 0.0));
     view.to_screen(DVec2::new(w.x, w.y))
 }
 
@@ -136,6 +134,31 @@ pub(crate) fn apply_path_preview(comp: &mut EvaluatedComp, prim: &PrimPath, path
     }
 }
 
+/// Mask vertices stay in layer space, including masks used as effect
+/// parameters. Embed the camera's plane homography so the same map and its
+/// inverse serve the outline, vertex handles and pointer edits.
+pub(crate) fn mask_matrix(
+    comp: &EvaluatedComp,
+    layer: &bae_anim::EvaluatedLayer,
+    view: Option<&View>,
+) -> DMat4 {
+    if !layer.switches.three_d {
+        return layer.world_matrix;
+    }
+    let size = DVec2::new(comp.width.into(), comp.height.into());
+    let camera = view
+        .and_then(|v| v.camera)
+        .map_or_else(|| super::view3d::active_camera(comp, size), |(c, _)| c);
+    let h = camera.plane_homography(&layer.world_matrix, size);
+    let column = |v: DVec3| bae_anim::glam::DVec4::new(v.x, v.y, 0., v.z);
+    DMat4::from_cols(
+        column(h.x_axis),
+        column(h.y_axis),
+        bae_anim::glam::DVec4::Z,
+        column(h.z_axis),
+    )
+}
+
 /// Mask outlines of the selected layers.
 pub(super) fn masks(
     painter: &Painter,
@@ -151,7 +174,12 @@ pub(super) fn masks(
             .filter(|m| crate::masks::shown(stage, &l.path, &m.path))
         {
             let stroke = Stroke::new(1.0, mask_color(stage, &m.path));
-            painter.extend(path_shapes(&m.shape, &l.world_matrix, view, stroke));
+            painter.extend(path_shapes(
+                &m.shape,
+                &mask_matrix(comp, l, Some(view)),
+                view,
+                stroke,
+            ));
         }
     }
 }
@@ -179,7 +207,7 @@ impl EditablePath {
         let v = self
             .to_comp
             .inverse()
-            .transform_point3(DVec3::new(p.x, p.y, 0.0));
+            .project_point3(DVec3::new(p.x, p.y, 0.0));
         [v.x, v.y]
     }
 }
@@ -192,6 +220,7 @@ pub(crate) fn editable_paths(
     comp: &EvaluatedComp,
     selected: &[PrimPath],
     shapes: Option<super::prefs::ViewerPrefs>,
+    view: Option<&View>,
 ) -> Vec<EditablePath> {
     let mut out = Vec::new();
     for l in crate::common::layers_in(comp, selected) {
@@ -202,7 +231,7 @@ pub(crate) fn editable_paths(
             out.push(EditablePath {
                 prim: m.path.clone(),
                 path: m.shape.clone(),
-                to_comp: l.world_matrix,
+                to_comp: mask_matrix(comp, l, view),
                 color: mask_color(stage, &m.path),
             });
         }

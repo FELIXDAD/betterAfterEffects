@@ -240,3 +240,231 @@ fn cryptomatte_click_commits_one_stable_object_id() {
         assert_eq!(sel.layer, "Object");
     }
 }
+
+fn point_viewer() -> (H, std::sync::Arc<bae_app::Registry<dyn bae_render::Effect>>) {
+    let mut h = H::new();
+    let mut app = bae_app::AppBuilder::new();
+    app.add_module(bae_effects::EffectsModule);
+    let mut app = app.build();
+    let registries = crate::effects::EffectRegistries {
+        defs: app.registry::<bae_model::EffectDef>(),
+        infos: app.registry::<bae_effects::EffectInfo>(),
+    };
+    bae_motion::effect::register_effect_commands(&mut h.reg, registries.defs.clone());
+    h.resources.insert(registries);
+    (h, app.registry::<dyn bae_render::Effect>())
+}
+
+fn twirl(h: &mut H, layer: &PrimPath) -> PrimPath {
+    let fx = path(
+        &h.run(
+            "effect.apply",
+            json!({"layers":[layer],"match_name":"ADBE Twirl"}),
+        )["effects"][0],
+    );
+    for (id, n) in [(1, 40.), (2, 34.2)] {
+        h.run(
+            "attr.set",
+            json!({"path":fx,"attr":bae_model::effect::param_attr(id),"value":Value::Float(n)}),
+        );
+    }
+    fx
+}
+
+#[test]
+fn dragging_twirl_on_transformed_text_renders_at_the_crosshair() {
+    use bae_render::{AnimEvaluator, CompEvaluator, OutputAlpha, RenderRequest, Renderer};
+    let (mut h, effects) = point_viewer();
+    let layer = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Vector","position":[244.,228.],
+        "style":{"font_size":52.,"fill_color":[0.2,0.8,0.6,1.]}}),
+        )["path"],
+    );
+    for (attr, value) in [
+        ("transform:scale", Value::Vec3([136., 84., 100.])),
+        ("transform:rotation", Value::Float(-21.)),
+    ] {
+        h.run("attr.set", json!({"path":layer,"attr":attr,"value":value}));
+    }
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut r = Renderer::new(gpu);
+    r.sync_effects(&effects);
+    r.providers_mut()
+        .register(bae_text::render::TextProvider::shared());
+    let mut picture = |h: &H, comp: &PrimPath| {
+        let scene = AnimEvaluator::new(None)
+            .evaluate(&h.stage, comp, bae_model::Time::ZERO)
+            .unwrap();
+        let f = r.render_frame(&scene, &RenderRequest::full()).unwrap();
+        assert!(f.warnings.is_empty(), "{:?}", f.warnings);
+        r.read_rgba8(&f, OutputAlpha::Premultiplied).unwrap().data
+    };
+    let original = picture(&h, &h.comp);
+    // The reference reads a placed text image, with the target center
+    // written directly on its identity precomp layer.
+    let outer = path(&h.run("comp.create", json!({"width":640,"height":360}))["path"]);
+    let pre = path(
+        &h.run(
+            "layer.create",
+            json!({"comp":outer,"kind":"pre_comp","source":h.comp}),
+        )["path"],
+    );
+    let reference = twirl(&mut h, &pre);
+    let center = bae_model::effect::param_attr(3);
+    h.run(
+        "attr.set",
+        json!({"path":reference,"attr":center,"value":Value::Vec2([278.,204.])}),
+    );
+    let expected = picture(&h, &outer);
+    assert!(
+        original
+            .iter()
+            .zip(&expected)
+            .filter(|(a, b)| a.abs_diff(**b) > 10)
+            .count()
+            > 100
+    );
+
+    let fx = twirl(&mut h, &layer);
+    assert_eq!(h.value(&fx, &center), Some(Value::Vec2([320., 180.])));
+    h.select(&[&layer]);
+    h.session().lock().selected_effects = vec![fx.clone()];
+    h.tools().lock().set(Tool::Selection);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.drag_to((320., 180.), (278., 204.), Modifiers::NONE);
+    let release = h.release((278., 204.), Modifiers::NONE);
+    assert_eq!(release.invocations.len(), 1);
+    h.apply(&release);
+    assert!(close(vec2v(h.value(&fx, &center)), [278., 204.]));
+    let actual = picture(&h, &h.comp);
+    let delta = expected
+        .iter()
+        .zip(&actual)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap();
+    assert!(delta <= 2, "twirl center mismatch {delta}");
+}
+
+#[test]
+fn placing_a_point_on_a_3d_shape_uses_composition_pixels() {
+    let (mut h, _) = point_viewer();
+    let layer = path(
+        &h.run(
+            "layer.create",
+            json!({"comp":h.comp,"kind":"shape","shape":"rect","position":[180.,157.]}),
+        )["path"],
+    );
+    for (attr, value) in [
+        ("three_d", Value::Bool(true)),
+        ("transform:rotation_y", Value::Float(51.)),
+        ("transform:scale", Value::Vec3([87., 143., 100.])),
+    ] {
+        h.run("attr.set", json!({"path":layer,"attr":attr,"value":value}));
+    }
+    let fx = twirl(&mut h, &layer);
+    h.select(&[&layer]);
+    assert_eq!(h.value(&fx, "param:0003"), Some(Value::Vec2([320., 180.])));
+    h.session().lock().point_pick = Some((fx.clone(), 3));
+    let click = h.click(216., 104., Modifiers::NONE);
+    h.apply(&click);
+    assert!(close(vec2v(h.value(&fx, "param:0003")), [216., 104.]));
+}
+
+#[test]
+fn tracker_maps_source_pixels_into_the_destination_effect_space() {
+    let (mut h, _) = point_viewer();
+    let source = h.solid([100., 100.], [262., 200.]);
+    let target = path(
+        &h.run(
+            "text.create",
+            json!({"comp":h.comp,"text":"Tracked","position":[128.,77.]}),
+        )["path"],
+    );
+    h.run(
+        "attr.set",
+        json!({"path":target,"attr":"transform:rotation","value":Value::Float(41.)}),
+    );
+    let tracker = h.run("tracker.create", json!({"layer":source,"center":[18.,26.]}));
+    h.run(
+        "tracker.record",
+        json!({"tracker":tracker,"frames":[
+            {"time":0,"points":[{"center":[18.,26.],"attach":[18.,26.],"confidence":95}]},
+            {"time":100,"points":[{"center":[19.,28.],"attach":[19.,28.],"confidence":95}]}
+        ]}),
+    );
+    let solid = h.solid([100., 100.], [162., 113.]);
+    for (layer, want) in [(target, [230., 176.]), (solid, [118., 113.])] {
+        let fx = twirl(&mut h, &layer);
+        h.run("tracker.configure",json!({"tracker":tracker,"values":{
+            "target":Value::PrimRef(fx.clone()),"target_property":Value::String("param:0003".to_owned())
+        }}));
+        h.run("tracker.apply", json!({"tracker":tracker}));
+        let keys = &query::attr_spec(&h.stage, &fx, "param:0003")
+            .unwrap()
+            .keyframes;
+        assert_eq!(keys[&bae_model::Time::ZERO].value, Value::Vec2(want));
+    }
+}
+
+#[test]
+fn a_mask_used_by_a_3d_effect_keeps_its_local_vertices() {
+    let (mut h, _) = point_viewer();
+    let layer = path(
+        &h.run(
+            "layer.create",
+            json!({"comp":h.comp,"kind":"shape","shape":"rect","position":[282.,156.]}),
+        )["path"],
+    );
+    for (attr, value) in [
+        ("three_d", Value::Bool(true)),
+        ("transform:rotation_y", Value::Float(49.)),
+    ] {
+        h.run("attr.set", json!({"path":layer,"attr":attr,"value":value}));
+    }
+    let mask = path(
+        &h.run(
+            "mask.create",
+            json!({"layer":layer,"kind":"rect","position":[0.,0.],"size":[62.,34.]}),
+        )["mask"],
+    );
+    twirl(&mut h, &layer);
+    let comp = bae_anim::evaluate_comp(&h.stage, &h.comp, bae_model::Time::ZERO).unwrap();
+    let l = comp.layer(&layer).unwrap();
+    let (preview, min) = crate::layer_panel::isolated(&comp, &layer, 1, true).unwrap();
+    assert_eq!(min, DVec2::ZERO);
+    assert_eq!((preview.width, preview.height), (640, 360));
+    assert_eq!(preview.layers[0].world_matrix, l.world_matrix);
+    assert!(preview.layers[0].switches.three_d);
+    assert_eq!(preview.layers[0].masks.len(), 1);
+    let size = DVec2::new(640., 360.);
+    let camera = super::super::view3d::active_camera(&comp, size);
+    let mut alternate = camera;
+    alternate.world.w_axis.x += 45.;
+    let view = crate::render::View {
+        origin: Pos2::ZERO,
+        scale: 1.,
+        aspect: 1.,
+        point: 4.,
+        camera: Some((alternate, size)),
+    };
+    for (view, camera) in [(None, camera), (Some(&view), alternate)] {
+        let paths = super::super::overlay::editable_paths(
+            &h.stage,
+            &comp,
+            std::slice::from_ref(&layer),
+            None,
+            view,
+        );
+        let path = paths.iter().find(|p| p.prim == mask).unwrap();
+        for v in &path.path.vertices {
+            let world = l.world_matrix.transform_point3(DVec2::from(*v).extend(0.));
+            let pixels = camera.project(world, size).unwrap();
+            assert!(near(path.to_local(pixels), *v));
+        }
+    }
+}

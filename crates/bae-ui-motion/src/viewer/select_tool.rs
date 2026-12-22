@@ -567,6 +567,7 @@ pub(super) fn point_paths(
     session: &SharedSession,
     vertices: &VertexSelection,
     prefs: super::prefs::ViewerPrefs,
+    view: Option<&View>,
 ) -> Vec<EditablePath> {
     let (selected, targets) = {
         let s = session.lock();
@@ -575,10 +576,10 @@ pub(super) fn point_paths(
             targeted_paths(stage, &s, vertices),
         )
     };
-    let mut out = overlay::editable_paths(stage, comp, &selected, None);
+    let mut out = overlay::editable_paths(stage, comp, &selected, None, view);
     if !targets.is_empty() {
         let shapes: Vec<EditablePath> =
-            overlay::editable_paths(stage, comp, &selected, Some(prefs))
+            overlay::editable_paths(stage, comp, &selected, Some(prefs), view)
                 .into_iter()
                 .filter(|p| targets.contains(&p.prim) && !out.iter().any(|q| q.prim == p.prim))
                 .collect();
@@ -675,12 +676,12 @@ pub(super) fn frame(
     let group_now = selected_shape_groups(stage, &session.lock(), &selected).pop();
     let targets = targeted_paths(stage, &session.lock(), &state.vertices);
     let shape_paths = if show_paths && tool == Tool::Selection {
-        overlay::editable_paths(stage, comp, &selected, Some(prefs))
+        overlay::editable_paths(stage, comp, &selected, Some(prefs), Some(view))
     } else {
         Vec::new()
     };
     let mut paths: Vec<EditablePath> = if tool == Tool::Selection && show_paths {
-        let mut v = overlay::editable_paths(stage, comp, &selected, None);
+        let mut v = overlay::editable_paths(stage, comp, &selected, None, Some(view));
         v.extend(
             shape_paths
                 .iter()
@@ -713,7 +714,7 @@ pub(super) fn frame(
         .as_ref()
         .is_some_and(|f| !paths.iter().any(|p| p.prim == f.prim))
     {
-        for p in overlay::editable_paths(stage, comp, &selected, Some(prefs)) {
+        for p in overlay::editable_paths(stage, comp, &selected, Some(prefs), Some(view)) {
             if !paths.iter().any(|q| q.prim == p.prim) {
                 paths.push(p);
             }

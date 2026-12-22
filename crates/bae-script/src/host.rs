@@ -508,8 +508,8 @@ impl RunState<'_, '_, '_> {
     /// The effect parameter definition behind `param:NNNN` on an effect prim.
     fn effect_default(&self, path: &PrimPath, attr: &str) -> Option<Value> {
         self.effect_param(path, attr, |p| {
-            p.default
-                .clone()
+            let layer = bae_motion::effect::layer_of_effect(path)?;
+            bae_motion::effect::instance_default(self.stage(), &layer, p)
                 .or_else(|| p.kind.value_type().and_then(zero_of))
         })
         .flatten()
@@ -1146,6 +1146,7 @@ impl RunState<'_, '_, '_> {
             "matchName": match_name,
             "enabled": bool_attr(&v, "enabled", true),
             "params": params,
+            "pointSpace": bae_model::effect::point_space(stage, path),
         }))
     }
 }

@@ -698,7 +698,7 @@ fn vector_placement(comp: &RenderComp, layer: &RenderLayer) -> Homography {
 /// Paths exposed to an effect use the same full-resolution coordinates as
 /// its points. Project the control points too, then restore relative handles.
 fn place_effect_masks(comp: &RenderComp, layer: &RenderLayer, masks: &mut [RenderMask]) {
-    if masks.is_empty() || !vector_layer(layer) {
+    if masks.is_empty() || !comp_space_effects(layer) {
         return;
     }
     let map = vector_placement(comp, layer);
@@ -1292,9 +1292,8 @@ enum LayerPass {
     VectorInput,
 }
 
-fn vector_layer(layer: &RenderLayer) -> bool {
-    matches!(&layer.content, LayerContent::Custom(c) if matches!(
-        c.provider.as_str(), crate::anim::TEXT_PROVIDER | crate::anim::SHAPE_PROVIDER))
+fn comp_space_effects(layer: &RenderLayer) -> bool {
+    bae_model::effect::effects_in_comp_space(crate::effect::LayerKind::of(&layer.content).as_str())
 }
 
 /// The content of a layer, planned: its bounds (in layer texel units) and how
@@ -1919,7 +1918,7 @@ impl Builder<'_, '_> {
         let to_plane = |i: usize| {
             let (index, op) = &planned[i];
             let layer = &comp.layers[*index];
-            (op.projection.is_none() && vector_layer(layer))
+            (op.projection.is_none() && comp_space_effects(layer))
                 .then(|| vector_placement(comp, layer))
                 .and_then(|map| map.inverse())
         };
@@ -2569,7 +2568,9 @@ impl Builder<'_, '_> {
             rect: roi,
             pixel_scale: scale,
             key: h.finish(),
-            cacheable: false,
+            // The layer cache reuses the placed composite and skips all
+            // its inputs when the final effect or the whole frame hits.
+            cacheable: true,
         }))
     }
 
@@ -2617,7 +2618,7 @@ impl Builder<'_, '_> {
         };
         // Advanced 3D: an extruded text or shape layer is a solid.
         if layer.extrusion > 0.0
-            && (!vector_layer(layer) || effects.is_empty())
+            && (!comp_space_effects(layer) || effects.is_empty())
             && let (LayerContent::Custom(content), Some(matrix)) = (&layer.content, layer.matrix_3d)
         {
             let depth_px = layer.extrusion;
@@ -2653,7 +2654,7 @@ impl Builder<'_, '_> {
         // All shape and text effects run in the composition grid. A stack of
         // local filters can omit the transparent margins and sample the vector
         // atlas directly. Other stacks need the canvas, like a same-size precomp.
-        let vector = vector_layer(layer);
+        let vector = comp_space_effects(layer);
         let footage = layer.continuous
             && matches!(&layer.content, LayerContent::Custom(c)
             if c.provider == crate::input::VECTOR_FOOTAGE_PROVIDER);
@@ -4115,7 +4116,7 @@ impl Builder<'_, '_> {
         // The evaluated layer in this comp already includes its parent's
         // transform at the requested time. Source-only checkouts stay local.
         let vector = !backdrop
-            && vector_layer(layer)
+            && comp_space_effects(layer)
             && (matches!(stage, LayerStage::BeforeEffect { .. })
                 || (stage == LayerStage::EffectsAndMasks && !layer.effects.is_empty()));
         let (content_rect, mut node) = if backdrop {
@@ -4302,7 +4303,7 @@ impl Builder<'_, '_> {
         let roi = units(&bounds.to_rect(), scale);
         let mut transform = DAffine2::IDENTITY;
         let placed;
-        let masks = if vector_layer(layer) && layer.matrix_3d.is_none() {
+        let masks = if comp_space_effects(layer) && layer.matrix_3d.is_none() {
             if let Some(paths) = placed_masks(picked, &layer.transform) {
                 placed = paths;
                 &placed[..]

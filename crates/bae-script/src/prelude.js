@@ -863,6 +863,8 @@
         return new Property(e.path, p.attr, p.name, p.matchName, eg);
       });
     }, {
+      // BAE extension: point values are full-resolution pixels in this space.
+      get pointSpace() { return effectInfo(e.path).pointSpace; },
       get enabled() { return effectInfo(e.path).enabled; },
       set enabled(v) { H("setEffectEnabled", { path: e.path, value: !!v }); },
       get active() { return this.enabled; },

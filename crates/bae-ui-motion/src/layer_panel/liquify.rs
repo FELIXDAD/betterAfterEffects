@@ -160,6 +160,7 @@ impl Editor {
         area: Rect,
         view: &View,
         min: DVec2,
+        comp: &EvaluatedComp,
         layer: &EvaluatedLayer,
         fx: &EvaluatedEffect,
         time: Time,
@@ -193,7 +194,7 @@ impl Editor {
                 .is_some_and(|(_, _, _, j)| !j.is_finished());
             if (!running || resp.drag_started())
                 && let Some(device) = cx.resources.get::<std::sync::Arc<bae_gpu::GpuContext>>()
-                && let Some((lo, hi)) = render::layer_bounds(layer)
+                && let Some((lo, hi)) = render::effect_bounds(comp, layer)
             {
                 let device = device.clone();
                 let value = fx.param(lq::MESH).cloned();
@@ -202,6 +203,11 @@ impl Editor {
                     .and_then(Value::as_prim_ref)
                     .and_then(|p| layer.masks.iter().find(|m| m.path == *p && m.shape.closed))
                     .cloned();
+                let to_mask = if bae_model::effect::effects_in_comp_space(layer.kind.as_str()) {
+                    crate::viewer::mask_matrix(comp, layer, None).inverse()
+                } else {
+                    DMat4::IDENTITY
+                };
                 let context = ui.ctx().clone();
                 let job = std::thread::spawn(move || {
                     let mesh = value
@@ -212,7 +218,10 @@ impl Editor {
                         lq::unfrozen_weight(&m.shape, m.opacity, m.feather, m.expansion, m.inverted)
                     });
                     let result = BrushStroke::new(&device, mesh, |p| {
-                        frozen.as_ref().map_or(1., |weight| weight(p + offset))
+                        frozen.as_ref().map_or(1., |weight| {
+                            let local = to_mask.project_point3((p + offset).extend(0.)).truncate();
+                            weight(local)
+                        })
                     })
                     .map_err(|e| e.to_string());
                     context.request_repaint();

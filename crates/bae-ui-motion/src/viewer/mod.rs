@@ -60,7 +60,7 @@ mod type_tool;
 pub(crate) mod view3d;
 pub(crate) mod view_options;
 
-pub(crate) use overlay::{mask_color, path_shapes};
+pub(crate) use overlay::{mask_color, mask_matrix, path_shapes};
 pub(crate) use puppet_tool::record_options_ui as puppet_record_options_ui;
 pub(crate) use transform::nudge_layers;
 
@@ -595,8 +595,14 @@ impl CompositionViewer {
         };
         let selected = session.lock().selected_layers.clone();
         let prefs = prefs::ViewerPrefs::current(cx.resources);
-        let paths =
-            select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
+        let paths = select_tool::point_paths(
+            cx.stage,
+            &comp,
+            session,
+            &self.select.vertices,
+            prefs,
+            self.last_view.as_ref(),
+        );
         let masks = select_tool::whole_masks(cx.stage, &session.lock(), &paths);
         // Selected vertices, else the masks selected whole, move (AE).
         let moved = if self.select.vertices.is_empty() {
@@ -688,7 +694,14 @@ impl CompositionViewer {
         };
         let prefs = prefs::ViewerPrefs::current(cx.resources);
         let sel = &mut self.select.vertices;
-        let paths = select_tool::point_paths(cx.stage, &comp, session, sel, prefs);
+        let paths = select_tool::point_paths(
+            cx.stage,
+            &comp,
+            session,
+            sel,
+            prefs,
+            self.last_view.as_ref(),
+        );
         match id {
             ids::SELECT_ALL => select_tool::select_all(cx.stage, session, sel, &paths),
             ids::DESELECT_ALL => select_tool::deselect_paths(cx.stage, session, sel, &paths),
@@ -706,8 +719,14 @@ impl CompositionViewer {
             return;
         };
         let prefs = prefs::ViewerPrefs::current(cx.resources);
-        let paths =
-            select_tool::point_paths(cx.stage, &comp, session, &self.select.vertices, prefs);
+        let paths = select_tool::point_paths(
+            cx.stage,
+            &comp,
+            session,
+            &self.select.vertices,
+            prefs,
+            self.last_view.as_ref(),
+        );
         if path_edit::delete(cx, session, info, &paths, &self.select.vertices) {
             self.select.vertices.clear();
         }
@@ -1828,7 +1847,7 @@ impl Panel for CompositionViewer {
         let tools = crate::tools::shared(cx.resources);
         let fill = tools.lock().fill_request.take();
         if let Some(request) = fill {
-            shape_tool::fill_target(cx, &session, &info, &comp, request, &tools);
+            shape_tool::fill_target(cx, &session, &info, &comp, request, &tools, &view);
         }
         // Cmd/Ctrl double-click on the Pan Behind tool button.
         let center = std::mem::take(&mut tools.lock().center_anchor_request);
@@ -2345,7 +2364,8 @@ impl Panel for CompositionViewer {
             if !shown {
                 return false;
             }
-            let paths = overlay::editable_paths(cx.stage, &comp, &selected, Some(self.prefs));
+            let paths =
+                overlay::editable_paths(cx.stage, &comp, &selected, Some(self.prefs), Some(&view));
             resp.hover_pos()
                 .and_then(|pos| overlay::hit(&paths, &view, pos))
                 .is_some()

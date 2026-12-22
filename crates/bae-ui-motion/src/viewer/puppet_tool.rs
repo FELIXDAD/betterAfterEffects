@@ -42,7 +42,7 @@ pub(crate) fn pin_type(tool: Tool) -> Option<&'static str> {
 struct Drag {
     /// Where the press was (comp space).
     start: DVec2,
-    /// Each pin, where it was (layer pixels), comp → its layer's space; the
+    /// Each pin, where it was (effect input pixels), comp → effect input space; the
     /// grabbed pin first.
     pins: Vec<(PrimPath, DVec2, DMat4)>,
 }
@@ -52,8 +52,8 @@ struct Drag {
 /// releasing writes its Position keyframes (one undo step).
 struct Record {
     pin: PrimPath,
-    /// Where the press was (comp space), the pin then (layer pixels), comp →
-    /// its layer's space.
+    /// Where the press was (comp space), the pin then (effect input pixels), comp →
+    /// effect input space.
     start: DVec2,
     at: DVec2,
     to_layer: DMat4,
@@ -148,7 +148,7 @@ fn handles(selected: &[PrimPath], comp: &EvaluatedComp, view: &View) -> Vec<Hand
                     Some(Value::Enum(s) | Value::String(s)) => s.as_str(),
                     _ => "position",
                 };
-                let w = layer.world_matrix.transform_point3(at);
+                let w = layer.effect_to_comp().transform_point3(at);
                 let turn = matches!(kind, "bend" | "advanced").then(|| {
                     (
                         pin.f64("rotation").unwrap_or(0.0),
@@ -158,7 +158,7 @@ fn handles(selected: &[PrimPath], comp: &EvaluatedComp, view: &View) -> Vec<Hand
                 out.push(Handle {
                     pin: pin.path.clone(),
                     turn,
-                    world: layer.world_matrix,
+                    world: layer.effect_to_comp(),
                     at: at.truncate(),
                     pos: view.to_screen(DVec2::new(w.x, w.y)),
                     color: color(kind),
@@ -245,7 +245,7 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
     use bae_effects::effects::puppet::{DENSITY, EXPANSION, OUTLINES, REFINEMENT, deform, mesh_of};
     let stroke = Stroke::new(1.0, Color32::from_rgba_unmultiplied(250, 215, 40, 150));
     for layer in crate::common::layers_in(comp, selected) {
-        let Some((min, max)) = crate::render::layer_bounds(layer) else {
+        let Some((min, max)) = crate::render::effect_bounds(comp, layer) else {
             continue;
         };
         for e in layer
@@ -271,7 +271,7 @@ fn paint_meshes(selected: &[PrimPath], comp: &EvaluatedComp, view: &View, painte
             let at: Vec<Pos2> = deform(&mesh, &pins, rounds)
                 .into_iter()
                 .map(|p| {
-                    let w = layer.world_matrix.transform_point3(p.extend(0.0));
+                    let w = layer.effect_to_comp().transform_point3(p.extend(0.0));
                     view.to_screen(DVec2::new(w.x, w.y))
                 })
                 .collect();
@@ -453,7 +453,7 @@ pub(crate) fn frame(
             // A new pin where the click is on the layer.
             let c = view.to_comp(p);
             let at = l
-                .world_matrix
+                .effect_to_comp()
                 .inverse()
                 .transform_point3(DVec3::new(c.x, c.y, 0.0));
             session.lock().selected_layers = vec![layer.clone()];

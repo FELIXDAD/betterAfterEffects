@@ -369,6 +369,31 @@ fn repeat_edge_preserves_an_opaque_rectangle() {
 
 #[test]
 #[ignore = "GPU throughput benchmark"]
+fn static_text_twirl_4k() {
+    let gpu = bench_gpu();
+    let mut s = Survey::new([3840, 2160]);
+    for i in 0..10 {
+        let position = s.cell(i, 10);
+        let layer = path(
+            &s.run(
+                "text.create",
+                json!({"comp":s.comp, "text":format!("Vector {i}"), "position":position,
+                "style":{"font_size":94., "fill_color":[0.8,0.9,0.7,1.]}}),
+            )["path"],
+        );
+        s.effect(
+            &layer,
+            "ADBE Twirl",
+            &[(1, Value::Float(40.)), (2, Value::Float(34.2))],
+        );
+    }
+    let m = measure(&gpu, &s.h, &s.comp, s.size, 8, bench_frames(), None);
+    println!("static text twirl 4K {m}");
+    assert_eq!(m.incomplete, 0);
+}
+
+#[test]
+#[ignore = "GPU throughput benchmark"]
 fn moving_shapes_and_type() {
     let gpu = bench_gpu();
     let mut s = Survey::new([1920, 1080]);
@@ -383,4 +408,34 @@ fn moving_shapes_and_type() {
     let m = measure(&gpu, &s.h, &s.comp, s.size, 30, bench_frames(), None);
     println!("moving shapes and type {m}");
     assert_eq!(m.incomplete, 0);
+}
+
+#[test]
+fn static_twirl_reuses_the_placed_text_until_a_change() {
+    let mut s = Survey::new([240, 180]);
+    let Some(mut r) = renderer(&s) else { return };
+    // Only one full frame fits. Layer and effect inputs cannot be kept.
+    r.set_frame_cache_budget(512 << 10);
+    r.set_layer_cache(Some(bae_render::LayerCache::private(1)));
+    let layer = artwork(&mut s, true, [103., 97.]);
+    s.effect(
+        &layer,
+        "ADBE Twirl",
+        &[(1, Value::Float(40.)), (2, Value::Float(34.2))],
+    );
+    let mut draw = |s: &Survey, t: f64| {
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&s.h.stage, &s.comp, Time::from_seconds(t))
+            .unwrap();
+        let f = r.render_frame(&rc, &RenderRequest::default()).unwrap();
+        assert!(!f.incomplete && f.warnings.is_empty());
+        (f.stats.draw_calls, f.content_key)
+    };
+    let (drawn, key) = draw(&s, 0.);
+    assert!(drawn > 0 && key.is_some());
+    assert_eq!(draw(&s, 0.1), (0, key));
+    s.set(&layer, "transform:position", Value::Vec3([121., 79., 0.]));
+    let (drawn, moved) = draw(&s, 0.2);
+    assert!(drawn > 0 && moved != key);
+    assert_eq!(draw(&s, 0.3), (0, moved));
 }

@@ -60,7 +60,7 @@ pub struct LayerPanel {
     stroke: Option<(Vec<DVec2>, std::time::Instant)>,
     /// Puppet tools: pins added, selected and dragged here too (AE).
     puppet: crate::viewer::puppet_tool::PuppetState,
-    /// Clone Stamp: the source point (Alt/Option-click), layer pixels.
+    /// Clone Stamp: the source point (Alt/Option-click), effect input pixels.
     clone_point: Option<DVec2>,
     /// The stroke being painted continues the previous one (Shift-drag).
     continuing: bool,
@@ -250,24 +250,41 @@ pub(crate) fn alone(
     layer: &PrimPath,
     effects: usize,
 ) -> Option<(EvaluatedComp, DVec2)> {
+    isolated(comp, layer, effects, false)
+}
+
+/// Source analysis and mask editing use local bounds. Effect tools see
+/// exactly the canvas their effect reads, even before its first stroke.
+pub(crate) fn isolated(
+    comp: &EvaluatedComp,
+    layer: &PrimPath,
+    effects: usize,
+    effect_view: bool,
+) -> Option<(EvaluatedComp, DVec2)> {
     let mut l = comp.layer(layer)?.clone();
-    let (min, max) = render::layer_bounds(&l)?;
+    let placed = effect_view && bae_model::effect::effects_in_comp_space(l.kind.as_str());
+    let (min, max) = if placed {
+        l.layer_styles = None;
+        render::effect_bounds(comp, &l)?
+    } else {
+        let bounds = render::layer_bounds(&l)?;
+        l.world_matrix = DMat4::from_translation((-bounds.0).extend(0.0));
+        l.switches.three_d = false;
+        l.masks.clear();
+        bounds
+    };
     let size = (max - min).max(DVec2::ONE);
-    let m = DMat4::from_translation((-min).extend(0.0));
     l.parent = None;
-    l.local_matrix = m;
-    l.world_matrix = m;
+    l.local_matrix = l.world_matrix;
     l.opacity = 1.0;
     l.visible = true;
     l.active = true;
     l.blend_mode = "normal".into();
     l.track_matte = Default::default();
     l.track_matte_layer = None;
-    l.switches.three_d = false;
     l.switches.solo = false;
     l.switches.adjustment = false;
     l.switches.motion_blur = false;
-    l.masks.clear();
     l.effects.truncate(effects);
     let mut out = comp.clone();
     out.width = size.x.ceil() as u32;
@@ -285,6 +302,12 @@ pub(crate) fn alone(
     out.layers = vec![l];
     out.layers.extend(baked);
     out.camera = None;
+    if out.layers[0].switches.three_d
+        && let Some(camera) = comp.camera.and_then(|i| comp.layers.get(i))
+    {
+        out.camera = Some(out.layers.len());
+        out.layers.push(camera.clone());
+    }
     out.bg_color = [0.0, 0.0, 0.0, 0.0];
     Some((out, min))
 }
@@ -381,8 +404,9 @@ impl Panel for LayerPanel {
         let full = ui.available_rect_before_wrap();
         let bar_h = 28.0;
         let ruler_h = 22.0;
-        let roto_tool =
-            crate::tools::shared(cx.resources).current().group() == crate::tools::Group::Roto;
+        use crate::tools::Group;
+        let group = crate::tools::shared(cx.resources).current().group();
+        let roto_tool = group == Group::Roto;
         self.roto.stops.clear();
         ui.allocate_rect(full, Sense::hover());
         let info = common::active_comp(cx.stage, &session);
@@ -453,7 +477,12 @@ impl Panel for LayerPanel {
             (Show::Effect(i), true) => i + 1,
             _ => 0,
         };
-        if let Some((mut one, min)) = alone(&comp, &layer, effects) {
+        let effect_view = matches!(self.show, Show::Effect(_))
+            || matches!(
+                group,
+                Group::Brush | Group::CloneStamp | Group::Eraser | Group::Roto | Group::Puppet
+            );
+        if let Some((mut one, min)) = isolated(&comp, &layer, effects, effect_view) {
             if let (Show::Effect(index), true) = (self.show, self.render)
                 && let Some(e) = one.layers[0].effects.get_mut(index)
             {
@@ -527,8 +556,9 @@ impl Panel for LayerPanel {
                 && let Some(fx) = evaluated.effects.get(index)
                 && fx.match_name == bae_effects::effects::liquify::MATCH_NAME
             {
-                self.liquify
-                    .show(ui, cx, &session, area, &view, min, evaluated, fx, time);
+                self.liquify.show(
+                    ui, cx, &session, area, &view, min, &comp, evaluated, fx, time,
+                );
             }
         }
         self.liquify.update(ui, cx, &session);
@@ -796,7 +826,7 @@ impl LayerPanel {
             },
         );
         if self.show == Show::Masks {
-            let to_panel = DMat4::from_translation((-min).extend(0.0));
+            let to_panel = crate::viewer::mask_matrix(one, &one.layers[0], None);
             for m in &layer.masks {
                 let stroke = Stroke::new(1.0, crate::viewer::mask_color(cx.stage, &m.path));
                 painter.extend(crate::viewer::path_shapes(
@@ -806,7 +836,7 @@ impl LayerPanel {
         }
     }
 
-    /// The Puppet tools on the shown layer: its pins in layer space (the
+    /// The Puppet tools on the shown layer: its pins in effect space (the
     /// picture's), added, selected and dragged as in the Composition viewer;
     /// `false` when no Puppet tool is active.
     #[allow(clippy::too_many_arguments)]
@@ -827,7 +857,7 @@ impl LayerPanel {
         }
         // The layer alone with all its effects (the pins), placed as in the
         // picture.
-        let Some((with_pins, _)) = alone(comp, layer, usize::MAX) else {
+        let Some((with_pins, _)) = isolated(comp, layer, usize::MAX, true) else {
             return true;
         };
         let resp = ui.interact(area, ui.id().with("puppet"), Sense::click_and_drag());
