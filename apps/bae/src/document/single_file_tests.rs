@@ -222,6 +222,36 @@ fn a_save_of_a_project_closed_meanwhile_is_not_the_new_ones() {
     assert!(has(&opened(&old), "/Old") && !has(&opened(&old), "/New"));
 }
 
+/// Save pressed twice, and another project opened before the first is through:
+/// the second does not write the new project into the old one's file.
+#[test]
+fn a_save_waiting_for_another_goes_with_its_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("Old.bae"), dir.path().join("New.bae"));
+    let mut doc = Document::new(None);
+    create(&mut doc, "/New");
+    doc.save_as(&new).unwrap();
+    let mut doc = Document::new(None);
+    doc.save_on_worker(Arc::new(|| {}));
+    create(&mut doc, "/Old");
+    doc.save_as(&old).unwrap();
+    create(&mut doc, "/Later");
+    doc.save_as(&old).unwrap();
+    let copy = dir.path().join("Copy.bae");
+    doc.save_a_copy(&copy).unwrap();
+    doc.open(&new).unwrap();
+    while let Some(done) = doc.wait_save() {
+        assert!(done.result.is_ok(), "{done:?}");
+    }
+    assert_eq!(doc.location(), Some(new.as_path()));
+    for path in [&old, &copy] {
+        let there = opened(path);
+        assert!(has(&there, "/Old") && has(&there, "/Later") && !has(&there, "/New"));
+    }
+    assert!(!has(&opened(&new), "/Old") && !doc.is_dirty());
+    assert_eq!(names(dir.path()), ["Copy.bae", "New.bae", "Old.bae"]);
+}
+
 /// Closed after somebody else edited it too and left: nothing is asked,
 /// everyone's edits, the versions and the branches are in the file.
 #[test]
