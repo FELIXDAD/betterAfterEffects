@@ -719,6 +719,46 @@ fn delete_and_batch_edits() {
     assert!(fx.stage.has_prim(&item));
 }
 
+/// As AE 26.2.1 does: the layers that show a deleted item are deleted with it,
+/// locked ones and those of an item in a deleted folder too; what they were a
+/// parent of stays, without one. One undo step.
+#[test]
+fn layers_go_with_the_item_they_show() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let folder = fx.run("folder.create", json!({"name": "F"}));
+    let folder = p(folder["path"].as_str().unwrap());
+    let [a, c] = [json!({"name": "A"}), json!({"name": "C", "parent": folder})]
+        .map(|params| p(fx.run("comp.create", params)["path"].as_str().unwrap()));
+    let of =
+        |fx: &mut Fx, source: &PrimPath| fx.layer(&comp, "pre_comp", json!({ "source": source }));
+    let shown = of(&mut fx, &a);
+    let locked = of(&mut fx, &a);
+    let nested = of(&mut fx, &c);
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let child = fx.layer(&comp, "null", json!({}));
+    fx.run(
+        "layer.set_parent",
+        json!({"layers": [child], "parent": shown}),
+    );
+    let lock = json!({"path": locked, "attr": "locked", "value": Value::Bool(true)});
+    fx.run("attr.set", lock);
+    let layers = |fx: &Fx| bae_motion::query::comp_layers(&fx.stage, &comp).len();
+    assert_eq!(layers(&fx), 5);
+    fx.run("item.delete", json!({"paths": [a]}));
+    assert!(!fx.stage.has_prim(&shown) && !fx.stage.has_prim(&locked));
+    assert!(fx.stage.has_prim(&nested) && fx.stage.has_prim(&solid));
+    assert_eq!(fx.value(&child, "parent"), None);
+    fx.run("item.delete", json!({"paths": [folder]}));
+    assert!(!fx.stage.has_prim(&nested));
+    assert_eq!(layers(&fx), 2);
+    let author = fx.author.clone();
+    fx.stage.undo(&author);
+    fx.stage.undo(&author);
+    assert_eq!(layers(&fx), 5);
+    assert_eq!(fx.value(&child, "parent"), Some(Value::PrimRef(shown)));
+}
+
 /// Issue #124 (AE): a locked layer, its properties and keyframes cannot be
 /// changed by commands until it is unlocked; the Lock switch itself still can.
 #[test]

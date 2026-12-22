@@ -1939,6 +1939,22 @@ pub struct DeleteItemsParams {
     pub paths: Vec<PrimPath>,
 }
 
+/// The layers whose source is one of `items` or in one (a folder), but not
+/// those that are in one themselves.
+fn layers_showing(stage: &Stage, items: &[PrimPath]) -> Vec<PrimPath> {
+    let gone = |p: &PrimPath| items.iter().any(|i| i.is_prefix_of(p));
+    let layers = query::comps(stage)
+        .into_iter()
+        .filter(|c| !gone(c))
+        .flat_map(|c| query::comp_layers(stage, &c));
+    layers
+        .filter(|l| {
+            let source = stage.prim(l).and_then(|v| v.value("source"));
+            !gone(l) && source.and_then(|v| v.as_prim_ref()).is_some_and(gone)
+        })
+        .collect()
+}
+
 impl Command for DeleteItems {
     type Params = DeleteItemsParams;
     type Output = ();
@@ -1950,7 +1966,11 @@ impl Command for DeleteItems {
         for path in &p.paths {
             tx.stage().require_prim(path)?;
         }
-        let comps = crate::essential::comps_around(tx.stage(), &p.paths);
+        // AE: the layers that show an item go with it, locked ones too.
+        let showing = layers_showing(tx.stage(), &p.paths);
+        let all: Vec<_> = p.paths.iter().chain(&showing).cloned().collect();
+        let comps = crate::essential::comps_around(tx.stage(), &all);
+        tx.allow_locked(|tx| delete_prims(tx, &showing, Time::ZERO))?;
         delete_prims(tx, &p.paths, Time::ZERO)?;
         crate::essential::forget_deleted(tx, &comps)
     }
