@@ -356,6 +356,11 @@ pub struct EffectDecl {
     /// Declarative: skip the effect when this expression is true.
     #[serde(default)]
     pub identity_when: Option<String>,
+    /// Declarative: about how many nanoseconds a pixel takes an Apple M4's GPU
+    /// in each pass, for effects that can take long: the host then draws the
+    /// picture in bands, each a submission of its own.
+    #[serde(default)]
+    pub cost: Option<String>,
     /// Declarative: ROI rules.
     #[serde(default)]
     pub roi: Option<RoiDecl>,
@@ -1188,6 +1193,7 @@ impl Validator {
                 ("style", e.style.is_some()),
                 ("entry", e.entry.is_some()),
                 ("identity_when", e.identity_when.is_some()),
+                ("cost", e.cost.is_some()),
                 ("roi", e.roi.is_some()),
                 ("texture", !e.textures.is_empty()),
                 ("pass", !e.passes.is_empty()),
@@ -1479,6 +1485,9 @@ impl Validator {
         };
         if let Some(src) = &e.identity_when {
             expr(self, "identity_when", src);
+        }
+        if let Some(src) = &e.cost {
+            expr(self, "cost", src);
         }
         if let Some(roi) = &e.roi {
             for (name, src) in [
