@@ -2805,13 +2805,14 @@ Conventions used below: "AE" means the current After Effects release (26.x/27.0,
 - **Exact semantics:**
   | Command | Shortcut | Effect |
   |---|---|---|
-  | Fit to Comp (适合复合) | Ctrl+Alt+F / Cmd+Opt+F | Scale (non-uniform allowed) so the layer's source rect fills the comp frame exactly; Position = comp centre; Anchor unchanged at source centre UNVERIFIED (AE sets anchor to centre?) |
+  | Fit to Comp (适合复合) | Ctrl+Alt+F / Cmd+Opt+F | Scale (non-uniform allowed) so the layer's source rect (a text's or shape's content) fills the comp frame exactly; all rotations and Orientation 0, Scale positive; Position so that it does with the anchor point where it is |
   | Fit to Comp Width | Ctrl+Alt+Shift+H / Cmd+Opt+Shift+H (preserves each layer's aspect ratio) | uniform scale so layer width = comp width |
   | Fit to Comp Height | Ctrl+Alt+Shift+G / Cmd+Opt+Shift+G (preserves aspect ratio) | uniform scale so layer height = comp height |
-  | Center Anchor Point in Layer Content (在图层内容中居中放置锚点) | Ctrl+Alt+Home | Anchor = centre of `sourceRectAtTime(CTI)` (visible content, AE 17.0+), Position adjusted so the layer does not move |
-  | Center In View (在视图中居中) | Ctrl+Home | Position so that the anchor point lands at the centre of the current Composition view |
+  | Center Anchor Point in Layer Content (在图层内容中居中放置锚点) | Ctrl+Alt+Home | Anchor = centre of `sourceRectAtTime(CTI)`, or of what all masks (not None) span together with their handles, within it; of all of it when a mask is inverted or the first one subtracts. Expansion and feather do not count. Position adjusted so the layer does not move |
+  | Center In View (在视图中居中) | Ctrl+Home | Position so that the anchor point lands at the centre of the current Composition view; a 3D layer on the camera's axis, at the distance of its Zoom |
+  | Reset (重置) | | Position = comp centre, Anchor = source centre (text, shape and null: 0, 0), Scale 100, rotations 0, Opacity 100 (null: 0) |
   - Each applies to all selected layers; when Scale/Position are keyframed, a keyframe is set at CTI.
-  - Parented layers: computations happen in the parent's space UNVERIFIED.
+  - Parented layers (AE 26.2.1): Center In View writes the comp's centre into Position as it is, and the Fit commands add how far the layer is off in the comp to Position, so that neither ends up where it says unless the parent is at its default. BAE puts the layer there. Reset is about the values, not the place, in both.
 - **Priority:** P1
 - **Owner:** bae-motion (+ bae-anim)
 - **Notes:** Transform semantics: transform-keyframes-expressions.md [ani-a].

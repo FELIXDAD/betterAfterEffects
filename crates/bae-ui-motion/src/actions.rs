@@ -1924,8 +1924,41 @@ pub(crate) fn jump_to_key_with(
     }
 }
 
+/// The middle of what Center Anchor Point in Layer Content centers on (AE
+/// 26.2.1): the layer's content, or as much of it as its masks span with their
+/// handles; an inverted mask, and one that takes away first, span all of it.
+fn content_middle(layer: &bae_anim::EvaluatedLayer) -> Option<bae_anim::glam::DVec2> {
+    use bae_anim::glam::DVec2;
+    let (lo, hi) = crate::render::layer_bounds(layer)?;
+    let mut masks = layer.masks.iter().filter(|m| m.mode != "none").peekable();
+    let whole = masks.peek().is_none_or(|m| m.mode == "subtract");
+    let (mut from, mut to) = (DVec2::INFINITY, DVec2::NEG_INFINITY);
+    for m in masks {
+        if whole || m.inverted {
+            return Some((lo + hi) / 2.0);
+        }
+        for (i, v) in m.shape.vertices.iter().enumerate() {
+            let v = DVec2::from(*v);
+            let handle = |of: &[[f64; 2]]| of.get(i).map_or(v, |t| v + DVec2::from(*t));
+            for p in [
+                v,
+                handle(&m.shape.in_tangents),
+                handle(&m.shape.out_tangents),
+            ] {
+                (from, to) = (from.min(p), to.max(p));
+            }
+        }
+    }
+    if whole || from.x > to.x {
+        return Some((lo + hi) / 2.0);
+    }
+    Some((from.max(lo) + to.min(hi)) / 2.0)
+}
+
 /// Layer ▸ Transform commands on `layers` at comp time `now`, as `attr.set_many`
-/// edits (a keyframe where the property is animated, like AE).
+/// edits (a keyframe where the property is animated, like AE). Center In View
+/// and the Fit commands put a layer with a parent where they say, too (AE
+/// takes the parent's space for the comp's there).
 fn transform_edits(
     stage: &bae_model::Stage,
     info: &CompInfo,
@@ -1933,53 +1966,53 @@ fn transform_edits(
     layers: &[PrimPath],
     id: &str,
 ) -> Vec<serde_json::Value> {
-    use bae_anim::Transform;
     use bae_anim::glam::{DMat4, DVec3};
     use bae_model::Value;
     let Ok(comp) = bae_anim::Evaluator::new().evaluate_comp(stage, &info.path, now) else {
         return Vec::new();
     };
-    let center = DVec3::new(f64::from(info.width), f64::from(info.height), 0.0) / 2.0;
-    // Move Position so that `local` (layer space) lands on the comp's center.
-    let land = |t: &mut Transform, parent: DMat4, local: DVec3, three_d: bool| {
-        let d = center - (parent * t.matrix(three_d)).transform_point3(local);
-        t.position += parent
-            .inverse()
-            .transform_vector3(DVec3::new(d.x, d.y, 0.0));
-    };
+    let size = bae_anim::glam::DVec2::new(info.width.into(), info.height.into());
+    let center = (size / 2.0).extend(0.0);
+    // A 3D layer in the middle of the view: as far away as the camera's zoom.
+    let camera = crate::viewer::view3d::active_camera(&comp, size);
+    let in_view = camera.position() + camera.direction() * camera.zoom;
     let mut out = Vec::new();
     for l in comp.layers.iter().filter(|l| layers.contains(&l.path)) {
-        let parent = l
-            .parent
-            .map_or(DMat4::IDENTITY, |i| comp.layers[i].world_matrix);
         let three_d = l.switches.three_d;
+        // 2D layers see their parents as if they were 2D.
+        let parent = l.parent.map_or(DMat4::IDENTITY, |i| match three_d {
+            true => comp.layers[i].world_matrix,
+            false => comp.layers[i].flat_matrix,
+        });
         let mut t = l.transform;
         match id {
             ids::FLIP_HORIZONTAL => t.scale.x = -t.scale.x,
             ids::FLIP_VERTICAL => t.scale.y = -t.scale.y,
             ids::CENTER_IN_VIEW => {
-                let anchor = t.anchor_point;
-                land(&mut t, parent, anchor, three_d);
+                let to = if three_d { in_view } else { center };
+                t.position = parent.inverse().transform_point3(to);
             }
-            ids::CENTER_ANCHOR | ids::RESET_TRANSFORM => {
-                // The middle of the content (the comp's middle for layers
-                // without content, as AE).
-                let c = crate::render::layer_bounds(l).map_or(t.anchor_point, |(a, b)| {
-                    let c = (a + b) / 2.0;
-                    DVec3::new(c.x, c.y, t.anchor_point.z)
-                });
-                if id == ids::CENTER_ANCHOR {
-                    // The new anchor goes where the content's middle is now.
-                    t.position = t.matrix(three_d).transform_point3(c);
-                    t.anchor_point = c;
-                } else {
-                    t.anchor_point = c;
-                    t.scale = DVec3::splat(100.0);
-                    t.rotation = DVec3::ZERO;
-                    t.orientation = DVec3::ZERO;
-                    t.opacity = 100.0;
-                    t.position = parent.inverse().transform_point3(center);
-                }
+            ids::CENTER_ANCHOR => {
+                // The new anchor goes where the content's middle is now.
+                let z = t.anchor_point.z;
+                let c = content_middle(l).map_or(t.anchor_point, |c| c.extend(z));
+                t.position = t.matrix(three_d).transform_point3(c);
+                t.anchor_point = c;
+            }
+            ids::RESET_TRANSFORM => {
+                // What a new layer has: Position in numbers, whatever the
+                // parent.
+                use bae_model::LayerKind::{Null, Shape, Text};
+                t.anchor_point = match l.kind {
+                    Null | Shape | Text => DVec3::ZERO,
+                    _ => crate::render::layer_bounds(l)
+                        .map_or(t.anchor_point, |(a, b)| ((a + b) / 2.0).extend(0.0)),
+                };
+                t.scale = DVec3::splat(100.0);
+                t.rotation = DVec3::ZERO;
+                t.orientation = DVec3::ZERO;
+                t.opacity = if l.kind == Null { 0.0 } else { 100.0 };
+                t.position = center;
             }
             _ => {
                 let Some((a, b)) = crate::render::layer_bounds(l) else {
@@ -1996,10 +2029,13 @@ fn transform_edits(
                     ids::FIT_TO_COMP_WIDTH => (w, w),
                     _ => (h, h),
                 };
-                t.scale.x = sx.copysign(t.scale.x);
-                t.scale.y = sy.copysign(t.scale.y);
-                let c = (a + b) / 2.0;
-                land(&mut t, parent, DVec3::new(c.x, c.y, 0.0), three_d);
+                // Straight and the right way round (AE).
+                (t.scale.x, t.scale.y) = (sx, sy);
+                t.rotation = DVec3::ZERO;
+                t.orientation = DVec3::ZERO;
+                let c = ((a + b) / 2.0).extend(0.0);
+                let d = center - (parent * t.matrix(three_d)).transform_point3(c);
+                t.position += parent.inverse().transform_vector3(d);
             }
         }
         let time = query::to_key_time(stage, &l.path, now);
@@ -2045,6 +2081,9 @@ fn transform_edits(
             if separate {
                 push("transform:position_x", Value::Float(p.x));
                 push("transform:position_y", Value::Float(p.y));
+                if three_d {
+                    push("transform:position_z", Value::Float(p.z));
+                }
             } else {
                 push("transform:position", Value::Vec3([p.x, p.y, p.z]));
             }
