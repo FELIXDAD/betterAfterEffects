@@ -94,7 +94,7 @@ fn main() -> ExitCode {
 fn bake_fxc(directory: &std::path::Path) -> ExitCode {
     use bae_gpu::WarmUp;
     let build = || -> anyhow::Result<()> {
-        bae_gpu::set_fxc_cache_directory(directory.to_owned(), None);
+        bae_gpu::bake_fxc_into(directory.to_owned());
         let gpu = bae_gpu::GpuContext::new_headless(bae_gpu::GpuContextDescriptor::default())?;
         bae_render::CompositorWarmUp::Full
             .run(&gpu)
@@ -102,7 +102,11 @@ fn bake_fxc(directory: &std::path::Path) -> ExitCode {
         bae_vector::render::VectorWarmUp
             .run(&gpu)
             .map_err(anyhow::Error::msg)?;
-        bae_effects::prepare_distribution(&gpu)?;
+        // One that fails compiles where it is used, as before.
+        if let Err(error) = bae_effects::prepare_distribution(&gpu) {
+            eprintln!("Windows shader packaging: not every effect: {error}");
+        }
+        bae_aex::gpu_frame::FramePasses::get(&gpu);
         bae_ui_motion::prepare_distribution(&gpu);
         Ok(())
     };
