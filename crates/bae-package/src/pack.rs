@@ -2,10 +2,10 @@
 //!
 //! - [`pack`] writes a single-file `.baez`: project data deflated, every asset
 //!   file stored uncompressed under `assets/` (zip64 for large media);
-//! - [`collect_files`] writes the same layout as a plain `.bae` folder (AE
-//!   *Collect Files*);
+//! - [`collect_files`] writes a `.bae` with the footage in a folder next to
+//!   it (AE *Collect Files*);
 //! - [`scan`] reports what either would do without writing anything;
-//! - [`unpack`] turns a `.baez` back into a `.bae` folder.
+//! - [`unpack`] turns a `.baez` back into a `.bae` and its footage.
 //!
 //! The source project and its asset files are only read. The package gets a copy
 //! of the project whose asset references point into the package
@@ -34,8 +34,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::collect::{AssetEntry, AssetKind, CollectOptions, Inventory, collect};
-use crate::commands::SetAssetFiles;
-use crate::container::ASSETS_DIR;
+use crate::commands::{SetAssetFiles, write_stored_file};
+use crate::container::{ASSETS_DIR, PackageReader};
 use crate::error::{PackageError, io_err};
 use crate::fonts::{self, Embedding, FONTS_DIR, FontFinder, installed_font_finder};
 use crate::report::{
@@ -980,7 +980,8 @@ impl Plan {
 
     /// The new references of the assets: the packed ones to the package, none
     /// with a path of this computer.
-    fn relinks(&self) -> Vec<Relink> {
+    /// `from`: what leads from the project to the packed files ([`BESIDE`]).
+    fn relinks(&self, from: &str) -> Vec<Relink> {
         self.items
             .iter()
             .filter_map(|i| {
@@ -989,7 +990,7 @@ impl Plan {
                     original: name_of(&file.original).to_owned(),
                     ..file
                 };
-                let Some(relative) = i.packaged_as.clone() else {
+                let Some(relative) = i.packaged_as.as_ref().map(|p| format!("{from}{p}")) else {
                     // Not in the package: known by its name where it is found.
                     return Some(Relink {
                         path: i.entry.path.clone(),
@@ -1100,16 +1101,18 @@ impl Plan {
     }
 
     /// A copy of the project whose packed assets point into the package.
+    /// `from` as for [`Plan::relinks`].
     fn packaged_project(
         &self,
         source: &PackSource<'_>,
         options: &PackOptions,
+        from: &str,
     ) -> Result<Project, PackageError> {
         let mut stage = copy_stage(source.stage)?;
         let mut registry = CommandRegistry::with_builtins();
         registry.register(SetAssetFiles)?;
         let author = AuthorId::new("system:package").expect("valid author");
-        let relinks = self.relinks();
+        let relinks = self.relinks(from);
         if !relinks.is_empty() {
             registry.execute(
                 &mut stage,
@@ -1195,7 +1198,8 @@ fn drop_paths(tree: &mut PrimTree, file_name: &dyn Fn(&str) -> Option<String>) {
             continue;
         }
         if name == bae_model::asset::attrs::RELATIVE
-            && !matches!(&attr.value, Some(Value::String(s)) if s.starts_with(ASSETS_DIR))
+            && !matches!(&attr.value, Some(Value::String(s))
+                if s.trim_start_matches(BESIDE).starts_with(ASSETS_DIR))
         {
             // From where the project was; not from where the package goes.
             attr.value = None;
@@ -1497,7 +1501,7 @@ pub fn scan(source: &PackSource<'_>, options: &PackOptions) -> Result<PackageRep
         ..options.clone()
     };
     let plan = Plan::build(source, &options)?;
-    let project = plan.packaged_project(source, &options)?;
+    let project = plan.packaged_project(source, &options, "")?;
     Ok(plan.report(ReportKind::Scan, None, project_bytes(&project)?))
 }
 
@@ -1532,7 +1536,7 @@ pub fn pack(
         let dir = staging.path()?.join("trimmed");
         plan.cut_movies(source, trimmer, trim, &staging, &dir, false)?;
     }
-    let mut project = plan.packaged_project(source, options)?;
+    let mut project = plan.packaged_project(source, options, "")?;
     let bytes = project_bytes(&project)?;
 
     let mut assets = Vec::with_capacity(plan.files.len());
@@ -1559,69 +1563,130 @@ pub fn pack(
     Ok(report)
 }
 
-/// Collect the project and its asset files into a `.bae` folder (AE *Collect
-/// Files*). `out_dir` must not exist or be empty.
+/// Before the names of files that are in a folder next to a `.bae`, whose
+/// relative paths start at the file itself.
+const BESIDE: &str = "../";
+
+/// Collect the project and its asset files into a folder (AE *Collect
+/// Files*): the project as the file `output` (`…/Film/Film.bae`), its footage
+/// in `assets/` next to it, its fonts inside it. The folder is made if it is
+/// not there; it may hold no project of that name and no footage yet.
 pub fn collect_files(
     source: &PackSource<'_>,
-    out_dir: &Path,
+    output: &Path,
     options: &PackOptions,
 ) -> Result<PackageReport, PackageError> {
     let mut plan = Plan::build(source, options)?;
-    guard_output(out_dir, source.location, plan.disk_sources())?;
-    let created = prepare_empty_dir(out_dir)?;
-    let result = (|| {
-        if let Some(trim) = &options.trim {
-            let installed = installed_clip_trimmer();
-            let trimmer = source.trimmer.or(installed.as_deref());
-            let staging = StagingDir::new(out_dir)?;
-            plan.cut_movies(source, trimmer, trim, &staging, out_dir, true)?;
+    guard_output(output, source.location, plan.disk_sources())?;
+    let collected = Collected::begin(output)?;
+    let folder = collected.folder.clone();
+    let staging = StagingDir::new(output)?;
+    if let Some(trim) = &options.trim {
+        let installed = installed_clip_trimmer();
+        let trimmer = source.trimmer.or(installed.as_deref());
+        plan.cut_movies(source, trimmer, trim, &staging, &folder, true)?;
+    }
+    let mut project = plan.packaged_project(source, options, BESIDE)?;
+    let bytes = project_bytes(&project)?;
+    let mut fonts = Vec::new();
+    let total = plan.packed_files().filter(|f| !f.in_place).count();
+    for (done, f) in plan.packed_files().filter(|f| !f.in_place).enumerate() {
+        source.check()?;
+        source.report(done, total, &f.name);
+        let package = plan.locator.package();
+        if f.name.starts_with(FONTS_DIR) {
+            fonts.push(bae_model::BaezAsset {
+                name: f.name.clone(),
+                source: match &f.source {
+                    FileSource::Disk(path) => path.clone(),
+                    FileSource::Packaged(entry) => package
+                        .expect("packaged source")
+                        .materialize(entry, staging.path()?)?,
+                },
+            });
+            continue;
         }
-        let mut project = plan.packaged_project(source, options)?;
-        let bytes = project_bytes(&project)?;
-        project.save_as(out_dir)?;
-        let total = plan.packed_files().filter(|f| !f.in_place).count();
-        for (done, f) in plan.packed_files().filter(|f| !f.in_place).enumerate() {
-            source.check()?;
-            source.report(done, total, &f.name);
-            let dest = f.name.split('/').fold(out_dir.to_owned(), |p, s| p.join(s));
-            if let Some(parent) = dest.parent() {
-                fs::create_dir_all(parent).map_err(io_err(parent))?;
-            }
-            match &f.source {
-                FileSource::Disk(src) => copy_preserving_mtime(src, &dest)?,
-                FileSource::Packaged(entry) => plan
-                    .locator
-                    .package()
-                    .expect("packaged source")
-                    .extract_entry(entry, &dest)?,
-            }
+        let dest = f.name.split('/').fold(folder.clone(), |p, s| p.join(s));
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(io_err(parent))?;
         }
-        let mut report = plan.report(ReportKind::Folder, Some(out_dir), bytes);
-        report.stats.output_bytes = Some(dir_size(out_dir));
-        Ok(report)
-    })();
-    if result.is_err() {
-        // It was empty: leave nothing behind.
-        if created {
-            let _ = fs::remove_dir_all(out_dir);
-        } else {
-            for entry in fs::read_dir(out_dir).into_iter().flatten().flatten() {
-                let path = entry.path();
-                let _ = if path.is_dir() {
-                    fs::remove_dir_all(&path)
-                } else {
-                    fs::remove_file(&path)
-                };
-            }
+        match &f.source {
+            FileSource::Disk(src) => copy_preserving_mtime(src, &dest)?,
+            FileSource::Packaged(entry) => package
+                .expect("packaged source")
+                .extract_entry(entry, &dest)?,
         }
     }
-    result
+    source.check()?;
+    // Last: the project is there only with everything it needs.
+    project.write_baez(output, &fonts)?;
+    drop(staging);
+    let mut report = plan.report(ReportKind::Folder, Some(output), bytes);
+    report.stats.output_bytes = Some(collected.finish());
+    Ok(report)
+}
+
+/// The folder a project is collected into. Dropped before
+/// [`Collected::finish`], what was written is removed.
+struct Collected {
+    output: PathBuf,
+    folder: PathBuf,
+    /// The folder was made for it.
+    created: bool,
+    done: bool,
+}
+
+impl Collected {
+    fn begin(output: &Path) -> Result<Self, PackageError> {
+        if output.exists() {
+            return Err(PackageError::OutputExists(output.to_owned()));
+        }
+        let folder = match output.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.to_owned(),
+            _ => PathBuf::from("."),
+        };
+        let created = !folder.exists();
+        fs::create_dir_all(&folder).map_err(io_err(&folder))?;
+        prepare_empty_dir(&folder.join(ASSETS_DIR.trim_end_matches('/')))?;
+        Ok(Collected {
+            output: output.to_owned(),
+            folder,
+            created,
+            done: false,
+        })
+    }
+
+    fn footage(&self) -> PathBuf {
+        self.folder.join(ASSETS_DIR.trim_end_matches('/'))
+    }
+
+    /// Everything is there; how much it is.
+    fn finish(mut self) -> u64 {
+        self.done = true;
+        // Nothing was collected: no empty folder.
+        let _ = fs::remove_dir(self.footage());
+        dir_size(&self.footage()) + fs::metadata(&self.output).map_or(0, |m| m.len())
+    }
+}
+
+impl Drop for Collected {
+    fn drop(&mut self) {
+        if self.done {
+            return;
+        }
+        // It was empty: leave nothing behind.
+        let _ = fs::remove_file(&self.output);
+        let _ = fs::remove_dir_all(self.footage());
+        if self.created {
+            let _ = fs::remove_dir(&self.folder);
+        }
+    }
 }
 
 /// Result of [`unpack`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UnpackReport {
-    /// The `.bae` folder written.
+    /// The `.bae` written.
     pub output: String,
     /// Files written.
     pub files: u64,
@@ -1631,28 +1696,52 @@ pub struct UnpackReport {
     pub missing: Vec<PrimPath>,
 }
 
-/// Unpack a `.baez` into a `.bae` folder (`out_dir` must not exist or be empty)
-/// and check that every asset resolves.
-pub fn unpack(package: &Path, out_dir: &Path) -> Result<UnpackReport, PackageError> {
+/// Unpack a `.baez` into a `.bae` (`output`) with its footage in `assets/`
+/// next to it, as [`collect_files`] writes one, and check that every asset
+/// resolves. Its versions, branches and fonts stay in the project's file.
+pub fn unpack(package: &Path, output: &Path) -> Result<UnpackReport, PackageError> {
     if !package.is_file() || !is_baez(package) {
         return Err(bae_model::ProjectError::NotAProject(package.to_owned()).into());
     }
-    let created = prepare_empty_dir(out_dir)?;
-    let result = (|| {
-        bae_model::extract_baez(package, out_dir)?;
-        let (files, bytes) = count_files(out_dir);
-        let opened = open_project(out_dir)?;
-        Ok(UnpackReport {
-            output: to_slash(out_dir),
-            files,
-            bytes,
-            missing: opened.missing(),
-        })
-    })();
-    if result.is_err() && created {
-        let _ = fs::remove_dir_all(out_dir);
+    let mut opened = open_project(package)?;
+    let collected = Collected::begin(output)?;
+    let reader = PackageReader::open(package)?;
+    let footage: Vec<String> = reader
+        .entries()
+        .filter(|e| e.name.starts_with(ASSETS_DIR))
+        .map(|e| e.name.clone())
+        .collect();
+    for name in &footage {
+        let dest = name
+            .split('/')
+            .fold(collected.folder.clone(), |p, s| p.join(s));
+        reader.extract_entry(name, &dest)?;
     }
-    result
+    // Next to the project now, not in it.
+    let inventory = collect(&opened.project.stage, &CollectOptions::default());
+    let author = AuthorId::system();
+    opened.project.stage.transact(&author, "Unpack", |tx| {
+        for asset in inventory.assets {
+            let Some(file) = asset.file.filter(AssetFile::is_embedded) else {
+                continue;
+            };
+            let relative = file.relative.as_deref().map(|r| format!("{BESIDE}{r}"));
+            write_stored_file(tx, &asset.path, &AssetFile { relative, ..file })?;
+        }
+        Ok::<_, bae_model::CommandError>(())
+    })?;
+    opened
+        .project
+        .contents()
+        .without_files(footage.clone())
+        .write(output, bae_model::WriteJob::default())?;
+    let missing = open_project(output)?.missing();
+    Ok(UnpackReport {
+        output: to_slash(output),
+        files: footage.len() as u64 + 1,
+        bytes: collected.finish(),
+        missing,
+    })
 }
 
 /// An open project with its asset locator — the way to open a `.baez` directly

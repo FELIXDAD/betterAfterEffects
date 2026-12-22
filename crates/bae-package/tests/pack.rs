@@ -378,10 +378,12 @@ fn baez_opens_complete_after_the_originals_are_moved() {
     assert_eq!(manifest["fonts"], json!(["Inter-Regular"]));
 
     // Unpacked into a folder, every packed asset resolves by its relative path.
-    let dir = fx.root.join("received/Film.bae");
-    let unpacked = unpack(&out, &dir).unwrap();
+    let dir = fx.root.join("received");
+    let film = dir.join("Film.bae");
+    let unpacked = unpack(&out, &film).unwrap();
     assert_eq!(unpacked.missing, [p("/assets/d")]);
-    let opened = open_project(&dir).unwrap();
+    assert!(film.is_file());
+    let opened = open_project(&film).unwrap();
     match opened.locate(&p("/assets/seq")) {
         AssetLocation::File { path, via } => {
             assert_eq!(via, FoundVia::Relative);
@@ -398,8 +400,10 @@ fn baez_opens_complete_after_the_originals_are_moved() {
 #[test]
 fn collect_files_writes_a_project_folder() {
     let (fx, originals) = Fixture::new();
-    let dir = fx.root.join("collected/Film.bae");
-    let report = collect_files(&fx.source(), &dir, &PackOptions::default()).unwrap();
+    let dir = fx.root.join("collected");
+    let film = dir.join("Film.bae");
+    let report = collect_files(&fx.source(), &film, &PackOptions::default()).unwrap();
+    assert!(film.is_file());
     assert_eq!(report.stats.packed, 4);
     originals.assert_unchanged();
     // Copies keep the original modification time (fingerprints match).
@@ -412,7 +416,11 @@ fn collect_files_writes_a_project_folder() {
     );
 
     fx.move_originals_away();
-    let opened = open_project(&dir).unwrap();
+    // The whole folder may move.
+    let moved = fx.root.join("somewhere else");
+    fs::rename(&dir, &moved).unwrap();
+    let film = moved.join("Film.bae");
+    let opened = open_project(&film).unwrap();
     assert_eq!(opened.missing(), [p("/assets/d")]);
     let AssetLocation::File { path, via } = opened.locate(&p("/assets/b")) else {
         panic!("b missing");
@@ -420,9 +428,43 @@ fn collect_files_writes_a_project_folder() {
     assert_eq!(via, FoundVia::Relative);
     assert_eq!(fs::read(path).unwrap(), originals.0[1].1);
 
-    // The folder must be new or empty.
-    let err = collect_files(&fx.source(), &dir, &PackOptions::default()).unwrap_err();
+    // Saved as `.baez`, the collected footage goes in.
+    let mut project = opened.project;
+    let baez = fx.root.join("Again.baez");
+    embed::save_as(&mut project, &baez).unwrap();
+    fs::remove_dir_all(moved.join("assets")).unwrap();
+    assert_eq!(open_project(&baez).unwrap().missing(), [p("/assets/d")]);
+
+    // Never over another project, nor among another one's footage.
+    let err = collect_files(&fx.source(), &film, &PackOptions::default()).unwrap_err();
+    assert!(matches!(err, PackageError::OutputExists(_)), "{err}");
+    let other = fx.root.join("taken/Other.bae");
+    write(&fx.root.join("taken/assets/a.mov"), b"another project's");
+    let err = collect_files(&fx.source(), &other, &PackOptions::default()).unwrap_err();
     assert!(matches!(err, PackageError::OutputNotEmpty(_)), "{err}");
+    assert_eq!(
+        fs::read(fx.root.join("taken/assets/a.mov")).unwrap(),
+        b"another project's"
+    );
+}
+
+/// A project saved as `.baez` (its assets are in it) unpacks into
+/// one that finds its footage without them.
+#[test]
+fn a_saved_baez_unpacks_with_its_footage() {
+    let (mut fx, _) = Fixture::new();
+    let out = fx.root.join("work/Film.baez");
+    fx.save_complete(&out, &mut Carried::new());
+    fx.move_originals_away();
+    let film = fx.root.join("received/Film.bae");
+    let unpacked = unpack(&out, &film).unwrap();
+    assert_eq!(unpacked.missing, [p("/assets/d")]);
+    let opened = open_project(&film).unwrap();
+    let AssetLocation::File { path, .. } = opened.locate(&p("/assets/a")) else {
+        panic!("a missing");
+    };
+    assert_eq!(path, fx.root.join("received/assets/a.mov"));
+    assert_eq!(fs::read(path).unwrap(), bytes(1, 64 * 1024));
 }
 
 #[test]
@@ -852,7 +894,7 @@ fn commands_pack_scan_collect_unpack() {
     assert_eq!(report["stats"]["excluded"], 1);
     let scan = fx.run("package.scan", json!({"project": location}));
     assert_eq!(scan["stats"]["missing"], 1);
-    let dir = fx.root.join("cmd.bae");
+    let dir = fx.root.join("cmd/cmd.bae");
     let collected = fx.run(
         "package.collect",
         json!({"output": dir, "project": location}),
@@ -860,7 +902,7 @@ fn commands_pack_scan_collect_unpack() {
     assert_eq!(collected["kind"], "folder");
     let unpacked = fx.run(
         "package.unpack",
-        json!({"package": out, "output": fx.root.join("cmd-unpacked.bae")}),
+        json!({"package": out, "output": fx.root.join("cmd-unpacked/cmd.bae")}),
     );
     // `c` was left out: the package does not say where it is here.
     assert_eq!(unpacked["missing"], json!(["/assets/c", "/assets/d"]));

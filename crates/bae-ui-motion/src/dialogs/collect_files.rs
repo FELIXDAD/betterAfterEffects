@@ -533,7 +533,7 @@ impl Job {
         };
         let from = pack_source(stage, manifest.as_ref(), source)
             .with_progress(&report_progress, &self.progress.stop);
-        let project_dir = self.folder.join(format!("{}.bae", source.name));
+        let project_file = self.folder.join(format!("{}.bae", source.name));
         let report = match (self.report_only, self.sources) {
             (true, Sources::None) => None,
             (true, _) => Some(bae_package::scan(&from, &self.options).map_err(|e| err(&e))?),
@@ -543,16 +543,16 @@ impl Job {
                     project_only: true,
                     ..self.options.clone()
                 };
-                bae_package::collect_files(&from, &project_dir, &alone)
+                bae_package::collect_files(&from, &project_file, &alone)
                     .map_err(|e| cancelled_or(&e))?;
                 None
             }
             (false, _) => Some(
-                bae_package::collect_files(&from, &project_dir, &self.options)
+                bae_package::collect_files(&from, &project_file, &self.options)
                     .map_err(|e| cancelled_or(&e))?,
             ),
         };
-        let text = report_text(stage, self, report.as_ref(), &project_dir);
+        let text = report_text(stage, self, report.as_ref(), &project_file);
         let file = self
             .folder
             .join(tr("{name} Report.txt").replace("{name}", &source.name));
@@ -560,7 +560,7 @@ impl Job {
         let warnings = report.map_or(Vec::new(), |r| {
             r.warnings.iter().map(|w| w.message.clone()).collect()
         });
-        Ok((if self.report_only { file } else { project_dir }, warnings))
+        Ok((if self.report_only { file } else { project_file }, warnings))
     }
 }
 
@@ -607,7 +607,7 @@ fn report_text(
     stage: &Stage,
     job: &Job,
     report: Option<&PackageReport>,
-    project_dir: &Path,
+    project_file: &Path,
 ) -> String {
     let n = |key: &str, v: &dyn std::fmt::Display| tr(key).replace("{n}", &v.to_string());
     let mut lines: Vec<String> = Vec::new();
@@ -627,7 +627,7 @@ fn report_text(
         lines.push(format!(
             "{}{}",
             tr("Source files collected to: "),
-            project_dir
+            project_file
                 .file_name()
                 .unwrap_or_default()
                 .to_string_lossy()
@@ -797,8 +797,8 @@ mod tests {
         };
         let (written, _) = job.run(&stage, &source).unwrap();
         assert_eq!(written, out.join("Shot.bae"));
-        assert!(written.join("project.json").is_file());
-        let copied: Vec<_> = walk(&written.join("assets"));
+        assert!(written.is_file());
+        let copied: Vec<_> = walk(&out.join("assets"));
         assert_eq!(copied.len(), 1, "{copied:?}");
         let report = std::fs::read_to_string(out.join("Shot Report.txt")).unwrap();
         assert!(report.contains("Number of collected files:  1"), "{report}");

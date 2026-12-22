@@ -52,7 +52,7 @@ const SOURCES: [(Sources, &str); 4] = [
     (Sources::QueuedComps, "For Queued Comps"),
 ];
 
-const FORMATS: [&str; 2] = ["Single Package (.baez)", "Project Folder (.bae)"];
+const FORMATS: [&str; 2] = ["Single Package (.baez)", "Folder with Project and Footage"];
 
 /// The trimming options in Premiere's Project Manager words
 /// (`$$$/Premiere/DLG/ProjectManagerDialog/…`).
@@ -73,7 +73,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Save As:", "存储为:"),
     ("Single Package (.baez)", "单个包 (.baez)"),
-    ("Project Folder (.bae)", "项目文件夹 (.bae)"),
+    ("Folder with Project and Footage", "文件夹（项目和素材）"),
     ("BAE Package", "BAE 包"),
     (
         "{n} file(s) ({size}) will be packaged.",
@@ -168,7 +168,8 @@ pub struct PackageProjectDialog {
     reencode: bool,
     /// Collect Fonts.
     fonts: bool,
-    /// Index into [`FORMATS`]: 0 `.baez`, 1 `.bae` folder.
+    /// Index into [`FORMATS`]: 0 `.baez`, 1 a folder with a `.bae` and its
+    /// footage.
     format: usize,
     reveal: bool,
     location: Option<PathBuf>,
@@ -453,7 +454,6 @@ impl PackageProjectDialog {
     /// Asks where, then hands the work to the worker.
     fn start(&mut self, cx: &PanelContext<'_>, worker: &Worker, options: PackOptions) -> bool {
         let folder = self.format == 1;
-        let ext = if folder { "bae" } else { "baez" };
         let request = SaveRequest {
             title: tr(TITLE).to_owned(),
             filters: if folder {
@@ -466,16 +466,25 @@ impl PackageProjectDialog {
                 .as_deref()
                 .and_then(Path::parent)
                 .map(Path::to_owned),
-            file_name: format!("{}.{ext}", self.name),
+            file_name: if folder {
+                self.name.clone()
+            } else {
+                format!("{}.baez", self.name)
+            },
         };
         let Some(mut path) = SharedFilePicker::save(cx.resources, &request) else {
             return true;
         };
-        if !path
+        if folder {
+            // The project's file in the folder chosen, by the same name.
+            let name = path.file_name().unwrap_or_default().to_owned();
+            path.push(name);
+            path.as_mut_os_string().push(".bae");
+        } else if !path
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+            .is_some_and(|e| e.eq_ignore_ascii_case("baez"))
         {
-            path.as_mut_os_string().push(format!(".{ext}"));
+            path.as_mut_os_string().push(".baez");
         }
         if worker
             .requests

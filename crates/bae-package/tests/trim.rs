@@ -266,16 +266,21 @@ fn movies_are_cut_to_the_hull_of_their_uses() {
         trimmer.requests.lock().unwrap().is_empty(),
         "a scan cuts nothing"
     );
-    collect_files(&source, &fx.root.join("Collected.bae"), &Fx::options(15)).unwrap();
+    collect_files(
+        &source,
+        &fx.root.join("collected/Film.bae"),
+        &Fx::options(15),
+    )
+    .unwrap();
     let requests = trimmer.requests.lock().unwrap().clone();
     let plate = requests.iter().find(|r| r.0 == movie).unwrap();
     assert_eq!(plate.1, t(0.5) - f30(2));
     assert_eq!(plate.2, t(4.5) + f30(2));
     assert_eq!(
-        fs::read(fx.root.join("Collected.bae/assets/plate.mov")).unwrap(),
+        fs::read(fx.root.join("collected/assets/plate.mov")).unwrap(),
         b"clip"
     );
-    let collected = open_project(fx.root.join("Collected.bae")).unwrap();
+    let collected = open_project(fx.root.join("collected/Film.bae")).unwrap();
     assert!(collected.missing().is_empty());
     assert_eq!(snapshot(&[&movie, &other]), before);
 }
@@ -491,9 +496,9 @@ fn trimmed_references_never_fall_back_to_the_untrimmed_original() {
     fx.project.save().unwrap();
     let trimmer = FakeTrimmer::default();
     let source = PackSource::project(&fx.project).with_trimmer(&trimmer);
-    let out = fx.root.join("Collected.bae");
+    let out = fx.root.join("collected/Film.bae");
     collect_files(&source, &out, &Fx::options(0)).unwrap();
-    fs::remove_file(out.join("assets/plate.mov")).unwrap();
+    fs::remove_file(fx.root.join("collected/assets/plate.mov")).unwrap();
     // The original is still at `file:original`, but its times differ.
     let opened = open_project(&out).unwrap();
     assert_eq!(opened.missing(), [p("/assets/plate")]);
