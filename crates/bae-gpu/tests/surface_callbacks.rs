@@ -79,13 +79,15 @@ fn callbacks_run_while_a_surface_is_configured() {
                 }
             });
         }
-        for i in 0..400 {
-            surface.resize(64 + i % 2, 64);
+        // However little time the other threads get.
+        let mut times = 0;
+        while times < 400 || asked.load(Ordering::Relaxed) < 100 {
+            surface.resize(64 + times % 2, 64);
+            times += 1;
         }
         stop.store(true, Ordering::Relaxed);
     });
     gpu.wait_idle().unwrap();
     let (asked, called) = (asked.into_inner(), called.load(Ordering::Relaxed));
-    assert!(asked > 100, "{asked}");
     assert_eq!(called, asked, "callbacks that ran");
 }
