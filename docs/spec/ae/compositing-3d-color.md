@@ -890,30 +890,31 @@
 - **Exact semantics:**
   ```
   render_collapsed(P, acc, t):                  # P = precomp layer with Collapse on
-    if the nested comp contains an (active) adjustment layer:
-        # Adobe help: the adjustment layer "will force the flattening and cropping that
-        # collapsing transformations would usually prevent" -> behave as not collapsed
-        return composite(nested_frame(P, t) transformed by P (AE-CMP-054), acc, ...)
-    if P has (a closed mask with mode != None) or (an enabled effect) or (a layer style):
+    # An adjustment layer of the nested comp changes nothing here (AE 26.2.1, unlike Adobe
+    # help): it is a layer like the others, so it also adjusts acc, inside its own bounds
+    if P has (a closed mask with mode != None) or (an enabled effect) or (a layer style)
+            or (a track matte), or is another layer's matte:
         # forced rasterisation ("partial collapse"; Adobe help: nested layers "are first
         # rendered on their own, then masks and effects are applied")
+        # (AE 26.2.1)
         img = render nested layers with transforms = outer(P) ∘ nested(layer), into a
-              comp-space buffer of the OUTER comp size (UNVERIFIED: not cropped to the
-              nested frame; transforms still concatenated, so resolution is preserved)
-        img = apply P's masks (mapped to comp space), effects, layer styles
-        acc = composite(img, acc, P.blend_mode, P.preserve_transparency)
+              comp-space buffer of the OUTER comp size, through the outer comp's camera and
+              lights (not cropped to the nested frame)
+        img = apply P's masks (mapped to comp space), effects (in comp space, as on text and
+              shapes: point values, sizes and angles are the comp's), layer styles
+        acc = composite(img, acc, P.opacity, P.blend_mode, P.preserve_transparency)
         # nested blend modes affect only nested layers; 3D layers cannot intersect
         # or shadow across this boundary
     else:
         for each nested layer N bottom-to-top:
             N.transform = outer_transform(P) ∘ N.transform            # concatenated
-            N.opacity  *= P.opacity/100                                # UNVERIFIED: per layer
+            N.opacity  *= P.opacity/100                                # per layer (AE 26.2.1)
             composite N directly onto acc with N's own blend mode      # nested modes pass through
         nested 3D layers are depth-sorted/intersected with the outer 3D group and use the
-        outer comp's active camera and lights (nested cameras/lights ignored, UNVERIFIED)
+        outer comp's active camera and lights (nested cameras/lights ignored; AE 26.2.1)
   ```
   - Nested comp background colour is never rendered (always transparent).
-  - The precomp layer's own blend mode: in the full-collapse case the nested layers keep their own modes and P's mode is ignored (UNVERIFIED; in practice AE greys out / ignores P's mode when collapsed without masks/effects).
+  - The precomp layer's own blend mode: in the full-collapse case the nested layers keep their own modes and P's mode is ignored (AE 26.2.1).
   - Without the switch: the nested comp is rendered to an image of the nested comp's size (cropped at its frame), using the nested comp's own camera (or default camera) for its 3D layers, and treated as a 2D or 3D footage layer.
   - Quality switch and motion blur of P propagate to the nested layers as per "Switches Affect Nested Comps" (AE-CMP-057).
   - Collapse Transformations is also the Continuously Rasterize switch position for vector layers (AE-CMP-052) — same switch column, different icon/meaning.
@@ -940,10 +941,12 @@
 - **What it does:** Summarises the side effects users rely on when the switch is on.
 - **Exact semantics:**
   - Bounds: collapsed/continuously rasterized content is not cropped to the nested comp frame or vector artboard; layer bounds become the transformed content bounds, clipped only by the outer comp's render region (AE-CMP-063 Layer bounds).
-  - 3D: the precomp layer must itself have its 3D switch on for its collapsed nested 3D layers to join the outer 3D scene (outer camera, lights, shadows, intersections). UNVERIFIED: with the precomp layer 2D, AE renders the nested 3D layers through the outer comp's camera but composites them as a closed 2D group at the precomp layer's stacking position.
+  - 3D (AE 26.2.1): the nested 3D layers join the outer 3D scene (outer camera, lights, shadows, intersections) whether the precomp layer's 3D switch is on or not. With it off they are placed by its 2D transform on the z = 0 plane (z scale 1). A 3D precomp layer with an effect, mask or track matte is seen through the outer camera too, on its own.
+  - The nested 2D layers stay 2D, also when the precomp layer is 3D: no camera, no lights, and only the precomp layer's position x and y, Z Rotation, scale and anchor point place them, exactly like 2D children of a 3D parent (AE-ANI-016).
+  - Motion blur (AE 26.2.1): each nested layer's own switch decides, and the precomp layer's motion counts; the precomp layer's own switch does not.
   - The 3D switch of a continuously rasterized vector layer works as for any layer.
-  - Motion blur, quality and frame blending switches on a collapsed layer: propagate into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
-  - Track matte with a collapsed precomp (either side): forces flattening (UNVERIFIED).
+  - Quality and frame blending switches on a collapsed layer: propagate into the nested layers (AE-CMP-057 Switches Affect Nested Comps).
+  - Track matte with a collapsed precomp (either side): it is rendered on its own (AE 26.2.1), as with an effect or a mask.
 - **Priority:** P1
 - **Owner:** bae-render
 - **Notes:** —
@@ -1289,8 +1292,8 @@
   groups = []
   current = []
   for layer in comp.layers bottom..top (only layers active and visible at t):
-      if is_3d_participant(layer):            // 3D AV layer, or collapsed 3D precomp
-          current.push(layer)                 // whose own layers are all 3D (see below)
+      if is_3d_participant(layer):            // 3D AV layer; a collapsed precomp counts
+          current.push(layer)                 // as its layers, one by one (see below)
       else if layer is camera or light:
           continue                            // lights/cameras never split groups
       else:                                   // group breaker
@@ -1305,8 +1308,8 @@
   - a 3D layer with a layer style applied;
   - a 3D precomp layer with an effect, a closed mask whose mode is not None, or a track matte;
   - ~~a 3D precomp layer without Collapse Transformations~~ — not a breaker: AE 26.2.1 depth-sorts a plain (non-collapsed, no effect/mask/matte) 3D precomp layer with the other 3D layers of its group (measured by 04, `threed_precomp` in crates/bae-render/tests/ae);
-  - a collapsed 3D precomp that contains any 2D layer (its content becomes a flat image).
-  - Collapsed precomp with all-3D content: its 3D layers join the outer group individually (they intersect and shadow outer layers); in exchange the precomp layer's own blend mode, quality and motion blur switches are ignored.
+  - a 2D layer of a collapsed precomp, where it is in the stack; the 3D layers above and below it still join the groups there (AE 26.2.1).
+  - Collapsed precomp (3D switch on or off): its 3D layers join the outer group individually (they intersect and shadow outer layers); in exchange the precomp layer's own blend mode, quality and motion blur switches are ignored.
   - Lights are not limited by groups: a light lights 3D layers in every group of the comp (subject to the light's own Adjustment Layer scope, AE-CMP-435). Shadows and intersections never cross a group boundary.
 - **Priority:** P0
 - **Owner:** bae-render
@@ -1597,8 +1600,7 @@
 - **What it does:** Determines which camera/lights render 3D layers inside a precomp.
 - **Exact semantics:**
   - Precomp layer **without** Collapse Transformations: its 3D layers are rendered inside the precomp with the precomp's own active camera (or its default camera) and the precomp's lights; the result is a flat 2D image. If the precomp layer itself is 3D, that flat image is then placed as a single plane in the outer comp.
-  - Precomp layer **with** Collapse Transformations and 3D switch on: its 3D layers are transformed by the precomp layer's transform and rendered with the **outer** comp's active camera and lights; cameras inside the precomp are ignored. UNVERIFIED: lights inside a collapsed precomp are also ignored (best-known behaviour).
-  - Collapsed precomp whose 3D switch is off: the inner 3D layers are rendered with the inner comp's camera and flattened; the precomp acts as a 2D layer (breaks 3D groups).
+  - Precomp layer **with** Collapse Transformations, 3D switch on or off: its 3D layers are transformed by the precomp layer's transform and rendered with the **outer** comp's active camera and lights; cameras and lights inside the precomp are ignored (AE 26.2.1; AE-CMP-053).
 - **Priority:** P0
 - **Owner:** bae-render
 - **Notes:** Collapse semantics: see compositing-3d-color.md, Collapse transformations. Group splitting: AE-CMP-406.

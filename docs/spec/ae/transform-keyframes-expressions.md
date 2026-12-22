@@ -311,7 +311,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 - **What it does:** Defines how a 2D layer inherits from a 3D parent and vice versa.
 - **Exact semantics:**
   - 3D child of a 2D parent: the parent's 2D matrix is embedded as a 4×4 with `z' = z` (no z scale, z translation 0); the child is placed in 3D normally.
-  - 2D child of a 3D parent: the full 3D world matrix of the parent chain is applied to the child's 2D matrix and then **flattened orthographically** (z dropped) to a 2D affine: `A = drop_z(world_parent_3D) * M_local_2D`, where `drop_z` keeps the upper-left 2×2 of the x/y rows and the x/y translation. A parent Y Rotation of 60° therefore squeezes the 2D child horizontally by cos 60° = 0.5 with no perspective, and the parent's z position and the camera have no effect on the 2D child. UNVERIFIED: reconstructed from observed AE behaviour (2D layers never get perspective); confirm with an AE test comp.
+  - 2D child of a 3D parent: every 3D ancestor counts as a 2D transform (AE 26.2.1): its position x and y, Z Rotation, scale x and y and anchor point x and y. Orientation, X and Y Rotation and z are ignored, and so is the camera.
   - 2D layers ignore their own z values (AE-ANI-003).
 - **Priority:** P1
 - **Owner:** bae-anim
@@ -1820,7 +1820,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 - **Exact semantics:**
   - A precomp layer's own transform motion is blurred in the outer comp with the outer comp's shutter settings when the precomp layer's Motion Blur switch is on.
   - Layers inside the precomp are blurred inside the inner comp with the inner comp's shutter angle/phase/samples, gated by the inner layers' switches and the inner comp's Enable Motion Blur switch (or the outer comp's switch when "Switches Affect Nested Comps" is on).
-  - Collapse Transformations on the precomp layer: inner layers are rendered as part of the outer comp; their blur uses the outer comp's shutter settings and the precomp layer's Motion Blur switch gates the outer contribution (UNVERIFIED).
+  - Collapse Transformations on the precomp layer: inner layers are rendered as part of the outer comp; each is blurred by its own Motion Blur switch, with the precomp layer's motion added; the precomp layer's own switch does not matter (AE 26.2.1). Their blur uses the outer comp's shutter settings (UNVERIFIED).
   - The inner comp is evaluated at the sub-frame times asked by the outer comp (AE-ANI-093) unless Preserve frame rate is on.
 - **Priority:** P1
 - **Owner:** bae-render (+ bae-anim)
