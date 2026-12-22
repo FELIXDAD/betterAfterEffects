@@ -334,7 +334,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 |---|---|---|---|
 | Add Grain | `VISINF Grain Implant` | 声明式（计算） | 有对照 16 组，最大差 152 / 平均差 28.95（有偏差） |
 | Dust & Scratches | `ADBE Dust & Scratches` | 声明式（计算） | 有对照 6 组，最大差 2 / 平均差 0.07（一致） |
-| Fractal Noise | `ADBE Fractal Noise` | 声明式（逐像素） | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
+| Fractal Noise | `ADBE Fractal Noise` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
 | Match Grain | `VISINF Grain Duplication` | Rust | 有实现，没对照 |
 | Median | `ADBE PS Median` | 声明式（计算） | 有对照 7 组，最大差 2 / 平均差 0.11（一致） |
 | Median (Legacy) | `ADBE Median` | 声明式（计算） | 有实现，没对照 |
@@ -343,7 +343,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Noise HLS | `ADBE Noise HLS2` | 声明式（逐像素） | 有实现，没对照 |
 | Noise HLS Auto | `ADBE Noise HLS Auto2` | 声明式（逐像素） | 有实现，没对照 |
 | Remove Grain | `VISINF Grain Removal` | Rust | 有实现，没对照 |
-| Turbulent Noise | `ADBE AIF Perlin Noise 3D` | 声明式（逐像素） | 有实现，没对照 |
+| Turbulent Noise | `ADBE AIF Perlin Noise 3D` | Rust | 有实现，没对照 |
 
 ### Obsolete
 
