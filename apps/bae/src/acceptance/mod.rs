@@ -86,6 +86,8 @@ mod shortcut_sweep;
 #[cfg(any(target_os = "macos", windows))]
 mod shortcuts_dialog;
 #[cfg(target_os = "macos")]
+mod soak;
+#[cfg(target_os = "macos")]
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;

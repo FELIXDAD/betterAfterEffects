@@ -13,13 +13,16 @@
 use super::*;
 use std::time::{Duration, Instant};
 
-fn number(name: &str) -> Option<f64> {
+pub(super) fn number(name: &str) -> Option<f64> {
     std::env::var(name).ok().map(|v| v.parse().unwrap())
 }
 
 /// The picture of the comp in the frame of the interface drawn last: the
 /// texture with the largest area on it.
-fn picture(h: &Ui, registry: &bae_gpu::viewport::ViewportTextureRegistry) -> Option<u64> {
+pub(super) fn picture(
+    h: &Ui,
+    registry: &bae_gpu::viewport::ViewportTextureRegistry,
+) -> Option<u64> {
     fn largest(shape: &egui::Shape, best: &mut Option<(f32, u64)>, ids: &[u64]) {
         match shape {
             egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| largest(s, best, ids)),

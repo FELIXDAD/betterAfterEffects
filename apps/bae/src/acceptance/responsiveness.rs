@@ -21,7 +21,7 @@ use super::*;
 /// A comp with `count` layers: video (or solids), text with expressions,
 /// shapes with expressions and keyframes, solids with effects, adjustment
 /// layers and nulls parenting others.
-fn heavy_project(h: &mut Ui, count: usize) {
+pub(super) fn heavy_project(h: &mut Ui, count: usize) {
     new_comp(h);
     let comp = h.state().active_comp().expect("comp");
     let video = std::env::var_os("BAE_HEAVY_VIDEO").map(std::path::PathBuf::from);
