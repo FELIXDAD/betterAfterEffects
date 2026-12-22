@@ -26,6 +26,8 @@ pub enum Conv {
     Menu(&'static [(i64, &'static str)]),
     /// Seconds (AE) → time (BAE): Time Remap.
     Seconds,
+    /// A 2D value of an older AE → 3D, with this Z.
+    Flat(f64),
 }
 
 impl Conv {
@@ -42,6 +44,10 @@ impl Conv {
                     .map(|(_, t)| Value::Enum((*t).into()))
             }
             Conv::Seconds => number(v).map(|f| Value::Time(Time::from_seconds(f))),
+            Conv::Flat(z) => match v {
+                Value::Vec2([x, y]) | Value::Vec3([x, y, _]) => Some(Value::Vec3([*x, *y, z])),
+                _ => None,
+            },
         }
     }
 
@@ -67,13 +73,17 @@ impl Conv {
                 Value::Time(t) => Some(Value::Float(t.as_seconds())),
                 _ => None,
             },
+            Conv::Flat(_) => match v {
+                Value::Vec3([x, y, _]) => Some(Value::Vec2([*x, *y])),
+                _ => None,
+            },
         }
     }
 
     /// Whether keyframes survive the conversion (discrete BAE attributes
     /// cannot be animated).
     pub fn keeps_keyframes(self) -> bool {
-        matches!(self, Conv::Same | Conv::Seconds)
+        matches!(self, Conv::Same | Conv::Seconds | Conv::Flat(_))
     }
 }
 
@@ -1963,6 +1973,30 @@ pub fn selector_type(attrs: &BTreeMap<String, AttrSpec>) -> Option<AttrSpec> {
     Some(AttrSpec::with_value(Value::Enum(kind.into())))
 }
 
+/// Text animator properties under the names they had before per-character
+/// 3D, in older projects and presets: AE 26.2.1 reads them as the 3D ones.
+/// Never written.
+static BEFORE_3D: &[PropertyMap] = &[
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Anchor Point"],
+        "animator:anchor_point",
+        Conv::Flat(0.0),
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Position"],
+        "animator:position",
+        Conv::Flat(0.0),
+    ),
+    p(
+        "TextAnimator",
+        &[ANIMATOR, "ADBE Text Scale"],
+        "animator:scale",
+        Conv::Flat(100.0),
+    ),
+];
+
 /// The BAE attribute of an AE property of a `prim_type` prim, by matchName path
 /// (first occurrences only: repeats stay `ae:` attributes).
 pub fn property(prim_type: &str, path: &[crate::names::Segment]) -> Option<&'static PropertyMap> {
@@ -1975,7 +2009,7 @@ pub fn property(prim_type: &str, path: &[crate::names::Segment]) -> Option<&'sta
         std::collections::HashMap<(&'static str, &'static str), Vec<&'static PropertyMap>>,
     > = std::sync::LazyLock::new(|| {
         let mut map: std::collections::HashMap<_, Vec<_>> = std::collections::HashMap::new();
-        for m in PROPERTIES {
+        for m in PROPERTIES.iter().chain(BEFORE_3D) {
             if let Some(last) = m.ae.last() {
                 map.entry((m.prim, *last)).or_default().push(m);
             }

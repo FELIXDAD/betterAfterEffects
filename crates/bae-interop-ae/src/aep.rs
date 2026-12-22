@@ -135,7 +135,7 @@ const NOT_READ_YET: &str =
 // ---------------------------------------------------------------- RIFX
 
 /// One chunk: a leaf with data, or a `LIST` with its type and children.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Chunk<'a> {
     id: [u8; 4],
     list: Option<[u8; 4]>,
@@ -1477,7 +1477,13 @@ fn holds_values(c: &Chunk<'_>) -> bool {
 fn group_name(group: &Chunk<'_>) -> Option<String> {
     group
         .child(b"tdsn")
-        .and_then(|n| nested_utf8(n.data))
+        .and_then(|n| {
+            // Older files: a NUL-terminated string.
+            nested_utf8(n.data).or_else(|| {
+                let end = n.data.iter().position(|b| *b == 0)?;
+                Some(std::str::from_utf8(&n.data[..end]).ok()?.to_owned())
+            })
+        })
         .filter(|n| !n.is_empty() && n != "-_0_/-")
 }
 
