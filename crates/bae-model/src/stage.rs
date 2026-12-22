@@ -431,6 +431,43 @@ impl Stage {
         self.transact_inner(author, label, None, f)
     }
 
+    /// The project as it is now in new documents: nothing that was changed or
+    /// deleted before, nor who did what when, is in them. `edit` may change
+    /// each top-level prim (with everything in it) on its way. For a copy that
+    /// goes to somebody else: it no longer syncs with this one.
+    pub fn without_history(
+        &self,
+        author: &AuthorId,
+        edit: &mut dyn FnMut(&mut crate::prim::PrimTree),
+    ) -> Result<Self> {
+        let layers = self.stack.iter().map(|id| Sublayer::new(id.clone()));
+        let mut out = Stage::from_sublayers(layers.collect())?;
+        for id in &self.stack {
+            let layer = &self.sublayers[id];
+            out.set_edit_target(id)?;
+            out.transact(author, "copy", |tx| {
+                for mut tree in layer.to_trees() {
+                    edit(&mut tree);
+                    let path = PrimPath::root().child(&tree.name)?;
+                    tx.apply(Op::RestorePrim {
+                        path,
+                        tree,
+                        index: None,
+                    })?;
+                }
+                for (key, value) in layer.meta_with_prefix("") {
+                    tx.apply(Op::SetMeta {
+                        key: key.to_owned(),
+                        value: Some(value.to_owned()),
+                    })?;
+                }
+                Ok::<_, ModelError>(())
+            })?;
+        }
+        out.set_edit_target(&self.edit_target)?;
+        Ok(out)
+    }
+
     /// [`Stage::transact`] with a write guard: every op on, new sublayer named, or
     /// edit-target switch to a sublayer for which `allow` returns false fails with
     /// [`ModelError::WriteDenied`] *before* anything is written, so a refused

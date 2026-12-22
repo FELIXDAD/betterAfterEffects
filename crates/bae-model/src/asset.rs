@@ -50,7 +50,8 @@ pub struct AssetFile {
     /// the same volume.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relative: Option<String>,
-    /// Absolute path when the asset was imported (`/`-separated).
+    /// Absolute path when the asset was imported (`/`-separated); only the
+    /// file's name in a project packed for somebody else.
     pub original: String,
     /// File size in bytes.
     pub size: u64,
@@ -242,7 +243,7 @@ impl AssetResolver {
         // A trimmed copy's `original` is the untrimmed source: its times differ,
         // so only the copy itself (relative path, or its name and size) will do.
         let original = original_path(&file.original);
-        if file.trim_start.is_none() && original.is_file() {
+        if file.trim_start.is_none() && is_absolute(&file.original) && original.is_file() {
             return Resolution::Original(original);
         }
         for m in self.mappings.iter().filter(|_| file.trim_start.is_none()) {
@@ -379,6 +380,23 @@ fn matches(path: &Path, file: &AssetFile, cancelled: &impl Fn() -> bool) -> bool
 fn mtime_ms(meta: &fs::Metadata) -> Option<i64> {
     let d = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     i64::try_from(d.as_millis()).ok()
+}
+
+/// Whether `path`, as stored (of whatever system), says where a file is: a
+/// packed project only keeps names ([`AssetFile::original`]), which are not
+/// to be looked for in whatever folder the program happens to run in.
+pub fn is_absolute(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let drive = bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    drive || path.starts_with('/') || path.starts_with(r"\\")
+}
+
+/// The last part of `path`, as stored on whatever system.
+pub fn name_of(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// BLAKE3 of a file, hex.

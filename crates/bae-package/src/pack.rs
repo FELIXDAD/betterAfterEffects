@@ -9,8 +9,11 @@
 //!
 //! The source project and its asset files are only read. The package gets a copy
 //! of the project whose asset references point into the package
-//! (`file:relative = assets/…`, through the `asset.set_files` command); the
-//! original path, size, modification time and hash stay as provenance.
+//! (`file:relative = assets/…`); of the original only the file's name, size,
+//! modification time and hash stay. The copy is the project as it is now, in
+//! new documents ([`Stage::without_history`]): it goes to other people, and
+//! neither the edit history nor any path of this computer (user and folder
+//! names) goes with it.
 //!
 //! With [`PackOptions::trim`], movies and image sequences are packed as the part
 //! the project uses (`crate::usage`): sequences keep only those frame files,
@@ -22,10 +25,10 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bae_model::asset::to_slash;
+use bae_model::asset::{is_absolute, name_of, to_slash};
 use bae_model::{
-    AssetFile, AuthorId, Command as _, CommandRegistry, OpenOptions, PrimPath, Project,
-    ProjectManifest, Stage, Sublayer, Time,
+    AssetFile, AuthorId, Command as _, CommandRegistry, OpenOptions, PrimPath, PrimTree, Project,
+    ProjectManifest, Stage, Sublayer, Time, Value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -221,7 +224,7 @@ pub struct PackOptions {
     #[serde(default)]
     pub roots: Vec<PrimPath>,
     /// Also pack assets nothing in scope uses. Default true; when false they keep
-    /// their outside reference.
+    /// only the name of their file.
     #[serde(default = "yes")]
     pub include_unused: bool,
     /// Pack no asset files at all, only the project (AE *Collect Source Files:
@@ -278,6 +281,8 @@ struct PlannedFile {
     size: u64,
     /// Size before trimming.
     untrimmed: u64,
+    /// A movie that will be cut: about how large the clip gets.
+    expected: Option<u64>,
     /// A frame trimming left out.
     skip: bool,
     /// Already written at its place in the output folder (a clip cut there).
@@ -408,6 +413,7 @@ impl Plan {
                         source: src.clone(),
                         size,
                         untrimmed: size,
+                        expected: None,
                         skip: false,
                         in_place: false,
                     });
@@ -626,6 +632,7 @@ impl Plan {
             source: src,
             size,
             untrimmed: size,
+            expected: None,
             skip: false,
             in_place: false,
         });
@@ -692,6 +699,10 @@ impl Plan {
                 AssetKind::Sequence => self.trim_sequence(&members, rate, start, end),
                 _ => {
                     let source_bytes = self.files[first].size;
+                    let used = asset.as_ref().map_or(source_bytes, |asset| {
+                        clip_bytes(asset, source_bytes, end - start, rate, options.mode)
+                    });
+                    self.files[first].expected = Some(used.min(source_bytes));
                     for &m in &members {
                         self.items[m].trim = Some(ItemTrim {
                             start,
@@ -845,6 +856,7 @@ impl Plan {
                 continue;
             }
             let file = &mut self.files[job.file];
+            file.expected = None;
             if clip.output.extension() != output.extension() {
                 let ext = clip
                     .output
@@ -919,6 +931,7 @@ impl Plan {
     }
 
     fn untrim(&mut self, job: &MovieTrim) {
+        self.files[job.file].expected = None;
         for &m in &job.items {
             self.items[m].trim = None;
         }
@@ -933,13 +946,27 @@ impl Plan {
         self.files.iter().filter(|f| !f.skip)
     }
 
-    /// The new references of packed assets.
+    /// The new references of the assets: the packed ones to the package, none
+    /// with a path of this computer.
     fn relinks(&self) -> Vec<Relink> {
         self.items
             .iter()
             .filter_map(|i| {
-                let relative = i.packaged_as.clone()?;
                 let file = i.entry.file.clone()?;
+                let file = AssetFile {
+                    original: name_of(&file.original).to_owned(),
+                    ..file
+                };
+                let Some(relative) = i.packaged_as.clone() else {
+                    // Not in the package: known by its name where it is found.
+                    return Some(Relink {
+                        path: i.entry.path.clone(),
+                        file: AssetFile {
+                            relative: None,
+                            ..file
+                        },
+                    });
+                };
                 let file = match i.trim.filter(ItemTrim::done) {
                     // A new file: its own fingerprint, and where it starts.
                     Some(trim) => AssetFile {
@@ -1003,6 +1030,10 @@ impl Plan {
             excluded: count(AssetStatus::Excluded),
             files: self.packed_files().count() as u64,
             asset_bytes: self.packed_files().map(|f| f.size).sum(),
+            expected_bytes: self
+                .packed_files()
+                .map(|f| f.expected.unwrap_or(f.size))
+                .sum(),
             project_bytes,
             output_bytes: None,
             trimmed: self
@@ -1081,9 +1112,20 @@ impl Plan {
                 }
             }
         }
+        // A prim of the project (`/comps/main`) is no file.
+        let file_name = |text: &str| {
+            let prim = PrimPath::new(text).is_ok_and(|p| stage.has_prim(&p));
+            (!prim).then(|| file_name_of(text)).flatten()
+        };
+        let stage = stage.without_history(&author, &mut |tree| drop_paths(tree, &file_name))?;
         let mut project = Project::from_stage(stage);
         if let Some(m) = source.manifest {
             project.manifest = m.clone();
+            // Where a team's footage is; in the package it is where it says.
+            project.manifest.path_mappings.clear();
+            for value in project.manifest.extra.values_mut() {
+                drop_json_paths(value, &file_name);
+            }
         }
         let note = PackageNote {
             tool: format!("bae-package {}", env!("CARGO_PKG_VERSION")),
@@ -1105,6 +1147,95 @@ impl Plan {
     }
 }
 
+/// Texts that are nothing but an absolute path (a file an effect or an import
+/// noted) keep the file's name.
+fn drop_paths(tree: &mut PrimTree, file_name: &dyn Fn(&str) -> Option<String>) {
+    let short = |value: &mut Value| {
+        if let Value::String(s) = value
+            && let Some(name) = file_name(s)
+        {
+            *s = name;
+        }
+    };
+    for (name, attr) in &mut tree.spec.attrs {
+        // Text the user wrote may start with a slash.
+        if name == "name" || name == "comment" {
+            continue;
+        }
+        if name == bae_model::asset::attrs::RELATIVE
+            && !matches!(&attr.value, Some(Value::String(s)) if s.starts_with(ASSETS_DIR))
+        {
+            // From where the project was; not from where the package goes.
+            attr.value = None;
+        }
+        attr.value.iter_mut().for_each(short);
+        attr.keyframes
+            .values_mut()
+            .for_each(|k| short(&mut k.value));
+    }
+    for reference in &mut tree.spec.references {
+        if let Some(project) = reference.project.as_mut().filter(|p| is_absolute(p)) {
+            *project = name_of(project).to_owned();
+        }
+    }
+    for child in &mut tree.children {
+        drop_paths(child, file_name);
+    }
+}
+
+fn drop_json_paths(value: &mut serde_json::Value, file_name: &dyn Fn(&str) -> Option<String>) {
+    match value {
+        serde_json::Value::String(s) => {
+            if let Some(name) = file_name(s) {
+                *s = name;
+            }
+        }
+        serde_json::Value::Array(list) => {
+            for value in list {
+                drop_json_paths(value, file_name);
+            }
+        }
+        serde_json::Value::Object(map) => {
+            for value in map.values_mut() {
+                drop_json_paths(value, file_name);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The name of the file `text` is the path of (of any system, also as a
+/// `file:` URL); `None`: it is something else, a comment in an expression too.
+fn file_name_of(text: &str) -> Option<String> {
+    /// Where files are on macOS and Linux.
+    const ROOTS: &[&str] = &[
+        "Users",
+        "home",
+        "Volumes",
+        "private",
+        "mnt",
+        "media",
+        "tmp",
+        "var",
+        "opt",
+        "srv",
+        "net",
+        "run",
+        "root",
+        "data",
+        "Applications",
+        "Library",
+    ];
+    let path = text.starts_with("file://") || is_absolute(text);
+    let comment = text.starts_with("// ") || text.starts_with("/*") || text.contains('\n');
+    // The path of a prim that is gone looks like one too (`/comps/main`).
+    let prim = PrimPath::new(text).is_ok_and(|p| {
+        let first = p.as_str().trim_start_matches('/').split('/').next();
+        !first.is_some_and(|f| ROOTS.contains(&f))
+    });
+    (path && !comment && !prim).then(|| name_of(text).to_owned())
+}
+
 /// Recorded in a packaged project's `project.json` under [`MANIFEST_KEY`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PackageNote {
@@ -1122,6 +1253,35 @@ pub struct PackageNote {
     /// Packing scope (empty: whole project).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roots: Vec<PrimPath>,
+}
+
+/// About how large `length` of the movie `asset` gets as a clip of its own.
+fn clip_bytes(
+    asset: &bae_model::PrimView<'_>,
+    source_bytes: u64,
+    length: Time,
+    rate: bae_model::FrameRate,
+    mode: TrimMode,
+) -> u64 {
+    /// ProRes 422 HQ, what clips are encoded as.
+    const BYTES_PER_PIXEL: f64 = 3.55 / 8.0;
+    let int = |name: &str| match asset.value(name) {
+        Some(Value::Int(v)) if *v > 0 => Some(*v as f64),
+        _ => None,
+    };
+    match (mode, int("width").zip(int("height"))) {
+        (TrimMode::Reencode, Some((w, h))) => {
+            let frames = rate.time_to_frame(length).max(1) as f64;
+            (w * h * frames * BYTES_PER_PIXEL) as u64
+        }
+        // Copied as it is: as much of the file as of its time.
+        _ => match asset.value("duration").and_then(Value::as_time) {
+            Some(whole) if whole > Time::ZERO => {
+                (source_bytes as f64 * length.as_seconds() / whole.as_seconds()) as u64
+            }
+            _ => source_bytes,
+        },
+    }
 }
 
 /// Unique entry names inside the package.
