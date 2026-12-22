@@ -212,7 +212,8 @@ pub struct SessionConfig {
     /// each time). A large update, hundreds of layers somebody pasted, is
     /// taken in over several pumps, and the document holds a part of it in
     /// between; a snapshot is imported as a whole. The link should hand over
-    /// updates in small blocks ([`Message::in_small_blocks`]:
+    /// updates in small blocks, and snapshots of documents that have something
+    /// as such updates ([`Message::in_small_blocks`]:
     /// [`crate::ThreadedTransport`] does).
     /// [`SyncSession::is_importing`] says that something is left: then pump
     /// again soon ([`crate::Connection`] does). `None`, the default:

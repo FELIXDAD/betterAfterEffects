@@ -53,7 +53,7 @@ pub use error::{ModelError, Result, validate_attr_name};
 pub use event::{Change, EditNote, EventOrigin, StageEvent};
 pub use ids::{AuthorId, InvalidId, SublayerId, file_key, is_windows_device_name};
 pub use op::{Edit, Op};
-pub use parts::{UpdateParts, small_blocks};
+pub use parts::{UpdateParts, small_blocks, snapshot_as_update};
 pub use path::{PathError, PrimPath, validate_name};
 pub use prim::{LayerKind, PrimSpec, PrimTree, PrimType, Reference, Specifier};
 pub use project::{

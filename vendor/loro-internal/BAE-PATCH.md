@@ -26,6 +26,7 @@
 7. 增量分几份导入（`src/encoding.rs`，只加了函数，编码和解码都没改）。增量（`FastUpdates`）本来就是一串各自独立的变更块：
    - `update_blocks` 检查校验和、列出每块的结尾；`update_of_blocks` 把其中连续几块包成一份单独的增量（新的文件头和校验和）。按顺序导入全部几份，等于导入原来那份。
    - `update_in_small_blocks` 把每块改写成最多这么多次操作（`write_small_blocks`，`src/oplog/change_store.rs`）。Loro 估计一次 map 写入 3 字节，不管值多大，所以满 4 KiB 才另起一块要约 1400 次操作，导入一块要好几毫秒。改写不需要文档，在后台线程上做；切开变更的办法和 Loro 切超过上限的变更一样。
+   - `update_of_snapshot` 把快照里的全部变更写成这样的增量（`write_blocks_of_snapshot`）：快照只能一次导入，文档里已经有大部分内容时改用增量分几次。`known` 已有的块原样写出，不改写、也不去掉。
 
 ## 为什么
 

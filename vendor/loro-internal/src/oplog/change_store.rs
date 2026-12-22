@@ -1337,6 +1337,38 @@ pub(crate) fn write_small_blocks<W: std::io::Write>(
     Ok(())
 }
 
+/// BAE patch: writes the blocks of a snapshot's history (its key-value store),
+/// those with something `known` lacks as [`write_small_blocks`] does
+/// ([`crate::encoding::update_of_snapshot`]). In the order of their first
+/// changes: one made after another's then seldom comes before it.
+pub(crate) fn write_blocks_of_snapshot<W: std::io::Write>(
+    history: Bytes,
+    known: &VersionVector,
+    max_ops: usize,
+    arena: &SharedArena,
+    w: &mut W,
+) -> LoroResult<()> {
+    let mut store = SharedKvStore::new(MemKvConfig::default());
+    store
+        .import_all(history)
+        .map_err(|e| LoroError::DecodeError(e.into_boxed_str()))?;
+    let mut blocks = Vec::new();
+    for (key, block) in store.scan(Bound::Unbounded, Bound::Unbounded) {
+        // (The other keys are its version and frontiers.)
+        if key.len() == 12 {
+            let ((_, end), (lamport, _)) = decode_block_range(&block)?;
+            let has = known.get(&ID::from_bytes(&key).peer).copied();
+            blocks.push((lamport, end <= has.unwrap_or(0), block));
+        }
+    }
+    blocks.sort_by_key(|(lamport, ..)| *lamport);
+    for (_, known, block) in blocks {
+        let max_ops = if known { usize::MAX } else { max_ops };
+        write_small_blocks(block, max_ops, arena, w)?;
+    }
+    Ok(())
+}
+
 fn encode_blocks_in_store<W: std::io::Write>(
     new_store: ChangeStore,
     arena: &SharedArena,
