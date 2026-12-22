@@ -264,6 +264,7 @@ impl Spares {
 }
 
 struct Demand {
+    preview_fps: f64,
     scene: Arc<Scene>,
     /// The playhead.
     at: Time,
@@ -287,6 +288,26 @@ struct Demand {
     skip: u32,
     rate: FrameRate,
     repaint: egui::Context,
+}
+
+impl Demand {
+    /// The `n`th frame from the playhead on, in the direction it plays.
+    fn beyond(&self, n: i64) -> Option<Time> {
+        let (first, end) = (
+            self.rate.time_to_frame(self.range.start),
+            self.rate.time_to_frame(self.range.end),
+        );
+        let ahead = n * (i64::from(self.skip) + 1);
+        let at = self.rate.time_to_frame(self.at);
+        let mut frame = if self.reverse { at - ahead } else { at + ahead };
+        if !(first..end).contains(&frame) {
+            if !self.looping {
+                return None;
+            }
+            frame = first + (frame - first).rem_euclid(end - first);
+        }
+        Some(self.rate.frame_to_time(frame))
+    }
 }
 
 struct DisplayCache {
@@ -537,6 +558,57 @@ enum Work {
 }
 
 impl Mailbox {
+    /// The frames drawn after the one at `at`, in the order of
+    /// [`Mailbox::next_frame`]: jobs already queued, the pictures the viewer
+    /// asked for, then every frame from the playhead on that is missing. The
+    /// renderer usually works on the last one asked for, so without those
+    /// there would be nothing to read ahead.
+    fn sequence_playback(&self, at: Time) -> bae_media::sequence::SequencePlayback {
+        use bae_media::sequence::SequencePlayback;
+        let mut schedule = SequencePlayback {
+            at,
+            fps: 0.,
+            speed: 0.,
+            upcoming: Vec::new(),
+        };
+        let Some(d) = self
+            .demand
+            .as_ref()
+            .filter(|d| d.range.duration() > d.rate.frame_duration())
+        else {
+            return schedule;
+        };
+        schedule.fps = d.preview_fps / (1. + f64::from(d.skip));
+        schedule.speed = d.preview_fps / d.rate.as_f64();
+        let mut add = |time: Time| {
+            let offset = time - at;
+            if time != at && !schedule.upcoming.contains(&offset) {
+                schedule.upcoming.push(offset);
+            }
+            schedule.upcoming.len() < SequencePlayback::AHEAD
+        };
+        for &time in self.queued.iter().skip_while(|t| **t != at) {
+            add(time);
+        }
+        let asked = d.times.iter().copied();
+        // Not far beyond what is cached already: this runs for every frame.
+        let beyond = (d.fill_index..).take(256).map_while(|n| d.beyond(n));
+        for time in asked.chain(beyond) {
+            if self.missing(d, time) && !add(time) {
+                break;
+            }
+        }
+        schedule
+    }
+
+    /// Whether the frame at `time` is not in RAM, nor on its way there.
+    fn missing(&self, d: &Demand, time: Time) -> bool {
+        !self.cache.ram.contains(&d.scene.key.frame(time))
+            && !self.cache.uncached.contains(&time)
+            && !self.queued.contains(&time)
+            && !self.failed.contains(&time)
+    }
+
     /// Whether `scene` is what is asked for now: its frames may be kept.
     fn is_current(&self, scene: &Scene) -> bool {
         let demand = self.demand.as_ref();
@@ -625,7 +697,7 @@ impl Mailbox {
     fn next_missing(&mut self) -> Work {
         let queued = &self.queued;
         self.for_ram.retain(|t| queued.contains(t));
-        let Some(d) = self.demand.as_mut() else {
+        let Some(d) = &self.demand else {
             return Work::Wait;
         };
         let playing = d.range.duration() > d.rate.frame_duration();
@@ -639,40 +711,30 @@ impl Mailbox {
         let Some(bytes) = bytes.filter(|b| *b > 0) else {
             return Work::Wait;
         };
-        let (first, end) = (
-            d.rate.time_to_frame(d.range.start),
-            d.rate.time_to_frame(d.range.end),
-        );
         let stride = i64::from(d.skip) + 1;
+        let frames = d.rate.time_to_frame(d.range.end) - d.rate.time_to_frame(d.range.start);
         // Not quite all of it: copies on their way need room too.
         let room = (ram.capacity() / bytes).saturating_sub(DEPTH as u64);
-        let count = ((end - first) / stride).min(room.min(i64::MAX as u64) as i64);
-        let at = d.rate.time_to_frame(d.at);
+        let count = (frames / stride).min(room.min(i64::MAX as u64) as i64);
+        let mut index = d.fill_index;
+        let mut work = Work::CheckMore;
         for _ in 0..64 {
-            if d.fill_index >= count {
-                return Work::Wait;
-            }
-            let ahead = d.fill_index * stride;
-            let mut frame = if d.reverse { at - ahead } else { at + ahead };
-            if !(first..end).contains(&frame) {
-                if !d.looping {
-                    return Work::Wait;
-                }
-                frame = first + (frame - first).rem_euclid(end - first);
-            }
-            let time = d.rate.frame_to_time(frame);
-            let missing = !ram.contains(&d.scene.key.frame(time))
-                && !self.cache.uncached.contains(&time)
-                && !self.queued.contains(&time)
-                && !self.failed.contains(&time);
-            if missing {
+            let Some(time) = d.beyond(index).filter(|_| index < count) else {
+                work = Work::Wait;
+                break;
+            };
+            if self.missing(d, time) {
                 let stride = if d.reverse { -stride } else { stride };
+                work = Work::Render(d.scene.clone(), time, stride);
                 self.for_ram.push(time);
-                return Work::Render(d.scene.clone(), time, stride);
+                break;
             }
-            d.fill_index += 1;
+            index += 1;
         }
-        Work::CheckMore
+        if let Some(d) = &mut self.demand {
+            d.fill_index = index;
+        }
+        work
     }
 
     /// Whether the viewer asked for the frame at `time`, or has got to it
@@ -1127,6 +1189,10 @@ impl PlaybackPreview {
             sources: sources.map(|s| s.0.generation()),
             effects: effects.map(|e| self.effects_version(stage, e)),
         };
+        let preview_fps = resources
+            .get::<crate::session::SharedSession>()
+            .and_then(|session| session.lock().preview_options().fps)
+            .unwrap_or_else(|| rate.as_f64());
         let mut state = self.shared.state.lock().unwrap();
         let (budget_mib, reserved_gb, explicit) = resources
             .get::<Arc<bae_prefs::PrefsStore>>()
@@ -1244,6 +1310,7 @@ impl PlaybackPreview {
             state.failed.clear();
             self.shown = None;
             state.demand = Some(Demand {
+                preview_fps,
                 scene: Arc::new(Scene {
                     reads: Default::default(),
                     key,
@@ -1308,6 +1375,7 @@ impl PlaybackPreview {
             d.looping = looping;
             d.skip = skip;
             d.rate = rate;
+            d.preview_fps = preview_fps;
             d.times.clear();
             let mut frame = rate.time_to_frame(time);
             for _ in 0..DEPTH {
@@ -2193,17 +2261,20 @@ fn render_worker(
             let (shared, epoch) = (shared.clone(), job.epoch);
             Arc::new(move || shared.state.lock().unwrap().epoch == epoch)
         };
+        let schedule = shared.state.lock().unwrap().sequence_playback(job.time);
         let result = bae_render::effect::with_frame_wanted(wanted, || {
-            engine.render(
-                &job.stage,
-                &job.rc,
-                job.scene.key.resolution,
-                bae_render::Display::default(),
-                None,
-                spare,
-                None,
-                graph,
-            )
+            bae_render::footage::with_sequence_playback(schedule, || {
+                engine.render(
+                    &job.stage,
+                    &job.rc,
+                    job.scene.key.resolution,
+                    bae_render::Display::default(),
+                    None,
+                    spare,
+                    None,
+                    graph,
+                )
+            })
         })
         .map_err(|e| e.to_string())
         .and_then(|(target, source, temporal)| {
