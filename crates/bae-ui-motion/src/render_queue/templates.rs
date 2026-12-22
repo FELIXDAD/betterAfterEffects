@@ -50,6 +50,9 @@ pub(super) struct Render {
     /// Proxy Use; templates saved before it was stored use none.
     #[serde(default, with = "proxy_use")]
     pub proxy_use: ProxyUse,
+    /// Use this frame rate; `None`: the comp's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_rate: Option<FrameRate>,
 }
 
 /// [`ProxyUse`] in template files: `none`, `comps`, `all`, `current`.
@@ -87,6 +90,7 @@ impl Render {
             span: Span::capture(item, comp),
             resolution: item.resolution,
             proxy_use: item.proxy_use,
+            frame_rate: item.frame_rate,
         }
     }
 
@@ -94,6 +98,7 @@ impl Render {
         (item.start, item.end) = self.span.range(comp);
         item.resolution = self.resolution;
         item.proxy_use = self.proxy_use;
+        item.frame_rate = self.frame_rate;
     }
 }
 
