@@ -704,6 +704,25 @@ RTX 5090 D，真窗口，144 Hz 显示器，合成 3840×2160、240 帧，十个
 
 重跑（Windows，要有 `nvidia-smi`）：`powershell -ExecutionPolicy Bypass -File tools\perf\play-report.ps1 -Footage <十个视频的文件夹>`；`-Settings <文件夹>` 用一份固定的设置，里面可以放解码组件。
 
+### Windows 上的 ProRes（2026-12-22）
+
+Windows 没有自带的 ProRes 解码器，用 BAE 自己写的（`crates/bae-media/src/prores.rs`）。4K 60 帧 ProRes 422（1.24 Gbps，`prores_ks` 生成，带噪点），每帧：
+
+| | 改前 | 改后 |
+|---|---:|---:|
+| 解码，1 个线程（Apple M6） | 129 ms | 40 ms |
+| 解码，12 个线程（Apple M6） | 20 ms | 5.3 ms |
+| 一帧要上传到显卡的数据 | 66 MB | 33 MB |
+
+5090 上真窗口播放（同时有别的编译占满处理器，还没有包括“上传减半”这一步），4K 60 帧合成，每秒新画面：一路 29.7 → 55.4，三路 19.0 → 31.2。
+
+- 反变换换成快速算法，八列一起算；短码查表，一次读出长度和值。
+- 422 和 4444（不带透明通道、逐行）只上传亮度和两张色差平面，颜色转换在显卡上做。隔行和带透明通道的还在处理器上转。
+- 几路同时播放时共用线程，总数不超过核数。每帧的像素缓冲区重复使用。
+- 和旧解码器比，代理、LT、422、HQ、隔行、4444、4444 XQ 每种都最多差 1（共 65535 级，在处理器上转换颜色时）；显卡转换和处理器转换差不到半个 8 位级。
+
+重跑：`BAE_BENCH_VIDEO=/path/prores.mov cargo test --release -p bae-media --lib prores_speed -- --ignored --nocapture`。
+
 ## 7. AE 插件效果：与 AE 对比（兼容层）
 
 用户反馈 AE 插件在 BAE 里比在 AE 里慢。下面用同一个合成、同一个效果在两边计时，找出差在哪里。工具在 `tools/aex-perf/`（用法见那里的 README），不含任何插件文件。

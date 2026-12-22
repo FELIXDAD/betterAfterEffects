@@ -2684,6 +2684,73 @@ fn earlier_essential_graphics_lists_are_read() {
     }
 }
 
+/// A layer deleted with what it published: the project saves, and what else
+/// is published keeps its values. Projects that still list a property of a
+/// deleted layer (or hold a value for one) save as well: AE has neither.
+#[test]
+fn a_deleted_layers_published_properties_are_not_written() {
+    use bae_interop_ae::{aep, export};
+    let original = fixture_bytes("t46");
+    let open = |bytes: &[u8]| {
+        let doc = aep::read_aep(bytes, "x.aep").unwrap();
+        let mut r = Run::new();
+        let path = Path::new("x.aep");
+        bae_interop_ae::open_document_into(&doc, path, &mut r.stage, &effects).unwrap();
+        r
+    };
+    let kinds = PrimPath::new("/Kinds").unwrap();
+    let names = |r: &Run| -> Vec<String> {
+        let list = bae_model::essential::properties(&r.stage, &kinds);
+        list.into_iter().map(|p| p.name).collect()
+    };
+    let defs = ae_defs(&original);
+    for forgotten in [false, true] {
+        let mut r = open(&original);
+        let before = export::export(&r.stage, &Default::default());
+        let list = bae_model::essential::properties(&r.stage, &kinds);
+        let of_pic: Vec<_> = list
+            .iter()
+            .filter(|p| p.target.as_str() == "/Kinds/layers/pic")
+            .collect();
+        assert_eq!(of_pic.len(), 4);
+        let delete = |r: &mut Run, path: &str| {
+            let params = serde_json::json!({"path": path});
+            r.reg
+                .execute(&mut r.stage, &r.author, "prim.delete", params)
+                .unwrap();
+        };
+        delete(&mut r, "/Kinds/layers/pic");
+        if forgotten {
+            for p in &of_pic {
+                delete(&mut r, p.path.as_str());
+            }
+        }
+        let after = export::export(&r.stage, &Default::default());
+        assert!(after.report.unsupported.is_empty(), "{:?}", after.report);
+        let left: Vec<String> = list
+            .iter()
+            .filter(|p| p.target.as_str() != "/Kinds/layers/pic")
+            .map(|p| p.name.clone())
+            .collect();
+        let edited = aep::encode_edits(&original, &before, &after, &defs).unwrap();
+        let new = aep::encode(&after, &defs).unwrap();
+        for (name, bytes) in [("t46_deleted_edited", edited), ("t46_deleted_new", new)] {
+            // For After Effects to open (`tools/ae/aep_check`).
+            if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+                std::fs::write(Path::new(&out).join(format!("{name}.aep")), &bytes).unwrap();
+            }
+            let back = open(&bytes);
+            assert_eq!(names(&back), left, "{name}");
+            for p in bae_model::essential::properties(&back.stage, &kinds) {
+                let was = list.iter().find(|q| q.name == p.name).unwrap();
+                let at = "/Main/layers/set";
+                let (a, b) = (was.override_attr(), p.override_attr());
+                assert_eq!(back.value(at, &b), r.value(at, &a), "{name} {}", p.name);
+            }
+        }
+    }
+}
+
 /// Another text for a comment of AE's goes into its text; its title in AE
 /// stays.
 #[test]

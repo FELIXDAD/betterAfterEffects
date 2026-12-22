@@ -1882,7 +1882,9 @@ impl Command for DeleteLayers {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         ensure_unlocked(tx.stage(), &p.layers)?;
         same_comp(tx.stage(), &p.layers)?;
-        delete_prims(tx, &p.layers, p.time)
+        let comps = crate::essential::comps_around(tx.stage(), &p.layers);
+        delete_prims(tx, &p.layers, p.time)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }
 
@@ -1905,6 +1907,8 @@ impl Command for DeleteItems {
         for path in &p.paths {
             tx.stage().require_prim(path)?;
         }
-        delete_prims(tx, &p.paths, Time::ZERO)
+        let comps = crate::essential::comps_around(tx.stage(), &p.paths);
+        delete_prims(tx, &p.paths, Time::ZERO)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }

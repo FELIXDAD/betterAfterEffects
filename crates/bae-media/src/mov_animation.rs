@@ -681,6 +681,9 @@ pub struct AnimationSource {
     image: Vec<[u8; 4]>,
     decoded: Option<usize>,
     sample: Vec<u8>,
+    /// The pixels of the ProRes frame uploaded last, for the next: a new
+    /// 66 MB for each 4K frame takes the system longer than decoding it.
+    pixels: Vec<u8>,
 }
 
 impl AnimationSource {
@@ -897,6 +900,7 @@ impl AnimationSource {
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
+            pixels: Vec::new(),
         })
     }
 }
@@ -933,9 +937,72 @@ fn gcd(mut a: u64, mut b: u64) -> u64 {
     a
 }
 
+impl AnimationSource {
+    /// A ProRes frame converted on the GPU: `None` for interlaced ones and
+    /// those with alpha.
+    fn prores_planes(
+        &mut self,
+        request: &FrameRequest,
+        gpu: &crate::MediaGpu,
+    ) -> Result<Option<crate::GpuFrame>, MediaError> {
+        if self.codec != Codec::ProRes {
+            return Ok(None);
+        }
+        check_index(&self.info, request.index)?;
+        let bad = |e| MediaError::decode(&self.info.path, e);
+        let (at, size) = self.samples[request.index as usize];
+        let buf = std::mem::take(&mut self.sample);
+        let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
+        let header = crate::prores::header(&sample).map_err(bad)?;
+        let mut video = self.info.video.clone().expect("a movie has a picture");
+        let same_size =
+            (header.width, header.height) == (video.width as usize, video.height as usize);
+        if header.interlace != 0 || header.alpha != 0 || !same_size {
+            self.sample = sample;
+            return Ok(None);
+        }
+        let planes = crate::prores::planes(&header);
+        let mut data = std::mem::take(&mut self.pixels);
+        data.resize(planes.iter().map(|p| p.0).sum(), 0);
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let decoded = crate::prores::decode_planes(&sample, &mut data, threads);
+        self.sample = sample;
+        decoded.map_err(bad)?;
+        video.color.matrix = header.matrix;
+        video.color.range = crate::ColorRange::Limited;
+        let mut rest = data.as_slice();
+        let planes = planes.map(|(len, row)| {
+            let plane;
+            (plane, rest) = rest.split_at(len);
+            (plane, row as u32)
+        });
+        let sub = [if header.chroma444 { 1 } else { 2 }, 1];
+        let orientation = self.display.orientation;
+        let frame = gpu.upload_planes(&planes, &video, 16, 0, sub, orientation, request);
+        self.pixels = data;
+        frame.map(Some)
+    }
+}
+
 impl MediaSource for AnimationSource {
     fn info(&self) -> &MediaInfo {
         self.display.info(&self.info)
+    }
+
+    fn decode_gpu(
+        &mut self,
+        request: &FrameRequest,
+        gpu: &crate::MediaGpu,
+    ) -> Result<crate::GpuFrame, MediaError> {
+        if let Some(frame) = self.prores_planes(request, gpu)? {
+            return Ok(frame);
+        }
+        let frame = self.decode_cpu(request)?;
+        let uploaded = gpu.upload(&frame, request);
+        if self.codec == Codec::ProRes {
+            self.pixels = frame.data;
+        }
+        uploaded
     }
 
     fn decode_cpu(&mut self, request: &FrameRequest) -> Result<CpuFrame, MediaError> {
@@ -952,7 +1019,8 @@ impl MediaSource for AnimationSource {
             let (at, size) = self.samples[index];
             let buf = std::mem::take(&mut self.sample);
             let sample = read_sample(&mut self.file, &self.info.path, at, size, buf)?;
-            let mut data = vec![0; width * height * 8];
+            let mut data = std::mem::take(&mut self.pixels);
+            data.resize(width * height * 8, 0);
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
             let decoded = crate::prores::decode(&sample, &mut data, threads);
             self.sample = sample;
@@ -1093,6 +1161,61 @@ fn decode_rle(
 mod tests {
     use super::*;
     use crate::export::AudioEncodeSettings;
+
+    /// `BAE_BENCH_VIDEO=<ProRes movie> cargo test --release -p bae-media --lib
+    /// prores_speed -- --ignored --nocapture`: decoding on one thread and on
+    /// all. With `BAE_BENCH_OUT=<file>` the first run keeps the last frame
+    /// there and later ones say how far theirs is from it.
+    #[test]
+    #[ignore = "measurement: BAE_BENCH_VIDEO"]
+    fn prores_speed() {
+        let path = std::path::PathBuf::from(std::env::var_os("BAE_BENCH_VIDEO").unwrap());
+        let mut source = AnimationSource::open(&path).unwrap();
+        let video = source.info().video.clone().unwrap();
+        let mut data = vec![0; video.width as usize * video.height as usize * 8];
+        let frames = source.samples.len().min(20);
+        let all = std::thread::available_parallelism().map_or(4, |n| n.get());
+        for threads in [1, all] {
+            let mut took = std::time::Duration::ZERO;
+            for index in 0..frames {
+                let (at, size) = source.samples[index];
+                let sample = read_sample(&mut source.file, &path, at, size, Vec::new()).unwrap();
+                let start = std::time::Instant::now();
+                crate::prores::decode(&sample, &mut data, threads).unwrap();
+                took += start.elapsed();
+            }
+            println!(
+                "{}x{} {}: {:.1} ms a frame on {threads} threads",
+                video.width,
+                video.height,
+                video.codec,
+                took.as_secs_f64() * 1e3 / frames as f64
+            );
+        }
+        // As the viewer gets them: read, decoded, uploaded and converted.
+        if let Some(ctx) = bae_gpu::testing::shared_context() {
+            let gpu = crate::MediaGpu::new(ctx.clone());
+            let start = std::time::Instant::now();
+            for index in 0..frames {
+                let frame = source.decode_gpu(&FrameRequest::new(index as i64), &gpu);
+                drop(frame.unwrap());
+            }
+            let wait = bae_gpu::wgpu::PollType::wait_indefinitely();
+            ctx.device().poll(wait).unwrap();
+            let ms = start.elapsed().as_secs_f64() * 1e3 / frames as f64;
+            println!("{ms:.1} ms a frame on the GPU");
+        }
+        let Some(kept) = std::env::var_os("BAE_BENCH_OUT") else {
+            return;
+        };
+        let Ok(kept) = std::fs::read(&kept) else {
+            return std::fs::write(kept, &data).unwrap();
+        };
+        let value = |b: &[u8; 2]| i32::from(u16::from_ne_bytes(*b));
+        let pairs = kept.as_chunks::<2>().0.iter().zip(data.as_chunks::<2>().0);
+        let far = pairs.map(|(a, b)| (value(a) - value(b)).abs()).max();
+        println!("at most {} of 65535 from the picture kept", far.unwrap());
+    }
 
     /// Every atom's children, by type.
     fn children(data: &[u8]) -> Vec<([u8; 4], &[u8])> {
@@ -1368,6 +1491,7 @@ mod tests {
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
+            pixels: Vec::new(),
         };
         let mut pixels = |f: i64| {
             let data = source.decode_cpu(&FrameRequest::new(f)).unwrap().data;

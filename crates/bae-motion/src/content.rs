@@ -280,7 +280,9 @@ impl Command for DeleteContent {
         if p.prims.iter().any(|path| query::is_layer(tx.stage(), path)) {
             return Err(fail("use layer.delete for layers"));
         }
-        crate::layer::delete_prims(tx, &p.prims, Time::ZERO)
+        let comps = crate::essential::comps_around(tx.stage(), &p.prims);
+        crate::layer::delete_prims(tx, &p.prims, Time::ZERO)?;
+        crate::essential::forget_deleted(tx, &comps)
     }
 }
 

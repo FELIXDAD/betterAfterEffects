@@ -835,6 +835,7 @@ fn prores4444_keeps_alpha_and_precision() {
 #[test]
 fn prores_decoder_matches_videotoolbox() {
     let dir = tempfile::tempdir().unwrap();
+    let gpu = bae_gpu::testing::shared_context().map(bae_media::MediaGpu::new);
     for codec in [
         Codec::ProRes422Proxy,
         Codec::ProRes422Lt,
@@ -887,6 +888,21 @@ fn prores_decoder_matches_videotoolbox() {
             assert!(
                 worst < 0.5 / 255.0 && mean < 0.05 / 255.0,
                 "{codec:?} frame {index}: worst {worst}, mean {mean}"
+            );
+            // Converted on the GPU: the same.
+            let Some(gpu) = &gpu else { continue };
+            let c = gpu.read_back(&ours.decode_gpu(&request, gpu).unwrap());
+            let c = c.unwrap();
+            let mut worst = 0.0_f32;
+            for (x, y) in (0..72).flat_map(|y| (0..120).map(move |x| (x, y))) {
+                let (p, q) = (b.pixel_f32(x, y), c.pixel_f32(x, y));
+                // The working format is premultiplied.
+                let p = [p[0] * p[3], p[1] * p[3], p[2] * p[3], p[3]];
+                worst = (0..4).fold(worst, |w, c| w.max((p[c] - q[c]).abs()));
+            }
+            assert!(
+                worst < 0.5 / 255.0,
+                "{codec:?} frame {index} on the GPU: {worst}"
             );
         }
     }

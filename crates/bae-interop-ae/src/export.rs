@@ -60,7 +60,7 @@ pub fn export_mapped(
     stage: &Stage,
     options: &ExportOptions,
 ) -> (Interchange, Vec<(String, String)>) {
-    let trees = stage.flatten();
+    let mut trees = stage.flatten();
     let mut ex = Exporter {
         options: options.clone(),
         ..Exporter::default()
@@ -89,11 +89,13 @@ pub fn export_mapped(
         }
     }
     index(&trees, "", &mut ex);
+    drop_unpublished(&mut trees, "", None, &ex.types);
     for comp in stage.traverse() {
         if stage.prim(&comp).is_some_and(|v| v.is_a(&PrimType::COMP)) {
             let props: HashMap<String, (String, String)> =
                 bae_model::essential::properties(stage, &comp)
                     .into_iter()
+                    .filter(|p| is_published(p.target.as_str(), comp.as_str(), &ex.types))
                     .map(|p| {
                         (
                             p.path.name().to_owned(),
@@ -567,6 +569,44 @@ const OPERATORS: &[(&str, &str)] = &[
     ("Zigzag", "zig_zag"),
 ];
 
+/// Whether an entry of `comp`'s Essential Graphics list has something to
+/// publish: `target` is there, in one of its layers.
+fn is_published(target: &str, comp: &str, types: &HashMap<String, String>) -> bool {
+    let inside = target.strip_prefix(comp);
+    inside.is_some_and(|t| t.starts_with("/layers/")) && types.contains_key(target)
+}
+
+/// Takes out the Essential Graphics entries whose layer, effect … was deleted
+/// (AE removes them with it).
+fn drop_unpublished(
+    trees: &mut Vec<PrimTree>,
+    parent: &str,
+    comp: Option<&str>,
+    types: &HashMap<String, String>,
+) {
+    trees.retain(|t| {
+        let ty = t.spec.prim_type.as_ref().map(PrimType::as_str);
+        let gone = match (ty, static_value(t, "target")) {
+            (Some("EssentialProperty"), Some(Value::PrimRef(target))) => {
+                !comp.is_some_and(|c| is_published(target.as_str(), c, types))
+            }
+            (Some("EssentialProperty"), _) => true,
+            _ => false,
+        };
+        !gone
+    });
+    for t in trees {
+        let path = format!("{parent}/{}", t.name);
+        let is_comp = t.spec.prim_type.as_ref() == Some(&PrimType::COMP);
+        let comp = if is_comp { Some(path.as_str()) } else { comp };
+        // Nothing else holds a list.
+        if !is_comp && comp.is_some() && !path.contains("/essential") {
+            continue;
+        }
+        drop_unpublished(&mut t.children, &path, comp, types);
+    }
+}
+
 /// Prim types the file has (interchange §5); others stay in BAE.
 fn exportable(prim_type: &str) -> bool {
     matches!(
@@ -709,6 +749,11 @@ impl Exporter {
             // A pre-comp layer's value for a published property: in AE's
             // units of that property.
             if let Some(entry) = name.strip_prefix(bae_model::essential::OVERRIDE_PREFIX) {
+                // Left over from a property or a comp that is gone: AE drops
+                // the value with it.
+                if !self.publishes(tree, entry) {
+                    continue;
+                }
                 match self.essential_override(tree, entry, spec, &ctx) {
                     Some(out) => {
                         attrs.insert(name.clone(), out);
@@ -717,7 +762,7 @@ impl Exporter {
                         "no_ae_equivalent",
                         path,
                         Some(name),
-                        "the comp no longer publishes this property",
+                        "AE has no property for this Essential Graphics entry",
                     ),
                 }
                 continue;
@@ -888,6 +933,15 @@ impl Exporter {
         let m = property_of_attr(ty, attr, self.layout(target))?;
         let segments: Vec<Segment> = m.ae.iter().map(|s| Segment::new(*s)).collect();
         Some(names::encode(&segments))
+    }
+
+    /// Whether the comp `layer` shows publishes `entry`.
+    fn publishes(&self, layer: &PrimTree, entry: &str) -> bool {
+        let Some(Value::PrimRef(comp)) = static_value(layer, "source") else {
+            return false;
+        };
+        let list = self.essential.get(comp.as_str());
+        list.is_some_and(|l| l.contains_key(entry))
     }
 
     /// A pre-comp layer's value for its comp's published property `entry`,
