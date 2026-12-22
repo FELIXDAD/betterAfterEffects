@@ -229,6 +229,31 @@ fn undoing_the_first_of_something_leaves_the_others() {
     }
 }
 
+/// Neither does it take away what somebody else puts in meanwhile, which has
+/// not arrived yet.
+#[test]
+fn undoing_the_first_of_something_leaves_what_is_on_its_way() {
+    let (_, _, comp, layer) = film();
+    for (id, params, folder) in firsts(&comp, &layer) {
+        let folder = PrimPath::new(folder).unwrap();
+        let (mut a, mut b, ..) = film();
+        a.stage.set_names_apart(true);
+        b.stage.set_names_apart(true);
+        a.run(id, params.clone());
+        exchange(&mut a, &mut b);
+        b.run(id, params);
+        a.stage.undo(&a.author.clone()).unwrap();
+        assert!(a.stage.children(&folder).is_empty(), "{id} in {folder}");
+        exchange(&mut a, &mut b);
+        assert_eq!(b.stage.children(&folder).len(), 1, "{id} in {folder}");
+        assert_eq!(a.text(), b.text(), "{id} in {folder}");
+        a.stage.redo(&a.author.clone()).unwrap();
+        exchange(&mut a, &mut b);
+        assert_eq!(b.stage.children(&folder).len(), 2, "{id} in {folder}");
+        assert_eq!(a.text(), b.text(), "{id} in {folder}");
+    }
+}
+
 /// Layers made at once under one name keep to their own: what a layer refers
 /// to by path (its solid, its parent, its matte) is what its maker chose. The
 /// names people see are the same as ever.

@@ -1107,21 +1107,32 @@ impl Sublayer {
     }
 
     /// Applies an edit of an undo step to the prims it was made for, whatever
-    /// their paths are by now.
-    pub(crate) fn revert(&mut self, revert: &Revert) -> Result<(Revert, Vec<Change>)> {
+    /// their paths are by now. `emptied`: the parents of the prims the step has
+    /// taken away so far, while others may be adding to them (else `None`).
+    pub(crate) fn revert(
+        &mut self,
+        revert: &Revert,
+        emptied: Option<&mut FxHashSet<PrimPath>>,
+    ) -> Result<(Revert, Vec<Change>)> {
         let op = self.aimed(revert)?;
         // A folder made for the first of something stays for what others have
-        // put into it since.
+        // put into it since, or are putting into it: that would go with it.
         if let Op::DeletePrim { path } = &op
             && let Some(id) = self.by_path.get(path)
-            && self.nodes[id].spec.prim_type == Some(PrimType::FOLDER)
-            && let Some(theirs) =
-                (self.subtree_ids(*id).iter()).find(|within| within.peer != self.doc.peer_id())
         {
-            return Err(ModelError::PrimExists {
-                sublayer: self.id.clone(),
-                path: self.nodes[theirs].path.clone(),
-            });
+            let is_folder = self.nodes[id].spec.prim_type == Some(PrimType::FOLDER);
+            let made_for_it = emptied.as_ref().is_some_and(|e| e.contains(path));
+            let theirs = |within: &TreeID| within.peer != self.doc.peer_id();
+            let stays = is_folder && (made_for_it || self.subtree_ids(*id).iter().any(theirs));
+            if let (Some(emptied), Some(parent)) = (emptied, path.parent()) {
+                emptied.insert(parent);
+            }
+            if stays {
+                return Err(ModelError::PrimExists {
+                    sublayer: self.id.clone(),
+                    path: path.clone(),
+                });
+            }
         }
         let (mut back, changes) = self.apply_edit(&op)?;
         if let Op::RestorePrim { path, .. } = &op
