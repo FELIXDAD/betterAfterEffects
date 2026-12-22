@@ -1,6 +1,8 @@
 //! Layer commands: `layer.create`, `layer.reorder`, `layer.duplicate`, `layer.split`,
 //! `layer.trim`, `layer.set_parent`, `layer.set_attr`.
 
+use std::collections::{HashMap, HashSet};
+
 use bae_anim::glam::DVec3;
 use bae_model::{
     AttrSpec, Command, CommandError, Keyframe, LayerKind, ModelError, Op, PrimPath, PrimType,
@@ -12,8 +14,8 @@ use serde::{Deserialize, Serialize};
 use crate::query::{self, SOLIDS_FOLDER};
 use crate::reparent::{ParentSpace, keep_in_place};
 use crate::util::{
-    child, composed_tree, create, ensure_folder, ensure_unlocked, fail, retarget_refs, set,
-    write_attr,
+    child, composed_tree, create, ensure_folder, ensure_unlocked, fail, map_refs, retarget_refs,
+    set, write_attr,
 };
 
 /// Output of commands that create one layer.
@@ -773,39 +775,96 @@ impl Command for ReorderLayers {
 
 /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
 pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
-    duplicate_name_but(stage, folder, name, |_| false)
+    CopyNames::new(folder).numbered(stage, name)
 }
 
-/// [`duplicate_name`] that is not `given` to another copy either.
-fn duplicate_name_but(
-    stage: &Stage,
-    folder: &PrimPath,
-    name: &str,
-    given: impl Fn(&str) -> bool,
-) -> String {
-    let (base, _) = match name.rsplit_once(' ') {
-        Some((b, n)) if n.parse::<u32>().is_ok() => (b, n),
-        _ => (name, ""),
-    };
-    let taken: Vec<String> = stage
-        .children(folder)
-        .iter()
-        .map(|p| query::display_name_of(stage, p))
-        .collect();
-    (2..)
-        .map(|i| format!("{base} {i}"))
-        .find(|n| !taken.contains(n) && !given(n))
-        .expect("unbounded")
+/// Names for the copies one command puts into a comp's folder of layers: each as
+/// if those before it were there, without looking through all layers for each.
+pub(crate) struct CopyNames {
+    folder: PrimPath,
+    /// The names given that are not in the project yet when `taken` is made.
+    given: Vec<String>,
+    /// The names of all layers, once one is asked for.
+    taken: Option<HashSet<String>>,
+    /// The last number given to copies of a name.
+    numbers: HashMap<String, u32>,
+    /// The prim names given, and the last number given to one.
+    prims: HashSet<String>,
+    prim_numbers: HashMap<String, u32>,
 }
 
-/// The name of a duplicated or pasted copy of a layer named `name` whose
-/// source (footage, solid, comp) is `source` (AE 26.2): a layer still named
-/// after its source keeps the name; any other gets the next number.
-fn copy_name(stage: &Stage, folder: &PrimPath, name: &str, source: Option<&PrimPath>) -> String {
-    if source.is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name) {
-        return name.to_owned();
+impl CopyNames {
+    pub(crate) fn new(folder: &PrimPath) -> Self {
+        CopyNames {
+            folder: folder.clone(),
+            given: Vec::new(),
+            taken: None,
+            numbers: HashMap::new(),
+            prims: HashSet::new(),
+            prim_numbers: HashMap::new(),
+        }
     }
-    duplicate_name(stage, folder, name)
+
+    /// The name of a duplicated or pasted copy of a layer named `name` whose
+    /// source (footage, solid, comp) is `source` (AE 26.2): a layer still named
+    /// after its source keeps the name; any other gets the next number.
+    fn copy(&mut self, stage: &Stage, name: &str, source: Option<&PrimPath>) -> String {
+        if source.is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name) {
+            match &mut self.taken {
+                Some(taken) => _ = taken.insert(name.to_owned()),
+                None => self.given.push(name.to_owned()),
+            }
+            return name.to_owned();
+        }
+        self.numbered(stage, name)
+    }
+
+    /// Like [`Self::copy`] for a pasted layer: a name that is free in this comp
+    /// stays (AE).
+    fn pasted(&mut self, stage: &Stage, name: &str, source: Option<&PrimPath>) -> String {
+        if self.taken(stage).insert(name.to_owned()) {
+            return name.to_owned();
+        }
+        self.copy(stage, name, source)
+    }
+
+    /// The names of all layers and those given.
+    fn taken(&mut self, stage: &Stage) -> &mut HashSet<String> {
+        self.taken.get_or_insert_with(|| {
+            (stage.children(&self.folder).iter())
+                .map(|p| query::display_name_of(stage, p))
+                .chain(self.given.drain(..))
+                .collect()
+        })
+    }
+
+    fn numbered(&mut self, stage: &Stage, name: &str) -> String {
+        let base = match name.rsplit_once(' ') {
+            Some((base, n)) if n.parse::<u32>().is_ok() => base,
+            _ => name,
+        };
+        self.taken(stage);
+        let taken = self.taken.get_or_insert_default();
+        let last = self.numbers.entry(base.to_owned()).or_insert(1);
+        loop {
+            *last += 1;
+            let name = format!("{base} {last}");
+            if taken.insert(name.clone()) {
+                return name;
+            }
+        }
+    }
+
+    /// The path of the new layer called `name`.
+    fn path(&mut self, stage: &Stage, name: &str) -> Result<PrimPath, CommandError> {
+        let base = query::own_name(stage, name);
+        let last = self.prim_numbers.entry(base.clone()).or_default();
+        let name = query::next_child_name(&base, last, |name| {
+            !self.prims.contains(name) && query::child_name_is_free(stage, &self.folder, name)
+        });
+        self.prims.insert(name.clone());
+        child(&self.folder, &name)
+    }
 }
 
 fn source_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
@@ -814,25 +873,20 @@ fn source_of(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
         .and_then(|v| v.value("source").and_then(Value::as_prim_ref).cloned())
 }
 
-/// Duplicate `layer` directly above itself; returns the new path.
-fn duplicate_layer(tx: &mut Transaction<'_>, layer: &PrimPath) -> Result<PrimPath, CommandError> {
-    duplicate_layer_at(tx, layer, false)
-}
-
-/// Duplicates `layer` directly above it, or directly below it (`below`).
+/// Duplicates `layer` directly above it, or directly below it (`below`); returns
+/// the new path. `names`: of the copies the command makes in this comp.
 pub(crate) fn duplicate_layer_at(
     tx: &mut Transaction<'_>,
+    names: &mut Option<CopyNames>,
     layer: &PrimPath,
     below: bool,
 ) -> Result<PrimPath, CommandError> {
     let stage = tx.stage();
     let folder = layer.parent().ok_or(ModelError::RootNotEditable)?;
+    let names = names.get_or_insert_with(|| CopyNames::new(&folder));
     let name = query::display_name_of(stage, layer);
-    let new_name = copy_name(stage, &folder, &name, source_of(stage, layer).as_ref());
-    let new_path = child(
-        &folder,
-        &query::unique_child_name(stage, &folder, &new_name),
-    )?;
+    let new_name = names.copy(stage, &name, source_of(stage, layer).as_ref());
+    let new_path = names.path(stage, &new_name)?;
     let mut tree = composed_tree(stage, layer);
     retarget_refs(&mut tree, layer, &new_path);
     let index = stage
@@ -856,14 +910,11 @@ fn link_copies(
     originals: &[PrimPath],
     copies: &[PrimPath],
 ) -> Result<(), CommandError> {
+    let of: HashMap<&PrimPath, &PrimPath> = originals.iter().zip(copies).collect();
     for copy in copies {
         for attr in ["parent", "track_matte_layer"] {
-            let of = tx
-                .stage()
-                .prim(copy)
-                .and_then(|v| v.value(attr)?.as_prim_ref().cloned());
-            let mut both = originals.iter().zip(copies);
-            if let Some((_, new)) = both.find(|(o, _)| Some(*o) == of.as_ref()) {
+            let new = (tx.stage().prim(copy)).and_then(|v| of.get(v.value(attr)?.as_prim_ref()?));
+            if let Some(&new) = new {
                 set(tx, copy, attr, Value::PrimRef(new.clone()))?;
             }
         }
@@ -938,52 +989,31 @@ impl Command for PasteLayers {
             None => 0,
         };
         // New paths first, so links between the pasted layers can follow them.
-        let mut names: Vec<(PrimPath, String)> = Vec::new();
+        let stage = tx.stage();
+        let mut names = CopyNames::new(&folder);
+        let mut new = Vec::with_capacity(p.layers.len());
         for c in &p.layers {
-            let stage = tx.stage();
-            let name = c
-                .tree
-                .spec
-                .attrs
-                .get("name")
-                .and_then(|a| a.value.as_ref())
-                .and_then(|v| match v {
-                    Value::String(s) => Some(s.clone()),
-                    _ => None,
-                })
-                .unwrap_or_else(|| c.path.name().to_owned());
-            let source = c
-                .tree
-                .spec
-                .attrs
-                .get("source")
-                .and_then(|a| a.value.as_ref())
-                .and_then(Value::as_prim_ref);
-            let kept = source
-                .is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name);
-            // Free in this comp, it keeps its name (AE). Names already given
-            // in this paste count as taken (not a name kept from the source,
-            // which AE repeats).
-            let given = |name: &str| names.iter().any(|(_, n)| n == name);
-            let mut siblings = stage.children(&folder).into_iter();
-            let taken = given(&name) || siblings.any(|l| query::display_name_of(stage, &l) == name);
-            let new_name = match taken && !kept {
-                true => duplicate_name_but(stage, &folder, &name, given),
-                false => name.clone(),
+            let value = |attr: &str| c.tree.spec.attrs.get(attr)?.value.as_ref();
+            let name = match value("name") {
+                Some(Value::String(name)) => name,
+                _ => c.path.name(),
             };
-            let leaf = query::unique_child_name_but(stage, &folder, &new_name, |leaf| {
-                names.iter().any(|(p, _)| p.name() == leaf)
-            });
-            names.push((child(&folder, &leaf)?, new_name));
+            let name = names.pasted(stage, name, value("source").and_then(Value::as_prim_ref));
+            new.push((names.path(stage, &name)?, name));
         }
+        let moved: HashMap<&str, (&PrimPath, &PrimPath)> = (p.layers.iter().zip(&new))
+            .map(|(c, (path, _))| (c.path.as_str(), (&c.path, path)))
+            .collect();
+        let follow = |target: &PrimPath| {
+            let (from, to) = target.self_and_ancestors().find_map(|up| moved.get(up))?;
+            target.reparent(from, to)
+        };
         tx.ensure_spec(&folder)?;
         let mut paths = Vec::new();
-        for (i, (c, (new_path, new_name))) in p.layers.iter().zip(&names).enumerate() {
+        for (i, (c, (new_path, new_name))) in p.layers.iter().zip(&new).enumerate() {
             let mut tree = c.tree.clone();
             tree.name = new_path.name().to_owned();
-            for (other, (other_new, _)) in p.layers.iter().zip(&names) {
-                retarget_refs(&mut tree, &other.path, other_new);
-            }
+            map_refs(&mut tree, &follow);
             if c.path.parent().as_ref() != Some(&folder) {
                 drop_refs_into(&mut tree, c.path.parent().as_ref());
             }
@@ -1000,7 +1030,7 @@ impl Command for PasteLayers {
         let alone = |c: &CopiedLayer| {
             let parent = c.tree.spec.attrs.get("parent");
             let parent = parent.and_then(|a| a.value.as_ref()?.as_prim_ref());
-            parent.is_some_and(|parent| p.layers.iter().all(|o| o.path != *parent))
+            parent.is_some_and(|parent| !moved.contains_key(parent.as_str()))
         };
         let alone: Vec<(&CopiedLayer, &PrimPath)> = p
             .layers
@@ -1084,9 +1114,9 @@ impl Command for DuplicateLayers {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         same_comp(tx.stage(), &p.layers)?;
-        let mut paths = Vec::new();
+        let (mut paths, mut names) = (Vec::new(), None);
         for l in &p.layers {
-            paths.push(duplicate_layer(tx, l)?);
+            paths.push(duplicate_layer_at(tx, &mut names, l, false)?);
         }
         link_copies(tx, &p.layers, &paths)?;
         Ok(LayersOutput { paths })
@@ -1123,7 +1153,7 @@ impl Command for SplitLayers {
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<LayersOutput, CommandError> {
         ensure_unlocked(tx.stage(), &p.layers)?;
         same_comp(tx.stage(), &p.layers)?;
-        let (mut paths, mut split) = (Vec::new(), Vec::new());
+        let (mut paths, mut split, mut names) = (Vec::new(), Vec::new(), None);
         for l in &p.layers {
             let timing = query::layer_timing(tx.stage(), l);
             let (a, b) = (
@@ -1133,7 +1163,7 @@ impl Command for SplitLayers {
             if !(a < p.time && p.time < b) {
                 continue;
             }
-            let new = duplicate_layer_at(tx, l, !p.above)?;
+            let new = duplicate_layer_at(tx, &mut names, l, !p.above)?;
             set(tx, l, "out_point", Value::Time(p.time))?;
             set(tx, &new, "in_point", Value::Time(p.time))?;
             paths.push(new);

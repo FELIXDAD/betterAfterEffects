@@ -169,22 +169,24 @@ pub(crate) fn composed_tree(stage: &Stage, path: &PrimPath) -> PrimTree {
 /// Rewrite every `PrimRef`/`AssetRef` value (static and keyframed) inside `tree`
 /// whose target lies under `from` so it points under `to` instead.
 pub(crate) fn retarget_refs(tree: &mut PrimTree, from: &PrimPath, to: &PrimPath) {
-    fn fix(v: &mut Value, from: &PrimPath, to: &PrimPath) {
+    map_refs(tree, &|p| p.reparent(from, to));
+}
+
+/// Rewrite the target of every `PrimRef`/`AssetRef` value (static and
+/// keyframed) inside `tree` to what `to` says, when it says something.
+pub(crate) fn map_refs(tree: &mut PrimTree, to: &impl Fn(&PrimPath) -> Option<PrimPath>) {
+    let fix = |v: &mut Value| {
         if let Value::PrimRef(p) | Value::AssetRef(p) = v
-            && let Some(n) = p.reparent(from, to)
+            && let Some(n) = to(p)
         {
             *p = n;
         }
-    }
+    };
     for a in tree.spec.attrs.values_mut() {
-        if let Some(v) = &mut a.value {
-            fix(v, from, to);
-        }
-        for k in a.keyframes.values_mut() {
-            fix(&mut k.value, from, to);
-        }
+        a.value.iter_mut().for_each(fix);
+        a.keyframes.values_mut().map(|k| &mut k.value).for_each(fix);
     }
     for c in &mut tree.children {
-        retarget_refs(c, from, to);
+        map_refs(c, to);
     }
 }

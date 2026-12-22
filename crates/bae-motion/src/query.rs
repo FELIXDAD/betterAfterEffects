@@ -388,49 +388,44 @@ pub fn sanitize_name(display: &str) -> String {
 /// yet (`base`, `base_2`, `base_3` …), nor anybody who edits the project at
 /// the same time ([`Stage::name_tag`]).
 pub fn unique_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
-    unique_child_name_but(stage, parent, base, |_| false)
+    free_child_name(stage, parent, &own_name(stage, base))
 }
 
-/// [`unique_child_name`] that is not `given` either: names of prims that are
-/// about to be created together.
-pub(crate) fn unique_child_name_but(
-    stage: &Stage,
-    parent: &PrimPath,
-    base: &str,
-    given: impl Fn(&str) -> bool,
-) -> String {
+/// What [`unique_child_name`] starts from.
+pub(crate) fn own_name(stage: &Stage, base: &str) -> String {
     let base = sanitize_name(base);
-    let base = match stage.name_tag() {
+    match stage.name_tag() {
         Some(tag) => format!("{base}_{tag}"),
         None => base,
-    };
-    free_name(stage, parent, base, given)
+    }
 }
 
 /// [`unique_child_name`] for a prim that comes from elsewhere with its name.
 pub(crate) fn free_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
-    free_name(stage, parent, sanitize_name(base), |_| false)
+    next_child_name(&sanitize_name(base), &mut 0, |name| {
+        child_name_is_free(stage, parent, name)
+    })
 }
 
-fn free_name(
-    stage: &Stage,
-    parent: &PrimPath,
-    base: String,
-    given: impl Fn(&str) -> bool,
-) -> String {
-    let taken = |name: &str| {
-        given(name)
-            || parent
-                .child(name)
-                .is_ok_and(|p| stage.has_prim(&p) || stage.sublayers().any(|s| s.has_spec(&p)))
-    };
-    if !taken(&base) {
-        return base;
+/// Whether no sublayer has a child `name` of `parent`.
+pub(crate) fn child_name_is_free(stage: &Stage, parent: &PrimPath, name: &str) -> bool {
+    !(parent.child(name))
+        .is_ok_and(|p| stage.has_prim(&p) || stage.sublayers().any(|s| s.has_spec(&p)))
+}
+
+/// The first of `base`, `base_2`, `base_3` … after the `last` one given that is
+/// `free`.
+pub(crate) fn next_child_name(base: &str, last: &mut u32, free: impl Fn(&str) -> bool) -> String {
+    loop {
+        *last += 1;
+        let name = match *last {
+            1 => base.to_owned(),
+            n => format!("{base}_{n}"),
+        };
+        if free(&name) {
+            return name;
+        }
     }
-    (2..)
-        .map(|i| format!("{base}_{i}"))
-        .find(|n| !taken(n))
-        .expect("unbounded")
 }
 
 /// AE-style next default name: `"<base> N"` where N is one more than the highest

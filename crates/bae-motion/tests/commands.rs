@@ -2056,6 +2056,59 @@ fn paste_layers_same_and_other_comp() {
     );
 }
 
+/// Copies made at once are named as if they were made one after another, and
+/// links between them are the ones the originals had, also when a copy is where
+/// another original was.
+#[test]
+fn many_copies_have_names_and_links_of_their_own() {
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let text = |fx: &mut Fx, name: &str| fx.layer(&comp, "text", json!({"name": name}));
+    let same: Vec<PrimPath> = (0..3).map(|_| text(&mut fx, "Same")).collect();
+    let names = |fx: &Fx, out: &Json| -> Vec<String> {
+        let paths = out["paths"].as_array().unwrap().iter();
+        paths
+            .map(|l| query::display_name_of(&fx.stage, &p(l.as_str().unwrap())))
+            .collect()
+    };
+    let out = fx.run("layer.duplicate", json!({"layers": same}));
+    assert_eq!(names(&fx, &out), ["Same 2", "Same 3", "Same 4"]);
+    let copied = bae_motion::copy_layers(&fx.stage, &same, Time::ZERO);
+    let out = fx.run("layer.paste", json!({"comp": comp, "layers": copied}));
+    assert_eq!(names(&fx, &out), ["Same 5", "Same 6", "Same 7"]);
+    assert_eq!(query::comp_layers(&fx.stage, &comp).len(), 9);
+
+    // Two layers cut after they swapped names: each is pasted where the other
+    // was. The layers below them keep following the same one.
+    let (one, two) = (text(&mut fx, "One"), text(&mut fx, "Two"));
+    let under_one = text(&mut fx, "Under one");
+    let under_two = text(&mut fx, "Under two");
+    for (layer, name) in [(&one, "Two"), (&two, "One")] {
+        fx.run(
+            "attr.set",
+            json!({"path": layer, "attr": "name", "value": {"type": "string", "value": name}}),
+        );
+    }
+    for (layer, parent) in [(&under_one, &one), (&under_two, &two)] {
+        fx.run(
+            "layer.set_parent",
+            json!({"layers": [layer], "parent": parent}),
+        );
+    }
+    let cut = [one, two, under_one, under_two];
+    let copied = bae_motion::copy_layers(&fx.stage, &cut, Time::ZERO);
+    fx.run("layer.delete", json!({"layers": cut}));
+    let out = fx.run("layer.paste", json!({"comp": comp, "layers": copied}));
+    let new: Vec<PrimPath> = serde_json::from_value(out["paths"].clone()).unwrap();
+    assert_eq!(new[..2], [cut[1].clone(), cut[0].clone()]);
+    let parent = |layer: &PrimPath| {
+        let view = fx.stage.prim(layer).unwrap();
+        view.value("parent").and_then(Value::as_prim_ref).cloned()
+    };
+    assert_eq!(parent(&new[2]).as_ref(), Some(&new[0]));
+    assert_eq!(parent(&new[3]).as_ref(), Some(&new[1]));
+}
+
 #[test]
 fn markers_add_edit_move_delete() {
     let mut fx = Fx::new();
