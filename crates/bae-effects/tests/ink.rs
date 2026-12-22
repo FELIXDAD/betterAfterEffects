@@ -5,7 +5,7 @@
 mod common;
 
 use bae_effects::{Builtin, Standalone};
-use bae_model::Time;
+use bae_model::{Time, Value};
 use bae_render::effect::{LayerKind, ParameterSample};
 use bae_render::{EffectParams, IRect};
 use common::{F32, Pixels, Rng, context, instance, tolerance_scale, values};
@@ -146,7 +146,17 @@ fn check(first: usize) {
                 (f64::from(COMP.y1) / scale) as u32,
             );
             let size = [layer.x1.into(), layer.y1.into()];
-            let instance = instance(name, values(fx, &mut rng, size));
+            let mut controls = values(fx, &mut rng, size);
+            // Median reads its whole window again and again at every pixel:
+            // with a wide one a software GPU was at it for 23 minutes.
+            if software && name == "ADBE PS Median" {
+                for (_, value) in &mut controls {
+                    if let Value::Int(radius) = value {
+                        *radius = 1 + *radius % 6;
+                    }
+                }
+            }
+            let instance = instance(name, controls);
             let time = Time::from_seconds(rng.within(0.0, 3.0));
             let params = EffectParams {
                 scale,
