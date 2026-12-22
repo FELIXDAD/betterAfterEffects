@@ -1514,6 +1514,48 @@ fn stroke_dashes_in_expressions() {
     assert_eq!(ec.layers[0].transform.rotation.z, 3_737_050.0);
 }
 
+/// Motion trackers by AE's names (26.2.1): a tracker's track points by name
+/// and number (only the ones its type tracks, then the user's), a point's
+/// properties by expression name, name, match name and number.
+#[test]
+fn motion_trackers_in_expressions() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "S", "solid");
+        let folder = format!("{l}/motion_trackers");
+        let t = format!("{folder}/tracker_1");
+        b.prim(&folder, PrimType::FOLDER)
+            .prim(&t, PrimType::MOTION_TRACKER)
+            .set(&t, "name", "Tracker 1");
+        for (point, name, x) in [
+            ("point_1", "Track Point 1", 100.0),
+            ("point_2", "Track Point 2", 200.0),
+            ("custom_point_1", "Mine", 300.0),
+        ] {
+            let p = format!("{t}/{point}");
+            let mut center = AttrSpec::default();
+            let at = |x: f64| Keyframe::linear(Value::Vec2([x, 1.0]));
+            center.keyframes.insert(secs(0.0), at(x));
+            center.keyframes.insert(secs(1.0), at(x + 10.0));
+            b.prim(&p, PrimType::TRACK_POINT)
+                .set(&p, "name", name)
+                .spec(&p, "feature_center", center)
+                .set(&p, "attach_point", Value::Vec2([7.0, 8.0]));
+        }
+        b.expr(
+            &l,
+            "transform:rotation",
+            0.0,
+            r#"var t = motionTracker("Tracker 1"), p = t("Track Point 1");
+               p.featureCenter[0] + thisLayer("ADBE MTrackers")(1)("Mine")(1)[0] * 1000
+               + p("Attach Point")[1] * 1000000 + p("ADBE MTracker Pt Confidence") * 10000000
+               + t.numProperties * 10000000000"#,
+        );
+    });
+    let ec = eval(&s, 0.5);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    assert_eq!(ec.layers[0].transform.rotation.z, 21_008_305_105.0);
+}
+
 /// Shape contents as AE's pick whip writes them in projects: groups called
 /// like functions by match name (`("ADBE Vector Group")` is the first
 /// group), properties by match name or name, the group's transform too; a

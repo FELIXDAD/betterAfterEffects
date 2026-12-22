@@ -533,14 +533,17 @@ fn controls(ui: &mut Ui, cx: &mut PanelContext<'_>, form: &Form) {
                     ("transform", "Transform"),
                     ("parallel", "Parallel Corner Pin"),
                     ("perspective", "Perspective Corner Pin"),
+                    ("raw", "Raw"),
                 ],
                 form.control,
             ) {
                 set(cx, &track, "track_type", Value::Enum(mode.clone()));
             }
         });
+        // Raw tracks a point for expressions: no motion target (AE).
+        let raw = mode == "raw";
         let corner = matches!(mode.as_str(), "parallel" | "perspective");
-        bae_ui::dialog::enabled_ui(ui, !corner, |ui| {
+        bae_ui::dialog::enabled_ui(ui, !corner && !raw, |ui| {
             let keys = ["position", "rotation", "scale"];
             let on = |key| flag(cx.stage, &track, key);
             let mut checks = [
@@ -558,9 +561,9 @@ fn controls(ui: &mut Ui, cx: &mut PanelContext<'_>, form: &Form) {
             model::setting(cx.stage, &track, "target").and_then(|v| v.as_prim_ref().cloned())
         };
         // AE leaves the target empty until there is a track.
-        let target = match target.filter(|_| has_track) {
+        let target = match target.filter(|_| has_track && !raw) {
             Some(p) => query::display_name_of(cx.stage, &p),
-            None if has_track => tr("None").into(),
+            None if has_track && !raw => tr("None").into(),
             None => String::new(),
         };
         form.row(ui, tr("Motion Target:"), |ui| {
@@ -569,7 +572,7 @@ fn controls(ui: &mut Ui, cx: &mut PanelContext<'_>, form: &Form) {
         let dialog = form.buttons(
             ui,
             &[
-                (tr("Edit Target..."), mode != "stabilize"),
+                (tr("Edit Target..."), mode != "stabilize" && !raw),
                 (tr("Options..."), true),
             ],
         );
@@ -619,7 +622,8 @@ fn controls(ui: &mut Ui, cx: &mut PanelContext<'_>, form: &Form) {
     let has_keys = model::points(cx.stage, &track)
         .first()
         .and_then(|p| query::attr_spec(cx.stage, p, "attach_point"))
-        .is_some_and(|a| !a.keyframes.is_empty());
+        .is_some_and(|a| !a.keyframes.is_empty())
+        && model::mode(cx.stage, &track) != "raw";
     let free = !busy && !locked;
     match form.buttons(ui, &[(tr("Reset"), free), (tr("Apply"), free && has_keys)]) {
         Some(0) => cx.invoke_with("tracker.reset", json!({"tracker":track})),

@@ -168,6 +168,17 @@ fn stabilize_records_applies_and_undoes_one_operation_at_a_time() {
     assert_eq!(b, [a[0] + 6., a[1], a[2]]);
     stage.undo(&author);
     assert_eq!(key(&stage, 100), None);
+    // A Raw track keeps its one point, for expressions: nothing to apply it to.
+    let values = json!({"track_type": Value::Enum("raw".into()), "rotation": Value::Bool(true)});
+    let raw = json!({"tracker":tracker,"values":values});
+    run(&mut stage, "tracker.configure", raw);
+    assert_eq!(bae_motion::tracker::points(&stage, &tp).len(), 1);
+    let apply = json!({"tracker":tracker});
+    assert!(
+        reg.execute(&mut stage, &author, "tracker.apply", apply)
+            .is_err()
+    );
+    stage.undo(&author);
     run(&mut stage, "tracker.reset", json!({"tracker":tracker}));
     assert!(
         stage

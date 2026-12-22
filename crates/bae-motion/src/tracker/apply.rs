@@ -56,6 +56,9 @@ impl Command for ApplyTrack {
             query::owning_layer(tx.stage(), tracker).ok_or_else(|| fail("missing source"))?;
         let comp = query::owning_comp(tx.stage(), &source).ok_or_else(|| fail("missing comp"))?;
         let kind = mode(tx.stage(), tracker);
+        if kind == "raw" {
+            return Err(fail("a Raw track has no motion target"));
+        }
         let stabilize = kind == "stabilize";
         let corner = kind == "parallel" || kind == "perspective";
         let dest = if stabilize {

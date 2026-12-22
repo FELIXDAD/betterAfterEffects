@@ -415,6 +415,26 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "label",
         "protected_region",
     ];
+    // All of a tracker's settings: `aep::trackers` writes the ones AE has.
+    const TRACKER: &[&str] = &[
+        "name",
+        "match_name",
+        "track_type",
+        "position",
+        "rotation",
+        "scale",
+        "channel",
+        "enhance",
+        "enhance_radius",
+        "track_fields",
+        "subpixel",
+        "adapt",
+        "low_confidence",
+        "threshold",
+        "target",
+        "target_property",
+        "origin",
+    ];
     const ITEM: &[&str] = &["match_name", "name", "enabled", "operator"];
     let list = match prim_type {
         "Project" => PROJECT,
@@ -424,6 +444,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "Layer" => LAYER,
         "Mask" => MASK,
         "Marker" => MARKER,
+        "MotionTracker" => TRACKER,
         _ => ITEM,
     };
     list.contains(&attr)
@@ -458,6 +479,8 @@ pub fn ae_match_name(prim_type: &str, token: impl Fn(&str) -> Option<String>) ->
     Some(
         match prim_type {
             "Mask" => "ADBE Mask Atom",
+            "MotionTracker" => "ADBE MTracker",
+            "TrackPoint" => "ADBE MTracker Pt",
             "ShapeGroup" => "ADBE Vector Group",
             "Path" => "ADBE Vector Shape - Group",
             "Rect" => "ADBE Vector Shape - Rect",
@@ -522,6 +545,8 @@ fn exportable(prim_type: &str) -> bool {
             | "ShapeOperator"
             | "TextAnimator"
             | "TextSelector"
+            | "MotionTracker"
+            | "TrackPoint"
             | "EssentialProperty"
             | "EssentialGroup"
             | "EssentialComment"

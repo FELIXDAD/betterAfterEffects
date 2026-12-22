@@ -1,6 +1,6 @@
 //! AE 26 RIFX encoding. All offsets are relative to the chunk payload.
 //! Layouts measured from our own AE 26 projects, not a project template.
-use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error};
+use super::{BLEND_MODES, QUALITIES, TRACK_MATTES, TRANSFORM, format_error, trackers};
 use crate::{Error, Interchange, names};
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, Time, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -317,6 +317,23 @@ impl<'a> Index<'a> {
                 .ok_or_else(|| format_error(format!("unresolved {key}: {p}"))),
             None => Ok(0),
         }
+    }
+    /// What a tracker's motion goes to: a layer (its id), or an effect of it
+    /// (its number in the layer's effects).
+    fn tracker_target(&self, path: &str) -> Option<trackers::Target> {
+        if let Some(id) = self.ids.get(path) {
+            return Some((*id, None));
+        }
+        let (layer, effect) = path.rsplit_once("/effects/")?;
+        let (comp, name) = layer.rsplit_once("/layers/")?;
+        let comp = self.trees.get(comp)?;
+        let tree = children(&comp.children, "layers")
+            .iter()
+            .find(|l| l.name == name)?;
+        let n = children(&tree.children, "effects")
+            .iter()
+            .position(|e| e.name == effect)?;
+        Some((*self.ids.get(layer)?, Some(n as u32)))
     }
     fn folder(&mut self, path: &str, out: &mut Chunks, depth: u32) -> Result<()> {
         if depth > 48 {
@@ -762,6 +779,9 @@ impl<'a> Index<'a> {
         }
         if changed("masks") {
             root.masks(t, timing, [w.into(), h.into()])?;
+        }
+        if changed(trackers::FOLDER) {
+            root.trackers(t, timing, id, &|p| self.tracker_target(p))?;
         }
         // Effects' points are a fraction of the source's size (the comp's
         // for text and shape layers).
