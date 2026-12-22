@@ -61,6 +61,7 @@ pub mod memory;
 mod meta;
 pub mod mix;
 pub mod mov_animation;
+mod movie_file;
 mod mp4;
 mod orientation;
 pub mod pcm;

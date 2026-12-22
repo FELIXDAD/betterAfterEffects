@@ -507,6 +507,11 @@ pub trait Encoder: Send {
     /// Frames written so far.
     fn frames_written(&self) -> u64;
 
+    /// Size of the file being written, in bytes (movies).
+    fn bytes_written(&self) -> u64 {
+        std::fs::metadata(&self.settings().path).map_or(0, |m| m.len())
+    }
+
     /// The pixel layout and alpha the encoder works in. The exporter
     /// converts GPU frames into it before readback, so `push_frame` receives
     /// frames it can use without per-pixel work. `None`: no preference.
@@ -594,7 +599,10 @@ impl MediaEncoders {
             .ok_or_else(|| {
                 MediaError::Unsupported(format!("no encoder for {:?}", settings.codec))
             })?;
-        format.create(settings)
+        if settings.codec.is_image_sequence() {
+            return format.create(settings);
+        }
+        crate::movie_file::encoder(settings, |settings| format.create(settings))
     }
 }
 
