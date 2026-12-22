@@ -381,20 +381,20 @@ fn value_at(
                 .find(|x| x.which == which)
                 .ok_or("that layer stream")?;
             if !now && st.animated {
-                return Err("an animated layer stream at another time");
+                crate::gaps::as_now("an animated layer stream");
             }
             Ok(layer_value(which, &st.value))
         }
         StreamRef::Tree { layer, index } => {
             let e = super::dynamic::entry(frame, layer, index).ok_or("that property")?;
             if !now && e.node.animated {
-                return Err("an animated property at another time");
+                crate::gaps::as_now("an animated property");
             }
             tree_value(&e.node)
         }
         StreamRef::Mask { index, which } => {
             if !now {
-                return Err("a mask at another time");
+                crate::gaps::as_now("a mask");
             }
             let m = frame.masks.get(index).ok_or("that mask")?;
             Ok(match which {
@@ -1563,8 +1563,10 @@ mod tests {
                 let mut v: ae::AEGP_StreamValue2 = std::mem::zeroed();
                 assert_eq!(new_value(0, h, comp_time, &now, 0, &mut v), ok());
                 assert_eq!((v.val.three_d.x, v.val.three_d.y), (10.0, 20.0));
-                // Animated: not known at another time.
-                assert_ne!(new_value(0, h, comp_time, &later, 0, &mut v), ok());
+                // Animated: at another time it is the one of the frame.
+                v.val.three_d.x = 0.0;
+                assert_eq!(new_value(0, h, comp_time, &later, 0, &mut v), ok());
+                assert_eq!((v.val.three_d.x, v.val.three_d.y), (10.0, 20.0));
                 let mut val: ae::AEGP_StreamVal2 = std::mem::zeroed();
                 assert_eq!(
                     layer_stream_value(

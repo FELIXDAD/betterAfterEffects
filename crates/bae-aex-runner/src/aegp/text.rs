@@ -63,11 +63,10 @@ enum Found {
     NotText,
     /// BAE sent the layer without its tree and outlines.
     NotSent,
-    OtherTime,
 }
 
 /// AEGP_GetNewTextOutlines: the text layer's character contours at the
-/// frame (another time is reported). A layer BAE sent without them makes
+/// frame, at other times too. A layer BAE sent without them makes
 /// the frame render again with them, as walking its tree does.
 unsafe extern "C" fn new_outlines(
     layer: ae::AEGP_LayerH,
@@ -94,8 +93,12 @@ unsafe extern "C" fn new_outlines(
         None => return bad(),
         Some(s) if s.when.layer.kind != LayerKind::Text => Found::NotText,
         Some(s) if s.tree.is_empty() => Found::NotSent,
-        Some(s) if !is_now(&s.when, layer_time, t) => Found::OtherTime,
-        Some(s) => Found::Outlines(s.text_outlines.clone()),
+        Some(s) => {
+            if !is_now(&s.when, layer_time, t) {
+                crate::gaps::as_now("a text's outlines");
+            }
+            Found::Outlines(s.text_outlines.clone())
+        }
     };
     match found {
         Found::Outlines(paths) => {
@@ -107,7 +110,6 @@ unsafe extern "C" fn new_outlines(
             frame.trees_wanted = true;
             crate::gaps::refused(ae::A_Err_GENERIC as ae::A_Err)
         }
-        Found::OtherTime => unsupported(call, "text outlines at another time"),
     }
 }
 
