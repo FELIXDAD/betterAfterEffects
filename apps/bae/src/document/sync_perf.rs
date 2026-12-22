@@ -235,7 +235,7 @@ fn shared_folder_matrix() {
     let mut c = cache(&a, &comp);
     let mut d = Samples::default();
     let copied: Vec<_> = paths.iter().cycle().take(200).cloned().collect();
-    let clip = bae_motion::layer::copy_layers(b.stage(), &copied);
+    let clip = bae_motion::layer::copy_layers(b.stage(), &copied, Time::ZERO);
     for (id, params, expected) in [
         ("layer.paste", json!({"comp":comp,"layers":clip}), n + 200),
         (ids::UNDO, json!({}), n),
@@ -563,7 +563,7 @@ fn paste_stalls() {
                     std::thread::sleep(TICK);
                 }
                 let copied: Vec<_> = paths.iter().cycle().take(pasted).cloned().collect();
-                let clip = bae_motion::layer::copy_layers(b.stage(), &copied);
+                let clip = bae_motion::layer::copy_layers(b.stage(), &copied, Time::ZERO);
                 for (id, params, expected) in [
                     (
                         "layer.paste",

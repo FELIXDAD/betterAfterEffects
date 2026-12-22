@@ -3740,7 +3740,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
                 s.clipboard = None;
                 s.expression_clipboard.clear();
             } else if !layers.is_empty() {
-                let mut copied = bae_motion::copy_layers(stage, &layers);
+                let mut copied = bae_motion::copy_layers(stage, &layers, now);
                 for c in &mut copied {
                     crate::expr::link_tree(stage, &c.path, &mut c.tree, relative);
                 }
@@ -5115,7 +5115,7 @@ pub(crate) fn handle(inv: &Invocation, cx: &mut PanelContext<'_>, session: &Shar
             if layers.is_empty() {
                 return false;
             }
-            s.layer_clipboard = bae_motion::copy_layers(stage, &layers);
+            s.layer_clipboard = bae_motion::copy_layers(stage, &layers, now);
             s.clipboard = None;
             s.content_clipboard.clear();
             s.expression_clipboard.clear();

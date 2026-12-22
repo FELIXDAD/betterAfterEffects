@@ -175,6 +175,7 @@ pub use orient::AutoOrient;
 pub use path::{DeleteVertex, EditWhole, InsertVertex, SetVertices};
 pub use precompose::{Precompose, PrecomposeMode, PrecomposeOutput};
 pub use project_settings::SetProjectSettings;
+pub use reparent::ParentSpace;
 pub use shape::{AddShape, AddShapeItem, CreateMask, Geometry, ShapeKind};
 pub use shape_dash::{AddDash, RemoveDash};
 pub use shape_paint::{Paint, SetShapePaint};
