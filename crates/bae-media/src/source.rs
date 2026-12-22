@@ -35,6 +35,24 @@ pub enum MediaError {
         /// The underlying error.
         source: std::io::Error,
     },
+    /// The system's encoder does not answer any more. What it wrote stays.
+    #[error("the system's encoder stopped answering; what was written is in {path}")]
+    Unanswered {
+        /// The file, without its end.
+        path: PathBuf,
+    },
+    /// The system's encoder failed on frames of a size it may not take.
+    #[error(
+        "{codec} could not be encoded at {width}×{height}; choose another codec or a smaller size"
+    )]
+    EncodeSize {
+        /// The codec's name.
+        codec: &'static str,
+        /// Frame width.
+        width: u32,
+        /// Frame height.
+        height: u32,
+    },
     /// No registered format recognizes the file.
     #[error("unsupported media format: {0}")]
     UnsupportedFormat(String),
