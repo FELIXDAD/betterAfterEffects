@@ -2997,6 +2997,45 @@ fn deleted_layers_and_effects_leave_essential_graphics() {
     assert_eq!(f.value(&on, &attrs[1]), Some(Value::Float(30.0)));
 }
 
+/// A published property of a shape stays published when the shape is grouped
+/// and ungrouped; the group's own goes with the group.
+#[test]
+fn grouped_shapes_stay_published() {
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let comp = f.comp();
+    let shape = f.layer(&comp, "shape", json!({"shape": "rect"}));
+    let contents = shape.child("contents").unwrap();
+    let first = f.stage.children(&contents)[0].clone();
+    let inside = f.stage.children(&first.child("contents").unwrap());
+    let fill = inside
+        .into_iter()
+        .find(|c| f.value(c, "color").is_some())
+        .unwrap();
+    f.run(
+        "essential.add",
+        json!({"path": fill, "attr": "color", "name": "Color"}),
+    );
+    let published = |f: &Fx| -> Vec<(String, bool)> {
+        let list = essential::properties(&f.stage, &comp);
+        list.into_iter()
+            .map(|p| (p.name, f.value(&p.target, &p.attr).is_some()))
+            .collect()
+    };
+    let there = |names: &[&str]| -> Vec<(String, bool)> {
+        names.iter().map(|n| ((*n).to_owned(), true)).collect()
+    };
+    let out = f.run("shape.group", json!({"items": [first]}));
+    assert_eq!(published(&f), there(&["Color"]));
+    let group = p(out["prims"][0].as_str().unwrap());
+    f.run(
+        "essential.add",
+        json!({"path": group, "attr": "transform:position", "name": "Place"}),
+    );
+    f.run("shape.ungroup", json!({"groups": [group]}));
+    assert_eq!(published(&f), there(&["Color"]));
+}
+
 /// Pre-composing a layer takes its published properties into the new comp;
 /// the pre-comp layer showing it can give them values.
 #[test]

@@ -430,7 +430,9 @@ impl Command for GroupShapes {
         }
         let inner = child(&group, query::CONTENTS)?;
         create(tx, &inner, PrimType::FOLDER, None)?;
-        move_in(tx, &inner, trees, None)?;
+        let inside = move_in(tx, &inner, trees, None)?;
+        let moved: Vec<_> = items.into_iter().zip(inside).collect();
+        crate::essential::follow_within(tx, &moved)?;
         Ok(ContentOutput { prims: vec![group] })
     }
 }
@@ -475,8 +477,15 @@ impl Command for UngroupShapes {
                 .iter()
                 .map(|c| (c.name().to_owned(), composed_tree(stage, c)))
                 .collect();
+            let within: Vec<PrimPath> = stage.children(&inner);
+            let comps = crate::essential::comps_around(stage, std::slice::from_ref(group));
             crate::layer::delete_prims(tx, std::slice::from_ref(group), Time::ZERO)?;
-            out.extend(move_in(tx, &parent, trees, index)?);
+            let outside = move_in(tx, &parent, trees, index)?;
+            let moved: Vec<_> = within.into_iter().zip(outside.iter().cloned()).collect();
+            crate::essential::follow_within(tx, &moved)?;
+            // The group's own transform is gone.
+            crate::essential::forget_deleted(tx, &comps)?;
+            out.extend(outside);
         }
         Ok(ContentOutput { prims: out })
     }
