@@ -852,38 +852,216 @@ fn an_undo_group_joins_transactions_into_one_step() {
     assert_eq!(stage.undo_label(&a), Some("Named"));
 }
 
-/// A dialog's live preview: commands with the `undo_group` parameter are one
-/// step; reverting the group (Cancel) restores the project and leaves nothing
-/// to redo, and does nothing when the last step is another one.
+/// The commands of a dialog's OK carry one `undo_group`: one step.
 #[test]
-fn a_reverted_undo_group_leaves_nothing_to_redo() {
-    use bae_model::UNDO_GROUP;
-    use bae_model::UndoGroup;
+fn commands_of_one_undo_group_are_one_step() {
+    use bae_model::{UNDO_GROUP, UndoGroup};
     let reg = CommandRegistry::with_builtins();
     let mut stage = base_stage(&reg);
     let a = author("user:a");
     let before = stage.undo_label(&a).map(str::to_owned);
-    let preview = UndoGroup::new();
+    let ok = UndoGroup::new();
     for v in [10.0, 20.0, 30.0] {
-        let mut params = json!({"path": "/comps/main/layers/title", "attr": "opacity", "value": {"type": "float", "value": v}});
-        params[UNDO_GROUP] = json!(preview);
+        let mut params = opacity(v);
+        params[UNDO_GROUP] = json!(ok);
         reg.execute(&mut stage, &a, "attr.set", params).unwrap();
     }
-    assert!(
-        stage.revert_group(&a, UndoGroup::new()).is_none(),
-        "another group"
-    );
-    stage.revert_group(&a, preview).unwrap();
-    assert_eq!(
-        float(&stage, "/comps/main/layers/title", "opacity"),
-        Some(100.0)
-    );
-    assert!(!stage.can_redo(&a));
+    stage.undo(&a).unwrap();
+    assert_eq!(title_opacity(&stage), Some(100.0));
     assert_eq!(stage.undo_label(&a).map(str::to_owned), before);
-    assert!(
-        stage.revert_group(&a, preview).is_none(),
-        "already reverted"
+}
+
+fn opacity(v: f64) -> serde_json::Value {
+    json!({"path": "/comps/main/layers/title", "attr": "opacity", "value": {"type": "float", "value": v}})
+}
+
+fn title_opacity(stage: &Stage) -> Option<f64> {
+    float(stage, "/comps/main/layers/title", "opacity")
+}
+
+/// A dialog's live preview shows its values and leaves no trace: nothing in
+/// the documents (what is saved and synced), no step to undo, and what could
+/// be redone still can.
+#[test]
+fn a_preview_is_shown_but_not_in_the_project() {
+    use bae_model::PREVIEW;
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let a = author("user:a");
+    run(&reg, &mut stage, "user:a", "attr.set", opacity(80.0));
+    stage.undo(&a).unwrap();
+    let root = SublayerId::root();
+    let saved = |stage: &Stage| {
+        let layer = stage.sublayer(&root).unwrap();
+        let mirror: serde_json::Value = serde_json::from_slice(&layer.export_mirror()).unwrap();
+        let mut nodes = mirror["nodes"].as_array().unwrap().clone();
+        nodes.sort_by_key(|n| n["path"].to_string());
+        (layer.version(), nodes)
+    };
+    let (before, undo) = (saved(&stage), stage.undo_label(&a).map(str::to_owned));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let seen = events.clone();
+    stage.subscribe(move |e| seen.lock().unwrap().push(e.origin));
+
+    for v in [10.0, 20.0] {
+        let mut params = opacity(v);
+        params[PREVIEW] = json!(true);
+        reg.execute(&mut stage, &a, "attr.set", params).unwrap();
+        assert!(stage.has_preview());
+        assert_eq!(title_opacity(&stage), Some(v));
+        assert!(saved(&stage) == before, "written to the document");
+    }
+    let edition = stage.sublayer(&root).unwrap().preview_edition();
+    assert!(edition.is_some());
+    let back = stage.end_preview().unwrap();
+    assert!(back.touches(&p("/comps/main/layers/title")));
+    assert_eq!(title_opacity(&stage), Some(100.0));
+    assert!(!stage.has_preview() && stage.end_preview().is_none());
+    assert_eq!(stage.sublayer(&root).unwrap().preview_edition(), None);
+    assert_eq!(*events.lock().unwrap(), [EventOrigin::Preview; 3]);
+    assert!(saved(&stage) == before);
+    assert_eq!(stage.undo_label(&a).map(str::to_owned), undo);
+    assert!(stage.can_redo(&a), "a preview is no step");
+
+    // A real step takes an open preview back first.
+    let mut params = opacity(5.0);
+    params[PREVIEW] = json!(true);
+    reg.execute(&mut stage, &a, "attr.set", params).unwrap();
+    run(
+        &reg,
+        &mut stage,
+        "user:a",
+        "attr.set",
+        json!({"path": "/comps/main", "attr": "name", "value": {"type": "string", "value": "Main"}}),
     );
+    assert_eq!(title_opacity(&stage), Some(100.0));
+}
+
+/// What a preview shows is what the same edits come to for real, for every
+/// kind of edit, and taking it back shows what was there, order included.
+#[test]
+fn a_preview_shows_what_the_edits_come_to() {
+    let reg = CommandRegistry::with_builtins();
+    let build = || {
+        let mut stage = base_stage(&reg);
+        for name in ["one", "two", "three"] {
+            let path = format!("/comps/main/layers/{name}");
+            let params = json!({"path": path, "prim_type": "Layer"});
+            run(&reg, &mut stage, "user:a", "prim.create", params);
+        }
+        stage
+    };
+    let layer = |name: &str| p("/comps/main/layers").child(name).unwrap();
+    let key = |v: f64| Keyframe::linear(Value::Float(v));
+    let second = Time::from_seconds(1.0);
+    let attr = |name: &str| (layer(name), "opacity".to_owned());
+    let edits = |tx: &mut bae_model::Transaction<'_>| -> Result<(), ModelError> {
+        let (path, attr) = attr("one");
+        for time in [Time::ZERO, second] {
+            tx.apply(Op::SetKeyframe {
+                path: path.clone(),
+                attr: attr.clone(),
+                time,
+                keyframe: key(time.as_seconds()),
+            })?;
+        }
+        tx.apply(Op::RemoveKeyframe {
+            path,
+            attr,
+            time: Time::ZERO,
+        })?;
+        tx.apply(Op::MovePrim {
+            from: layer("three"),
+            to: layer("first"),
+            index: Some(0),
+        })?;
+        tx.apply(Op::MovePrim {
+            from: layer("one"),
+            to: layer("one"),
+            index: Some(2),
+        })?;
+        tx.apply(Op::CreatePrim {
+            path: layer("new"),
+            specifier: Specifier::Def,
+            prim_type: Some(PrimType::LAYER),
+            index: Some(1),
+        })?;
+        tx.apply(Op::MovePrim {
+            from: layer("title"),
+            to: layer("new").child("title").unwrap(),
+            index: None,
+        })?;
+        tx.apply(Op::DeletePrim { path: layer("two") })?;
+        tx.apply(Op::SetPrimType {
+            path: layer("one"),
+            prim_type: None,
+        })?;
+        tx.apply(Op::SetMeta {
+            key: "note".into(),
+            value: Some("x".into()),
+        })
+    };
+    let shown = |stage: &Stage| {
+        let root = stage.sublayer(&SublayerId::root()).unwrap();
+        (root.to_trees(), root.meta("note").map(str::to_owned))
+    };
+    let a = author("user:a");
+    let mut real = build();
+    real.transact(&a, "edits", edits).unwrap();
+    let mut stage = build();
+    let before = shown(&stage);
+    stage.preview(&a, &|_| true, edits).unwrap();
+    assert_eq!(shown(&stage), shown(&real));
+    stage.end_preview().unwrap();
+    assert_eq!(shown(&stage), before);
+    // The documents were left alone: the same edits still work for real.
+    stage.transact(&a, "edits", edits).unwrap();
+    assert_eq!(shown(&stage), shown(&real));
+}
+
+/// A collaborator's edit that arrives while a preview is shown takes the
+/// preview back (the dialog shows it again) and is kept; one that fails
+/// half way leaves the preview as it was.
+#[test]
+fn imports_and_failures_during_a_preview() {
+    let reg = CommandRegistry::with_builtins();
+    let mut stage = base_stage(&reg);
+    let root = SublayerId::root();
+    let layer = stage.sublayer(&root).unwrap();
+    let copy = layer.export_snapshot().unwrap();
+    let since = layer.version();
+    let mut other = Stage::from_sublayers(vec![
+        bae_model::Sublayer::from_snapshot(root.clone(), &copy).unwrap(),
+    ])
+    .unwrap();
+    run(&reg, &mut other, "user:b", "attr.set", opacity(40.0));
+    let update = other
+        .sublayer(&root)
+        .unwrap()
+        .export_updates(&since)
+        .unwrap();
+
+    let a = author("user:a");
+    let set = |tx: &mut bae_model::Transaction<'_>, v: f64| {
+        tx.apply(Op::SetValue {
+            path: p("/comps/main/layers/title"),
+            attr: "opacity".into(),
+            value: Some(Value::Float(v)),
+        })
+    };
+    stage.preview(&a, &|_| true, |tx| set(tx, 10.0)).unwrap();
+    let failed = stage.preview(&a, &|_| true, |tx| {
+        set(tx, 20.0)?;
+        tx.apply(Op::DeletePrim { path: p("/none") })
+    });
+    assert!(failed.is_err());
+    assert_eq!(title_opacity(&stage), Some(10.0));
+    stage.import_updates(&root, &update).unwrap();
+    assert!(!stage.has_preview());
+    assert_eq!(title_opacity(&stage), Some(40.0));
+    // Nothing of the preview reaches them.
+    let back = stage.sublayer(&root).unwrap();
+    assert_eq!(back.version(), other.sublayer(&root).unwrap().version());
 }
 
 /// A step that adds a layer in an agent's proposal (with the `over` specs

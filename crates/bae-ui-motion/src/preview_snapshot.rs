@@ -19,8 +19,9 @@ struct Layer {
     id: SublayerId,
     /// Which document it is (a project opened again has another one).
     peer: PeerID,
-    /// The version of the document the mirror shows.
-    version: Frontiers,
+    /// The version of the document the mirror shows, and the dialog's preview
+    /// it shows on top.
+    version: (Frontiers, Option<u64>),
     mirror: SublayerMirror,
 }
 
@@ -34,7 +35,7 @@ impl PreviewSnapshot {
                     Layer {
                         id: layer.id().clone(),
                         peer: doc.peer_id(),
-                        version: doc.state_frontiers(),
+                        version: (doc.state_frontiers(), layer.preview_edition()),
                         mirror: layer.mirror(),
                     }
                 })
@@ -57,11 +58,13 @@ impl PreviewSnapshot {
         let mut state = std::collections::hash_map::DefaultHasher::new();
         for layer in &self.layers {
             layer.id.hash(&mut state);
-            let mut ids: Vec<_> = layer
-                .version
-                .iter()
-                .map(|id| (id.peer, id.counter))
-                .collect();
+            let (version, preview) = &layer.version;
+            // A preview's frames are not the project's (its number never
+            // comes again).
+            if let Some(preview) = preview {
+                preview.hash(&mut state);
+            }
+            let mut ids: Vec<_> = version.iter().map(|id| (id.peer, id.counter)).collect();
             ids.sort_unstable();
             ids.hash(&mut state);
         }
@@ -200,6 +203,39 @@ mod tests {
         assert!(events.iter().any(|e| e.touches(&comp)));
         // And back.
         first.update(&third, &mut restored).unwrap().unwrap();
+        assert_eq!(name(&restored), "A");
+    }
+
+    /// A dialog's preview is a version of its own, for the renderer and for
+    /// the frames kept on disk; afterwards the project's own is back.
+    #[test]
+    fn a_preview_is_its_own_version() {
+        let (mut stage, reg, comp) = stage_with_comp();
+        let name = |stage: &Stage| bae_motion::query::display_name_of(stage, &comp);
+        let author = bae_model::AuthorId::new("user:test").unwrap();
+        let preview = |stage: &mut Stage, name: &str| {
+            let mut params = serde_json::json!({"path": comp, "attr": "name",
+                               "value": {"type": "string", "value": name}});
+            params[bae_model::PREVIEW] = true.into();
+            reg.execute(stage, &author, "attr.set", params).unwrap();
+            PreviewSnapshot::take(stage)
+        };
+        let project = PreviewSnapshot::take(&stage);
+        let first = preview(&mut stage, "P");
+        let second = preview(&mut stage, "Q");
+        let disk = [&project, &first, &second].map(PreviewSnapshot::disk_revision);
+        assert!(disk[0] != disk[1] && disk[1] != disk[2] && disk[0] != disk[2]);
+        let mut restored = project.restore().unwrap();
+        for (from, to, shown) in [(&project, &first, "P"), (&first, &second, "Q")] {
+            assert!(!to.same_version(from));
+            to.update(from, &mut restored).unwrap().unwrap();
+            assert_eq!(name(&restored), shown);
+        }
+        stage.end_preview().unwrap();
+        let after = PreviewSnapshot::take(&stage);
+        assert!(after.same_version(&project));
+        assert_eq!(after.disk_revision(), disk[0]);
+        after.update(&second, &mut restored).unwrap().unwrap();
         assert_eq!(name(&restored), "A");
     }
 

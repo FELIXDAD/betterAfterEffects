@@ -29,6 +29,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use loro::{
     ExportMode, ID, LoroDoc, LoroMap, LoroTree, LoroValue, TreeID, TreeParentId, VersionVector,
@@ -139,6 +140,34 @@ pub struct Sublayer {
     /// Prims this client deleted, so an import cannot bring them back by a
     /// side effect (see [`Sublayer::keep_own_deletes`]).
     own_deletes: OwnDeletes,
+    /// Set while the mirror shows a preview ([`Sublayer::begin_preview`]).
+    preview: Option<Box<Preview>>,
+}
+
+/// An open preview: edits change only the mirror, so the document (what is
+/// saved, synced and undone) stays as it was.
+struct Preview {
+    /// The document's mirror and `meta` map.
+    mirror: SublayerMirror,
+    meta: BTreeMap<String, String>,
+    /// Which preview the mirror shows (`None`: nothing changed yet).
+    edition: Option<u64>,
+    /// Counter of the last prim made in the preview.
+    created: i32,
+}
+
+/// Peer of the tree nodes a preview makes; they never reach a document.
+const PREVIEW_PEER: u64 = u64::MAX - 1;
+
+/// A number no other edition has, in this process or (as good as) another.
+fn next_edition() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    static NEXT: std::sync::OnceLock<AtomicU64> = std::sync::OnceLock::new();
+    NEXT.get_or_init(|| {
+        let random = std::collections::hash_map::RandomState::new();
+        AtomicU64::new(random.build_hasher().finish())
+    })
+    .fetch_add(1, Ordering::Relaxed)
 }
 
 /// A delete this client made: the op, and the parent the node was in.
@@ -201,6 +230,7 @@ impl Sublayer {
             meta: BTreeMap::new(),
             orders: Orders::default(),
             own_deletes: OwnDeletes::default(),
+            preview: None,
         }
     }
 
@@ -221,6 +251,7 @@ impl Sublayer {
                 meta: BTreeMap::new(),
                 orders: Orders::default(),
                 own_deletes: OwnDeletes::default(),
+                preview: None,
             };
             layer.rebuild();
             Ok(layer)
@@ -257,7 +288,38 @@ impl Sublayer {
             orders: mirror.orders,
             meta: BTreeMap::new(),
             own_deletes: OwnDeletes::default(),
+            preview: None,
         }
+    }
+
+    /// From here on edits change only what the sublayer shows, not its
+    /// document, until [`Sublayer::end_preview`].
+    pub(crate) fn begin_preview(&mut self) {
+        if self.preview.is_none() {
+            self.preview = Some(Box::new(Preview {
+                mirror: self.mirror(),
+                meta: self.meta.clone(),
+                edition: None,
+                created: 0,
+            }));
+        }
+    }
+
+    /// Shows the document again; what that changed.
+    pub(crate) fn end_preview(&mut self) -> Vec<Change> {
+        match self.preview.take() {
+            Some(preview) if preview.edition.is_some() => {
+                self.meta = preview.meta;
+                self.set_mirror(preview.mirror)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Set while the sublayer shows something else than its document: a
+    /// number that no other preview has.
+    pub fn preview_edition(&self) -> Option<u64> {
+        self.preview.as_ref()?.edition
     }
 
     /// Takes `mirror` (a later or earlier one of the same sublayer) as this
@@ -335,11 +397,15 @@ impl Sublayer {
     /// The mirror (every spec with its tree node) and the version it shows,
     /// for [`Sublayer::from_snapshot_with_mirror`].
     pub fn export_mirror(&self) -> Vec<u8> {
+        // Not a preview's: it is of the document's version.
+        let nodes = match &self.preview {
+            Some(preview) => &preview.mirror.nodes,
+            None => &self.nodes,
+        };
         let file = MirrorFile {
             format: MIRROR_FORMAT,
             version: self.doc.oplog_vv().encode(),
-            nodes: self
-                .nodes
+            nodes: nodes
                 .iter()
                 .map(|(id, node)| MirrorNode {
                     peer: id.peer,
@@ -720,6 +786,10 @@ impl Sublayer {
     /// Apply one op. All validation happens before anything is written, so a failed
     /// op leaves the sublayer untouched.
     pub(crate) fn apply(&mut self, op: &Op) -> Result<Applied> {
+        let live = self.preview.is_none();
+        if let Some(preview) = &mut self.preview {
+            preview.edition = Some(next_edition());
+        }
         match op {
             Op::CreatePrim {
                 path,
@@ -750,10 +820,12 @@ impl Sublayer {
                 let snapshot = self.tree_of(id);
                 let index = self.child_index(path);
                 let ids = self.subtree_ids(id);
-                let parent = self.tree.parent(id);
-                self.tree.delete(id)?;
-                if let (Some(parent), Some(op)) = (parent, self.tree.get_last_move_id(&id)) {
-                    self.own_deletes.remember(id, OwnDelete { op, parent });
+                if live {
+                    let parent = self.tree.parent(id);
+                    self.tree.delete(id)?;
+                    if let (Some(parent), Some(op)) = (parent, self.tree.get_last_move_id(&id)) {
+                        self.own_deletes.remember(id, OwnDelete { op, parent });
+                    }
                 }
                 if let Some(parent) = path.parent().and_then(|p| self.parent_id(&p)) {
                     self.forget_child(parent, id);
@@ -776,10 +848,12 @@ impl Sublayer {
             Op::MovePrim { from, to, index } => self.move_prim(from, to, *index),
             Op::SetPrimType { path, prim_type } => {
                 let id = self.editable_id(path)?;
-                let meta = self.tree.get_meta(id)?;
-                match prim_type {
-                    Some(t) => meta.insert(K_TYPE, t.as_str())?,
-                    None => meta.delete(K_TYPE)?,
+                if live {
+                    let meta = self.tree.get_meta(id)?;
+                    match prim_type {
+                        Some(t) => meta.insert(K_TYPE, t.as_str())?,
+                        None => meta.delete(K_TYPE)?,
+                    }
                 }
                 let node = Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"));
                 let old = std::mem::replace(&mut node.spec.prim_type, prim_type.clone());
@@ -793,7 +867,9 @@ impl Sublayer {
             }
             Op::SetSpecifier { path, specifier } => {
                 let id = self.editable_id(path)?;
-                self.tree.get_meta(id)?.insert(K_SPEC, specifier.as_str())?;
+                if live {
+                    self.tree.get_meta(id)?.insert(K_SPEC, specifier.as_str())?;
+                }
                 let node = Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"));
                 let old = std::mem::replace(&mut node.spec.specifier, *specifier);
                 Ok(Applied {
@@ -806,11 +882,13 @@ impl Sublayer {
             }
             Op::SetReferences { path, references } => {
                 let id = self.editable_id(path)?;
-                let meta = self.tree.get_meta(id)?;
-                if references.is_empty() {
-                    meta.delete(K_REFS)?;
-                } else {
-                    meta.insert(K_REFS, to_json(references))?;
+                if live {
+                    let meta = self.tree.get_meta(id)?;
+                    if references.is_empty() {
+                        meta.delete(K_REFS)?;
+                    } else {
+                        meta.insert(K_REFS, to_json(references))?;
+                    }
                 }
                 let node = Arc::make_mut(self.nodes.get_mut(&id).expect("mirror"));
                 let old = std::mem::replace(&mut node.spec.references, references.clone());
@@ -823,8 +901,7 @@ impl Sublayer {
                 })
             }
             Op::SetValue { path, attr, value } => {
-                let (id, am) = self.attr_map(path, attr)?;
-                set_json(&am, K_VALUE, value.as_ref())?;
+                let id = self.edit_attr(path, attr, |am| set_json(am, K_VALUE, value.as_ref()))?;
                 let old =
                     self.mirror_attr(id, attr, |a| std::mem::replace(&mut a.value, value.clone()));
                 Ok(Applied {
@@ -841,8 +918,8 @@ impl Sublayer {
                 attr,
                 expression,
             } => {
-                let (id, am) = self.attr_map(path, attr)?;
-                set_json(&am, K_EXPR, expression.as_ref())?;
+                let id =
+                    self.edit_attr(path, attr, |am| set_json(am, K_EXPR, expression.as_ref()))?;
                 let old = self.mirror_attr(id, attr, |a| {
                     std::mem::replace(&mut a.expression, expression.clone())
                 });
@@ -861,9 +938,10 @@ impl Sublayer {
                 time,
                 keyframe,
             } => {
-                let (id, am) = self.attr_map(path, attr)?;
-                let keys = am.ensure_mergeable_map(K_KEYS)?;
-                keys.insert(&time_key(*time), to_json(keyframe))?;
+                let id = self.edit_attr(path, attr, |am| {
+                    let keys = am.ensure_mergeable_map(K_KEYS)?;
+                    Ok(keys.insert(&time_key(*time), to_json(keyframe))?)
+                })?;
                 let (old, range) = self.mirror_attr(id, attr, |a| {
                     let old = a.keyframes.insert(*time, keyframe.clone());
                     (old, a.keyframe_influence(*time))
@@ -897,8 +975,10 @@ impl Sublayer {
                     return Err(missing());
                 }
                 let range = current.keyframe_influence(*time);
-                let (id, am) = self.attr_map(path, attr)?;
-                am.ensure_mergeable_map(K_KEYS)?.delete(&time_key(*time))?;
+                let id = self.edit_attr(path, attr, |am| {
+                    let keys = am.ensure_mergeable_map(K_KEYS)?;
+                    Ok(keys.delete(&time_key(*time))?)
+                })?;
                 let old = self
                     .mirror_attr(id, attr, |a| a.keyframes.remove(time))
                     .expect("checked above");
@@ -913,10 +993,9 @@ impl Sublayer {
                 })
             }
             Op::SetAttr { path, attr, spec } => {
-                let (id, am) = self.attr_map(path, attr)?;
                 let empty = AttrSpec::default();
                 let new = spec.as_ref().unwrap_or(&empty);
-                write_attr(&am, new)?;
+                let id = self.edit_attr(path, attr, |am| write_attr(am, new))?;
                 let old = self.mirror_attr(id, attr, |a| std::mem::replace(a, new.clone()));
                 Ok(Applied {
                     inverse: Op::SetAttr {
@@ -928,10 +1007,12 @@ impl Sublayer {
                 })
             }
             Op::SetMeta { key, value } => {
-                let map = self.doc.get_map(META);
-                match value {
-                    Some(v) => map.insert(key, v.as_str())?,
-                    None => map.delete(key)?,
+                if live {
+                    let map = self.doc.get_map(META);
+                    match value {
+                        Some(v) => map.insert(key, v.as_str())?,
+                        None => map.delete(key)?,
+                    }
                 }
                 let old = match value {
                     Some(v) => self.meta.insert(key.clone(), v.clone()),
@@ -984,23 +1065,28 @@ impl Sublayer {
                 })?;
         let old_index = self.child_index(from).expect("has parent");
 
+        let live = self.preview.is_none();
         if old_parent != new_parent_path || index.is_some() {
-            match index {
-                Some(i) => {
-                    let mut len = self.child_ids(new_parent).len();
-                    if old_parent == new_parent_path {
-                        len -= 1;
-                    }
-                    self.tree.mov_to(id, new_parent, i.min(len))?;
-                }
-                None => self.tree.mov(id, new_parent)?,
+            let mut len = self.child_ids(new_parent).len();
+            if old_parent == new_parent_path {
+                len -= 1;
             }
-            // Where a move puts the node is Loro's to say (fractional indexes).
             let old_parent_id = self.parent_id(&old_parent).expect("has parent");
-            self.read_children(old_parent_id);
-            self.read_children(new_parent);
+            if live {
+                match index {
+                    Some(i) => self.tree.mov_to(id, new_parent, i.min(len))?,
+                    None => self.tree.mov(id, new_parent)?,
+                }
+                // Where a move puts the node is Loro's to say (fractional indexes).
+                self.read_children(old_parent_id);
+                self.read_children(new_parent);
+            } else {
+                self.forget_child(old_parent_id, id);
+                let at = index.map_or(len, |i| i.min(len));
+                self.kids.entry(new_parent).or_default().insert(at, id);
+            }
         }
-        if from.name() != to.name() {
+        if live && from.name() != to.name() {
             self.tree.get_meta(id)?.insert(K_NAME, to.name())?;
         }
         if from != to {
@@ -1057,14 +1143,20 @@ impl Sublayer {
 
         let siblings = self.child_ids(parent).len();
         let at = index.map_or(siblings, |i| i.min(siblings));
-        let id = match index {
-            Some(_) => self.tree.create_at(parent, at)?,
-            None => self.tree.create(parent)?,
+        let id = match (&mut self.preview, index) {
+            (Some(preview), _) => {
+                preview.created += 1;
+                TreeID::new(PREVIEW_PEER, preview.created)
+            }
+            (None, Some(_)) => self.tree.create_at(parent, at)?,
+            (None, None) => self.tree.create(parent)?,
         };
         // A new node goes exactly there (`create` appends).
         self.kids.entry(parent).or_default().insert(at, id);
-        let meta = self.tree.get_meta(id)?;
-        write_spec(&meta, path.name(), spec)?;
+        if self.preview.is_none() {
+            let meta = self.tree.get_meta(id)?;
+            write_spec(&meta, path.name(), spec)?;
+        }
         self.by_path.insert(path.clone(), id);
         self.nodes.insert(
             id,
@@ -1167,12 +1259,21 @@ impl Sublayer {
         }
     }
 
-    /// Loro map of an attribute (created on demand) after validating path and name.
-    fn attr_map(&self, path: &PrimPath, attr: &str) -> Result<(TreeID, LoroMap)> {
+    /// Validates path and name of an attribute and writes to its Loro map
+    /// (created on demand; a preview writes to none).
+    fn edit_attr(
+        &self,
+        path: &PrimPath,
+        attr: &str,
+        write: impl FnOnce(&LoroMap) -> Result<()>,
+    ) -> Result<TreeID> {
         validate_attr_name(attr)?;
         let id = self.editable_id(path)?;
-        let attrs = self.tree.get_meta(id)?.ensure_mergeable_map(K_ATTRS)?;
-        Ok((id, attrs.ensure_mergeable_map(attr)?))
+        if self.preview.is_none() {
+            let attrs = self.tree.get_meta(id)?.ensure_mergeable_map(K_ATTRS)?;
+            write(&attrs.ensure_mergeable_map(attr)?)?;
+        }
+        Ok(id)
     }
 
     /// Edit the mirrored attribute, dropping it again if it ends up empty.

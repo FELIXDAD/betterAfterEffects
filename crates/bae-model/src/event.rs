@@ -66,6 +66,9 @@ pub enum EventOrigin {
     Remote,
     /// Layer stack or edit target changes.
     Stack,
+    /// A dialog's preview, shown or taken back ([`crate::Stage::preview`]):
+    /// nothing in the project's documents changed.
+    Preview,
 }
 
 /// What the author of a step should be told about it (not a change itself;
