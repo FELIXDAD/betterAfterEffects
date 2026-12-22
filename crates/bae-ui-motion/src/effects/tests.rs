@@ -191,8 +191,7 @@ fn last_effect() -> std::sync::MutexGuard<'static, ()> {
 #[test]
 fn expressions_number_effect_parameters_as_ae() {
     let fx = Fx::new();
-    let defs = fx.resources.get::<EffectRegistries>().unwrap().defs.clone();
-    let names = ParamNames(defs);
+    let names = ParamNames(fx.resources.get::<EffectRegistries>().unwrap().clone());
     use bae_anim::EffectParams as _;
     assert_eq!(names.id_at("ADBE Fractal Noise", 24), Some(23));
     assert_eq!(names.id_at("ADBE Fractal Noise", 15), Some(14));
@@ -2463,4 +2462,30 @@ fn effect_controls_show_pointers_on_a_checkbox_row() {
         session.lock().my_pointer(),
         Some(PointerAt::Property { path: effect, attr })
     );
+}
+
+/// An expression names a parameter as AE shows it in Chinese: each effect's
+/// own words, whatever the shared translations have (`对比度` had none).
+#[test]
+fn expressions_find_parameters_by_their_chinese_names() {
+    use bae_anim::EffectParams as _;
+    let fx = Fx::new();
+    let registries = fx.resources.get::<EffectRegistries>().unwrap().clone();
+    let names = ParamNames(registries.clone());
+    assert_eq!(names.id("ADBE Fractal Noise", "对比度"), Some(4));
+    assert_eq!(names.id("ADBE Fractal Noise", "Contrast"), Some(4));
+    let mut lost = Vec::new();
+    for info in registries.infos.snapshot().iter().map(|e| e.item()) {
+        let def = registries.def(&info.match_name).unwrap();
+        for (id, zh) in &info.param_names_zh {
+            // Two parameters can have one name: AE takes the first.
+            let first = names.id(&info.match_name, zh);
+            let same = |n: u32| info.param_names_zh.iter().any(|(i, z)| *i == n && z == zh);
+            let english = |n: u32| def.param(n).is_some_and(|p| p.name == *zh);
+            if !first.is_some_and(|n| same(n) || english(n)) {
+                lost.push(format!("{} {id} {zh}: {first:?}", info.match_name));
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{lost:#?}");
 }
