@@ -184,7 +184,7 @@ impl Monkey {
                 std::fs::copy(&file, &copy).expect("copy the project");
                 let h = &mut monkey.h;
                 h.state_mut().dialogs.open.push_back(Some(copy));
-                h.state_mut().invoke(Invocation::new(ids::OPEN));
+                h.state_mut().invoke(Invocation::new(ids::OPEN_PROJECT));
                 settle(h);
                 let comps = bae_motion::query::comps(h.state().stage());
                 assert!(!comps.is_empty(), "{:?}", h.state().dialogs.errors);
