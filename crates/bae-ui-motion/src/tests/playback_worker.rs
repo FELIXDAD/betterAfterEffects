@@ -1310,90 +1310,168 @@ fn remote_edit_keeps_unrelated_hidden_and_trimmed_frames_on_the_gpu() {
     assert_ne!(get(&mut worker, &h, 0), parented);
 }
 
-/// A comp whose frames take several times longer to draw than to play: the
-/// playhead follows the clock, and the frames shown are of now, not of a
-/// while ago, spread over the comp.
-#[test]
-fn slow_frames_are_spread_and_on_time() {
-    slow_playback(false);
+/// A viewer on a comp whose every frame is another picture, driven as the
+/// session does: the playhead goes on once the frame it is on shows.
+struct Playing {
+    h: super::Harness,
+    path: bae_model::PrimPath,
+    solid: bae_model::PrimPath,
+    registry: Arc<ViewportTextureRegistry>,
+    worker: PlaybackPreview,
+    rate: FrameRate,
+    frames: i64,
+    /// The display colors seen. All viewers share them: another test that
+    /// changes them makes every frame of this one go.
+    colors: std::collections::HashSet<u64>,
 }
 
-/// The same while another person drags a value: every frame is out of date
-/// before it is done.
-#[test]
-fn slow_frames_stay_on_time_through_a_stream_of_edits() {
-    slow_playback(true);
-}
+impl Playing {
+    fn new(gpu: &Arc<bae_gpu::GpuContext>, rate: FrameRate, frames: i64) -> Self {
+        let mut h = super::Harness::new();
+        let (path, solid, _) = h.comp_with_layers();
+        h.run(
+            "attr.set_expression",
+            serde_json::json!({"path": solid, "attr": "transform:rotation", "source": "time * 90"}),
+        );
+        let registry = Arc::new(ViewportTextureRegistry::new());
+        let worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+        worker.set_ram_budget(4 << 30);
+        Self {
+            h,
+            path,
+            solid,
+            registry,
+            worker,
+            rate,
+            frames,
+            colors: Default::default(),
+        }
+    }
 
-fn slow_playback(edits: bool) {
-    let Some(gpu) = bae_gpu::testing::shared_context() else {
-        return;
-    };
-    let mut h = super::Harness::new();
-    let (path, solid, _) = h.comp_with_layers();
-    let registry = Arc::new(ViewportTextureRegistry::new());
-    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
-    // Slowed down until one frame in several can be drawn.
-    worker.slow_down(Duration::from_millis(45));
-    h.run(
-        "attr.set",
-        serde_json::json!({"path": solid, "attr": "transform:opacity",
-                           "value": {"type": "float", "value": 50.0}}),
-    );
-    let rate = FrameRate::FPS_60;
-    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(600));
-    let start = Instant::now();
-    let (mut seen, mut late) = (Vec::new(), Vec::new());
-    let mut edited = 0;
-    loop {
-        let now = start.elapsed();
-        if now > Duration::from_secs(3) {
-            break;
-        }
-        if edits && now.as_millis() / 30 > edited {
-            edited = now.as_millis() / 30;
-            h.run(
-                "attr.set",
-                serde_json::json!({"path": solid, "attr": "transform:opacity",
-                    "value": {"type": "float", "value": 20.0 + (edited % 60) as f64}}),
-            );
-        }
-        for e in registry.snapshot() {
+    /// One frame of the interface with the playhead at `frame`: whether the
+    /// viewer shows it.
+    fn shows(&mut self, frame: i64) -> bool {
+        self.colors.insert(crate::display_color::current().0);
+        for e in self.registry.snapshot() {
             if e.texture.is_some() {
-                registry.set_display_handle(e.id, Some(e.id.raw()));
+                self.registry.set_display_handle(e.id, Some(e.id.raw()));
             }
         }
-        let frame = (now.as_secs_f64() * 60.0) as i64;
-        let shown = worker.poll(
-            &h.stage,
-            &h.resources,
-            &path,
-            rate.frame_to_time(frame),
-            rate,
+        let time = self.rate.frame_to_time(frame);
+        let range = TimeRange::new(Time::ZERO, self.rate.frame_to_time(self.frames));
+        let shown = self.worker.poll(
+            &self.h.stage,
+            &self.h.resources,
+            &self.path,
+            time,
+            self.rate,
             range,
             true,
             0,
             [1; 2],
             false,
-            &h.ctx,
+            &self.h.ctx,
         );
-        if let Some((_, actual, _)) = shown {
-            let actual = rate.time_to_frame(actual);
-            if seen.last() != Some(&actual) {
-                seen.push(actual);
-                late.push(frame - actual);
-            }
-        }
-        std::thread::sleep(Duration::from_millis(4));
+        shown.is_some_and(|(_, actual, _)| actual == time)
     }
-    // 45 ms each: at best 66 of the 180.
-    assert!(seen.len() >= 25, "{} shown: {seen:?}", seen.len());
-    let settled = &late[late.len() / 3..];
-    let mut sorted = settled.to_vec();
-    sorted.sort_unstable();
-    let typical = sorted[sorted.len() / 2];
-    assert!(typical <= 1, "shown {typical} frames late: {late:?}");
-    let gaps: Vec<i64> = seen.windows(2).map(|w| w[1] - w[0]).collect();
-    let widest = gaps[gaps.len() / 3..].iter().max().unwrap();
-    assert!(*widest <= 15, "gaps {gaps:?}");
+
+    /// Plays the loop once, `step` frames each 1/60 s at best.
+    fn pass(&mut self, step: i64, mut each: impl FnMut(&mut Self)) {
+        let mut frame = 0;
+        while frame < self.frames {
+            let due = Instant::now();
+            while !self.shows(frame) {
+                each(self);
+                std::thread::sleep(Duration::from_millis(1));
+                let since = due.elapsed();
+                assert!(
+                    since < Duration::from_secs(60),
+                    "frame {frame}: {}",
+                    self.worker.debug_state()
+                );
+            }
+            each(self);
+            let next = due + Duration::from_micros(16_667);
+            std::thread::sleep(next.saturating_duration_since(Instant::now()));
+            frame += step;
+        }
+    }
+}
+
+/// A comp whose frames take longer to draw than to play: all of them are
+/// drawn, once, and the next time over they play from RAM.
+#[test]
+fn slow_frames_are_all_drawn_and_play_from_ram_the_next_time() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const FRAMES: i64 = 45;
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, FRAMES);
+    p.worker.slow_down(Duration::from_millis(30));
+    p.pass(1, |_| {});
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while p.worker.cached_runs() != (FRAMES as usize, 1) {
+        assert!(Instant::now() < deadline, "{:?}", p.worker.cached_runs());
+        p.shows(FRAMES - 1);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    p.pass(1, |_| {});
+    p.pass(1, |_| {});
+    // From RAM: nothing is drawn again.
+    if p.colors.len() == 1 {
+        assert_eq!(p.worker.frames_rendered() as i64, FRAMES);
+    }
+}
+
+/// The display shows every other frame: those come in time although not all
+/// could be drawn as fast as they play, and the others get to RAM too.
+#[test]
+fn frames_the_display_steps_over_are_cached_as_well() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    const FRAMES: i64 = 120;
+    let mut p = Playing::new(&gpu, FrameRate::FPS_120, FRAMES);
+    p.worker.set_per_refresh(2);
+    // 12 ms each: 83 of the 120 in a second.
+    p.worker.slow_down(Duration::from_millis(12));
+    let mut passes = 0;
+    while p.worker.cached_runs() != (FRAMES as usize, 1) {
+        passes += 1;
+        assert!(passes <= 10, "{:?} cached", p.worker.cached_runs());
+        p.pass(2, |_| {});
+    }
+    if p.colors.len() == 1 {
+        assert!(passes <= 3, "{passes} times over the loop");
+        let drawn = p.worker.frames_rendered() as i64;
+        assert!(drawn <= FRAMES + 3, "{drawn} drawn");
+    }
+}
+
+/// While another person drags a value every frame is out of date before it
+/// is done: the preview goes on, slower, with the frames as they were asked
+/// for.
+#[test]
+fn slow_frames_keep_coming_through_a_stream_of_edits() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut p = Playing::new(&gpu, FrameRate::FPS_60, 30);
+    p.worker.slow_down(Duration::from_millis(45));
+    let start = Instant::now();
+    let mut edited = 0;
+    p.pass(1, |p| {
+        let n = start.elapsed().as_millis() / 30;
+        if n > edited {
+            edited = n;
+            p.h.run(
+                "attr.set",
+                serde_json::json!({"path": p.solid, "attr": "transform:opacity",
+                    "value": {"type": "float", "value": 20.0 + (n % 60) as f64}}),
+            );
+        }
+    });
+    // 45 ms each, three at a time on their way.
+    let took = start.elapsed();
+    assert!(edited > 10 && took < Duration::from_secs(12), "{took:?}");
 }

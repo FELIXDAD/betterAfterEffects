@@ -1617,6 +1617,9 @@ impl Panel for CompositionViewer {
                 };
                 let looping = playback.is_some() && caching.is_none() && repeat;
                 let mut shown_now = false;
+                let per_refresh = playback.as_ref().filter(|_| skip == 0);
+                let per_refresh = per_refresh.map_or(1, |pb| pb.frames_per_refresh());
+                gpu.playback.set_per_refresh(per_refresh);
                 if let Some((image, actual, errors)) = gpu.playback.poll(
                     cx.stage,
                     cx.resources,
