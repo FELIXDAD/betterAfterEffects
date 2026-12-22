@@ -38,6 +38,7 @@ pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
     with_ids, without_unwritable,
 };
+mod color;
 mod ffx;
 mod legacy;
 mod paint;
@@ -50,7 +51,6 @@ use crate::import::{sanitize, unique_name};
 use crate::mapping::mesh;
 use crate::names;
 pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
-pub(crate) use pard::is_kept;
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
 pub use verify::{Missing, missing};
@@ -699,18 +699,7 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
     {
         set(&mut spec, "bit_depth", Value::Enum((*depth).to_owned()));
     }
-    if let Some(name) = root
-        .iter()
-        .skip_while(|c| !c.is(b"PwCs"))
-        .nth(1)
-        .filter(|c| c.is(b"Utf8"))
-        .and_then(|c| serde_json::from_slice::<serde_json::Value>(c.data).ok())
-        .and_then(|j| {
-            j["baseColorProfile"]["colorProfileName"]
-                .as_str()
-                .map(str::to_owned)
-        })
-    {
+    if let Some(name) = color::working_space(root) {
         set(&mut spec, "working_space", Value::String(name));
     }
     for (id, attr) in [
@@ -731,6 +720,12 @@ fn project_settings(root: &[Chunk<'_>]) -> PrimSpec {
 
 /// Reads an `.aep` file's bytes as an interchange document; `file_name`
 /// names the project (the folder it is imported into).
+/// Whether `attr` of `/project` keeps something of AE's for its next `.aep`:
+/// an effect's definition, the working space's profile.
+pub(crate) fn is_kept(attr: &str) -> bool {
+    pard::is_kept(attr) || color::is_kept(attr)
+}
+
 /// The definitions of every effect an AE project uses, as AE wrote them into
 /// it (`EfdG`): what AE's own effects are, for tests and tools without the
 /// app's registry (`encode` takes such a lookup).
@@ -794,8 +789,11 @@ pub fn read_aep(bytes: &[u8], file_name: &str) -> Result<Interchange, Error> {
         project_name: Some(file_name.to_owned()),
     });
     let mut spec = project_settings(&root);
-    for (name, definition) in pard::plug_ins(&root) {
-        set(&mut spec, &name, definition);
+    for (name, kept) in pard::plug_ins(&root)
+        .into_iter()
+        .chain(color::profile(&root))
+    {
+        set(&mut spec, &name, kept);
     }
     if !spec.attrs.is_empty() {
         doc.prims.push(PrimTree {
