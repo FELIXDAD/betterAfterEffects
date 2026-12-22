@@ -61,6 +61,11 @@ const ZH: &[(&str, &str)] = &[
     ("Left Preview Cam", "左预览摄像机"),
     ("Right Preview Cam", "右预览摄像机"),
     ("Light", "灯光"),
+    // The 3D Camera Tracker's layers (AE zh_CN).
+    ("3D Tracker Camera", "3D 跟踪器摄像机"),
+    ("Track Solid", "跟踪实底"),
+    ("Track Null", "跟踪为空"),
+    ("Shadow Catcher", "阴影捕手"),
     ("Adjustment Layer", "调整图层"),
     ("Pre-comp", "预合成"),
     ("Footage", "素材"),

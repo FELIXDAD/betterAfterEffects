@@ -165,10 +165,11 @@ pub struct CreateLayerParams {
     /// Position in the layer stack, 0 = top (default 0, like AE).
     #[serde(default)]
     pub index: Option<usize>,
-    /// Solid color, shape fill or text fill, straight RGBA 0–1.
+    /// Solid color, shape fill or text fill, straight RGBA 0–1; a null's is
+    /// its solid's.
     #[serde(default)]
     pub color: Option<[f64; 4]>,
-    /// Solid size in pixels (default the comp size).
+    /// Solid size in pixels (default the comp size; a null's 100 x 100).
     #[serde(default)]
     pub size: Option<[u32; 2]>,
     /// Display name assigned only when this layer creates the solids folder.
@@ -449,8 +450,8 @@ impl Command for CreateLayer {
                     tx,
                     (p.solids_folder_name.as_deref(), p.solids_folder_label),
                     &name,
-                    [100, 100],
-                    [1.0, 1.0, 1.0, 1.0],
+                    p.size.unwrap_or([100, 100]),
+                    p.color.unwrap_or([1.0; 4]),
                     info.pixel_aspect,
                 )?;
                 set(tx, &path, "source", Value::PrimRef(asset))?;

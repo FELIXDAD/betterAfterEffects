@@ -237,27 +237,52 @@ impl Recording {
         effect: &PrimPath,
         solution: &Solution,
     ) -> Result<Self, CommandError> {
-        use bae_model::{AttrSpec, Keyframe, effect::camera_tracks::TrackPoint};
+        use bae_model::{
+            AttrSpec, Keyframe,
+            effect::camera_tracks::{self, Shot, TrackPoint},
+        };
         let half = DVec2::new(solution.size[0] as f64, solution.size[1] as f64) * 0.5;
         let timing = query::key_timing(stage, effect);
+        let unit = attach::World::new(solution).unit;
+        let depth = |f: &Frame, s: &Sample| {
+            let z = attach::depth(f.camera, solution.points.get(&s.id)?);
+            (z > 1e-6).then_some(z * unit)
+        };
+        // AE: the marks of the nearest points are full size, the others' as
+        // much smaller as they are farther.
+        let mut depths: Vec<_> = solution
+            .frames
+            .iter()
+            .flat_map(|f| f.samples.iter().filter_map(move |s| depth(f, s)))
+            .collect();
+        let near = depths.len() / 10;
+        let near = if depths.is_empty() {
+            1.
+        } else {
+            *depths.select_nth_unstable_by(near, f64::total_cmp).1
+        };
         let mut samples = AttrSpec::default();
         for f in &solution.frames {
-            let mut rows = Vec::with_capacity(f.samples.len() * TrackPoint::BYTES);
+            let mut rows = Vec::with_capacity(camera_tracks::bytes(f.samples.len()));
+            Shot {
+                zoom: f.camera.zoom as f32,
+                near: near as f32,
+            }
+            .append(&mut rows);
             let layer = DAffine2::from_cols_array(&f.layer_from_comp);
             for s in &f.samples {
                 let xy = s.xy() + half;
-                let (projected, error) = solution
-                    .points
-                    .get(&s.id)
-                    .and_then(|p| {
-                        Some((f.camera.pixel(DVec3::from_array(p.world))? + half, p.error))
+                let (projected, depth) = depth(f, s)
+                    .and_then(|z| {
+                        let p = DVec3::from_array(solution.points[&s.id].world);
+                        Some((f.camera.pixel(p)? + half, z))
                     })
                     .unwrap_or((xy, -1.));
                 TrackPoint {
                     id: s.id,
                     source: layer.transform_point2(xy).as_vec2().to_array(),
                     projected: layer.transform_point2(projected).as_vec2().to_array(),
-                    error: error as f32,
+                    depth: depth as f32,
                 }
                 .append(&mut rows);
             }
