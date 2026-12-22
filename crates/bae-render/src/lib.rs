@@ -38,6 +38,7 @@ pub mod bars;
 pub mod blend;
 pub mod cache;
 pub mod camera;
+mod collapse;
 mod color_pass;
 #[cfg(test)]
 mod compute_pass_tests;

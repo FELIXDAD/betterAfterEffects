@@ -140,7 +140,7 @@ impl CompositionViewer {
                         l,
                         &view,
                         &outer,
-                        false,
+                        &outer,
                         theme::label_color(8),
                     );
                 }

@@ -321,14 +321,19 @@ fn texel(data: &ImageData, x: u32, y: u32) -> [f32; 4] {
 }
 
 /// The comp `path` at `time` holding `layer`, inside `comp` (itself or a
-/// nested comp; a preview of fewer layers does not count).
+/// nested comp; a preview of fewer layers does not count, nor one whose layers
+/// are placed elsewhere).
 pub(crate) fn find_comp<'a>(
     comp: &'a RenderComp,
     path: &PrimPath,
     time: Time,
     layer: &PrimPath,
 ) -> Option<&'a RenderComp> {
-    if comp.path == *path && comp.time == time && comp.layers.iter().any(|l| l.path == *layer) {
+    if comp.path == *path
+        && comp.time == time
+        && !comp.placed
+        && comp.layers.iter().any(|l| l.path == *layer)
+    {
         return Some(comp);
     }
     comp.layers.iter().find_map(|l| match &l.content {

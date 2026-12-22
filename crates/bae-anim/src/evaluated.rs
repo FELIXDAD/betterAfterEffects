@@ -95,6 +95,12 @@ pub struct EvaluatedLayer {
     pub local_matrix: DMat4,
     /// Layer space → comp space, parents applied (AE-ANI-015/016).
     pub world_matrix: DMat4,
+    /// The same as 2D layers see it: the position's x and y, the Z rotation,
+    /// and the scale and anchor point in x and y of the layer and its parents,
+    /// 3D ones too (`world_matrix` for a 2D layer). Its 2D children lie by it,
+    /// and so do the 2D layers of a collapsed 3D pre-comp (AE 26.2.1).
+    #[serde(skip)]
+    pub flat_matrix: DMat4,
     /// 0–1, not inherited from parents.
     pub opacity: f64,
     /// Blend mode token (`bae_model::schema::BLEND_MODES`).

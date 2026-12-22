@@ -9,13 +9,15 @@ use egui::{Color32, Painter, Pos2, Shape, Stroke};
 
 use crate::render::View;
 
-/// Draw the wireframes of visible component layers in a collapsed composition.
+/// Draw the wireframes of visible component layers in a collapsed composition:
+/// where the pre-comps around them (`outer`) place 3D layers, and where they
+/// place 2D ones (`flat`, also under a 3D pre-comp layer).
 pub(super) fn precomp_bounds(
     painter: &Painter,
     layer: &bae_anim::EvaluatedLayer,
     view: &View,
     outer: &crate::render::Affine,
-    parent_3d: bool,
+    flat: &crate::render::Affine,
     color: Color32,
 ) {
     if !layer.switches.collapse_transformation {
@@ -28,7 +30,7 @@ pub(super) fn precomp_bounds(
         return;
     };
     let outer = outer.then(&layer.world_matrix);
-    let project_3d = parent_3d || crate::render::is_3d(layer);
+    let flat = flat.then(&layer.flat_matrix);
     for child in comp.layers.iter().filter(|l| {
         l.visible
             && !matches!(
@@ -36,15 +38,12 @@ pub(super) fn precomp_bounds(
                 bae_model::LayerKind::Camera | bae_model::LayerKind::Light
             )
     }) {
-        if let Some(quad) = crate::render::projected_bounds(
-            child,
-            view,
-            &outer,
-            project_3d || crate::render::is_3d(child),
-        ) {
+        let three_d = crate::render::is_3d(child);
+        let place = if three_d { &outer } else { &flat };
+        if let Some(quad) = crate::render::projected_bounds(child, view, place, three_d) {
             painter.add(Shape::closed_line(quad.to_vec(), Stroke::new(1.0, color)));
         }
-        precomp_bounds(painter, child, view, &outer, project_3d, color);
+        precomp_bounds(painter, child, view, &outer, &flat, color);
     }
 }
 

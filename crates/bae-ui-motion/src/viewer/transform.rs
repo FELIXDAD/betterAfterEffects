@@ -219,7 +219,7 @@ fn features(l: &EvaluatedLayer, anchor: bool, inner: bool, out: &mut Vec<DVec2>)
             ..
         } = &l.source
     {
-        let m = Affine::new(l.world_matrix);
+        let (m, flat) = (Affine::new(l.world_matrix), Affine::new(l.flat_matrix));
         for n in nested
             .layers
             .iter()
@@ -227,6 +227,8 @@ fn features(l: &EvaluatedLayer, anchor: bool, inner: bool, out: &mut Vec<DVec2>)
         {
             let mut own = Vec::new();
             features(n, true, true, &mut own);
+            // 2D layers stay 2D, also in a 3D pre-comp.
+            let m = if render::is_3d(n) { &m } else { &flat };
             out.extend(own.into_iter().map(|p| m.apply(p)));
         }
     }

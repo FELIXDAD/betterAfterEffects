@@ -759,7 +759,11 @@ pub fn place_effect_masks(comp: &RenderComp, layer: &RenderLayer, masks: &mut [R
     if masks.is_empty() || !comp_space_effects(layer) {
         return;
     }
-    let map = vector_placement(comp, layer);
+    project_masks(&vector_placement(comp, layer), masks.iter_mut());
+}
+
+/// Moves `masks` by `map`, a layer's pixels to where it is seen.
+pub(crate) fn project_masks<'a>(map: &Homography, masks: impl Iterator<Item = &'a mut RenderMask>) {
     for mask in masks {
         let center = mask.shape.vertices.first().copied().unwrap_or_default();
         let scale = map.axis_scales_at(center.into());
