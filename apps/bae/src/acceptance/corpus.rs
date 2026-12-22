@@ -8,6 +8,9 @@
 //!
 //! `list.txt`: a path per line. Prints a line per project; what went wrong is
 //! marked `!!`. `BAE_CORPUS_PART=2/6`: the second of six parts.
+//! `BAE_CORPUS_KEEP=<folder>`: keeps each `.aep` BAE wrote there, named by its
+//! line, to open in After Effects (`tools/ae/open_all.jsx`): BAE reads its own
+//! files even where AE says that they are damaged.
 
 use std::time::{Duration, Instant};
 
@@ -48,7 +51,7 @@ fn open(file: &Path, notes: &mut Vec<String>) -> Ui {
     h
 }
 
-fn one(file: &Path, dir: &Path, notes: &mut Vec<String>) {
+fn one(line: usize, file: &Path, dir: &Path, notes: &mut Vec<String>) {
     let began = Instant::now();
     let copy = dir.join(file.file_name().unwrap());
     if let Err(e) = std::fs::copy(file, &copy) {
@@ -72,7 +75,8 @@ fn one(file: &Path, dir: &Path, notes: &mut Vec<String>) {
     comps.sort_by_key(|c| {
         std::cmp::Reverse(bae_motion::query::comp_layers(h.state().stage(), c).len())
     });
-    for comp in comps.iter().take(COMPS) {
+    let shown = std::env::var_os("BAE_CORPUS_KEEP").map_or(COMPS, |_| 0);
+    for comp in comps.iter().take(shown) {
         let began = Instant::now();
         let name = h.state().name(comp);
         h.state().session().lock().open_comp(comp);
@@ -115,6 +119,10 @@ fn one(file: &Path, dir: &Path, notes: &mut Vec<String>) {
             notes.push(format!("no .aep: {}", first.join(" / ")));
         }
         Ok(()) => {
+            if let Some(kept) = std::env::var_os("BAE_CORPUS_KEEP") {
+                let kept = PathBuf::from(kept).join(format!("{line}.aep"));
+                std::fs::copy(&aep, kept).expect("keep the AE project");
+            }
             let again = open(&aep, notes);
             let now = counts(again.state().stage());
             if (now.comps, now.layers, now.effects) != (there.comps, there.layers, there.effects) {
@@ -152,7 +160,7 @@ fn every_project_opens_and_saves() {
         let dir = tempfile::tempdir().unwrap();
         let mut notes = Vec::new();
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            one(Path::new(file), dir.path(), &mut notes);
+            one(i, Path::new(file), dir.path(), &mut notes);
         }));
         if let Err(why) = done {
             let why = (why.downcast_ref::<String>().map(String::as_str))
