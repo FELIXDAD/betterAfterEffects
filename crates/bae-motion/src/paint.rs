@@ -48,7 +48,7 @@ pub struct AddStrokeParams {
     /// `brush`, `clone` or `eraser`.
     #[serde(default = "brush")]
     pub tool: String,
-    /// The pointer's path in layer pixels, in drawing order.
+    /// The path in drawing order, in full-resolution composition pixels on shapes and text or layer pixels otherwise.
     pub points: Vec<[f64; 2]>,
     /// Layer time the stroke starts at.
     pub time: Time,

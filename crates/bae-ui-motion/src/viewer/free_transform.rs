@@ -96,7 +96,7 @@ impl FreeTransform {
         let v = self
             .to_comp
             .inverse()
-            .transform_point3(DVec3::new(p.x, p.y, 0.0));
+            .project_point3(DVec3::new(p.x, p.y, 0.0));
         DVec2::new(v.x, v.y)
     }
 
@@ -178,7 +178,7 @@ impl FreeTransform {
             return;
         };
         let p = {
-            let v = self.to_comp.inverse().transform_point3(DVec3::new(
+            let v = self.to_comp.inverse().project_point3(DVec3::new(
                 view.to_comp(pos).x,
                 view.to_comp(pos).y,
                 0.0,

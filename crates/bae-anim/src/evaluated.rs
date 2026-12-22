@@ -133,6 +133,18 @@ pub struct EvaluatedLayer {
     pub read_precomps: Vec<ReadPrecomp>,
 }
 
+impl EvaluatedLayer {
+    /// Effect points to composition pixels. A shape or text raster has
+    /// already been placed, including its parents and camera projection.
+    pub fn effect_to_comp(&self) -> DMat4 {
+        if bae_model::effect::effects_in_comp_space(self.kind.as_str()) {
+            DMat4::IDENTITY
+        } else {
+            self.world_matrix
+        }
+    }
+}
+
 /// A pre-comp layer as an effect of another pre-comp layer of the same comp
 /// reads it (a layer parameter, such as Set Matte's): when both show the same
 /// comp, AE renders the read layer's comp with its Essential Properties and

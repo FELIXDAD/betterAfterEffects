@@ -322,7 +322,7 @@ pub fn builtin_tools() -> Vec<ToolEntry> {
         builtin(
             PRIM_GET,
             "Get Prim",
-            "Read one prim as JSON: type, which sublayers have opinions about it, every authored attribute (static value, keyframes with key_frames in frames, expression) with the sublayer the value comes from and the weaker ones it overrides, references, children, and the enclosing comp's size and frame rate. include_defaults also lists unauthored schema attributes.",
+            "Read one prim as JSON: type, which sublayers have opinions about it, every authored attribute (static value, keyframes with key_frames in frames, expression) with the sublayer the value comes from and the weaker ones it overrides, references, children, and the enclosing comp's size and frame rate. On effects, Puppet pins and paint strokes, point_space is composition for shape and text layers or layer for other layers. Point values are full-resolution pixels. include_defaults also lists unauthored schema attributes.",
             true,
             schema_of::<PrimGetParams>(),
         ),

@@ -27,8 +27,8 @@ pub(crate) struct PointDrag {
     id: u32,
     /// A 3D point's z (kept while dragging in x / y).
     z: Option<f64>,
-    /// Comp → layer space.
-    to_layer: DMat4,
+    /// Comp → effect input space.
+    to_effect: DMat4,
 }
 
 #[derive(Default)]
@@ -40,7 +40,7 @@ struct Handle {
     effect: PrimPath,
     id: u32,
     z: Option<f64>,
-    world: DMat4,
+    to_comp: DMat4,
     pos: Pos2,
     color: Color32,
 }
@@ -88,19 +88,28 @@ fn handles(
                 {
                     continue;
                 }
-                let (x, y, z) = match e.param(param.id).or(param.default.as_ref()) {
+                let default;
+                let point = match e.param(param.id) {
+                    Some(value) => Some(value),
+                    None => {
+                        default =
+                            bae_motion::effect::instance_default(cx.stage, &layer.path, param);
+                        default.as_ref()
+                    }
+                };
+                let (x, y, z) = match point {
                     Some(Value::Vec2([x, y])) => (*x, *y, None),
                     Some(Value::Vec3([x, y, z])) => (*x, *y, Some(*z)),
                     _ => continue,
                 };
                 let w = layer
-                    .world_matrix
+                    .effect_to_comp()
                     .transform_point3(DVec3::new(x, y, z.unwrap_or(0.0)));
                 out.push(Handle {
                     effect: e.path.clone(),
                     id: param.id,
                     z,
-                    world: layer.world_matrix,
+                    to_comp: layer.effect_to_comp(),
                     pos: view.to_screen(DVec2::new(w.x, w.y)),
                     color,
                 });
@@ -180,7 +189,7 @@ pub(crate) fn frame(
                 effect: h.effect.clone(),
                 id: h.id,
                 z: h.z,
-                to_layer: h.world.inverse(),
+                to_effect: h.to_comp.inverse(),
             });
         }
     }
@@ -191,7 +200,7 @@ pub(crate) fn frame(
         let released = !ui.input(|i| i.pointer.primary_down());
         let value = resp.interact_pointer_pos().or(resp.hover_pos()).map(|p| {
             let c = view.to_comp(p);
-            let l = d.to_layer.transform_point3(DVec3::new(c.x, c.y, 0.0));
+            let l = d.to_effect.transform_point3(DVec3::new(c.x, c.y, 0.0));
             match d.z {
                 Some(z) => Value::Vec3([l.x, l.y, z]),
                 None => Value::Vec2([l.x, l.y]),
@@ -219,7 +228,7 @@ pub(crate) fn frame(
 }
 
 /// A Point parameter's crosshair button is on (Effect Controls): the next
-/// click puts the point under the pointer (in its layer's space); Escape
+/// click puts the point under the pointer (in effect input space); Escape
 /// turns it off.
 fn place_point(
     ui: &Ui,
@@ -244,7 +253,7 @@ fn place_point(
     {
         let c = view.to_comp(p);
         let l = layer
-            .world_matrix
+            .effect_to_comp()
             .inverse()
             .transform_point3(DVec3::new(c.x, c.y, 0.0));
         let value = match instance.param(id) {
@@ -310,8 +319,11 @@ fn crypto_pick(
         }?;
         if ui.input(|i| i.pointer.primary_pressed()) {
             let p = view.to_comp(pos);
-            let inverse = layer.world_matrix.inverse();
-            let q = if let Some((camera, size)) = view.camera.filter(|_| layer.switches.three_d) {
+            let inverse = layer.effect_to_comp().inverse();
+            let q = if let Some((camera, size)) = view.camera.filter(|_| {
+                layer.switches.three_d
+                    && !bae_model::effect::effects_in_comp_space(layer.kind.as_str())
+            }) {
                 let (origin, dir) = super::gizmo3d::ray(&camera, size, p);
                 let origin = inverse.transform_point3(origin);
                 let dir = inverse.transform_vector3(dir);

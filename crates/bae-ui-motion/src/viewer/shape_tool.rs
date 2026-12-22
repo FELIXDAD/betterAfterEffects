@@ -133,8 +133,16 @@ pub(crate) struct ShapeDrag {
 }
 
 /// Target layer space → comp space.
-pub(crate) fn target_matrix(info: &CompInfo, comp: &EvaluatedComp, target: &Target) -> DMat4 {
+pub(crate) fn target_matrix(
+    info: &CompInfo,
+    comp: &EvaluatedComp,
+    target: &Target,
+    view: &View,
+) -> DMat4 {
     match target.layer().and_then(|l| comp.layer(l)) {
+        Some(l) if matches!(target, Target::Mask(_)) => {
+            super::overlay::mask_matrix(comp, l, Some(view))
+        }
         Some(l) => l.world_matrix,
         None => DMat4::from_translation(DVec3::new(
             f64::from(info.width) / 2.0,
@@ -241,7 +249,7 @@ impl ShapeDrag {
         let v = self
             .to_comp
             .inverse()
-            .transform_point3(DVec3::new(p.x, p.y, 0.0));
+            .project_point3(DVec3::new(p.x, p.y, 0.0));
         DVec2::new(v.x, v.y)
     }
 
@@ -490,6 +498,7 @@ pub(crate) fn fill_target(
     comp: &EvaluatedComp,
     request: FillRequest,
     tools: &SharedTools,
+    view: &View,
 ) {
     let FillRequest { tool, shift } = request;
     let options = {
@@ -504,7 +513,7 @@ pub(crate) fn fill_target(
     };
     let selected = session.lock().selected_layers.clone();
     let target = Target::of(cx.stage, &info.path, &selected, options.creates_mask);
-    let to_comp = target_matrix(info, comp, &target);
+    let to_comp = target_matrix(info, comp, &target, view);
     let (w, h) = (f64::from(info.width), f64::from(info.height));
     // The frame in target space: a mask uses the layer's pixels when it has them.
     let source = target.layer().and_then(|l| source_size(cx.stage, l));
@@ -512,8 +521,8 @@ pub(crate) fn fill_target(
         (Target::Mask(_), Some([lw, lh])) => (DVec2::new(lw / 2.0, lh / 2.0), [lw, lh]),
         _ => {
             let inv = to_comp.inverse();
-            let a = inv.transform_point3(DVec3::ZERO);
-            let b = inv.transform_point3(DVec3::new(w, h, 0.0));
+            let a = inv.project_point3(DVec3::ZERO);
+            let b = inv.project_point3(DVec3::new(w, h, 0.0));
             (
                 DVec2::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0),
                 [(b.x - a.x).abs(), (b.y - a.y).abs()],
@@ -629,7 +638,7 @@ pub(super) fn frame(
             let options = tools.lock().options.clone();
             let selected = session.lock().selected_layers.clone();
             let target = Target::of(cx.stage, &info.path, &selected, options.creates_mask);
-            let to_comp = target_matrix(info, comp, &target);
+            let to_comp = target_matrix(info, comp, &target, view);
             let alt = ui.input(|i| i.modifiers.alt);
             let color = preview_color(cx, &target, info, start_color);
             session.lock().stop();

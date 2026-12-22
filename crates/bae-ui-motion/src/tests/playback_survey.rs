@@ -22,6 +22,8 @@ use serde_json::{Value as Json, json};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod vector_effects;
+
 /// A survey comp and the harness holding it.
 struct Survey {
     h: Harness,

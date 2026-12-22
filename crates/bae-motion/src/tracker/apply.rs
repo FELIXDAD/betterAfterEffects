@@ -144,7 +144,7 @@ impl Command for ApplyTrack {
                 DMat4::IDENTITY
             } else {
                 let parent = if corner || effect_point {
-                    dst.world_matrix
+                    dst.effect_to_comp()
                 } else {
                     dst.parent
                         .map_or(DMat4::IDENTITY, |i| frame.layers[i].world_matrix)

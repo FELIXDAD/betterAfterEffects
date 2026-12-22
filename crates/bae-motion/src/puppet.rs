@@ -27,7 +27,7 @@ pub struct AddPinParams {
     /// `advanced`.
     #[serde(default = "position")]
     pub pin_type: String,
-    /// Where on the layer (layer pixels).
+    /// Position in full-resolution composition pixels on shapes and text or layer pixels otherwise.
     pub at: [f64; 2],
     /// Layer time of the Position keyframe.
     #[serde(default)]

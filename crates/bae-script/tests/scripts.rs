@@ -619,7 +619,7 @@ fn effects_text_and_expressions() {
         blur.property("Blurriness").setValue(12);
         var again = t.effect("Gaussian Blur")("Blurriness").value;
         t.transform.rotation.expression = "time * 90";
-        [doc.text, doc instanceof TextDocument, blur.matchName, again,
+        [doc.text, doc instanceof TextDocument, blur.matchName, blur.pointSpace, again,
          t.property("Effects").numProperties, t.rotation.expression, t.rotation.expressionEnabled]
     "#);
     assert_eq!(
@@ -628,6 +628,7 @@ fn effects_text_and_expressions() {
             "two",
             true,
             "ADBE Gaussian Blur 2",
+            "composition",
             12.0,
             1,
             "time * 90",

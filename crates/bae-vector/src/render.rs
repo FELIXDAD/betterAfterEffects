@@ -1007,6 +1007,11 @@ impl ShapeSource {
 }
 
 impl LayerSource for ShapeSource {
+    fn ink_bounds(&self) -> IRect {
+        // Undo the one-pixel guard band added by pixel_bounds.
+        self.bounds.inflate(-1)
+    }
+
     fn size(&self) -> [u32; 2] {
         // `[0, w) × [0, h)` covers the positive quadrant of the content; see
         // `bounds` for the full extent.

@@ -502,6 +502,17 @@ pub enum LayerKind {
 }
 
 impl LayerKind {
+    /// The corresponding model kind token for the effect coordinate rule.
+    /// AV and model layers have no more specific kind at this point.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Av => "av",
+            Self::Model => "model",
+            Self::Text => "text",
+            Self::Shape => "shape",
+        }
+    }
+
     /// The kind of a layer with `content`.
     pub fn of(content: &crate::input::LayerContent) -> Self {
         use crate::input::LayerContent;
@@ -867,8 +878,10 @@ pub trait Effect: Send + Sync {
         &[]
     }
 
-    /// A spatial filter whose points, distances and directions follow composition axes
-    /// when applied to continuously rasterized 2D text or shapes.
+    /// Can filter a tightly cropped, transformed vector raster. This only
+    /// saves the transparent margins on shapes and text: all their effects
+    /// run after placement, with composition-sized `layer_bounds`. Imported
+    /// vector footage retains its opt-in placement when rasterized continuously.
     fn filters_transformed_vectors(&self, _instance: &RenderEffect) -> bool {
         false
     }

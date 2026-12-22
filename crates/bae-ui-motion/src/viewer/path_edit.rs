@@ -185,7 +185,7 @@ impl PathDrag {
         let at = self
             .path
             .to_comp
-            .transform_point3(DVec3::new(v[0], v[1], 0.0));
+            .project_point3(DVec3::new(v[0], v[1], 0.0));
         let to = DVec2::new(at.x, at.y) + d;
         for (vertical, value) in [(true, to.x), (false, to.y)] {
             if let Some((_, line)) = self
@@ -205,7 +205,7 @@ impl PathDrag {
     }
 
     fn local_vector(&self, d: DVec2) -> [f64; 2] {
-        local_vector(&self.path, d)
+        local_vector(&self.path, self.start, d)
     }
 
     /// Follow the pointer (comp space).
@@ -230,7 +230,7 @@ impl PathDrag {
                     }
                 }
                 for (p, now) in &mut self.others {
-                    let l = local_vector(p, d);
+                    let l = local_vector(p, self.start, d);
                     *now = p.path.clone();
                     for v in &mut now.vertices {
                         *v = [v[0] + l[0], v[1] + l[1]];
@@ -335,12 +335,11 @@ pub(super) fn edit_only_current_mask(cx: &PanelContext<'_>, prim: &PrimPath) -> 
 }
 
 /// `d` (comp space) in `p`'s layer space.
-fn local_vector(p: &EditablePath, d: DVec2) -> [f64; 2] {
-    let v = p
-        .to_comp
-        .inverse()
-        .transform_vector3(DVec3::new(d.x, d.y, 0.0));
-    [v.x, v.y]
+fn local_vector(p: &EditablePath, start: DVec2, d: DVec2) -> [f64; 2] {
+    // A perspective displacement depends on where the drag started.
+    let a = p.to_local(start);
+    let b = p.to_local(start + d);
+    [b[0] - a[0], b[1] - a[1]]
 }
 
 fn vertices_params(

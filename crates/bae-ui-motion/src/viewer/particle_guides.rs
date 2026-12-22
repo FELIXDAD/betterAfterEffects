@@ -174,7 +174,7 @@ fn paint_effect(
     };
     let comp = timeline.comp;
     let comp_size = DVec2::new(f64::from(comp.width), f64::from(comp.height));
-    let (origin, end) = render::layer_bounds(layer).unwrap_or((DVec2::ZERO, comp_size));
+    let (origin, end) = render::effect_bounds(comp, layer).unwrap_or((DVec2::ZERO, comp_size));
     let size = end - origin;
     if size.min_element() <= 0. {
         return;
@@ -195,6 +195,7 @@ fn paint_effect(
     } * DMat4::from_translation((size * 0.5).extend(0.))
         * DMat4::from_scale(DVec3::splat(size.x));
     let layer_to_comp = match view.camera {
+        _ if bae_model::effect::effects_in_comp_space(layer.kind.as_str()) => DMat3::IDENTITY,
         Some((camera, viewport)) if layer.switches.three_d => {
             camera.plane_homography(&layer.world_matrix, viewport)
         }

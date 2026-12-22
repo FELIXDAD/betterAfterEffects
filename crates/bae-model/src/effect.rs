@@ -181,7 +181,36 @@ fn is_zero(n: &i32) -> bool {
     *n == 0
 }
 
-/// Coordinate units of an unauthored effect point. Authored points use layer pixels.
+/// Whether effects on a layer of this kind see a composition-sized image
+/// after placement. This also determines the space of authored point values,
+/// for 2D and 3D layers alike. Mask vertices themselves stay layer-local.
+pub fn effects_in_comp_space(kind: &str) -> bool {
+    matches!(kind, "shape" | "text")
+}
+
+/// Coordinate system of point controls for a layer or one of its children.
+/// The names are also returned to scripts and MCP clients.
+pub fn point_space(stage: &crate::Stage, path: &crate::PrimPath) -> &'static str {
+    let in_comp = std::iter::once(path.clone())
+        .chain(path.ancestors())
+        .find_map(|p| {
+            let layer = stage.prim(&p)?;
+            layer.is_a(&PrimType::LAYER).then(|| {
+                layer
+                    .value("kind")
+                    .and_then(Value::as_str)
+                    .is_some_and(effects_in_comp_space)
+            })
+        });
+    if in_comp == Some(true) {
+        "composition"
+    } else {
+        "layer"
+    }
+}
+
+/// Coordinate units of an unauthored effect point. Authored points use
+/// full-resolution effect input pixels (see [`effects_in_comp_space`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PointDefaultSpace {
     Pixels,
@@ -202,7 +231,7 @@ impl ParamFlags {
 }
 
 impl PointDefaultSpace {
-    /// Resolve the default in layer pixels, relative to the layer's origin.
+    /// Resolve the default in pixels relative to the effect input's origin.
     pub fn layer_pixels(self, [x, y]: [f64; 2], [w, h]: [f64; 2]) -> [f64; 2] {
         match self {
             Self::Pixels => [x, y],

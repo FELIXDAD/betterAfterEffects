@@ -128,7 +128,7 @@ impl bae_model::Command for ApplyEffect {
     type Output = EffectsOutput;
     const ID: &'static str = "effect.apply";
     const TITLE: &'static str = "Apply Effect";
-    const DESCRIPTION: &'static str = "Add an effect to layers (AE: Effect menu, Effects & Presets). Every parameter starts at its default; the effect goes to the bottom of each layer's stack unless `index` is given.";
+    const DESCRIPTION: &'static str = "Add an effect to layers (AE: Effect menu, Effects & Presets). Point parameters use full-resolution composition pixels on shape and text layers (including 3D), otherwise source pixels. The effect goes to the bottom of each layer's stack unless `index` is given.";
 
     fn run(
         &self,
@@ -522,7 +522,7 @@ fn scale_paths(tree: &mut bae_model::PrimTree, size: [f64; 2]) {
 
 /// The value a new (or reset) instance of `param` starts with on `layer`.
 /// Relative point defaults ([`bae_model::ParamFlags::relative_default`]) are
-/// scaled by the layer's source size (else the comp size); built-in AE point
+/// scaled by the effect input size (the comp for shapes and text). AE point
 /// defaults measured on a 640 × 360 reference layer are scaled the same way.
 /// A path parameter starts on one of the layer's masks where AE starts it on
 /// one (Stroke's Path: the first), a layer parameter unset
@@ -551,10 +551,18 @@ pub fn instance_default(
     }
 }
 
-/// A layer's size for effect points: its source's, else the comp's.
+/// A layer's effect input is comp-sized for shapes and text, even when
+/// an imported layer also carries a source reference.
+pub fn effects_in_comp_space(stage: &Stage, layer: &PrimPath) -> bool {
+    query::layer_kind(stage, layer)
+        .is_some_and(|kind| bae_model::effect::effects_in_comp_space(&kind))
+}
+
+/// Dimensions used to resolve relative effect point defaults.
 fn layer_size(stage: &Stage, layer: &PrimPath) -> Option<[f64; 2]> {
     let source_size = stage
         .prim(layer)
+        .filter(|_| !effects_in_comp_space(stage, layer))
         .and_then(|v| {
             crate::layer::source_size_and_duration(stage, v.value("source")?.as_prim_ref()?)
         })

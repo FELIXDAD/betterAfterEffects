@@ -886,11 +886,11 @@ pub static SCHEMAS: &[PrimSchema] = &[
     PrimSchema {
         prim_type: PrimType::PAINT_STROKE,
         doc: "A paint stroke under a Paint effect (AE's Brush / Clone / Eraser strokes), \
-              in layer space; shown from `in_point` to `out_point` (layer time).",
+              in effect input pixels, shown from `in_point` to `out_point` (layer time).",
         attrs: &[
             string("name"),
             choice("tool", "brush", &["brush", "clone", "eraser"]).fixed(),
-            bezier("path").doc("The stroke's path (layer pixels)."),
+            bezier("path").doc("The stroke's path in composition pixels for shapes and text, layer pixels otherwise."),
             float("start", 0.0).doc("Percent of the path drawn from."),
             float("end", 100.0).doc("Percent of the path drawn to (Write On animates it)."),
             color("color", [1.0, 1.0, 1.0, 1.0]),
@@ -925,7 +925,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
     PrimSchema {
         prim_type: PrimType::PUPPET_PIN,
         doc: "A pin under a Puppet effect (AE's Puppet Position / Starch / Overlap \
-              pins), in layer space: where it was placed on the mesh (`rest`) and \
+              pins), in effect input pixels. Records where it was placed on the mesh (`rest`) and \
               where it pulls that point (`position`).",
         attrs: &[
             string("name"),
@@ -937,8 +937,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
             .fixed(),
             vec2("rest", [0.0, 0.0])
                 .fixed()
-                .doc("Where the pin was placed (layer pixels)."),
-            vec2("position", [0.0, 0.0]).doc("Where the pin pulls its point (layer pixels)."),
+                .doc("Where the pin was placed in composition pixels for shapes and text, layer pixels otherwise."),
+            vec2("position", [0.0, 0.0]).doc("Where the pin pulls its point, in the same coordinates as rest."),
             float("scale", 100.0),
             float("rotation", 0.0),
             float("amount", 0.3).doc("Starch: how stiff the mesh is around the pin."),
