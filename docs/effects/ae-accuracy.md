@@ -160,7 +160,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Auto Color | `ADBE AutoColor` | Rust | 有对照 33 组，最大差 59 / 平均差 31.68（有偏差） |
+| Auto Color | `ADBE AutoColor` | Rust | 有对照 24 组，最大差 8 / 平均差 ≤ 1.3（带透明的图层最大差 24） |
 | Auto Contrast | `ADBE AutoContrast` | Rust | 有对照 9 组，最大差 27 / 平均差 18.63（有偏差） |
 | Auto Levels | `ADBE AutoLevels` | Rust | 有对照 10 组，最大差 41 / 平均差 26.21（有偏差） |
 | Black & White | `ADBE Black&White` | 声明式（逐像素） | 有对照 2 组，最大差 2 / 平均差 0.50（一致） |
@@ -179,7 +179,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Color Stabilizer | `ADBE Deflicker` | Rust | 有实现，没对照 |
 | Colorama | `APC Colorama` | Rust | 有对照 21 组，最大差 7 / 平均差 2.08（有偏差） |
 | Curves | `ADBE CurvesCustom` | Rust | 有对照 10 组（含 7 组改写曲线的工程），最大差 2 / 平均差 0.08（一致） |
-| Equalize | `ADBE Equalize` | Rust | 有对照 9 组，最大差 8 / 平均差 1.80（有偏差） |
+| Equalize | `ADBE Equalize` | Rust | 有对照 27 组，平均差 ≤ 1.0；只有两种灰度的图用 Photoshop 样式时不同 |
 | Exposure | `ADBE Exposure2` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
 | Gamma/Pedestal/Gain | `ADBE Gamma/Pedestal/Gain2` | 声明式（逐像素） | 有对照 8 组，最大差 9 / 平均差 0.16（有偏差） |
 | Hue/Saturation | `ADBE HUE SATURATION` | 声明式（逐像素） | 有对照 3 组，最大差 2 / 平均差 0.50（一致） |
@@ -188,14 +188,14 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Levels (Individual Controls) | `ADBE Pro Levels2` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
 | Lumetri Color | `ADBE Lumetri` | Rust | 有对照 39 组，最大差 64 / 平均差 1.68（有偏差） |
 | OCIO CDL Transform | `ADBE OCIO CDL Transform` | Rust | 有实现，没对照 |
-| OCIO Color Space Transform | `ADBE OCIO Color Space Transform` | Rust | 有实现，没对照 |
-| OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 有实现，没对照 |
+| OCIO Color Space Transform | `ADBE OCIO Color Space Transform` | Rust | 没有 OCIO 配置、没选过色彩空间时和 AE 一样不改画面；其余没对照 |
+| OCIO Display Transform | `ADBE OCIO Display Transform` | Rust | 在 BAE 里新加、没选过色彩空间时不改画面；从 .aep 打开时平均差 3.0（AE 默认存第 3 个色彩空间，但没有 OCIO 配置就不转换） |
 | OCIO File Transform | `ADBE OCIO FILE Transform` | Rust | 有实现，没对照 |
-| OCIO Look Transform | `ADBE OCIO Look Transform` | Rust | 有实现，没对照 |
+| OCIO Look Transform | `ADBE OCIO Look Transform` | Rust | 没有 OCIO 配置、没选过色彩空间时和 AE 一样不改画面；其余没对照 |
 | PS Arbitrary Map | `ADBE PS Arbitrary Map` | — | 没有 |
 | Photo Filter | `ADBE PhotoFilterPS` | 声明式（逐像素） | 有对照 3 组，最大差 8 / 平均差 0.85（有偏差） |
 | Selective Color | `ADBE SelectiveColor` | 声明式（逐像素） | 有对照 22 组，最大差 2 / 平均差 0.45（一致） |
-| Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照 14 组，最大差 80 / 平均差 38.90（有偏差） |
+| Shadow/Highlight | `ADBE ShadowHighlight` | Rust | 有对照 135 组，平均差的中位数 0.7，最大差的中位数 7；明暗交界附近和鲜艳的亮色差得多（最大 75） |
 | Tint | `ADBE Tint` | 声明式（逐像素） | 有对照 5 组（含 16/32 bpc、软 alpha），最大差 1（一致） |
 | Tritone | `ADBE Tritone` | 声明式（逐像素） | 有对照 1 组，最大差 2 / 平均差 0.50（一致） |
 | Vibrance | `ADBE Vibrance` | 声明式（逐像素） | 有对照 2 组，最大差 8 / 平均差 1.07（有偏差） |
@@ -477,7 +477,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 |---|---|---|---|
 | Apply Color LUT | `ADBE Apply Color LUT2` | Rust | 有对照 3 组，最大差 2 / 平均差 0.17（一致） |
 | CC Overbrights | `CC Overbrights` | 声明式（逐像素） | 两组参数各比一帧：平均差 0.85，0.0% 的像素差超过 16 级 |
-| Cineon Converter | `ADBE Cineon Converter2` | Rust | 有实现，没对照 |
+| Cineon Converter | `ADBE Cineon Converter2` | Rust | 有对照 43 组，平均差 ≤ 1.0，多数最大差 1（高光滤除较大时白场附近差 7–16） |
 | Color Profile Converter | `ADBE ProfileToProfile` | Rust | 有实现，没对照 |
 | Grow Bounds | `ADBE GROW BOUNDS` | Rust | 有实现，没对照 |
 | HDR Compander | `ADBE Compander` | — | 没有 |
