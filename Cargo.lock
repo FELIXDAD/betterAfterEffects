@@ -956,6 +956,7 @@ dependencies = [
  "bae-text",
  "bae-vector",
  "bae-vision",
+ "rayon",
  "schemars",
  "serde",
  "serde_json",

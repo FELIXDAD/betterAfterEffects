@@ -81,6 +81,7 @@ fn marquee_and_context_actions_create_camera_keys_in_one_undo_step() {
         })
         .collect();
     let solution = Solution {
+        method: Default::default(),
         points,
         frames,
         size: [info.width, info.height],

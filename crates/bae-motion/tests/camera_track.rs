@@ -177,7 +177,11 @@ fn automatic_plane_preserves_translation_on_a_slanted_surface() {
     )
     .unwrap();
     let end = s.frames.last().unwrap().camera;
-    assert!(end.position().x > 50.);
+    // 17 steps of 0.08 along a surface about 6 away.
+    let mut depths: Vec<_> = s.points.values().map(|p| p.world[2]).collect();
+    depths.sort_by(f64::total_cmp);
+    let moved = end.position() / depths[depths.len() / 2];
+    assert!((moved.x - 17. * 0.08 / 6.).abs() < 0.01, "{moved}");
     assert!(end.quat().angle_between(DQuat::IDENTITY) < 0.005);
     assert!(s.error < 0.1, "{}", s.error);
 }
@@ -218,7 +222,10 @@ fn distinct_diagnostics_for_a_cut_and_collinear_features() {
     for s in &mut cut[2].samples {
         s.id += 1000;
     }
-    assert_eq!(solve([640, 480], cut, auto(), || false).unwrap_err(), LINKS);
+    assert_eq!(
+        solve([640, 480], cut, auto(), || false).err().unwrap(),
+        LINKS
+    );
     let mut line = frames();
     for f in &mut line {
         for s in &mut f.samples {
@@ -226,11 +233,11 @@ fn distinct_diagnostics_for_a_cut_and_collinear_features() {
         }
     }
     assert_eq!(
-        solve([640, 480], line, auto(), || false).unwrap_err(),
+        solve([640, 480], line, auto(), || false).err().unwrap(),
         FEATURES
     );
     assert_eq!(
-        solve([640, 480], vec![], auto(), || false).unwrap_err(),
+        solve([640, 480], vec![], auto(), || false).err().unwrap(),
         SHORT
     );
 }
@@ -277,4 +284,52 @@ fn resects_new_landmarks_during_a_long_move_with_track_turnover() {
     assert!(last.quat().angle_between(camera(0., 0.159).quat()) < 0.01);
     assert!(last.position().normalize().dot(DVec3::X) > 0.99);
     assert!(s.error < 0.1, "{}", s.error);
+}
+
+/// Solves positions `track_survey` (`bae-ui-motion`) measured:
+/// `BAE_TRACKS=/a.tracks.json,/b.tracks.json BAE_TRACK_OUT=/dir`.
+#[test]
+#[ignore = "needs measured tracks"]
+fn solve_survey() {
+    #[derive(serde::Deserialize)]
+    struct Frame {
+        time: Time,
+        samples: Vec<Sample>,
+        layer_from_comp: [f64; 6],
+    }
+    #[derive(serde::Deserialize)]
+    struct Tracks {
+        size: [u32; 2],
+        frames: Vec<Frame>,
+    }
+    let out = std::path::PathBuf::from(std::env::var("BAE_TRACK_OUT").expect("BAE_TRACK_OUT"));
+    let method = std::env::var("BAE_TRACK_METHOD").map_or(1, |v| v.parse().unwrap());
+    for file in std::env::var("BAE_TRACKS").expect("BAE_TRACKS").split(',') {
+        let read: Tracks = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+        let frames = read
+            .frames
+            .into_iter()
+            .map(|f| Measurements {
+                time: f.time,
+                samples: f.samples,
+                layer_from_comp: f.layer_from_comp,
+            })
+            .collect();
+        let name = std::path::Path::new(file).file_name().unwrap();
+        let name = name.to_string_lossy().replace(".tracks", "");
+        let started = std::time::Instant::now();
+        let solved = solve(read.size, frames, Settings { method, ..auto() }, || false);
+        let ms = started.elapsed().as_secs_f64() * 1e3;
+        match solved {
+            Ok(s) => {
+                println!(
+                    "{name}: solve {ms:.0} ms, {} points, {:.3} px",
+                    s.points.len(),
+                    s.error
+                );
+                std::fs::write(out.join(&name), serde_json::to_vec(&s).unwrap()).unwrap();
+            }
+            Err(e) => println!("{name}: {e} ({ms:.0} ms)"),
+        }
+    }
 }

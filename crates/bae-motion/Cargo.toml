@@ -24,6 +24,7 @@ bae-anim.workspace = true
 bae-text.workspace = true
 # Geometry only (AE's parametric path construction); no GPU without the `render` feature.
 bae-vector.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 schemars.workspace = true
