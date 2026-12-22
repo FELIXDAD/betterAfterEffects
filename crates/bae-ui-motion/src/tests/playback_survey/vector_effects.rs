@@ -233,6 +233,33 @@ fn projection_masks_and_shutter_precede_vector_effects() {
     }
 }
 
+/// These only draw where the shape or text is.
+#[test]
+fn effects_drawn_from_the_ink_match_a_precomp() {
+    use Value::*;
+    for text in [false, true] {
+        for scene in [
+            Scene::Flat,
+            Scene::Parent,
+            Scene::ThreeD,
+            Scene::Motion,
+            Scene::Mask,
+            Scene::Feather,
+            Scene::Large,
+            Scene::Style,
+        ] {
+            compare(text, scene, "ADBE Fractal Noise", &[(4, Float(180.))]);
+        }
+        for (name, params) in [
+            ("ADBE Tint", vec![(2, Color([0.9, 0.2, 0.1, 1.]))]),
+            ("ADBE Easy Levels2", vec![(3, Float(0.3)), (7, Float(0.8))]),
+            ("ADBE Bevel Alpha", vec![(1, Float(6.))]),
+        ] {
+            compare(text, Scene::Flat, name, &params);
+        }
+    }
+}
+
 #[test]
 fn an_effect_keeps_the_intersection_with_another_3d_plane() {
     let mut s = Survey::new([240, 180]);
