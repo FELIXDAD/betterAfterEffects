@@ -543,7 +543,7 @@ fn h264_422_10_checks_chroma_and_both_bit_depths() {
 }
 
 #[test]
-fn h264_422_10_is_unreadable_before_requesting_a_frame() {
+fn h264_422_10_uses_the_component_or_reports_the_missing_decoder_at_open() {
     if let Err(MediaError::Unsupported(_)) = Platform::new() {
         return;
     }
@@ -554,6 +554,15 @@ fn h264_422_10_is_unreadable_before_requesting_a_frame() {
         std::sync::Arc::new(crate::FrameCache::new(1 << 20)),
     );
     let options = OpenOptions::default();
+    if crate::component::installed() {
+        let info = library.info(&path, &options).unwrap();
+        assert_eq!(info.format, "ffmpeg");
+        let mut direct = MediaFormats::builtin().open(&path, &options).unwrap();
+        let frame = direct.decode_cpu(&crate::FrameRequest::new(0)).unwrap();
+        assert_eq!(frame.format, crate::PixelFormat::Rgba16);
+        assert!(frame.data.iter().any(|&v| v != 0));
+        return;
+    }
     let error = library.info(&path, &options).unwrap_err();
     assert!(
         matches!(error, MediaError::UnsupportedH264422TenBit),

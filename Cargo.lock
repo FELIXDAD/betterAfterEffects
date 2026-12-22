@@ -892,6 +892,7 @@ dependencies = [
  "exr",
  "half",
  "image",
+ "libloading",
  "objc2 0.6.5",
  "objc2-av-foundation",
  "objc2-avf-audio",
@@ -907,12 +908,14 @@ dependencies = [
  "rtrb",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "symphonia",
  "tempfile",
  "thiserror 2.0.21",
  "tiff",
  "tracing",
  "windows",
+ "zip",
  "zune-jpeg",
 ]
 

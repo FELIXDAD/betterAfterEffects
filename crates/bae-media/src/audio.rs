@@ -115,23 +115,30 @@ impl AudioSource for MemoryAudio {
     }
 }
 
+/// Standalone audio extensions shared by the importer and native picker.
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "wav", "wave", "aif", "aiff", "aifc", "m4a", "mp3", "flac", "aac", "ogg", "wma", "ac3", "ape",
+    "w64", "caf", "dts", "amr", "awb", "oga", "opus",
+];
+
+pub fn is_audio_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| AUDIO_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
+}
+
 /// Metadata for a standalone sound asset. Video containers use their picture
 /// decoder's metadata, including audio track information.
 pub fn file_info(path: &std::path::Path) -> Option<crate::MediaInfo> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if !matches!(
-        ext.as_str(),
-        "wav" | "wave" | "aif" | "aiff" | "aifc" | "m4a" | "mp3" | "flac" | "aac"
-    ) {
+    if !is_audio_file(path) {
         return None;
     }
     let audio = FileAudio::open(path).ok()?;
     Some(crate::MediaInfo {
         path: path.to_owned(),
         kind: crate::MediaKind::Audio,
-        format: audio.info.codec.clone(),
+        format: audio.info().codec.clone(),
         video: None,
-        audio: vec![audio.info.clone()],
+        audio: vec![audio.info().clone()],
         timecode: None,
         sequence: None,
     })
@@ -184,6 +191,14 @@ fn open_format(
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
 
+    // APE embeds the original RIFF header before the compressed packets.
+    // Symphonia otherwise probes that header and reads the packets as PCM.
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ape"))
+    {
+        return Err(MediaError::DecoderComponentRequired);
+    }
     let file = std::fs::File::open(path).map_err(|e| MediaError::io(path, e))?;
     let iso = path
         .extension()
@@ -258,10 +273,66 @@ fn ts_from_frames(
     }
 }
 
+/// Native audio stays on the in-process path. Open the optional component
+/// only if the container or audio codec was rejected by the native reader.
+pub struct FileAudio {
+    backend: Reader,
+}
+
+enum Reader {
+    Native(Box<NativeAudio>),
+    Component(Box<crate::component::Sound>),
+}
+
+impl FileAudio {
+    /// Opens the first audio stream, retaining a streaming decoder for seeks.
+    pub fn open(path: &std::path::Path) -> Result<Self, MediaError> {
+        let backend = match NativeAudio::open(path) {
+            Ok(reader) => Reader::Native(Box::new(reader)),
+            Err(error) => {
+                if !crate::component::installed() || !crate::component::supports(path) {
+                    return Err(error);
+                }
+                Reader::Component(Box::new(crate::component::Sound::open(path)?))
+            }
+        };
+        Ok(Self { backend })
+    }
+    pub(crate) fn read_window(&mut self, start: u64, count: u64) -> Result<&[f32], MediaError> {
+        match &mut self.backend {
+            Reader::Native(reader) => reader.read_window(start, count),
+            Reader::Component(reader) => reader.read_window(start, count),
+        }
+    }
+}
+impl std::fmt::Debug for FileAudio {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FileAudio")
+            .field("info", self.info())
+            .finish_non_exhaustive()
+    }
+}
+
+impl AudioSource for FileAudio {
+    fn info(&self) -> &AudioInfo {
+        match &self.backend {
+            Reader::Native(reader) => &reader.info,
+            Reader::Component(reader) => &reader.info,
+        }
+    }
+    fn read(&mut self, start: u64, count: u64) -> Result<AudioBuffer, MediaError> {
+        Ok(AudioBuffer {
+            sample_rate: self.info().sample_rate,
+            channels: self.info().channels,
+            samples: self.read_window(start, count)?.to_vec(),
+        })
+    }
+}
+
 /// An audio file decoded with symphonia: the first audio stream, random
 /// access by sample frame. Reading forward continues decoding; a jump back or
 /// far ahead seeks (sample accurate).
-pub struct FileAudio {
+struct NativeAudio {
     path: std::path::PathBuf,
     info: AudioInfo,
     format: Box<dyn symphonia::core::formats::FormatReader>,
@@ -277,9 +348,9 @@ pub struct FileAudio {
     priming: u64,
 }
 
-impl std::fmt::Debug for FileAudio {
+impl std::fmt::Debug for NativeAudio {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("FileAudio")
+        f.debug_struct("NativeAudio")
             .field("path", &self.path)
             .field("info", &self.info)
             .finish_non_exhaustive()
@@ -289,7 +360,7 @@ impl std::fmt::Debug for FileAudio {
 /// How far ahead (in seconds) reading continues instead of seeking.
 const READ_AHEAD_SECONDS: u64 = 2;
 
-impl FileAudio {
+impl NativeAudio {
     /// Opens the first audio stream of `path`.
     pub fn open(path: &std::path::Path) -> Result<Self, MediaError> {
         use symphonia::core::codecs::audio::AudioDecoderOptions;
@@ -323,7 +394,7 @@ impl FileAudio {
             }
             None => 0,
         };
-        Ok(FileAudio {
+        Ok(NativeAudio {
             path: path.to_owned(),
             info,
             format,
@@ -420,7 +491,7 @@ impl FileAudio {
     }
 }
 
-impl FileAudio {
+impl NativeAudio {
     /// Borrow decoded PCM from the streaming window until the next read.
     pub(crate) fn read_window(&mut self, start: u64, count: u64) -> Result<&[f32], MediaError> {
         let channels = self.channels();
@@ -444,20 +515,6 @@ impl FileAudio {
         let from = ((start.saturating_sub(self.start)) as usize * channels).min(self.window.len());
         let to = ((end.saturating_sub(self.start)) as usize * channels).min(self.window.len());
         Ok(&self.window[from..to])
-    }
-}
-
-impl AudioSource for FileAudio {
-    fn info(&self) -> &AudioInfo {
-        &self.info
-    }
-
-    fn read(&mut self, start: u64, count: u64) -> Result<AudioBuffer, MediaError> {
-        Ok(AudioBuffer {
-            sample_rate: self.info.sample_rate,
-            channels: self.info.channels,
-            samples: self.read_window(start, count)?.to_vec(),
-        })
     }
 }
 

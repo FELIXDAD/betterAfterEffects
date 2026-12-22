@@ -1,0 +1,25 @@
+FFmpeg optional decoder
+
+BAE uses the following optional shared libraries from the FFmpeg project.
+These libraries are installed separately and are not included in BAE.
+
+libavformat, libavcodec, libavutil and libswresample
+Copyright (c) the FFmpeg developers
+GNU Lesser General Public License version 2.1 or later (LGPL-2.1-or-later)
+https://ffmpeg.org/
+https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+The component includes LICENSE.txt. Users may replace the dynamic libraries
+with ABI-compatible versions and debug their own modifications.
+
+Windows x64 shared build and corresponding build scripts and sources
+https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45
+https://github.com/BtbN/FFmpeg-Builds
+https://github.com/FFmpeg/FFmpeg/tree/release/8.1
+
+macOS arm64 source
+https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz
+
+The macOS decoder includes dav1d (BSD-2-Clause) in libavcodec.
+See LICENSE.dav1d.txt in the optional component.
+https://download.videolan.org/pub/videolan/dav1d/1.5.5/

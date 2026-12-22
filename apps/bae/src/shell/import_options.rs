@@ -54,6 +54,11 @@ pub fn acceptable_extensions(formats: &MediaFormats) -> Vec<String> {
         .iter()
         .flat_map(|f| f.extensions().iter().map(|e| e.to_ascii_lowercase()))
         .collect();
+    all.extend(
+        bae_media::audio::AUDIO_EXTENSIONS
+            .iter()
+            .map(|s| s.to_string()),
+    );
     all.sort();
     all.dedup();
     all
@@ -139,7 +144,10 @@ mod tests {
         assert!(is_layered(Path::new("a.PSD")) && is_layered(Path::new("b.psb")));
         assert!(!is_layered(Path::new("c.png")));
         let all = acceptable_extensions(&MediaFormats::builtin());
-        for ext in ["png", "jpg", "tif", "exr", "webp", "psd"] {
+        for ext in [
+            "png", "jpg", "tif", "exr", "webp", "psd", "mpg", "vob", "flv", "dv", "ac3", "ape",
+            "w64", "caf", "ogv", "amr", "dts",
+        ] {
             assert!(all.iter().any(|e| e == ext), "{ext} in {all:?}");
         }
     }
