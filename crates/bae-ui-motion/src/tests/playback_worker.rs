@@ -649,8 +649,7 @@ fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
     ] {
         worker.simulate_memory(16 * gib, free, false, secs(at));
         poll(&mut worker, &h);
-        let room = worker.ram_bytes() + free - 2 * gib;
-        assert_eq!(worker.ram_budget(), budget.min(room), "{at} s");
+        assert_eq!(worker.ram_budget(), budget, "{at} s");
         assert_eq!(worker.cached_in_ram(), FRAMES as usize);
     }
     // Short of memory: less than a gigabyte free, or the system says so.

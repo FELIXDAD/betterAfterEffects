@@ -2680,11 +2680,16 @@ fn ram_budget(reserved_gb: i64, installed: Option<u64>, sample: MemorySample) ->
 /// so small fluctuations do not cause repeated eviction.
 const RAM_BLOCK: u64 = 256 << 20;
 
-/// The hard limit counts preview bytes once: they have already been
-/// subtracted from available memory. It applies even between warnings.
+/// What the RAM preview may hold with `reserve` left free. Its own bytes
+/// are already missing from the available memory. With less than the
+/// reserve free, a few frames all the same: up to [`RAM_FLOOR`], and no more
+/// than half of what is there beyond half the reserve, so holding them does
+/// not make memory short ([`bae_platform::memory::pressure`]).
 fn preview_room(reserve: u64, sample: MemorySample) -> u64 {
     sample.available.map_or(u64::MAX, |free| {
-        sample.cached.saturating_add(free).saturating_sub(reserve)
+        let all = sample.cached.saturating_add(free);
+        let few = all.saturating_sub(reserve.div_ceil(2)) / 2;
+        all.saturating_sub(reserve).max(few.min(RAM_FLOOR))
     })
 }
 
@@ -2776,8 +2781,18 @@ const REGROW_AFTER: Duration = Duration::from_secs(60);
 /// this long (a moment of free memory is not a reason).
 const GROW_AFTER: Duration = Duration::from_secs(10);
 
-/// Keep a stable target through small fluctuations. The current hard
-/// limit still bounds actual allocations without resetting the growth timer.
+/// Holds the RAM preview's budget steady while the memory the system has
+/// free moves: a budget that follows it drops cached frames, which then have
+/// to be drawn again, and makes the viewer try again the ones that did not
+/// fit.
+///
+/// - With less than the reserve free, the cache stops growing; what is
+///   cached stays.
+/// - Under pressure (less than half the reserve free, or the system says so)
+///   it gives back what the whole reserve needs; at a critical level, all.
+/// - It grows only by a tenth or more, once the memory allowed that for
+///   [`GROW_AFTER`], and not within [`REGROW_AFTER`] of shrinking.
+/// - A changed setting (Preferences' reserve) applies at once.
 #[derive(Debug)]
 struct RamGovernor {
     budget: Option<u64>,
@@ -2785,6 +2800,8 @@ struct RamGovernor {
     shrunk: Option<Instant>,
     /// Since when the memory allows a tenth more.
     more_since: Option<Instant>,
+    /// The cache stopped growing: the reserve is all that is free.
+    full: bool,
 }
 
 impl RamGovernor {
@@ -2794,6 +2811,7 @@ impl RamGovernor {
             settings: None,
             shrunk: None,
             more_since: None,
+            full: false,
         }
     }
 
@@ -2812,11 +2830,17 @@ impl RamGovernor {
         } else {
             preview_ram_budget(gb, explicit, installed, sample)
         };
-        let kept = self.next(target, pressure != Pressure::Normal, settings, now);
-        kept.min(preview_room(
-            preview_reserve(gb, explicit, installed),
-            sample,
-        ))
+        let short = pressure != Pressure::Normal;
+        let mut kept = self.next(target, short, settings, now);
+        let reserve = preview_reserve(gb, explicit, installed);
+        let full = short || sample.available.is_some_and(|free| free < reserve);
+        // Once, not every time: what is cached goes down with every edit.
+        if full && !self.full {
+            kept = kept.min(sample.cached.max(target));
+            self.budget = Some(kept);
+        }
+        self.full = full;
+        kept
     }
 
     /// The budget to keep, given the one the memory allows now (`target`),
@@ -3067,6 +3091,43 @@ mod tests {
         );
     }
 
+    /// Memory moving around the reserve moves the budget once, not with
+    /// every sample, and leaves a full machine a few frames.
+    #[test]
+    fn the_ram_budget_stops_growing_at_the_reserve() {
+        use bae_platform::memory::Pressure::*;
+        let (gib, mib) = (1u64 << 30, 1u64 << 20);
+        let sample = |cached, available| super::MemorySample {
+            cached,
+            available: Some(available),
+            other_resident: Some(gib),
+        };
+        let mut g = super::RamGovernor::new();
+        let start = std::time::Instant::now();
+        let mut budget = |s, ms| {
+            let now = start + Duration::from_millis(ms);
+            g.allowed((3, false), Some(16 * gib), s, Normal, now)
+        };
+        assert_eq!(budget(sample(0, 6 * gib), 0), 4 * gib);
+        // Another program took memory while the cache was filling.
+        assert_eq!(budget(sample(gib, 2 * gib - mib), 100), gib);
+        for i in 0..600 {
+            let free = 2 * gib - 40 * mib + (i % 5) * 20 * mib;
+            assert_eq!(budget(sample(gib, free), 116 + i * 16), gib, "{i}");
+        }
+        // An edit dropped the cached frames: as many fit again.
+        assert_eq!(budget(sample(gib, 2 * gib - mib), 10_000), gib);
+        assert_eq!(budget(sample(0, 2 * gib - mib), 10_016), gib);
+        // The memory came back, and stayed.
+        assert_eq!(budget(sample(gib, 5 * gib), 11_000), gib);
+        assert_eq!(budget(sample(gib, 5 * gib), 21_000), 4 * gib);
+
+        let mut g = super::RamGovernor::new();
+        let mut full = |s| g.allowed((3, false), Some(16 * gib), s, Normal, start);
+        assert_eq!(full(sample(0, 3 * gib / 2)), 256 * mib);
+        assert_eq!(full(sample(256 * mib, 5 * gib / 4)), 256 * mib);
+    }
+
     #[test]
     fn preview_ram_budget_returns_memory_with_only_one_gib_free() {
         use bae_platform::memory::Pressure::*;
@@ -3085,8 +3146,14 @@ mod tests {
         let mut g = super::RamGovernor::new();
         let mut small = |s, p| g.allowed((3, false), Some(16 * gib), s, p, now);
         assert_eq!(small(sample(0, 6 * gib), Normal), 4 * gib);
-        assert_eq!(small(sample(4 * gib, 3 * gib / 2), Normal), 7 * gib / 2);
+        // Less than the reserve free: what is cached stays.
+        assert_eq!(small(sample(4 * gib, 3 * gib / 2), Normal), 4 * gib);
         assert_eq!(small(sample(4 * gib, 3 * gib), Warning), 4 * gib);
+        // Less than half of it: back to the whole reserve.
+        assert_eq!(
+            small(sample(4 * gib, 3 * gib / 4), Warning),
+            2 * gib + 3 * gib / 4
+        );
         assert_eq!(
             super::preview_ram_budget(6, true, Some(16 * gib), sample(0, 7 * gib)),
             gib
