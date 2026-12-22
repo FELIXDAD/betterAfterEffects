@@ -16,6 +16,7 @@ const EDGE: f32 = 5.0;
 
 impl TimelinePanel {
     /// The eye and the blend mode of `stroke`, on its row `rect`.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn stroke_switches(
         &self,
         ui: &mut Ui,
@@ -105,7 +106,7 @@ impl TimelinePanel {
     /// `stroke`'s duration bar in the time graph.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn stroke_bar(
-        &mut self,
+        &self,
         ui: &Ui,
         cx: &mut PanelContext<'_>,
         info: &CompInfo,
