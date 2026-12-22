@@ -136,6 +136,15 @@ pub trait FileDialogs {
         tracing::warn!("{comp} is still being rendered and no dialog can ask");
         false
     }
+    /// An AE project cannot have `what` (a list) of the project: save it
+    /// without?
+    fn confirm_without(&mut self, _what: &str) -> bool {
+        false
+    }
+    /// Whether [`confirm_without`](Self::confirm_without) asks somebody.
+    fn asks_without(&self) -> bool {
+        false
+    }
     /// Tell the user something failed.
     fn error(&mut self, message: &str);
 }
@@ -186,6 +195,7 @@ pub enum Answer {
     SaveAs,
     QuitAnyway,
     StopRendering,
+    SaveAnyway,
 }
 
 /// The question a run stopped at.
@@ -203,6 +213,8 @@ pub enum Question {
     Writing(String),
     /// Stop the render of this composition?
     Rendering(String),
+    /// Save the AE project without what this lists?
+    Without(String),
 }
 
 /// The parameter that carries a command's [`Answer`]s.
@@ -338,6 +350,14 @@ impl<'a> Asking<'a> {
                 vec![AlertButton::new(tr(STOP_RENDERING)), cancel().default()],
                 vec![Some(Answer::StopRendering), None],
             ),
+            Question::Without(what) => (
+                format!("{what}\n\n{}", tr(WITHOUT_QUESTION)),
+                vec![
+                    AlertButton::new(tr("Save Anyway")).key('A'),
+                    cancel().default(),
+                ],
+                vec![Some(Answer::SaveAnyway), None],
+            ),
         };
         let then = answers
             .into_iter()
@@ -410,6 +430,16 @@ impl FileDialogs for Asking<'_> {
     fn confirm_stop_rendering(&mut self, comp: &str) -> bool {
         let question = Question::Rendering(comp.to_owned());
         self.answer(question, |a| *a == Answer::StopRendering)
+            .is_some()
+    }
+
+    fn asks_without(&self) -> bool {
+        true
+    }
+
+    fn confirm_without(&mut self, what: &str) -> bool {
+        let question = Question::Without(what.to_owned());
+        self.answer(question, |a| *a == Answer::SaveAnyway)
             .is_some()
     }
 
@@ -794,14 +824,8 @@ pub fn save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     if doc.location().is_none() {
         return save_as(doc, dialogs);
     }
-    match doc.save() {
-        Ok(()) => written(doc),
-        Err(error) => {
-            let location = doc.location().map(Path::to_owned).unwrap_or_default();
-            report_save_error(dialogs, &location, &error);
-            FileOutcome::Failed
-        }
-    }
+    let location = doc.location().map(Path::to_owned).unwrap_or_default();
+    saved_to(doc, dialogs, &location, Document::save)
 }
 
 /// A save was begun: written already, or by another thread.
@@ -862,7 +886,7 @@ pub(crate) fn save_picked(
         ));
         return FileOutcome::Failed;
     }
-    let result = if is_bae_project_dir(&path) && !is_open_project {
+    if is_bae_project_dir(&path) && !is_open_project {
         // #737 D: a shared folder keeps everyone's edits and versions since
         // its last save in `updates/`; replacing it would delete them. Not
         // even when the save panel or a script already said "replace".
@@ -882,7 +906,7 @@ pub(crate) fn save_picked(
         if !native_asked && !dialogs.confirm_replace(&name) {
             return FileOutcome::Cancelled;
         }
-        doc.save_as_replacing(&path)
+        saved_to(doc, dialogs, &path, |doc| doc.save_as_replacing(&path))
     } else if is_foreign_folder(&path) {
         dialogs.error(&format!(
             "{}\n\n{}",
@@ -890,19 +914,9 @@ pub(crate) fn save_picked(
             tr("“{file}” is a folder but not a BAE project. Choose another name.")
                 .replace("{file}", &path.display().to_string())
         ));
-        return FileOutcome::Failed;
+        FileOutcome::Failed
     } else {
-        doc.save_as(&path)
-    };
-    match result {
-        Ok(()) => {
-            tracing::info!("saving {}", path.display());
-            written(doc)
-        }
-        Err(error) => {
-            report_save_error(dialogs, &path, &error);
-            FileOutcome::Failed
-        }
+        saved_to(doc, dialogs, &path, |doc| doc.save_as(&path))
     }
 }
 
@@ -939,16 +953,7 @@ pub fn save_a_copy(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOut
         ));
         return FileOutcome::Failed;
     }
-    match doc.save_a_copy(&path) {
-        Ok(()) => {
-            tracing::info!("saving a copy at {}", path.display());
-            written(doc)
-        }
-        Err(error) => {
-            report_save_error(dialogs, &path, &error);
-            FileOutcome::Failed
-        }
-    }
+    saved_to(doc, dialogs, &path, |doc| doc.save_a_copy(&path))
 }
 
 /// Increment and Save (AE): save next to the project under its name with the
@@ -959,16 +964,7 @@ pub fn increment_and_save(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> 
         return save_as(doc, dialogs);
     };
     let path = incremented(&location);
-    match doc.save_as(&path) {
-        Ok(()) => {
-            tracing::info!("saving {}", path.display());
-            written(doc)
-        }
-        Err(error) => {
-            report_save_error(dialogs, &path, &error);
-            FileOutcome::Failed
-        }
-    }
+    saved_to(doc, dialogs, &path, |doc| doc.save_as(&path))
 }
 
 /// The first free name after `path` for Increment and Save: a trailing number
@@ -1070,6 +1066,42 @@ fn with_project_extension(path: PathBuf) -> PathBuf {
     }
 }
 
+/// Runs `save` to `path`. When an AE project cannot have all of it the user is
+/// told what, and can save without.
+fn saved_to(
+    doc: &mut Document,
+    dialogs: &mut dyn FileDialogs,
+    path: &Path,
+    save: impl Fn(&mut Document) -> anyhow::Result<()>,
+) -> FileOutcome {
+    let mut result = save(doc);
+    let refused = result.as_ref().err().and_then(|e| {
+        let refused = e.downcast_ref::<crate::document::AeRefused>()?;
+        refused.without.then(|| refused.text.clone())
+    });
+    if let Some(what) = refused.filter(|_| dialogs.asks_without()) {
+        if !dialogs.confirm_without(&what) {
+            return FileOutcome::Cancelled;
+        }
+        tracing::warn!("{} is saved without: {what}", path.display());
+        result = doc.leaving_out(&save);
+    }
+    match result {
+        Ok(()) => {
+            tracing::info!("saving {}", path.display());
+            written(doc)
+        }
+        Err(error) => {
+            report_save_error(dialogs, path, &error);
+            FileOutcome::Failed
+        }
+    }
+}
+
+/// Under the list of what an AE project cannot have.
+pub const WITHOUT_QUESTION: &str =
+    "Save anyway, without these? They stay in the open project until it is closed.";
+
 fn report_save_error(dialogs: &mut dyn FileDialogs, path: &Path, error: &anyhow::Error) {
     dialogs.error(&save_error(path, error));
 }
@@ -1094,7 +1126,7 @@ pub fn save_error(path: &Path, error: &anyhow::Error) -> String {
         )
     });
     if let Some(refused) = refused {
-        reason = refused.0.clone();
+        reason = refused.text.clone();
     } else if files_gone {
         reason = tr(FILES_GONE).replace("{file}", &path.display().to_string());
     } else if replaced {
@@ -1860,5 +1892,64 @@ mod tests {
         );
         assert_eq!(error.alert.buttons.len(), 1);
         assert!(error.then.iter().all(Option::is_none));
+    }
+
+    /// Saving as an AE project what it cannot have: the list is shown with
+    /// Cancel as the default, and Save Anyway writes the rest. Nobody to ask
+    /// (a script): it fails, and nothing is written.
+    #[test]
+    fn an_ae_project_can_be_saved_without_what_it_cannot_have() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Rest.aep");
+        let mut doc = Document::new(None);
+        let source = dir.path().join("Source.aep");
+        aep_fixture("t2", &source);
+        doc.open(&source).unwrap();
+        let comps = bae_motion::query::comps(doc.stage());
+        let layer = bae_motion::query::comp_layers(doc.stage(), &comps[0])[0].clone();
+        let set = Invocation::with_params(
+            "attr.set",
+            serde_json::json!({"path": layer, "attr": "environment_layer", "value": {"type": "bool", "value": true}}),
+        );
+        let done = doc.run(&set);
+        assert!(
+            matches!(done, crate::document::Outcome::Changed),
+            "{done:?}"
+        );
+        let mut d = Script::default();
+        d.save.push_back(Some(aep.clone()));
+        assert_eq!(save_as(&mut doc, &mut d), FileOutcome::Failed);
+        assert!(!aep.exists() && d.errors.len() == 1, "{:?}", d.errors);
+
+        d.save.push_back(Some(aep.clone()));
+        let (outcome, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::SAVE_AS));
+        assert_eq!(outcome, FileOutcome::Cancelled);
+        assert!(!aep.exists() && doc.is_dirty());
+        let [question] = alerts.as_slice() else {
+            panic!("one alert: {alerts:?}")
+        };
+        let message = &question.alert.message;
+        assert!(message.contains("environment_layer"), "{message}");
+        let buttons = &question.alert.buttons;
+        assert!(buttons[1].default && buttons[1].cancel && !buttons[0].default);
+        assert!(question.then[1].is_none());
+
+        let anyway = question.then[0].clone().expect("Save Anyway");
+        let (outcome, alerts) = ask(&mut doc, &mut d, &anyway);
+        assert_eq!(outcome, FileOutcome::Saved);
+        assert!(alerts.is_empty() && d.save.is_empty() && !doc.is_dirty());
+        // The open project keeps it; the file does not have it.
+        let is_set = |doc: &Document| {
+            let layer = doc.stage().prim(&layer).unwrap();
+            layer.value("environment_layer") == Some(&bae_model::Value::Bool(true))
+        };
+        assert!(is_set(&doc));
+        let mut back = Document::new(None);
+        back.open(&aep).unwrap();
+        assert!(!is_set(&back));
+        // Asked again the next time.
+        edit(&mut doc, "/More");
+        let (outcome, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::SAVE));
+        assert_eq!((outcome, alerts.len()), (FileOutcome::Cancelled, 1));
     }
 }

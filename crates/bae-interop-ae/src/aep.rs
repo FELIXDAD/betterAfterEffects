@@ -36,7 +36,7 @@ use crate::format::{Generator, Interchange, ReportItem, Source};
 mod write;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
-    with_ids,
+    with_ids, without_unwritable,
 };
 mod ffx;
 mod legacy;
@@ -52,7 +52,7 @@ pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, i
 pub(crate) use pard::is_kept;
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
-pub use verify::missing;
+pub use verify::{Missing, missing};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[

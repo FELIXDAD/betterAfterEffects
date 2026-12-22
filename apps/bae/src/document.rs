@@ -155,6 +155,12 @@ pub struct Document {
     viewing: Option<Viewing>,
     /// The source and baseline used for the next AE project save.
     aep: Option<AepSource>,
+    /// AE projects are saved without what they cannot have
+    /// ([`Document::leaving_out`]).
+    ae_without: bool,
+    /// What to tell the user of the last saves
+    /// ([`Document::take_save_notes`]).
+    save_notes: Vec<String>,
     /// The connection to the project's shared folder.
     sharing: Option<Sharing>,
     /// The property the local user changed last, and when (what a shared
@@ -632,6 +638,8 @@ impl Document {
             unread: stored::Unread::default(),
             viewing: None,
             aep: None,
+            ae_without: false,
+            save_notes: Vec::new(),
             sharing: None,
             edited: Arc::default(),
             agent_change: Arc::default(),
@@ -2037,7 +2045,8 @@ impl Document {
                 tr("“{file}” already exists. Choose another name.")
                     .replace("{file}", &path.display().to_string())
             );
-            self.write_aep(path)?;
+            let (_, notes) = self.write_aep(path)?;
+            self.save_notes.extend(notes);
             return Ok(());
         }
         self.begin_save(path, Kind::Copy)
@@ -2103,7 +2112,9 @@ impl Document {
             return self.begin_save(target, Kind::Project);
         }
         let unsent_offline = self.unsent_offline();
-        self.aep = Some(self.write_aep(target)?);
+        let (saved, notes) = self.write_aep(target)?;
+        self.aep = Some(saved);
+        self.save_notes.extend(notes);
         self.mark_saved();
         self.mark_versions_saved();
         self.leave_if_moved(unsent_offline);
@@ -2623,6 +2634,21 @@ impl Document {
     pub fn wait_other_links(&mut self, deadline: Instant) {
         self.closing.wait(deadline, |own| !own);
         self.poll_closing_links();
+    }
+
+    /// Runs `save` with what an AE project cannot have left out of it, for a
+    /// user who was told ([`AeRefused`]) and saves it all the same.
+    pub fn leaving_out<T>(&mut self, save: impl FnOnce(&mut Self) -> T) -> T {
+        self.ae_without = true;
+        let done = save(self);
+        self.ae_without = false;
+        done
+    }
+
+    /// What to tell the user of the saves since the last call: an AE project
+    /// written anew, keyframes that are not in it.
+    pub fn take_save_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.save_notes)
     }
 
     /// What to tell the user about sharing since the last call.

@@ -47,7 +47,9 @@ impl Document {
         ))
     }
 
-    pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<AepSource> {
+    /// Writes the project as the AE project `path`; what to tell the user of
+    /// it besides ([`Document::take_save_notes`]).
+    pub(super) fn write_aep(&self, path: &Path) -> anyhow::Result<(AepSource, Vec<String>)> {
         let source = self.aep.as_ref();
         let options = export::ExportOptions {
             project_dir: self.project.base_dir().map(Path::to_owned),
@@ -63,6 +65,8 @@ impl Document {
         // published (as when opening an `.aep`).
         let resources = bae_app::Resources::default();
         let effects = AppEffects(bae_ui_motion::ae_effect_lookup(&resources));
+        let mut notes = Vec::new();
+        let mut anew = false;
         let mut bytes = match source {
             Some(prev)
                 if prev.model.prims == model.prims
@@ -71,9 +75,6 @@ impl Document {
                 prev.bytes.clone()
             }
             _ => {
-                if !model.report.unsupported.is_empty() {
-                    return Err(not_exported(&model).into());
-                }
                 // The changes, put into the file as AE wrote it. Where that
                 // cannot be done, or something of the project is not there
                 // when it is read again, the whole project anew: without what
@@ -82,7 +83,7 @@ impl Document {
                     let edited = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects);
                     let whole = edited.map_err(|e| e.to_string()).and_then(|bytes| {
                         match aep::missing(&model, &bytes, true) {
-                            Some(missing) => Err(missing),
+                            Some(missing) => Err(format!("{missing:?}")),
                             None => Ok(bytes),
                         }
                     });
@@ -92,20 +93,45 @@ impl Document {
                         })
                         .ok()
                 });
+                // What no AE file can have; a new file more than a changed one.
+                if !self.ae_without {
+                    let mut lines = not_exported(&model);
+                    if edited.is_none() {
+                        lines.extend(not_writable(&aep::unwritable(&model, &effects)));
+                    }
+                    if !lines.is_empty() {
+                        return Err(refused(lines).into());
+                    }
+                }
                 match edited {
                     Some(bytes) => bytes,
                     None => {
-                        let bytes = aep::encode(&model, &effects).map_err(not_writable)?;
-                        if let Some(missing) = aep::missing(&model, &bytes, true) {
-                            tracing::warn!("not all of it is in the AE file: {missing}");
-                        }
+                        anew = source.is_some();
+                        let left;
+                        let model = if self.ae_without {
+                            left = aep::without_unwritable(&model, &effects);
+                            &left
+                        } else {
+                            &model
+                        };
+                        let bytes = aep::encode(model, &effects)?;
                         // Nothing is replaced by a file that lacks a comp, a
                         // layer, an effect, a mask or a shape.
-                        if let Some(missing) = aep::missing(&model, &bytes, false) {
-                            anyhow::bail!(
-                                "{}",
-                                tr("Not all of the project would be in the AE file, so it was not saved: {what}. Save it as a .bae project.")
-                                    .replace("{what}", &missing)
+                        if let Some(missing) = aep::missing(model, &bytes, false) {
+                            tracing::error!("not all of it is in the AE file: {missing:?}");
+                            let text = tr("Not all of the project would be in the AE file, so it was not saved ({what}). Save it as a .bae project.")
+                                .replace("{what}", &missing_text(&missing));
+                            return Err(AeRefused {
+                                text,
+                                without: false,
+                            }
+                            .into());
+                        }
+                        if let Some(missing) = aep::missing(model, &bytes, true) {
+                            tracing::error!("not all keyframes are in the AE file: {missing:?}");
+                            notes.push(
+                                tr("Saved, but some keyframes are not in the AE file ({what}). Save a .bae project too, to keep them.")
+                                    .replace("{what}", &missing_text(&missing)),
                             );
                         }
                         bytes
@@ -120,12 +146,21 @@ impl Document {
         let expected = source
             .filter(|s| same_path(&s.path, path))
             .map(|s| s.bytes.as_slice());
-        aep::save_aep(path, &bytes, expected).with_context(|| path.display().to_string())?;
-        Ok(AepSource {
+        let backup =
+            aep::save_aep(path, &bytes, expected).with_context(|| path.display().to_string())?;
+        if anew && let Some(old) = backup.as_deref().or(source.map(|s| s.path.as_path())) {
+            let old = old.file_name().unwrap_or(old.as_os_str());
+            notes.push(
+                tr("Saved. The AE project was written anew this time: what BAE does not know of the old file is only in “{file}”.")
+                    .replace("{file}", &old.to_string_lossy()),
+            );
+        }
+        let saved = AepSource {
             path: path.to_owned(),
             bytes,
             model,
-        })
+        };
+        Ok((saved, notes))
     }
 }
 /// BAE's effect definitions (the registries the effect crates published),
@@ -149,11 +184,36 @@ impl<F: Fn(&str) -> Option<bae_model::EffectDef>> aep::EffectDefs for AppEffects
 /// "Save as AE project" refused, with what and where in the UI's language
 /// (the save dialog shows it as it is).
 #[derive(Debug)]
-pub struct AeRefused(pub String);
+pub struct AeRefused {
+    pub text: String,
+    /// Whether it can be saved without what the text lists
+    /// ([`Document::leaving_out`]).
+    pub without: bool,
+}
+
+/// What a file lacks, in the UI's language: `Comp › Layer: effects 2 / 3`.
+fn missing_text(missing: &aep::Missing) -> String {
+    let what = match missing.what {
+        "comps" => tr("comps"),
+        "layers" => tr("layers"),
+        "effects" => tr("effects"),
+        "masks" => tr("masks"),
+        "shapes" => tr("shapes"),
+        "animators" => tr("text animators"),
+        "keyframes" => tr("keyframes"),
+        _ => return tr("the file cannot be read again").to_owned(),
+    };
+    let (is, should) = missing.count;
+    let place = match missing.place.as_str() {
+        "" => String::new(),
+        place => format!("{place}: "),
+    };
+    format!("{place}{what} {is} / {should}")
+}
 
 impl std::fmt::Display for AeRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.text)
     }
 }
 
@@ -161,7 +221,7 @@ impl std::error::Error for AeRefused {}
 
 /// What the export found no place for in an AE file (its report), with
 /// where it is; the report's own words go to the log.
-fn not_exported(model: &Interchange) -> AeRefused {
+fn not_exported(model: &Interchange) -> Vec<(String, String)> {
     let items = &model.report.unsupported;
     for i in items {
         tracing::warn!(
@@ -173,7 +233,7 @@ fn not_exported(model: &Interchange) -> AeRefused {
             i.message.as_deref().unwrap_or("")
         );
     }
-    let lines = grouped_lines(items.iter().map(|i| {
+    let line = |i: &bae_interop_ae::ReportItem| {
         let what = i
             .attr
             .as_deref()
@@ -183,12 +243,21 @@ fn not_exported(model: &Interchange) -> AeRefused {
             place(model, i.path.as_deref().unwrap_or("")),
             tr("“{what}”, which an AE project has no place for").replace("{what}", what),
         )
-    }));
-    AeRefused(format!(
+    };
+    items.iter().map(line).collect()
+}
+
+/// Refused for `lines`: where and what.
+fn refused(lines: Vec<(String, String)>) -> AeRefused {
+    let text = format!(
         "{}\n{}",
         tr("This project cannot be saved as an AE project yet. Not supported:"),
-        lines.join("\n")
-    ))
+        grouped_lines(lines).join("\n")
+    );
+    AeRefused {
+        text,
+        without: true,
+    }
 }
 
 /// Where a prim of `model` is, by name: "Comp › Layer › Effect" (a comp or
@@ -222,23 +291,10 @@ fn place(model: &Interchange, path: &str) -> String {
     }
 }
 
-/// What a new `.aep` cannot carry yet, in the UI's language (other errors as
-/// they are): each kind of content once, with where it is.
-fn not_writable(e: bae_interop_ae::Error) -> anyhow::Error {
-    let bae_interop_ae::Error::NotWritable(items) = e else {
-        return e.into();
-    };
-    let lines = grouped_lines(
-        items
-            .iter()
-            .map(|i| (i.place.clone(), unwritable_text(&i.what))),
-    );
-    AeRefused(format!(
-        "{}\n{}",
-        tr("This project cannot be saved as an AE project yet. Not supported:"),
-        lines.join("\n")
-    ))
-    .into()
+/// What a new `.aep` cannot carry yet, in the UI's language: where and what.
+fn not_writable(items: &[aep::NotWritable]) -> Vec<(String, String)> {
+    let line = |i: &aep::NotWritable| (i.place.clone(), unwritable_text(&i.what));
+    items.iter().map(line).collect()
 }
 
 /// The lines listed at most.
@@ -541,5 +597,55 @@ mod tests {
                 "{layer}"
             );
         }
+    }
+
+    /// Changes that cannot be put into the AE file: the project is written
+    /// anew, and the user is told which file has what BAE does not know of
+    /// the old one.
+    #[test]
+    fn a_file_written_anew_says_where_the_old_one_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Old.aep");
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/t2.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        std::fs::write(&aep, &bytes).unwrap();
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        doc.open(&aep).unwrap();
+        // Cut short since: nothing can be put into it.
+        bytes.truncate(bytes.len() / 2);
+        std::fs::write(&aep, &bytes).unwrap();
+        doc.aep.as_mut().unwrap().bytes = bytes;
+        let comp = bae_motion::query::comps(doc.stage())[0].clone();
+        let rename =
+            json!({"path": comp, "attr": "name", "value": {"type": "string", "value": "Revised"}});
+        doc.run(&Invocation::with_params("attr.set", rename));
+        doc.save().unwrap();
+        let notes = doc.take_save_notes();
+        let [note] = &notes[..] else {
+            panic!("one note: {notes:?}")
+        };
+        let backup = std::fs::read_dir(dir.path()).unwrap().flatten();
+        let mut backup = backup.map(|f| f.file_name().into_string().unwrap());
+        let backup = backup.find(|n| n != "Old.aep").expect("a backup");
+        assert!(note.contains(&backup), "{note}");
+        // Put into it the next time: nothing to say.
+        let again =
+            json!({"path": comp, "attr": "name", "value": {"type": "string", "value": "Again"}});
+        doc.run(&Invocation::with_params("attr.set", again));
+        doc.save().unwrap();
+        assert!(doc.take_save_notes().is_empty());
+        doc.open(&aep).unwrap();
+        let comps = bae_motion::query::comps(doc.stage());
+        let names = comps
+            .iter()
+            .map(|c| bae_motion::query::display_name_of(doc.stage(), c));
+        let names: Vec<_> = names.collect();
+        assert!(names.iter().any(|n| n == "Again"), "{names:?}");
     }
 }
