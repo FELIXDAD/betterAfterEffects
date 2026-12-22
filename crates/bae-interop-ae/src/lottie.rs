@@ -797,6 +797,27 @@ impl<'a> Exporter<'a> {
                     if !dashes.is_empty() {
                         s.insert("d".into(), Json::Array(dashes));
                     }
+                    let set = |group: &str, mn: &str| {
+                        prop(item, &[group, mn]).is_some_and(|p| {
+                            crate::import::is_authored(&p)
+                                || p.value.as_ref().and_then(Value::as_f64) != Some(0.0)
+                        })
+                    };
+                    // Lottie has no place for these.
+                    if [
+                        "ADBE Vector Taper Start Length",
+                        "ADBE Vector Taper End Length",
+                        "ADBE Vector Taper StartWidthPx",
+                        "ADBE Vector Taper EndWidthPx",
+                    ]
+                    .iter()
+                    .any(|mn| set("ADBE Vector Stroke Taper", mn))
+                    {
+                        self.left_out(&ipath, "stroke taper");
+                    }
+                    if set("ADBE Vector Stroke Wave", "ADBE Vector Taper Wave Amount") {
+                        self.left_out(&ipath, "stroke wave");
+                    }
                     if gradient {
                         &[
                             ("o", "ADBE Vector Stroke Opacity", Kind::Plain),

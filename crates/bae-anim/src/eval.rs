@@ -1205,11 +1205,8 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             options.push((a, p(a, d)));
         }
     }
-    match kind {
-        LayerKind::Light => {
-            options.push((li::CASTS_SHADOWS, p(li::CASTS_SHADOWS, Value::Bool(false))))
-        }
-        _ => {}
+    if kind == LayerKind::Light {
+        options.push((li::CASTS_SHADOWS, p(li::CASTS_SHADOWS, Value::Bool(false))));
     }
     let light = (kind == LayerKind::Light).then(|| CompiledLight {
         light_type: match setting_str(v, lt, li::TYPE).as_deref() {

@@ -204,50 +204,104 @@ fn shape_item_attrs(ty: &PrimType) -> &'static [&'static str] {
     } else if *ty == PrimType::PATH {
         &["path"]
     } else if *ty == PrimType::FILL {
-        &["color", "opacity"]
+        &["composite", "fill_rule", "color", "opacity"]
     } else if *ty == PrimType::STROKE {
-        &["color", "opacity", "width"]
+        &[
+            "composite",
+            "color",
+            "opacity",
+            "width",
+            "line_cap",
+            "line_join",
+            "miter_limit",
+        ]
     } else if *ty == PrimType::GRADIENT_FILL {
         &[
+            "composite",
+            "fill_rule",
             "gradient_type",
             "start_point",
             "end_point",
             "highlight_length",
             "highlight_angle",
+            "gradient_scale",
+            "gradient_rotation",
             "colors",
             "opacity",
         ]
     } else if *ty == PrimType::GRADIENT_STROKE {
         &[
+            "composite",
             "gradient_type",
             "start_point",
             "end_point",
             "highlight_length",
             "highlight_angle",
+            "gradient_scale",
+            "gradient_rotation",
             "colors",
             "opacity",
             "width",
+            "line_cap",
+            "line_join",
+            "miter_limit",
         ]
     } else {
         &[]
     }
 }
 
-/// A stroke's Dashes group: the dashes and gaps added, then the Offset (AE
-/// keeps the group, empty, on a solid stroke). `id` is the stroke's own row.
-fn dashes_group(stage: &Stage, stroke: &PrimPath, id: &str) -> Node {
-    let mut attrs = bae_motion::shape_dash::dashes(stage, stroke);
-    if !attrs.is_empty() {
-        attrs.push("dash_offset");
+/// A stroke's Dashes (the ones added, then the Offset), Taper and Wave
+/// groups; `id` is the stroke's own row.
+fn stroke_groups(stage: &Stage, stroke: &PrimPath, id: &str) -> Vec<Node> {
+    let token = |attr: &str| {
+        stage
+            .prim(stroke)
+            .and_then(|v| query::static_value(&v, attr))
+            .and_then(|v| v.as_str().map(str::to_owned))
+    };
+    let mut dashes = bae_motion::shape_dash::dashes(stage, stroke);
+    if !dashes.is_empty() {
+        dashes.push("dash_offset");
     }
-    Node::Group {
-        id: format!("{id}#dashes"),
-        label: tr("Dashes").to_owned(),
+    let taper: &[&str] = if token("taper:units").as_deref() == Some("pixels") {
+        &[
+            "taper:units",
+            "taper:start_length_px",
+            "taper:end_length_px",
+        ]
+    } else {
+        &["taper:units", "taper:start_length", "taper:end_length"]
+    };
+    let widths = [
+        "taper:start_width",
+        "taper:end_width",
+        "taper:start_ease",
+        "taper:end_ease",
+    ];
+    let wave = [
+        "wave:amount",
+        "wave:units",
+        if token("wave:units").as_deref() == Some("cycles") {
+            "wave:cycles"
+        } else {
+            "wave:wavelength"
+        },
+        "wave:phase",
+    ];
+    let group = |key: &str, label: &str, attrs: Vec<&str>| Node::Group {
+        id: format!("{id}#{key}"),
+        label: tr(label).to_owned(),
         children: attrs
             .into_iter()
             .map(|a| prop(stage, stroke, a, false))
             .collect(),
-    }
+    };
+    vec![
+        group("dashes", "Dashes", dashes),
+        group("taper", "Taper", [taper, &widths].concat()),
+        group("wave", "Wave", wave.to_vec()),
+    ]
 }
 
 const SHAPE_TRANSFORM: &[&str] = &[
@@ -304,14 +358,17 @@ fn shape_nodes(stage: &Stage, parent: &PrimPath, layer: &PrimPath, out: &mut Vec
             // radial.
             let linear = query::static_value(&view, "gradient_type")
                 .is_some_and(|v| v.as_str() == Some("linear"));
+            // And a stroke's Miter Limit only with miter joins.
+            let mitred =
+                query::static_value(&view, "line_join").is_none_or(|v| v.as_str() == Some("miter"));
             for a in shape_item_attrs(&ty) {
-                if linear && a.starts_with("highlight_") {
+                if linear && a.starts_with("highlight_") || !mitred && *a == "miter_limit" {
                     continue;
                 }
                 children.push(prop(stage, &c, a, false));
             }
             if ty == PrimType::STROKE || ty == PrimType::GRADIENT_STROKE {
-                children.push(dashes_group(stage, &c, &id));
+                children.extend(stroke_groups(stage, &c, &id));
             }
         }
         out.push(Node::Group {

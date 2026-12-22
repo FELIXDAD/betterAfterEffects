@@ -16,6 +16,7 @@ use crate::paint::{
 };
 use crate::path::{point, reversed, to_bez_path};
 use crate::primitive::{Direction, EllipseShape, RectShape, StarShape, StarType};
+use crate::variable_stroke::{Taper, Wave, WaveLength, WidthProfile};
 
 /// A group transform (AE-SHP-029). Units as in AE: pixels, percent, degrees.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -553,6 +554,28 @@ impl Attrs<'_> {
             Some(Value::FloatList(l)) => l.clone(),
             _ => Vec::new(),
         };
+        let pixels = self.token("taper:units").as_deref() == Some("pixels");
+        let length = |percent: &str, px: &str| self.f64(if pixels { px } else { percent }, 0.0);
+        let profile = WidthProfile {
+            taper: Taper {
+                pixels,
+                start_length: length("taper:start_length", "taper:start_length_px"),
+                end_length: length("taper:end_length", "taper:end_length_px"),
+                start_width: self.f64("taper:start_width", 0.0),
+                end_width: self.f64("taper:end_width", 0.0),
+                start_ease: self.f64("taper:start_ease", 0.0),
+                end_ease: self.f64("taper:end_ease", 0.0),
+            },
+            wave: Wave {
+                amount: self.f64("wave:amount", 0.0),
+                length: if self.token("wave:units").as_deref() == Some("cycles") {
+                    WaveLength::Cycles(self.f64("wave:cycles", 10.0))
+                } else {
+                    WaveLength::Pixels(self.f64("wave:wavelength", 100.0))
+                },
+                phase: self.f64("wave:phase", 0.0),
+            },
+        };
         StrokeStyle {
             width: self.f64("width", 2.0),
             cap: LineCap::from_token(self.token("line_cap").as_deref().unwrap_or("butt")),
@@ -560,6 +583,7 @@ impl Attrs<'_> {
             miter_limit: self.f64("miter_limit", 4.0),
             dashes,
             dash_offset: self.f64("dash_offset", 0.0),
+            profile,
         }
     }
 
@@ -586,6 +610,11 @@ impl Attrs<'_> {
                 color_stops,
                 opacity_stops,
             )),
+            transform: {
+                let [x, y] = self.vec2("gradient_scale", [100.0, 100.0]);
+                Affine::rotate(self.f64("gradient_rotation", 0.0).to_radians())
+                    * Affine::scale_non_uniform(x / 100.0, y / 100.0)
+            },
         }
     }
 }

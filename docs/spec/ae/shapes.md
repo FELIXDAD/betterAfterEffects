@@ -371,7 +371,7 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
   | Line Join (线段连接) | enum | Miter Join | AE-SHP-019 | — | Lottie `lj` |
   | Miter Limit (尖角限制) | scalar | 4 | ≥ 1 (UNVERIFIED max) | × width | Lottie `ml` (static) / `ml2` (animated) |
   | Dashes (虚线) | group | empty | AE-SHP-020 | — | Lottie `d[]` |
-  | Taper (锥度（译名待核；帮助页作“椎体化”）) | group | no taper (lengths 0) | AE-SHP-021 | — | AE 17.1+ |
+  | Taper (锥度) | group | no taper (lengths 0) | AE-SHP-021 | — | AE 17.1+ |
   | Wave (波形) | group | no wave (Amount 0) | AE-SHP-022 | — | AE 17.1+ |
   - The stroke outline is computed in the stroke's own group space with the given width and then transformed by enclosing transforms (so group/layer scale scales the stroke width, non-uniform scale makes it anisotropic). A path's own group transform scales the path but not a stroke that sits outside that group.
   - Open paths get caps at both ends; closed paths get a join at the start vertex and no caps. Each sub-path of a compound path is stroked independently (no joins between sub-paths).
@@ -423,51 +423,47 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 ### AE-SHP-021 · Stroke taper (锥度)
 
 - **What it does:** Varies stroke width along the path so the stroke narrows toward its start and/or end, with easing.
-- **Exact semantics:**
-  | Parameter (中文) | Type | Default | Range | Units | Notes |
-  |---|---|---|---|---|---|
-  | Length Units (长度单位) | enum | UNVERIFIED (best understanding: Percentage) | Percentage (百分比) / Pixels (像素) (help-page labels; UI may read "Percent") | — | `ADBE Vector Taper Length Units` |
-  | Start Length (起始长度) | scalar | 0 | 0–100 % or ≥ 0 px | % of path length or px | `ADBE Vector Taper Start Length` |
-  | End Length (末端长度（译名待核）) | scalar | 0 | same | same | `ADBE Vector Taper End Length` |
-  | Start Width (起始宽度) | scalar | 0 (UNVERIFIED) | 0–100 (UNVERIFIED) | % of Stroke Width | `ADBE Vector Taper Start Width` |
-  | End Width (末端宽度（译名待核）) | scalar | 0 (UNVERIFIED) | 0–100 (UNVERIFIED) | % of Stroke Width | `ADBE Vector Taper End Width` |
-  | Start Ease (起始缓动) | scalar | 0 | UNVERIFIED (−100–100) | % | negative = pointy, 0 = linear, positive = rounder |
-  | End Ease (末端缓动（译名待核）) | scalar | 0 | same | % | |
-  - Width profile along arc length s of each open path (total length Ltot), UNVERIFIED reconstruction (Adobe documents only the qualitative behaviour):
+- **Exact semantics** (measured in AE 26.2.1 on 2026-12-22, a straight 260 px line and curves, corners and closed paths):
+  | Parameter (中文) | Default | Units | matchName |
+  |---|---|---|---|
+  | Length Units (长度单位): Percent (百分比) / Pixels (像素) | Percent | — | `ADBE Vector Taper Length Units` (1 / 2) |
+  | Start / End Length (起始长度 / 结束长度), Percent | 0 | % of the path | `ADBE Vector Taper Start Length` / `… End Length` |
+  | Start / End Length, Pixels | 0 | px of the group | `ADBE Vector Taper StartWidthPx` / `… EndWidthPx` (AE's own spelling) |
+  | Start / End Width (开始宽度 / 末端宽度) | 0 | % of Stroke Width | `ADBE Vector Taper Start Width` / `… End Width` |
+  | Start / End Ease (开始缓和 / 结束缓和) | 0 | −100–100 % | `ADBE Vector Taper Start Ease` / `… End Ease` |
+  - Only the two lengths of the chosen units show. The width at the distance `s` along a path of length `L`:
     ```
-    Ls = StartLength (Percent: StartLength/100*Ltot);  Le likewise
-    if Ls+Le > Ltot: scale both by Ltot/(Ls+Le)        // UNVERIFIED overlap handling
-    f(s) = 1
-    if s < Ls:          u = s/Ls;          f = lerp(StartWidth/100, 1, easeCurve(u, StartEase))
-    if s > Ltot - Le:   u = (Ltot-s)/Le;   f = lerp(EndWidth/100, 1, easeCurve(u, EndEase))
-    width(s) = StrokeWidth * f(s) * waveFactor(s)        // AE-SHP-021 × AE-SHP-022
-    easeCurve(u, 0) = u;  ease > 0 bows outward (rounder), ease < 0 bows inward (pointier)
+    width(s) = StrokeWidth * side(s, Ls, StartWidth, StartEase) * side(L - s, Le, EndWidth, EndEase) * wave(s)
+    side(d, length, w, e) = d >= length ? 1 : w + (1 - w) * ease(d / length, e)
+    ease(u, e): the cubic Bezier (0,0) (0,e) (1-e,1) (1,1) read at x = u;  e < 0: 1 - ease(1 - u, -e)
     ```
-  - Pixels units keep taper length constant while the path length changes (e.g. with Trim Paths); Percent is relative to the (trimmed) path length.
-  - Caps are applied at the tapered ends (a taper to 0 % with Round Cap ends in a point). Closed paths: taper starts/ends at vertex 0 (UNVERIFIED).
+  - Two tapers that overlap multiply; they are not made shorter. A length in pixels may be longer than the path. The distances count along the path as drawn (after Trim Paths), from its first vertex on a closed one, where both ends keep their own width.
+  - The edges slant with the width. Butt and Projecting Cap end square, Projecting as long as the end's half width and still tapering. A Round Cap is the circle both edges run into: `r * (sqrt(1 + k²) - k)` long for a half width `r` that narrows by `k` for each pixel. An end the other end's taper widens up to has a plain cap: that taper is over there. A miter join ends where the slanted edges meet.
+  - Dashes are cut from the tapered stroke: the taper runs along the whole path.
 - **Priority:** P1
 - **Owner:** bae-vector
-- **Notes:** Introduced in AE 17.1 (May 2020) as "tapered shape strokes" (public beta from April 2020: Adobe community "Feature Focus: Tapered Shape Strokes"). Also present on Gradient Stroke (UNVERIFIED). Adobe: tapered strokes cannot be imported from Illustrator. Source: https://helpx.adobe.com/after-effects/using/taper-shape-strokes.html Not representable in Lottie/bodymovin (taper is dropped on export); Illustrator variable-width strokes are not imported as taper. Implementation hint: build the outline by offsetting the path's arc-length-parameterised normal by ±width(s)/2 at adaptive samples, then fill; cache per (path hash, params).
+- **Notes:** Introduced in AE 17.1 (May 2020). Also on Gradient Stroke. Not representable in Lottie/bodymovin; Illustrator variable-width strokes are not imported as taper. Expressions: `taper.startLength`, `endLength`, `startWidth`, `endWidth`, `startEase`, `endEase`, `lengthUnits`. Source: https://helpx.adobe.com/after-effects/using/taper-shape-strokes.html
 
 ### AE-SHP-022 · Stroke wave (波形)
 
 - **What it does:** Modulates the stroke width periodically along the path, producing wavy or bead-like strokes.
-- **Exact semantics:**
-  | Parameter (中文) | Type | Default | Range | Units | Notes |
-  |---|---|---|---|---|---|
-  | Amount (数量) | scalar | 0 | 0–100 (UNVERIFIED) | % | `ADBE Vector Taper Wave Amount` |
-  | Units (单位) | enum | Pixels (UNVERIFIED) | Pixels (像素) / Cycles (周期) | — | `ADBE Vector Taper Wave Units` |
-  | Wavelength (波长) / Cycles (周期) | scalar | UNVERIFIED | > 0 | px, or count per path | label switches with Units; `ADBE Vector Taper Wavelength` |
-  | Phase (相位) | angle | 0 | any | degrees (UNVERIFIED) | `ADBE Vector Taper Wave Phase` |
-  - Width factor, UNVERIFIED reconstruction:
+- **Exact semantics** (measured in AE 26.2.1 on 2026-12-22):
+  | Parameter (中文) | Default | Units | matchName |
+  |---|---|---|---|
+  | Amount (数量) | 0 | % | `ADBE Vector Taper Wave Amount` |
+  | Units (单位): Pixels (像素) / Cycles (周期) | Pixels | — | `ADBE Vector Taper Wave Units` (1 / 2) |
+  | Wavelength (波长) | 100 | px | `ADBE Vector Taper Wavelength` |
+  | Cycles (环形) | 10 | waves along the path | `ADBE Vector Taper Wave Cycles` |
+  | Phase (相位) | 0 | degrees | `ADBE Vector Taper Wave Phase` |
+  - Only the one of Wavelength and Cycles the units choose shows.
     ```
-    λ = (Units == Pixels) ? Wavelength : Ltot / Cycles
-    waveFactor(s) = 1 - (Amount/100) * (0.5 - 0.5*cos(2π*s/λ + Phase))
+    λ = Pixels: Wavelength;  Cycles: L / Cycles
+    wave(s) = 1 - Amount/100 * (0.5 + 0.5 * cos(2π * (s + Phase/360 * L) / λ))
     ```
-    Cycles makes an integer number of waves fit a closed path seamlessly; Phase animates the wave along the path (Adobe example: Phase 0→360 over 4 s gives one full travel per 4 s, implying degrees).
+  - The wave is narrowest at the path's start. 360° of Phase moves it by the whole path, whatever the wavelength. It multiplies with the taper.
 - **Priority:** P2
 - **Owner:** bae-vector
-- **Notes:** Introduced together with Taper in AE 17.1 (May 2020). Adobe: with Units = Cycles the Wavelength property is relabelled Cycles and a value of 1 gives a single wave; Cycles suits closed paths (seamless), Pixels suits open paths. Not exported to Lottie. Combines multiplicatively with Taper (UNVERIFIED).
+- **Notes:** Introduced together with Taper in AE 17.1 (May 2020). Cycles suits closed paths (seamless), Pixels open ones. Not exported to Lottie. Expressions: `wave.amount`, `units`, `wavelength`, `phase`; AE has no name for Cycles there.
 
 ### AE-SHP-023 · Gradient Fill (渐变填充)
 
@@ -564,19 +560,19 @@ Conventions used in this file: coordinates are AE layer space (x right, y **down
 - **Owner:** bae-vector
 - **Notes:** Lottie `h` is percent (lottie-web multiplies by 0.01), `a` in degrees. lottie-web canvas uses `createRadialGradient(F, 0, S, r)`, SVG uses `fx/fy`. UNVERIFIED: AE clamps highlight to ±100 % and how AE renders |h| → 100 % (lottie-web clamps to 0.99 to avoid the degenerate cone). Vello `Gradient::new_two_point_radial(F, 0, S, r)`.
 
-### AE-SHP-063 · Gradient Scale and Rotation (渐变缩放和旋转（译名待核）)
+### AE-SHP-063 · Gradient Scale and Rotation (渐变比例和旋转)
 
 - **What it does:** Animatable Scale and Rotation properties on Gradient Fill and Gradient Stroke that stretch, squash and rotate the gradient independently of Start/End Point (e.g. elliptical radial gradients), added for Illustrator/SVG gradient fidelity.
-- **Exact semantics:**
-  | Parameter (中文) | Type | Default | Range | Units | Notes |
-  |---|---|---|---|---|---|
-  | Scale (缩放) | UNVERIFIED (best understanding: 2D, linked) | UNVERIFIED (best understanding: (100, 100)) | UNVERIFIED | % | gradient-space scale; matchName UNVERIFIED |
-  | Rotation (旋转) | angle | UNVERIFIED (best understanding: 0) | any | degrees | gradient-space rotation; matchName UNVERIFIED |
-  - Adobe documents only that they exist on all shape-layer gradients (native, converted Illustrator and imported SVG), combine with the existing gradient properties and are animatable. UNVERIFIED reconstruction: the gradient coordinate `t` (AE-SHP-027/028) is evaluated at `G⁻¹ · p`, where `G = T(Start) · R(Rotation) · S(Scale/100) · T(−Start)` (pivot at Start Point), so non-uniform Scale turns a radial gradient elliptical; SVG `gradientTransform` maps onto these plus Start/End.
-  - Defaults are identity, so files from earlier versions render unchanged.
+- **Exact semantics** (measured in AE 26.2.1 on 2026-12-22):
+  | Parameter (中文) | Default | Units | matchName |
+  |---|---|---|---|
+  | Scale (比例) | [100, 100] | % | `ADBE Vector Grad Scale` |
+  | Rotation (旋转) | 0 | degrees | `ADBE Vector Grad Rotation` |
+  - The whole gradient, Start and End Point included, is scaled and then turned about the origin of the group it is in (not about the Start Point): a point `p` of the group has the colour the gradient has at `(R(Rotation) · S(Scale))⁻¹ · p`. An uneven Scale makes a radial gradient elliptical.
+  - Defaults are identity, so files from earlier versions render unchanged. Expressions: `scale`, `rotation`.
 - **Priority:** P2 — new in AE 26.x; needed mainly for SVG/Illustrator import fidelity
 - **Owner:** bae-vector (+ bae-model)
-- **Notes:** Introduced in AE 26.x (public beta 26.0x8, October 2025; listed under "Improved Illustrator layer conversion" in Adobe's What's New for the 2026 releases). Not in the Lottie format (bake into Start/End where the transform is a similarity; otherwise export is lossy). Sources: https://helpx.adobe.com/after-effects/using/creating-shapes-masks.html ("use the Scale and Rotation properties to animate the gradient"), https://community.adobe.com/t5/after-effects-beta-discussions/new-vector-workflow-enhancements-in-after-effects-beta/td-p/15559138. Pivot, defaults, ranges, dimensionality and matchNames must be checked in AE 26.x before implementation.
+- **Notes:** Introduced in AE 26.x (listed under "Improved Illustrator layer conversion" in Adobe's What's New for the 2026 releases). Not in the Lottie format.
 
 ## Group transform
 
