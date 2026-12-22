@@ -92,7 +92,7 @@ pub struct LayerPanel {
     /// Legacy magnification: the part of a wheel notch not yet stepped.
     wheel_rest: f32,
     /// The picture's offset from centred, in points.
-    pan: egui::Vec2,
+    pub(crate) pan: egui::Vec2,
 }
 
 /// The newest stroke of `layer`'s Paint effect if it was made with `tool`
@@ -491,7 +491,7 @@ impl Panel for LayerPanel {
             } else {
                 self.roto.cancel_stroke();
             }
-            self.picture(ui, cx, area, &one, min, evaluated, &view);
+            self.picture(ui, cx, area, &one, min, evaluated, &view, panning);
             let frame = render::comp_rect(&view, one.width, one.height);
             let clip = ui.painter_at(area);
             crate::viewer::guides::paint_overlays(
@@ -637,7 +637,7 @@ impl LayerPanel {
             return true;
         }
         // The viewer's wheel rules (#571): one shared reading.
-        if let Some(pointer) = resp.hover_pos() {
+        if let Some(pointer) = crate::viewer::wheel_pos(ui, &resp, area) {
             let m = crate::viewer::Magnification::of(cx.resources);
             let w = crate::viewer::wheel(ui, m);
             let around = if m.follows_pointer(w.alt) {
@@ -667,9 +667,9 @@ impl LayerPanel {
         let tool = crate::tools::shared(cx.resources).lock().current();
         let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().text_edit_focused();
         let hand = tool == crate::tools::Tool::Hand || space;
-        if resp.dragged_by(egui::PointerButton::Middle)
-            || (hand && resp.dragged_by(egui::PointerButton::Primary))
-        {
+        let middle = crate::viewer::middle_drag(ui, ui.id().with("layer_middle"), area);
+        self.pan += crate::viewer::hand_pan(ui, middle);
+        if hand && resp.dragged_by(egui::PointerButton::Primary) {
             self.pan += crate::viewer::hand_pan(ui, resp.drag_delta());
         }
         if tool == crate::tools::Tool::Zoom
@@ -699,6 +699,7 @@ impl LayerPanel {
         min: DVec2,
         layer: &bae_anim::EvaluatedLayer,
         view: &View,
+        panning: bool,
     ) {
         let frame = render::comp_rect(view, one.width, one.height);
         let painter = ui.painter_at(area);
@@ -752,6 +753,8 @@ impl LayerPanel {
             Stroke::new(1.0, Color32::from_gray(90)),
             egui::StrokeKind::Outside,
         );
+        let tool = crate::tools::shared(cx.resources).lock().current();
+        let busy = panning || matches!(tool, crate::tools::Tool::Hand | crate::tools::Tool::Zoom);
         self.tracks.draw(
             ui,
             cx,
@@ -759,6 +762,7 @@ impl LayerPanel {
             view,
             min,
             &layer.path,
+            busy,
             |painter, lens, source, scale| {
                 let to_screen = |v: DVec2| {
                     lens.center()

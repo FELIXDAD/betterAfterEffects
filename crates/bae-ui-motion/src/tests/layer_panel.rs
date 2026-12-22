@@ -112,6 +112,109 @@ fn the_wheel_zooms_the_layer_picture() {
     assert_eq!(panel.zoom, Some(1.0));
 }
 
+/// Over a track point's regions and under a painting tool the wheel still
+/// zooms, and a middle drag and Space with a drag still pan; a plain drag
+/// moves the point.
+#[test]
+fn the_picture_zooms_and_pans_under_track_points_and_tools() {
+    use crate::tools::Tool;
+    let mut h = Harness::new();
+    let (comp, solid, _shape) = h.comp_with_layers();
+    {
+        let s = h.session();
+        let mut s = s.lock();
+        s.open_comp(&comp);
+        s.layer_panel = Some(solid.clone());
+    }
+    h.resources.insert(crate::tools::SharedTools::default());
+    let track = h.run(
+        "tracker.create",
+        serde_json::json!({"layer": solid, "center": [320.0, 180.0]}),
+    );
+    let track = bae_model::PrimPath::new(track.as_str().unwrap()).unwrap();
+    crate::tracker::show_for_test(&mut h.resources, track);
+    let button = |pos, button, pressed| Event::PointerButton {
+        pos,
+        button,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let key = |pressed| Event::Key {
+        key: egui::Key::Space,
+        physical_key: None,
+        pressed,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for tool in [
+        Tool::Selection,
+        Tool::Brush,
+        Tool::RotoBrush,
+        Tool::PuppetPosition,
+    ] {
+        crate::tools::shared(&h.resources).lock().set(tool);
+        let mut panel = LayerPanel::new(None);
+        h.frame("layer", &mut panel, Vec::new());
+        // The middle of the picture, where the point is, beside its cross.
+        let area = pos2(640.0, (800.0 - 28.0 - 22.0) / 2.0);
+        let at = area + egui::vec2(6.0, 0.0);
+        h.frame("layer", &mut panel, vec![Event::PointerMoved(at)]);
+        h.frame("layer", &mut panel, Vec::new());
+        let wheel = Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, 1.0),
+            modifiers: egui::Modifiers::NONE,
+            phase: egui::TouchPhase::Move,
+        };
+        h.frame("layer", &mut panel, vec![wheel]);
+        let zoom = panel.zoom.expect("the wheel zoomed");
+        assert!((zoom - 9.0 / 8.0).abs() < 1e-3, "{tool:?}: {zoom}");
+        let drag = |h: &Harness, panel: &mut LayerPanel, which| {
+            let to = at + egui::vec2(40.0, 24.0);
+            let before = panel.pan;
+            let mut sent = Vec::new();
+            for events in [
+                vec![Event::PointerMoved(at)],
+                vec![button(at, which, true)],
+                vec![Event::PointerMoved(at + egui::vec2(20.0, 12.0))],
+                vec![Event::PointerMoved(to)],
+                vec![button(to, which, false)],
+                Vec::new(),
+            ] {
+                sent.extend(h.frame("layer", panel, events).invocations);
+            }
+            (panel.pan - before, sent)
+        };
+        let (pan, sent) = drag(&h, &mut panel, PointerButton::Middle);
+        assert!(
+            (pan - egui::vec2(40.0, 24.0)).length() < 0.5,
+            "{tool:?}: {pan:?}"
+        );
+        assert!(sent.is_empty(), "{tool:?}: {sent:?}");
+        h.frame("layer", &mut panel, vec![key(true)]);
+        let (pan, sent) = drag(&h, &mut panel, PointerButton::Primary);
+        assert!(
+            (pan - egui::vec2(40.0, 24.0)).length() < 0.5,
+            "{tool:?}: {pan:?}"
+        );
+        assert!(sent.is_empty(), "{tool:?}: {sent:?}");
+        h.frame("layer", &mut panel, vec![key(false)]);
+        if tool == Tool::Selection {
+            panel.pan = egui::Vec2::ZERO;
+            panel.zoom = Some(1.0);
+            let (pan, sent) = drag(&h, &mut panel, PointerButton::Primary);
+            assert_eq!(pan, egui::Vec2::ZERO);
+            assert_eq!(sent.len(), 1, "one undo step: {sent:?}");
+            let edits = sent[0].params["edits"].as_array().unwrap();
+            assert_eq!(edits[0]["attr"], "feature_center");
+            assert_eq!(
+                edits[0]["value"]["value"],
+                serde_json::json!([360.0, 204.0])
+            );
+        }
+    }
+}
+
 /// Choose Grid and Guide Options in the Layer viewer: View ▸ Show Rulers acts
 /// on the focused Layer viewer (the Composition viewer keeps its own), and a
 /// guide dragged out of its top ruler belongs to the layer's source item.
