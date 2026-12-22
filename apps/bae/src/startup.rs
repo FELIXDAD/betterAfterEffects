@@ -77,7 +77,11 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         });
     }
     if !is_subcommand {
-        bae_ui_motion::register_preset_index(&mut app, dirs.data.join("Presets"));
+        bae_ui_motion::register_preset_index(
+            &mut app,
+            dirs.data.join("Presets"),
+            Box::new(bae_aex::ae_presets),
+        );
         bae_ui_motion::register_recent_presets(&mut app, dirs.state_file("recent-presets.json"));
     }
     let prefs = std::sync::Arc::new(if global.smoke_test.is_some() {
