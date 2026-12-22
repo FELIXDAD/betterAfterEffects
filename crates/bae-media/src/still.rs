@@ -911,7 +911,7 @@ fn exr_video<'a>(
 }
 
 pub(crate) fn decode_exr(path: &Path) -> Result<CpuFrame, MediaError> {
-    openexr::decode(path, open_file(path)?, None).map(|(frame, _)| frame)
+    openexr::decode(path, open_file(path)?, None, Vec::new()).map(|(frame, _)| frame)
 }
 
 pub(crate) fn decode_exr_gpu(
@@ -919,7 +919,7 @@ pub(crate) fn decode_exr_gpu(
     request: &FrameRequest,
     gpu: &crate::MediaGpu,
 ) -> Result<crate::GpuFrame, MediaError> {
-    decode_exr_gpu_from(path, open_file(path)?, request, gpu)
+    decode_exr_gpu_from(path, open_file(path)?, request, gpu, &mut Vec::new())
 }
 
 pub(crate) fn decode_exr_gpu_from(
@@ -927,9 +927,11 @@ pub(crate) fn decode_exr_gpu_from(
     reader: impl std::io::Read + std::io::Seek + Send,
     request: &FrameRequest,
     gpu: &crate::MediaGpu,
+    spare: &mut Vec<u8>,
 ) -> Result<crate::GpuFrame, MediaError> {
-    let (pixels, channels) = openexr::decode(path, reader, Some(gpu))?;
+    let (pixels, channels) = openexr::decode(path, reader, Some(gpu), std::mem::take(spare))?;
     let mut frame = gpu.upload(&pixels, request)?;
+    *spare = pixels.data;
     frame.channels = channels;
     Ok(frame)
 }

@@ -1266,13 +1266,22 @@ fn encode_in_steps(doc: &LoroDoc) {
 }
 
 /// A snapshot of `doc` made on a thread of its own while it is edited on
-/// another: encoded in small steps first ([`Sublayer::encode_ahead`]), so
-/// the export itself, which holds the document, has only the tables left.
-pub(crate) fn export_in_steps(doc: &LoroDoc) -> Result<Vec<u8>> {
-    encode_in_steps(doc);
+/// another: encoded in small steps ([`Sublayer::encode_ahead`]), and its
+/// tables written without holding it, so an edit never waits for long. With
+/// the version it holds.
+pub fn export_in_steps(doc: &LoroDoc) -> Result<(Vec<u8>, VersionVector)> {
+    let storage = |e: loro::LoroEncodeError| ModelError::Storage(e.to_string());
+    // Again when an edit was open between the last step and the export.
+    for _ in 0..16 {
+        encode_in_steps(doc);
+        if let Some(done) = doc.inner().export_snapshot_aside().map_err(storage)? {
+            return Ok(done);
+        }
+    }
     wait_for_edit(doc);
-    doc.export(ExportMode::Snapshot)
-        .map_err(|e| ModelError::Storage(e.to_string()))
+    let bytes = doc.export(ExportMode::Snapshot).map_err(storage)?;
+    let version = LoroDoc::decode_import_blob_meta(&bytes, false)?.partial_end_vv;
+    Ok((bytes, version))
 }
 
 fn validate_tree(children: &[PrimTree]) -> Result<()> {

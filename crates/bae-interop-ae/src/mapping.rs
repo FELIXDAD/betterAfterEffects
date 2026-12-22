@@ -125,6 +125,8 @@ const ANIMATOR: &str = "ADBE Text Animator Properties";
 const SELECTOR_ADVANCED: &str = "ADBE Text Range Advanced";
 const REPEATER: &str = "ADBE Vector Repeater Transform";
 const DASHES: &str = "ADBE Vector Stroke Dashes";
+const TAPER: &str = "ADBE Vector Stroke Taper";
+const WAVE: &str = "ADBE Vector Stroke Wave";
 
 // AE popup menus (1-based menu values).
 const LIGHT_FALLOFF: &[(i64, &str)] = &[(1, "none"), (2, "smooth"), (3, "inverse_square_clamped")];
@@ -170,6 +172,8 @@ const FILL_AND_STROKE: &[(i64, &str)] = &[
     (3, "all_strokes_over_all_fills"),
 ];
 const ANCHOR_GROUPING: &[(i64, &str)] = &[(1, "character"), (2, "word"), (3, "line"), (4, "all")];
+const TAPER_UNITS: &[(i64, &str)] = &[(1, "percent"), (2, "pixels")];
+const WAVE_UNITS: &[(i64, &str)] = &[(1, "pixels"), (2, "cycles")];
 const GRADIENT: &[(i64, &str)] = &[(1, "linear"), (2, "radial")];
 const STAR: &[(i64, &str)] = &[(1, "star"), (2, "polygon")];
 const TRIM: &[(i64, &str)] = &[(1, "simultaneously"), (2, "individually")];
@@ -964,7 +968,8 @@ pub static PROPERTIES: &[PropertyMap] = &[
         "miter_limit",
         Same,
     ),
-    // A stroke's dashes (absent until added).
+    // A stroke's dashes (absent until added), taper and wave. AE's own
+    // spelling: "StartWidthPx" is the Start Length in pixels.
     p(
         "Stroke",
         &[DASHES, "ADBE Vector Stroke Dash 1"],
@@ -1008,6 +1013,90 @@ pub static PROPERTIES: &[PropertyMap] = &[
         Same,
     ),
     p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Length Units"],
+        "taper:units",
+        Menu(TAPER_UNITS),
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Start Length"],
+        "taper:start_length",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper End Length"],
+        "taper:end_length",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper StartWidthPx"],
+        "taper:start_length_px",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper EndWidthPx"],
+        "taper:end_length_px",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Start Width"],
+        "taper:start_width",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper End Width"],
+        "taper:end_width",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper Start Ease"],
+        "taper:start_ease",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[TAPER, "ADBE Vector Taper End Ease"],
+        "taper:end_ease",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Amount"],
+        "wave:amount",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Units"],
+        "wave:units",
+        Menu(WAVE_UNITS),
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wavelength"],
+        "wave:wavelength",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Cycles"],
+        "wave:cycles",
+        Same,
+    ),
+    p(
+        "Stroke",
+        &[WAVE, "ADBE Vector Taper Wave Phase"],
+        "wave:phase",
+        Same,
+    ),
+    p(
         "GradientStroke",
         &[DASHES, "ADBE Vector Stroke Dash 1"],
         "dash_1",
@@ -1048,6 +1137,126 @@ pub static PROPERTIES: &[PropertyMap] = &[
         &[DASHES, "ADBE Vector Stroke Offset"],
         "dash_offset",
         Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Length Units"],
+        "taper:units",
+        Menu(TAPER_UNITS),
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Start Length"],
+        "taper:start_length",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper End Length"],
+        "taper:end_length",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper StartWidthPx"],
+        "taper:start_length_px",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper EndWidthPx"],
+        "taper:end_length_px",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Start Width"],
+        "taper:start_width",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper End Width"],
+        "taper:end_width",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper Start Ease"],
+        "taper:start_ease",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[TAPER, "ADBE Vector Taper End Ease"],
+        "taper:end_ease",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Amount"],
+        "wave:amount",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Units"],
+        "wave:units",
+        Menu(WAVE_UNITS),
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wavelength"],
+        "wave:wavelength",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Cycles"],
+        "wave:cycles",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &[WAVE, "ADBE Vector Taper Wave Phase"],
+        "wave:phase",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad Scale"],
+        "gradient_scale",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Grad Rotation"],
+        "gradient_rotation",
+        Same,
+    ),
+    p(
+        "GradientFill",
+        &["ADBE Vector Composite Order"],
+        "composite",
+        Menu(COMPOSITE),
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad Scale"],
+        "gradient_scale",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Grad Rotation"],
+        "gradient_rotation",
+        Same,
+    ),
+    p(
+        "GradientStroke",
+        &["ADBE Vector Composite Order"],
+        "composite",
+        Menu(COMPOSITE),
     ),
     // Path operators.
     p(

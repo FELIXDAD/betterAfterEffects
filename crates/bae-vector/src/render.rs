@@ -58,17 +58,16 @@ pub(crate) fn encode_item(
                 FillRule::EvenOdd => peniko::Fill::EvenOdd,
             };
             let brush = to_brush(&f.brush, f.opacity);
-            scene.fill(style, transform * f.transform, &brush, None, &f.path);
+            let at = transform * f.transform;
+            scene.fill(style, at, &brush, brush_transform(&f.brush), &f.path);
         }
         DrawItem::Stroke(s) => {
             let brush = to_brush(&s.brush, s.opacity);
-            scene.stroke(
-                &s.style.to_kurbo(),
-                transform * s.transform,
-                &brush,
-                None,
-                &s.path,
-            );
+            let (at, own) = (transform * s.transform, brush_transform(&s.brush));
+            match &s.outline {
+                Some(outline) => scene.fill(peniko::Fill::NonZero, at, &brush, own, outline),
+                None => scene.stroke(&s.style.to_kurbo(), at, &brush, own, &s.path),
+            }
         }
         DrawItem::Layer(l) => {
             scene.push_layer(
@@ -86,6 +85,17 @@ pub(crate) fn encode_item(
     }
 }
 
+/// A gradient's own Scale and Rotation; a linear one has them in its ends
+/// ([`Gradient::linear_ends`]).
+pub fn brush_transform(brush: &Brush) -> Option<Affine> {
+    match brush {
+        Brush::Gradient(g) if g.kind != GradientKind::Linear => {
+            (g.transform != Affine::IDENTITY).then_some(g.transform)
+        }
+        _ => None,
+    }
+}
+
 /// A paint brush as a peniko brush with `opacity` folded in.
 pub fn to_brush(brush: &Brush, opacity: f32) -> peniko::Brush {
     match brush {
@@ -96,7 +106,10 @@ pub fn to_brush(brush: &Brush, opacity: f32) -> peniko::Brush {
 
 fn to_gradient(g: &Gradient, opacity: f32) -> peniko::Gradient {
     let mut out = match g.kind {
-        GradientKind::Linear => peniko::Gradient::new_linear(g.start, g.end),
+        GradientKind::Linear => {
+            let (start, end) = g.linear_ends();
+            peniko::Gradient::new_linear(start, end)
+        }
         GradientKind::Radial {
             highlight_length,
             highlight_angle,
@@ -221,6 +234,7 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
         DrawItem::Fill(f) => {
             ctx.set_transform(transform * f.transform);
             ctx.set_paint(cpu_paint(to_brush(&f.brush, f.opacity)));
+            ctx.set_paint_transform(brush_transform(&f.brush).unwrap_or(Affine::IDENTITY));
             ctx.set_fill_rule(match f.rule {
                 FillRule::NonZero => peniko::Fill::NonZero,
                 FillRule::EvenOdd => peniko::Fill::EvenOdd,
@@ -230,8 +244,14 @@ fn draw_item_cpu(ctx: &mut vello_cpu::RenderContext, item: &DrawItem, transform:
         DrawItem::Stroke(s) => {
             ctx.set_transform(transform * s.transform);
             ctx.set_paint(cpu_paint(to_brush(&s.brush, s.opacity)));
-            ctx.set_stroke(s.style.to_kurbo());
-            ctx.stroke_path(&s.path);
+            ctx.set_paint_transform(brush_transform(&s.brush).unwrap_or(Affine::IDENTITY));
+            if let Some(outline) = &s.outline {
+                ctx.set_fill_rule(peniko::Fill::NonZero);
+                ctx.fill_path(outline);
+            } else {
+                ctx.set_stroke(s.style.to_kurbo());
+                ctx.stroke_path(&s.path);
+            }
         }
         DrawItem::Layer(l) => {
             ctx.set_transform(Affine::IDENTITY);

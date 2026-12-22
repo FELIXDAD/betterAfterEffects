@@ -83,6 +83,7 @@ fn scene() -> VectorScene {
                 kind: GradientKind::Linear,
                 start: Point::new(-80.0, 0.0),
                 end: Point::new(0.0, 0.0),
+                transform: kurbo::Affine::IDENTITY,
                 stops: vec![
                     GradientStop {
                         offset: 0.0,

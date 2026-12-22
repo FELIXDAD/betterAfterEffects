@@ -230,6 +230,14 @@ impl Prop {
         num(&self.sample(cx))
     }
 
+    /// A switch: a checkbox, or an expression's number.
+    fn on(&self, cx: &Cx<'_, '_>) -> bool {
+        match self.sample(cx) {
+            Value::Bool(on) => on,
+            other => num(&other) != 0.0,
+        }
+    }
+
     fn vec3(&self, cx: &Cx<'_, '_>) -> DVec3 {
         vec3(&self.sample(cx))
     }
@@ -574,9 +582,9 @@ fn compile_markers(stage: &Stage, owner: &PrimPath) -> Arc<[CompiledMarker]> {
 #[derive(Debug)]
 pub(crate) struct CompiledTextPath {
     pub(crate) mask: PrimPath,
-    pub(crate) reverse: bool,
-    pub(crate) perpendicular: bool,
-    pub(crate) force_alignment: bool,
+    pub(crate) reverse: Prop,
+    pub(crate) perpendicular: Prop,
+    pub(crate) force_alignment: Prop,
     pub(crate) first_margin: Prop,
     pub(crate) last_margin: Prop,
 }
@@ -584,7 +592,7 @@ pub(crate) struct CompiledTextPath {
 #[derive(Debug)]
 pub(crate) struct CompiledCamera {
     pub(crate) zoom: Prop,
-    pub(crate) depth_of_field: bool,
+    pub(crate) depth_of_field: Prop,
     pub(crate) focus_distance: Prop,
     pub(crate) aperture: Prop,
     pub(crate) blur_level: Prop,
@@ -600,9 +608,10 @@ pub(crate) struct CompiledCamera {
 
 impl CompiledCamera {
     /// Every animatable option.
-    fn props(&self) -> [&Prop; 12] {
+    fn props(&self) -> [&Prop; 13] {
         [
             &self.zoom,
+            &self.depth_of_field,
             &self.focus_distance,
             &self.aperture,
             &self.blur_level,
@@ -625,7 +634,7 @@ pub(crate) struct CompiledLight {
     pub(crate) color: Prop,
     pub(crate) cone_angle: Prop,
     pub(crate) cone_feather: Prop,
-    pub(crate) falloff: LightFalloff,
+    pub(crate) falloff: Prop,
     pub(crate) radius: Prop,
     pub(crate) falloff_distance: Prop,
     pub(crate) casts_shadows: bool,
@@ -1048,6 +1057,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 .and_then(|sv| setting_f64(&sv, &PrimType::COMP, c::PIXEL_ASPECT))
                 .unwrap_or(1.0),
         ),
+        // Text and shapes are drawn in square pixels whatever the comp's; a
+        // null or another layer without a source has the comp's (AE 26.2.1).
+        CompiledSource::None if matches!(kind, LayerKind::Text | LayerKind::Shape) => Some(1.0),
         CompiledSource::None => None,
     };
     let time_remap = setting_bool(v, lt, l::TIME_REMAP_ENABLED)
@@ -1107,7 +1119,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
 
     let camera = (kind == LayerKind::Camera).then(|| CompiledCamera {
         zoom: p(cam::ZOOM, Value::Float(1777.8)),
-        depth_of_field: setting_bool(v, lt, cam::DEPTH_OF_FIELD),
+        depth_of_field: p(cam::DEPTH_OF_FIELD, Value::Bool(false)),
         focus_distance: p(cam::FOCUS_DISTANCE, Value::Float(1777.8)),
         aperture: p(cam::APERTURE, Value::Float(25.3)),
         blur_level: p(cam::BLUR_LEVEL, Value::Float(100.0)),
@@ -1193,15 +1205,8 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
             options.push((a, p(a, d)));
         }
     }
-    match kind {
-        LayerKind::Camera => options.push((
-            cam::DEPTH_OF_FIELD,
-            p(cam::DEPTH_OF_FIELD, Value::Bool(false)),
-        )),
-        LayerKind::Light => {
-            options.push((li::CASTS_SHADOWS, p(li::CASTS_SHADOWS, Value::Bool(false))))
-        }
-        _ => {}
+    if kind == LayerKind::Light {
+        options.push((li::CASTS_SHADOWS, p(li::CASTS_SHADOWS, Value::Bool(false))));
     }
     let light = (kind == LayerKind::Light).then(|| CompiledLight {
         light_type: match setting_str(v, lt, li::TYPE).as_deref() {
@@ -1215,11 +1220,7 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         color: p(li::COLOR, Value::Color([1.0; 4])),
         cone_angle: p(li::CONE_ANGLE, Value::Float(90.0)),
         cone_feather: p(li::CONE_FEATHER, Value::Float(50.0)),
-        falloff: match setting_str(v, lt, li::FALLOFF).as_deref() {
-            Some("smooth") => LightFalloff::Smooth,
-            Some("inverse_square_clamped") => LightFalloff::InverseSquareClamped,
-            _ => LightFalloff::None,
-        },
+        falloff: p(li::FALLOFF, Value::Enum("none".into())),
         radius: p(li::RADIUS, Value::Float(500.0)),
         falloff_distance: p(li::FALLOFF_DISTANCE, Value::Float(500.0)),
         casts_shadows: setting_bool(v, lt, li::CASTS_SHADOWS),
@@ -1360,11 +1361,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
         .flatten()
         .map(|mask| CompiledTextPath {
             mask,
-            reverse: setting_bool(v, lt, l::TEXT_REVERSE_PATH),
-            perpendicular: setting(v, lt, l::TEXT_PERPENDICULAR_TO_PATH)
-                .and_then(|v| v.as_bool())
-                .unwrap_or(true),
-            force_alignment: setting_bool(v, lt, l::TEXT_FORCE_ALIGNMENT),
+            reverse: p(l::TEXT_REVERSE_PATH, Value::Bool(false)),
+            perpendicular: p(l::TEXT_PERPENDICULAR_TO_PATH, Value::Bool(true)),
+            force_alignment: p(l::TEXT_FORCE_ALIGNMENT, Value::Bool(false)),
             first_margin: p(l::TEXT_FIRST_MARGIN, Value::Float(0.0)),
             last_margin: p(l::TEXT_LAST_MARGIN, Value::Float(0.0)),
         });
@@ -2048,7 +2047,7 @@ impl CompiledComp {
                 out[i].camera = Some(CameraState {
                     two_node: layer.auto_orient == AutoOrient::Towards,
                     zoom: cm.zoom.f64(&cx),
-                    depth_of_field: cm.depth_of_field,
+                    depth_of_field: cm.depth_of_field.on(&cx),
                     focus_distance: cm.focus_distance.f64(&cx),
                     aperture: cm.aperture.f64(&cx),
                     blur_level: cm.blur_level.f64(&cx),
@@ -2076,7 +2075,11 @@ impl CompiledComp {
                     },
                     cone_angle: lg.cone_angle.f64(&cx),
                     cone_feather: lg.cone_feather.f64(&cx),
-                    falloff: lg.falloff,
+                    falloff: match lg.falloff.sample(&cx).as_str() {
+                        Some("smooth") => LightFalloff::Smooth,
+                        Some("inverse_square_clamped") => LightFalloff::InverseSquareClamped,
+                        _ => LightFalloff::None,
+                    },
                     radius: lg.radius.f64(&cx),
                     falloff_distance: lg.falloff_distance.f64(&cx),
                     casts_shadows: lg.casts_shadows,
@@ -3519,10 +3522,14 @@ impl CompiledLayer {
                 l::TIME_REMAP => self.time_remap.as_ref(),
                 l::AUDIO_LEVELS => self.audio_levels.as_ref(),
                 l::TEXT_SOURCE => self.text.as_ref(),
+                l::TEXT_REVERSE_PATH => self.text_path.as_ref().map(|t| &t.reverse),
+                l::TEXT_PERPENDICULAR_TO_PATH => self.text_path.as_ref().map(|t| &t.perpendicular),
+                l::TEXT_FORCE_ALIGNMENT => self.text_path.as_ref().map(|t| &t.force_alignment),
                 l::TEXT_FIRST_MARGIN => self.text_path.as_ref().map(|t| &t.first_margin),
                 l::TEXT_GROUPING_ALIGNMENT => self.text_alignment.as_ref(),
                 l::TEXT_LAST_MARGIN => self.text_path.as_ref().map(|t| &t.last_margin),
                 cam::ZOOM => self.camera.as_ref().map(|c| &c.zoom),
+                cam::DEPTH_OF_FIELD => self.camera.as_ref().map(|c| &c.depth_of_field),
                 cam::FOCUS_DISTANCE => self.camera.as_ref().map(|c| &c.focus_distance),
                 cam::APERTURE => self.camera.as_ref().map(|c| &c.aperture),
                 cam::BLUR_LEVEL => self.camera.as_ref().map(|c| &c.blur_level),
@@ -3540,6 +3547,7 @@ impl CompiledLayer {
                 li::COLOR => self.light.as_ref().map(|c| &c.color),
                 li::CONE_ANGLE => self.light.as_ref().map(|c| &c.cone_angle),
                 li::CONE_FEATHER => self.light.as_ref().map(|c| &c.cone_feather),
+                li::FALLOFF => self.light.as_ref().map(|c| &c.falloff),
                 li::RADIUS => self.light.as_ref().map(|c| &c.radius),
                 li::FALLOFF_DISTANCE => self.light.as_ref().map(|c| &c.falloff_distance),
                 li::SHADOW_DARKNESS => self.light.as_ref().map(|c| &c.shadow_darkness),
@@ -3654,6 +3662,9 @@ impl CompiledLayer {
         }
         self.options.iter().for_each(|(_, p)| visit(p));
         if let Some(t) = &self.text_path {
+            visit(&t.reverse);
+            visit(&t.perpendicular);
+            visit(&t.force_alignment);
             visit(&t.first_margin);
             visit(&t.last_margin);
         }
@@ -3664,6 +3675,7 @@ impl CompiledLayer {
                 &l.color,
                 &l.cone_angle,
                 &l.cone_feather,
+                &l.falloff,
                 &l.radius,
                 &l.falloff_distance,
                 &l.shadow_darkness,
@@ -3713,9 +3725,9 @@ impl CompiledLayer {
     pub(crate) fn text_path_at(&self, cx: &Cx<'_, '_>) -> Option<crate::TextPathOptions> {
         self.text_path.as_ref().map(|t| crate::TextPathOptions {
             mask: t.mask.clone(),
-            reverse: t.reverse,
-            perpendicular: t.perpendicular,
-            force_alignment: t.force_alignment,
+            reverse: t.reverse.on(cx),
+            perpendicular: t.perpendicular.on(cx),
+            force_alignment: t.force_alignment.on(cx),
             first_margin: t.first_margin.sample(cx).as_f64().unwrap_or(0.0),
             last_margin: t.last_margin.sample(cx).as_f64().unwrap_or(0.0),
         })

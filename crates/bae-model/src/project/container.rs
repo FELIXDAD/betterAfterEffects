@@ -179,16 +179,6 @@ impl ProjectDocs {
         matches!(&self.0, Place::File(_, Some(package)) if holds_files(package))
     }
 
-    /// The size of a document's snapshot in a single file (from its
-    /// directory).
-    pub fn size(&self, name: &str) -> Option<u64> {
-        let Place::File(_, Some(package)) = &self.0 else {
-            return None;
-        };
-        let i = package.index_for_name(name)?;
-        Some(package.by_index_data(i).ok()?.size())
-    }
-
     /// A document's snapshot; `None` if there is none of that name.
     pub fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, ProjectError> {
         match &mut self.0 {

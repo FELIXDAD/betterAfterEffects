@@ -2809,6 +2809,73 @@ fn keys_of_stretched_layers_are_where_ae_has_them() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_switch_keys.jsx: keyframes of switches, menus and whole numbers
+/// (camera Depth of Field and Iris Shape, a light's Falloff, text path
+/// options, a selector's Mode, Lock Dimensions and Random Seed) come in, with
+/// no report line, hold until the next key as in AE, and come back from
+/// BAE's own `.aep`.
+#[test]
+fn keyframes_of_switches_and_menus_are_aes() {
+    use bae_anim::LightFalloff;
+    fn check(r: &Run, report: &ImportReport) {
+        let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(dropped.is_empty(), "{dropped:#?}");
+        for (t, late) in [(0.5, false), (1.5, true)] {
+            let time = Time::from_seconds(t);
+            let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+            assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+            let layer = |name: &str| ec.layers.iter().find(|l| &*l.name == name).unwrap();
+            let camera = layer("camera").camera.as_ref().unwrap();
+            assert_eq!(camera.depth_of_field, late);
+            assert_eq!(camera.iris.shape, if late { 5 } else { 1 });
+            let light = layer("light").light.as_ref().unwrap();
+            let falloff = if late {
+                LightFalloff::InverseSquareClamped
+            } else {
+                LightFalloff::None
+            };
+            assert_eq!(light.falloff, falloff);
+            let text = layer("text");
+            let path = text.text_path.as_ref().unwrap();
+            assert_eq!(
+                (path.reverse, path.perpendicular, path.force_alignment),
+                (late, !late, late)
+            );
+            let selectors = &text.text_animators[0].children;
+            let get = |i: usize, attr: &str| selectors[i].get(attr).cloned();
+            let token = |i: usize| get(i, "mode").and_then(|v| v.as_str().map(str::to_owned));
+            let (range, wiggly) = if late {
+                ("subtract", "difference")
+            } else {
+                ("add", "intersect")
+            };
+            assert_eq!(token(0).as_deref(), Some(range));
+            assert_eq!(token(1).as_deref(), Some(wiggly));
+            assert_eq!(get(1, "lock_dimensions"), Some(Value::Bool(late)));
+            if late {
+                let seed = |i: usize| get(i, "random_seed").and_then(|v| v.as_f64());
+                assert_eq!((seed(0), seed(1)), (Some(8.0), Some(7.0)));
+            }
+        }
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "switch_keys");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("switch_keys"));
+    let bytes = bae_interop_ae::aep::encode(&doc, &defs).unwrap();
+    let keep = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from);
+    let dir = keep.clone().unwrap_or_else(tempdir);
+    let file = dir.join("switch_keys_bae.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if keep.is_none() {
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.
@@ -3219,4 +3286,80 @@ fn text_anchor_grouping_imports_and_round_trips() {
         }
     }
     assert_fresh_aep_round_trip("t39");
+}
+
+/// build_t40.jsx: a stroke's Taper and Wave, a gradient's Scale, Rotation and
+/// Composite, with keys and expressions. Nothing is reported, the values are
+/// AE's, an expression elsewhere reads them, and BAE's `.aep` brings each back.
+#[test]
+fn stroke_taper_and_wave_and_gradient_transform_round_trip() {
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t40");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    assert_eq!(report.of(EntryKind::Export).count(), 0, "{report:#?}");
+    let at = |t: f64| {
+        let time = Time::from_seconds(t);
+        let comp = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+        assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+        comp
+    };
+    let comps = [at(0.0), at(0.48)];
+    // At 0 s and 0.48 s, as AE 26.2.1 reads it (build_t40.jsx's return value).
+    for (layer, attr, want) in [
+        ("percent", "taper:start_length", [60.0, 79.2]),
+        ("percent", "taper:end_length", [30.0; 2]),
+        ("percent", "taper:start_width", [10.0; 2]),
+        ("percent", "taper:end_width", [20.0; 2]),
+        ("percent", "taper:start_ease", [50.0; 2]),
+        ("percent", "taper:end_ease", [-40.0; 2]),
+        ("percent", "wave:amount", [0.0, 24.0]),
+        ("percent", "wave:wavelength", [40.0; 2]),
+        ("percent", "wave:phase", [90.0; 2]),
+        ("pixels", "taper:start_length_px", [80.0; 2]),
+        ("pixels", "taper:end_length_px", [50.0; 2]),
+        ("pixels", "wave:amount", [60.0; 2]),
+        ("pixels", "wave:cycles", [3.0; 2]),
+        ("pixels", "gradient_rotation", [0.0, 43.2]),
+        ("fill", "gradient_rotation", [30.0; 2]),
+    ] {
+        for (comp, want) in comps.iter().zip(want) {
+            let got = paint_of(comp, layer).f64(attr).unwrap();
+            assert!(
+                (got - want).abs() < 1e-3,
+                "{layer} {attr}: {got}, AE {want}"
+            );
+        }
+    }
+    let later = &comps[1];
+    for (layer, attr, want) in [
+        ("pixels", "taper:units", Value::Enum("pixels".into())),
+        ("pixels", "wave:units", Value::Enum("cycles".into())),
+        ("pixels", "composite", Value::Enum("above".into())),
+        ("pixels", "gradient_scale", Value::Vec2([50.0, 200.0])),
+        ("fill", "composite", Value::Enum("above".into())),
+        ("fill", "gradient_scale", Value::Vec2([100.0, 124.0])),
+    ] {
+        assert_eq!(
+            paint_of(later, layer).attrs.get(attr),
+            Some(&want),
+            "{layer} {attr}"
+        );
+    }
+    let plain = later
+        .layers
+        .iter()
+        .find(|l| l.path.name() == "plain")
+        .unwrap();
+    assert!((plain.transform.rotation.z - 30_204_079.2).abs() < 1e-3);
+    assert_fresh_aep_round_trip("t40");
+}
+
+/// The evaluated paint of a shape layer of build_t40.jsx.
+fn paint_of<'c>(comp: &'c bae_anim::EvaluatedComp, layer: &str) -> &'c bae_anim::EvaluatedPrim {
+    let layer = comp.layers.iter().find(|l| l.path.name() == layer).unwrap();
+    layer
+        .contents
+        .iter()
+        .find(|c| c.path.name() == "Paint")
+        .unwrap()
 }

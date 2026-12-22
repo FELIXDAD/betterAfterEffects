@@ -365,7 +365,20 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "gradient_type" => "Type",
         "start_point" => "Start Point",
         "end_point" => "End Point",
-        // A stroke's Dashes.
+        // AE's Chinese UI says 比例 here, not 缩放.
+        "gradient_scale" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "比例".into(),
+                _ => "Scale".into(),
+            };
+        }
+        "gradient_rotation" => "Rotation",
+        "composite" => "Composite",
+        "fill_rule" => "Fill Rule",
+        "line_cap" => "Line Cap",
+        "line_join" => "Line Join",
+        "miter_limit" => "Miter Limit",
+        // A stroke's Dashes, Taper and Wave.
         "dash_1" => "Dash",
         "gap_1" => "Gap",
         "dash_2" => "Dash 2",
@@ -373,6 +386,24 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "dash_3" => "Dash 3",
         "gap_3" => "Gap 3",
         "dash_offset" => "Offset",
+        "taper:units" => "Length Units",
+        "taper:start_length" | "taper:start_length_px" => "Start Length",
+        "taper:end_length" | "taper:end_length_px" => "End Length",
+        "taper:start_width" => "Start Width",
+        "taper:end_width" => "End Width",
+        "taper:start_ease" => "Start Ease",
+        "taper:end_ease" => "End Ease",
+        "wave:amount" => "Amount",
+        "wave:units" => "Units",
+        "wave:wavelength" => "Wavelength",
+        // AE's Chinese UI: 环形 for the property, 周期 in the Units menu.
+        "wave:cycles" => {
+            return match bae_ui::i18n::lang() {
+                bae_ui::i18n::Lang::Zh => "环形".into(),
+                _ => "Cycles".into(),
+            };
+        }
+        "wave:phase" => "Phase",
         "highlight_length" => "Highlight Length",
         "highlight_angle" => "Highlight Angle",
         "colors" => "Colors",
@@ -493,14 +524,24 @@ fn suffix(attr: &str) -> &'static str {
         | "roundness"
         | "inner_roundness"
         | "outer_roundness"
-        | "text:grouping_alignment" => "%",
+        | "text:grouping_alignment"
+        | "gradient_scale"
+        | "taper:start_length"
+        | "taper:end_length"
+        | "taper:start_width"
+        | "taper:end_width"
+        | "taper:start_ease"
+        | "taper:end_ease"
+        | "wave:amount" => "%",
         "transform:rotation"
         | "transform:rotation_x"
         | "transform:rotation_y"
         | "transform:orientation"
         | "rotation"
         | "transform:skew"
-        | "transform:skew_axis" => "°",
+        | "transform:skew_axis"
+        | "gradient_rotation"
+        | "wave:phase" => "°",
         _ => "",
     }
 }

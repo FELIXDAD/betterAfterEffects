@@ -891,6 +891,7 @@ dependencies = [
  "bytemuck",
  "cpal",
  "exr",
+ "flate2",
  "half",
  "image",
  "libloading",
