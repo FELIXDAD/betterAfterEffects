@@ -2329,6 +2329,15 @@ impl DocSet for ProjectDocs<'_> {
         }
     }
 
+    fn document(&self, doc: &DocKey) -> Option<LoroDoc> {
+        match self.route(doc) {
+            Route::History => Some(self.history.doc.clone()),
+            Route::Stage(id) => Some(self.stage.sublayer(id)?.doc().clone()),
+            Route::Idle(line, id) => self.lines().document(&line, id).cloned(),
+            Route::Elsewhere => None,
+        }
+    }
+
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
         match self.route(doc) {
             Route::History => {

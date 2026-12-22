@@ -34,6 +34,13 @@ pub trait DocSet {
     fn export_updates(&self, doc: &DocKey, since: &VersionVector) -> Result<Vec<u8>, SyncError>;
     /// Full snapshot of `doc`, history included.
     fn export_snapshot(&self, doc: &DocKey) -> Result<Vec<u8>, SyncError>;
+    /// The Loro document of `doc` (a handle to it), for a snapshot exported on
+    /// another thread while it is edited ([`crate::Transport::send_snapshot_of`]).
+    /// The default, `None`: only [`export_snapshot`](Self::export_snapshot).
+    fn document(&self, doc: &DocKey) -> Option<LoroDoc> {
+        let _ = doc;
+        None
+    }
     /// Import updates or a snapshot of `doc`.
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError>;
 
@@ -91,6 +98,10 @@ impl DocSet for Stage {
 
     fn export_snapshot(&self, doc: &DocKey) -> Result<Vec<u8>, SyncError> {
         Ok(stage_layer(self, doc)?.export_snapshot()?)
+    }
+
+    fn document(&self, doc: &DocKey) -> Option<LoroDoc> {
+        Some(self.sublayer(doc.as_sublayer()?)?.doc().clone())
     }
 
     fn import(&mut self, doc: &DocKey, data: &[u8]) -> Result<Imported, SyncError> {
