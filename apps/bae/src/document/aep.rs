@@ -64,9 +64,19 @@ impl Document {
                     return Err(not_exported(&model).into());
                 }
                 if let Some(prev) = source {
-                    let result = aep::encode_edits(&prev.bytes, &prev.model, &model, &effects)?;
-                    anyhow::ensure!(result != prev.bytes, "no encoded AE change");
-                    result
+                    // The changes, put into the file as AE wrote it. Where
+                    // that cannot be done, the whole project anew: without
+                    // what BAE does not know of the file, but saved. A change
+                    // AE has nothing for leaves the file as it was.
+                    match aep::encode_edits(&prev.bytes, &prev.model, &model, &effects) {
+                        Ok(bytes) => bytes,
+                        Err(e) => {
+                            tracing::warn!(
+                                "the changes do not go into the AE file ({e}): written anew"
+                            );
+                            aep::encode(&model, &effects).map_err(not_writable)?
+                        }
+                    }
                 } else {
                     aep::encode(&model, &effects).map_err(not_writable)?
                 }
@@ -452,5 +462,53 @@ mod tests {
         doc.open(&aep).unwrap();
         doc.save().unwrap();
         assert!(std::fs::read(&aep).unwrap() == good);
+    }
+
+    /// A `.aep` of AE's, changed where AE's file and BAE's writing of it do
+    /// not line up (the orientation of a 3D layer, which AE writes and BAE
+    /// does not while it is 0), is saved all the same; so is a change that
+    /// has no place in an AE file.
+    #[test]
+    fn a_change_that_does_not_fit_the_ae_file_is_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Changed.aep");
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/t6.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        std::fs::write(&aep, bytes).unwrap();
+        let mut doc = Document::new(None);
+        bae_motion::register_commands(&mut doc.commands);
+        doc.open(&aep).unwrap();
+        let comps = bae_motion::query::comps(doc.stage());
+        let layers: Vec<_> = comps
+            .iter()
+            .flat_map(|c| doc.stage().children(&bae_motion::query::layers_folder(c)))
+            .collect();
+        let set = |path: &bae_model::PrimPath, attr: &str, value: serde_json::Value| {
+            Invocation::with_params(
+                "attr.set",
+                json!({"path": path.as_str(), "attr": attr, "value": value}),
+            )
+        };
+        let turned = json!({"type": "vec3", "value": [10.0, 20.0, 30.0]});
+        for layer in &layers {
+            let three_d = json!({"type": "bool", "value": true});
+            doc.run(&set(layer, "three_d", three_d));
+            doc.run(&set(layer, "transform:orientation", turned.clone()));
+        }
+        doc.save().unwrap();
+        doc.open(&aep).unwrap();
+        for layer in &layers {
+            let v = doc.stage().prim(layer).unwrap();
+            assert_eq!(
+                v.value("transform:orientation"),
+                Some(&bae_model::Value::Vec3([10.0, 20.0, 30.0])),
+                "{layer}"
+            );
+        }
     }
 }
