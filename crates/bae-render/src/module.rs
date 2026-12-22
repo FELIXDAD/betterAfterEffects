@@ -664,6 +664,7 @@ fn run(
             );
         }
     };
+    let _awake = bae_platform::KeepAwake::new("BAE renders a composition");
     let report = export_frames(
         &mut renderer,
         &mut evaluator,
