@@ -170,7 +170,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 
 ## What it opens
 
-- Projects　`.aep` `.bae` `.baez`
+- Projects　`.aep` `.bae` `.baez`, and Motion Graphics templates made in AE (`.mogrt`)
 - Scripts and extensions　`.jsx` `.jsxbin`　CEP panels
 - Plug-ins　`.aex` (Windows)　`.plugin` (Mac)
 - Video　`.mov` `.mp4` `.m4v` (ProRes, H.264, HEVC, QuickTime Animation); with the optional decoder component also AV1, VP9, CineForm, DNxHD, MXF, WMV and GIF
@@ -180,7 +180,7 @@ Besides the AE look there are BAE, VS Code, Codex, Claude Code, Dracula and Nord
 - Audio　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
 - Data　`.json` `.csv`
 
-Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / TIFF / EXR sequences, WAV, and AE scripts (`.jsx`) and Lottie (`.json`).
+Export: MP4 and MOV (H.264, HEVC, plus ProRes on the Mac), PNG / JPEG / TIFF / EXR sequences, WAV, and AE scripts (`.jsx`) and Lottie (`.json`).
 
 ## Install
 
@@ -206,6 +206,7 @@ On Windows, if you see "Windows protected your PC", click More info, then Run an
 
 - Saving `.aep` has only been checked with AE 2026: 159 real projects written again by BAE all open in it. Mesh warp data, 3D model layers, gradients in layer styles and a few more cannot be written yet, and BAE lists them before saving as an AE project.
 - Cineware and mocha shape are not supported; other third-party plug-ins are being checked one by one.
+- Some CC effects match AE only when AE is installed, because BAE then renders them with AE's own plug-ins. Without AE, BAE's own versions look noticeably different.
 - `wiggle()` and `random()` move by the same amount and at the same pace as in AE, but the exact value on a given frame differs.
 - Floating panels on Windows are still drawn inside the main window.
 - No Intel Mac or Linux builds yet.

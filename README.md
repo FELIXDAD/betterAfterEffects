@@ -170,7 +170,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 
 ## 能打开什么
 
-- 工程　`.aep` `.bae` `.baez`
+- 工程　`.aep` `.bae` `.baez`，还有 AE 做的动态图形模板 `.mogrt`
 - 脚本和扩展　`.jsx` `.jsxbin`　CEP 扩展面板
 - 插件　`.aex`（Windows）　`.plugin`（Mac）
 - 视频　`.mov` `.mp4` `.m4v`（ProRes、H.264、HEVC、QuickTime Animation）；装上解码组件还能读 AV1、VP9、CineForm、DNxHD、MXF、WMV、GIF
@@ -180,7 +180,7 @@ BAE 自带 MCP 接口。动图是 Claude 写的 MCP 调用从空工程一步步�
 - 声音　`.wav` `.aif` `.mp3` `.m4a` `.aac` `.flac`
 - 数据　`.json` `.csv`
 
-导出：MP4 和 MOV（H.264、HEVC，Mac 上还有 ProRes）、PNG / TIFF / EXR 序列、WAV，另外能导出 AE 脚本 `.jsx` 和 Lottie `.json`。
+导出：MP4 和 MOV（H.264、HEVC，Mac 上还有 ProRes）、PNG / JPEG / TIFF / EXR 序列、WAV，另外能导出 AE 脚本 `.jsx` 和 Lottie `.json`。
 
 ## 安装
 
@@ -208,6 +208,7 @@ Windows 上如果出现“Windows 已保护你的电脑”，点“更多信息�
 
 - 存回 `.aep` 只在 AE 2026 上验证过：159 个真实工程由 BAE 重新写出，全部能打开。网格变形的数据、3D 模型图层和图层样式里的渐变还写不进去，另存之前会列出来。
 - 不支持 Cineware 和 mocha shape，其他第三方插件还在一款一款地试。
+- 一部分 CC 效果要装了 AE 才和 AE 一样：BAE 直接用 AE 的插件来画。没装 AE 时用自带的，差别较大。
 - `wiggle()` 和 `random()` 晃动的幅度、快慢和 AE 一样，但同一帧的具体数值不同。
 - 浮动面板在 Windows 上还画在主窗口里，独立窗口目前只有 Mac 版。
 - 还没有 Intel Mac 和 Linux 的安装包。
