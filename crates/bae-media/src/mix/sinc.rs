@@ -35,6 +35,11 @@ impl Sinc {
         }
     }
 
+    /// Source frames it needs on either side of a position.
+    pub(super) fn reach(&self) -> usize {
+        self.radius
+    }
+
     pub(super) fn sample(&self, data: &[f32], channels: usize, pos: f64) -> [f32; 2] {
         let phase = (pos.fract() * Self::PHASES as f64) as usize;
         let width = self.radius * 2;
