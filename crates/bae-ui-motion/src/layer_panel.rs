@@ -15,6 +15,7 @@
 //! the layer's Paint effect (`paint.add_stroke`, one undo step) with the Paint
 //! and Brushes panels' settings; Alt/Option-click sets the Clone Stamp source.
 
+mod bar;
 mod liquify;
 pub(crate) mod roto;
 
@@ -93,6 +94,8 @@ pub struct LayerPanel {
     wheel_rest: f32,
     /// The picture's offset from centred, in points.
     pub(crate) pan: egui::Vec2,
+    /// The magnification being typed in the bar.
+    zoom_edit: Option<String>,
 }
 
 /// The newest stroke of `layer`'s Paint effect if it was made with `tool`
@@ -402,7 +405,7 @@ impl Panel for LayerPanel {
             self.pinned = shown_layer(&session);
         }
         let full = ui.available_rect_before_wrap();
-        let bar_h = 28.0;
+        let bar_h = bar::HEIGHT;
         let ruler_h = 22.0;
         use crate::tools::Group;
         let group = crate::tools::shared(cx.resources).current().group();
@@ -438,7 +441,11 @@ impl Panel for LayerPanel {
             .effects
             .iter()
             .position(|e| e.match_name == bae_vision::ROTO);
-        let span_h = if roto_index.is_some() { 44.0 } else { 0.0 };
+        let span_h = if roto_index.is_some() {
+            roto::TRACK_H
+        } else {
+            0.0
+        };
         let area = Rect::from_min_max(
             full.min,
             pos2(full.right(), full.bottom() - bar_h - ruler_h - span_h),
@@ -447,7 +454,8 @@ impl Panel for LayerPanel {
             pos2(full.left(), area.bottom()),
             pos2(full.right(), area.bottom() + ruler_h),
         );
-        let bar = Rect::from_min_max(pos2(full.left(), ruler.bottom() + span_h), full.max);
+        let bar_rect = Rect::from_min_max(pos2(full.left(), ruler.bottom() + span_h), full.max);
+        let mut mag = 1.0;
         // Choose Grid and Guide Options: this viewer's own; guides belong to
         // the layer's source item.
         let item = self.layer(&session).and_then(|l| {
@@ -511,7 +519,8 @@ impl Panel for LayerPanel {
             let aspect = self.display.aspect(cx.stage, source.as_ref());
             let size = vec2(one.width as f32 * aspect, one.height as f32);
             let panning = self.navigate(ui, cx, area, size);
-            let (mut view, _) = self.view(area, size, ui.ctx().pixels_per_point());
+            let (mut view, shown_mag) = self.view(area, size, ui.ctx().pixels_per_point());
+            mag = shown_mag;
             view.aspect = aspect;
             if !panning && roto_tool {
                 let tool = crate::tools::shared(cx.resources);
@@ -562,12 +571,39 @@ impl Panel for LayerPanel {
             }
         }
         self.liquify.update(ui, cx, &session);
-        if let Some(i) = roto_index {
+        let in_out = (evaluated.timing.in_point, evaluated.timing.out_point);
+        let names: Vec<String> = evaluated
+            .effects
+            .iter()
+            .map(|e| query::display_name_of(cx.stage, &e.path))
+            .collect();
+        let before = opts;
+        let freeze = roto_index.map(|i| {
+            let frozen = evaluated.effects[i]
+                .param(bae_vision::FROZEN)
+                .and_then(Value::as_prim_ref);
+            tr(if frozen.is_some() {
+                "Unfreeze"
+            } else {
+                "Freeze"
+            })
+        });
+        let drawn = self.bar(
+            ui, bar_rect, &info, time, &names, in_out, &mut opts, mag, freeze,
+        );
+        if let Some(edit) = drawn.edit {
+            trim(cx, &layer, edit);
+        }
+        if drawn.go_to_time {
+            crate::dialogs::go_to_time(cx, &session);
+        }
+        if let (Some(i), Some(slots)) = (roto_index, drawn.slots) {
             self.roto.span(
                 ui,
                 cx,
                 &session,
-                Rect::from_min_max(ruler.left_bottom(), bar.right_top()),
+                Rect::from_min_max(ruler.left_bottom(), bar_rect.right_top()),
+                slots,
                 evaluated,
                 &evaluated.effects[i],
                 &info,
@@ -579,17 +615,7 @@ impl Panel for LayerPanel {
         } else {
             self.roto.stop();
         }
-        let in_out = (evaluated.timing.in_point, evaluated.timing.out_point);
         if let Some(edit) = self.time_ruler(ui, &session, &info, ruler, time, in_out) {
-            trim(cx, &layer, edit);
-        }
-        let names: Vec<String> = evaluated
-            .effects
-            .iter()
-            .map(|e| query::display_name_of(cx.stage, &e.path))
-            .collect();
-        let before = opts;
-        if let Some(edit) = self.bar(ui, bar, &info, time, &names, in_out, &mut opts) {
             trim(cx, &layer, edit);
         }
         if opts != before {
@@ -1150,137 +1176,6 @@ impl LayerPanel {
             self.show = Show::Effect(paint);
         }
         true
-    }
-
-    /// The bar under the ruler; returns a trim the { or } button asked for.
-    #[allow(clippy::too_many_arguments)]
-    fn bar(
-        &mut self,
-        ui: &mut Ui,
-        bar: Rect,
-        info: &CompInfo,
-        time: Time,
-        effects: &[String],
-        (in_point, out_point): (Time, Time),
-        opts: &mut crate::viewer::guides::ViewOptions,
-    ) -> Option<Trim> {
-        ui.painter().rect_filled(bar, 0.0, color::PANEL);
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(bar.shrink2(vec2(6.0, 4.0)))
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        let ui = &mut child;
-        ui.spacing_mut().item_spacing.x = 6.0;
-        // Magnification (as in the Composition viewer).
-        let mags = crate::viewer::MAGNIFICATIONS;
-        let mut labels: Vec<String> = vec![tr("Fit").to_owned()];
-        labels.extend(mags.iter().map(|(_, label)| (*label).to_owned()));
-        let items: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let mut sel = match self.zoom {
-            None => 0,
-            Some(z) => mags
-                .iter()
-                .position(|(m, _)| (m - z).abs() < 1e-3)
-                .map_or(usize::MAX, |i| i + 1),
-        };
-        if widgets::dropdown(ui, "layer_mag", &mut sel, &items, 74.0)
-            .on_hover_text(tr("Magnification"))
-            .changed()
-        {
-            self.pan = egui::Vec2::ZERO;
-            self.zoom = (sel > 0).then(|| mags[sel - 1].0);
-        }
-        if let Some(z) = self
-            .zoom
-            .filter(|z| !mags.iter().any(|(m, _)| (m - z).abs() < 1e-3))
-        {
-            ui.label(
-                egui::RichText::new(format!("{:.1}%", z * 100.0))
-                    .font(theme::small())
-                    .color(color::TEXT),
-            );
-        }
-        // Choose grid and guide options (as in the Composition viewer).
-        crate::viewer::guides::options_button(ui, opts, false);
-        ui.label(
-            egui::RichText::new(tr("View:"))
-                .font(theme::small())
-                .color(color::TEXT),
-        );
-        let mut labels = vec![tr("None").to_owned(), tr("Masks").to_owned()];
-        labels.extend(effects.iter().cloned());
-        let items: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let mut i = match self.show {
-            Show::Nothing => 0,
-            Show::Masks => 1,
-            Show::Effect(k) => (k + 2).min(items.len() - 1),
-        };
-        if widgets::dropdown(ui, "layer_view", &mut i, &items, 110.0).changed() {
-            self.show = match i {
-                0 => Show::Nothing,
-                1 => Show::Masks,
-                k => Show::Effect(k - 2),
-            };
-        }
-        widgets::checkbox(ui, &mut self.render, tr("Render"));
-        ui.label(
-            egui::RichText::new(common::timecode(info, time))
-                .font(theme::body())
-                .color(color::ACCENT),
-        );
-        // Set In / Out Point to Current Time, each with its time, then the
-        // duration (the out point is exclusive; AE shows the last frame).
-        let mut out = None;
-        let frame = info.frame_duration();
-        let last = |out_point: Time, in_point: Time| {
-            if out_point > in_point + frame {
-                out_point - frame
-            } else {
-                in_point
-            }
-        };
-        let (shown_in, shown_out) = match self.trim {
-            Some((true, t)) => (t, last(out_point, t)),
-            Some((false, t)) => (in_point, last(t, in_point)),
-            None => (in_point, last(out_point, in_point)),
-        };
-        let readout = |ui: &mut Ui, text: String| {
-            ui.label(
-                egui::RichText::new(text)
-                    .font(theme::small())
-                    .color(color::TEXT),
-            );
-        };
-        for (glyph, tip, edit, shown) in [
-            (
-                "{",
-                "Set In Point to Current Time",
-                Trim::In(time),
-                shown_in,
-            ),
-            (
-                "}",
-                "Set Out Point to Current Time",
-                Trim::Out(time + frame),
-                shown_out,
-            ),
-        ] {
-            if ui
-                .add(egui::Button::new(egui::RichText::new(glyph).font(theme::body())).small())
-                .labeled(egui::WidgetType::Button, tr(tip))
-                .on_hover_text(tr(tip))
-                .clicked()
-            {
-                out = Some(edit);
-            }
-            readout(ui, common::timecode(info, shown));
-        }
-        readout(
-            ui,
-            format!("Δ {}", common::timecode(info, shown_out + frame - shown_in)),
-        );
-        out
     }
 }
 

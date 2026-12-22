@@ -1,5 +1,6 @@
 //! Layer viewer transport and the propagation track share the time ruler's
 //! comp coordinates. Stored strokes and span endpoints remain in layer time.
+use super::super::bar;
 use super::*;
 use bae_motion::roto::Bounds;
 use bae_vision::Span;
@@ -87,7 +88,8 @@ impl Brush {
         ui: &mut Ui,
         cx: &mut PanelContext<'_>,
         session: &SharedSession,
-        rect: Rect,
+        track: Rect,
+        slots: super::super::bar::RotoSlots,
         layer: &EvaluatedLayer,
         fx: &EvaluatedEffect,
         info: &CompInfo,
@@ -140,7 +142,6 @@ impl Brush {
         {
             self.progress = None;
         }
-        let track = Rect::from_min_size(rect.min, vec2(rect.width(), 17.));
         self.track(
             ui,
             cx,
@@ -155,13 +156,6 @@ impl Brush {
             lock.is_some(),
             frozen,
         );
-        let row = Rect::from_min_max(track.left_bottom(), rect.max);
-        let mut bar = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(row)
-                .layout(egui::Layout::right_to_left(egui::Align::Center)),
-        );
-        bar.spacing_mut().item_spacing.x = 3.;
         if let Some(Status::Failed(e)) = cx
             .resources
             .get::<vision_bake::Jobs>()
@@ -169,13 +163,12 @@ impl Brush {
         {
             self.message = e;
         }
-        // Reserve the freeze toggle before the scrollable controls. It must
-        // remain reachable in a narrow dock and with a different tool active.
-        if bar
-            .add_enabled(
-                !busy && (frozen || !spans.is_empty()),
-                egui::Button::new(tr(if frozen { "Unfreeze" } else { "Freeze" })).selected(frozen),
-            )
+        let text = tr(if frozen { "Unfreeze" } else { "Freeze" });
+        let can_freeze = !busy && (frozen || !spans.is_empty());
+        let freeze = dialog::enabled_ui(ui, can_freeze, |ui| {
+            bar::well_button(ui, slots.freeze, Icon::Freeze, text, frozen)
+        });
+        if freeze
             .on_hover_text(tr(if frozen {
                 "Unfreeze to edit strokes and spans"
             } else {
@@ -204,64 +197,59 @@ impl Brush {
                 return;
             }
         }
-        let controls = bar.available_rect_before_wrap();
-        let mut left = bar.new_child(
-            egui::UiBuilder::new()
-                .max_rect(controls)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        left.set_clip_rect(controls.intersect(ui.clip_rect()));
         let mut direction = self.play.then_some(Direction::Forward);
         self.play = false;
         let dt = info.frame_duration();
-        egui::ScrollArea::horizontal()
-            .id_salt("roto_controls")
-            .show(&mut left, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 3.;
-                    let mut step = |ui: &mut Ui, icon: &str, label: &str, offset: Time| {
-                        if button(ui, icon, label, !busy) {
-                            self.stop();
-                            seek(session, info, time + offset);
-                        }
-                    };
-                    step(ui, "|◀", "Previous Frame (1)", Time(-dt.0));
-                    step(ui, "▶|", "Next Frame (2)", dt);
-                    if self.run.is_some() {
-                        if button(ui, "■", "Stop Propagation", true) {
-                            self.stop();
-                        }
-                    } else {
-                        for (symbol, label, d) in [
-                            ("◀", "Propagate Backward", Direction::Backward),
-                            ("▶", "Propagate Forward", Direction::Forward),
-                            ("↔", "Propagate Both Directions", Direction::Both),
-                        ] {
-                            if button(ui, symbol, label, current.is_some() && lock.is_none()) {
-                                direction = Some(d);
-                            }
-                        }
-                    }
-                    ui.separator();
-                    if button(
-                        ui,
-                        "◆+",
-                        "New Base Frame",
-                        lock.is_none() && current.is_none_or(|s| s.base != layer.layer_time),
-                    ) {
-                        self.stop();
-                        self.pending_base = if self.pending_base.is_some() {
-                            None
-                        } else {
-                            Some((layer.path.clone(), layer.layer_time))
-                        };
-                        crate::tools::shared(cx.resources)
-                            .lock()
-                            .set(Tool::RotoBrush);
-                    }
-                    self.view_buttons(ui);
-                });
-            });
+        let mut views = bar::slot_ui(ui, slots.views);
+        self.view_buttons(&mut views);
+        let mut keys = bar::slot_ui(ui, slots.transport);
+        let ui_keys = &mut keys;
+        for (icon, label, offset) in [
+            (Icon::PrevFrame, "Previous Frame (1)", Time(-dt.0)),
+            (Icon::NextFrame, "Next Frame (2)", dt),
+        ] {
+            if button(ui_keys, icon, label, !busy) {
+                self.stop();
+                seek(session, info, time + offset);
+            }
+        }
+        crate::viewer::bar::divider(ui_keys);
+        // The three directions; Stop takes the middle one's place.
+        let free = current.is_some() && lock.is_none();
+        if self.run.is_some() {
+            ui_keys.add_space(22.0);
+            if button(ui_keys, Icon::Stop, "Stop Propagation", true) {
+                self.stop();
+            }
+            ui_keys.add_space(22.0);
+        } else {
+            for (icon, label, d) in [
+                (
+                    Icon::PlayBackward,
+                    "Propagate Backward",
+                    Direction::Backward,
+                ),
+                (Icon::PlayBoth, "Propagate Both Directions", Direction::Both),
+                (Icon::Play, "Propagate Forward", Direction::Forward),
+            ] {
+                if button(ui_keys, icon, label, free) {
+                    direction = Some(d);
+                }
+            }
+        }
+        crate::viewer::bar::divider(ui_keys);
+        let new_base = lock.is_none() && current.is_none_or(|s| s.base != layer.layer_time);
+        if button(ui_keys, Icon::KeyframeAdd, "New Base Frame", new_base) {
+            self.stop();
+            self.pending_base = if self.pending_base.is_some() {
+                None
+            } else {
+                Some((layer.path.clone(), layer.layer_time))
+            };
+            crate::tools::shared(cx.resources)
+                .lock()
+                .set(Tool::RotoBrush);
+        }
         if let Some(reason) = lock
             .or_else(|| {
                 self.pending_base
@@ -270,7 +258,7 @@ impl Brush {
             })
             .or_else(|| (!self.message.is_empty()).then_some(self.message.as_str()))
         {
-            let banner = Rect::from_min_size(rect.min - vec2(0., 42.), vec2(rect.width(), 20.));
+            let banner = Rect::from_min_size(track.min - vec2(0., 42.), vec2(track.width(), 20.));
             let painter = ui.painter_at(banner);
             painter.rect_filled(banner, 0., Color32::from_rgb(62, 65, 109));
             painter.text(
@@ -481,11 +469,8 @@ impl Brush {
     }
 }
 
-fn button(ui: &mut Ui, icon: &str, label: &str, enabled: bool) -> bool {
-    ui.add_enabled(enabled, egui::Button::new(icon))
-        .labeled(egui::WidgetType::Button, tr(label))
-        .on_hover_text(tr(label))
-        .clicked()
+fn button(ui: &mut Ui, icon: Icon, label: &str, enabled: bool) -> bool {
+    bar::icon(ui, icon, tr(label), enabled, false)
 }
 
 #[cfg(test)]

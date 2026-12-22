@@ -4875,8 +4875,8 @@ fn brush_drag_in_the_layer_panel_paints_one_stroke() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    // The 640 × 360 solid at 100 %, centred in the 1280 × 750 picture area.
-    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    // The 640 × 360 solid at 100 %, centred in the 1280 × 730 picture area.
+    let at = |x: f32, y: f32| pos2(320.0 + x, 185.0 + y);
     let mut r = PanelRequests::default();
     for (i, (x, y)) in [
         (10.0, 10.0),
@@ -4949,8 +4949,8 @@ fn puppet_pins_go_on_in_the_layer_panel() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    // The 640 × 360 solid at 100 %, centred in the 1280 × 750 picture area.
-    let at = pos2(320.0 + 100.0, 195.0 + 50.0);
+    // The 640 × 360 solid at 100 %, centred in the 1280 × 730 picture area.
+    let at = pos2(320.0 + 100.0, 185.0 + 50.0);
     let mut r = PanelRequests::default();
     for press in [None, Some(true), Some(false)] {
         let mut evs = Vec::new();
@@ -4990,8 +4990,8 @@ fn shift_continues_the_last_stroke_and_command_sizes_the_brush() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    // The 640 × 360 solid at 100 %, centred in the 1280 × 750 picture area.
-    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    // The 640 × 360 solid at 100 %, centred in the 1280 × 730 picture area.
+    let at = |x: f32, y: f32| pos2(320.0 + x, 185.0 + y);
     let drag = |h: &mut Harness, panel: &mut crate::layer_panel::LayerPanel, from, to, m| {
         let mut r = PanelRequests::default();
         for (i, p) in [from, from, to, to].into_iter().enumerate() {
@@ -5061,7 +5061,7 @@ fn paint_tool_modifiers_erase_sample_and_move_the_clone_source() {
     }
     let mut panel = crate::layer_panel::LayerPanel::new(None);
     h.frame("layer", &mut panel, Vec::new());
-    let at = |x: f32, y: f32| pos2(320.0 + x, 195.0 + y);
+    let at = |x: f32, y: f32| pos2(320.0 + x, 185.0 + y);
     let drag = |h: &mut Harness, panel: &mut crate::layer_panel::LayerPanel, from, to, m| {
         let mut r = PanelRequests::default();
         for (i, p) in [from, from, to, to].into_iter().enumerate() {
