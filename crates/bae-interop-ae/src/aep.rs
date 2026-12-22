@@ -1381,13 +1381,17 @@ impl<'a> Reader<'a> {
                 children.push(container(trackers::FOLDER, trackers));
             }
         }
-        // Effects: points are a fraction of the layer's size (its source's,
-        // or the comp's for text and shape layers).
+        // Effects: points are a fraction of the size of the image they work on
+        // (the source's, or the comp's: text, shapes and collapsed layers).
         if let Some(parade) = list
             .list_child(b"tdgp")
             .and_then(|root| root.group_item("ADBE Effect Parade"))
         {
-            let (w, h) = source_size.unwrap_or(comp_size);
+            let (w, h) = source_size
+                .filter(|_| {
+                    !bae_model::effect::effects_in_comp_space(info.kind, info.flags.collapse)
+                })
+                .unwrap_or(comp_size);
             let fx = Effects {
                 types: &self.param_types,
                 defs: &self.pseudo,
@@ -1993,7 +1997,9 @@ impl Reader<'_> {
                 .map(|f| (f.width, f.height))
                 .or(src.size)
         });
-        Some([source, source.or(it.size)])
+        let own = source
+            .filter(|_| !bae_model::effect::effects_in_comp_space(info.kind, info.flags.collapse));
+        Some([source, own.or(it.size)])
     }
 
     /// A pre-comp layer's values for its comp's published properties
