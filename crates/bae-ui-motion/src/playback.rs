@@ -1445,6 +1445,16 @@ impl PlaybackPreview {
         self.shown.as_ref().map(|s| s.time)
     }
 
+    /// The frames asked for now.
+    #[cfg(test)]
+    pub(crate) fn asked_for(&self) -> Vec<Time> {
+        let state = self.shared.state.lock().unwrap();
+        state
+            .demand
+            .as_ref()
+            .map_or_else(Vec::new, |d| d.times.clone())
+    }
+
     /// The worker's state, for a test that times out waiting for a frame.
     #[cfg(test)]
     pub(crate) fn debug_state(&self) -> String {

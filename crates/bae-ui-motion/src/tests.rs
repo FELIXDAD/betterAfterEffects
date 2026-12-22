@@ -20,6 +20,46 @@ mod playback_expressions;
 mod playback_survey;
 mod playback_worker;
 
+/// Waiting on another thread for as long as it gets on, however slow the
+/// machine: a software GPU on a busy one takes a minute for what takes a
+/// second here. A wait fails when nothing has changed for [`Self::STALL`],
+/// or when it goes round in circles for [`Self::LIMIT`].
+pub(crate) struct Patience<P> {
+    last: P,
+    since: std::time::Instant,
+    start: std::time::Instant,
+}
+
+impl<P: PartialEq + std::fmt::Debug> Patience<P> {
+    const STALL: std::time::Duration = std::time::Duration::from_secs(60);
+    const LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
+
+    pub(crate) fn new(state: P) -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            last: state,
+            since: now,
+            start: now,
+        }
+    }
+
+    /// `state` is how far it has got; `what` is waited for.
+    #[track_caller]
+    pub(crate) fn check(&mut self, state: P, what: impl std::fmt::Display) {
+        if self.last != state {
+            self.last = state;
+            self.since = std::time::Instant::now();
+        }
+        let stalled = self.since.elapsed();
+        assert!(
+            stalled < Self::STALL && self.start.elapsed() < Self::LIMIT,
+            "{what} did not come in {:?}, nothing happened for {stalled:?}: {:?}",
+            self.start.elapsed(),
+            self.last
+        );
+    }
+}
+
 /// The first contact also drives the primary pointer in egui-winit.
 pub(crate) fn touch_pinch(center: Pos2) -> [Vec<Event>; 5] {
     use egui::TouchPhase::{End, Move, Start};

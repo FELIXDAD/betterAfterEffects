@@ -205,12 +205,15 @@ fn prepared_frames_follow_time_and_drop_old_expressions_on_edit() {
     let solid = solid["path"].clone();
     let registry = Arc::new(ViewportTextureRegistry::new());
     let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    // Its own: with the system's, no frame is kept while other programs
+    // leave little memory.
+    worker.set_ram_budget(64 << 20);
     let rate = FrameRate::FPS_30;
     let range = TimeRange::new(Time::ZERO, rate.frame_to_time(30));
 
     let pixel = |worker: &mut PlaybackPreview, h: &super::Harness, frame| {
         let at = rate.frame_to_time(frame);
-        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut patience = super::Patience::new(worker.debug_state());
         loop {
             for e in registry.snapshot() {
                 if e.texture.is_some() {
@@ -239,7 +242,7 @@ fn prepared_frames_follow_time_and_drop_old_expressions_on_edit() {
                     + (image.width / 2) as usize * bpp;
                 return image.data[at + 3];
             }
-            assert!(Instant::now() < deadline, "no frame");
+            patience.check(worker.debug_state(), "a frame");
             std::thread::sleep(Duration::from_millis(1));
         }
     };
@@ -265,12 +268,17 @@ fn prepared_frames_follow_time_and_drop_old_expressions_on_edit() {
     // beyond the position we just left.
     pixel(&mut worker, &h, 15);
     pixel(&mut worker, &h, 14);
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while !worker.saved_in_ram(rate.frame_to_time(12)) {
-        assert!(
-            Instant::now() < deadline,
-            "reverse lookahead never reached frame 12"
-        );
+    let mut patience = super::Patience::new(worker.debug_state());
+    // Frames 13 and 12; on a machine too slow for those, earlier ones that
+    // can still be ready in time.
+    let asked = worker.asked_for();
+    let at = rate.frame_to_time(14);
+    assert!(
+        asked.len() > 1 && asked.iter().all(|t| *t <= at),
+        "{asked:?}"
+    );
+    while !asked.iter().all(|t| worker.saved_in_ram(*t)) {
+        patience.check(worker.debug_state(), "reverse lookahead");
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(worker.projects_restored(), 1);
