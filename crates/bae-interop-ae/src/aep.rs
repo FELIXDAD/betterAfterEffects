@@ -20,9 +20,8 @@
 //! (paths, modes, settings, feather,
 //! opacity, expansion, keys), and effects (instances, names, switches,
 //! parameter values and keyframes, layer parameters, expressions) and paint
-//! strokes. What is not read yet (gradient midpoints, other effects' custom data, essential
-//! properties…)
-//! is listed in the report, never guessed.
+//! strokes. What is not read yet (gradient midpoints, other effects' custom data, Essential
+//! Graphics groups and comments …) is listed in the report, never guessed.
 
 use std::collections::{HashMap, HashSet};
 
@@ -1876,6 +1875,8 @@ struct Controller {
     path: Vec<(Option<u32>, String)>,
 }
 
+/// The property that holds a media layer's replacement.
+const MEDIA: &str = "ADBE Layer Source Alternate";
 /// AE's "no index" in a property path.
 const NO_INDEX: u64 = 0xFFFF_FFFF;
 
@@ -2013,7 +2014,11 @@ impl Controller {
             }
             "ADBE Effect Parade" => {
                 let fx = child("effects", self.path.get(1)?.0?)?;
-                let (_, key) = param_key(&self.path.get(2)?.1)?;
+                // A parameter, or one of the Compositing Options.
+                let key = match at(2)? {
+                    "ADBE Effect Built In Params" => plain(2)?,
+                    param => param_key(param)?.1,
+                };
                 Some((format!("{layer_path}/effects/{fx}"), key))
             }
             "ADBE Mask Parade" => {
@@ -2022,6 +2027,24 @@ impl Controller {
                     format!("{layer_path}/masks/{mask}"),
                     names::encode_names(&mns(2)),
                 ))
+            }
+            // Shape contents: an item of an item …, then its property.
+            "ADBE Root Vectors Group" => {
+                let (mut item, mut path) = (tree, layer_path);
+                let mut i = 1;
+                while let Some((Some(n), _)) = self.path.get(i) {
+                    item = nth(item, "contents", *n)?;
+                    path = format!("{path}/contents/{}", item.name);
+                    i += 1;
+                    if at(i) == Some("ADBE Vectors Group") {
+                        i += 1;
+                    }
+                }
+                Some((path, plain(i)?))
+            }
+            // Replaceable media: what the layer shows.
+            "ADBE Source Options Group" if at(1) == Some(MEDIA) => {
+                Some((layer_path, "source".to_owned()))
             }
             _ if self.path.iter().all(|(i, _)| i.is_none()) => {
                 Some((layer_path, names::encode_names(&mns(0))))
@@ -2087,7 +2110,10 @@ impl Reader<'_> {
         let Some(group) = root.children.get(at + 2).filter(|c| c.is_list(b"tdgp")) else {
             return;
         };
+        // Replacements: each media property's project item (`blsi`), in order.
+        let mut media = group.children.iter().filter(|c| c.is(b"blsi"));
         for (k, (mn, c)) in items(group).into_iter().enumerate() {
+            let item = (mn == MEDIA).then(|| media.next()).flatten();
             let Some(ctrl) = ids
                 .get(k)
                 .and_then(|id| controllers.iter().find(|c| c.uuid == *id))
@@ -2112,7 +2138,13 @@ impl Reader<'_> {
                         [f64::from(w), f64::from(h), f64::from(h)]
                     })
                 });
-            let value = if c.is_list(b"btds") {
+            let value = if let Some(id) = item {
+                Fields(id.data)
+                    .u32(0)
+                    .and_then(|id| self.item(id))
+                    .and_then(|i| bae_model::PrimPath::new(&i.path).ok())
+                    .map(|p| AttrSpec::with_value(Value::PrimRef(p)))
+            } else if c.is_list(b"btds") {
                 source_text(c, cx.clock, cx.layer, cx.path, report)
             } else if let Some(t) = self.param_types.get(&mn) {
                 // An effect parameter.

@@ -10,7 +10,8 @@
 //! are unique in the whole list. A pre-comp layer overrides a property with
 //! the attribute `essential:<property prim name>` (value, keys and
 //! expression in the layer's time); without an opinion the comp's own value
-//! applies.
+//! applies. A property can be a footage or pre-comp layer's `source` (AE's
+//! replaceable media): the override names other footage or another comp.
 
 use crate::path::PrimPath;
 use crate::prim::PrimType;
