@@ -2876,6 +2876,107 @@ fn keyframes_of_switches_and_menus_are_aes() {
     }
 }
 
+/// build_point_speed.jsx: anchor points and effect points with eased
+/// keyframes, on sources and comps whose width is not their height, move as in
+/// AE (it keeps their speeds as fractions of the height), also from BAE's own
+/// `.aep`. Values from AE.
+#[test]
+fn eased_anchor_and_effect_points_move_as_in_ae() {
+    fn check(r: &Run, report: &ImportReport) {
+        let layers = |name: &str| {
+            let folder = report.comps.iter().find_map(|c| {
+                let layers = c.child("layers").unwrap();
+                r.stage
+                    .children(&layers)
+                    .into_iter()
+                    .find(|l| r.value(l.as_str(), "name") == Some(Value::String(name.to_owned())))
+            });
+            folder.unwrap_or_else(|| panic!("no layer {name}"))
+        };
+        let effect = |layer: &str, n: usize| {
+            let effects = layers(layer).child("effects").unwrap();
+            r.stage.children(&effects)[n].clone()
+        };
+        const ANCHOR: &str = "transform:anchor_point";
+        let cases = [
+            (
+                layers("wide"),
+                ANCHOR,
+                50.0,
+                [66.8957560193889, 34.029959377425, 0.0],
+                [122.624598490661, 69.4269907796787, 0.0],
+            ),
+            (
+                effect("wide", 0),
+                "param:0001",
+                100.0,
+                [89.7165023678538, 42.4291255919634, 0.0],
+                [202.64185318612, 70.66046329653, 0.0],
+            ),
+            (
+                effect("wide", 1),
+                "param:0001",
+                40.0,
+                [32.5500161257999, 29.0200064503199, 43.5300096754799],
+                [91.418579097492, 52.5674316389968, 78.8511474584952],
+            ),
+            (
+                layers("tall"),
+                ANCHOR,
+                200.0,
+                [29.2504338970897, 116.252169485449, 24.0630423713621],
+                [73.5150993859042, 337.575496929521, 79.3938742323802],
+            ),
+            // AE shows 100 here, yet moves the point by 100 heights a second
+            // (text and shape layers only).
+            (
+                effect("text", 0),
+                "param:0001",
+                20_000.0,
+                [136.842689924393, 78.4213449621964, 0.0],
+                [140.750574942162, 80.375287471081, 0.0],
+            ),
+        ];
+        for (prim, attr, speed, early, late) in cases {
+            let spec = r.stage.prim(&prim).unwrap().attr(attr).cloned().unwrap();
+            let first = spec.keyframes.values().next().unwrap();
+            assert!(
+                (first.ease_out[0].speed - speed).abs() < 1e-6,
+                "{prim} {attr}: speed {}, want {speed}",
+                first.ease_out[0].speed
+            );
+            for (t, ae) in [(0.25, early), (0.6, late)] {
+                let time = Time::from_seconds(t);
+                let v = bae_anim::evaluate_attribute(&r.stage, &prim, attr, time).unwrap();
+                let got = match v {
+                    Value::Vec2([x, y]) => [x, y, 0.0],
+                    Value::Vec3(p) => p,
+                    other => panic!("{other:?}"),
+                };
+                assert!(
+                    got.iter().zip(ae).all(|(g, a)| (g - a).abs() < 0.02),
+                    "{prim} {attr} at {t}: {got:?}, AE {ae:?}"
+                );
+            }
+        }
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "point_speed");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("point_speed"));
+    let dir = tempdir();
+    let file = dir.join("point_speed_bae.aep");
+    std::fs::write(&file, bae_interop_ae::aep::encode(&doc, &defs).unwrap()).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if let Some(keep) = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from) {
+        std::fs::copy(&file, keep.join("point_speed_bae.aep")).unwrap();
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.

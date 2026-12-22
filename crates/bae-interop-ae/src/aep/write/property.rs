@@ -292,7 +292,8 @@ impl Chunks {
                     for (i, ease) in eases.iter().take(n).enumerate() {
                         let at = if spatial { 24 } else { 8 + 8 * dims };
                         let pos = at + 8 * (2 * side * n + i);
-                        double(&mut key, pos, ease.speed / unit(i));
+                        // A point's: a fraction of the height.
+                        double(&mut key, pos, ease.speed / unit(i + usize::from(spatial)));
                         double(&mut key, pos + n * 8, ease.influence / 100.);
                     }
                 }
