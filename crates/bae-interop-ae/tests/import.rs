@@ -324,6 +324,31 @@ fn mock_project_reports_missing_footage_and_unknown_effects() {
     assert_eq!(again.folder.as_str(), "/demo_aep_2");
 }
 
+/// Cineware's effect keeps its data like any effect BAE does not have, but the
+/// report does not mention it.
+#[test]
+fn cineware_is_kept_and_not_reported() {
+    let text = std::fs::read_to_string(golden("mock-project.bae-interchange.json")).unwrap();
+    let dir = std::env::temp_dir().join(format!("bae-cineware-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("cineware.bae-interchange.json");
+    std::fs::write(&path, text.replace("Pseudo/my_ctrl", "CINEMA 4D Effect")).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&path);
+    std::fs::remove_dir_all(dir).unwrap();
+    let effects: Vec<_> = report.of(EntryKind::Effect).collect();
+    assert!(
+        !effects.iter().any(|e| e.what.contains("CINEMA 4D")),
+        "{effects:?}"
+    );
+    let effect = "/demo_aep/Main_Comp/layers/Red_Solid_1/effects/My_Controls";
+    assert_eq!(
+        r.value(effect, "match_name"),
+        Some(Value::String("CINEMA 4D Effect".into()))
+    );
+    assert!(r.value(effect, "param:0002").is_some());
+}
+
 /// A pseudo effect that brings its definition (from the project or preset)
 /// imports as an effect BAE knows: values typed by it, nothing reported.
 #[test]

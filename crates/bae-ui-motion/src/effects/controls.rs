@@ -506,7 +506,11 @@ pub(crate) fn show(
                 // Missing effect (plugin not installed): values stay untouched.
                 ui.horizontal(|ui| {
                     ui.add_space(24.0);
-                    ui.colored_label(color::TEXT_DISABLED, tr("Missing effect"));
+                    let text = match bae_model::effect::left_out(&match_name) {
+                        Some(name) => tr("BAE does not support {name}").replace("{name}", name),
+                        None => tr("Missing effect").to_owned(),
+                    };
+                    ui.colored_label(color::TEXT_DISABLED, text);
                 });
             }
         }

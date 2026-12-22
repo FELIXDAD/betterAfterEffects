@@ -50,6 +50,16 @@ pub fn is_pseudo(match_name: &str) -> bool {
     match_name.starts_with("Pseudo/")
 }
 
+/// The product whose effect `match_name` names, if BAE leaves it out on
+/// purpose. Its plug-in is not read, and nothing warns that it is missing:
+/// only Effect Controls says so. An instance keeps its data like any effect
+/// BAE does not have.
+///
+/// Cineware renders Cinema 4D files with Maxon's own programs.
+pub fn left_out(match_name: &str) -> Option<&'static str> {
+    (match_name == "CINEMA 4D Effect").then_some("Cineware")
+}
+
 /// Parameter kinds (AE `PF_Param_*` superset).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
