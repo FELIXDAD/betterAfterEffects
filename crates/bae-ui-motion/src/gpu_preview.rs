@@ -975,11 +975,7 @@ impl GpuPreview {
                     return None;
                 }
             };
-            let took = began.elapsed();
-            // (Tests: not because the machine is slow or busy.)
-            #[cfg(test)]
-            let took = took.min(self.slower);
-            if took > HEAVY {
+            if self.holds_up(began.elapsed()) {
                 self.heavy = Some(comp.get().path.clone());
             }
             if let Some(elapsed) = self.engine.render_time.take() {
@@ -1428,7 +1424,15 @@ impl GpuPreview {
     /// made, or the background renderer did.
     fn is_heavy(&self, comp: &bae_model::PrimPath) -> bool {
         self.heavy.as_ref() == Some(comp)
-            || self.playback.frame_work(comp).is_some_and(|w| w > HEAVY)
+            || (self.playback.frame_work(comp)).is_some_and(|work| self.holds_up(work))
+    }
+
+    /// Whether `work` is too long for this thread.
+    fn holds_up(&self, work: std::time::Duration) -> bool {
+        // (Tests: not because the machine is slow or busy.)
+        #[cfg(test)]
+        let work = work.min(self.slower);
+        work > HEAVY
     }
 
     /// [`comp_may_wait`] for `comp`, again only when it, the project or
