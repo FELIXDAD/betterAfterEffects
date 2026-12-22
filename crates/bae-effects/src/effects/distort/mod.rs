@@ -3,6 +3,7 @@
 mod catalog;
 mod reach;
 pub(crate) mod warps;
+mod wave_noise;
 
 use crate::{Builtin, EffectTarget, TargetEffect, common, gpu, params::Params, rust_builtin};
 use bae_gpu::wgpu;
@@ -336,7 +337,8 @@ impl Effect for Distortion {
     }
 }
 
-const UNIFORM_SIZE: usize = 368 + 64 * BLUR_SAMPLES;
+const NOISE_AT: usize = 368 + 64 * BLUR_SAMPLES;
+const UNIFORM_SIZE: usize = NOISE_AT + 4 * 256;
 // Indexed by Kind. Each entry compiles only the sampling functions it uses.
 const COLORS: [&str; 13] = [
     "transform_color",
@@ -449,6 +451,15 @@ impl Distortion {
                 w.f32(at, v.x as f32).f32(at + 4, v.y as f32);
             } else {
                 w.f32(at, p.f(param.id) as f32);
+            }
+        }
+        if self.kind == Kind::WaveWarp {
+            let cycle = 2. * p.f(3).max(1.) * params.scale;
+            let step = (2048. / cycle * 65536.).round() / 65536.;
+            w.f32(64 + 16 * 3 + 4, step as f32);
+            let table = wave_noise::table(p.popup(1) == 9);
+            for (i, v) in table.iter().enumerate() {
+                w.f32(NOISE_AT + 4 * i, *v);
             }
         }
         if self.kind == Kind::PowerPin {

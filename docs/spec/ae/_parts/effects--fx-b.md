@@ -987,19 +987,20 @@ Effect-category name: Distort (扭曲). Conventions as stated at the start of th
   - Wave Type enum: 1 Sine (正弦), 2 Square (正方形), 3 Triangle (三角形), 4 Sawtooth (锯齿), 5 Circle (圆形), 6 Semicircle (半圆形), 7 Uncircle (逆圆形), 8 Noise (杂色), 9 Smooth Noise (平滑杂色)（zh 译名待核）.
   - Pinning enum: 1 None (无), 2 All Edges (全部边缘), 3 Center (中心), [4 separator], 5 Left Edge, 6 Top Edge, 7 Right Edge, 8 Bottom Edge, [9 separator], 10 Horizontal Edges, 11 Vertical Edges（zh 译名待核）.
 
+  Measured in AE 26.2.1 on 2026-12-22 (displacements of 32-bpc ramps; eight directions, six phases, five widths):
+
   ```
   θ = radians(direction)
   dir  = (sin θ, -cos θ)                 // travel direction, y down
   perp = (cos θ,  sin θ)                 // displacement axis (transverse wave); θ=90° → vertical displacement
-  u = dot(p - layer_centre, dir) / width                 // UNVERIFIED origin (layer centre vs layer origin)
-  φ = 2π * (u - speed * t) + radians(phase)              // t = layer-local seconds; wave moves along +dir
-  w(φ) by type, period 2π, range −1…1:
-     Sine: -sin(φ)     // help: phase 0° = midpoint of downward slope, 90° = bottom of trough (sign UNVERIFIED in y-down)
-     Square: sign(-sin φ);  Triangle: triangle wave;  Sawtooth: ramp
-     Circle/Semicircle/Uncircle: circular-arc profiles (exact shapes UNVERIFIED)
-     Noise / Smooth Noise: random per-wavelength values (random, smoothly interpolated for Smooth Noise), seeded per layer (UNVERIFIED)
-  d = height * w(φ) * pin_weight(p)       // pin_weight → 0 at pinned edges/centre, linear ramp (UNVERIFIED)
-  out(p) = sample(in, p - d * perp)
+  step = floor(dot(p, dir) * r - speed * t * 2048 + phase)      // 2048 steps a cycle; a cycle is 2 * width pixels
+         r = 1024 / width, rounded to 1/65536; phase in degrees: one step each, so 360° is not a cycle
+         p from the layer's top left: the right and the top edge of each sample (2, 4 or 6 a side by Antialiasing)
+  w(step) in -1…1: Sine -sin; Square, Triangle, Sawtooth, Circle, Semicircle, Uncircle as in warp.wgsl
+     Noise: the same 256 numbers for every instance, 8 steps each (wave_noise.rs)
+     Smooth Noise: those through a Gaussian of 3.71 numbers
+  d = height * w * pin_weight(p), rounded down to a sample
+  out(p) = the samples of in at p + d * perp, averaged
   ```
   - The auto-animation is a function of layer time, so the effect is deterministic per frame and loops every `1/|speed|` seconds when Phase is constant.
 - **Priority:** P1 — common for flags, water lines, wobbly text.

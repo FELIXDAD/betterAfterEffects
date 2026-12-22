@@ -21,7 +21,7 @@ impl Distortion {
         let drawn = match self.kind {
             Kind::TurbulentDisplace => ink.grown(turbulence(p) + 0.25),
             Kind::WaveWarp => {
-                let height = p.f(2).abs() * scale * if p.popup(1) == 9 { 0.35 } else { 1. };
+                let height = p.f(2).abs() * scale * if p.popup(1) == 9 { 0.4 } else { 1. };
                 let along = DVec2::from_angle(p.f(4).to_radians()).abs();
                 ink.grown(along * height + 0.5)
             }
