@@ -12,6 +12,9 @@
 //! drawn disabled.
 
 mod expression_preview;
+mod skins;
+
+pub use skins::{EXPORT_SKIN, IMPORT_SKIN};
 
 use bae_prefs::schema::{self, Item, Kind, PAGES, Pref, Style};
 use bae_prefs::{Preferences, parse_timecode};
@@ -113,25 +116,25 @@ pub fn register(app: &mut bae_app::AppBuilder) {
     let _ = app.register(ACTION, bindings);
 }
 
-/// The displayed swatch for a label in this palette.
+/// The displayed swatch for a label in this palette: a color left at AE's
+/// value shows the skin's own (`theme::default_label_color`).
 pub fn label_color(prefs: &Preferences, index: usize) -> Color32 {
     if index == 0 || prefs.label_color_is_default(index) {
-        crate::theme::LABELS
-            .get(index)
-            .unwrap_or(&crate::theme::LABELS[0])
-            .1
+        crate::theme::default_label_color(index)
     } else {
         let [r, g, b] = prefs.label_color(index);
         Color32::from_rgb(r, g, b)
     }
 }
 
-/// Applies the preferences the UI shell draws with: label colors and names
-/// (Labels page) and the color theme (Appearance). Call at startup and after OK.
-/// A label color left at AE's value is drawn as measured on screen in AE
-/// (`theme::LABELS`); a changed one is drawn as chosen.
+/// Applies the preferences the UI shell draws with: the skin and color theme
+/// (Appearance), label colors and names (Labels page). Call at startup and
+/// after OK. A label color left at AE's value is drawn in the skin's color
+/// for it (the Adobe skin: as measured on screen in AE, `theme::LABELS`); a
+/// changed one is drawn as chosen.
 pub fn apply(prefs: &Preferences) {
     use bae_prefs::keys;
+    crate::theme::set_skin(crate::skin::selected(prefs));
     crate::theme::set_label_colors(std::array::from_fn(|i| label_color(prefs, i)));
     crate::theme::set_label_names(std::array::from_fn(|i| {
         let name = prefs.label_name(i);
@@ -355,6 +358,8 @@ pub struct SettingsDialog {
     /// Inside a line of several dropdowns: each fits its options instead of
     /// the usual 220 pt, so the line stays inside its box.
     fit_dropdowns: bool,
+    /// A custom skin's color being picked: the skin before, for Cancel.
+    skin_edit: Option<skins::SkinEdit>,
 }
 
 impl SettingsDialog {
@@ -435,6 +440,7 @@ impl SettingsDialog {
         self.confirm_reset = false;
         self.save_theme_name = None;
         self.display_changed = false;
+        self.skin_edit = None;
         self.lang_at_open = Some((
             crate::i18n::lang(),
             current.str(bae_prefs::keys::LANGUAGE).to_owned(),
@@ -831,7 +837,14 @@ impl SettingsDialog {
     }
 
     fn pref(&mut self, ui: &mut Ui, p: &'static Pref) {
-        let enabled = !p.unsupported && self.draft.enabled(p);
+        if p.key == bae_prefs::keys::SKIN {
+            self.skin_control(ui);
+            return;
+        }
+        // Color Theme is the Adobe skin's (other skins have their own shades).
+        let adobe = p.key != bae_prefs::keys::COLOR_THEME
+            || self.draft.str(bae_prefs::keys::SKIN) == crate::skin::ADOBE;
+        let enabled = !p.unsupported && self.draft.enabled(p) && adobe;
         ui.add_enabled_ui(enabled, |ui| {
             ui.horizontal(|ui| {
                 if p.indent {
@@ -1172,17 +1185,12 @@ fn theme_card(ui: &mut Ui, id: &str, name: &str, selected: bool) -> bool {
     let resp = resp.labeled_toggle(egui::WidgetType::RadioButton, name, selected);
     let p = ui.painter();
     let pic = egui::Rect::from_min_size(rect.min, vec2(rect.width(), 52.0));
-    p.rect_filled(pic, 3.0, bg);
-    p.rect_filled(
-        egui::Rect::from_min_size(pic.min + vec2(8.0, 10.0), vec2(48.0, 4.0)),
-        1.0,
-        fg,
-    );
-    p.rect_filled(
-        egui::Rect::from_min_size(pic.min + vec2(8.0, 20.0), vec2(64.0, 4.0)),
-        1.0,
-        fg,
-    );
+    // The theme's own grays, whatever skin draws the dialog.
+    crate::theme::paint_true_color(p, pic.shrink(1.0), bg);
+    for (y, w) in [(10.0, 48.0), (20.0, 64.0)] {
+        let bar = egui::Rect::from_min_size(pic.min + vec2(8.0, y), vec2(w, 4.0));
+        crate::theme::paint_true_color(p, bar, fg);
+    }
     let stroke = if selected {
         egui::Stroke::new(2.0, color::ACCENT)
     } else {

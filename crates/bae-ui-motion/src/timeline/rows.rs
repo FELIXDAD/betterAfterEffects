@@ -333,9 +333,9 @@ impl TimelinePanel {
                                 pos2(name_rect.right(), rect.bottom() - 1.0),
                             ),
                             0.0,
-                            color::TEXT,
+                            color::NAME_FIELD,
                         );
-                        color::PANEL_DARK_TEXT
+                        color::NAME_TEXT
                     } else {
                         color::TEXT_STRONG
                     };

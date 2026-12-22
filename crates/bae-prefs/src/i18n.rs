@@ -29,10 +29,12 @@ mod tests {
     fn text_defaults_have_chinese() {
         // Every free-text default that is a word (not empty, not a path or
         // timecode) is translated, so the Chinese UI never shows it in English.
+        // The skin is an id; the dialog shows the skin's own name.
         for p in crate::schema::all() {
             if let (crate::Kind::Text, crate::DefaultValue::Str(v)) = (p.kind, p.default)
                 && !v.is_empty()
                 && !p.key.starts_with("labels.label_name_")
+                && p.key != crate::keys::SKIN
             {
                 assert!(super::zh(v).is_some(), "{}: no Chinese for {v:?}", p.key);
             }

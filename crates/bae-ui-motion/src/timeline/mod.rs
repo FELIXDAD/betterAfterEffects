@@ -2210,7 +2210,7 @@ impl TimelinePanel {
             }
         }
         let x = axis.x(now);
-        p.vline(x, cti_body.y_range(), Stroke::new(1.0, color::ACCENT));
+        p.vline(x, cti_body.y_range(), Stroke::new(1.0, color::PLAYHEAD));
 
         let switches_x = [Column::Switches, Column::Modes]
             .into_iter()

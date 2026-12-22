@@ -549,7 +549,8 @@ const TREE_ICON: f32 = 35.5;
 const TREE_NAME: f32 = 48.0;
 const TREE_INDENT: f32 = 24.0;
 /// The light row of a layer whose groups are not picked; its text is dark.
-const TREE_ROOT_SELECTED: Color32 = Color32::from_rgb(0xb0, 0xb0, 0xb0);
+/// AE 26's light field behind a selected item's name (skins recolor it).
+const TREE_ROOT_SELECTED: Color32 = color::NAME_FIELD;
 const TREE_ROOT_ICON: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 /// From the tree's well to the next section's rule (with the rule's 4).
 const TREE_GAP: f32 = 7.0;
@@ -1302,8 +1303,13 @@ fn tree_row(
     let mut icon_color = color::ICON;
     if row.group.is_none() && selected {
         p.rect_filled(highlight, 3.0, TREE_ROOT_SELECTED);
-        text = color::PANEL_DARK_TEXT;
-        icon_color = TREE_ROOT_ICON;
+        text = color::NAME_TEXT;
+        // AE's dim icon on its light field; a skin's field may be dark.
+        icon_color = if bae_ui::theme::active_skin().is_some() {
+            color::NAME_TEXT
+        } else {
+            TREE_ROOT_ICON
+        };
     } else if selected {
         p.rect_filled(highlight, 3.0, color::ROW_SELECTED);
     } else if row.group.is_none() {
