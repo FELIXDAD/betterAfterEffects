@@ -10,8 +10,8 @@
 use super::*;
 
 use bae_model::project::{
-    Inode, ProjectDocs, TEAM_SUFFIX, WriteJob, clear_read_only, file_id, files_not_in,
-    find_project, folder_of, inode_of, team_folder,
+    Inode, ProjectDocs, SavingLock, TEAM_SUFFIX, WriteJob, clear_read_only, file_id, files_not_in,
+    find_project, folder_of, hide_folder, inode_of, team_folder,
 };
 use bae_model::{OpenOptions as ProjectOpenOptions, Project};
 
@@ -189,7 +189,7 @@ impl FileBase {
                 }
             }
             make_dir(&place.root)?;
-            hide(&place.root);
+            hide_folder(&place.root);
         }
         let base = FileBase {
             inode: inode_of(&path),
@@ -331,31 +331,6 @@ pub(crate) fn file_error(path: &Path, e: bae_model::ProjectError) -> SyncError {
     }
 }
 
-/// The team folder stays out of sight: its name starts with a dot (hidden on
-/// macOS and Linux), and on Windows it is marked hidden.
-fn hide(folder: &Path) {
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt as _;
-        use std::os::windows::fs::MetadataExt as _;
-        unsafe extern "system" {
-            fn SetFileAttributesW(name: *const u16, attributes: u32) -> i32;
-        }
-        const HIDDEN: u32 = 2;
-        let Ok(meta) = fs::metadata(folder) else {
-            return;
-        };
-        if meta.file_attributes() & HIDDEN == 0 {
-            let name: Vec<u16> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
-            // SAFETY: a NUL-terminated path for the call. Failing leaves the
-            // folder visible, nothing else.
-            unsafe { SetFileAttributesW(name.as_ptr(), meta.file_attributes() | HIDDEN) };
-        }
-    }
-    #[cfg(not(windows))]
-    let _ = folder;
-}
-
 /// A team folder that was being removed when the process ended goes back in
 /// place: its edits are read again (most likely the file has them all).
 ///
@@ -467,7 +442,13 @@ pub fn fold_with(file: &Path, job: WriteJob<'_>) -> Result<Folded, SyncError> {
     if in_use(&root) {
         return Ok(Folded::Open);
     }
-    let Some(done) = put_out_of_the_way(&root) else {
+    // A large file grows with every save; now nobody has it open. (If it
+    // stays as it is, the next one tries again.)
+    let _ = bae_model::project::tidy(file, job.progress, job.cancel);
+    if in_use(&root) {
+        return Ok(Folded::Open);
+    }
+    let Some(done) = put_out_of_the_way(file, &root) else {
         return Ok(Folded::Open);
     };
     let mut written = first.written;
@@ -508,7 +489,7 @@ pub fn discard(file: &Path, client: &ClientId, job: WriteJob<'_>) -> Result<Fold
     if others_unsaved(&root, base, client)? || lacks_footage(&root, base.unwrap_or(file))? {
         return fold_with(file, job);
     }
-    let Some(done) = put_out_of_the_way(&root) else {
+    let Some(done) = put_out_of_the_way(file, &root) else {
         return Ok(Folded::Open);
     };
     if logs(&done) != read {
@@ -599,9 +580,18 @@ fn clear_read_only_children(dir: &Path) {
 /// be renamed or removed.
 const LET_GO: Duration = Duration::from_secs(3);
 
-/// Renames the team folder `root` to one nobody works in. `None`: refused,
-/// where somebody has a file in it open (Windows).
-fn put_out_of_the_way(root: &Path) -> Option<PathBuf> {
+/// Renames the team folder `root` of the project file `file` to one nobody
+/// works in. `None`: refused, where somebody has a file in it open (Windows),
+/// or saves into the project right now (the lock for that is in the folder).
+fn put_out_of_the_way(file: &Path, root: &Path) -> Option<PathBuf> {
+    // On Windows the folder cannot be renamed while we have the lock open, and
+    // neither while somebody else has.
+    let saving = (!cfg!(windows))
+        .then(|| SavingLock::take(file, None))
+        .flatten();
+    if saving.is_none() && SavingLock::is_held(file) {
+        return None;
+    }
     let mut name = root.file_name().unwrap_or_default().to_owned();
     // Short: the name may be near the longest the share takes.
     name.push(format!("{DONE}{}", &new_generation()[..8]));
@@ -732,7 +722,14 @@ fn in_use(root: &Path) -> bool {
             let Some(age) = file_age(&e.path(), now) else {
                 return false;
             };
-            let bytes = fs::read(e.path()).unwrap_or_default();
+            // From the share: this computer may still have the one before, of
+            // somebody who closed the project just now.
+            let mut bytes = Vec::new();
+            let read = bae_model::durable::open_uncached(&e.path())
+                .and_then(|mut f| f.read_to_end(&mut bytes));
+            if read.is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+                return false;
+            }
             let (records, _) = parse_records(&bytes);
             match records.first().and_then(|p| Message::decode(p).ok()) {
                 Some(Message::Presence { state: None, .. }) => false,

@@ -134,7 +134,17 @@ fn wait(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// In the test binary `at_end` every save is written at the end of the file.
+fn saves() {
+    let binary = std::env::current_exe().unwrap();
+    let name = binary.file_name().unwrap().to_string_lossy();
+    if name.starts_with("at_end") {
+        bae_model::project::write_at_end_from(0);
+    }
+}
+
 fn project_file() -> (tempfile::TempDir, PathBuf) {
+    saves();
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("Film.bae");
     Project::from_stage(client_stage(&base_snapshots()))

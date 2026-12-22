@@ -25,7 +25,76 @@
 
 use std::fs::File;
 use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+/// Open a file others write to on their computers, to read what is in it now.
+/// On macOS, uncached (`F_NOCACHE`, #1242): the SMB client keeps the pages
+/// of a file another computer appends to and serves them again, zeros
+/// where the data arrived since, for tens of seconds; an uncached read goes
+/// to the server (Apple's smbfs reads with `IO_NOCACHE` bypass the page
+/// cache). Elsewhere, and if the flag is refused, a plain open.
+pub fn open_uncached(path: &Path) -> io::Result<File> {
+    let file = File::open(path)?;
+    #[cfg(target_os = "macos")]
+    let _ = no_cache(&file);
+    Ok(file)
+}
+
+/// Whether `error`, of reading a file on a share, may be gone once the file is
+/// opened again: the server let go of it (it came back after a break in the
+/// network, or somebody put another file in its place).
+pub fn came_loose(error: &io::Error) -> bool {
+    // Windows: a network name deleted, an unexpected network error, a bad
+    // handle, a file changed so that the open one does not hold.
+    #[cfg(windows)]
+    const CODES: [i32; 5] = [6, 59, 64, 121, 1006];
+    #[cfg(not(windows))]
+    const CODES: [i32; 5] = [
+        libc::EIO,
+        libc::EBADF,
+        libc::ESTALE,
+        libc::ETIMEDOUT,
+        libc::ENOTCONN,
+    ];
+    error
+        .raw_os_error()
+        .is_some_and(|code| CODES.contains(&code))
+}
+
+/// Says that a file [`came_loose`], and waits before it is opened again.
+pub fn opening_again(wait: std::time::Duration) {
+    tracing::warn!("a file on a share has to be opened again");
+    std::thread::sleep(wait);
+}
+
+/// Runs `read`, which opens a file and reads from it; again, a moment later, as
+/// long as the file [`came_loose`].
+pub fn read_again<T, E>(
+    mut read: impl FnMut() -> Result<T, E>,
+    error: impl Fn(&E) -> Option<&io::Error>,
+) -> Result<T, E> {
+    for wait in [0, 200, 1000] {
+        match read() {
+            Err(e) if error(&e).is_some_and(came_loose) => {
+                opening_again(std::time::Duration::from_millis(wait));
+            }
+            done => return done,
+        }
+    }
+    read()
+}
+
+/// Turn the page cache off for reads through `file` (macOS `F_NOCACHE`).
+#[cfg(target_os = "macos")]
+pub fn no_cache(file: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd as _;
+    // SAFETY: `fcntl` on a descriptor `file` owns, with an integer argument.
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_NOCACHE, 1) } == -1 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
 
 /// Sync `file` to disk as well as its file system can ([module docs](self)).
 pub fn sync_file(file: &File) -> io::Result<()> {

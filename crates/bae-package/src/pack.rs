@@ -160,7 +160,7 @@ pub fn read_manifest(location: &Path) -> Option<ProjectManifest> {
         fs::read(location.join("project.json")).ok()?
     } else {
         let file = fs::File::open(location).ok()?;
-        let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file)).ok()?;
+        let mut zip = bae_model::project::project_zip(&file, location).ok()?;
         let mut entry = zip.by_name("project.json").ok()?;
         let mut buf = Vec::new();
         std::io::Read::read_to_end(&mut entry, &mut buf).ok()?;

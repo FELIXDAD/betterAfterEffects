@@ -34,6 +34,17 @@ pub enum PackageError {
     Cancelled,
 }
 
+impl PackageError {
+    /// The system's error, if it is one.
+    pub fn io(&self) -> Option<&io::Error> {
+        match self {
+            PackageError::Io { source, .. } => Some(source),
+            PackageError::Project(e) => e.io(),
+            _ => None,
+        }
+    }
+}
+
 impl From<zip::result::ZipError> for PackageError {
     fn from(e: zip::result::ZipError) -> Self {
         PackageError::Zip(e.to_string())

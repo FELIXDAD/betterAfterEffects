@@ -7,10 +7,13 @@ use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
+use bae_model::project::{ProjectZip, project_zip};
+use bae_model::{ProjectError, durable};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use zip::{CompressionMethod, ZipArchive};
+use zip::CompressionMethod;
 
 use crate::error::{PackageError, io_err};
 
@@ -72,14 +75,27 @@ fn packaged(entry: &zip::read::ZipFile<'_, impl Read>) -> Result<PackagedEntry, 
     })
 }
 
+/// The zip in `file`, the project at `path`: the last whole save in it.
+fn zip_in(file: &fs::File, path: &Path) -> Result<ProjectZip, PackageError> {
+    project_zip(file, path).map_err(|error| match error {
+        ProjectError::Zip(e) => PackageError::Zip(e),
+        e => e.into(),
+    })
+}
+
 impl PackageReader {
     /// Index the assets and fonts embedded in a `.baez` (project data is read
     /// by `bae_model::Project::open`).
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PackageError> {
-        let path = path.as_ref().to_owned();
+        let path = path.as_ref();
+        durable::read_again(|| Self::open_once(path), PackageError::io)
+    }
+
+    fn open_once(path: &Path) -> Result<Self, PackageError> {
+        let path = path.to_owned();
         let file = fs::File::open(&path).map_err(io_err(&path))?;
         let stamp = stamp_of(&file);
-        let mut zip = ZipArchive::new(io::BufReader::new(file))?;
+        let mut zip = zip_in(&file, &path)?;
         let mut entries = BTreeMap::new();
         for i in 0..zip.len() {
             let entry = zip.by_index(i)?;
@@ -109,7 +125,7 @@ impl PackageReader {
             return Ok(entry.clone());
         }
         let handle = file.try_clone().map_err(io_err(&self.path))?;
-        let mut zip = ZipArchive::new(io::BufReader::new(handle))?;
+        let mut zip = zip_in(&handle, &self.path)?;
         let found = zip.by_name(name)?;
         packaged(&found)
     }
@@ -140,6 +156,10 @@ impl PackageReader {
     /// A reader over a stored entry's bytes, with its own file handle (several
     /// can be open at once, e.g. one per decoder thread).
     pub fn open_entry(&self, name: &str) -> Result<EntryReader, PackageError> {
+        durable::read_again(|| self.open_entry_once(name), PackageError::io)
+    }
+
+    fn open_entry_once(&self, name: &str) -> Result<EntryReader, PackageError> {
         self.require(name)?;
         let mut file = fs::File::open(&self.path).map_err(io_err(&self.path))?;
         let entry = self.current(&file, name)?;
@@ -155,6 +175,9 @@ impl PackageReader {
             start: entry.offset,
             len: entry.size,
             pos: 0,
+            path: self.path.clone(),
+            name: entry.name,
+            crc32: entry.crc32,
         })
     }
 
@@ -168,7 +191,7 @@ impl PackageReader {
                 .map_err(io_err(&self.path))?;
         } else {
             let file = fs::File::open(&self.path).map_err(io_err(&self.path))?;
-            let mut zip = ZipArchive::new(io::BufReader::new(file))?;
+            let mut zip = zip_in(&file, &self.path)?;
             zip.by_name(name)?
                 .read_to_end(&mut buf)
                 .map_err(io_err(&self.path))?;
@@ -197,7 +220,7 @@ impl PackageReader {
             io::copy(&mut self.open_entry(name)?, &mut out)
         } else {
             let file = fs::File::open(&self.path).map_err(io_err(&self.path))?;
-            let mut zip = ZipArchive::new(io::BufReader::new(file))?;
+            let mut zip = zip_in(&file, &self.path)?;
             let mut src = zip.by_name(name)?;
             io::copy(&mut src, &mut out)
         };
@@ -234,9 +257,33 @@ pub struct EntryReader {
     start: u64,
     len: u64,
     pos: u64,
+    path: PathBuf,
+    name: String,
+    crc32: u32,
 }
 
 impl EntryReader {
+    /// The same bytes in the package opened again. Somebody may have saved it
+    /// since: they may be somewhere else in it.
+    fn reopen(&mut self) -> io::Result<()> {
+        let mut file = fs::File::open(&self.path)?;
+        let find = || {
+            let mut zip = zip_in(&file, &self.path)?;
+            let entry = zip.by_name(&self.name)?;
+            packaged(&entry)
+        };
+        let entry = find().map_err(|e: PackageError| match e {
+            PackageError::Io { source, .. } => source,
+            e => io::Error::other(e),
+        })?;
+        if (entry.size, entry.crc32, entry.stored) != (self.len, self.crc32, true) {
+            return Err(io::Error::other(format!("{} was replaced", self.name)));
+        }
+        file.seek(SeekFrom::Start(entry.offset + self.pos))?;
+        (self.file, self.start) = (file, entry.offset);
+        Ok(())
+    }
+
     /// Entry size in bytes.
     pub fn len(&self) -> u64 {
         self.len
@@ -254,7 +301,15 @@ impl Read for EntryReader {
             return Ok(0);
         }
         let n = (buf.len() as u64).min(left) as usize;
-        let read = self.file.read(&mut buf[..n])?;
+        let mut read = self.file.read(&mut buf[..n]);
+        for wait in [0, 200, 1000, 3000] {
+            if !read.as_ref().is_err_and(durable::came_loose) {
+                break;
+            }
+            durable::opening_again(Duration::from_millis(wait));
+            read = self.reopen().and_then(|()| self.file.read(&mut buf[..n]));
+        }
+        let read = read?;
         self.pos += read as u64;
         Ok(read)
     }
@@ -271,6 +326,66 @@ impl Seek for EntryReader {
         self.file.seek(SeekFrom::Start(self.start + target))?;
         self.pos = target;
         Ok(target)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use bae_model::Project;
+    use bae_model::project::{BaezAsset, WriteJob};
+
+    /// The file of an entry that is being read comes loose (a share lets go of
+    /// it when somebody puts another one in its place): the rest of the entry
+    /// comes from the one there now, where it is somewhere else.
+    #[test]
+    fn an_entry_goes_on_in_the_package_opened_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.baez");
+        let footage = |name: &str, byte: u8, len: usize| {
+            let source = dir.path().join(format!("{byte}.{name}"));
+            fs::write(&source, vec![byte; len]).unwrap();
+            BaezAsset {
+                name: format!("assets/{name}"),
+                source,
+            }
+        };
+        let mut project = Project::new();
+        let save = |project: &mut Project, files| {
+            let contents = project.contents().embed(files);
+            let saved = contents.write(&path, WriteJob::default()).unwrap();
+            project.saved(&saved);
+        };
+        save(
+            &mut project,
+            vec![
+                footage("before.mov", 1, 200_000),
+                footage("a.mov", 2, 200_000),
+            ],
+        );
+        let package = PackageReader::open(&path).unwrap();
+        let mut entry = package.open_entry("assets/a.mov").unwrap();
+        let mut start = vec![0; 50_000];
+        entry.read_exact(&mut start).unwrap();
+
+        let offset = entry.start;
+        save(&mut project, vec![footage("before.mov", 3, 90_000)]);
+        save(&mut project, vec![footage("a.mov", 2, 200_000)]);
+        // Reading from this one is an error.
+        entry.file = fs::File::options()
+            .append(true)
+            .open(dir.path().join("2.a.mov"))
+            .unwrap();
+        let mut rest = Vec::new();
+        entry.read_to_end(&mut rest).unwrap();
+        assert_ne!(entry.start, offset);
+        assert_eq!([start, rest].concat(), vec![2; 200_000]);
+
+        // Another file by that name is not the same footage.
+        let mut entry = package.open_entry("assets/a.mov").unwrap();
+        save(&mut project, vec![footage("a.mov", 9, 200_000)]);
+        entry.file = fs::File::options().append(true).open(&path).unwrap();
+        assert!(entry.read(&mut [0; 10]).is_err());
     }
 }
 

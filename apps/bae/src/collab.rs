@@ -1624,6 +1624,10 @@ pub const SET_ASIDE: &str = "Unsaved changes of another project that was here be
 /// Save As, after the file with the footage was moved away.
 pub const FOOTAGE_LEFT_BEHIND: &str = "The footage that was inside the old project file is not in this one: the old file is not in its place any more.";
 
+/// A power cut, or a share that went away, while the project was saved.
+pub const UNFINISHED: &str =
+    "The last save did not finish. The project is as it was saved before that.";
+
 /// Saved after the project's file was moved to another folder.
 pub const MADE_AGAIN: &str = "“{file}” was not in its place any more: it is saved there again. The file you moved stays as it was.";
 
@@ -1656,6 +1660,7 @@ pub fn notice_text(notice: &crate::document::SharingNotice, file: &str) -> Strin
         SharingNotice::Renamed { to } => tr(RENAMED).replace("{file}", to),
         SharingNotice::SetAside { aside } => tr(SET_ASIDE).replace("{folder}", aside),
         SharingNotice::FootageLeftBehind => tr(FOOTAGE_LEFT_BEHIND).to_owned(),
+        SharingNotice::Unfinished => tr(UNFINISHED).to_owned(),
         SharingNotice::MadeAgain => tr(MADE_AGAIN).replace("{file}", file),
     }
 }
@@ -1676,6 +1681,7 @@ pub const ZH: &[(&str, &str)] = &[
         NOT_PUT_AWAY_UNREADABLE,
         "“{place}”有一部分修改这个版本的 BAE 读不懂，留在旁边的隐藏文件夹里。其他修改都在文件里。",
     ),
+    (UNFINISHED, "上次保存没有完成，已恢复到上一次的内容。"),
     (
         MADE_AGAIN,
         "“{file}”已经不在原处，现在在原来的位置重新存了一份。被移走的那一份还是移走时的样子。",
