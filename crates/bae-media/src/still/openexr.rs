@@ -30,13 +30,12 @@ type Source = (usize, usize);
 
 /// Read just the chunks containing the requested channels. Copy complete scanline
 /// spans, keeping float ID words intact and clipping each part to the display window.
-fn read_planes(
+fn read_planes<R: std::io::Read + std::io::Seek>(
+    reader: exr::block::reader::Reader<R>,
     path: &Path,
     sources: &[Source],
     size: [usize; 2],
 ) -> Result<Vec<Vec<u8>>, MediaError> {
-    let reader =
-        exr::block::read(open_file(path)?, false).map_err(|e| MediaError::decode(path, e))?;
     let mut destinations = BTreeMap::new();
     let mut parts = BTreeSet::new();
     let mut planes = Vec::new();
@@ -98,14 +97,15 @@ fn read_planes(
     Ok(planes)
 }
 
-pub(super) fn decode(
-    path: &Path,
-    video: &VideoInfo,
-    gpu: Option<&crate::MediaGpu>,
-) -> Result<DecodedExr, MediaError> {
-    let meta = exr::meta::MetaData::read_from_file(path, false)
-        .map_err(|e| MediaError::decode(path, e))?;
-    let headers = &meta.headers;
+fn read_header(path: &Path) -> Result<exr::block::reader::Reader<BufReader<File>>, MediaError> {
+    exr::block::read(open_file(path)?, false).map_err(|e| MediaError::decode(path, e))
+}
+
+pub(super) fn decode(path: &Path, gpu: Option<&crate::MediaGpu>) -> Result<DecodedExr, MediaError> {
+    let reader = read_header(path)?;
+    let headers = reader.headers();
+    let (video, _) = super::exr_video(path, headers)?;
+    let channels = gpu.map(|g| channels(path, headers, [video.width, video.height], g));
     let size = [video.width as usize, video.height as usize];
     let mut rgba = vec![
         f16::ZERO;
@@ -116,19 +116,24 @@ pub(super) fn decode(
     ];
     if let Some((part, ids)) = root_rgba(headers) {
         let sources: Vec<_> = ids.iter().flatten().map(|&idx| (part, idx)).collect();
-        let planes = read_planes(path, &sources, size)?;
+        let kinds = ids
+            .iter()
+            .flatten()
+            .map(|&i| headers[part].channels.list[i].sample_type)
+            .collect::<Vec<_>>();
+        let planes = read_planes(reader, path, &sources, size)?;
         if ids[3].is_none() {
             for a in rgba.iter_mut().skip(3).step_by(4) {
                 *a = f16::ONE;
             }
         }
-        for ((c, idx), plane) in ids
+        for ((c, kind), plane) in ids
             .iter()
             .enumerate()
-            .filter_map(|(c, idx)| Some((c, (*idx)?)))
+            .filter_map(|(c, idx)| idx.map(|_| c))
+            .zip(kinds)
             .zip(planes)
         {
-            let kind = headers[part].channels.list[idx].sample_type;
             let dest = rgba.iter_mut().skip(c).step_by(4);
             match kind {
                 ExrType::F16 => {
@@ -149,7 +154,6 @@ pub(super) fn decode(
             }
         }
     }
-    let channels = gpu.map(|g| channels(path, headers, [video.width, video.height], g));
     Ok((
         CpuFrame {
             width: video.width,
@@ -250,7 +254,8 @@ fn channels(
         {
             return None;
         }
-        let planes = read_planes(&path, &sources, size.map(|x| x as usize))
+        let planes = read_header(&path)
+            .and_then(|reader| read_planes(reader, &path, &sources, size.map(|x| x as usize)))
             .map_err(|e| tracing::warn!("EXR channel read failed: {e}"))
             .ok()?;
         let array = |format, layers: u32| {

@@ -37,7 +37,7 @@
 //! }
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
@@ -115,6 +115,9 @@ struct OpenFile {
     /// open options.
     id: u64,
     info: MediaInfo,
+    /// Cheap clones share one index. Each member can be read independently.
+    sequence: Option<crate::ImageSequenceSource>,
+    latency: AtomicU64,
     /// Its decoders: one per playhead for movies, a single one otherwise
     /// (image decoders have no read position).
     sessions: Mutex<Vec<Arc<Session>>>,
@@ -315,8 +318,278 @@ struct Sources {
     tick: u64,
 }
 
+/// One render submission. Jobs hold the opened sequence index, never a
+/// decoder lock or a second cache of textures.
+#[derive(Clone)]
+struct FrameJob {
+    file: Arc<OpenFile>,
+    source: SourceKey,
+    request: FrameRequest,
+    gpu: Arc<MediaGpu>,
+}
+
+impl FrameJob {
+    fn key(&self) -> FrameKey {
+        FrameKey::new(self.file.id, &self.request)
+    }
+
+    fn output_bytes(&self) -> u64 {
+        let d = u32::from(self.request.downscale.max(1));
+        self.file.info.video.as_ref().map_or(0, |v| {
+            u64::from(v.width.div_ceil(d))
+                .saturating_mul(u64::from(v.height.div_ceil(d)))
+                .saturating_mul(8)
+        })
+    }
+
+    /// Reserve space for the full-resolution CPU input too. EXR has both
+    /// planar and packed data during conversion.
+    fn working_bytes(&self) -> u64 {
+        let mut bytes = self.output_bytes();
+        if self.file.sequence.is_some()
+            && let Some(v) = &self.file.info.video
+        {
+            let stride = if self.file.info.format == "exr" {
+                24
+            } else {
+                4
+            };
+            bytes = bytes
+                .saturating_add((u64::from(v.width) * u64::from(v.height)).saturating_mul(stride));
+        }
+        bytes
+    }
+
+    fn decode(&self, library: &MediaLibrary) -> Result<(), MediaError> {
+        if library.cache.contains(&self.key()) {
+            return Ok(());
+        }
+        if let Some(sequence) = &self.file.sequence {
+            let start = Instant::now();
+            let frame = sequence.frame_gpu(&self.request, &self.gpu)?;
+            let elapsed = start.elapsed().as_micros() as u64;
+            let old = self.file.latency.load(Ordering::Relaxed);
+            self.file.latency.store(
+                if old == 0 {
+                    elapsed
+                } else {
+                    (3 * old + elapsed) / 4
+                },
+                Ordering::Relaxed,
+            );
+            // A scrub, relink or reversal may have overtaken this read.
+            let state = library.queue.state.lock();
+            if state.wanted.contains(&self.key()) {
+                library.cache.insert(self.key(), frame);
+            }
+        } else {
+            // Only a real, visible request goes through movie admission.
+            // Each movie keeps its own cursor, quota and sequential read-ahead.
+            library.decode_playback(
+                &self.source.path,
+                &self.source.options,
+                self.file.clone(),
+                self.request,
+                &self.gpu,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+/// One queue per media library. Replacement is cheap: each frame describes
+/// all current needs again. In-flight requests common to both survive.
+#[derive(Default)]
+struct DecodeQueue {
+    state: Mutex<QueueState>,
+    changed: parking_lot::Condvar,
+}
+
+#[derive(Default)]
+struct QueueState {
+    previous: Vec<FrameKey>,
+    wanted: HashSet<FrameKey>,
+    pending: VecDeque<FrameJob>,
+    running: HashSet<FrameKey>,
+    failures: HashMap<FrameKey, MediaError>,
+    workers: usize,
+    working_bytes: u64,
+    budget: u64,
+}
+
+fn play_step(previous: &[FrameKey], key: FrameKey) -> Option<i64> {
+    previous
+        .iter()
+        .filter(|p| p.source == key.source && p.variant == key.variant)
+        .map(|p| key.index - p.index)
+        .min_by_key(|s| s.abs())
+        .filter(|s| (1..=READ_AHEAD_SKIP).contains(&s.abs()))
+}
+
+impl QueueState {
+    fn schedule(&mut self, job: FrameJob, cache: &FrameCache) {
+        let key = job.key();
+        if self.wanted.insert(key)
+            && !self.running.contains(&key)
+            && !self.failures.contains_key(&key)
+            && !cache.contains(&key)
+        {
+            self.pending.push_back(job);
+        }
+    }
+
+    fn replace(&mut self, jobs: Vec<FrameJob>, cache: &FrameCache) {
+        self.budget = cache.stats().budget;
+        self.pending.clear();
+        self.wanted.clear();
+        let previous = std::mem::take(&mut self.previous);
+        let mut streams = Vec::new();
+        let mut remaining = self.budget;
+        // Demand first across all layers. Then one frame per stream per
+        // round, so a long sequence cannot take the whole budget.
+        for job in jobs {
+            let key = job.key();
+            if self.wanted.contains(&key) || job.output_bytes() > remaining {
+                // A result that cannot stay in the cache would be decoded
+                // twice. Leave it for the request that uses it immediately.
+                continue;
+            }
+            remaining -= job.output_bytes();
+            if job.file.sequence.is_some()
+                && let Some(step) = play_step(&previous, key)
+            {
+                let latency = job.file.latency.load(Ordering::Relaxed);
+                let fps = job
+                    .file
+                    .info
+                    .video
+                    .as_ref()
+                    .and_then(|v| v.frame_rate)
+                    .map_or(30., |r| r.as_f64());
+                let horizon = ((latency as f64 * fps / 1_000_000.).ceil() as i64 + 1)
+                    .clamp(2, READ_AHEAD_FRAMES as i64);
+                streams.push((job.clone(), step, horizon));
+            }
+            self.previous.push(key);
+            self.schedule(job, cache);
+        }
+        remaining = remaining.min(self.budget / READ_AHEAD_SHARE);
+        if crate::memory::under_pressure() {
+            streams.clear();
+        }
+        for distance in 1..=READ_AHEAD_FRAMES as i64 {
+            for (job, step, horizon) in &streams {
+                if distance > *horizon
+                    || job.output_bytes() > remaining
+                    || job.working_bytes() > self.budget
+                {
+                    continue;
+                }
+                let index = job.request.index.saturating_add(distance * step);
+                if clamp_index(&job.file.info, index) != index {
+                    continue;
+                }
+                let mut next = job.clone();
+                next.request.index = index;
+                if !self.wanted.contains(&next.key()) {
+                    remaining -= next.output_bytes();
+                    self.schedule(next, cache);
+                }
+            }
+        }
+        self.failures.retain(|k, _| self.wanted.contains(k));
+    }
+
+    fn take(&mut self) -> Option<FrameJob> {
+        let index = self.pending.iter().position(|j| {
+            self.running.is_empty()
+                || j.working_bytes() <= self.budget.saturating_sub(self.working_bytes)
+        })?;
+        let job = self.pending.remove(index)?;
+        self.working_bytes += job.working_bytes();
+        self.running.insert(job.key());
+        Some(job)
+    }
+}
+
+impl DecodeQueue {
+    fn submit(self: &Arc<Self>, library: &Arc<MediaLibrary>, jobs: Vec<FrameJob>) {
+        let mut state = self.state.lock();
+        state.replace(jobs, &library.cache);
+        // Avoid a new thread for every layer and every frame. The movie
+        // session budget separately limits the GPU decoder surfaces.
+        let cores = std::thread::available_parallelism().map_or(2, usize::from);
+        let limit = (state.running.len() + state.pending.len()).min(cores.clamp(2, 16));
+        while state.workers < limit {
+            let queue = self.clone();
+            let library = Arc::downgrade(library);
+            if std::thread::Builder::new()
+                .name("bae-media-decode".into())
+                .spawn(move || queue.run(library))
+                .is_err()
+            {
+                break;
+            }
+            state.workers += 1;
+        }
+        self.changed.notify_all();
+    }
+
+    fn run(&self, library: Weak<MediaLibrary>) {
+        let mut state = self.state.lock();
+        loop {
+            if let Some(job) = state.take() {
+                drop(state);
+                let result = library.upgrade().map(|library| job.decode(&library));
+                state = self.state.lock();
+                state.working_bytes -= job.working_bytes();
+                state.running.remove(&job.key());
+                if let Some(Err(error)) = result
+                    && state.wanted.contains(&job.key())
+                {
+                    state.failures.insert(job.key(), error);
+                }
+                self.changed.notify_all();
+            } else if self
+                .changed
+                .wait_for(&mut state, Duration::from_secs(2))
+                .timed_out()
+                && state.pending.is_empty()
+            {
+                state.workers -= 1;
+                return;
+            }
+        }
+    }
+
+    fn wait(&self, key: FrameKey) -> Result<bool, MediaError> {
+        let mut waited = false;
+        let mut state = self.state.lock();
+        while state.workers > 0
+            && state.wanted.contains(&key)
+            && (state.running.contains(&key) || state.pending.iter().any(|j| j.key() == key))
+        {
+            waited = true;
+            self.changed.wait(&mut state);
+        }
+        match state.failures.remove(&key) {
+            Some(error) => Err(error),
+            None => Ok(waited),
+        }
+    }
+
+    fn remove(&self, id: u64) {
+        let mut state = self.state.lock();
+        state.pending.retain(|j| j.file.id != id);
+        state.wanted.retain(|k| k.source != id);
+        state.failures.retain(|k, _| k.source != id);
+        self.changed.notify_all();
+    }
+}
+
 /// Opened footage shared by everyone who draws frames.
 pub struct MediaLibrary {
+    queue: Arc<DecodeQueue>,
     formats: MediaFormats,
     cache: Arc<FrameCache>,
     open_limit: usize,
@@ -363,6 +636,7 @@ impl MediaLibrary {
     pub fn new(formats: MediaFormats, cache: Arc<FrameCache>) -> Self {
         crate::memory::watch();
         MediaLibrary {
+            queue: Default::default(),
             scale: CacheScale::new(&cache),
             formats,
             cache,
@@ -518,6 +792,39 @@ impl MediaLibrary {
         &self.cache
     }
 
+    fn open_source(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+    ) -> Result<(Box<dyn MediaSource>, Option<crate::ImageSequenceSource>), MediaError> {
+        use crate::SequenceMode;
+        if options.sequence == SequenceMode::Single || options.psd_layer.is_some() {
+            return self
+                .formats
+                .open_for_library(path, options)
+                .map(|s| (s, None));
+        }
+        // Retain the concrete sequence for parallel access without opening
+        // another decoder or scanning the directory for every worker.
+        let format = self.formats.find(path)?;
+        if format.is_image() {
+            let sequence = match options.sequence {
+                SequenceMode::Alphabetical => Some(crate::sequence::alphabetical_sequence(path)?),
+                SequenceMode::Sequence => crate::sequence::detect_sequence(path)?,
+                SequenceMode::Single => unreachable!(),
+            };
+            if let Some(sequence) = sequence {
+                let source = crate::ImageSequenceSource::open(
+                    format,
+                    sequence,
+                    options.sequence_frame_rate,
+                )?;
+                return Ok((Box::new(source.clone()), Some(source)));
+            }
+        }
+        Ok((format.open_for_library(path)?, None))
+    }
+
     fn file(&self, path: &Path, options: &OpenOptions) -> Result<Arc<OpenFile>, MediaError> {
         let key = SourceKey {
             path: path.to_owned(),
@@ -551,7 +858,7 @@ impl MediaLibrary {
         }
         // Open outside the sources lock: probing a movie can take milliseconds.
         let generation = self.generation.load(Ordering::Acquire);
-        let source = match self.formats.open_for_library(path, options) {
+        let (source, sequence) = match self.open_source(path, options) {
             Ok(source) => source,
             Err(error) => {
                 if self.generation.load(Ordering::Acquire) == generation {
@@ -580,6 +887,8 @@ impl MediaLibrary {
         let opened = Arc::new(OpenFile {
             id: hasher.finish(),
             info,
+            sequence,
+            latency: AtomicU64::new(0),
             sessions: Mutex::new(sessions),
             unopened: Mutex::new(unopened),
             variants: Mutex::default(),
@@ -871,6 +1180,35 @@ impl MediaLibrary {
         decode(&session, &self.cache, key, &request, gpu).inspect_err(|e| self.failed(path, e))
     }
 
+    /// Submit all visible sources of the same render before drawing the
+    /// first one. Only frames actually used by the graph may start a movie
+    /// decoder. Image sequences can also read ahead in either direction.
+    pub fn prepare_frame(
+        self: &Arc<Self>,
+        gpu: &Arc<MediaGpu>,
+        requests: impl IntoIterator<Item = (PathBuf, OpenOptions, FrameRequest, Time)>,
+    ) {
+        let jobs = {
+            let sources = self.sources.lock();
+            requests
+                .into_iter()
+                .filter_map(|(path, options, mut request, time)| {
+                    let source = SourceKey { path, options };
+                    let file = sources.slots.get(&source)?.file.clone();
+                    request.index = clamp_index(&file.info, frame_at(&file.info, time));
+                    file.observe(request);
+                    Some(FrameJob {
+                        file,
+                        source,
+                        request,
+                        gpu: gpu.clone(),
+                    })
+                })
+                .collect()
+        };
+        self.queue.submit(self, jobs);
+    }
+
     /// [`Self::frame_at`] for playback: when the frames are asked for in
     /// order (each a little after the last), a background job decodes the
     /// next ones into the cache meanwhile (continuous decoding, no seeks),
@@ -888,6 +1226,25 @@ impl MediaLibrary {
         let index = clamp_index(&file.info, frame_at(&file.info, time));
         let request = FrameRequest { index, ..*request };
         file.observe(request);
+        let key = FrameKey::new(file.id, &request);
+        let started = Instant::now();
+        if !self.cache.contains(&key)
+            && self.queue.wait(key).inspect_err(|e| self.failed(path, e))?
+        {
+            crate::timing::waited(started.elapsed());
+        }
+        self.decode_playback(path, options, file, request, gpu)
+    }
+
+    fn decode_playback(
+        &self,
+        path: &Path,
+        options: &OpenOptions,
+        file: Arc<OpenFile>,
+        request: FrameRequest,
+        gpu: &Arc<MediaGpu>,
+    ) -> Result<GpuFrame, MediaError> {
+        let index = request.index;
         let key = FrameKey::new(file.id, &request);
         let cached = self.cache.get(&key);
         #[cfg(windows)]
@@ -1077,6 +1434,7 @@ impl MediaLibrary {
                 .collect()
         };
         for slot in removed {
+            self.queue.remove(slot.file.id);
             self.cache.remove_source(slot.file.id);
         }
     }
@@ -1473,6 +1831,94 @@ fn read_ahead(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sequence_step_is_local_to_each_source_and_delivery() {
+        let key = |source, index, variant| FrameKey {
+            source,
+            index,
+            variant,
+        };
+        let previous = [key(1, 8, 0), key(2, 6, 0), key(1, 5, 1), key(1, 35, 0)];
+        assert_eq!(play_step(&previous, key(1, 6, 0)), Some(-2));
+        assert_eq!(play_step(&previous, key(1, 6, 1)), Some(1));
+        assert_eq!(play_step(&previous, key(1, 36, 0)), Some(1));
+        assert_eq!(play_step(&previous, key(1, 8, 0)), None);
+        assert_eq!(play_step(&previous, key(1, 22, 0)), None);
+        assert_eq!(play_step(&previous, key(3, 8, 0)), None);
+    }
+
+    #[test]
+    fn sequence_batch_replaces_lookahead_and_respects_the_frame_budget() {
+        let Some(ctx) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let gpu = Arc::new(MediaGpu::new(ctx));
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..6 {
+            image::save_buffer_with_format(
+                dir.path().join(format!("image_{i:04}.jpg")),
+                &[i * 40; 16 * 16 * 3],
+                16,
+                16,
+                image::ExtendedColorType::Rgb8,
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        }
+        let path = dir.path().join("image_0000.jpg");
+        let rate = crate::FrameRate::FPS_30;
+        let options = OpenOptions::sequence(rate);
+        let bytes = 16 * 16 * 8;
+        let cache = Arc::new(FrameCache::new(bytes * 2));
+        let library = Arc::new(MediaLibrary::new(MediaFormats::builtin(), cache.clone()));
+        let file = library.file(&path, &options).unwrap();
+        let job = |index| FrameJob {
+            file: file.clone(),
+            source: SourceKey {
+                path: path.clone(),
+                options,
+            },
+            request: FrameRequest::new(index),
+            gpu: gpu.clone(),
+        };
+        let mut state = QueueState::default();
+        state.replace(vec![job(1)], &cache);
+        state.replace(vec![job(2), job(2)], &cache);
+        assert_eq!(state.pending[0].request.index, 2);
+        assert_eq!(
+            state.pending.len(),
+            if crate::memory::under_pressure() {
+                1
+            } else {
+                2
+            }
+        );
+        let active = state.take().unwrap();
+        assert!(state.take().is_none());
+        state.replace(vec![job(1)], &cache);
+        assert!(!state.wanted.contains(&active.key()));
+        assert!(state.pending.iter().all(|j| j.request.index <= 1));
+
+        let request = FrameRequest {
+            downscale: 2,
+            ..FrameRequest::new(0)
+        };
+        let at = |i| rate.frame_to_time(i);
+        for index in [0, 1, 2, 5, 4, 3] {
+            library.prepare_frame(&gpu, [(path.clone(), options, request, at(index))]);
+            let result = library
+                .frame_at_ahead(&path, &options, &request, at(index), &gpu)
+                .unwrap();
+            assert_eq!((result.width(), result.height()), (8, 8));
+            let pixels = gpu.read_back(&result).unwrap();
+            assert!((pixels.pixel_f32(3, 3)[0] - index as f32 * 40. / 255.).abs() < 0.02);
+            assert!(cache.stats().bytes <= cache.stats().budget);
+        }
+        library.invalidate(&path);
+        assert!(library.queue.state.lock().wanted.is_empty());
+        assert_eq!(cache.stats().bytes, 0);
+    }
 
     #[test]
     fn safe_join_refuses_escapes() {
