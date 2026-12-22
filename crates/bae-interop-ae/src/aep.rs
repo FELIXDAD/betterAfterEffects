@@ -1930,10 +1930,11 @@ const MEDIA: &str = "ADBE Layer Source Alternate";
 /// AE's "no index" in a property path.
 const NO_INDEX: u64 = 0xFFFF_FFFF;
 
-/// A comp's Essential Graphics list: `CIF3` (AE 26; `CIF2` before).
+/// A comp's Essential Graphics list: `CIF3` (AE 26), or as earlier versions
+/// have it (AE 26 writes those too, without groups and comments).
 fn essential_list<'c>(comp: &'c Chunk<'c>) -> Option<&'c Chunk<'c>> {
-    comp.list_child(b"CIF3")
-        .or_else(|| comp.list_child(b"CIF2"))
+    let lists: [&[u8; 4]; 3] = [b"CIF3", b"CIF2", b"CIFO"];
+    lists.into_iter().find_map(|tag| comp.list_child(tag))
 }
 
 /// Its controllers, in order. Each names its property by a layer id and a
