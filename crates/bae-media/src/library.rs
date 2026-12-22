@@ -372,11 +372,13 @@ impl FrameJob {
         })
     }
 
-    /// How many decode at a time: a large EXR takes several cores by itself.
+    /// How many decode at a time: half the cores, the others draw and copy.
+    /// A large EXR takes several by itself.
     fn most_decodes(&self) -> usize {
+        let cores = std::thread::available_parallelism().map_or(4, usize::from);
         match self.file.info.format.as_str() {
             "exr" => 4,
-            _ => MAX_DECODES,
+            _ => cores.div_ceil(2).clamp(2, MAX_DECODES),
         }
     }
 
