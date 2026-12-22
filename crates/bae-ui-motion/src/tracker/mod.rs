@@ -61,6 +61,28 @@ pub(crate) fn warmed_for_test(gpu: &Arc<bae_gpu::GpuContext>) -> impl Fn(&mut Re
     }
 }
 
+/// What an analysis of `track` finds from its first frame to its last.
+#[cfg(test)]
+pub(crate) fn track_for_test(
+    cx: &bae_ui::PanelContext<'_>,
+    track: &PrimPath,
+) -> Vec<bae_motion::tracker::Frame> {
+    let ui = egui::Context::default();
+    let job = worker::start(cx, &ui, track, bae_model::Time::ZERO, 1, false).unwrap();
+    let mut frames = Vec::new();
+    for update in &job.updates {
+        match update {
+            worker::Update::Frame(frame) => frames.push(frame),
+            worker::Update::Mask(..) => unreachable!(),
+            worker::Update::End(result) => {
+                result.unwrap();
+                break;
+            }
+        }
+    }
+    frames
+}
+
 /// Shows `track` as the Tracker panel's current one, for tests of the Layer
 /// panel.
 #[cfg(test)]
