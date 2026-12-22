@@ -575,10 +575,11 @@ pub fn join_updates(updates: &[Vec<u8>]) -> Option<Vec<u8>> {
     Some(joined.expect("copying cannot fail"))
 }
 
-/// BAE patch: where each block of changes of an update ends in it, to import
-/// the update in several steps ([`update_of_blocks`]). Checks the checksum.
-/// `None`: not an update made of blocks (a snapshot, or an older format).
-pub fn update_blocks(update: &[u8]) -> LoroResult<Option<Vec<usize>>> {
+/// BAE patch: where each block of changes of an update ends in it and how many
+/// operations it has, to import the update in several steps
+/// ([`update_of_blocks`]). Checks the checksum. `None`: not an update made of
+/// blocks (a snapshot, or an older format).
+pub fn update_blocks(update: &[u8]) -> LoroResult<Option<Vec<(usize, usize)>>> {
     let parsed = parse_header_and_body(update, true)?;
     if parsed.mode != EncodeMode::FastUpdates {
         return Ok(None);
@@ -591,8 +592,9 @@ pub fn update_blocks(update: &[u8]) -> LoroResult<Option<Vec<usize>>> {
             .and_then(|len| usize::try_from(len).ok())
             .filter(|len| *len <= rest.len())
             .ok_or_else(|| LoroError::DecodeError("update_blocks: invalid block length".into()))?;
+        let ((start, end), _) = crate::oplog::decode_block_range(&rest[..len])?;
         rest = &rest[len..];
-        ends.push(update.len() - rest.len());
+        ends.push((update.len() - rest.len(), (end - start).max(0) as usize));
     }
     Ok(Some(ends))
 }
@@ -629,7 +631,7 @@ pub fn update_in_small_blocks(update: Vec<u8>, max_ops: usize) -> LoroResult<Vec
     let arena = crate::arena::SharedArena::new();
     let mut ans = Vec::with_capacity(update.len() + update.len() / 4);
     let mut start = UPDATE_BLOCKS_START;
-    for end in ends {
+    for (end, _) in ends {
         let mut block = &update[start..end];
         leb128::read::unsigned(&mut block).expect("checked");
         let block = update.slice(end - block.len()..end);

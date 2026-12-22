@@ -14,7 +14,7 @@ use crate::{
     version::{Frontiers, ImVersionVector},
     InternalString, VersionVector,
 };
-use block_encode::decode_block_range;
+pub(crate) use block_encode::decode_block_range;
 use bytes::Bytes;
 use loro_common::{
     ContainerID, Counter, HasCounterSpan, HasId, HasIdSpan, HasLamportSpan, IdLp, IdSpan, Lamport,

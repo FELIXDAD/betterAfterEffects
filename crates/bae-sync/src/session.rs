@@ -25,28 +25,30 @@ struct Arrived {
     data: UpdateParts,
 }
 
-/// How many bytes of updates are imported at once at least (about a block),
-/// with [`SessionConfig::import_budget`].
-const MIN_STEP: usize = 4 * 1024;
+/// How many operations of updates are imported at once at least (a block), with
+/// [`SessionConfig::import_budget`].
+const MIN_STEP: usize = 128;
 
-/// How many bytes a second are imported, until it was measured: 16 KiB in
-/// 1.6 ms.
-const FIRST_RATE: f64 = 1e7;
+/// How many operations a second are imported, until it was measured, and at
+/// most: about what making and deleting layers comes to. Dragging one is several
+/// times as fast, and says little about what comes next.
+const MAX_RATE: f64 = 1.6e5;
 
 /// How much to import at once to fill most of `time`, at `rate`: that many
-/// bytes, and how long they should take.
+/// operations, and how long they should take.
 fn import_step(time: Duration, rate: f64) -> (usize, f64) {
     let aim = time.as_secs_f64() * 0.8;
     (((aim * rate) as usize).max(MIN_STEP), aim)
 }
 
-/// The rate after `taken` bytes of the `step` allowed took `took` seconds, not
+/// The rate after `taken` operations of the `step` allowed took `took` seconds, not
 /// the `aim`. After less than was allowed, that says nothing, unless it took
 /// too long.
 fn next_rate(rate: f64, (step, aim): (usize, f64), taken: usize, took: f64) -> f64 {
     if took > aim || taken * 2 >= step {
         let now = taken as f64 / took.max(1e-6);
-        now.min(rate * 2.0).max(MIN_STEP as f64 / aim)
+        now.min(rate * 2.0)
+            .clamp(MIN_STEP as f64 / aim.max(1e-3), MAX_RATE)
     } else {
         rate
     }
@@ -470,7 +472,7 @@ impl SyncSession {
             remote_hello_seq: 0,
             imported_hello_seq: 0,
             arrived: VecDeque::new(),
-            import_rate: FIRST_RATE,
+            import_rate: MAX_RATE,
             remote_client: None,
             remote_protocol: None,
             last_hello: None,
@@ -1354,7 +1356,7 @@ impl SyncSession {
             // What is left of the budget: at least half of it.
             let left = budget.map(|budget| budget.saturating_sub(started.elapsed()));
             let aimed = left.map(|left| import_step(left, self.import_rate));
-            let step = aimed.map_or(usize::MAX, |(step, _)| step);
+            let step = aimed.map(|(step, _)| step);
             let mut taken = 0;
             let mut batch: Vec<(VersionVector, Vec<u8>)> = Vec::new();
             let mut whole = 0;
@@ -1364,14 +1366,20 @@ impl SyncSession {
                     self.stats.redundant += 1;
                     continue;
                 }
-                let part = a.data.take(step - taken);
-                taken = (taken + part.len()).min(step);
+                let part = match step {
+                    Some(step) => {
+                        let (part, ops) = a.data.take(step - taken);
+                        taken = (taken + ops).min(step);
+                        part
+                    }
+                    None => a.data.take_rest(),
+                };
                 batch.push((a.version.clone(), part));
                 if a.data.left() > 0 {
                     break;
                 }
                 whole += 1;
-                if taken == step {
+                if step == Some(taken) {
                     break;
                 }
             }
@@ -1678,19 +1686,21 @@ mod tests {
     #[test]
     fn the_import_step_follows_the_speed_and_the_budget() {
         let ms = |ms: u64| Duration::from_millis(ms);
-        // 10 bytes a microsecond: 20 KB in 2 ms, most of it.
-        assert_eq!(import_step(ms(2), 1e7).0, 16_000);
-        assert_eq!(import_step(ms(8), 1e7).0, 64_000);
-        assert_eq!(import_step(Duration::ZERO, 1e7).0, MIN_STEP);
-        let step = import_step(ms(8), 1e7);
-        // Three times as fast as thought: twice, at first. Half as fast: half.
-        assert_eq!(next_rate(1e7, step, 60_000, 0.002), 2e7);
-        assert_eq!(next_rate(1e7, step, 60_000, 0.012), 5e6);
+        // Most of the time, but at least a block.
+        assert_eq!(import_step(ms(2), MAX_RATE).0, 256);
+        assert_eq!(import_step(ms(8), MAX_RATE).0, 1024);
+        assert_eq!(import_step(Duration::ZERO, MAX_RATE).0, MIN_STEP);
+        let step = import_step(ms(2), MAX_RATE);
+        // Half as fast as thought: half. Four times as fast: twice, at first,
+        // and no faster than layers can be made.
+        assert_eq!(next_rate(MAX_RATE, step, 256, 0.0032), 8e4);
+        assert_eq!(next_rate(8e4, step, 256, 0.0008), 1.6e5);
+        assert_eq!(next_rate(MAX_RATE, step, 256, 0.0004), MAX_RATE);
         // One small edit is no measure, unless it took long. Even then the
         // step is not below the least.
-        assert_eq!(next_rate(1e7, step, 300, 0.0003), 1e7);
-        let slow = next_rate(1e7, step, 300, 0.03);
-        assert_eq!(import_step(ms(8), slow).0, MIN_STEP);
+        assert_eq!(next_rate(MAX_RATE, step, 3, 0.0003), MAX_RATE);
+        let slow = next_rate(MAX_RATE, step, 3, 0.03);
+        assert_eq!(import_step(ms(2), slow).0, MIN_STEP);
     }
 
     #[test]
@@ -1796,6 +1806,25 @@ mod tests {
         assert!(!all_in(&docs, &s));
         s.finish_import(&mut docs);
         assert!(all_in(&docs, &s));
+    }
+
+    /// One import, one event for whoever listens to the document.
+    #[test]
+    fn all_updates_of_a_document_are_one_import_without_a_budget() {
+        let mut docs = Synthetic::new(1, 0);
+        let mut t = Lagging::default();
+        for i in 1..=3 {
+            let mut version = VersionVector::new();
+            version.insert(100, i);
+            t.inbox.push_back(Message::Updates {
+                doc: key("layer00000"),
+                version,
+                data: vec![0; 100],
+            });
+        }
+        let mut s = SyncSession::new(SessionConfig::new(ClientId::new("me").unwrap()));
+        s.pump(&mut docs, &mut t).unwrap();
+        assert_eq!(docs.imports, [3]);
     }
 
     #[test]
@@ -2573,6 +2602,8 @@ mod tests {
     struct Synthetic {
         versions: BTreeMap<DocKey, VersionVector>,
         size: usize,
+        /// How many updates each import had.
+        imports: Vec<usize>,
     }
 
     impl Synthetic {
@@ -2584,7 +2615,11 @@ mod tests {
                     (key(&format!("layer{i:05}")), vv)
                 })
                 .collect();
-            Synthetic { versions, size }
+            Synthetic {
+                versions,
+                size,
+                imports: Vec::new(),
+            }
         }
     }
 
@@ -2606,6 +2641,15 @@ mod tests {
         }
 
         fn import(&mut self, _: &DocKey, _: &[u8]) -> Result<Imported, SyncError> {
+            unreachable!("in batches")
+        }
+
+        fn import_batch(
+            &mut self,
+            _: &DocKey,
+            updates: &[(VersionVector, Vec<u8>)],
+        ) -> Result<Imported, SyncError> {
+            self.imports.push(updates.len());
             Ok(Imported::Done(None))
         }
     }
