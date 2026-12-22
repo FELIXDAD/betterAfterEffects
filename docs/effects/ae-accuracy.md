@@ -281,7 +281,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Grid | `ADBE Grid` | 声明式（逐像素） | 有对照 2 组，最大差 5 / 平均差 0.31（有偏差） |
 | Lens Flare | `ADBE Lens Flare` | 声明式（逐像素） | 有实现，没对照 |
 | Paint Bucket | `ADBE Paint Bucket` | Rust | 有实现，没对照 |
-| Radio Waves | `APC Radio Waves` | Rust | 有对照 170 帧，一半的平均差 ≤ 0.004；蒙版形状 0.04–3.6（AE 描蒙版时略歪）。图像等高线的大小是近似，频率打关键帧时波的时刻不同 |
+| Radio Waves | `APC Radio Waves` | Rust | 有对照 170 帧，一半的平均差 ≤ 0.004；蒙版形状 0.04–3.6（AE 描蒙版时略歪）。图像等高线的大小是近似 |
 | Scribble | `ADBE Scribble Fill` | Rust | 有对照 4 组，最大差 255 / 平均差 7.00（有偏差） |
 | Stroke | `ADBE Stroke` | Rust | 有对照 15 组，最大差 1–10 / 平均差 ≤ 0.4（差在笔刷边上）。起点落在笔刷步长的整数倍上时，AE 的第一笔在起点之前一步（取起点之前最后一个，不含起点），原来闭合路径起点 30% 的一组差 227，改后 3。另量过：1 像素笔刷 BAE 重约 10%（差 21），16 bpc 曲线 11 |
 | Vegas | `APC Vegas` | Rust | 有对照 6 组，最大差 225 / 平均差 1.50（有偏差） |
