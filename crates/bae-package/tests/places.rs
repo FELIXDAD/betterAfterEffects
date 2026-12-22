@@ -28,7 +28,8 @@ impl Desk {
         static TURN: Mutex<()> = Mutex::new(());
         let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
+        // As projects name files: without Windows' `\\?\`.
+        let root = PathBuf::from(to_slash(&tmp.path().canonicalize().unwrap()));
         keep_in(&root.join("state/footage-places"));
         project_is_at(None);
         let mut registry = CommandRegistry::with_builtins();

@@ -1315,14 +1315,17 @@ impl Connection {
                 // Connecting: a link the worker may still deliver is dropped
                 // on a background thread. Offline or failed: nothing to
                 // close (what the dead link did not confirm is unsynced).
-                if let Phase::Connecting { rx } = other {
-                    self.abandon(rx);
-                }
+                let connecting = match other {
+                    Phase::Connecting { rx } => Some(rx),
+                    _ => None,
+                };
                 self.show_notes(&held);
+                let unsynced = self.unsynced_docs(docs);
+                let rx = self.let_go(connecting);
                 return Closing {
-                    unsynced: self.unsynced_docs(docs),
-                    rx: None,
-                    result: Some(Ok(())),
+                    unsynced,
+                    result: rx.is_none().then_some(Ok(())),
+                    rx,
                 };
             }
         };
@@ -1642,6 +1645,34 @@ impl Connection {
     /// thread, never here.
     fn abandon(&mut self, rx: Receiver<Result<Link, SyncError>>) {
         self.on_retire_thread(move || drop(rx.recv()));
+    }
+
+    /// The connection is closed while `connecting`, or without a link: the link
+    /// that attempt may still deliver is dropped as in
+    /// [`abandon`](Self::abandon). Until then, or until the one that failed last
+    /// is dropped, a shared folder looks as if we had the project open: that
+    /// link holds our lock there, or is about to take it. Told on the returned
+    /// channel once it does not (`None`: it does not now).
+    fn let_go(
+        &mut self,
+        connecting: Option<Receiver<Result<Link, SyncError>>>,
+    ) -> Option<Receiver<Result<(), SyncError>>> {
+        let retiring = self.retired.as_ref().is_some_and(|t| !t.is_finished());
+        let in_folder = matches!(self.target, Target::Folder(_));
+        if connecting.is_none() && !(retiring && in_folder) {
+            return None;
+        }
+        let (tx, rx) = mpsc::channel();
+        let wake = self.config.wake.clone();
+        self.on_retire_thread(move || {
+            if let Some(link) = connecting {
+                drop(link.recv());
+            }
+            if tx.send(Ok(())).is_ok() {
+                wake();
+            }
+        });
+        in_folder.then_some(rx)
     }
 
     /// Run `f` on a background thread after the one before it.
@@ -2147,7 +2178,7 @@ mod tests {
     /// Closing or dropping the connection while a connect attempt's link
     /// waits to be adopted: the link is dropped on a background thread, which
     /// may wait for its I/O thread (here stuck in a NAS read), never on the
-    /// calling thread.
+    /// calling thread. Closing is done once it is: that link has the folder.
     #[test]
     fn a_link_nobody_adopted_is_dropped_off_the_calling_thread() {
         for close in [false, true] {
@@ -2171,15 +2202,21 @@ mod tests {
                 drop(release);
             });
             let started = Instant::now();
+            let mut closing = None;
             if close {
-                let mut closing = c.close(&mut MemDocs::new());
-                assert!(matches!(closing.try_result(), Some(Ok(()))));
+                closing = Some(c.close(&mut MemDocs::new()));
+                let closing = closing.as_mut().unwrap();
+                assert!(closing.try_result().is_none(), "the link is still there");
             } else {
                 drop(c);
             }
             let took = started.elapsed();
             drop(done);
             releaser.join().unwrap();
+            if let Some(closing) = &mut closing {
+                let result = closing.wait(Duration::from_secs(20));
+                assert!(matches!(result, Some(Ok(()))));
+            }
             assert!(
                 took < Duration::from_secs(1),
                 "close={close}: the calling thread waited {took:?}"
