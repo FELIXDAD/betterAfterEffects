@@ -531,6 +531,9 @@ impl LayerKind {
 /// effect needs (the equivalents of AE's `PF_InData`), with typed accessors.
 #[derive(Clone, Copy, Debug)]
 pub struct EffectParams<'a> {
+    /// The auxiliary source uses the output grid and covers just the requested
+    /// region. Its image rect is a crop, not the size of the source layer.
+    pub aligned_layer_roi: bool,
     /// Previous complete surface selected by a temporal feedback effect.
     pub previous_frame: Option<&'a GpuImage>,
     /// The instance (prim, effect ID, values).
@@ -631,6 +634,7 @@ impl<'a> EffectParams<'a> {
         effect.path.hash(&mut h);
         Self {
             effect,
+            aligned_layer_roi: false,
             previous_frame: None,
             translated_values: None,
             parameter_samples: &[],
@@ -906,6 +910,12 @@ pub trait Effect: Send + Sync {
     /// Other layers this instance reads (scheduled before it). Default: none.
     fn layer_dependencies(&self, _params: &EffectParams<'_>) -> Vec<LayerDependency> {
         Vec::new()
+    }
+
+    /// Can a single equal-sized layer source be sampled at the output pixel
+    /// centers, without a halo? See [`EffectParams::aligned_layer_roi`].
+    fn accepts_aligned_layer_roi(&self) -> bool {
+        false
     }
 
     /// Masks of its own layer this instance reads. Default: none.

@@ -57,3 +57,27 @@ fn fs_image(in: ImageVertex) -> @location(0) vec4<f32> {
     }
     return src * (k * in.opacity);
 }
+
+// Source-over, premultiplied affine images at or above native size for
+// the entire shutter. Keep the sample order and edge ramp of layer_px.
+@fragment
+fn fs_motion_image(in: VsOut) -> @location(0) vec4<f32> {
+    let d = draws[in.draw];
+    let p = vec3<f32>(in.pos.xy, 1.0);
+    let lo = d.rect.xy + 0.5;
+    let hi = max(d.rect.zw - 0.5, lo);
+    var acc = vec4<f32>(0.0);
+    for (var i = 0u; i < d.extra.z; i++) {
+        let s = samples[d.extra.y + i];
+        let u = vec2<f32>(dot(s.inv_x.xyz, p), dot(s.inv_y.xyz, p));
+        let scale = s.inv_w.xy;
+        let dl = (u - d.rect.xy) * scale / scale;
+        let dr = (d.rect.zw - u) * scale / scale;
+        let cov = clamp(min(dl, vec2<f32>(0.5)) + min(dr, vec2<f32>(0.5)), vec2<f32>(0.0), vec2<f32>(1.0));
+        let k = cov.x * cov.y;
+        if k > 0.0 {
+            acc += textureSampleLevel(t_src, s_linear, clamp(u, lo, hi) * d.src.xy, 0.0) * k;
+        }
+    }
+    return (acc / f32(d.extra.z)) * d.tgt.z;
+}

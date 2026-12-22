@@ -330,6 +330,10 @@ impl Effect for Forward {
         self.0.layer_dependencies(params)
     }
 
+    fn accepts_aligned_layer_roi(&self) -> bool {
+        self.0.accepts_aligned_layer_roi()
+    }
+
     fn mask_dependencies(&self, params: &EffectParams<'_>) -> Vec<bae_render::effect::MaskSelect> {
         self.0.mask_dependencies(params)
     }

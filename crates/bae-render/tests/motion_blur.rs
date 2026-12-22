@@ -120,6 +120,33 @@ fn horizontal_motion_averages_every_placement() {
 }
 
 #[test]
+fn moving_precomp_matches_the_same_premultiplied_solid_at_its_edges() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = Renderer::new(gpu);
+    let mut comp = comp_with_samples(8);
+    let mut layer = solid([10, 10]);
+    let at = |x| DAffine2::from_scale_angle_translation(DVec2::splat(2.), 0., DVec2::new(x, 9.75));
+    layer.transform = at(20.25);
+    layer.opacity = 0.65;
+    layer.motion_samples = (0..8)
+        .map(|i| LayerSample {
+            transform: at(16.25 + f64::from(i)),
+            matrix_3d: None,
+        })
+        .collect();
+    comp.layers.push(layer);
+    let reference = render(&mut r, &comp);
+    let mut nested = RenderComp::new(p("/comps/nested"), 10, 10);
+    nested.layers.push(solid([10, 10]));
+    comp.layers[0].content = LayerContent::Comp(Arc::new(nested));
+    let image = render(&mut r, &comp);
+    assert!(image.px(28, 20)[3] > 150);
+    for (a, b) in image.data.iter().zip(reference.data) {
+        assert!(a.abs_diff(b) <= 1);
+    }
+}
+
+#[test]
 fn layers_that_do_not_move_stay_sharp() {
     let Some(gpu) = gpu() else { return };
     let mut r = Renderer::new(gpu);

@@ -10,7 +10,10 @@ fn evaluate(pixel:vec2f) -> vec4f {
     let sample_pos = select(centered, stretched, enabled(4u));
 
     var matte = vec4f(0.0);
-    if all(sample_pos >= vec2f(0.0)) && all(sample_pos < matte_size) {
+    if u.index != 0u {
+        // Same-size precomp, cropped to this ROI in layer coordinates.
+        matte = fx_sample(map_a, u.images[1], pixel, !enabled(6u));
+    } else if all(sample_pos >= vec2f(0.0)) && all(sample_pos < matte_size) {
         let inset = vec2f(0.5 / u.images[1].scale);
         let sample_center = clamp(sample_pos, inset, max(inset, matte_size - inset));
         matte = fx_bilinear(map_a, u.images[1], sample_center + u.images[1].origin, !enabled(6u));
