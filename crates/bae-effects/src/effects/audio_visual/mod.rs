@@ -16,53 +16,55 @@ use std::sync::{Arc, Weak};
 
 struct Display(EffectDef);
 
-/// Geometry buffers of one GPU context, reused across frames. Each draw takes
-/// the next one (grown when too small) and fills it with `queue.write_buffer`.
-/// Those writes all land before the next submission, so draws encoded into the
-/// same submission must not share a buffer.
-#[derive(Default)]
-struct GeometryPool {
-    buffers: [Option<wgpu::Buffer>; 4],
-    next: usize,
-    bytes: Vec<u8>,
-}
+/// Geometry buffers of one GPU context that no draw uses, the last one given
+/// back at the end. A draw takes one for itself until the GPU has done it:
+/// `queue.write_buffer` writes before the whole submission the draw is part
+/// of, and that can have any number of them.
+type Idle = Arc<Mutex<Vec<wgpu::Buffer>>>;
 
-static GEOMETRY: Mutex<Vec<(Weak<GpuContext>, GeometryPool)>> = Mutex::new(Vec::new());
+/// Buffers kept for the next frames.
+const KEPT: usize = 16;
 
-fn geometry_buffer(gpu: &Arc<GpuContext>, nodes: &[[f32; 12]]) -> wgpu::Buffer {
+static GEOMETRY: Mutex<Vec<(Weak<GpuContext>, Idle)>> = Mutex::new(Vec::new());
+
+fn idle_buffers(gpu: &Arc<GpuContext>) -> Idle {
     let mut pools = GEOMETRY.lock();
     pools.retain(|(ctx, _)| ctx.strong_count() > 0);
-    let i = match pools
+    let known = pools
         .iter()
-        .position(|(ctx, _)| std::ptr::eq(ctx.as_ptr(), Arc::as_ptr(gpu)))
-    {
-        Some(i) => i,
-        None => {
-            pools.push((Arc::downgrade(gpu), GeometryPool::default()));
-            pools.len() - 1
-        }
-    };
-    let pool = &mut pools[i].1;
-    pool.bytes.clear();
-    pool.bytes
-        .extend(nodes.iter().flatten().flat_map(|v| v.to_le_bytes()));
+        .find(|(ctx, _)| std::ptr::eq(ctx.as_ptr(), Arc::as_ptr(gpu)));
+    if let Some((_, idle)) = known {
+        return idle.clone();
+    }
+    let idle = Idle::default();
+    pools.push((Arc::downgrade(gpu), idle.clone()));
+    idle
+}
+
+/// An idle buffer, or a new one, with `nodes` in it.
+fn geometry_buffer(gpu: &GpuContext, idle: &Idle, nodes: &[[f32; 12]]) -> wgpu::Buffer {
+    let mut bytes: Vec<u8> = nodes
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
     // A binding needs at least one node.
-    pool.bytes.resize(pool.bytes.len().max(48), 0);
-    let size = pool.bytes.len() as u64;
-    let slot = &mut pool.buffers[pool.next];
-    pool.next = (pool.next + 1) % 4;
-    let buffer = match slot {
-        Some(buffer) if buffer.size() >= size => buffer.clone(),
-        _ => slot
-            .insert(gpu.device().create_buffer(&wgpu::BufferDescriptor {
-                label: Some("audio display geometry"),
-                size: size.next_power_of_two(),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }))
-            .clone(),
+    bytes.resize(bytes.len().max(48), 0);
+    let size = bytes.len() as u64;
+    let kept = {
+        let mut idle = idle.lock();
+        let large_enough = idle.iter().rposition(|b| b.size() >= size);
+        large_enough.map(|i| idle.remove(i))
     };
-    gpu.queue().write_buffer(&buffer, 0, &pool.bytes);
+    let buffer = kept.unwrap_or_else(|| {
+        gpu.device().create_buffer(&wgpu::BufferDescriptor {
+            label: Some("audio display geometry"),
+            size: size.next_power_of_two(),
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        })
+    });
+    gpu.queue().write_buffer(&buffer, 0, &bytes);
     buffer
 }
 
@@ -178,7 +180,8 @@ impl Display {
             .u32(76, u32::from(spec && p.b(16)))
             .u32(80, nodes.len() as u32);
         let offset = gpu::push_uniform(&rt, &w);
-        let data = geometry_buffer(target.gpu(), &nodes);
+        let idle = idle_buffers(target.gpu());
+        let data = geometry_buffer(target.gpu(), &idle, &nodes);
         let group = rt.bind_group(
             &kernel,
             &[
@@ -196,6 +199,13 @@ impl Display {
             });
         gpu::dispatch(&mut pass, &kernel, &group, &[offset], out.size());
         drop(pass);
+        target.encoder().on_submitted_work_done(move || {
+            let mut idle = idle.lock();
+            if idle.len() == KEPT {
+                idle.remove(0);
+            }
+            idle.push(data);
+        });
         Ok(output)
     }
 }
