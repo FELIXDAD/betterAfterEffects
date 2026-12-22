@@ -144,11 +144,15 @@ impl DirTransport {
                 limit: self.record_limit(),
                 sink,
             };
+            // The connector runs off the UI thread. Create the file before
+            // publishing even the first heartbeat, including on reconnect:
+            // macOS SMB caches an early negative lookup for many seconds.
+            let slots = writer.create_slots(&writer.path())?;
             let (motion, move_rx) = Mailbox::new();
             let pending = Arc::clone(&motion.latest);
             let pointer = writer.clone();
             live.workers.push(spawn("bae-pointer", move || {
-                pointer.moves(move_rx, pending)
+                pointer.moves(move_rx, pending, slots)
             })?);
             live.motion = Some(motion.tx.clone());
             publishers.push(motion);
@@ -274,10 +278,95 @@ fn tails(rx: Receiver<Watch>, sink: Sink) {
 // two slots keeps either version usable during a short or torn write.
 pub(super) const LIVE_EXT: &str = "live";
 const SLOT: usize = 32 * 1024;
+const MAX_SLOT: usize = 1024 * 1024;
+// A zero-filled new file uses the initial stride. On growth write the
+// complete second slot beyond the old pair before switching the stride.
+// Slot zero stays at byte four across every transition.
+const PREFIX: usize = 4;
+
+struct Slots {
+    file: File,
+    stride: usize,
+    second: bool,
+}
+
+impl Slots {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let size = (bytes.len() + PREFIX).next_power_of_two();
+        if size > self.stride {
+            self.file.set_len((size * 2) as u64)?;
+            self.file.seek(SeekFrom::Start((size + PREFIX) as u64))?;
+            self.file.write_all(bytes)?;
+            self.file.rewind()?;
+            self.file.write_all(&(size as u32).to_le_bytes())?;
+            self.stride = size;
+            self.second = false;
+        } else {
+            let offset = PREFIX + if self.second { self.stride } else { 0 };
+            self.file.seek(SeekFrom::Start(offset as u64))?;
+            self.file.write_all(bytes)?;
+            self.second = !self.second;
+        }
+        Ok(())
+    }
+}
+
+fn read_slots(file: &mut File, buf: &mut Vec<u8>, stride: &mut usize) -> io::Result<()> {
+    file.rewind()?;
+    buf.resize(*stride * 2, 0);
+    file.read_exact(buf)?;
+    let size = u32::from_le_bytes(buf[..PREFIX].try_into().unwrap()) as usize;
+    if size != 0 && (!(SLOT..=MAX_SLOT).contains(&size) || !size.is_power_of_two()) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let old = buf.len();
+    *stride = size.max(SLOT);
+    buf.resize(*stride * 2, 0);
+    if old < buf.len() {
+        file.read_exact(&mut buf[old..])?;
+    }
+    Ok(())
+}
+
+// Very large selections travel intact on the normal heartbeat. Bound
+// motion memory even for pathological input, preserving cursor and time.
+fn motion_record(msg: &Message, limit: usize) -> Option<Vec<u8>> {
+    let cap = limit.min(MAX_SLOT - RECORD_HEADER - PREFIX);
+    if msg.encoded_len() <= cap {
+        return encode_record(&msg.encode(), cap).ok();
+    }
+    let Message::Presence {
+        client,
+        seq,
+        ttl_ms,
+        state: Some(bytes),
+    } = msg
+    else {
+        return None;
+    };
+    let p = serde_json::from_slice::<crate::PresenceState>(bytes).ok()?;
+    let small = crate::PresenceState {
+        user: p.user,
+        name: p.name,
+        color: p.color,
+        line: p.line,
+        pointer: p.pointer,
+        playhead: p.playhead,
+        ..Default::default()
+    };
+    let msg = Message::Presence {
+        client: client.clone(),
+        seq: *seq,
+        ttl_ms: *ttl_ms,
+        state: Some(serde_json::to_vec(&small).ok()?),
+    };
+    encode_record(&msg.encode(), cap).ok()
+}
 
 struct Peer {
     client: ClientId,
     file: Option<File>,
+    stride: usize,
     seq: u64,
     due: Instant,
     last: Instant,
@@ -285,8 +374,10 @@ struct Peer {
 }
 
 fn newest(bytes: &[u8], client: &ClientId, after: u64) -> Option<Message> {
+    let stride = bytes.len() / 2;
     bytes
-        .chunks(SLOT)
+        .get(PREFIX..)?
+        .chunks(stride)
         .take(2)
         .filter_map(|slot| {
             let (payload, _) = next_record(slot)?;
@@ -303,7 +394,7 @@ fn newest(bytes: &[u8], client: &ClientId, after: u64) -> Option<Message> {
 }
 
 impl Peer {
-    fn poll(&mut self, path: &Path, buf: &mut [u8], sink: &Sink, scan: &AtomicBool) {
+    fn poll(&mut self, path: &Path, buf: &mut Vec<u8>, sink: &Sink, scan: &AtomicBool) {
         let now = Instant::now();
         if self.due > now {
             return;
@@ -313,10 +404,9 @@ impl Peer {
                 // File::open allows shared reads, writes and deletes on
                 // Windows. Use the log reader's uncached mode on macOS.
                 self.file = Some(open_log_to_read(path)?);
+                self.stride = SLOT;
             }
-            let file = self.file.as_mut().unwrap();
-            file.rewind()?;
-            file.read_exact(buf)
+            read_slots(self.file.as_mut().unwrap(), buf, &mut self.stride)
         };
         if read().is_err() {
             self.file = None;
@@ -367,6 +457,7 @@ fn peers_read(rx: Receiver<Watch>, sink: Sink, scan: Arc<AtomicBool>) {
                 let peer = peers.entry(path).or_insert(Peer {
                     client,
                     file: None,
+                    stride: SLOT,
                     seq,
                     due: now,
                     last: now,
@@ -406,9 +497,15 @@ fn sharing_violation(e: &io::Error) -> bool {
 }
 
 impl Writer {
+    fn path(&self) -> PathBuf {
+        self.root
+            .join(PRESENCE)
+            .join(format!("{}.{LIVE_EXT}", self.client))
+    }
+
     // The client lock guards this one writer. Never truncate a pre-existing
     // path on a shared drive: unlink a leftover and create a fresh file.
-    fn create_slots(&self, path: &Path) -> io::Result<File> {
+    fn create_slots(&self, path: &Path) -> io::Result<Slots> {
         let create = || OpenOptions::new().write(true).create_new(true).open(path);
         let f = match create() {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
@@ -418,42 +515,33 @@ impl Writer {
             result => result?,
         };
         f.set_len((2 * SLOT) as u64)?;
-        Ok(f)
+        Ok(Slots {
+            file: f,
+            stride: SLOT,
+            second: false,
+        })
     }
 
-    fn moves(self, rx: Receiver<Publish>, pending: Pending) {
-        let path = self
-            .root
-            .join(PRESENCE)
-            .join(format!("{}.{LIVE_EXT}", self.client));
-        let mut file = None;
-        let mut offset = 0;
+    fn moves(self, rx: Receiver<Publish>, pending: Pending, slots: Slots) {
+        let path = self.path();
+        let mut file = Some(slots);
         while let Ok(Publish::State) = rx.recv() {
             let Some(msg) = pending.lock().unwrap().take() else {
                 continue;
             };
-            if !matches!(&*msg, Message::Presence {client, ..} if *client == self.client)
-                || msg.encoded_len() > self.limit.min(SLOT - RECORD_HEADER)
-            {
+            if !matches!(&*msg, Message::Presence {client, ..} if *client == self.client) {
                 continue;
             }
-            let Ok(bytes) = encode_record(&msg.encode(), SLOT - RECORD_HEADER) else {
+            let Some(bytes) = motion_record(&msg, self.limit) else {
                 continue;
             };
             if file.is_none() {
                 file = self.create_slots(&path).ok();
             }
-            if let Some(f) = &mut file {
-                if f.seek(SeekFrom::Start(offset))
-                    .and_then(|_| f.write_all(&bytes))
-                    .is_ok()
-                {
-                    // Coalescing can skip any number of sequence numbers.
-                    // Alternate on successful writes, never on seq parity.
-                    offset ^= SLOT as u64;
-                } else {
-                    file = None;
-                }
+            if let Some(f) = &mut file
+                && f.write(&bytes).is_err()
+            {
+                file = None;
             }
         }
         if file.is_some() {
@@ -610,21 +698,81 @@ mod tests {
         let record = |n| encode_record(&sample(n, "test").encode(), SLOT - RECORD_HEADER).unwrap();
         let old = record(20);
         let new = record(28);
-        buf[SLOT..SLOT + old.len()].copy_from_slice(&old);
-        buf[..new.len()].copy_from_slice(&new);
+        buf[SLOT + PREFIX..SLOT + PREFIX + old.len()].copy_from_slice(&old);
+        buf[PREFIX..PREFIX + new.len()].copy_from_slice(&new);
         assert!(matches!(
             newest(&buf, &writer, 19),
             Some(Message::Presence { seq: 28, .. })
         ));
         assert!(newest(&buf, &writer, 28).is_none());
         assert!(newest(&buf, &ClientId::new("other").unwrap(), 0).is_none());
-        buf[new.len() - 1] ^= 1;
+        buf[PREFIX + new.len() - 1] ^= 1;
         assert!(matches!(
             newest(&buf, &writer, 19),
             Some(Message::Presence { seq: 20, .. })
         ));
         assert!(newest(&buf, &writer, 20).is_none());
         assert!(newest(&buf[..SLOT + old.len() - 1], &writer, 0).is_none());
+    }
+
+    #[test]
+    fn slots_precede_publication_even_on_reconnect_and_grow_for_a_thousand_layers() {
+        use bae_model::{PrimPath, Time};
+        let tmp = tempfile::tempdir().unwrap();
+        let client = ClientId::new("writer").unwrap();
+        let path = tmp.path().join(PRESENCE).join("writer.live");
+        for seq in [2, 4] {
+            let mut link =
+                DirTransport::open(tmp.path(), client.clone(), DirConfig::default()).unwrap();
+            let front = link.start_live(Arc::new(|| {})).unwrap();
+            // We haven't even sent the first heartbeat yet.
+            let mut reader = open_log_to_read(&path).unwrap();
+            let mut stride = SLOT;
+            let mut buf = Vec::new();
+            read_slots(&mut reader, &mut buf, &mut stride).unwrap();
+            assert_eq!(stride, SLOT);
+            assert!(newest(&buf, &client, 0).is_none());
+            let mut msg = sample(seq, "editor");
+            let Message::Presence {
+                state: Some(bytes), ..
+            } = &mut msg
+            else {
+                unreachable!()
+            };
+            let mut p: PresenceState = serde_json::from_slice(bytes).unwrap();
+            p.selection = (0..1000)
+                .map(|i| PrimPath::new(&format!("/comps/main/layers/selected_layer_{i}")).unwrap())
+                .collect();
+            p.playhead = Some(crate::Playhead {
+                comp: PrimPath::new("/comps/main").unwrap(),
+                time: Time::ZERO,
+            });
+            *bytes = serde_json::to_vec(&p).unwrap();
+            assert!(msg.encoded_len() > SLOT);
+            front.send(msg.clone()).unwrap();
+            let start = Instant::now();
+            loop {
+                read_slots(&mut reader, &mut buf, &mut stride).unwrap();
+                if let Some(got) = newest(&buf, &client, 0) {
+                    assert_eq!(got.encode(), msg.encode());
+                    assert!(stride > SLOT);
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // Even over the hard cap, keep the pointer and playhead.
+            let small = motion_record(&msg, SLOT).unwrap();
+            let Message::Presence {
+                state: Some(bytes), ..
+            } = Message::decode(next_record(&small).unwrap().0).unwrap()
+            else {
+                panic!()
+            };
+            let reduced: PresenceState = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(reduced.pointer, p.pointer);
+            assert_eq!(reduced.playhead, p.playhead);
+        }
     }
 
     #[cfg(feature = "test-nas")]

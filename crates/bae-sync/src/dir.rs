@@ -1213,16 +1213,19 @@ impl DirTransport {
         let Ok(entries) = fs::read_dir(&dir) else {
             return;
         };
-        let own = format!("{}.{PRESENCE_EXT}", self.client);
         let now = local_now();
         let mut named = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
+            let Some(owner) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if name == own || path.extension().and_then(|e| e.to_str()) != Some(PRESENCE_EXT) {
+            let motion = match path.extension().and_then(|e| e.to_str()) {
+                Some(PRESENCE_EXT) => false,
+                Some(live::LIVE_EXT) if !self.is_read_only() => true,
+                _ => continue,
+            };
+            if owner.eq_ignore_ascii_case(self.client.as_str()) || ClientId::new(owner).is_err() {
                 continue;
             }
             let Ok(meta) = entry.metadata() else {
@@ -1230,9 +1233,6 @@ impl DirTransport {
             };
             let mtime = meta.modified().ok();
             let stamp = (meta.len(), mtime);
-            if self.presence_seen.get(&path) == Some(&stamp) {
-                continue;
-            }
             let age = mtime
                 .and_then(|m| now.duration_since(m).ok())
                 .unwrap_or_default();
@@ -1249,9 +1249,26 @@ impl DirTransport {
                         .is_some_and(|age| age > PRESENCE_GC)
                 });
                 if old {
-                    let _ = fs::remove_file(&path);
+                    // A reconnect creates its slots before the first heartbeat.
+                    // Never unlink them while their writer holds the client lock.
+                    let guard = self.lock_owner(owner);
+                    if !matches!(guard, OwnerLock::Busy) {
+                        if motion {
+                            if fs::metadata(path.with_extension(PRESENCE_EXT))
+                                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                            {
+                                let _ = fs::remove_file(&path);
+                            }
+                        } else if fs::remove_file(&path).is_ok() {
+                            self.presence_seen.remove(&path);
+                            let _ = fs::remove_file(path.with_extension(live::LIVE_EXT));
+                        }
+                    }
                     continue;
                 }
+            }
+            if motion || self.presence_seen.get(&path) == Some(&stamp) {
+                continue;
             }
             let Ok(bytes) = fs::read(&path) else {
                 continue;
@@ -4750,20 +4767,39 @@ mod tests {
         let mut t = transport(tmp.path(), "a", quick());
         drain(&mut t);
         let heartbeat = tmp.path().join(PRESENCE).join("r.presence");
+        let motion = heartbeat.with_extension("live");
+        let orphan = heartbeat.with_file_name("orphan.live");
+        let fresh = heartbeat.with_file_name("fresh.live");
+        let active = heartbeat.with_file_name("active.live");
+        let active_link = transport(tmp.path(), "active", quick());
+        for path in [&motion, &orphan, &fresh, &active] {
+            fs::write(path, b"slots").unwrap();
+        }
         fs::write(&heartbeat, b"written just now").unwrap();
         seam::set_clock_ahead(Duration::from_secs(2 * 24 * 3600));
         drain(&mut t);
-        assert!(heartbeat.exists());
+        assert!(heartbeat.exists() && motion.exists() && orphan.exists());
         // One that is a day old on the server's clock too goes.
-        File::options()
-            .write(true)
-            .open(&heartbeat)
-            .unwrap()
-            .set_modified(SystemTime::now() - Duration::from_secs(25 * 3600))
-            .unwrap();
+        for path in [&heartbeat, &orphan, &active] {
+            File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(25 * 3600))
+                .unwrap();
+        }
+        let mut reader =
+            DirTransport::open_read_only(tmp.path(), ClientId::new("reader").unwrap(), quick())
+                .unwrap();
+        drain(&mut reader);
+        assert!(heartbeat.exists() && motion.exists() && orphan.exists());
         drain(&mut t);
         seam::set_clock_ahead(Duration::ZERO);
-        assert!(!heartbeat.exists());
+        assert!(!heartbeat.exists() && !motion.exists() && !orphan.exists());
+        assert!(fresh.exists() && active.exists());
+        drop(active_link);
+        drain(&mut t);
+        assert!(!active.exists());
     }
 
     /// Two cleaners in one pass each, interleaved: b's whole pass runs while a
