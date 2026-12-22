@@ -664,3 +664,276 @@ fn material_options_follow_the_renderer() {
         );
     }
 }
+
+/// A picture drawn as a shape layer (an opaque card), at the size asked for.
+struct Card;
+
+struct Sheet([u32; 2]);
+
+impl bae_render::LayerSource for Sheet {
+    fn size(&self) -> [u32; 2] {
+        self.0
+    }
+
+    fn content_hash(&self, _: Time) -> u64 {
+        1
+    }
+
+    fn render(
+        &self,
+        ctx: &mut bae_render::EncodeContext<'_>,
+        request: &bae_render::source::SourceRequest,
+    ) -> Result<bae_render::GpuImage, bae_render::RenderError> {
+        use bae_gpu::wgpu;
+        let image = ctx.allocate(request.roi, 1.0 / request.scale)?;
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &image.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::WHITE),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+        Ok(image)
+    }
+}
+
+impl bae_render::source::SourceProvider for Card {
+    fn id(&self) -> &str {
+        bae_render::anim::SHAPE_PROVIDER
+    }
+
+    fn source(
+        &self,
+        content: &bae_render::CustomContent,
+    ) -> Result<Arc<dyn bae_render::LayerSource>, bae_render::RenderError> {
+        Ok(Arc::new(Sheet(content.size.unwrap())))
+    }
+}
+
+/// An effect that hands its input on.
+struct Pass(bae_model::EffectDef);
+
+impl bae_render::Effect for Pass {
+    fn def(&self) -> &bae_model::EffectDef {
+        &self.0
+    }
+
+    fn render(
+        &self,
+        _: &mut bae_render::EncodeContext<'_>,
+        _: &bae_render::EffectParams<'_>,
+        input: &bae_render::GpuImage,
+        _: bae_render::IRect,
+    ) -> Result<bae_render::GpuImage, bae_render::RenderError> {
+        Ok(input.clone())
+    }
+}
+
+fn card(size: [u32; 2]) -> LayerContent {
+    LayerContent::Custom(bae_render::CustomContent {
+        provider: bae_render::anim::SHAPE_PROVIDER.into(),
+        prim: p("/comps/main/layers/caster"),
+        size: Some(size),
+        hash: 1,
+        data: Arc::new(()),
+    })
+}
+
+fn pass_effect() -> bae_render::RenderEffect {
+    bae_render::RenderEffect {
+        path: p("/comps/main/layers/caster/effects/pass"),
+        effect: "test.pass".into(),
+        enabled: true,
+        params: Vec::new(),
+    }
+}
+
+/// The caster's top left corner.
+fn mask(width: f64, height: f64) -> bae_render::RenderMask {
+    bae_render::RenderMask {
+        path: p("/comps/main/layers/caster/masks/m"),
+        shape: bae_render::fixture::rect_path(0.0, 0.0, width, height),
+        mode: bae_render::MaskMode::Add,
+        inverted: false,
+        opacity: 1.0,
+        feather: [0.0, 0.0],
+        expansion: 0.0,
+        linear_falloff: false,
+        motion: Vec::new(),
+    }
+}
+
+fn shadow_renderer(gpu: Arc<GpuContext>) -> Renderer {
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(Card));
+    r.effects_mut()
+        .register(Arc::new(Pass(bae_model::EffectDef {
+            match_name: "test.pass".into(),
+            name: "Pass".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        })));
+    r
+}
+
+/// AE 26.2.1: a shape with effects throws the shadow it throws without them,
+/// from where the shape stands.
+#[test]
+fn a_shape_with_effects_casts_its_own_shadow() {
+    let Some(gpu) = gpu() else { return };
+    // A renderer each: the second frame of one draws the shadow from its map.
+    let draw = |comp: &RenderComp| render(&mut shadow_renderer(gpu.clone()), comp);
+    let mut comp = shadow_scene(0.0, 100.0, 0.0);
+    comp.layers[0].content = card([60, 60]);
+    comp.layers[0].matrix_3d = Some(
+        DMat4::from_translation(DVec3::new(70.0, 70.0, -60.0))
+            * DMat4::from_rotation_y(0.4)
+            * DMat4::from_rotation_z(0.2),
+    );
+    let plain = draw(&comp);
+    comp.layers[0].effects = vec![pass_effect()];
+    let filtered = draw(&comp);
+    let shadow = plain
+        .data
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|c| c[0] < 4)
+        .count();
+    assert!(shadow > 1000, "{shadow} shadow pixels");
+    let worst = plain
+        .data
+        .iter()
+        .zip(&filtered.data)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max();
+    assert!(worst <= Some(1), "{worst:?}");
+}
+
+/// A masked layer throws the shadow of what its masks leave.
+#[test]
+fn masks_cut_the_shadow() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = shadow_renderer(gpu);
+    for content in [
+        card([60, 60]),
+        shadow_scene(0.0, 100.0, 0.0).layers[0].content.clone(),
+    ] {
+        let mut comp = shadow_scene(0.0, 100.0, 0.0);
+        comp.layers[0].content = content;
+        let whole = render(&mut r, &comp);
+        assert!(
+            whole.px(185, 185)[0] < 4,
+            "the shadow: {:?}",
+            whole.px(185, 185)
+        );
+        // The lamp is above on the left: the caster's lower right corner
+        // throws the shadow at (185, 185).
+        comp.layers[0].masks = vec![mask(60.0, 30.0)];
+        let cut = render(&mut r, &comp);
+        assert!(cut.px(185, 185)[0] > 60, "lit: {:?}", cut.px(185, 185));
+        assert!(cut.px(185, 130)[0] < 4, "shadow: {:?}", cut.px(185, 130));
+    }
+}
+
+/// A layer the frame cuts off or leaves out still throws its whole shadow.
+#[test]
+fn layers_outside_the_frame_cast_shadows() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = shadow_renderer(gpu);
+    let mut comp = shadow_scene(0.0, 100.0, 0.0);
+    comp.lights[0].world.w_axis = DVec3::new(-300.0, 100.0, -150.0).extend(1.0);
+    for (content, x) in [
+        // Out of the frame, its shadow from x = 100 to 220.
+        (
+            LayerContent::Solid {
+                color: [1.0; 4],
+                width: 60,
+                height: 60,
+            },
+            -100.0,
+        ),
+        (card([60, 60]), -100.0),
+        // Partly in it: the part outside throws the shadow at x = 160.
+        (card([112, 60]), -100.0),
+    ] {
+        comp.layers[0].content = content;
+        comp.layers[0].matrix_3d = Some(DMat4::from_translation(DVec3::new(x, 70.0, -75.0)));
+        let img = render(&mut r, &comp);
+        assert!(
+            img.px(160, 100)[0] < 4,
+            "the shadow: {:?}",
+            img.px(160, 100)
+        );
+        assert!(img.px(60, 100)[0] > 60, "lit: {:?}", img.px(60, 100));
+    }
+}
+
+/// Whatever their size, the picture a shadow is cut from fits the GPU.
+#[test]
+fn enormous_layers_cast_shadows() {
+    let Some(gpu) = gpu() else { return };
+    let mut r = shadow_renderer(gpu);
+    let mut comp = shadow_scene(0.0, 100.0, 0.0);
+    comp.lights[0].world.w_axis = DVec3::new(-300.0, 100.0, -150.0).extend(1.0);
+    let solid = LayerContent::Solid {
+        color: [1.0; 4],
+        width: 30000,
+        height: 60,
+    };
+    // Each ends at the frame's left edge, its shadow at x = 100 to 220.
+    for (what, content, size, times, effect, masked) in [
+        (
+            "50 times its size",
+            card([1000, 60]),
+            1000.0,
+            50.0,
+            false,
+            false,
+        ),
+        ("with a mask", card([1000, 60]), 1000.0, 50.0, false, true),
+        (
+            "with an effect",
+            card([1000, 60]),
+            1000.0,
+            50.0,
+            true,
+            false,
+        ),
+        ("a long line", card([30000, 60]), 30000.0, 1.0, false, true),
+        ("a wide solid", solid.clone(), 30000.0, 1.0, true, false),
+        ("a wide masked solid", solid, 30000.0, 1.0, false, true),
+    ] {
+        let layer = &mut comp.layers[0];
+        layer.content = content;
+        layer.effects = if effect {
+            vec![pass_effect()]
+        } else {
+            Vec::new()
+        };
+        layer.masks = if masked {
+            vec![mask(30000.0, 60.0)]
+        } else {
+            Vec::new()
+        };
+        layer.matrix_3d = Some(
+            DMat4::from_translation(DVec3::new(-40.0 - size * times, 70.0, -75.0))
+                * DMat4::from_scale(DVec3::new(times, times, 1.0)),
+        );
+        let img = render(&mut r, &comp);
+        assert!(img.px(160, 100)[0] < 4, "{what}: {:?}", img.px(160, 100));
+    }
+}

@@ -513,3 +513,60 @@ fn character_scales_stretch_the_drawn_text() {
     assert!((w1 / w0 - 1.6).abs() < 0.05, "1.6 × as wide: {w1} vs {w0}");
     assert!((h1 / h0 - 0.6).abs() < 0.05, "0.6 × as tall: {h1} vs {h0}");
 }
+
+/// A 3D title 50 times its size still draws, and its shadow falls behind it.
+#[test]
+fn enormous_text_casts_its_shadow() {
+    use bae_model::{FrameRate, Value};
+    use bae_render::fixture::SceneBuilder;
+    use bae_render::{AnimEvaluator, CompEvaluator as _, OutputAlpha, RenderRequest, Renderer};
+    let Some(gpu) = gpu() else { return };
+    if FontSystem::new().resolve("ArialMT") == FontMatch::Missing {
+        eprintln!("skipping: no Arial");
+        return;
+    }
+    let mut r = Renderer::new(gpu);
+    r.providers_mut().register(Arc::new(TextProvider::new()));
+    // Casts Shadows: Off, Only (the text itself is not drawn).
+    let [lit, shaded] = [0, 2].map(|casts| {
+        let mut b = SceneBuilder::new();
+        let comp = b
+            .comp("main", 480, 200, FrameRate::FPS_30, Time::ONE_SECOND)
+            .unwrap();
+        let light = b.layer(&comp, "lamp", "light", None).unwrap();
+        for (attr, value) in [
+            ("light:type", Value::Enum("point".into())),
+            ("light:casts_shadows", Value::Bool(true)),
+            ("transform:position", Value::Vec3([240., 100., -400.])),
+        ] {
+            b.set(&light, attr, value).unwrap();
+        }
+        let layer = b.layer(&comp, "title", "text", None).unwrap();
+        let mut text = TextDocument::new("I love shadows", "ArialMT", 110.0);
+        text.style.fill_color = [1.; 4];
+        for (attr, value) in [
+            ("text:source", Value::TextDocument(Box::new(text))),
+            ("three_d", Value::Bool(true)),
+            ("material:casts_shadows", Value::Int(casts)),
+            ("transform:scale", Value::Vec3([5000., 5000., 100.])),
+            // The stem of the I, 500 wide, over the middle of the frame.
+            ("transform:position", Value::Vec3([-520., 2100., -50.])),
+        ] {
+            b.set(&layer, attr, value).unwrap();
+        }
+        let wall = b
+            .solid_layer(&comp, "wall", [1.; 4], [480, 200], [0., 0.])
+            .unwrap();
+        b.set(&wall, "three_d", Value::Bool(true)).unwrap();
+        let rc = AnimEvaluator::new(None)
+            .evaluate(&b.into_stage(), &comp, Time::ZERO)
+            .unwrap();
+        let frame = r.render_frame(&rc, &RenderRequest::full()).unwrap();
+        let img = r.read_rgba8(&frame, OutputAlpha::Straight).unwrap();
+        img.pixel(240, 100)[0]
+    });
+    assert!(
+        lit > 100 && shaded == 0,
+        "lit {lit}, in the shadow {shaded}"
+    );
+}

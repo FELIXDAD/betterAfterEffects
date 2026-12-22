@@ -270,6 +270,14 @@ pub(crate) const LIGHT_VEC4S: usize = 5;
 pub(crate) const CASTER_VEC4S: usize = 9;
 
 impl Lighting {
+    /// The images of the layers casting shadows on this one.
+    pub(crate) fn caster_images(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.casters.iter().filter_map(|c| match c.pixels {
+            CasterPixels::Image(id) => Some(id),
+            CasterPixels::Solid(_) => None,
+        })
+    }
+
     /// Vec4s of the GPU records (one per motion-blur sample when sampled).
     pub(crate) fn record_len(&self) -> usize {
         let one = HEADER_VEC4S
