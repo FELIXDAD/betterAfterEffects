@@ -6,12 +6,16 @@ pub(super) struct Features {
     params: wgpu::Buffer,
     tracks: wgpu::Buffer,
     staging: wgpu::Buffer,
+    templates: wgpu::Buffer,
+    sampler: wgpu::Sampler,
 }
 impl Features {
     pub fn new(d: &wgpu::Device) -> Self {
         let module = d.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Camera track points"),
-            source: wgpu::ShaderSource::Wgsl(bae_gpu::wgsl!("features.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                bae_gpu::wgsl_str!(bae_motion::camera_track::FEATURES_SHADER).into(),
+            ),
         });
         let pipeline = d.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("Camera feature tracking"),
@@ -34,6 +38,12 @@ impl Features {
             pipeline,
             params: buffer("Camera analysis settings", 16, U::UNIFORM | U::COPY_DST),
             tracks: buffer("Camera features", MAX_POINTS * 16, U::STORAGE | U::COPY_SRC),
+            templates: buffer("Camera reference patches", MAX_POINTS * 121 * 4, U::STORAGE),
+            sampler: d.create_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
             staging: buffer(
                 "Camera measurements",
                 MAX_POINTS * 16,
@@ -52,11 +62,14 @@ impl Features {
         detailed: bool,
         ids: &mut Vec<u32>,
     ) -> Result<Vec<Sample>, String> {
-        let (cols, rows, radius) = if detailed {
-            (24u32, 16u32, 15u32)
+        let (mut cols, mut rows, radius) = if detailed {
+            (24u32, 16u32, 20u32)
         } else {
-            (16, 12, 10)
+            (16, 12, 14)
         };
+        if current.height() > current.width() {
+            std::mem::swap(&mut cols, &mut rows);
+        }
         let size = (cols * rows) as usize;
         let first = u32::from(frame == 0);
         let words = [cols, rows, first, radius];
@@ -70,11 +83,13 @@ impl Features {
             wgpu::BindingResource::TextureView(&cur),
             self.tracks.as_entire_binding(),
             self.params.as_entire_binding(),
+            self.templates.as_entire_binding(),
+            wgpu::BindingResource::Sampler(&self.sampler),
         ];
         let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Camera analysis"),
             layout: &self.pipeline.get_bind_group_layout(0),
-            entries: &std::array::from_fn::<_, 4, _>(|i| wgpu::BindGroupEntry {
+            entries: &std::array::from_fn::<_, 6, _>(|i| wgpu::BindGroupEntry {
                 binding: i as u32,
                 resource: bindings[i].clone(),
             }),

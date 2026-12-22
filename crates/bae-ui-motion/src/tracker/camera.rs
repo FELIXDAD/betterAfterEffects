@@ -57,8 +57,28 @@ pub(super) fn register(app: &mut AppBuilder) {
             "Solving camera (step 2 of 2)",
             "解析摄像机（第 2 步，共 2 步）",
         ),
-        ("Insufficient matching track points", "可匹配的跟踪点不足"),
-        ("Could not recover camera depth", "无法求出摄像机深度"),
+        (camera_track::SHORT, "帧数不足。请将图层延长到至少两帧。"),
+        (
+            camera_track::FEATURES,
+            "可辨认的特征点太少或过于集中。请启用“详细分析”，或选用纹理更丰富的画面。",
+        ),
+        (
+            camera_track::LINKS,
+            "连续跟踪点丢失。请在镜头切换处分割图层，快速运动的片段可尝试“详细分析”。",
+        ),
+        (
+            camera_track::DEPTH,
+            "视差不足。纯旋转镜头请尝试“三脚架摇摄”，平面镜头请尝试“大致平坦的场景”。",
+        ),
+        (
+            camera_track::UNSTABLE,
+            "无法确定一致的摄像机运动。请遮住移动物体，或分割镜头后重新分析。",
+        ),
+        ("Analysis interrupted", "分析意外中断，请重新分析。"),
+        (
+            "Analysis stopped because the project changed",
+            "工程已更改，分析已停止。请重新分析。",
+        ),
         (
             "Specify a horizontal angle of view between 0 and 180 degrees",
             "请指定大于 0° 且小于 180° 的水平视角",
@@ -273,6 +293,34 @@ fn label(step: u8) -> &'static str {
         "Solving camera (step 2 of 2)"
     }
 }
+fn recorded(stage: &bae_model::Stage, effect: &PrimPath) -> Option<Settings> {
+    stage
+        .prim(effect)?
+        .value(camera_track::RECORDED_SETTINGS)
+        .and_then(Value::as_str)
+        .and_then(|v| serde_json::from_str(v).ok())
+}
+pub(crate) fn average_error(cx: &PanelContext<'_>, effect: &PrimPath) -> Option<f64> {
+    let settings = Settings::read(cx.stage, effect);
+    let p = cx.stage.prim(effect)?;
+    if recorded(cx.stage, effect) != Some(settings)
+        || query::static_value(&p, "tracker:needs_solve") == Some(Value::Bool(true))
+    {
+        return None;
+    }
+    let shared = cx.resources.get::<Shared>()?;
+    let state = shared.lock().ok()?;
+    if state.jobs.contains_key(effect)
+        || state
+            .finished
+            .get(effect)
+            .is_some_and(|(s, status)| *s == settings && status != "Camera solved")
+    {
+        return None;
+    }
+    query::static_value(&p, camera_track::ERROR)?.as_f64()
+}
+
 pub(crate) fn controls(ui: &mut egui::Ui, cx: &PanelContext<'_>, effect: &PrimPath) {
     let shared = shared(cx.resources);
     let mut state = shared.lock().unwrap();
@@ -288,11 +336,7 @@ pub(crate) fn controls(ui: &mut egui::Ui, cx: &PanelContext<'_>, effect: &PrimPa
     }
     let stored = query::attr_spec(cx.stage, effect, camera_track::SOLUTION).is_some();
     let completed = state.finished.get(effect);
-    let prior_settings = cx.stage.prim(effect).and_then(|p| {
-        p.value(camera_track::RECORDED_SETTINGS)
-            .and_then(Value::as_str)
-            .and_then(|v| serde_json::from_str::<Settings>(v).ok())
-    });
+    let prior_settings = recorded(cx.stage, effect);
     // Settings that match the stored solution (an undo back to it) or the last
     // attempt are not analyzed again.
     let tried = completed.map(|(s, _)| *s);
@@ -306,13 +350,15 @@ pub(crate) fn controls(ui: &mut egui::Ui, cx: &PanelContext<'_>, effect: &PrimPa
         == Some(Value::Bool(true));
     let mut analyze = restart || (!stored && completed.is_none());
     if !analyze {
-        ui.horizontal(|ui| {
-            let status = completed.map_or("Camera solved", |(_, s)| s.as_str());
-            if !dirty {
-                ui.label(tr(status));
-            }
-            analyze = ui.button(tr("Analyze Camera")).clicked();
-        });
+        let status = completed
+            .filter(|(s, _)| *s == settings)
+            .map_or("Camera solved", |(_, s)| s.as_str());
+        if status != "Camera solved" {
+            ui.add(egui::Label::new(tr(status)).wrap());
+        } else if !dirty && prior_settings == Some(settings) {
+            ui.label(tr(status));
+        }
+        analyze = ui.button(tr("Analyze Camera")).clicked();
     }
     if analyze && query::locked_layer_of(cx.stage, effect).is_none() {
         match start(cx, ui.ctx(), effect, settings) {

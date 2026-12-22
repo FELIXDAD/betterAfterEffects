@@ -825,11 +825,7 @@ fn params(
             continue;
         }
         if def.match_name == bae_motion::camera_track::MATCH_NAME && param.id == 313 {
-            let error = cx
-                .stage
-                .prim(effect)
-                .and_then(|p| query::static_value(&p, bae_motion::camera_track::ERROR))
-                .and_then(|v| v.as_f64());
+            let error = crate::tracker::camera::average_error(cx, effect);
             ui.label(format!(
                 "{}: {}",
                 tr("Average Error"),

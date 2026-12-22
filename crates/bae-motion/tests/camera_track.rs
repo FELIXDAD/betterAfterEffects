@@ -81,3 +81,200 @@ fn empty_measurements_and_cancellation_do_not_produce_cameras() {
         "Tracking stopped"
     );
 }
+
+fn auto() -> Settings {
+    Settings {
+        shot: 1,
+        angle: 0.,
+        method: 1,
+        detailed: false,
+    }
+}
+
+fn sequence(
+    count: i64,
+    pose: impl Fn(f64) -> Pose,
+    world: impl Fn(u32) -> DVec3,
+) -> Vec<Measurements> {
+    (0..count)
+        .map(|i| {
+            let camera = pose(i as f64);
+            Measurements {
+                time: Time(100 * i + i / 3),
+                layer_from_comp: bae_anim::glam::DAffine2::IDENTITY.to_cols_array(),
+                samples: (0..96)
+                    .map(|id| Sample {
+                        id,
+                        pixel: camera.pixel(world(id)).unwrap().as_vec2().to_array(),
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
+}
+
+fn scene(id: u32) -> DVec3 {
+    let z = 4. + f64::from((id * 37) % 53) / 16.;
+    DVec3::new(
+        (f64::from(id % 12) - 5.5) * 0.09,
+        (f64::from(id / 12) - 3.5) * 0.1,
+        1.,
+    ) * z
+}
+
+fn camera(x: f64, angle: f64) -> Pose {
+    Pose {
+        center: [x, 0., 0.],
+        rotation: DQuat::from_rotation_y(angle).to_array(),
+        zoom: 540.,
+    }
+}
+
+#[test]
+fn tripod_is_selected_even_when_an_essential_fit_is_possible() {
+    let frames = sequence(24, |i| camera(0., i * 0.012), scene);
+    let s = solve([640, 480], frames, auto(), || false).unwrap();
+    let end = s.frames.last().unwrap();
+    assert_eq!(end.time, Time(2307));
+    assert!(s.frames.iter().all(|f| f.camera.center == [0.; 3]));
+    assert!((end.camera.zoom - 540.).abs() < 8.);
+    assert!(end.camera.quat().angle_between(camera(0., 0.276).quat()) < 0.005);
+    assert!(s.error < 0.2);
+}
+
+#[test]
+fn six_spread_out_tracks_are_enough_for_a_tripod_pan() {
+    let mut frames = sequence(12, |i| camera(0., i * 0.012), scene);
+    for f in &mut frames {
+        f.samples.retain(|s| [0, 8, 29, 58, 75, 95].contains(&s.id));
+    }
+    let s = solve([640, 480], frames, auto(), || false).unwrap();
+    assert_eq!(s.points.len(), 6);
+    assert!(s.frames.iter().all(|f| f.camera.center == [0.; 3]));
+    assert!(s.error < 0.2);
+}
+
+#[test]
+fn automatic_plane_preserves_translation_on_a_slanted_surface() {
+    let frames = sequence(
+        18,
+        |i| camera(i * 0.08, 0.),
+        |id| {
+            let mut p = scene(id);
+            p.z = 6. + 0.38 * p.x;
+            p
+        },
+    );
+    let s = solve(
+        [640, 480],
+        frames,
+        Settings {
+            shot: 4,
+            angle: 2. * (320_f64 / 540.).atan().to_degrees(),
+            ..auto()
+        },
+        || false,
+    )
+    .unwrap();
+    let end = s.frames.last().unwrap().camera;
+    assert!(end.position().x > 50.);
+    assert!(end.quat().angle_between(DQuat::IDENTITY) < 0.005);
+    assert!(s.error < 0.1, "{}", s.error);
+}
+
+#[test]
+fn later_baseline_recovers_depth_and_rejects_a_moving_foreground() {
+    // A static lead-in has no baseline within the first 45 frames.
+    let mut frames = sequence(76, |i| camera((i - 50.).max(0.) * 0.04, 0.), scene);
+    for (i, f) in frames.iter_mut().enumerate() {
+        for s in &mut f.samples {
+            if (3..9).contains(&(s.id % 12)) && (2..6).contains(&(s.id / 12)) {
+                s.pixel[0] += 8. * i as f32;
+            }
+        }
+    }
+    let s = solve(
+        [640, 480],
+        frames,
+        Settings {
+            method: 3,
+            ..auto()
+        },
+        || false,
+    )
+    .unwrap();
+    assert!(s.error < 0.2, "{}", s.error);
+    assert!(s.points.len() >= 70);
+    assert!(!s.points.contains_key(&40));
+    assert!(s.frames[0].camera.position().length() < 1e-8);
+    assert!(s.frames.last().unwrap().camera.position().x > 0.5);
+}
+
+#[test]
+fn distinct_diagnostics_for_a_cut_and_collinear_features() {
+    use bae_motion::camera_track::{FEATURES, LINKS, SHORT};
+    let frames = || sequence(3, |i| camera(i * 0.05, 0.), scene);
+    let mut cut = frames();
+    for s in &mut cut[2].samples {
+        s.id += 1000;
+    }
+    assert_eq!(solve([640, 480], cut, auto(), || false).unwrap_err(), LINKS);
+    let mut line = frames();
+    for f in &mut line {
+        for s in &mut f.samples {
+            s.pixel[1] = 0.;
+        }
+    }
+    assert_eq!(
+        solve([640, 480], line, auto(), || false).unwrap_err(),
+        FEATURES
+    );
+    assert_eq!(
+        solve([640, 480], vec![], auto(), || false).unwrap_err(),
+        SHORT
+    );
+}
+
+#[test]
+fn auto_detects_a_zoom_during_a_tripod_pan() {
+    let frames = sequence(
+        25,
+        |i| Pose {
+            zoom: 540. + 6. * i,
+            ..camera(0., 0.008 * i)
+        },
+        scene,
+    );
+    let s = solve([640, 480], frames, Settings { shot: 2, ..auto() }, || false).unwrap();
+    let last = s.frames.last().unwrap().camera;
+    assert_eq!(last.center, [0.; 3]);
+    assert!((last.zoom / s.frames[0].camera.zoom - 684. / 540.).abs() < 0.005);
+    assert!(s.error < 0.1, "{}", s.error);
+}
+
+#[test]
+fn resects_new_landmarks_during_a_long_move_with_track_turnover() {
+    let mut frames = sequence(160, |i| camera(i * 0.01, 0.001 * i), scene);
+    for (i, f) in frames.iter_mut().enumerate() {
+        for s in &mut f.samples {
+            // Stagger replacements so no ID survives the entire clip.
+            s.id += 96 * ((i as u32 + s.id % 50) / 50);
+        }
+    }
+    let s = solve(
+        [640, 480],
+        frames,
+        Settings {
+            shot: 4,
+            method: 3,
+            angle: 2. * (320_f64 / 540.).atan().to_degrees(),
+            ..auto()
+        },
+        || false,
+    )
+    .unwrap();
+    let last = s.frames.last().unwrap().camera;
+    assert!(last.quat().angle_between(camera(0., 0.159).quat()) < 0.01);
+    assert!(last.position().normalize().dot(DVec3::X) > 0.99);
+    assert!(s.error < 0.1, "{}", s.error);
+}
