@@ -4066,6 +4066,178 @@ fn layer_transform_menu_commands() {
     assert_eq!((p.x, p.y), (320.0, 180.0));
 }
 
+/// Layer ▸ Transform on a 200 × 100 solid of an 800 × 600 comp, by AE 26.2.1's
+/// numbers: Fit takes the turn and the flip away, Reset gives what a new layer
+/// has, Center Anchor Point goes by the masks, Center In View puts a 3D layer
+/// in front of the camera, at its zoom.
+#[test]
+fn layer_transform_commands_give_aes_values() {
+    use crate::actions::ids;
+    let mut h = Harness::new();
+    let comp = h.run("comp.create", json!({"width": 800, "height": 600}))["path"].clone();
+    let comp: PrimPath = serde_json::from_value(comp).unwrap();
+    h.session().lock().open_comp(&comp);
+    let mut tl = TimelinePanel::default();
+    let vec = |v: [f64; 3]| Value::Vec3(v);
+    let flat = [
+        ("position", vec([500.0, 400.0, 0.0])),
+        ("rotation", Value::Float(10.0)),
+        ("scale", vec([-80.0, 120.0, 100.0])),
+        ("anchor_point", vec([20.0, 90.0, 0.0])),
+    ];
+    let mut deep = flat.to_vec();
+    deep.extend([
+        ("position", vec([500.0, 400.0, -30.0])),
+        ("orientation", vec([0.0, 20.0, 0.0])),
+        ("rotation_x", Value::Float(5.0)),
+    ]);
+    let zero = |a: &'static str| (a, vec([0.0; 3]));
+    type Values = Vec<(&'static str, Value)>;
+    // What it is, the command, the layer's values before and after.
+    type Case<'a> = (&'a str, &'a str, &'a [(&'static str, Value)], Values);
+    let cases: [Case<'_>; 9] = [
+        (
+            "solid",
+            ids::FIT_TO_COMP,
+            &flat,
+            vec![
+                ("position", vec([80.0, 540.0, 0.0])),
+                ("scale", vec([400.0, 600.0, 100.0])),
+                ("rotation", Value::Float(0.0)),
+            ],
+        ),
+        (
+            "solid",
+            ids::FIT_TO_COMP_WIDTH,
+            &flat,
+            vec![("scale", vec([400.0, 400.0, 100.0]))],
+        ),
+        (
+            "3d",
+            ids::FIT_TO_COMP_HEIGHT,
+            &deep,
+            vec![
+                ("scale", vec([600.0, 600.0, 100.0])),
+                zero("orientation"),
+                ("rotation_x", Value::Float(0.0)),
+            ],
+        ),
+        (
+            "solid",
+            ids::RESET_TRANSFORM,
+            &flat,
+            vec![
+                ("position", vec([400.0, 300.0, 0.0])),
+                ("anchor_point", vec([100.0, 50.0, 0.0])),
+                ("scale", vec([100.0; 3])),
+            ],
+        ),
+        (
+            "null",
+            ids::RESET_TRANSFORM,
+            &flat,
+            vec![
+                ("position", vec([400.0, 300.0, 0.0])),
+                zero("anchor_point"),
+                ("opacity", Value::Float(0.0)),
+            ],
+        ),
+        (
+            "shape",
+            ids::RESET_TRANSFORM,
+            &flat,
+            vec![zero("anchor_point")],
+        ),
+        (
+            "masked",
+            ids::CENTER_ANCHOR,
+            &flat,
+            // Two masks, over x 20 to 180 and y 10 to 95.
+            vec![("anchor_point", vec([100.0, 52.5, 0.0]))],
+        ),
+        (
+            "3d",
+            ids::CENTER_IN_VIEW,
+            &deep,
+            vec![("position", vec([400.0, 300.0, 0.0]))],
+        ),
+        (
+            "3d camera",
+            ids::CENTER_IN_VIEW,
+            &deep,
+            vec![("position", vec([320.1314, 353.2457, 212.9829]))],
+        ),
+    ];
+    for (what, id, before, after) in cases {
+        let kind = match what {
+            "null" | "shape" => what,
+            _ => "solid",
+        };
+        let params = json!({"comp": comp, "kind": kind, "size": [200, 100]});
+        let layer = h.run("layer.create", params)["path"].clone();
+        let layer: PrimPath = serde_json::from_value(layer).unwrap();
+        let set = |h: &mut Harness, layer: &PrimPath, attr: &str, v: Value| {
+            let attr = format!("transform:{attr}");
+            h.run("attr.set", json!({"path": layer, "attr": attr, "value": v}));
+        };
+        if what.starts_with("3d") {
+            let on = json!({"layers": [layer], "attr": "three_d", "value": Value::Bool(true)});
+            h.run("layer.set_attr", on);
+        }
+        if what == "masked" {
+            for [x, y, u, v] in [[20.0, 10.0, 90.0, 60.0], [120.0, 30.0, 180.0, 95.0]] {
+                let square = bae_model::BezierPath {
+                    vertices: vec![[x, y], [u, y], [u, v], [x, v]],
+                    in_tangents: vec![[0.0; 2]; 4],
+                    out_tangents: vec![[0.0; 2]; 4],
+                    closed: true,
+                    ..Default::default()
+                };
+                h.run(
+                    "mask.create",
+                    json!({"layer": layer, "kind": "path", "path": square}),
+                );
+            }
+        }
+        if what == "3d camera" {
+            let camera = h.run("layer.create", json!({"comp": comp, "kind": "camera"}));
+            let camera: PrimPath = serde_json::from_value(camera["path"].clone()).unwrap();
+            set(&mut h, &camera, "position", vec([700.0, 100.0, -800.0]));
+            set(
+                &mut h,
+                &camera,
+                "point_of_interest",
+                vec([400.0, 300.0, 0.0]),
+            );
+            let zoom = json!({"path": camera, "attr": "camera:zoom", "value": Value::Float(10000.0 / 9.0)});
+            h.run("attr.set", zoom);
+        }
+        for (attr, v) in before {
+            set(&mut h, &layer, attr, v.clone());
+        }
+        h.session().lock().selected_layers = vec![layer.clone()];
+        let r = h.action(&mut tl, Invocation::new(id));
+        assert_eq!(r.invocations.len(), 1, "{what} {id}: one undo step");
+        h.apply(r);
+        for (attr, want) in after {
+            let view = h.stage.prim(&layer).unwrap();
+            let got = query::static_value(&view, &format!("transform:{attr}"));
+            let numbers = |v: &Value| match v {
+                Value::Vec3(v) => *v,
+                v => [v.as_f64().unwrap(), 0.0, 0.0],
+            };
+            let (a, b) = (numbers(got.as_ref().unwrap()), numbers(&want));
+            let off = a
+                .iter()
+                .zip(b)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f64::max);
+            assert!(off < 1e-3, "{what} {id}: {attr} {a:?}, in AE {b:?}");
+        }
+        h.run("layer.delete", json!({"layers": [layer]}));
+    }
+}
+
 /// Layer ▸ Switches, 3D Layer, Quality, Edit ▸ Label: each is one undo step on
 /// the selected layers, AE's toggle rule (on for all unless all are on), and
 /// the menu shows check marks for the selection's state.
