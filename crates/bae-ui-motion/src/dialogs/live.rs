@@ -1,37 +1,29 @@
 //! Live preview in AE's value dialogs (Preview checked): the project shows
-//! the dialog's values while it is open. Each change takes back what the
-//! preview applied and applies the commands for the new values, as one step
-//! of an undo group ([`bae_model::UNDO_GROUP`]); OK keeps that step (one undo
-//! step, one History entry, named by the command), Cancel or unchecking
-//! Preview takes it back with nothing left to redo
+//! the dialog's values while it is open. They are only shown
+//! ([`bae_model::Stage::preview`]): nothing of them is saved, undone or sent
+//! to the others in a shared project. OK runs the commands as one step (one
+//! undo step, one History entry, named by the command); Cancel or unchecking
+//! Preview shows the project as it is
 //! ([`bae_ui::action::ids::REVERT_PREVIEW`]).
 
-use bae_model::{UNDO_GROUP, UndoGroup};
+use bae_model::{PREVIEW, UNDO_GROUP, UndoGroup};
 use bae_ui::PanelContext;
 use serde_json::{Value, json};
 
 /// The commands a dialog's values come to: `(command id, params)`.
 pub(crate) type Commands = Vec<(&'static str, Value)>;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct LivePreview {
-    group: UndoGroup,
     /// What the project shows now on top of the values the dialog opened
-    /// with (empty: nothing applied).
+    /// with (empty: nothing).
     applied: Commands,
+    /// The project was seen showing `applied`. An edit from elsewhere (a
+    /// collaborator, an agent) ends a preview; then it is shown again.
+    seen: bool,
     /// The commands of the values the dialog opened with: they change
     /// nothing, so they show nothing.
     opened: Option<Commands>,
-}
-
-impl Default for LivePreview {
-    fn default() -> Self {
-        Self {
-            group: UndoGroup::new(),
-            applied: Vec::new(),
-            opened: None,
-        }
-    }
 }
 
 impl LivePreview {
@@ -52,37 +44,40 @@ impl LivePreview {
             return;
         }
         if commands == self.applied {
-            return;
+            let shown = cx.stage.has_preview();
+            if shown || !self.seen {
+                self.seen |= shown;
+                return;
+            }
         }
         self.revert(cx);
         for (id, params) in &commands {
             let mut params = params.clone();
-            params[UNDO_GROUP] = json!(self.group);
+            params[PREVIEW] = json!(true);
             cx.invoke_with(id, params);
         }
         self.applied = commands;
     }
 
-    /// Takes back what the preview applied (Cancel, Preview unchecked).
+    /// Shows the project as it is (Cancel, Preview unchecked).
     pub fn revert(&mut self, cx: &mut PanelContext<'_>) {
         if !self.applied.is_empty() {
-            cx.invoke_with(
-                bae_ui::action::ids::REVERT_PREVIEW,
-                json!({ UNDO_GROUP: self.group }),
-            );
-            self.applied.clear();
+            cx.invoke(bae_ui::action::ids::REVERT_PREVIEW);
         }
+        self.applied.clear();
+        self.seen = false;
     }
 
-    /// OK: runs `commands` unless the preview shows them already (then its
-    /// step is the dialog's step).
+    /// OK: runs `commands` as one step (which ends the preview by itself).
     pub fn finish(&mut self, cx: &mut PanelContext<'_>, commands: Commands) {
-        if commands == self.applied {
-            self.applied.clear();
+        if commands.is_empty() {
+            self.revert(cx);
             return;
         }
-        self.revert(cx);
-        for (id, params) in commands {
+        *self = Self::default();
+        let group = UndoGroup::new();
+        for (id, mut params) in commands {
+            params[UNDO_GROUP] = json!(group);
             cx.invoke_with(id, params);
         }
     }

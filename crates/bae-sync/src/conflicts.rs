@@ -396,6 +396,8 @@ impl ConflictTracker {
                 self.record_local(stage, event, now);
                 Vec::new()
             }
+            // Nothing in the documents changed.
+            EventOrigin::Preview => Vec::new(),
             EventOrigin::Remote => {
                 self.stats.remote_events += 1;
                 self.check_sublayers(stage, &event.sublayers, now)

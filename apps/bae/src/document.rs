@@ -986,15 +986,7 @@ impl Document {
                 label(stage.redo_label(&self.author));
                 stage.redo(&self.author).is_some()
             }
-            ids::REVERT_PREVIEW => {
-                let Some(group) = bae_model::take_undo_group(&mut inv.params.clone()) else {
-                    return (Outcome::Unchanged, output);
-                };
-                if let (Some(log), Some(id)) = (&self.history, inv.params[UNDO_GROUP].as_u64()) {
-                    log.revert_next(id);
-                }
-                stage.revert_group(&self.author, group).is_some()
-            }
+            ids::REVERT_PREVIEW => stage.end_preview().is_some(),
             id => {
                 let Some(cmd) = command else {
                     return (Outcome::Unknown, output);
@@ -1004,8 +996,21 @@ impl Document {
                 } else {
                     inv.params.clone()
                 };
-                // A dialog's live preview: one step with the others of its group
-                // (and one History entry).
+                let allow: &dyn Fn(&SublayerId) -> bool = &|_| !read_only;
+                // A dialog's live preview: shown here only, no step.
+                if bae_model::take_preview(&mut params) {
+                    let shown = stage.preview(&self.author, allow, |tx| cmd.run_json(tx, params));
+                    return match shown {
+                        Ok(_) => (Outcome::Changed, output),
+                        Err(CommandError::Model(bae_model::ModelError::WriteDenied(_)))
+                            if read_only =>
+                        {
+                            (Outcome::ReadOnly, output)
+                        }
+                        Err(error) => (Outcome::Failed(error), output),
+                    };
+                }
+                // The commands of a dialog's OK: one step (and one History entry).
                 let group_id = params[UNDO_GROUP].as_u64();
                 let group = bae_model::take_undo_group(&mut params);
                 // The variant's name ("New Solid") when one matches, else the title.
@@ -1024,7 +1029,6 @@ impl Document {
                 }
                 // `CommandRegistry::execute` with our label (same transaction, same
                 // lock and write checks inside `Stage::transact`).
-                let allow: &dyn Fn(&SublayerId) -> bool = &|_| !read_only;
                 match stage.transact_guarded(&self.author, &text, allow, |tx| {
                     if let Some(group) = group {
                         tx.join_undo_group(group);
@@ -3036,9 +3040,12 @@ impl Document {
         // Local edits, undo and redo for the conflict tracker (while shared).
         let queue = self.local_events.clone();
         self.watching.push(stage.subscribe(move |event| {
-            if event.origin != bae_model::EventOrigin::Remote
-                && event.origin != bae_model::EventOrigin::Stack
-                && let Some(events) = queue.lock().unwrap().as_mut()
+            if !matches!(
+                event.origin,
+                bae_model::EventOrigin::Remote
+                    | bae_model::EventOrigin::Stack
+                    | bae_model::EventOrigin::Preview
+            ) && let Some(events) = queue.lock().unwrap().as_mut()
             {
                 events.push(event.clone());
             }
@@ -3067,7 +3074,11 @@ impl Document {
         let edited = self.edited.clone();
         let me = self.author.clone();
         self.watching.push(stage.subscribe(move |event| {
-            if event.origin == bae_model::EventOrigin::Remote || event.author.as_ref() != Some(&me)
+            // A dialog's preview is not told to the others.
+            if matches!(
+                event.origin,
+                bae_model::EventOrigin::Remote | bae_model::EventOrigin::Preview
+            ) || event.author.as_ref() != Some(&me)
             {
                 return;
             }
@@ -3700,6 +3711,59 @@ mod tests {
             name_of(b, "/Comp1") == "One v2"
         });
         assert_ne!(two, "Two v2");
+        for doc in [&mut alice, &mut bob] {
+            stop(doc);
+        }
+    }
+
+    /// What a dialog previews is not sent to the others and changes nothing
+    /// of theirs, not even when it is cancelled after they edited the same
+    /// value; it is no unsaved change, no History entry and no undo step.
+    #[test]
+    fn a_dialogs_preview_stays_with_its_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut alice, mut bob) = shared_pair(dir.path());
+        let log = Arc::new(HistoryLog::new());
+        alice.unwatch();
+        alice.history = Some(log.clone());
+        alice.watch_history();
+        let preview = |doc: &mut Document, name: &str| {
+            let mut params = serde_json::json!({
+                "path": "/Comp1", "attr": "name", "value": {"type": "string", "value": name},
+            });
+            params[bae_model::PREVIEW] = true.into();
+            let outcome = doc.run(&Invocation::with_params("attr.set", params));
+            assert!(matches!(outcome, Outcome::Changed), "{outcome:?}");
+        };
+        let undo = alice.undo_state();
+        let theirs = name_of(&bob, "/Comp1");
+        preview(&mut alice, "Draft");
+        assert_eq!(name_of(&alice, "/Comp1"), "Draft");
+        assert_eq!(alice.undo_state(), undo);
+        assert!(alice.edited(std::time::Duration::from_secs(60)).is_none());
+        assert!(log.is_empty(), "{:?}", log.entries());
+        // Another edit of Bob's arrives and Alice's preview is gone from view
+        // (the dialog shows it again); her edits still reach him.
+        rename(&mut bob, "/Comp2", "Two by Bob");
+        sync_until(&mut alice, &mut bob, |a, b| {
+            assert_eq!(name_of(b, "/Comp1"), theirs, "the preview was sent");
+            name_of(a, "/Comp2") == "Two by Bob"
+        });
+        preview(&mut alice, "Draft 2");
+        rename(&mut bob, "/Comp1", "One by Bob");
+        sync_until(&mut alice, &mut bob, |a, _| {
+            name_of(a, "/Comp1") == "One by Bob"
+        });
+        preview(&mut alice, "Draft 3");
+        let cancel = Invocation::new(ids::REVERT_PREVIEW);
+        assert!(matches!(alice.run(&cancel), Outcome::Changed));
+        assert_eq!(name_of(&alice, "/Comp1"), "One by Bob");
+        assert_eq!(alice.undo_state(), undo);
+        rename(&mut alice, "/Comp2", "Two by Alice");
+        sync_until(&mut alice, &mut bob, |_, b| {
+            assert_eq!(name_of(b, "/Comp1"), "One by Bob");
+            name_of(b, "/Comp2") == "Two by Alice"
+        });
         for doc in [&mut alice, &mut bob] {
             stop(doc);
         }

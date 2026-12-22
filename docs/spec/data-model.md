@@ -104,6 +104,7 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 - 每个 Op 在应用前完成全部校验，失败时这一层不会被改动；应用后返回逆 Op。
 - `Stage::transact(author, label, |tx| ...)`：一个撤销单元。闭包失败时，已经应用的 Op 按逆序撤回，不发事件，也不进撤销栈。提交时给每个被修改的 Loro 文档写一条提交信息 `{"author", "label"}`（供历史和审计）。
 - **按作者撤销：** 每个作者有自己的撤销/重做栈（最多 1000 步）。撤销只回放自己那一步的逆 Op；如果某个逆 Op 已经不适用（比如协作者删了这个 Prim），就跳过它，其余照常撤销。新的修改会清空该作者的重做栈。远端导入不进任何撤销栈。
+- **预览（对话框的“预览”）：** `Stage::preview(author, allow, |tx| ...)` 只改界面和渲染器读的内存镜像，不写 Loro 文档，所以预览里的值不会保存、不会同步给别人、不是撤销步骤，也不清重做栈；事件的 `origin` 是 `preview`。`Stage::end_preview()` 换回原来的镜像。真正的修改、撤销、重做和远端导入会先收回预览，对话框下一帧再显示一次（`bae_ui_motion` 的 `LivePreview`）。命令带参数 `"live_preview": true` 就按预览运行，`edit.revert_preview` 收回。
 - 层叠操作（新建/删除/移动工程层）和切换 Edit Target 不可撤销，单独发 `origin = stack` 的事件。
 
 ### 用户编辑被 Agent 提案盖住的属性（用户接手）
@@ -173,7 +174,7 @@ Op（JSON 里 `"op"` 字段区分）：`create_prim`、`delete_prim`、`restore_
 
 ## 7. 事件
 
-`StageEvent { origin, author, sublayers, changes }`，`origin` 为 `local | undo | redo | remote | stack`。`Change`：
+`StageEvent { origin, author, sublayers, changes }`，`origin` 为 `local | undo | redo | remote | stack | preview`。`Change`：
 
 - `prim_created`、`prim_removed`（含子树）、`prim_moved`（`from == to` 表示重排）、`prim_changed`（类型、specifier、引用）
 - `attr_changed { path, attr, range }`：静态值和表达式的范围是全部时间；关键帧的范围是前一个关键帧到后一个关键帧，渲染缓存据此精确失效

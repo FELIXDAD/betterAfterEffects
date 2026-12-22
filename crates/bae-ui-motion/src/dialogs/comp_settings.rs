@@ -4,7 +4,8 @@
 //! New: OK runs `comp.create` with every setting and opens the comp; the
 //! settings are remembered for the next new comp (AE). Edit: OK runs one
 //! `comp.set_settings` with the settings that changed (one undo step; resizing
-//! moves layers with the Advanced tab's anchor).
+//! moves layers with the Advanced tab's anchor). While Preview is checked the
+//! project shows the values as they are edited ([`super::live`]).
 
 use std::ops::RangeInclusive;
 
@@ -22,6 +23,7 @@ use serde_json::json;
 
 use super::SharedDialogs;
 use super::fields::{self, PIXEL_ASPECTS};
+use super::live::{Commands, LivePreview};
 use crate::session::{Pending, SharedSession};
 
 /// A composition preset: English name, width, height, pixel aspect, fps.
@@ -313,6 +315,7 @@ pub struct CompSettings {
     fps_question: bool,
     /// The user chose to use such a rate: this dialog does not ask again.
     fps_confirmed: bool,
+    live: LivePreview,
 }
 
 /// Above this frame rate OK asks once before using it: previews and renders
@@ -348,6 +351,7 @@ impl CompSettings {
             custom_resolution: None,
             fps_question: false,
             fps_confirmed: false,
+            live: LivePreview::default(),
         }
     }
 
@@ -381,7 +385,13 @@ impl CompSettings {
             custom_resolution: None,
             fps_question: false,
             fps_confirmed: false,
+            live: LivePreview::default(),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_preview(&mut self, on: bool) {
+        self.preview = on;
     }
 
     pub fn is_new(&self) -> bool {
@@ -442,8 +452,19 @@ impl CompSettings {
             None => Outcome::None,
         };
         match outcome {
-            Outcome::None => true,
-            Outcome::Cancel => false,
+            Outcome::None => {
+                if self.preview {
+                    let commands = self.edit_commands();
+                    self.live.show(cx, commands);
+                } else {
+                    self.live.revert(cx);
+                }
+                true
+            }
+            Outcome::Cancel => {
+                self.live.revert(cx);
+                false
+            }
             Outcome::Ok if self.asks_for_frame_rate() => {
                 self.fps_question = true;
                 true
@@ -459,62 +480,76 @@ impl CompSettings {
         !self.name.trim().is_empty()
     }
 
-    fn commit(&self, cx: &mut PanelContext<'_>, session: &SharedSession, dialogs: &SharedDialogs) {
+    fn commit(
+        &mut self,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        dialogs: &SharedDialogs,
+    ) {
+        let Target::New { folder } = &self.target else {
+            let commands = self.edit_commands();
+            self.live.finish(cx, commands);
+            return;
+        };
         let name = self.name.trim().to_owned();
-        match &self.target {
-            Target::New { folder } => {
-                let mut params = self.values.params();
-                params["name"] = json!(name);
-                let prefs = crate::prefs::current(cx.resources);
-                params["label"] = json!(crate::prefs::comp_label(&prefs));
-                let parent = folder
-                    .clone()
-                    .unwrap_or_else(|| PrimPath::new(query::COMPS_FOLDER).expect("valid"));
-                if let Some(f) = folder {
-                    params["parent"] = json!(f);
-                }
-                let path = parent
-                    .child(&query::unique_child_name(cx.stage, &parent, &name))
-                    .ok();
-                cx.invoke_with("comp.create", params);
-                if let Some(path) = path {
-                    let mut s = session.lock();
-                    s.expect(Pending::Comp(path.clone()));
-                    s.reserve_name(path, name);
-                }
-                let mut d = dialogs.lock();
-                d.comp.values = Some(self.values.clone());
-                d.comp.lock_aspect = self.lock_aspect;
-                super::memory::save(&d);
-            }
-            Target::Edit {
-                comp,
-                initial,
-                name: old_name,
-            } => {
-                let mut params = json!({ "comp": comp });
-                if name != *old_name {
-                    params["name"] = json!(name);
-                }
-                let new = self.values.params();
-                let old = initial.params();
-                if let (Some(n), Some(o)) = (new.as_object(), old.as_object()) {
-                    for (k, v) in n {
-                        if o.get(k) != Some(v) {
-                            params[k] = v.clone();
-                        }
-                    }
-                }
-                if params.get("width").is_some() || params.get("height").is_some() {
-                    params["width"] = json!(self.values.width);
-                    params["height"] = json!(self.values.height);
-                    params["anchor"] = json!(self.anchor);
-                }
-                if params.as_object().is_some_and(|m| m.len() > 1) {
-                    cx.invoke_with("comp.set_settings", params);
+        let mut params = self.values.params();
+        params["name"] = json!(name);
+        let prefs = crate::prefs::current(cx.resources);
+        params["label"] = json!(crate::prefs::comp_label(&prefs));
+        let parent = folder
+            .clone()
+            .unwrap_or_else(|| PrimPath::new(query::COMPS_FOLDER).expect("valid"));
+        if let Some(f) = folder {
+            params["parent"] = json!(f);
+        }
+        let path = parent
+            .child(&query::unique_child_name(cx.stage, &parent, &name))
+            .ok();
+        cx.invoke_with("comp.create", params);
+        if let Some(path) = path {
+            let mut s = session.lock();
+            s.expect(Pending::Comp(path.clone()));
+            s.reserve_name(path, name);
+        }
+        let mut d = dialogs.lock();
+        d.comp.values = Some(self.values.clone());
+        d.comp.lock_aspect = self.lock_aspect;
+        super::memory::save(&d);
+    }
+
+    /// Editing: the command that sets what changed (none when nothing did).
+    fn edit_commands(&self) -> Commands {
+        let Target::Edit {
+            comp,
+            initial,
+            name: old_name,
+        } = &self.target
+        else {
+            return Vec::new();
+        };
+        let mut params = json!({ "comp": comp });
+        let name = self.name.trim();
+        if name != old_name && !name.is_empty() {
+            params["name"] = json!(name);
+        }
+        let new = self.values.params();
+        let old = initial.params();
+        if let (Some(n), Some(o)) = (new.as_object(), old.as_object()) {
+            for (k, v) in n {
+                if o.get(k) != Some(v) {
+                    params[k] = v.clone();
                 }
             }
         }
+        if params.get("width").is_some() || params.get("height").is_some() {
+            params["width"] = json!(self.values.width);
+            params["height"] = json!(self.values.height);
+            params["anchor"] = json!(self.anchor);
+        }
+        if params.as_object().is_none_or(|m| m.len() < 2) {
+            return Vec::new();
+        }
+        vec![("comp.set_settings", params)]
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
@@ -560,8 +595,8 @@ impl CompSettings {
         let mut out = Outcome::None;
         row_at(ui, 482.0, 24.0, |ui| {
             dialog::at_x(ui, 15.0);
-            // Live preview of edits is not implemented yet: shown like AE, off.
-            dialog::enabled_ui(ui, false, |ui| {
+            // A new composition has nothing to show yet.
+            dialog::enabled_ui(ui, !self.is_new(), |ui| {
                 bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
