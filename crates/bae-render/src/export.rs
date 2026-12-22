@@ -720,6 +720,14 @@ impl Segments {
             name.push_str(&ext.to_string_lossy());
         }
         self.next += 1;
+        // The next file goes on where this one stops.
+        let done = current.frames_written();
+        let rate = self.settings.frame_rate;
+        if let Some(start) = &mut self.settings.start_timecode {
+            let frame = start.to_frame_number(rate) + done;
+            *start = bae_media::time::Timecode::from_frame_number(frame, rate, start.drop_frame);
+        }
+        self.settings.frames = self.settings.frames.map(|n| n.saturating_sub(done));
         let settings = bae_media::EncodeSettings {
             path: first.with_file_name(name),
             ..self.settings.clone()
@@ -863,6 +871,8 @@ pub enum ExportFormat {
     Png,
     /// TIFF sequence (8 or 16 bit; uncompressed by default, as AE).
     Tiff,
+    /// JPEG sequence (8 bit, no alpha).
+    Jpeg,
     /// OpenEXR sequence (half or float, premultiplied).
     Exr,
     /// Stereo 48 kHz PCM WAV.
@@ -886,11 +896,16 @@ pub enum ExportFormat {
     QuickTimeAnimation,
 }
 
+/// The quality JPEG files are written with when none is given.
+#[cfg_attr(not(feature = "media"), allow(dead_code))]
+const JPEG_QUALITY: u8 = 90;
+
 impl ExportFormat {
     /// Names accepted by [`Self::parse`] (`bae render --format`).
-    pub const NAMES: [&'static str; 12] = [
+    pub const NAMES: [&'static str; 13] = [
         "png",
         "tiff",
+        "jpeg",
         "exr",
         "h264",
         "hevc",
@@ -909,6 +924,7 @@ impl ExportFormat {
             "wav" => Self::Wav,
             "png" => Self::Png,
             "tiff" | "tif" => Self::Tiff,
+            "jpeg" | "jpg" => Self::Jpeg,
             "exr" => Self::Exr,
             "h264" | "mp4" => Self::H264,
             "hevc" => Self::Hevc,
@@ -934,6 +950,7 @@ impl ExportFormat {
             Self::Wav => "wav",
             Self::Png => "png",
             Self::Tiff => "tiff",
+            Self::Jpeg => "jpeg",
             Self::Exr => "exr",
             Self::H264 => "h264",
             Self::Hevc => "hevc",
@@ -952,6 +969,7 @@ impl ExportFormat {
             Self::Wav => "wav",
             Self::Png => "png",
             Self::Tiff => "tif",
+            Self::Jpeg => "jpg",
             Self::Exr => "exr",
             Self::H264 | Self::Hevc => "mp4",
             Self::ProRes
@@ -974,6 +992,7 @@ impl ExportFormat {
             #[cfg(not(feature = "media"))]
             Self::QuickTimeHevc => false,
             Self::Wav
+            | Self::Jpeg
             | Self::H264
             | Self::Hevc
             | Self::QuickTimeH264
@@ -990,7 +1009,7 @@ impl ExportFormat {
 
     /// One file per frame.
     pub fn is_image(self) -> bool {
-        matches!(self, Self::Png | Self::Tiff | Self::Exr)
+        matches!(self, Self::Png | Self::Tiff | Self::Jpeg | Self::Exr)
     }
 
     /// The compression used when none is given.
@@ -998,6 +1017,7 @@ impl ExportFormat {
         match self {
             Self::Png => "fast",
             Self::Tiff => "none",
+            Self::Jpeg => "90",
             Self::Exr => "zip",
             _ => "default",
         }
@@ -1274,7 +1294,7 @@ pub struct ExportSettings {
     /// `_####` is added.
     pub path: PathBuf,
     /// Format-specific compression: png `none | fastest | fast | balanced |
-    /// high | 0-9`, tiff `none | lzw | deflate`, exr `none | rle | zips | zip |
+    /// high | 0-9`, tiff `none | lzw | deflate`, jpeg its quality `1-100`, exr `none | rle | zips | zip |
     /// piz | pxr24 | b44 | b44a | dwaa | dwab`. `None`:
     /// [`ExportFormat::default_compression`].
     pub compression: Option<String>,
@@ -1537,6 +1557,13 @@ fn encode_settings(
             Some("deflate" | "zip") => TiffCompression::Deflate,
             Some(_) => return Err(bad("tiff (none | lzw | deflate)")),
         }),
+        ExportFormat::Jpeg => VideoCodec::Jpeg(
+            level
+                .map_or(Some(JPEG_QUALITY), |l| {
+                    l.parse().ok().filter(|q| (1..=100).contains(q))
+                })
+                .ok_or_else(|| bad("jpeg (quality 1-100)"))?,
+        ),
         ExportFormat::Exr => VideoCodec::Exr(match level {
             None => ExrCompression::default(),
             Some("none") => ExrCompression::None,
@@ -1580,7 +1607,7 @@ fn encode_settings(
         }
         (format, Some(_)) if !format.is_image() => {
             return Err(RenderError::Other(
-                "compression applies to png, tiff and exr".into(),
+                "compression applies to png, tiff, jpeg and exr".into(),
             ));
         }
         _ => {}
@@ -1662,6 +1689,23 @@ struct SinkReport {
     copy: Duration,
 }
 
+/// The timecode the composition shows at the first frame of `job`, which a
+/// QuickTime movie starts with (AE).
+#[cfg(feature = "media")]
+fn start_timecode(job: &ExportJob<'_>) -> Option<bae_media::time::Timecode> {
+    let comp = job.stage.prim(job.comp)?;
+    let shown = |attr| comp.value(attr).cloned();
+    let start = shown("display_start_time").and_then(|v| v.as_time());
+    let frame = job
+        .rate
+        .time_to_frame(start.unwrap_or(Time::ZERO) + job.times.first()?.1);
+    Some(bae_media::time::Timecode::from_frame_number(
+        u64::try_from(frame).unwrap_or(0),
+        job.rate,
+        shown("drop_frame").and_then(|v| v.as_bool()) == Some(true),
+    ))
+}
+
 impl Sink {
     /// The sink for frames of `size` (texels) whose first file is numbered
     /// `first`.
@@ -1724,6 +1768,10 @@ impl Sink {
             };
             let mut encode =
                 encode_settings(settings, float_project, &path, size, job.rate, first)?;
+            if settings.format.is_quicktime() {
+                encode.start_timecode = start_timecode(job);
+                encode.frames = Some(job.times.len() as u64);
+            }
             let output = settings.audio.output;
             let audio = if settings.format.is_image() || output == AudioOutput::Off {
                 None
@@ -2279,6 +2327,30 @@ impl Run<'_> {
     }
 }
 
+/// How long an export waits for what a frame lacks.
+const UNFINISHED: Duration = Duration::from_secs(60);
+
+/// A frame with everything in it. The preview shows a frame before a shader
+/// is compiled or a file is open and draws it again; an export writes it
+/// once, so it draws until nothing is missing, or fails.
+fn complete_frame(
+    mut render: impl FnMut() -> Result<RenderedFrame, RenderError>,
+) -> Result<RenderedFrame, RenderError> {
+    let started = Instant::now();
+    loop {
+        let frame = render()?;
+        if !frame.incomplete {
+            return Ok(frame);
+        }
+        if started.elapsed() > UNFINISHED {
+            return Err(RenderError::Other(
+                "a part of the picture did not get ready".into(),
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// Frames effects may render ahead of the one being rendered.
 const MAX_AHEAD: usize = 8;
 
@@ -2482,9 +2554,9 @@ fn export_continuous(
                     .map(|(_, t)| *t)
                     .collect(),
             };
-            let rendered = renderer
-                .render_frame_with(&rc, job.request, Some(&mut frames))
-                .map_err(at)?;
+            let rendered =
+                complete_frame(|| renderer.render_frame_with(&rc, job.request, Some(&mut frames)))
+                    .map_err(at)?;
             for f in &rendered.effect_failures {
                 failures
                     .entry(f.clone())

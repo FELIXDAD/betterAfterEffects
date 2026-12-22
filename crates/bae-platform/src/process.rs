@@ -10,6 +10,53 @@ pub fn cpu_time(child: &Child) -> Option<Duration> {
     platform::cpu_time(child)
 }
 
+/// The most memory `child` ever held that the system could not give to others: on
+/// macOS its footprint (what it has on the GPU too), on Windows its private bytes.
+pub fn most_memory(child: &Child) -> Option<u64> {
+    memory_of(child)
+}
+
+#[cfg(target_os = "macos")]
+fn memory_of(child: &Child) -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::rusage_info_v4>::zeroed();
+    // SAFETY: the flavor and the buffer agree.
+    let result = unsafe {
+        libc::proc_pid_rusage(
+            child.id() as libc::c_int,
+            libc::RUSAGE_INFO_V4,
+            info.as_mut_ptr().cast(),
+        )
+    };
+    // SAFETY: filled in.
+    (result == 0).then(|| unsafe { info.assume_init() }.ri_lifetime_max_phys_footprint)
+}
+
+#[cfg(windows)]
+fn memory_of(child: &Child) -> Option<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
+    let size = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    let mut usage = PROCESS_MEMORY_COUNTERS {
+        cb: size,
+        ..Default::default()
+    };
+    // SAFETY: the handle is the child's, open while `child` lives; the larger
+    // structure begins as the smaller one and says how large it is.
+    let done =
+        unsafe { K32GetProcessMemoryInfo(child.as_raw_handle(), (&raw mut usage).cast(), size) };
+    (done != 0).then_some(usage.PeakPagefileUsage as u64)
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn memory_of(child: &Child) -> Option<u64> {
+    let status = std::fs::read_to_string(format!("/proc/{}/status", child.id())).ok()?;
+    let most = status.lines().find_map(|l| l.strip_prefix("VmHWM:"))?;
+    let kilobytes: u64 = most.split_whitespace().next()?.parse().ok()?;
+    Some(kilobytes << 10)
+}
+
 /// Lowers the priority of `child`: it gets the processor time others leave.
 pub fn lower_priority(child: &Child) {
     #[cfg(unix)]

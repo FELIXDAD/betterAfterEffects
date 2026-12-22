@@ -12,7 +12,19 @@ const PIXEL: &str = bae_gpu::wgsl!("pixel.wgsl");
 /// Glow's two ends, run inside its blur.
 pub(super) const GLOW: blur::Pixels = blur::Pixels {
     name: "bae.effects/glow",
+    first: true,
     wgsl: &[PIXEL, bae_gpu::wgsl!("glow.wgsl")],
+};
+/// Drop Shadow's, Unsharp Mask's: what goes over (under) the original.
+pub(super) const SHADOW: blur::Pixels = blur::Pixels {
+    name: "bae.effects/drop_shadow",
+    first: false,
+    wgsl: &[bae_gpu::wgsl!("shadow.wgsl")],
+};
+pub(super) const UNSHARP: blur::Pixels = blur::Pixels {
+    name: "bae.effects/unsharp",
+    first: false,
+    wgsl: &[PIXEL, bae_gpu::wgsl!("unsharp.wgsl")],
 };
 const ENTRIES: &[&str] = &[
     "matte_choke",
@@ -22,8 +34,6 @@ const ENTRIES: &[&str] = &[
     "mosaic_rows",
     "mosaic_cells",
     "mosaic_output",
-    "unsharp",
-    "shadow",
     "emboss",
     "cartoon_smooth",
     "cartoon_fill",
@@ -115,7 +125,10 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
     for &entry in ENTRIES {
         pipeline(rt, format, entry, filterable(rt, format))?;
     }
-    blur::prewarm_between(rt, format, &GLOW)
+    for (pixels, boxes) in [(&GLOW, false), (&SHADOW, true), (&UNSHARP, false)] {
+        blur::prewarm_between(rt, format, pixels, boxes)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn dispatch(

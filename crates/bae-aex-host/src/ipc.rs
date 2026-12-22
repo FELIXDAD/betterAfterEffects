@@ -1422,6 +1422,11 @@ impl Runner {
         self.cpu = Some(cpu);
     }
 
+    /// What `measure` finds of its process.
+    pub fn measure<T>(&self, measure: fn(&Child) -> Option<T>) -> Option<T> {
+        measure(&self.child).filter(|_| self.alive)
+    }
+
     /// Waits for frames with `patience` instead of [`Patience::FRAME`].
     pub fn set_patience(&mut self, patience: Patience) {
         self.patience = patience;

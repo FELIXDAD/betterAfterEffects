@@ -75,6 +75,8 @@ const CATCH_UP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90)
 /// How long the hub must have had more than the link got before the
 /// toolbar says it waits for the hub's changes.
 const PENDING_SHOWN_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+/// [`Document::join_left_twins`].
+const TWINS_LEFT_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The conflict tracker's settings for a shared project.
 fn conflict_config(catch_up: std::time::Duration) -> ConflictConfig {
@@ -356,6 +358,9 @@ pub struct Sharing {
     pub history_too_large: bool,
     /// The link was online at the last pump.
     online: bool,
+    /// Since when nothing has come in, while something is there twice
+    /// ([`Document::join_left_twins`]).
+    twins_since: Option<Instant>,
     /// Since when the link has been online (`None` while it is not).
     online_since: Option<Instant>,
     /// The link was closed to learn what a project about to go away would
@@ -1929,7 +1934,7 @@ impl Document {
     /// Open a project in place of the current one ([`Document::load`] +
     /// [`Document::replace`]).
     pub fn open(&mut self, path: &Path) -> anyhow::Result<()> {
-        if crate::files::is_ae_project(path) {
+        if crate::files::opens_as_ae(path) {
             // Headless: effects BAE has are matched by the registries the
             // effect crates published.
             let (opened, (source, _)) =
@@ -1945,7 +1950,7 @@ impl Document {
     /// [`Document::open`], with a shared folder's edits since its last save
     /// ([`Document::load_with_logs`]): `bae --headless <project>`.
     pub fn open_with_logs(&mut self, path: &Path) -> anyhow::Result<()> {
-        if crate::files::is_ae_project(path) {
+        if crate::files::opens_as_ae(path) {
             return self.open(path);
         }
         let opened = Self::load_with_logs(path)?;
@@ -2225,6 +2230,7 @@ impl Document {
             conflicts: ConflictTracker::new(&self.project.stage, conflict_config(self.catch_up)),
             online: false,
             online_since: None,
+            twins_since: None,
             pending_download: false,
             behind_since: None,
             upload_too_large: false,
@@ -2775,6 +2781,7 @@ impl Document {
         if branch_gone && let Err(error) = self.switch_line(&Line::Main) {
             tracing::warn!("back to the main line: {error:#}");
         }
+        self.join_left_twins(now, !outcome.events.is_empty());
         self.update_clean_point(was_clean, online, confirmed);
         if recovered && self.is_private() && self.project_changed() {
             self.notices.push(SharingNotice::Recovered);
@@ -2786,6 +2793,27 @@ impl Document {
             merge,
             branch_gone,
         })
+    }
+
+    /// What there is twice since two people made it at once
+    /// ([`Stage::join_left_twins`]) becomes one, if whoever does that at once
+    /// has not in a while: they closed the project before they saw the other's.
+    fn join_left_twins(&mut self, now: Instant, came: bool) {
+        let left = !self.read_only() && self.project.stage.has_twins();
+        let Some(sharing) = self.sharing.as_mut() else {
+            return;
+        };
+        if !left {
+            sharing.twins_since = None;
+        } else if came || sharing.twins_since.is_none() {
+            sharing.twins_since = Some(now);
+        } else if sharing
+            .twins_since
+            .is_some_and(|t| now - t >= TWINS_LEFT_AFTER)
+        {
+            sharing.twins_since = None;
+            self.project.stage.join_left_twins();
+        }
     }
 
     /// The project's file was renamed (in the Finder, by somebody else): the

@@ -1,6 +1,7 @@
 //! AE's 3D Glasses (`ADBE 3D Glasses2`, Perspective): a left and a right view
 //! combined for stereo viewing (side by side, over under, interlaced,
-//! difference, anaglyphs). The stereo 3D rig's output comp uses it.
+//! difference, anaglyphs). The stereo 3D rig's output comp uses it. Its
+//! colours are measured from AE 26.2.1. Without a view it draws nothing.
 
 use crate::{
     Builtin,
@@ -94,9 +95,9 @@ pub(super) fn builtin() -> Builtin {
                 def,
                 shader: &SHADER,
                 mode: 0,
-                inputs: &[(1, true), (2, true)],
+                inputs: &[(1, false), (2, false)],
                 read: whole_layer,
-                bounds: crate::effects::sampled::unchanged,
+                bounds: whole_layer,
             }),
             labels,
         ),

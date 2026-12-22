@@ -24,8 +24,9 @@ bytemuck.workspace = true
 exr.workspace = true
 flate2.workspace = true
 half.workspace = true
-# Radiance HDR and WebP (image-webp); PNG / JPEG / EXR use png / zune-jpeg / exr directly.
-image = { workspace = true, features = ["webp", "hdr"] }
+# Radiance HDR, WebP (image-webp) and writing JPEG; PNG / EXR use png / exr
+# directly, reading JPEG zune-jpeg.
+image = { workspace = true, features = ["webp", "hdr", "jpeg"] }
 parking_lot.workspace = true
 png.workspace = true
 serde.workspace = true

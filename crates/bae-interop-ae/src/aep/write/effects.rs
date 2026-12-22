@@ -249,7 +249,7 @@ pub(super) fn param_name(mn: &str, id: u32) -> String {
 /// Gamma and Output (the channel Channel selects). AE keeps the values in
 /// the data and counts a stream for them as set
 /// (`super::super::hue_saturation_shown`, `levels_shown`).
-fn shown(mn: &str, id: u32) -> bool {
+pub(super) fn shown(mn: &str, id: u32) -> bool {
     match mn {
         "ADBE HUE SATURATION" => (4..=6).contains(&id),
         "ADBE Easy Levels2" => (3..=7).contains(&id),
@@ -581,7 +581,8 @@ impl Chunks {
     }
 
     /// One effect of layer `t` (its matchName and `sspc`), for
-    /// [`Self::effects`].
+    /// [`Self::effects`]; `defaults`: what is at its default too.
+    #[expect(clippy::too_many_arguments, reason = "what an effect is written from")]
     pub(super) fn effect<'e>(
         effect: &'e PrimTree,
         t: &PrimTree,
@@ -590,6 +591,7 @@ impl Chunks {
         (size, sourced): ([f64; 3], bool),
         layer_id: &dyn Fn(&str) -> Option<u32>,
         defs: &Definitions<'_>,
+        defaults: bool,
     ) -> Result<(&'e str, Self)> {
         let mn = string(effect, "match_name")
             .ok_or_else(|| format_error("missing effect match name"))?;
@@ -702,7 +704,8 @@ impl Chunks {
                     // nor for one shown from the effect's data.
                     if let Some(a) = p
                         .attr
-                        .filter(|a| !at_default(a, p.def, [size[0], size[1]]) && !shown(mn, p.id))
+                        .filter(|a| defaults || !at_default(a, p.def, [size[0], size[1]]))
+                        .filter(|_| !shown(mn, p.id))
                     {
                         let a = as_kind(a, kind, p.def);
                         // The slider's, not the valid one.
@@ -732,8 +735,20 @@ impl Chunks {
         let mut end = [0; 148];
         end[15] = NO_DATA;
         table.leaf(b"pard", &end);
-        // Compositing Options: Effect Opacity, the GPU switch.
+        // Compositing Options: Effect Opacity, the GPU switch;
+        // before them the mask the effect keeps to.
         let mut compositing = Self::group("Compositing Options");
+        let limit = match value(effect, bae_model::effect::MASK_ATTR) {
+            Some(Value::PrimRef(mask)) => mask_id(t, mask.as_str()),
+            _ => None,
+        };
+        if let Some(id) = limit {
+            let mut mask = Self::group("-_0_/-");
+            mask.reference("ADBE Effect Path Stream Ref", timing, b"tdli", id);
+            let mut parade = Self::group("-_0_/-");
+            parade.subgroup("ADBE Effect Mask", mask);
+            compositing.subgroup("ADBE Effect Mask Parade", parade);
+        }
         compositing.attributes(effect, timing, &[builtin])?;
         props.subgroup(builtin, compositing);
         stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
@@ -754,6 +769,7 @@ impl Chunks {
     /// of (the source's size, or the comp's for text and shape layers, which
     /// are not `sourced`);
     /// `layer_id`: a layer's id by its path (for layer parameters).
+    #[expect(clippy::too_many_arguments, reason = "what an effect is written from")]
     pub(super) fn effects(
         &mut self,
         t: &PrimTree,
@@ -762,6 +778,7 @@ impl Chunks {
         (size, sourced): ([f64; 3], bool),
         layer_id: &dyn Fn(&str) -> Option<u32>,
         defs: &Definitions<'_>,
+        marks: bool,
     ) -> Result<()> {
         let effects = children(&t.children, "effects");
         if effects.is_empty() {
@@ -769,8 +786,25 @@ impl Chunks {
         }
         let mut parade = Self::group("-_0_/-");
         for effect in effects {
-            let (mn, stream) =
-                Self::effect(effect, t, timing, layer, (size, sourced), layer_id, defs)?;
+            let written = Self::effect(
+                effect,
+                t,
+                timing,
+                layer,
+                (size, sourced),
+                layer_id,
+                defs,
+                // Into a file that has definitions of its own, with other
+                // defaults than BAE's.
+                marks,
+            );
+            let (mn, stream) = match (written, string(effect, "match_name")) {
+                (Err(_), Some(mn)) if marks => {
+                    parade.mark(mn, b"sspc", effect);
+                    continue;
+                }
+                (written, _) => written?,
+            };
             parade.match_name(mn);
             if mn == puppet::EFFECT {
                 // From before this mark AE takes it for the Legacy engine's.
@@ -1035,8 +1069,16 @@ mod tests {
             version: String::new(),
         });
         let defs = Definitions::new(&nothing, &defs);
-        out.effects(&layer, timing, 1, ([100.; 3], true), &|_| None, &defs)
-            .unwrap();
+        out.effects(
+            &layer,
+            timing,
+            1,
+            ([100.; 3], true),
+            &|_| None,
+            &defs,
+            false,
+        )
+        .unwrap();
         fn references(chunks: &[Chunk<'_>], out: &mut Vec<(String, Option<u32>)>) {
             let mut name = None;
             for c in chunks {

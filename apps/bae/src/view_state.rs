@@ -188,6 +188,22 @@ pub fn run_file_command(
     dialogs: &mut dyn FileDialogs,
     inv: &Invocation,
 ) -> Option<FileOutcome> {
+    // Another project empties the queue. Scripts are not asked, as with
+    // unsaved changes.
+    use bae_ui::action::ids;
+    let replaces = [
+        ids::NEW_PROJECT,
+        ids::CLOSE_PROJECT,
+        ids::OPEN_PROJECT,
+        ids::REVERT,
+    ];
+    if replaces.contains(&inv.id.as_str())
+        && inv.params.get("changes").is_none()
+        && let Some(comp) = rendering(app)
+        && !dialogs.confirm_stop_rendering(&comp)
+    {
+        return Some(FileOutcome::Cancelled);
+    }
     remember(app, doc);
     workspace.remember_project_workspace(doc);
     let prefs = app
@@ -290,7 +306,8 @@ pub fn open_read_project(
 
 /// The questions before quitting (a Save there keeps the view): unsaved
 /// changes, or for a shared project the changes that may not have reached
-/// it; then links still writing in the background.
+/// it; then links still writing in the background; then a render, which stops
+/// and closes its files.
 pub fn confirm_quit(
     app: &App,
     doc: &mut Document,
@@ -304,9 +321,43 @@ pub fn confirm_quit(
     }
     files::wait_for_links(doc);
     match files::discard(doc, dialogs) {
-        files::Discard::Go if !files::confirm_links_done(doc, dialogs) => files::Discard::Stay,
+        files::Discard::Go
+            if !files::confirm_links_done(doc, dialogs) || !stop_rendering(app, dialogs) =>
+        {
+            files::Discard::Stay
+        }
         answer => answer,
     }
+}
+
+/// The name of the composition the render queue renders.
+fn rendering(app: &App) -> Option<String> {
+    app.resource::<bae_ui_motion::SharedRenderQueue>()?
+        .lock()
+        .rendering()
+}
+
+/// How long quitting waits for a stopped render: the frames under way and the
+/// end of the movie, without which no player opens it.
+const RENDER_STOPS: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Asks before a render is stopped, then waits until its files are closed.
+/// `false`: it goes on.
+fn stop_rendering(app: &App, dialogs: &mut dyn FileDialogs) -> bool {
+    let Some(comp) = rendering(app) else {
+        return true;
+    };
+    if !dialogs.confirm_stop_rendering(&comp) {
+        return false;
+    }
+    if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
+        queue.lock().stop();
+        let deadline = std::time::Instant::now() + RENDER_STOPS;
+        while queue.lock().is_running() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+    true
 }
 
 fn remember(app: &App, doc: &mut Document) {

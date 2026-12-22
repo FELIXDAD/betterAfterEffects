@@ -1,5 +1,6 @@
 use super::edge::Kind;
-use super::outline::{Bevel, Outline, offsets, tent};
+use super::outline::{Bevel, Outline, Tents, offsets};
+use crate::blur;
 use crate::{
     Builtin, EffectTarget, TargetEffect,
     catalog::DefBuilder,
@@ -107,6 +108,7 @@ struct Steps {
     ops: Vec<Op>,
     soft: Vec<GpuImage>,
     ramps: Vec<GpuImage>,
+    tents: Tents,
 }
 
 impl Steps {
@@ -314,9 +316,8 @@ impl Stack {
         }
         let satin = Style::new(params, 6);
         if satin.on() && read {
-            result = result.union(
-                &r.inflate((satin.length("distance") + satin.length("blur") + 2.).ceil() as i32),
-            );
+            result = result
+                .union(&satin_sample(satin, r).inflate(blur::tent_margin(satin_blur(satin)) + 1));
         }
         let stroke = Style::new(params, 9);
         if stroke.on() {
@@ -473,6 +474,17 @@ impl TargetEffect for Stack {
 
         let mode = layer_mode(params.f(graph::MODE) as usize);
         let mut steps = Steps::default();
+        for (_, o) in outlines.iter().flatten() {
+            if let Some((width, region)) = o.tent(work) {
+                steps.tents.need(width, region);
+            }
+        }
+        let satin = Style::new(params, 6);
+        if satin.on() {
+            steps
+                .tents
+                .need(satin_blur(satin), satin_sample(satin, work));
+        }
         for (s, o) in outlines[..2].iter().flatten() {
             edge(target, &mut steps, *s, o, source, &measured, work)?;
         }
@@ -496,7 +508,7 @@ impl TargetEffect for Stack {
         for (index, kind) in [(8, GRADIENT_OVERLAY), (7, COLOR_OVERLAY), (6, SATIN)] {
             let s = Style::new(params, index);
             if s.on() {
-                coating(target, &mut steps, s, kind, source, work)?;
+                coating(target, &mut steps, s, kind, source)?;
             }
         }
         let on_stroke = |o: &Outline| o.kind == Kind::Bevel && o.bevel.style == 5;
@@ -509,7 +521,7 @@ impl TargetEffect for Stack {
             steps.ops.push(layer(GROUP_END));
         }
         if stroke.on() {
-            coating(target, &mut steps, stroke, STROKE, source, work)?;
+            coating(target, &mut steps, stroke, STROKE, source)?;
             // Stroke Emboss is on the stroke.
             for (s, o) in outlines[2..].iter().flatten() {
                 if on_stroke(o) {
@@ -690,7 +702,7 @@ fn edge(
         let image = &measured[usize::from(half)];
         image.as_ref()
     });
-    let soft = outline.soft(target, s.p, source, offsets, roi)?;
+    let soft = outline.soft(target, s.p, source, offsets, &mut steps.tents, roi)?;
     let soft = steps.soft(soft);
     steps.ops.push(Op {
         kind: outline.kind as u32,
@@ -737,6 +749,19 @@ fn distance_field(
     Ok(field)
 }
 
+/// Width of satin's blur, and where it reads it for `roi`.
+fn satin_blur(s: Style<'_>) -> f64 {
+    let size = s.n("blur").floor();
+    if size > 0. {
+        size.max(2.) * s.p.p.scale
+    } else {
+        0.
+    }
+}
+fn satin_sample(s: Style<'_>, roi: IRect) -> IRect {
+    roi.inflate(s.length("distance").ceil() as i32 + 1)
+}
+
 /// Adds an overlay, satin or the stroke to `steps`.
 fn coating(
     target: &mut dyn EffectTarget,
@@ -744,7 +769,6 @@ fn coating(
     s: Style<'_>,
     kind: u32,
     source: &GpuImage,
-    roi: IRect,
 ) -> Result<(), RenderError> {
     let mut op = Op {
         kind,
@@ -788,11 +812,7 @@ fn coating(
             op.values[3] = [cos, -sin, s.n("reverse") as f32, s.n("type") as f32];
         }
         SATIN => {
-            let size = s.n("blur").floor();
-            let blur = if size > 0. { size.max(2.) } else { 0. } * s.p.p.scale;
-            let sample = roi.inflate(s.length("distance").ceil() as i32 + 1);
-            let grid = image_grid::grid_scale(s.p.p, source);
-            let alpha = tent(target, source.clone(), grid, blur, sample)?;
+            let alpha = steps.tents.get(target, s.p, source, satin_blur(s))?;
             op.soft = steps.soft(alpha);
             let [x, y] = s.offset().map(|v| v as f32);
             op.values[2] = [x, y, s.n("invert") as f32, 0.];

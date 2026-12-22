@@ -157,6 +157,11 @@ const ZH: &[(&str, &str)] = &[
     ("Open Project", "打开项目"),
     ("Opening project...", "正在打开项目..."),
     ("After Effects Project (.aep)", "After Effects 项目 (.aep)"),
+    ("Motion Graphics Template (.mogrt)", "动态图形模板 (.mogrt)"),
+    (
+        "The template’s project was unpacked to “{folder}”.",
+        "模板里的项目已解开到“{folder}”。",
+    ),
     (
         "The file changed on disk. Save as a different file to keep both versions.",
         "磁盘上的文件已被修改。请另存为其他文件以保留两个版本。",
@@ -329,6 +334,26 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("“{file}” cannot be read.", "无法读取“{file}”。"),
     (
+        "“{file}” was made in Premiere Pro. There is no After Effects project in it.",
+        "“{file}”是用 Premiere Pro 做的，里面没有 After Effects 项目。",
+    ),
+    (
+        "There is no After Effects project in “{file}”.",
+        "“{file}”里没有 After Effects 项目。",
+    ),
+    (
+        "“{file}” is damaged or is not a Motion Graphics template.",
+        "“{file}”已损坏，或者不是动态图形模板。",
+    ),
+    (
+        "The project in “{file}” is unpacked into a folder next to it, but the disk is full.",
+        "“{file}”里的项目要解开到它旁边的文件夹，但磁盘已满。",
+    ),
+    (
+        "The project in “{file}” is unpacked into a folder next to it, but nothing can be written there. Copy the template somewhere else and open the copy.",
+        "“{file}”里的项目要解开到它旁边的文件夹，但那里不能写入。请把模板复制到别的地方，再打开副本。",
+    ),
+    (
         "You don't have permission to save in “{folder}”.",
         "没有权限保存到“{folder}”。",
     ),
@@ -390,6 +415,11 @@ const ZH: &[(&str, &str)] = &[
         "BAE 还在把最后的更改写入共享项目“{}”。现在退出，这些更改可能无法送达。",
     ),
     (crate::files::QUIT_ANYWAY, "仍然退出"),
+    (
+        crate::files::RENDERING_QUESTION,
+        "BAE 还在渲染“{}”。继续的话，渲染会停止。已经渲染好的部分会保留。",
+    ),
+    (crate::files::STOP_RENDERING, "停止渲染"),
     (
         crate::files::SHARED_TARGET,
         "“{file}”是共享项目。替换它会删除协作者保存在其中的更改和版本。请换一个名称。",
@@ -462,6 +492,10 @@ const ZH: &[(&str, &str)] = &[
         "这个项目暂时不能另存为 AE 项目。以下内容还不支持：",
     ),
     ("a layer of kind {kind}", "{kind} 类型的图层"),
+    (
+        "Not all of the project would be in the AE file, so it was not saved: {what}. Save it as a .bae project.",
+        "AE 项目文件里会缺少内容，所以没有保存：{what}。请存成 .bae 项目。",
+    ),
     (
         "the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)",
         "效果“{effect}”的数据（网格变形、Cryptomatte 或 EXtractoR）",
@@ -585,6 +619,8 @@ mod tests {
                 "BAE Project (.bae, .baez, project.json)",
                 "All Acceptable Files",
                 "After Effects Project (.aep)",
+                "Motion Graphics Template (.mogrt)",
+                "The template’s project was unpacked to “{folder}”.",
                 "Opening project...",
                 "Format:",
                 "Save changes to “{}” before closing?",
@@ -615,6 +651,8 @@ mod tests {
                 crate::files::UNSENT_QUESTION,
                 crate::files::WRITING_QUESTION,
                 crate::files::QUIT_ANYWAY,
+                crate::files::RENDERING_QUESTION,
+                crate::files::STOP_RENDERING,
                 crate::files::SHARED_TARGET,
                 crate::collab::UNSENT_AFTER_STOP,
                 crate::collab::CLOSE_FAILED,

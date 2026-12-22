@@ -1,0 +1,125 @@
+//! Whether everything that was to be saved is in a file BAE wrote: read again
+//! before it replaces anything.
+
+use bae_model::PrimTree;
+
+use crate::Interchange;
+
+/// How much there is of what a project is made of, comp by comp and layer by
+/// layer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Layer {
+    effects: Vec<String>,
+    masks: usize,
+    shapes: usize,
+    animators: usize,
+    keyframes: usize,
+}
+
+struct Comp<'a> {
+    name: &'a str,
+    layers: Vec<(&'a str, Layer)>,
+}
+
+fn list<'a>(t: &'a PrimTree, name: &str) -> &'a [PrimTree] {
+    let list = t.children.iter().find(|c| c.name == name);
+    list.map_or(&[], |c| &c.children)
+}
+
+fn text<'a>(t: &'a PrimTree, attr: &str) -> Option<&'a str> {
+    t.spec.attrs.get(attr)?.value.as_ref()?.as_str()
+}
+
+fn count(t: &PrimTree, ty: impl Fn(&PrimTree) -> usize + Copy) -> usize {
+    ty(t) + t.children.iter().map(|c| count(c, ty)).sum::<usize>()
+}
+
+fn layer(t: &PrimTree) -> Layer {
+    let effects = list(t, "effects");
+    // Those a layer has in 2D and in 3D, its position together or not.
+    let transform = |(name, _): &(&String, _)| {
+        let name = name.strip_prefix("ae:ADBE_Transform_Group:ADBE_");
+        name.is_some_and(|n| matches!(n, "Scale" | "Rotate_Z" | "Opacity"))
+    };
+    let attrs = t.spec.attrs.iter().filter(transform);
+    // And of the effects' parameters, but the ones that show what is in the
+    // effect's own data.
+    let parameters = effects.iter().flat_map(|e| {
+        let mn = text(e, "match_name").unwrap_or_default();
+        // Paint and Puppet have theirs in strokes and pins.
+        let own = mn != super::paint::EFFECT && mn != super::puppet::EFFECT;
+        e.spec.attrs.iter().filter(move |(name, _)| {
+            let id = bae_model::effect::param_id(name);
+            own && id.is_some_and(|id| !super::write::shown(mn, id))
+        })
+    });
+    Layer {
+        effects: effects
+            .iter()
+            .map(|e| text(e, "match_name").unwrap_or_default().to_owned())
+            .collect(),
+        masks: list(t, "masks").len(),
+        shapes: list(t, "contents")
+            .iter()
+            .map(|c| count(c, |t| usize::from(t.spec.attrs.contains_key("match_name"))))
+            .sum(),
+        animators: list(t, "animators").len(),
+        keyframes: attrs
+            .chain(parameters)
+            .map(|(_, a)| a.keyframes.len())
+            .sum(),
+    }
+}
+
+fn comps(doc: &Interchange) -> Vec<Comp<'_>> {
+    let comps = doc.prims.iter().filter(|t| t.name == "comps");
+    let mut comps: Vec<Comp<'_>> = comps
+        .flat_map(|t| &t.children)
+        .map(|t| Comp {
+            name: text(t, "name").unwrap_or(&t.name),
+            layers: list(t, "layers")
+                .iter()
+                .map(|l| (text(l, "name").unwrap_or(&l.name), layer(l)))
+                .collect(),
+        })
+        .collect();
+    // Those of one name in any order.
+    let made_of = |c: &Comp<'_>| c.layers.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>();
+    comps.sort_by(|a, b| a.name.cmp(b.name).then_with(|| made_of(a).cmp(&made_of(b))));
+    comps
+}
+
+/// What of `doc` is not in `written`, an `.aep` of it: the first comp or
+/// layer that lacks something, for the error. `None`: all is there.
+/// `keyframes`: count them too.
+pub fn missing(doc: &Interchange, written: &[u8], keyframes: bool) -> Option<String> {
+    let back = match super::read_aep(written, "written.aep") {
+        Ok(back) => back,
+        Err(e) => return Some(format!("it cannot be read again: {e}")),
+    };
+    let (mut ours, mut theirs) = (comps(doc), comps(&back));
+    if !keyframes {
+        for comp in ours.iter_mut().chain(&mut theirs) {
+            comp.layers.iter_mut().for_each(|(_, l)| l.keyframes = 0);
+        }
+    }
+    if ours.len() != theirs.len() {
+        return Some(format!("{} comps, not {}", theirs.len(), ours.len()));
+    }
+    for (a, b) in ours.iter().zip(&theirs) {
+        if a.layers.len() != b.layers.len() {
+            return Some(format!(
+                "{}: {} layers, not {}",
+                a.name,
+                b.layers.len(),
+                a.layers.len()
+            ));
+        }
+        for ((name, a_layer), (_, b_layer)) in a.layers.iter().zip(&b.layers) {
+            if a_layer != b_layer {
+                return Some(format!("{} › {name}: {b_layer:?}, not {a_layer:?}", a.name));
+            }
+        }
+    }
+    None
+}

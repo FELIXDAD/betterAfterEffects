@@ -281,7 +281,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | Grid | `ADBE Grid` | 声明式（逐像素） | 有对照 2 组，最大差 5 / 平均差 0.31（有偏差） |
 | Lens Flare | `ADBE Lens Flare` | 声明式（逐像素） | 有实现，没对照 |
 | Paint Bucket | `ADBE Paint Bucket` | Rust | 有实现，没对照 |
-| Radio Waves | `APC Radio Waves` | Rust | 有实现，没对照 |
+| Radio Waves | `APC Radio Waves` | Rust | 有对照 170 帧，一半的平均差 ≤ 0.004；蒙版形状 0.04–3.6（AE 描蒙版时略歪）。图像等高线的大小是近似，频率打关键帧时波的时刻不同 |
 | Scribble | `ADBE Scribble Fill` | Rust | 有对照 4 组，最大差 255 / 平均差 7.00（有偏差） |
 | Stroke | `ADBE Stroke` | Rust | 有对照 15 组，最大差 1–10 / 平均差 ≤ 0.4（差在笔刷边上）。起点落在笔刷步长的整数倍上时，AE 的第一笔在起点之前一步（取起点之前最后一个，不含起点），原来闭合路径起点 30% 的一组差 227，改后 3。另量过：1 像素笔刷 BAE 重约 10%（差 21），16 bpc 曲线 11 |
 | Vegas | `APC Vegas` | Rust | 有对照 6 组，最大差 225 / 平均差 1.50（有偏差） |
@@ -366,9 +366,9 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
 | 3D Camera Tracker | `ADBE 3D Tracker` | Rust | 有实现，没对照 |
-| 3D Glasses | `ADBE 3D Glasses2` | Rust | 有实现，没对照 |
+| 3D Glasses | `ADBE 3D Glasses2` | Rust | 有对照 32 组，最大差 1–2 / 平均差 ≤ 0.3（一组半透明图层边上差 16） |
 | Bevel Alpha | `ADBE Bevel Alpha` | 声明式（计算） | 有对照 2 组，最大差 3 / 平均差 0.12（有偏差） |
-| Bevel Edges | `ADBE Bevel Edges` | 声明式（逐像素） | 有实现，没对照 |
+| Bevel Edges | `ADBE Bevel Edges` | Rust | 有对照 21 组，最大差 3 / 平均差 ≤ 0.8 |
 | CC Cylinder | `CC Cylinder` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 10.37，9.4% 的像素差超过 16 级；插件平均差 0.48，0.4%。1080p 每帧：插件约 40 毫秒，Rust 10 毫秒 |
 | CC Environment | `CC Environment` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 174.23，100.0% 的像素差超过 16 级；插件平均差 0.0，0.0%。1080p 每帧：插件约 67 毫秒，Rust 9 毫秒 |
 | CC Sphere | `CC Sphere` | 装了 AE 用 AE 的插件，没装用 Rust | Rust 和 AE 平均差 15.26，35.3% 的像素差超过 16 级；插件平均差 0.75，0.0%。1080p 每帧：插件约 11 毫秒，Rust 12 毫秒 |

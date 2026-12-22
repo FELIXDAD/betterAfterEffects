@@ -152,6 +152,9 @@ pub struct Playback {
 /// Longest the clock waits for playback's first frame (a cold start).
 const PREROLL_MAX: Duration = Duration::from_millis(250);
 
+/// Ticks without a viewer that draws the comp after which none is waited for.
+const UNSEEN_MAX: u32 = 10;
+
 /// Pictures this late are made up for by showing the next ones sooner, where
 /// the display can. The sound is off by no more than anyone notices.
 const MADE_UP: Duration = Duration::from_millis(40);
@@ -1266,6 +1269,7 @@ impl Session {
             pb.start = pb.frame;
             pb.started = Instant::now();
             pb.ordinal = 0;
+            pb.unseen = 0;
             pb.holding = false;
             pb.waiting_for_picture = false;
             pb.frozen = None;
@@ -2031,6 +2035,14 @@ impl Session {
         }
     }
 
+    /// How far a viewer has come with the cache.
+    pub(crate) fn keep_caching(&mut self, pass: CachePass) {
+        if let Some(pb) = self.playback.as_mut() {
+            pb.caching = Some(pass);
+            pb.unseen = 0;
+        }
+    }
+
     pub(crate) fn finish_cache(&mut self, info: &CompInfo, limit_to_cached: bool) {
         let Some(pb) = self.playback.as_mut() else {
             return;
@@ -2058,6 +2070,13 @@ impl Session {
         let Some(pb) = self.playback.as_mut() else {
             return;
         };
+        if pb.caching.is_some()
+            && pb.unseen > UNSEEN_MAX
+            && let Some(info) = query::comp_info(stage, &pb.comp)
+        {
+            // No viewer fills the cache: the Layer panel plays without.
+            return self.finish_cache(&info, false);
+        }
         if pb.revision == Some(stage.revision()) {
             return;
         }
@@ -2110,7 +2129,8 @@ impl Session {
     pub fn playback_deadline(&self) -> Option<Instant> {
         self.playback
             .as_ref()
-            .filter(|p| p.caching.is_none() && !p.waiting_for_picture)
+            // A viewer looks after the pictures it waits for.
+            .filter(|p| p.unseen > 0 || p.caching.is_none() && !p.waiting_for_picture)
             .map(|p| {
                 if p.display_clock {
                     p.started
@@ -2168,6 +2188,7 @@ impl Session {
             return;
         };
         if pb.caching.is_some() {
+            pb.unseen += 1;
             return;
         }
         self.playback_stats.drawn = None;
@@ -2177,7 +2198,7 @@ impl Session {
         }
         pb.unseen += 1;
         // A viewer draws the comp after each tick, if one shows it.
-        let each_picture = video && skip == 0 && pb.unseen <= 10;
+        let each_picture = video && skip == 0 && pb.unseen <= UNSEEN_MAX;
         let frozen = pb.frozen.is_some();
         let finished = self.audio_clock && !frozen && self.follow_sound(now);
         let Some(pb) = self.playback.as_mut() else {
@@ -2273,6 +2294,21 @@ impl Session {
             .is_some_and(|pb| self.playback_stats.drawn != Some(pb.rate.frame_to_time(pb.frame)))
         {
             self.playback_stats.drawn = Some(actual);
+        }
+    }
+
+    /// Called by the Layer panel for its picture at `time` of `comp`, `ready`
+    /// or still to come. It plays when no viewer shows the comp (AE: Space
+    /// with the Layer panel in front, whatever panel is active).
+    pub(crate) fn drew_layer(&mut self, comp: &PrimPath, time: Time, ready: bool) {
+        // A viewer starts the count over in every pass.
+        let playing = self.playback.as_mut().filter(|pb| pb.comp == *comp);
+        let Some(pb) = playing.filter(|pb| pb.caching.is_none() && pb.unseen > 1) else {
+            return;
+        };
+        pb.unseen = 1;
+        if ready {
+            self.playback_stats.drawn = Some(time);
         }
     }
 
@@ -2400,6 +2436,36 @@ mod tests {
         assert!(!session.playback_stats.slow);
     }
 
+    /// Behind another panel no viewer fills the cache or shows a picture.
+    #[test]
+    fn playback_goes_on_without_a_viewer() {
+        let i = info();
+        let mut s = Session::default();
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        s.tick(start);
+        assert!(s.playback_deadline().is_some());
+        for n in 1..=30 {
+            s.tick(start + Duration::from_millis(16 * n));
+        }
+        assert_eq!(s.time(&i.path), i.frame_rate.frame_to_time(14));
+        // The Layer panel shows every picture, and is waited for.
+        s.play(&i);
+        let start = s.playback.as_ref().unwrap().started;
+        let mut frames = Vec::new();
+        for n in 0..60 {
+            let now = start + Duration::from_millis(16 * n);
+            s.tick(now);
+            let time = s.time(&i.path);
+            s.drew_layer(&i.path, time, n % 5 != 0);
+            s.frame_presented(now);
+            frames.push(i.frame_rate.time_to_frame(time));
+        }
+        frames.dedup();
+        assert!(frames.windows(2).all(|f| f[1] == f[0] + 1), "{frames:?}");
+        assert!(frames.len() > 20, "{frames:?}");
+    }
+
     #[test]
     fn playback_starts_in_work_area() {
         let mut s = Session::default();
@@ -2476,6 +2542,8 @@ mod tests {
         let mut now = start + Duration::from_millis(500);
         s.tick(now);
         assert_eq!(s.time(&i.path), time(0));
+        // A viewer that waits draws again when it has the picture.
+        s.playback.as_mut().unwrap().unseen = 0;
         assert!(s.playback_deadline().is_none());
         for (ordinal, frame) in [0, 1, 2, 0, 1, 2].into_iter().enumerate() {
             assert_eq!(s.time(&i.path), time(frame));

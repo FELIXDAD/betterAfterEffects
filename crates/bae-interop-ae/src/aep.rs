@@ -36,6 +36,7 @@ use crate::format::{Generator, Interchange, ReportItem, Source};
 mod write;
 pub use write::{
     EffectDefs, NotWritable, Unwritable, encode, encode_edits, missing_ae_params, unwritable,
+    with_ids,
 };
 mod ffx;
 mod legacy;
@@ -44,12 +45,14 @@ mod pard;
 mod puppet;
 mod trackers;
 mod update;
+mod verify;
 use crate::import::{sanitize, unique_name};
 use crate::names;
 pub use ffx::{Ffx, FfxContent, FfxEffect, FfxProperty, FfxStyle, PRESET_LAYER, is_ffx, read_ffx};
 pub(crate) use pard::is_kept;
 pub use pard::is_pseudo;
 pub use update::{mended, patch, save_aep};
+pub use verify::missing;
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[
@@ -113,6 +116,10 @@ const TRANSFORM: &[&str] = &[
     "ADBE Rotate Z",
     "ADBE Opacity",
 ];
+
+/// AE's id of a mask, on the masks whose place it is not (one before it was
+/// deleted): text paths and effects name masks by it.
+const MASK_ID: &str = "ae:mask_id";
 
 /// Layer property groups read the way the export script names them (only
 /// what differs from AE's defaults is in the file).
@@ -1443,7 +1450,7 @@ impl<'a> Reader<'a> {
         }
         // Masks: a sourced layer's are a fraction of the source's size, text
         // and shape layers' in pixels. Their ids name them for text paths.
-        let (masks, mask_ids) = match list
+        let (mut masks, mask_ids) = match list
             .list_child(b"tdgp")
             .and_then(|root| root.group_item("ADBE Mask Parade"))
         {
@@ -1453,6 +1460,13 @@ impl<'a> Reader<'a> {
             }
             None => (Vec::new(), Vec::new()),
         };
+        // Where one is not a mask's place, kept for writing it back.
+        for (place, mask) in masks.iter_mut().enumerate() {
+            let id = mask_ids.iter().find(|(_, name)| *name == mask.name);
+            if let Some((id, _)) = id.filter(|(id, _)| *id as usize != place + 1) {
+                set(&mut mask.spec, MASK_ID, Value::Int(i64::from(*id)));
+            }
+        }
         // Text: Source Text, Path Options, More Options, animators.
         if info.kind == "text"
             && let Some(text) = list
