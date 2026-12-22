@@ -15,6 +15,7 @@
 ### 修复
 
 - 窗口打开、改大小时如果后台正在画预览，预览不再偶尔停住不动、一直显示旧画面（以前要重开窗口才恢复）；导出、跟踪等待显卡的地方也不会因此卡住（#1672）。
+- Agent 直接用 `bae mcp` 改一个别人正开着的项目时，两边同时新建的图层不再叠成一个、看上去少一层（#1673）。
 - 共享盘卡住或电脑睡眠时正好在保存，别人这段时间存进大工程文件的内容，不再被醒来后继续写的那次保存盖掉或截掉（#1619）。
 - 工程里有好几个蓝宝石效果时，第一次出画面不再停很久（Mac 上几秒，Windows 上见过 30 秒）：它的几个进程紧挨着启动会互相卡住，现在排队（#1622）。
 - 14 个 CC 效果（CC Lens、CC Smear、CC HexTile、CC Kaleida、CC Bender、CC Bend It、CC Griddler、CC Split、CC Split 2、CC Page Turn、CC Radial Blur、CC Scale Wipe、CC Spotlight、CC Vignette），BAE 自带的画面和 AE 一样了：没装 AE 的电脑上也一致；装了 AE 的也不再走 AE 的插件，不再慢。以前用这些效果做的工程，画面会跟着变（#1658）。
