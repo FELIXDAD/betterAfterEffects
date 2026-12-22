@@ -3906,6 +3906,53 @@ fn copies_and_removals_keep_layers_linked_and_in_place_as_in_ae() {
     assert_eq!(position, Some(Value::Vec3([500.0, 400.0, 0.0])));
 }
 
+/// Two layers of one name are pasted again after one of their copies was
+/// deleted (this failed: the second copy's place was taken), and numbered on.
+#[test]
+fn layers_of_one_name_are_pasted_again() {
+    let paths = |out: &serde_json::Value| -> Vec<PrimPath> {
+        serde_json::from_value(out["paths"].clone()).unwrap()
+    };
+    let mut fx = Fx::new();
+    let comp = fx.comp();
+    let names = |fx: &Fx, new: &[PrimPath]| -> Vec<String> {
+        let name = |l| query::display_name_of(&fx.stage, l);
+        new.iter().map(name).collect()
+    };
+    for (kind, first, second) in [
+        ("solid", ["Shot 2", "Shot 3"], ["Shot 2", "Shot 4"]),
+        ("null", ["Shot 5", "Shot 6"], ["Shot 5", "Shot 7"]),
+    ] {
+        let two = [0; 2].map(|_| fx.layer(&comp, kind, json!({})));
+        for l in &two {
+            let name = json!({"type": "string", "value": "Shot"});
+            fx.run(
+                "attr.set",
+                json!({"path": l, "attr": "name", "value": name}),
+            );
+        }
+        let copied = bae_motion::copy_layers(&fx.stage, &two, Time::ZERO);
+        let paste = json!({"comp": comp, "layers": copied});
+        let new = paths(&fx.run("layer.paste", paste.clone()));
+        assert_eq!(names(&fx, &new), first);
+        fx.run("layer.delete", json!({"layers": [new[0]]}));
+        let new = paths(&fx.run("layer.paste", paste));
+        assert_eq!(names(&fx, &new), second);
+    }
+    // Still named after their solid, copies keep the name.
+    let comp = fx.comp();
+    let solid = fx.layer(&comp, "solid", json!({}));
+    let mut two = paths(&fx.run("layer.duplicate", json!({"layers": [solid]})));
+    two.push(solid);
+    let copied = bae_motion::copy_layers(&fx.stage, &two, Time::ZERO);
+    let paste = json!({"comp": comp, "layers": copied});
+    let new = paths(&fx.run("layer.paste", paste.clone()));
+    fx.run("layer.delete", json!({"layers": [new[0]]}));
+    let new = paths(&fx.run("layer.paste", paste));
+    let name = names(&fx, &two[..1]);
+    assert_eq!(names(&fx, &new), [name.clone(), name].concat());
+}
+
 /// A circle of parents (left by two people editing at once) is deleted like
 /// anything else.
 #[test]

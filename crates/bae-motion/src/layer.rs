@@ -773,6 +773,16 @@ impl Command for ReorderLayers {
 
 /// AE duplicate naming: a trailing number is incremented, else " 2" is appended.
 pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> String {
+    duplicate_name_but(stage, folder, name, |_| false)
+}
+
+/// [`duplicate_name`] that is not `given` to another copy either.
+fn duplicate_name_but(
+    stage: &Stage,
+    folder: &PrimPath,
+    name: &str,
+    given: impl Fn(&str) -> bool,
+) -> String {
     let (base, _) = match name.rsplit_once(' ') {
         Some((b, n)) if n.parse::<u32>().is_ok() => (b, n),
         _ => (name, ""),
@@ -784,7 +794,7 @@ pub(crate) fn duplicate_name(stage: &Stage, folder: &PrimPath, name: &str) -> St
         .collect();
     (2..)
         .map(|i| format!("{base} {i}"))
-        .find(|n| !taken.contains(n))
+        .find(|n| !taken.contains(n) && !given(n))
         .expect("unbounded")
 }
 
@@ -951,22 +961,19 @@ impl Command for PasteLayers {
                 .and_then(Value::as_prim_ref);
             let kept = source
                 .is_some_and(|s| stage.has_prim(s) && query::display_name_of(stage, s) == name);
-            // Free in this comp, it keeps its name (AE).
+            // Free in this comp, it keeps its name (AE). Names already given
+            // in this paste count as taken (not a name kept from the source,
+            // which AE repeats).
+            let given = |name: &str| names.iter().any(|(_, n)| n == name);
             let mut siblings = stage.children(&folder).into_iter();
-            let taken = siblings.any(|l| query::display_name_of(stage, &l) == name);
-            let mut new_name = match taken {
-                true => copy_name(stage, &folder, &name, source),
+            let taken = given(&name) || siblings.any(|l| query::display_name_of(stage, &l) == name);
+            let new_name = match taken && !kept {
+                true => duplicate_name_but(stage, &folder, &name, given),
                 false => name.clone(),
             };
-            // Names already given in this paste count as taken (not a name
-            // kept from the source, which AE repeats).
-            while !kept && names.iter().any(|(_, n)| *n == new_name) {
-                new_name = format!("{new_name} 2");
-            }
-            let mut leaf = query::unique_child_name(stage, &folder, &new_name);
-            while names.iter().any(|(p, _)| p.name() == leaf) {
-                leaf = format!("{leaf}_2");
-            }
+            let leaf = query::unique_child_name_but(stage, &folder, &new_name, |leaf| {
+                names.iter().any(|(p, _)| p.name() == leaf)
+            });
             names.push((child(&folder, &leaf)?, new_name));
         }
         tx.ensure_spec(&folder)?;
