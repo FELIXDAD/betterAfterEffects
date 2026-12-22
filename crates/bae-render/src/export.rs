@@ -1833,7 +1833,7 @@ impl Sink {
         }
         #[cfg(not(feature = "media"))]
         {
-            let _ = (size, first, float_work);
+            let _ = (evaluator, size, first, float_work);
             settings.validate(job.rate, job.request)?;
             Ok(Sink::Png {
                 pattern: settings.path.clone(),
