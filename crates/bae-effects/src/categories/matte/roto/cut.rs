@@ -231,7 +231,7 @@ impl Space {
             levels.push(Level {
                 size: at,
                 cells: buffer(rt, "bae.vision.cut.cells", 8 * n),
-                states: [(); 2].map(|()| buffer(rt, "bae.vision.cut.state", 16 * n)),
+                states: [(); 2].map(|()| buffer(rt, "bae.vision.cut.state", 8 * n)),
                 current: 0,
             });
             if levels.len() > 1 && at[0].min(at[1]) <= 4 {

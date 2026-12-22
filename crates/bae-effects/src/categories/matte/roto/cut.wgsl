@@ -40,9 +40,9 @@ struct Seed { ends: vec4f, radius: f32, mode: u32, spare: vec2f }
 // Signed preference (negative: foreground) and edge weight.
 @group(0) @binding(12) var<storage, read> cells: array<vec2f>;
 @group(0) @binding(13) var<storage, read_write> cells_out: array<vec2f>;
-// Extrapolated label, dual field, label (1: foreground).
-@group(0) @binding(14) var<storage, read> state: array<vec4f>;
-@group(0) @binding(15) var<storage, read_write> state_out: array<vec4f>;
+// Extrapolated label, dual field, label (1: foreground); 4 x 16 float.
+@group(0) @binding(14) var<storage, read> state: array<vec2u>;
+@group(0) @binding(15) var<storage, read_write> state_out: array<vec2u>;
 @group(0) @binding(16) var<storage, read> spans: array<u32>;
 @group(0) @binding(17) var<storage, read_write> spans_out: array<u32>;
 @group(0) @binding(18) var<storage, read> matte: array<u32>;
@@ -53,7 +53,7 @@ struct Seed { ends: vec4f, radius: f32, mode: u32, spare: vec2f }
 // predicted distance (3 x 8 unorm), refine coverage (3 bits), brush (2).
 @group(0) @binding(22) var<storage, read> forecast: array<vec2u>;
 @group(0) @binding(23) var<storage, read_write> forecast_out: array<vec2u>;
-@group(0) @binding(24) var<storage, read> other_state: array<vec4f>;
+@group(0) @binding(24) var<storage, read> other_state: array<vec2u>;
 @group(0) @binding(25) var<storage, read_write> links: array<atomic<u32>>;
 @group(0) @binding(26) var<storage, read> other_picture: array<u32>;
 
@@ -73,6 +73,9 @@ const SMOOTHED: u32 = 6u;
 const KIND: u32 = 7u;
 const NEAR: u32 = 8u;
 const AROUND: u32 = 16u;
+
+fn wide(v: vec2u) -> vec4f { return vec4f(unpack2x16float(v.x), unpack2x16float(v.y)); }
+fn tight(v: vec4f) -> vec2u { return vec2u(pack2x16float(v.xy), pack2x16float(v.zw)); }
 
 fn inside(p: vec2i) -> bool { return all(p >= vec2i(0)) && all(p < vec2i(u.size)); }
 fn at(p: vec2i) -> u32 { return u32(p.y) * u.size.x + u32(p.x); }
@@ -144,7 +147,7 @@ fn classify(@builtin(global_invocation_id) id: vec3u) {
 // How far every cell is from the foreground strokes, and from the background
 // strokes and the frame's border, along the picture: crossing an edge is far.
 // First the sources, then steps to the neighbours.
-const AWAY: f32 = 1e6;
+const AWAY: f32 = 1e4;
 @compute @workgroup_size(8, 8)
 fn depart(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
@@ -155,7 +158,7 @@ fn depart(@builtin(global_invocation_id) id: vec3u) {
     let subject = select(AWAY, 0.0, kind == FOREGROUND);
     let behind = select(AWAY, 0.0, kind == BACKGROUND
         || (border && kind != FOREGROUND && (m & AROUND) == 0u));
-    state_out[i] = vec4f(subject, behind, 0.0, 0.0);
+    state_out[i] = tight(vec4f(subject, behind, 0.0, 0.0));
 }
 @compute @workgroup_size(8, 8)
 fn travel(@builtin(global_invocation_id) id: vec3u) {
@@ -164,7 +167,7 @@ fn travel(@builtin(global_invocation_id) id: vec3u) {
     let i = at(p);
     let here = color(p).rgb;
     let falloff = u.gain.y / (mean_contrast() + 1.0);
-    var best = state[i].xy;
+    var best = wide(state[i]).xy;
     for (var k = 0; k < 8; k++) {
         let j = k + i32(k > 3);
         let o = vec2i(j % 3, j / 3) - 1;
@@ -173,12 +176,12 @@ fn travel(@builtin(global_invocation_id) id: vec3u) {
         let d = (color(q).rgb - here) * 255.0;
         // An edge counts one; so do 333 cells without any.
         let cost = 1.0 - exp(-falloff * dot(d, d)) + 0.003 * length(vec2f(o));
-        best = min(best, state[at(q)].xy + cost);
+        best = min(best, wide(state[at(q)]).xy + cost);
     }
     let kind = marks[i] & KIND;
     if kind == BACKGROUND { best.x = AWAY; }
     if kind == FOREGROUND { best.y = AWAY; }
-    state_out[i] = vec4f(best, 0.0, 0.0);
+    state_out[i] = tight(vec4f(best, 0.0, 0.0));
 }
 
 // The first guess: what is close to the foreground strokes, in place or along
@@ -189,12 +192,12 @@ fn begin(@builtin(global_invocation_id) id: vec3u) {
     let i = at(vec2i(id.xy));
     let m = marks[i];
     let kind = m & KIND;
-    let there = u.flags.y != 0u && state_out[i].w > 0.5;
-    let way = state_out[i].xy;
+    let there = u.flags.y != 0u && wide(state_out[i]).w > 0.5;
+    let way = wide(state_out[i]).xy;
     let close = (m & NEAR) != 0u || (u.flags.y == 0u && way.x < 1.0 && way.x < 0.8 * way.y);
     let on = kind != BACKGROUND && (kind == FOREGROUND || close || there);
     let v = select(0.0, 1.0, on);
-    state_out[i] = vec4f(v, 0.0, 0.0, v);
+    state_out[i] = tight(vec4f(v, 0.0, 0.0, v));
 }
 
 fn color(p: vec2i) -> vec4f { return unpack4x8unorm(picture[at(p)]); }
@@ -234,7 +237,7 @@ fn vote(@builtin(global_invocation_id) id: vec3u) {
     let c = unpack4x8unorm(picture[i]);
     if c.a < 0.5 { return; }
     let kind = select(marks[i] & KIND, 0u, u.flags.y != 0u);
-    let on = kind == FOREGROUND || (kind != BACKGROUND && state[i].w > 0.5);
+    let on = kind == FOREGROUND || (kind != BACKGROUND && wide(state[i]).w > 0.5);
     // At first, what is around the strokes may well be the subject.
     if !on && kind == 0u && u.flags.z != 0u && (marks[i] & AROUND) != 0u { return; }
     let tile = id.xy / u.tile;
@@ -307,18 +310,18 @@ fn coarsen(@builtin(global_invocation_id) id: vec3u) {
     for (var k = 0u; k < 4u; k++) {
         let q = min(2u * id.xy + vec2u(k & 1u, k >> 1u), u.other - 1u);
         let i = q.y * u.other.x + q.x;
-        sum += vec3f(cells[i], state[i].w);
+        sum += vec3f(cells[i], wide(state[i]).w);
     }
     let i = at(vec2i(id.xy));
     cells_out[i] = sum.xy * vec2f(0.5, 0.25);
     let v = sum.z * 0.25;
-    state_out[i] = vec4f(v, 0.0, 0.0, v);
+    state_out[i] = tight(vec4f(v, 0.0, 0.0, v));
 }
 
 // The coarser grid's answer as the start of this one.
 fn coarse_label(p: vec2i) -> f32 {
     let q = clamp(p, vec2i(0), vec2i(u.other) - 1);
-    return state[u32(q.y) * u.other.x + u32(q.x)].w;
+    return wide(state[u32(q.y) * u.other.x + u32(q.x)]).w;
 }
 @compute @workgroup_size(8, 8)
 fn refine(@builtin(global_invocation_id) id: vec3u) {
@@ -330,16 +333,16 @@ fn refine(@builtin(global_invocation_id) id: vec3u) {
         mix(coarse_label(c), coarse_label(c + vec2i(1, 0)), f.x),
         mix(coarse_label(c + vec2i(0, 1)), coarse_label(c + vec2i(1, 1)), f.x),
         f.y);
-    state_out[at(vec2i(id.xy))] = vec4f(v, 0.0, 0.0, v);
+    state_out[at(vec2i(id.xy))] = tight(vec4f(v, 0.0, 0.0, v));
 }
 
 // The dual field at `p` after its ascent step.
 fn dual(p: vec2i) -> vec2f {
     let i = at(p);
-    let s = state[i];
+    let s = wide(state[i]);
     var d = s.yz;
-    if p.x + 1 < i32(u.size.x) { d.x += 0.35 * (state[i + 1u].x - s.x); }
-    if p.y + 1 < i32(u.size.y) { d.y += 0.35 * (state[i + u.size.x].x - s.x); }
+    if p.x + 1 < i32(u.size.x) { d.x += 0.35 * (wide(state[i + 1u]).x - s.x); }
+    if p.y + 1 < i32(u.size.y) { d.y += 0.35 * (wide(state[i + u.size.x]).x - s.x); }
     return d / max(1.0, length(d) / max(cells[i].y, 1e-6));
 }
 @compute @workgroup_size(8, 8)
@@ -351,9 +354,9 @@ fn iterate(@builtin(global_invocation_id) id: vec3u) {
     var divergence = d.x + d.y;
     if p.x > 0 { divergence -= dual(p - vec2i(1, 0)).x; }
     if p.y > 0 { divergence -= dual(p - vec2i(0, 1)).y; }
-    let old = state[i].w;
+    let old = wide(state[i]).w;
     let label = clamp(old + 0.35 * (divergence - cells[i].x), 0.0, 1.0);
-    state_out[i] = vec4f(2.0 * label - old, d, label);
+    state_out[i] = tight(vec4f(2.0 * label - old, d, label));
 }
 
 // Parts of the matte no foreground stroke touches are look-alikes of the
@@ -378,10 +381,10 @@ fn link(@builtin(global_invocation_id) id: vec3u) {
     let i = at(vec2i(id.xy));
     // Along the row at once: most links are there.
     var first = NONE;
-    if state[i].w > 0.5 {
+    if wide(state[i]).w > 0.5 {
         first = i;
         for (var k = 1u; k <= (id.x & 7u); k++) {
-            if state[i - k].w <= 0.5 { break; }
+            if wide(state[i - k]).w <= 0.5 { break; }
             first = i - k;
         }
     }
@@ -427,7 +430,7 @@ fn prune(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
     let i = at(vec2i(id.xy));
     if atomicLoad(&links[i]) != NONE && atomicLoad(&ballots[root(i)]) == 0u {
-        state_out[i] = vec4f(0.0);
+        state_out[i] = vec2u(0u);
     }
 }
 
@@ -453,7 +456,7 @@ fn row_distance(@builtin(global_invocation_id) id: vec3u) {
 fn labelled(p: vec2i) -> bool {
     let i = at(p);
     let kind = marks[i] & KIND;
-    if kind == 0u { return state[i].w > 0.5; }
+    if kind == 0u { return wide(state[i]).w > 0.5; }
     return kind == FOREGROUND || kind == PAINTED;
 }
 fn signed_distance(p: vec2i) -> f32 {
@@ -567,7 +570,7 @@ fn recall(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
     let i = at(vec2i(id.xy));
     let v = recalled(i);
-    state_out[i] = vec4f(v, 0.0, 0.0, v);
+    state_out[i] = tight(vec4f(v, 0.0, 0.0, v));
 }
 
 // A flow field at `q` (cells), in cells.
@@ -588,7 +591,7 @@ fn separate(@builtin(global_invocation_id) id: vec3u) {
     let off = abs(there + back);
     let d = kept_distance(i) * select(1.0, -1.0, u.axis == 1u);
     let w = exp(-(off.x + off.y) / 1.5) * clamp(d * 0.5, 0.0, 1.0);
-    state_out[i] = vec4f(there * w, w, 0.0);
+    state_out[i] = tight(vec4f(there * w, w, 0.0));
 }
 
 // Push: weighted motion on half the grid; plain on the last (`flags.y`).
@@ -601,23 +604,23 @@ fn gather(@builtin(global_invocation_id) id: vec3u) {
         for (var i = 0; i < 4; i++) {
             let q = 2 * vec2i(id.xy) + vec2i(i, j) - 1;
             if any(q < vec2i(0)) || any(q >= vec2i(u.other)) { continue; }
-            sum += tap[i] * tap[j] * state[u32(q.y) * u.other.x + u32(q.x)].xyz;
+            sum += tap[i] * tap[j] * wide(state[u32(q.y) * u.other.x + u32(q.x)]).xyz;
         }
     }
     if u.flags.y != 0u { sum = vec3f(sum.xy / max(sum.z, 1e-6), sum.z); }
-    state_out[at(vec2i(id.xy))] = vec4f(sum, 0.0);
+    state_out[at(vec2i(id.xy))] = tight(vec4f(sum, 0.0));
 }
 
 fn coarse_motion(p: vec2i) -> vec2f {
     let q = clamp(p, vec2i(0), vec2i(u.other) - 1);
-    return state[u32(q.y) * u.other.x + u32(q.x)].xy;
+    return wide(state[u32(q.y) * u.other.x + u32(q.x)]).xy;
 }
 // Pull: the coarser motion where this grid has none.
 @compute @workgroup_size(8, 8)
 fn spread(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size) { return; }
     let i = at(vec2i(id.xy));
-    let own = state_out[i];
+    let own = wide(state_out[i]);
     let q = (vec2f(id.xy) + 0.5) * 0.5 - 0.5;
     let c = vec2i(floor(q));
     let f = fract(q);
@@ -625,7 +628,7 @@ fn spread(@builtin(global_invocation_id) id: vec3u) {
         mix(coarse_motion(c), coarse_motion(c + vec2i(1, 0)), f.x),
         mix(coarse_motion(c + vec2i(0, 1)), coarse_motion(c + vec2i(1, 1)), f.x),
         f.y);
-    state_out[i] = vec4f((own.xy + up * 0.02) / (own.z + 0.02), own.z, 0.0);
+    state_out[i] = tight(vec4f((own.xy + up * 0.02) / (own.z + 0.02), own.z, 0.0));
 }
 
 struct Mix { at: array<u32, 4>, weight: array<f32, 4> }
@@ -650,10 +653,10 @@ fn predict(@builtin(global_invocation_id) id: vec3u) {
     var refined = 0.0;
     var brush = 0u;
     for (var side = 0; side < 2; side++) {
-        let start = around(q - select(state[i].xy, other_state[i].xy, side == 1));
+        let start = around(q - select(wide(state[i]).xy, wide(other_state[i]).xy, side == 1));
         var v = vec2f(0.0);
         for (var k = 0; k < 4; k++) {
-            v += start.weight[k] * select(state[start.at[k]].xy, other_state[start.at[k]].xy, side == 1);
+            v += start.weight[k] * select(wide(state[start.at[k]]).xy, wide(other_state[start.at[k]]).xy, side == 1);
         }
         let there = around(q - v);
         var rgb = vec3f(0.0);
@@ -720,5 +723,5 @@ fn prefer(@builtin(global_invocation_id) id: vec3u) {
     if kind == BACKGROUND || (kind == 0u && (f >> 30u) == 2u) { v = 3.0; }
     cells_out[i] = vec2f(v, edge_weight(p));
     let on = select(0.0, 1.0, d > 0.0);
-    state_out[i] = vec4f(on, 0.0, 0.0, on);
+    state_out[i] = tight(vec4f(on, 0.0, 0.0, on));
 }
