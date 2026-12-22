@@ -2,12 +2,13 @@
 //! frame, nodes in graph order, intermediates freed as soon as their last
 //! consumer is encoded (their pooled textures are reused later in the frame).
 //!
-//! Composites batch consecutive plain solids into one instanced draw, keep
-//! Normal / Add / Screen on fixed-function blending, and for backdrop-reading
-//! modes (Multiply, Overlay, preserve transparency, clamped Add) copy the
-//! layer's destination bounds into a scratch texture before its pass. A pass
-//! ends only before such a layer whose bounds overlap something drawn earlier
-//! in it: layers that do not overlap share one pass and one round of copies.
+//! Composites batch consecutive plain solids into one instanced draw and keep
+//! Normal / Add / Screen on fixed-function blending. For backdrop-reading
+//! modes (Multiply, Overlay, preserve transparency, clamped Add) Apple's GPUs
+//! read the pixel from tile memory, all in one pass. Others copy the layer's
+//! destination bounds into a scratch texture before its pass, which ends only
+//! before such a layer whose bounds overlap something drawn earlier in it:
+//! layers that do not overlap share one pass and one round of copies.
 //!
 //! 3D layers draw with homographies (perspective-correct, clipped at the
 //! camera's near plane) and motion-blurred layers with a list of sample
@@ -1439,25 +1440,36 @@ struct Planned {
     variant: Variant,
 }
 
-/// Whether a composite pass goes on past ops that read the backdrop when
-/// nothing drawn before them in the pass touches their bounds. Off only in
-/// tests, for the one-pass-per-op reference.
-fn batches_backdrops() -> bool {
+/// How ops that read the backdrop get it. All give the same bits.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Backdrops {
+    /// From the target as they draw, where the GPU can; otherwise `Shared`.
+    InPlace,
+    /// From a copy made before the pass, which goes on past them when nothing
+    /// drawn before them in it touches their bounds.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Shared,
+    /// From a copy, one pass per op.
+    #[cfg_attr(not(test), allow(dead_code))]
+    Split,
+}
+
+fn backdrops() -> Backdrops {
     #[cfg(test)]
     {
-        !SPLIT_BACKDROPS.with(std::cell::Cell::get)
+        BACKDROPS.with(std::cell::Cell::get)
     }
     #[cfg(not(test))]
     {
-        true
+        Backdrops::InPlace
     }
 }
 
 #[cfg(test)]
 thread_local! {
-    /// Tests: one pass per op that reads the backdrop (the reference the
-    /// batched passes must match bit for bit).
-    pub(crate) static SPLIT_BACKDROPS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Tests compare the ways.
+    pub(crate) static BACKDROPS: std::cell::Cell<Backdrops> =
+        const { std::cell::Cell::new(Backdrops::InPlace) };
 }
 
 #[cfg(test)]
@@ -1543,13 +1555,21 @@ impl ExecCtx<'_> {
         covered && same && shadow::casters(c, |_| false).is_empty()
     }
 
+    /// Whether `op` reads a copy of what is below it.
     fn needs_backdrop(&self, c: &CompositeNode, op: &LayerOp) -> bool {
         self.blend_kind(c, op) == BlendKind::Replace
     }
 
     fn blend_kind(&self, c: &CompositeNode, op: &LayerOp) -> BlendKind {
         let blendable = self.blendable && self.blend_gamma == 0.0;
-        BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable)
+        match BlendKind::for_mode(op.blend, c.clamp, op.preserve_transparency, blendable) {
+            BlendKind::Replace
+                if self.pipelines.reads_in_place() && backdrops() == Backdrops::InPlace =>
+            {
+                BlendKind::InPlace
+            }
+            kind => kind,
+        }
     }
 
     fn write_draws(&mut self, draws: &[DrawData]) -> u32 {
@@ -1640,16 +1660,17 @@ impl ExecCtx<'_> {
         let mut drawn_any = onto;
         for op in &c.ops[usize::from(onto)..] {
             let mut kind = self.blend_kind(c, op);
-            let mut backdrop = kind == BlendKind::Replace;
-            if backdrop && !drawn_any && self.blendable && op.blend.source_over_empty() {
+            let mut reads = matches!(kind, BlendKind::Replace | BlendKind::InPlace);
+            if reads && !drawn_any && self.blendable && op.blend.source_over_empty() {
                 // These modes reduce to Normal on a transparent backdrop, and
                 // preserve-transparency shows nothing.
                 if op.preserve_transparency {
                     continue;
                 }
                 kind = BlendKind::Normal;
-                backdrop = false;
+                reads = false;
             }
+            let backdrop = kind == BlendKind::Replace;
             let Some(mut data) = plan_op(
                 node,
                 op,
@@ -1671,7 +1692,7 @@ impl ExecCtx<'_> {
                 data.extra[3] += self.next_lighting;
             }
             let mut fl = data.mode[1];
-            if backdrop {
+            if reads {
                 fl |= flags::DST;
             }
             fl |= match op.quality {
@@ -1819,9 +1840,14 @@ impl ExecCtx<'_> {
             #[cfg(target_os = "macos")]
             let variant = if self.gpu.adapter_info().backend == wgpu::Backend::Metal
                 && variant == Variant::Plain
-                // Both take the premultiplied source as it is.
-                && matches!(kind, BlendKind::Normal | BlendKind::Screen)
-                && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP) == flags::TEXTURE
+                && match kind {
+                    BlendKind::Normal | BlendKind::Screen => true,
+                    // A stencil also draws outside its image.
+                    BlendKind::InPlace => !op.blend.is_stencil(),
+                    BlendKind::Add | BlendKind::Replace => false,
+                }
+                && data.mode[1] & !(flags::STRAIGHT | flags::CLAMP | flags::DST | flags::PRESERVE)
+                    == flags::TEXTURE
                 && data.extra[0] == 0
             {
                 // Batching uses one hardware scissor. Keep each instance's
@@ -1866,7 +1892,7 @@ impl ExecCtx<'_> {
         } else {
             wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
         };
-        let batch = batches_backdrops();
+        let batch = backdrops() != Backdrops::Split;
         loop {
             // The ops this pass draws: up to the next op reading the backdrop
             // whose bounds (grown by a texel) overlap an op drawn before it in
@@ -1977,7 +2003,7 @@ impl ExecCtx<'_> {
                 }
                 // Adjacent affine images can instance the same bound texture
                 // in painter's order, just as solids share the dummy texture.
-                let batchable = p.textures.is_none();
+                let batchable = p.textures.is_none() && p.kind != BlendKind::InPlace;
                 #[cfg(target_os = "macos")]
                 let batchable = batchable || p.variant == Variant::AffineImage;
                 let same_textures = |next: &Planned| {

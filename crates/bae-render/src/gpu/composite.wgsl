@@ -5,7 +5,8 @@
 //
 // Normal, Add (float) and Screen use fixed-function blending (the shader returns
 // the premultiplied source). Every other case reads the backdrop from a copy of
-// the target (`t_dst`) and the pipeline replaces the pixel. With Blend Colors
+// the target (`t_dst`; from the target itself on Apple's GPUs, `in_place` in
+// gpu/mod.rs) and the pipeline replaces the pixel. With Blend Colors
 // Using 1.0 Gamma every blend reads the backdrop: source and backdrop colour
 // are raised to the gamma, blended, and the result raised to its inverse.
 //
@@ -727,10 +728,15 @@ fn finish(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k_in: f32)
         if behind != (d.occl.w < 0.0) { k = 0.0; }
     }
     src = src * k;
-
     if (flags & FLAG_DST) == 0u {
         return src;
     }
+    return over_backdrop(d, p, src, light, k);
+}
+
+// `src` (premultiplied, coverage `k` applied) blended with what is below it.
+fn over_backdrop(d: Draw, p: vec2<f32>, src_in: vec4<f32>, light: vec3<f32>, k: f32) -> vec4<f32> {
+    var src = src_in;
     var backdrop = textureLoad(t_dst, vec2<i32>(floor(p)), 0);
     // Blend Colors Using 1.0 Gamma: blend in linear light. One call of the
     // blend below (it is inlined: a second call would double the shader).
