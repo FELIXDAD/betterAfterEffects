@@ -292,9 +292,9 @@ fn try_cli(path: &Path) -> u8 {
                         .times
                         .iter()
                         .zip(other_pixels.iter_mut())
-                        .map(|(t, p)| {
+                        .map(|((param, t), p)| {
                             (
-                                0,
+                                *param,
                                 *t,
                                 World {
                                     width: 64,

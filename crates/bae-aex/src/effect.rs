@@ -173,6 +173,9 @@ struct AheadFrame {
 /// output still in the runner's frame memory until the frame is taken.
 type Rendered = (Option<(Runner, MemoryBuffer)>, Result<(), String>);
 
+/// Bytes of a frame's pixels that are never too many ([`too_large`]).
+const ROOM_FOR_ANY_FRAME: u64 = 512 << 20;
+
 /// Side of the frame a runner started to render ahead renders first.
 const WARM_UP_SIDE: u32 = 64;
 /// The instance that frame is rendered for: its own, so no effect
@@ -995,6 +998,7 @@ impl AexEffect {
             animation: self.animation(params),
             comp: params.comp.map(|c| comp_info(c, params.scale)),
             masks: params.mask_paths.iter().map(mask_path).collect(),
+            same: Vec::new(),
         }
     }
 
@@ -1152,8 +1156,8 @@ impl AexEffect {
     }
 
     /// SMART_PRE_RENDER for all of `input` (layer pixels at the render
-    /// scale): what the output covers and the other times of its own layer
-    /// the plug-in asks for.
+    /// scale): what the output covers and the layers at other times the
+    /// plug-in asks for.
     fn pre_render(
         &self,
         params: &EffectParams<'_>,
@@ -1253,16 +1257,27 @@ impl AexEffect {
         })
     }
 
-    /// The effect's own layer before it, at layer time `t`.
-    fn layer_at(params: &EffectParams<'_>, t: LayerTime) -> Option<LayerDependency> {
-        let layer = params.effect.path.parent()?.parent()?;
-        let comp = params.comp_time.as_seconds()
-            + (t.seconds() - params.time.as_seconds()) * params.layer_time_scale;
-        Some(LayerDependency::before_effect(
-            layer,
-            Time::from_seconds(comp),
-            params.effect.path.clone(),
-        ))
+    /// At layer time `t`: the layer that layer parameter `param` is set to, or
+    /// (0) the effect's own before it.
+    fn layer_at(
+        &self,
+        params: &EffectParams<'_>,
+        (param, t): (u32, LayerTime),
+    ) -> Option<LayerDependency> {
+        let time = Time::from_seconds(
+            params.comp_time.as_seconds()
+                + (t.seconds() - params.time.as_seconds()) * params.layer_time_scale,
+        );
+        if param == 0 {
+            let layer = params.effect.path.parent()?.parent()?;
+            let effect = params.effect.path.clone();
+            return Some(LayerDependency::before_effect(layer, time, effect));
+        }
+        let (_, now) = self
+            .param_layers(params)
+            .into_iter()
+            .find(|(p, _)| *p == param)?;
+        Some(LayerDependency { time, ..now })
     }
 
     /// Bytes of one frame's input and output (the layer at the render
@@ -1701,9 +1716,10 @@ impl AexEffect {
         // The other layers the plug-in reads, which BAE rendered for it
         // (`layer_dependencies`): those its layer parameters are set to,
         // the layer renders it asks for, its own layer at other times.
-        // Its own layer has no pixels before it starts and after it ends:
-        // none are sent, and the plug-in gets nothing, as in AE.
+        // A layer has no pixels before it starts and after it ends: none are
+        // sent, and the plug-in gets nothing, as in AE.
         let mut others: Vec<(OtherFrame, Option<GpuImage>)> = Vec::new();
+        let mut same = Vec::new();
         let now = Self::at(params);
         let other = |at: LayerTime, param: u32, render: Option<LayerRender>, image: GpuImage| {
             let [w, h] = image.texel_size();
@@ -1735,15 +1751,31 @@ impl AexEffect {
                     .ok_or_else(|| format!("layer {} was not rendered", r.layer))?;
                 others.push(other(r.time, 0, Some(r), image));
             }
-            for t in pre.times {
-                match Self::layer_at(params, t).and_then(|d| ctx.effect_layer(&d).cloned()) {
-                    Some(image) => others.push(other(t, 0, None, image)),
-                    None => others.push((OtherFrame::empty(t), None)),
+            for (param, t) in pre.times {
+                let image = self
+                    .layer_at(params, (param, t))
+                    .and_then(|d| ctx.effect_layer(&d).cloned());
+                // A still layer is one image at all times: sent once.
+                let there = others
+                    .iter()
+                    .filter(|(o, _)| o.render.is_none())
+                    .position(|(o, i)| {
+                        (o.param == 0) == (param == 0) && same_image(i.as_ref(), image.as_ref())
+                    });
+                match (there, image) {
+                    (Some(i), _) => same.push((i as u32, param, t)),
+                    (None, Some(image)) => others.push(other(t, param, None, image)),
+                    (None, None) => others.push((OtherFrame::empty(param, t), None)),
                 }
             }
         }
         let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
         let layout = FrameLayout::new(&frame, &meta);
+        if let Some(why) = too_large(layout.len, bae_platform::memory::available_bytes()) {
+            return Err(why);
+        }
+        let mut context = self.context(params);
+        context.same = same;
         let comp = Self::comp(params, true);
         let passes = FramePasses::get(ctx.gpu);
         let mut steps = [take_done; 4];
@@ -1783,15 +1815,7 @@ impl AexEffect {
                 .deliver(ctx.gpu, frame_memory, 0..layout.output.start)
                 .map_err(RunnerError::Failed)?;
             steps[1] = Instant::now();
-            runner.render_in_place(
-                params.seed,
-                now,
-                &values,
-                frame,
-                &meta,
-                &comp,
-                &self.context(params),
-            )?;
+            runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)?;
             steps[2] = Instant::now();
             Ok((frames, frame_memory))
         })?;
@@ -1864,6 +1888,33 @@ fn flush(ctx: &mut EncodeContext<'_>) -> Result<(), String> {
         .map_err(|e| format!("waiting for the GPU: {e}"))
 }
 
+/// Whether two layers at other times are the same pixels: one image of the
+/// frame, or both nothing.
+fn same_image(a: Option<&GpuImage>, b: Option<&GpuImage>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            a.texture == b.texture
+                && (a.rect, a.origin, a.alpha) == (b.rect, b.origin, b.alpha)
+                && a.pixel_scale == b.pixel_scale
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// Why a frame of `len` bytes is not rendered with `free` bytes of memory
+/// left: a simulation that starts late reads its layers at every step before,
+/// which for moving ones can be more than there is.
+fn too_large(len: usize, free: Option<u64>) -> Option<String> {
+    let len = len as u64;
+    (len > ROOM_FOR_ANY_FRAME && free.is_some_and(|free| len > free / 2)).then(|| {
+        format!(
+            "the layers it reads at other times take {} MiB, more than there is memory for",
+            len >> 20
+        )
+    })
+}
+
 /// The runner's frame memory, at least `len` bytes, and its buffers on the
 /// GPU (made again with the memory). Before the memory is made anew, the
 /// GPU finishes what reads the old one.
@@ -1873,7 +1924,7 @@ fn memory_buffer(
     cache: &mut MemoryBuffer,
     len: usize,
 ) -> Result<(FrameBuffers, FrameMemory), RunnerError> {
-    if cache.is_some() && runner.frame_memory_len() < len {
+    if cache.is_some() && !runner.frame_memory_fits(len) {
         flush(ctx).map_err(RunnerError::Failed)?;
         *cache = None;
     }
@@ -2243,7 +2294,7 @@ impl Effect for AexEffect {
             Ok(p) => p
                 .times
                 .into_iter()
-                .filter_map(|t| Self::layer_at(params, t))
+                .filter_map(|t| self.layer_at(params, t))
                 .chain(
                     p.renders
                         .into_iter()
@@ -2593,6 +2644,48 @@ mod tests {
             "{}",
             failures[0].message
         );
+    }
+
+    /// Frame memory for a frame with many layers does not stay for one with
+    /// few; a frame that would take most of the memory left is not tried.
+    #[test]
+    fn frame_memory_for_many_layers_is_given_back() {
+        let page = bae_aex_host::ipc::REGION_ALIGN;
+        let mut runner = stand_in();
+        assert!(!runner.frame_memory_fits(0));
+        runner.frame_memory(4 * page).unwrap();
+        let fits = [0, page, 4 * page, 5 * page].map(|len| runner.frame_memory_fits(len));
+        assert_eq!(fits, [true, true, true, false]);
+        runner.frame_memory(600 << 20).unwrap();
+        let fits = [0, 1 << 20, 200 << 20].map(|len| runner.frame_memory_fits(len));
+        assert_eq!(fits, [true, false, true]);
+        assert_eq!(runner.frame_memory(1 << 20).unwrap().len, 1 << 20);
+
+        let gib = 1 << 30;
+        assert_eq!(too_large(gib, Some(3 << 30)), None);
+        assert_eq!(too_large(gib, None), None);
+        assert_eq!(too_large(100 << 20, Some(0)), None);
+        assert!(too_large(gib, Some(1 << 30)).unwrap().contains("1024 MiB"));
+    }
+
+    /// A still layer at several times is one image of the frame.
+    #[test]
+    fn the_same_image_at_other_times_is_known() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let image = || {
+            let rect = IRect::new(0, 0, 2, 1);
+            bae_render::testing::upload(&gpu, rect, 1.0, &[[0.5; 4]; 2]).unwrap()
+        };
+        let (a, b) = (image(), image());
+        let mut moved = a.clone();
+        moved.rect = IRect::new(1, 0, 3, 1);
+        assert!(same_image(Some(&a), Some(&a.clone())));
+        assert!(!same_image(Some(&a), Some(&b)));
+        assert!(!same_image(Some(&a), Some(&moved)));
+        assert!(!same_image(Some(&a), None));
+        assert!(same_image(None, None));
     }
 
     /// A plug-in whose runner cannot start (its files are not there).

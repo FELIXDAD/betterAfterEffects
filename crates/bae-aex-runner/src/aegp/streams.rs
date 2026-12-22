@@ -1627,6 +1627,21 @@ mod tests {
         });
     }
 
+    /// A layer that is not animated is in the same place at all times.
+    #[test]
+    fn a_layer_moves_with_its_transform_animated() {
+        with_frame(|frame| {
+            let moves = |frame: &FrameCall| super::super::may_move(frame, 1);
+            assert!(moves(frame));
+            assert!(super::super::may_move(frame, 2), "not known");
+            let [position, opacity] = &mut frame.comp[0].streams[..] else {
+                panic!();
+            };
+            (position.animated, opacity.animated) = (false, true);
+            assert!(!moves(frame));
+        });
+    }
+
     #[test]
     fn masks_and_outlines() {
         with_frame(|frame| {

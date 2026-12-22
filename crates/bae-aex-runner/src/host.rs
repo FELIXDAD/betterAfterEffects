@@ -839,8 +839,9 @@ pub(crate) struct FrameCall {
     pub(crate) layer_ids: Vec<(usize, u32)>,
     /// What of the input the plug-in checked out (SMART_PRE_RENDER).
     input_asked: Option<ae::PF_LRect>,
-    /// Other times of the layer asked for that BAE did not send.
-    wanted: Vec<LayerTime>,
+    /// The layers asked for at other times that BAE did not send: the
+    /// parameter (0: the effect's own layer) and when.
+    wanted: Vec<(u32, LayerTime)>,
     /// Arbitrary data made for this frame: the parameter, its handle.
     arbitrary: Vec<(usize, ae::PF_ArbitraryH)>,
     /// The comp's layers, top first (none for an effect rendered on its
@@ -1079,6 +1080,26 @@ impl FrameCall {
             .iter()
             .position(|(p, t, _)| *p as usize == index && self.is_now(t.time, t.scale))
     }
+
+    /// What a checkout of layer parameter `param`'s layer (0: the effect's
+    /// own) at `t`, not the frame's time, gets. One BAE did not send is noted:
+    /// BAE renders the layer then and sends it next time.
+    fn at_another_time(&mut self, param: u32, t: LayerTime) -> Checkout {
+        let sent = self
+            .others
+            .iter()
+            .position(|(p, at, _)| *p == param && at.is(t.time, t.scale));
+        match sent {
+            Some(i) if self.others[i].2.width == 0 => Checkout::Nothing,
+            Some(i) => Checkout::Other(i),
+            None => {
+                if !self.wanted.contains(&(param, t)) {
+                    self.wanted.push((param, t));
+                }
+                Checkout::Missing
+            }
+        }
+    }
 }
 
 /// What a SmartFX layer checkout gets.
@@ -1086,7 +1107,8 @@ impl FrameCall {
 enum Checkout {
     /// The input.
     Input,
-    /// The layer at another time BAE sent (`others` index).
+    /// A layer at another time, or a layer parameter's, that BAE sent
+    /// (`others` index).
     Other(usize),
     /// A layer parameter set to none, or the layer before it starts or after
     /// it ends: no pixels.
@@ -1418,34 +1440,23 @@ unsafe extern "C" fn checkout_layer(
     let Some(result) = (unsafe { result.as_mut() }) else {
         return crate::gaps::refused(ae::PF_Err_BAD_CALLBACK_PARAM as ae::PF_Err);
     };
+    let asked_time = LayerTime {
+        time: what_time,
+        scale: time_scale,
+    };
     let checkout = if !frame.own_layer(index as usize) {
         match frame.param_layer(index as usize) {
-            Some(i) if frame.is_now(what_time, time_scale) => Checkout::Other(i),
-            Some(_) => return unsupported(call, "a layer parameter's layer at another time"),
+            _ if frame.layer_id(index as usize).is_none() => Checkout::Nothing,
+            _ if !frame.is_now(what_time, time_scale) => {
+                frame.at_another_time(index as u32, asked_time)
+            }
+            Some(i) => Checkout::Other(i),
             None => Checkout::Nothing,
         }
     } else if frame.is_now(what_time, time_scale) {
         Checkout::Input
     } else {
-        match frame
-            .others
-            .iter()
-            .position(|(p, t, _)| *p == 0 && t.is(what_time, time_scale))
-        {
-            Some(i) if frame.others[i].2.width == 0 => Checkout::Nothing,
-            Some(i) => Checkout::Other(i),
-            // Noted: BAE renders the layer then and sends it next time.
-            None => {
-                let t = LayerTime {
-                    time: what_time,
-                    scale: time_scale,
-                };
-                if !frame.wanted.contains(&t) {
-                    frame.wanted.push(t);
-                }
-                Checkout::Missing
-            }
-        }
+        frame.at_another_time(0, asked_time)
     };
     if checkout == Checkout::Input {
         // SAFETY: the plug-in's request, or null.
@@ -4172,10 +4183,23 @@ impl Module {
                 input: input.layer(),
                 output: output.layer(),
                 checkouts: Vec::new(),
-                others: others
-                    .iter_mut()
-                    .map(|(p, t, w)| (*p, *t, w.layer()))
-                    .collect(),
+                others: {
+                    let mut all: Vec<_> = others
+                        .iter_mut()
+                        .map(|(p, t, w)| (*p, *t, w.layer()))
+                        .collect();
+                    all.extend(
+                        context
+                            .same
+                            .iter()
+                            .filter_map(|(i, p, t)| {
+                                let (_, _, world) = all.get(*i as usize)?;
+                                Some((*p, *t, *world))
+                            })
+                            .collect::<Vec<_>>(),
+                    );
+                    all
+                },
                 layer_ids,
                 input_asked: None,
                 wanted: Vec::new(),
@@ -4757,9 +4781,14 @@ impl Module {
         let cpu_others: Vec<ae::PF_EffectWorld> = frame.others.iter().map(|o| o.2).collect();
         let swapped = (|| -> Result<(), String> {
             frame.input = upload(&cpu_input, true)?;
+            // One copy of those that are the same pixels ([`FrameContext::same`]).
+            let mut there = std::collections::HashMap::new();
             for (o, cpu) in frame.others.iter_mut().zip(&cpu_others) {
                 if cpu.width > 0 {
-                    o.2 = upload(cpu, true)?;
+                    o.2 = match there.get(&cpu.data) {
+                        Some(world) => *world,
+                        None => *there.entry(cpu.data).or_insert(upload(cpu, true)?),
+                    };
                 }
             }
             frame.output = upload(&cpu_output, false)?;
@@ -5386,22 +5415,9 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// Before its layer starts a SmartFX effect gets nothing, without an error
-    /// (AI Relight looks at the frames before the first); a time BAE has not
-    /// been asked for yet is noted.
-    #[test]
-    fn the_layer_before_it_starts_has_no_pixels() {
-        let (mut pixels, mut none) = ([255u8; 32], []);
-        let world = |width, height, pixels| World {
-            width,
-            height,
-            depth: Depth::Eight,
-            origin: [0, 0],
-            pixels,
-        };
-        let mut empty = world(0, 0, &mut none[..]);
-        let at = |time| LayerTime { time, scale: 30 };
-        let when = When {
+    /// The first frame of a 4 by 2 layer.
+    fn still_frame() -> When {
+        When {
             at: FrameTime {
                 time: 0,
                 step: 1,
@@ -5422,7 +5438,181 @@ mod tests {
                 id: 1,
             },
             linear: false,
+        }
+    }
+
+    /// An 8-bit SmartFX effect that works like a simulation: parameter 1's
+    /// layer at the frame's time and the three steps before, summed into its
+    /// output's first pixel. The step at which it asked for each comes from
+    /// the time, so a step answered with another's pixels shows.
+    unsafe extern "C" fn steps(
+        cmd: ae::PF_Cmd,
+        in_data: *mut ae::PF_InData,
+        out_data: *mut ae::PF_OutData,
+        _: ae::PF_ParamList,
+        _: *mut ae::PF_LayerDef,
+        extra: *mut c_void,
+    ) -> ae::PF_Err {
+        // SAFETY: the host's structs of each command.
+        unsafe {
+            let (i, o) = (&mut *in_data, &mut *out_data);
+            match cmd as u32 {
+                c if c == ae::PF_Cmd_GLOBAL_SETUP as u32 => {
+                    o.out_flags2 = ae::PF_OutFlag2_SUPPORTS_SMART_RENDER as _;
+                }
+                c if c == ae::PF_Cmd_PARAMS_SETUP as u32 => {
+                    let mut def: ae::PF_ParamDef = std::mem::zeroed();
+                    def.param_type = ae::PF_Param_LAYER;
+                    let add = i.inter.add_param.unwrap();
+                    add(i.effect_ref, -1, &mut def);
+                    o.num_params = 2;
+                }
+                c if c == ae::PF_Cmd_SMART_PRE_RENDER as u32 => {
+                    let extra = &mut *extra.cast::<ae::PF_PreRenderExtra>();
+                    let checkout = (*extra.cb).checkout_layer.unwrap();
+                    for step in 0..4 {
+                        let mut result: ae::PF_CheckoutResult = std::mem::zeroed();
+                        let time = i.current_time - step;
+                        let request = &(*extra.input).output_request;
+                        let (id, scale) = (step + 1, i.time_scale);
+                        let e = checkout(i.effect_ref, 1, id, request, time, 1, scale, &mut result);
+                        if e != 0 {
+                            return e;
+                        }
+                        (*extra.output).result_rect = lrect(4, 2);
+                        (*extra.output).max_result_rect = lrect(4, 2);
+                    }
+                }
+                c if c == ae::PF_Cmd_SMART_RENDER as u32 => {
+                    let extra = &mut *extra.cast::<ae::PF_SmartRenderExtra>();
+                    let pixels = (*extra.cb).checkout_layer_pixels.unwrap();
+                    let mut sum = 0;
+                    for step in 0..4 {
+                        let mut world = std::ptr::null_mut();
+                        let e = pixels(i.effect_ref, step + 1, &mut world);
+                        if e != 0 {
+                            return e;
+                        }
+                        if let Some(world) = world.as_ref() {
+                            sum += (*world.data).red << (2 * step);
+                        }
+                    }
+                    let mut out = std::ptr::null_mut();
+                    (*extra.cb).checkout_output.unwrap()(i.effect_ref, &mut out);
+                    (*(*out).data).red = sum;
+                }
+                _ => {}
+            }
+        }
+        0
+    }
+
+    /// A simulation reads the layer of a layer parameter at every step up to
+    /// the frame: it says so before it renders and gets each, one image where
+    /// the layer did not change; a step it did not get fails the frame.
+    #[test]
+    fn a_layer_parameters_layer_at_the_steps_before() {
+        let dir = std::env::temp_dir().join(format!("bae-aex-steps-{}", std::process::id()));
+        let path = dir.join("Steps.plugin");
+        bae_aex_host::testing::effect_bundle(&path, "Steps", "Steps", 1);
+        let descriptor = read_plugin(&path).unwrap().effects[0].clone();
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(unix)]
+        let this = libloading::os::unix::Library::this();
+        #[cfg(windows)]
+        let this = libloading::os::windows::Library::this().unwrap();
+        let module = Module::set_up(steps, descriptor, this.into()).unwrap();
+        let when = When {
+            at: FrameTime {
+                time: 9,
+                step: 1,
+                scale: 30,
+            },
+            ..still_frame()
         };
+        let mut instance = module.instance(1, &when, [4, 2]).unwrap();
+        let values = [ParamValue::Layer(9)];
+        let pre = module
+            .bounds(
+                &mut instance,
+                &when,
+                &values,
+                Rect::sized(4, 2),
+                None,
+                Depth::Eight,
+                &[],
+                &FrameContext::default(),
+            )
+            .unwrap();
+        let at = |time| LayerTime { time, scale: 30 };
+        assert_eq!(pre.times, [(1, at(8)), (1, at(7)), (1, at(6))]);
+        fn world(pixels: &mut [u8]) -> World<'_> {
+            World {
+                width: 4,
+                height: 2,
+                depth: Depth::Eight,
+                origin: [0, 0],
+                pixels,
+            }
+        }
+        // Red (the second byte): 1 now and one step before, 2 before that, and
+        // nothing yet at the first step.
+        let layer = |red: u8| [255, red, 0, 0].repeat(8);
+        let (mut input, mut now, mut before) = (layer(0), layer(1), layer(2));
+        let mut none = [];
+        let mut out = layer(0);
+        let mut render = |same: Vec<(u32, u32, LayerTime)>| {
+            let empty = World {
+                width: 0,
+                height: 0,
+                ..world(&mut none)
+            };
+            let result = module.render(
+                &mut instance,
+                &when,
+                &values,
+                &mut world(&mut input),
+                &mut [
+                    (1, at(9), world(&mut now)),
+                    (1, at(7), world(&mut before)),
+                    (1, at(6), empty),
+                ],
+                &mut [],
+                &[],
+                &FrameContext {
+                    same,
+                    ..FrameContext::default()
+                },
+                &mut world(&mut out),
+            );
+            result.map(|_| out[1])
+        };
+        assert_eq!(
+            render(vec![(0, 1, at(8))]).unwrap(),
+            1 + (1 << 2) + (2 << 4)
+        );
+        let why = render(Vec::new()).unwrap_err().to_string();
+        assert!(why.contains("not rendered"), "{why}");
+        module.forget(instance);
+    }
+
+    /// Before its layer starts a SmartFX effect gets nothing, without an error
+    /// (AI Relight looks at the frames before the first); a time BAE has not
+    /// been asked for yet is noted. So with the layer of a layer parameter.
+    #[test]
+    fn the_layer_before_it_starts_has_no_pixels() {
+        let (mut pixels, mut other, mut none) = ([255u8; 32], [128u8; 8], []);
+        let world = |width, height, pixels| World {
+            width,
+            height,
+            depth: Depth::Eight,
+            origin: [0, 0],
+            pixels,
+        };
+        let mut empty = world(0, 0, &mut none[..]);
+        let mut before = world(2, 1, &mut other[..]);
+        let at = |time| LayerTime { time, scale: 30 };
+        let when = still_frame();
         Call::running_frame(
             when,
             &mut world(4, 2, &mut pixels[..]),
@@ -5432,8 +5622,10 @@ mod tests {
             |call| {
                 let frame = call.frame.as_mut().unwrap();
                 frame.others.push((0, at(-1), empty.layer()));
+                frame.layer_ids.push((3, 9));
+                frame.others.push((3, at(-1), before.layer()));
                 let effect: ae::PF_ProgPtr = (&raw mut *call).cast();
-                let checkout = |time: i32| {
+                let checkout = |index: i32, time: i32| {
                     // SAFETY: all-zero is a valid PF_CheckoutResult.
                     let mut result: ae::PF_CheckoutResult = unsafe { std::mem::zeroed() };
                     let mut pixels = std::ptr::null_mut();
@@ -5442,27 +5634,32 @@ mod tests {
                         [
                             checkout_layer(
                                 effect,
-                                0,
-                                time,
+                                index,
+                                100 * index + time,
                                 std::ptr::null(),
                                 time,
                                 1,
                                 30,
                                 &mut result,
                             ),
-                            checkout_layer_pixels(effect, time, &mut pixels),
+                            checkout_layer_pixels(effect, 100 * index + time, &mut pixels),
                         ]
                     };
                     let r = result.result_rect;
                     (errors, [r.left, r.top, r.right, r.bottom], pixels.is_null())
                 };
                 let ok = ae::PF_Err_NONE as ae::PF_Err;
-                assert_eq!(checkout(-1), ([ok, ok], [0; 4], true));
+                assert_eq!(checkout(0, -1), ([ok, ok], [0; 4], true));
                 assert_eq!(call.unsupported(), None);
-                let (errors, rect, _) = checkout(-2);
+                assert_eq!(checkout(3, -1), ([ok, ok], [0, 0, 2, 1], false));
+                // A layer parameter set to none.
+                assert_eq!(checkout(4, -1), ([ok, ok], [0; 4], true));
+                let (errors, rect, _) = checkout(0, -2);
                 assert_eq!((errors[0], rect), (ok, [0, 0, 4, 2]));
                 assert_ne!(errors[1], ok);
-                assert_eq!(call.frame.as_ref().unwrap().wanted, [at(-2)]);
+                assert_eq!(checkout(3, -2).0[0], ok);
+                let wanted = &call.frame.as_ref().unwrap().wanted;
+                assert_eq!(*wanted, [(0, at(-2)), (3, at(-2))]);
             },
         );
     }
