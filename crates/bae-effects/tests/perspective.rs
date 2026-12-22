@@ -155,13 +155,18 @@ fn camera_points_render_the_selected_observations_into_the_image() {
     let rect = IRect::from_size(32, 24);
     let plate = Pixels::new(rect, |_, _| [0., 0., 0., 1.]);
     let fx = builtin("ADBE 3D Tracker");
-    use bae_model::effect::camera_tracks::{DISPLAY_POINTS, TrackPoint};
+    use bae_model::effect::camera_tracks::{DISPLAY_POINTS, Shot, TrackPoint};
     let mut rows = Vec::new();
+    Shot {
+        zoom: 40.,
+        near: 30.,
+    }
+    .append(&mut rows);
     TrackPoint {
         id: 1,
         source: [8.5, 8.5],
         projected: [20.5, 14.5],
-        error: 0.,
+        depth: 100.,
     }
     .append(&mut rows);
     let render = |mode: i64, enabled: bool| {
@@ -182,8 +187,11 @@ fn camera_points_render_the_selected_observations_into_the_image() {
     assert_eq!(render(1, false).get(8, 8), [0., 0., 0., 1.]);
     let source = render(1, true);
     let solved = render(2, true);
-    assert!(source.get(8, 8)[1] > 0.8 && solved.get(20, 14)[1] > 0.8);
-    assert_eq!(source.get(20, 14), plate.get(20, 14));
+    // The bars start beside the point.
+    let marked = |image: &Pixels, x, y| image.get(x, y)[..3].iter().any(|c| *c > 0.8);
+    assert!(marked(&source, 10, 10) && marked(&solved, 22, 16));
+    assert_eq!(source.get(8, 8), plate.get(8, 8));
+    assert_eq!(source.get(22, 16), plate.get(22, 16));
 }
 
 /// 3D Glasses with this layer as both views: Red Blue LR puts the views'

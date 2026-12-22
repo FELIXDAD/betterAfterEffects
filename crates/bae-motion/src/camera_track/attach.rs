@@ -1,18 +1,23 @@
 //! Create all tracked layers and their animation in a single document transaction.
-use super::{Frame, SOLUTION, Solution};
+use super::{Landmark, Method, Pose, SOLUTION, Solution};
 use crate::{
-    CreateLayer, LayersOutput, query,
+    CreateLayer, LayersOutput,
+    names::{localized, next_numbered},
+    query,
     util::{ensure_unlocked, fail, set, write_attr},
 };
 use bae_anim::glam::{DMat3, DQuat, DVec3, EulerRot};
 use bae_model::{
     AttrSpec, Command, CommandError, Keyframe, PrimPath, Stage, Time, Transaction, Value,
+    effect::camera_tracks,
 };
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeSet;
 
+/// The Character panel's size in a new project.
+const TEXT_SIZE: f64 = 36.;
 pub(super) const GROUND: &str = "tracker:ground";
 pub(super) const CAMERA: &str = "tracker:camera";
 pub fn solution(stage: &Stage, fx: &PrimPath) -> Result<Solution, CommandError> {
@@ -32,6 +37,10 @@ pub enum Action {
     Solid,
     Null,
     Shadow,
+    /// A text layer, solid or null at every point.
+    Texts,
+    Solids,
+    Nulls,
     Delete,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -42,47 +51,106 @@ pub struct Params {
     pub action: Action,
 }
 
-#[derive(Clone, Copy)]
-struct Plane {
-    origin: DVec3,
-    basis: DQuat,
+/// Where the solver's world lies in the composition, as AE 26.2 places it
+/// before a ground plane is set: the camera at a key frame of the solve stands
+/// one zoom in front of the composition's center, and moves by the
+/// composition's height from there to the last frame.
+pub(super) struct World {
+    pub rotation: DQuat,
+    pub offset: DVec3,
+    /// Composition pixels in one unit of the solver.
+    pub unit: f64,
 }
-fn plane(solution: &Solution, ids: &BTreeSet<u32>, frame: &Frame) -> Result<Plane, CommandError> {
-    let pts: Vec<_> = ids
-        .iter()
-        .filter_map(|id| solution.points.get(id).map(|p| DVec3::from_array(p.world)))
-        .collect();
-    if pts.is_empty() {
-        return Err(fail("Select solved track points"));
-    }
-    let origin = pts.iter().sum::<DVec3>() / pts.len() as f64;
-    let camera = frame.camera.quat();
-    let mut normal = camera * DVec3::Z;
-    if pts.len() >= 3 {
-        let mut covariance = DMat3::ZERO;
-        for p in pts {
-            let d = p - origin;
-            covariance += DMat3::from_cols(d * d.x, d * d.y, d * d.z);
+impl World {
+    pub fn new(solve: &Solution) -> Self {
+        let last = solve.frames.len().saturating_sub(1);
+        // The key frames are 30 frames apart; a flat scene is solved from its
+        // first and last frames.
+        let key = if solve.method == Method::Flat {
+            0
+        } else {
+            last.saturating_sub(1) / 30 * 30
+        };
+        let (camera, end) = (solve.frames[key].camera, solve.frames[last].camera);
+        let mut depths: Vec<_> = solve
+            .points
+            .values()
+            .map(|p| depth(camera, p))
+            .filter(|z| *z > 1e-6)
+            .collect();
+        let middle = depths.len() / 2;
+        let depth = if depths.is_empty() {
+            camera.zoom
+        } else {
+            *depths.select_nth_unstable_by(middle, f64::total_cmp).1
+        };
+        let [width, height] = solve.size.map(f64::from);
+        let moved = camera.position().distance(end.position());
+        let unit = if moved > 0.01 * depth {
+            height / moved
+        } else {
+            camera.zoom / depth
+        };
+        let rotation = camera.quat().conjugate();
+        let eye = DVec3::new(width * 0.5, height * 0.5, -camera.zoom);
+        Self {
+            rotation,
+            offset: eye - rotation * camera.position() * unit,
+            unit,
         }
-        let (v, q) = super::math::eigen(covariance.to_cols_array_2d());
-        let mut order = [0, 1, 2];
-        order.sort_by(|&a, &b| v[a].total_cmp(&v[b]));
-        if v[order[1]] > 1e-9 * v[order[2]].max(1e-10) {
-            let k = order[0];
-            normal = DVec3::new(q[0][k], q[1][k], q[2][k]);
-            if normal.dot(origin - frame.camera.position()) < 0. {
-                normal = -normal;
+    }
+    fn position(&self, v: DVec3) -> [f64; 3] {
+        (self.rotation * v * self.unit + self.offset).to_array()
+    }
+}
+/// How far in front of the camera a point is, in the solver's units.
+pub(super) fn depth(camera: Pose, point: &Landmark) -> f64 {
+    let p = DVec3::from_array(point.world) - camera.position();
+    (camera.quat().conjugate() * p).z
+}
+
+/// Where a target lies: its center, and its axes (x right, y down, z into the
+/// surface).
+#[derive(Clone, Copy)]
+pub struct Plane {
+    pub origin: DVec3,
+    pub basis: DQuat,
+}
+impl Plane {
+    /// The plane through `points` as a camera at `eye` turned by `camera`
+    /// sees it. One or two points, or points on a line, face the camera.
+    pub fn through(points: &[DVec3], eye: DVec3, camera: DQuat) -> Option<Self> {
+        if points.is_empty() {
+            return None;
+        }
+        let origin = points.iter().sum::<DVec3>() / points.len() as f64;
+        let mut normal = camera * DVec3::Z;
+        if points.len() >= 3 {
+            let mut covariance = DMat3::ZERO;
+            for p in points {
+                let d = *p - origin;
+                covariance += DMat3::from_cols(d * d.x, d * d.y, d * d.z);
+            }
+            let (v, q) = super::math::eigen(covariance.to_cols_array_2d());
+            let mut order = [0, 1, 2];
+            order.sort_by(|&a, &b| v[a].total_cmp(&v[b]));
+            if v[order[1]] > 1e-9 * v[order[2]].max(1e-10) {
+                let k = order[0];
+                normal = DVec3::new(q[0][k], q[1][k], q[2][k]);
+                if normal.dot(origin - eye) < 0. {
+                    normal = -normal;
+                }
             }
         }
+        let right = camera * DVec3::X;
+        let x = (right - normal * normal.dot(right))
+            .try_normalize()
+            .unwrap_or_else(|| normal.any_orthonormal_vector());
+        Some(Self {
+            origin,
+            basis: DQuat::from_mat3(&DMat3::from_cols(x, normal.cross(x), normal)),
+        })
     }
-    let right = camera * DVec3::X;
-    let x = (right - normal * normal.dot(right))
-        .try_normalize()
-        .unwrap_or_else(|| normal.any_orthonormal_vector());
-    Ok(Plane {
-        origin,
-        basis: DQuat::from_mat3(&DMat3::from_cols(x, normal.cross(x), normal)),
-    })
 }
 fn euler(q: DQuat) -> [f64; 3] {
     let (x, y, z) = q.to_euler(EulerRot::XYZ);
@@ -137,7 +205,15 @@ impl Command for Attach {
             set(tx, &p.effect, "tracker:needs_solve", Value::Bool(true))?;
             return Ok(LayersOutput { paths: vec![] });
         }
-        let target = plane(&solve, &p.points, frame)?;
+        let eye = frame.camera;
+        let points: Vec<_> = p
+            .points
+            .iter()
+            .filter_map(|id| Some((*id, DVec3::from_array(solve.points.get(id)?.world))))
+            .collect();
+        let places: Vec<_> = points.iter().map(|(_, p)| *p).collect();
+        let target = Plane::through(&places, eye.position(), eye.quat())
+            .ok_or_else(|| fail("Select solved track points"))?;
         if p.action == Action::Ground {
             let mut data = target.origin.to_array().to_vec();
             data.extend(target.basis.to_array());
@@ -146,26 +222,16 @@ impl Command for Attach {
             set(tx, &p.effect, CAMERA, Value::PrimRef(PrimPath::root()))?;
             return Ok(LayersOutput { paths: vec![] });
         }
+        let mut world = World::new(&solve);
+        if let Some(Value::FloatList(g)) = super::attr(tx.stage(), &p.effect, GROUND)
+            && g.len() == 7
+        {
+            // The normal points from the camera into the ground: AE's +Y (down).
+            world.rotation = DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2)
+                * DQuat::from_array([g[3], g[4], g[5], g[6]]).conjugate();
+            world.offset = -(world.rotation * DVec3::new(g[0], g[1], g[2])) * world.unit;
+        }
         let first = solve.frames[0].camera;
-        let mut depths: Vec<_> = solve
-            .points
-            .values()
-            .map(|p| DVec3::from_array(p.world).z)
-            .filter(|z| *z > 1e-6)
-            .collect();
-        depths.sort_by(f64::total_cmp);
-        let unit = first.zoom / depths.get(depths.len() / 2).copied().unwrap_or(first.zoom);
-        let center = DVec3::new(info.width as f64 * 0.5, info.height as f64 * 0.5, 0.);
-        let (rotation, offset) = match super::attr(tx.stage(), &p.effect, GROUND) {
-            Some(Value::FloatList(g)) if g.len() == 7 => {
-                // The normal points from the camera into the ground: AE's +Y (down).
-                let q = DQuat::from_rotation_x(-std::f64::consts::FRAC_PI_2)
-                    * DQuat::from_array([g[3], g[4], g[5], g[6]]).conjugate();
-                (q, -(q * DVec3::new(g[0], g[1], g[2])) * unit)
-            }
-            _ => (DQuat::IDENTITY, center - DVec3::Z * first.zoom),
-        };
-        let pos = |v: DVec3| (rotation * v * unit + offset).to_array();
         let mut paths = vec![];
         let existing = super::attr(tx.stage(), &p.effect, CAMERA)
             .and_then(|v| v.as_prim_ref().cloned())
@@ -176,18 +242,19 @@ impl Command for Attach {
         if existing.is_none() {
             let cam = create(
                 tx,
-                json!({"comp":comp,"kind":"camera","name":"3D Tracker Camera","camera":{"camera_type":"one_node","zoom":first.zoom}}),
+                json!({"comp":comp,"kind":"camera","name":localized("3D Tracker Camera"),"camera":{"camera_type":"one_node","zoom":first.zoom}}),
             )?;
             let mut position = AttrSpec::default();
             let mut orientation = AttrSpec::default();
             let mut zoom = AttrSpec::default();
-            let mut previous = euler(rotation * first.quat());
+            let mut previous = euler(world.rotation * first.quat());
             for f in &solve.frames {
                 let t = query::to_key_time(tx.stage(), &cam, f.time);
-                position
-                    .keyframes
-                    .insert(t, Keyframe::linear(Value::Vec3(pos(f.camera.position()))));
-                let mut angles = euler(rotation * f.camera.quat());
+                position.keyframes.insert(
+                    t,
+                    Keyframe::linear(Value::Vec3(world.position(f.camera.position()))),
+                );
+                let mut angles = euler(world.rotation * f.camera.quat());
                 for (a, b) in angles.iter_mut().zip(previous) {
                     *a = b + (*a - b + 180.).rem_euclid(360.) - 180.;
                 }
@@ -215,49 +282,91 @@ impl Command for Attach {
             )
             .ok()
             .and_then(|v| v.as_f64())
-            .unwrap_or(100.)
-            / 100.;
-        let size = (f64::from(solve.size[0]) * 0.12 * target_size)
-            .round()
-            .clamp(1., 32768.) as u32;
-        let (kind, name) = match p.action {
-            Action::Text => ("text", "Track Text"),
-            Action::Solid => ("solid", "Track Solid"),
-            Action::Null => ("null", "Track Null"),
-            Action::Shadow => ("solid", "Shadow Catcher"),
-            _ => unreachable!(),
+            .unwrap_or(100.);
+        let side = info.height;
+        let folder = query::layers_folder(&comp);
+        let color = |id: u32| {
+            let [r, g, b] = camera_tracks::color(id).map(|c| f64::from(c) / 255.);
+            [r, g, b, 1.]
         };
-        let object = create(
-            tx,
-            json!({"comp":comp,"kind":kind,"name":name,"text":"Text","font_size":size as f64,"size":if p.action==Action::Shadow{solve.size}else{[size,size]},"color":[1.,1.,1.,1.]}),
-        )?;
-        set(tx, &object, "three_d", Value::Bool(true))?;
-        set(
-            tx,
-            &object,
-            "transform:position",
-            Value::Vec3(pos(target.origin)),
-        )?;
-        set(
-            tx,
-            &object,
-            "transform:orientation",
-            Value::Vec3(euler(rotation * target.basis)),
-        )?;
-        if p.action == Action::Shadow {
-            set(tx, &object, "material:accepts_shadows", Value::Int(2))?;
-            if !query::comp_layers(tx.stage(), &comp)
+        let each = matches!(p.action, Action::Texts | Action::Solids | Action::Nulls);
+        for (i, &(id, point)) in points.iter().enumerate() {
+            if i > 0 && !each {
+                break;
+            }
+            // One object lies on the target, objects at the points face the
+            // front.
+            let (place, orientation) = if each {
+                (point, [0.; 3])
+            } else {
+                (target.origin, euler(world.rotation * target.basis))
+            };
+            let named = |tx: &mut Transaction<'_>, name: &'static str| {
+                next_numbered(tx, &folder, localized(name))
+            };
+            let (layer, scale) = match p.action {
+                Action::Text | Action::Texts => {
+                    let (text, scale) = if each {
+                        ((i + 1).to_string(), 100.)
+                    } else {
+                        // The font's height fills the target.
+                        let scale = target_size * f64::from(side) / TEXT_SIZE;
+                        (localized("Text").to_owned(), scale)
+                    };
+                    let layer = json!({"comp":comp,"kind":"text","name":text,"text":text,"font_size":TEXT_SIZE,"color":[0.92,0.92,0.92,1.]});
+                    (layer, scale)
+                }
+                Action::Null | Action::Nulls => {
+                    let name = named(tx, "Track Null");
+                    (
+                        json!({"comp":comp,"kind":"null","name":name,"size":[20,20],"color":color(id)}),
+                        100.,
+                    )
+                }
+                Action::Shadow => {
+                    let name = named(tx, "Shadow Catcher");
+                    (
+                        json!({"comp":comp,"kind":"solid","name":name,"size":[side,side],"color":[1.,1.,1.,1.]}),
+                        2. * target_size,
+                    )
+                }
+                _ => {
+                    let name = named(tx, "Track Solid");
+                    (
+                        json!({"comp":comp,"kind":"solid","name":name,"size":[side,side],"color":color(id)}),
+                        target_size,
+                    )
+                }
+            };
+            let object = create(tx, layer)?;
+            set(tx, &object, "three_d", Value::Bool(true))?;
+            for (key, value) in [
+                ("transform:position", world.position(place)),
+                ("transform:orientation", orientation),
+                ("transform:scale", [scale; 3]),
+            ] {
+                set(tx, &object, key, Value::Vec3(value))?;
+            }
+            match p.action {
+                Action::Shadow => set(tx, &object, "material:accepts_shadows", Value::Int(2))?,
+                Action::Null | Action::Nulls => {}
+                _ => set(tx, &object, "material:casts_shadows", Value::Int(1))?,
+            }
+            paths.push(object);
+        }
+        if p.action == Action::Shadow
+            && !query::comp_layers(tx.stage(), &comp)
                 .iter()
                 .any(|l| query::layer_kind(tx.stage(), l).as_deref() == Some("light"))
-            {
-                let light = create(
-                    tx,
-                    json!({"comp":comp,"kind":"light","name":"Shadow Catcher Light","position_3d":pos(frame.camera.position()),"point_of_interest":pos(target.origin),"light":{"light_type":"point","casts_shadows":true}}),
-                )?;
-                paths.push(light);
-            }
+        {
+            // Right of and above the camera by the size of the picture.
+            let aside = DVec3::new(f64::from(info.width), -f64::from(info.height), 0.);
+            let at = eye.position() + eye.quat() * aside / world.unit;
+            paths.push(create(
+                tx,
+                json!({"comp":comp,"kind":"light","position_3d":world.position(at),"light":{"light_type":"point","intensity":100.,"casts_shadows":true,"shadow_darkness":100.,"shadow_diffusion":0.}}),
+            )?);
         }
-        paths.push(object);
         Ok(LayersOutput { paths })
     }
 }
