@@ -452,3 +452,77 @@ fn radial_shadow_resize_preserves_projection_outside_the_layer() {
     let shadow = Pixels::new(ray, |_, _| [0., 0., 0., 127. / 255.]);
     assert_close(&got, &shadow, ray, 0.001, "projected outside source bounds");
 }
+
+/// Blurs that read the picture between its pixels: the same at both depths,
+/// wherever the layer and the part asked for are, and past the layer's edges.
+#[test]
+fn sampled_blurs_are_the_same_in_part_as_in_whole() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::new(-47, 23, 270, 212);
+    let input = Pixels::new(rect, |x, y| {
+        let a = if (x + y) & 1 == 0 { 1. } else { 0. };
+        [a, if x > 0 { a } else { 0. }, 0., a]
+    });
+    let (f, i) = (Value::Float, Value::Int);
+    let center = Value::Vec2([28.5, 94.5]);
+    for (name, params, part) in [
+        (
+            "ADBE Radial Blur",
+            vec![(1, f(200.)), (2, center.clone()), (3, i(1)), (4, i(1))],
+            [3, 5],
+        ),
+        (
+            "ADBE Radial Blur",
+            vec![(1, f(6.)), (2, center.clone()), (3, i(1)), (4, i(2))],
+            [3, 5],
+        ),
+        (
+            "ADBE Radial Blur",
+            vec![(1, f(124.)), (2, center.clone()), (3, i(2)), (4, i(2))],
+            [3, 5],
+        ),
+        (
+            "CC Radial Blur",
+            vec![(1, i(2)), (2, f(60.)), (3, f(100.)), (4, center.clone())],
+            [3, 5],
+        ),
+        (
+            "CC Radial Blur",
+            vec![(1, i(7)), (2, f(-90.)), (3, f(60.)), (4, center)],
+            [3, 5],
+        ),
+        (
+            "ADBE Motion Blur",
+            vec![(1, f(35.)), (2, f(12.))],
+            [-20, -20],
+        ),
+        (
+            "CS CrossBlur",
+            vec![(1, f(9.)), (2, f(4.)), (4, Value::Bool(true))],
+            [3, 5],
+        ),
+    ] {
+        let part = IRect::new(
+            rect.x0 + part[0],
+            rect.y0 + part[1],
+            rect.x1 - 9,
+            rect.y1 - 6,
+        );
+        let whole = IRect::new(rect.x0 - 20, rect.y0 - 20, rect.x1, rect.y1);
+        let render = |format, roi| {
+            run_depth(
+                &gpu,
+                format,
+                builtin(name),
+                params.clone(),
+                &input,
+                roi,
+                1.,
+                false,
+            )
+        };
+        let full = render(F32, whole);
+        let what = format!("{name} {params:?}");
+        assert_close(&render(F16, part), &full, part, 2. / 255., &what);
+    }
+}
