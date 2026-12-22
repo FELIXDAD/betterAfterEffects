@@ -117,6 +117,7 @@ fn an_input_cropped_to_the_ink_draws_the_same_3() {
 fn check(first: usize) {
     let Some(gpu) = context() else { return };
     let tolerance = tolerance_scale(&gpu) / 1024.0;
+    let software = tolerance_scale(&gpu) > 1.0;
     let mut wrong = Vec::new();
     let mut checked = std::collections::BTreeSet::new();
     for fx in bae_effects::builtins().iter().skip(first).step_by(3) {
@@ -131,8 +132,13 @@ fn check(first: usize) {
             _ => tolerance,
         };
         let mut rng = Rng::of(name);
-        // What moves the picture has more to get wrong.
-        let rounds = if fx.info.category == "Distort" { 30 } else { 6 };
+        // What moves the picture has more to get wrong. A software GPU takes
+        // over ten minutes for as many as a real one draws in half a minute.
+        let rounds = match (fx.info.category == "Distort", software) {
+            (true, false) => 30,
+            (false, false) | (true, true) => 6,
+            (false, true) => 3,
+        };
         for round in 0..rounds {
             let scale = if round % 3 == 2 { 0.5 } else { 1.0 };
             let layer = IRect::from_size(
