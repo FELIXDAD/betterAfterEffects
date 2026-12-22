@@ -872,6 +872,12 @@ pub trait Effect: Send + Sync {
         false
     }
 
+    /// Whether it recognises what it reads by [`GpuImage::content_key`], which
+    /// the images of a frame with it have then. Default: no.
+    fn traces_inputs(&self) -> bool {
+        false
+    }
+
     /// Controls to sample at parameter_times. Empty selects all authored controls.
     fn parameter_ids(&self) -> &'static [u32] {
         &[]

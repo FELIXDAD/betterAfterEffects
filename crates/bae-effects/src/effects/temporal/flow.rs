@@ -218,18 +218,6 @@ pub(crate) struct Field {
     pub(crate) region: IRect,
 }
 
-impl Field {
-    /// Reuse the flow texture in render-grid coordinates. Its two channels are
-    /// displacements in render pixels, including at reduced preview resolution.
-    pub(crate) fn grid_image(&self, grid: f64) -> GpuImage {
-        let mut image = self.image.clone();
-        image.rect = image_grid::pixel_rect(self.region, grid);
-        image.pixel_scale = grid * f64::from(self.scale);
-        image.alpha = bae_render::ImageAlpha::Straight;
-        image
-    }
-}
-
 fn patches(n: u32, block: u32) -> u32 {
     n.saturating_sub(block).div_ceil(block / 2) + 1
 }
@@ -473,10 +461,7 @@ impl Pair<'_> {
         levels: &mut Option<Pyramid>,
     ) -> Result<Field, RenderError> {
         let region = self.roi.inflate(MARGIN);
-        let finest = (100. / self.detail.clamp(5., 100.))
-            .log2()
-            .round()
-            .clamp(0., 4.) as u32;
+        let finest = self.finest();
         let i = usize::from(reverse);
         let signature = |i: usize| {
             let image = self.images[i];
@@ -523,6 +508,31 @@ impl Pair<'_> {
             target.remember_image(key, field.image.clone());
         }
         Ok(field)
+    }
+
+    /// The flow there and back, not looked up and not kept.
+    pub(crate) fn fresh(&self, target: &mut dyn EffectTarget) -> Result<[Field; 2], RenderError> {
+        let [a, b] = self.images;
+        let region = self.roi.inflate(MARGIN);
+        let levels = pyramid(
+            target,
+            a,
+            b,
+            region,
+            self.grid,
+            self.finest(),
+            self.analysis,
+        )?;
+        let there = flow(target, &levels, false, self.analysis)?;
+        let back = flow(target, &levels, true, self.analysis)?;
+        Ok([there, back])
+    }
+
+    fn finest(&self) -> u32 {
+        (100. / self.detail.clamp(5., 100.))
+            .log2()
+            .round()
+            .clamp(0., 4.) as u32
     }
 
     pub(crate) fn forward(&self, target: &mut dyn EffectTarget) -> Result<Field, RenderError> {

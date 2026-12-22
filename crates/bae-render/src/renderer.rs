@@ -388,6 +388,8 @@ pub struct Renderer {
     /// Content key of each frame in `frames` as drawn ([`crate::layer_cache`]):
     /// an edit that changed nothing drawn finds the frame again.
     roots: rustc_hash::FxHashMap<FrameKey, u64>,
+    /// An effect of the last frame goes on when it is rendered again.
+    unfinished: bool,
     /// A lookup hint only. The image stays in the budgeted frame cache.
     last_frame: Option<FrameKey>,
     /// The effect whose input histogram Effect Controls shows
@@ -598,6 +600,7 @@ impl Renderer {
             frames: FrameCache::shared(config.frame_cache_bytes),
             layers: config.layer_cache.then(|| LayerCache::shared(&gpu)),
             roots: Default::default(),
+            unfinished: false,
             last_frame: None,
             probe: None,
             probe_pass: Default::default(),
@@ -1104,6 +1107,9 @@ impl Renderer {
         }
     }
 
+    /// [`Self::render_once`] until the frame's effects are done
+    /// ([`RenderError::Unfinished`]), unless the thread is the user
+    /// interface's or nobody waits for the frame any more.
     fn render(
         &mut self,
         comp: &RenderComp,
@@ -1112,6 +1118,42 @@ impl Renderer {
         output: Option<DisplayOutput>,
         shown: Option<u64>,
     ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
+        let Plan::Build(Some(frames)) = plan else {
+            return self.render_once(comp, request, plan, output, shown);
+        };
+        let mut output = output;
+        loop {
+            // For another turn.
+            let look = output
+                .as_ref()
+                .map(|o| (o.grid, o.format, o.uniform.clone(), o.color.clone()));
+            let plan = Plan::Build(Some(&mut *frames));
+            let (frame, target) = self.render_once(comp, request, plan, output, shown)?;
+            if !self.unfinished
+                || crate::is_interactive_thread()
+                || crate::effect::frame_wanted().is_some_and(|wanted| !wanted())
+            {
+                return Ok((frame, target));
+            }
+            output = look.map(|(grid, format, uniform, color)| DisplayOutput {
+                grid,
+                available: target,
+                format,
+                uniform,
+                color,
+            });
+        }
+    }
+
+    fn render_once(
+        &mut self,
+        comp: &RenderComp,
+        request: &RenderRequest,
+        plan: Plan<'_>,
+        output: Option<DisplayOutput>,
+        shown: Option<u64>,
+    ) -> Result<(RenderedFrame, Option<OutputTarget>), RenderError> {
+        self.unfinished = false;
         self.follow_gpu_memory();
         let lookup =
             (!matches!(plan, Plan::Layer(_)) && self.frames.stats().budget > 0).then(|| {
@@ -1322,6 +1364,7 @@ impl Renderer {
         let output = executed.output;
         let image = executed.image;
         let incomplete = graph.incomplete || executed.incomplete;
+        self.unfinished = executed.unfinished;
         if !graph.time_dependent
             && !incomplete
             && image.byte_size() <= self.frames.stats().budget

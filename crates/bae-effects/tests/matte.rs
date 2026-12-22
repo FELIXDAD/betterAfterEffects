@@ -517,11 +517,16 @@ fn roto_connects_a_multicolour_subject_without_selecting_the_backdrop() {
         3 => [0.83, 0.21, 0.14, 1.],
         _ => [0.27, 0.5, 0.64, 1.],
     });
+    // Dabs on the hair, the face, the shirt and both arms.
+    let mut strokes = Vec::new();
+    for at in [[80., 20.], [80., 40.], [80., 90.], [45., 85.], [115., 85.]] {
+        bae_vision::append_stroke(&mut strokes, bae_model::Time::ZERO, 4., &[at]);
+    }
     let mask = common::run(
         &gpu,
         F16,
         common::builtin(bae_vision::ROTO),
-        vec![(0, Value::FloatList(vec![0., 4., 75., 78., 88., 82.]))],
+        vec![(0, Value::FloatList(strokes))],
         &pixels,
         rect,
         1.,
@@ -600,5 +605,136 @@ fn roto_corrections_follow_each_arrow_and_stop_at_the_next_span() {
             expected,
             "at {t}"
         );
+    }
+}
+
+/// A two-coloured subject crosses a striped backdrop, past a look-alike: its
+/// matte goes along from the only frame with strokes, the same whichever
+/// frame is asked for first, and a correction holds from its frame on.
+#[test]
+fn roto_follows_a_moving_subject_from_frame_to_frame() {
+    use bae_vision::{STROKES, append_stroke};
+    use glam::{DAffine2, DVec2};
+    const SIZE: [u32; 2] = [320, 180];
+    let step = bae_model::FrameRate::FPS_30.frame_duration();
+    let at = |frame: i64| Time(frame * step.0);
+    let block = |name: &str, [x, y]: [f64; 2], [width, height]: [u32; 2], color: [f32; 4]| {
+        let mut layer = bae_render::RenderLayer::new(
+            path(&format!("/comps/sub/layers/{name}")),
+            bae_render::LayerContent::Solid {
+                color,
+                width,
+                height,
+            },
+        );
+        layer.transform = DAffine2::from_translation(DVec2::new(x, y));
+        layer
+    };
+    let corner = |t: Time| {
+        let frame = t.0 as f64 / step.0 as f64;
+        [40. + 5. * frame, 50. + 1.5 * frame]
+    };
+    let scene = |t: Time, corrected: bool| {
+        let mut sub = RenderComp::new(path("/comps/sub"), SIZE[0], SIZE[1]);
+        let [x, y] = corner(t);
+        let red = [0.75, 0.2, 0.15, 1.];
+        sub.layers = vec![
+            block("head", [x + 10., y], [30, 26], [0.2, 0.12, 0.1, 1.]),
+            block("body", [x, y + 26.], [50, 44], red),
+            block("twin", [250., 20.], [40, 40], red),
+        ];
+        for i in 0..8 {
+            let x = f64::from(i) * 40. + 7.;
+            sub.layers.push(block(
+                &format!("bar{i}"),
+                [x, 0.],
+                [9, 180],
+                [0.5, 0.62, 0.4, 1.],
+            ));
+        }
+        sub.layers
+            .push(block("back", [0., 0.], SIZE, [0.3, 0.5, 0.7, 1.]));
+        let mut strokes = Vec::new();
+        append_stroke(&mut strokes, at(0), 4., &[[65., 60.], [65., 110.]]);
+        if corrected {
+            let [x, y] = corner(at(6));
+            append_stroke(
+                &mut strokes,
+                at(6),
+                -4.,
+                &[[x + 25., y + 5.], [x + 25., y + 20.]],
+            );
+        }
+        let mut layer =
+            bae_render::RenderLayer::new(path(CLIP), bae_render::LayerContent::Comp(sub.into()));
+        layer.time = t;
+        layer.effects.push(effect(
+            "roto",
+            bae_vision::ROTO,
+            vec![(STROKES, Value::FloatList(strokes))],
+        ));
+        let mut comp = RenderComp::new(path("/comps/main"), SIZE[0], SIZE[1]);
+        comp.time = t;
+        comp.frame_rate = bae_model::FrameRate::FPS_30;
+        comp.layers.push(layer);
+        comp
+    };
+    // Overlap of the matte with the subject, or with its body alone.
+    let overlap = |frame: &[u8], t: Time, headless: bool| {
+        let [x, y] = corner(t);
+        let (mut both, mut either) = (0, 0);
+        for (i, px) in frame.as_chunks::<4>().0.iter().enumerate() {
+            let p = [i as u32 % SIZE[0], i as u32 / SIZE[0]].map(|v| f64::from(v) + 0.5);
+            let [dx, dy] = [p[0] - x, p[1] - y];
+            let body = (0. ..50.).contains(&dx) && (26. ..70.).contains(&dy);
+            let head = !headless && (10. ..40.).contains(&dx) && (0. ..26.).contains(&dy);
+            let (truth, got) = (body || head, px[3] > 127);
+            both += i32::from(truth && got);
+            either += i32::from(truth || got);
+        }
+        f64::from(both) / f64::from(either)
+    };
+    let shot = |renderer: &mut _, frame: i64, corrected: bool| {
+        pixels(renderer, |t| scene(t, corrected), at(frame).as_seconds())
+    };
+    let (Some(mut forth), Some(mut back)) = (renderer(), renderer()) else {
+        return;
+    };
+    let last = shot(&mut forth, 20, false);
+    assert!(
+        overlap(&last, at(20), false) > 0.93,
+        "{}",
+        overlap(&last, at(20), false)
+    );
+    for frame in [0, 7, 13] {
+        let image = shot(&mut forth, frame, false);
+        let same = overlap(&image, at(frame), false);
+        assert!(same > 0.93, "frame {frame}: {same}");
+        assert_eq!(image, shot(&mut back, frame, false), "frame {frame}");
+    }
+    assert_eq!(last, shot(&mut back, 20, false));
+    let before = shot(&mut forth, 5, true);
+    assert!(overlap(&before, at(5), false) > 0.93);
+    for frame in [6, 12] {
+        let image = shot(&mut forth, frame, true);
+        let same = overlap(&image, at(frame), true);
+        assert!(same > 0.9, "corrected, frame {frame}: {same}");
+    }
+    // A preview plans several frames before it draws the first.
+    let Some(mut preview) = renderer() else {
+        return;
+    };
+    let plain = |t| scene(t, false);
+    let plans: Vec<_> = (0..6)
+        .map(|frame| {
+            let comp = plain(at(frame)).into();
+            preview
+                .prepare_frame(comp, Default::default(), &mut Frames(plain))
+                .unwrap()
+        })
+        .collect();
+    for (frame, plan) in plans.into_iter().enumerate() {
+        let (image, _) = preview.render_prepared_output(plan, None).unwrap();
+        assert!(!image.incomplete, "planned ahead, frame {frame}");
     }
 }
