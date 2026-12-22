@@ -128,10 +128,11 @@ impl Effect for Spatial {
         &self.def
     }
 
-    /// Glow on an input it need not resample: only its blur looks at the
-    /// pixels ([`blur::Plan::encode`]), or it hands the input back.
+    /// On an input it need not resample, only the blur of these looks at the
+    /// pixels ([`blur::Plan::encode`]), or they hand the input back.
     fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
-        self.kind == Kind::Glow && crate::target::texel_aligned(params, input)
+        matches!(self.kind, Kind::Glow | Kind::Shadow | Kind::Unsharp)
+            && crate::target::texel_aligned(params, input)
     }
 
     fn output_bounds(&self, params: &EffectParams<'_>, input: IRect) -> IRect {
@@ -241,8 +242,8 @@ impl Spatial {
             return Ok(input.clone());
         }
         let input = match self.kind {
-            // Its blur reads the input as it comes.
-            Kind::Glow => input.clone(),
+            // Their blur reads the input as it comes.
+            Kind::Glow | Kind::Shadow | Kind::Unsharp => input.clone(),
             _ => common::premultiplied(target, input)?,
         };
         let float = params.float;
@@ -324,18 +325,17 @@ impl Spatial {
                 )?;
                 dispatch(target, "mosaic_output", &input, &cells, out, &grid, float)
             }
-            Kind::Unsharp => {
-                let soft = blurred(target, &input, sigma, Edge::Repeat, out)?;
-                dispatch(
+            Kind::Unsharp => blur::plan_gaussian(input.rect, sigma, Edge::Repeat, out)
+                .encode_between(
                     target,
-                    "unsharp",
                     &input,
-                    &soft,
-                    out,
-                    &[[p.f(1) as f32 / 100., p.f(3) as f32, p.b(4) as u8 as f32, 0.]],
-                    float,
-                )
-            }
+                    &pass::UNSHARP,
+                    &[
+                        [p.f(1) as f32 / 100., p.f(3) as f32, p.b(4) as u8 as f32, 0.],
+                        [0.; 4],
+                        [f32::from(u8::from(float)), 0., 0., 0.],
+                    ],
+                ),
             Kind::LinearWipe | Kind::VenetianBlinds | Kind::RadialWipe => {
                 let blinds = self.kind == Kind::VenetianBlinds;
                 let radial = self.kind == Kind::RadialWipe;
@@ -421,21 +421,20 @@ impl Spatial {
                 )
             }
             Kind::Shadow => {
+                // Whole pixels: the shadow's texels lie on the layer's.
                 let d = offset(p);
-                let r = shadow_radius(p);
                 let region = translated(out, d.map(|x| -x));
-                let soft = if r > 0. {
-                    blur::plan_box(input.rect, [r; 2], 3, Edge::Transparent, region)
-                        .encode(target, &input)?
-                } else {
-                    input.clone()
-                };
-                dispatch(
+                let mut image = blur::plan_box(
+                    input.rect,
+                    [shadow_radius(p); 2],
+                    3,
+                    Edge::Transparent,
+                    region,
+                )
+                .encode_between(
                     target,
-                    "shadow",
                     &input,
-                    &soft,
-                    out,
+                    &pass::SHADOW,
                     &[
                         [
                             d[0] as f32,
@@ -444,9 +443,11 @@ impl Spatial {
                             p.b(6) as u8 as f32,
                         ],
                         color(p, 1),
+                        [f32::from(u8::from(float)), 0., 0., 0.],
                     ],
-                    float,
-                )
+                )?;
+                image.rect = out;
+                Ok(image)
             }
             Kind::Glow => self.glow(target, p, &input, out),
         }

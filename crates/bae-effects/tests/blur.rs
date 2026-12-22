@@ -293,6 +293,15 @@ fn fast_box_blur() {
         (6.0, 2, 2, true),
         (2.25, 3, 3, false),
         (20.0, 1, 1, true),
+        // All iterations in one pass, some, and a pass each.
+        (0.7, 3, 1, true),
+        (3.5, 3, 1, true),
+        (14.0, 3, 1, true),
+        (30.5, 5, 1, true),
+        (40.0, 3, 1, true),
+        (40.0, 3, 1, false),
+        (110.0, 3, 1, true),
+        (2.0, 9, 1, true),
     ] {
         let params = vec![
             (1, Value::Float(radius)),

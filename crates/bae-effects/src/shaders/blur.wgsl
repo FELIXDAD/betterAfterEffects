@@ -36,8 +36,10 @@ struct Params {
     axis: u32,
     clamp_mode: u32,
     radius: i32,
-    _unused: u32,
-    // Box blur: fractional weight of the outermost taps, run length per thread.
+    // box_rounds: boxes over each other.
+    rounds: u32,
+    // Box blur: fractional weight of the outermost taps, run length per thread
+    // (box_rounds: outputs per tile).
     frac: f32,
     seg: i32,
     load_gamma: f32,
@@ -153,11 +155,11 @@ fn emit(p: vec2<i32>, c: vec4<f32>, r: i32) {
     if (any(p >= u.dst_rect.zw)) {
         return;
     }
+    var weight = 1.0;
     if (u.clamp_mode == 2u) {
-        store_dst(p, c / inside_weight(p, r));
-        return;
+        weight = inside_weight(p, r);
     }
-    store_dst(p, c);
+    store_dst(p, c / weight);
 }
 
 @compute @workgroup_size(ALONG, LINES, 1)
@@ -315,6 +317,95 @@ fn upsample(@builtin(global_invocation_id) id: vec3<u32>) {
         d = load_src(i + vec2<i32>(1, 1));
     }
     store_dst(p, mix(mix(a, b, w.x), mix(c, d, w.x), w.y));
+}
+
+// ---- Nothing to blur, only `first` and `last` ----------------------------------
+
+@compute @workgroup_size(8, 8, 1)
+fn still(@builtin(global_invocation_id) id: vec3<u32>) {
+    let p = u.dst_rect.xy + vec2<i32>(id.xy);
+    if (all(p < u.dst_rect.zw)) {
+        store_dst(p, load_src(p));
+    }
+}
+
+// ---- Boxes over each other along one axis --------------------------------------
+//
+// `rounds` boxes of width 2 * radius - 1 plus the two outermost taps at weight
+// `frac` (1 for a whole radius), in one pass: a workgroup reads the source of
+// `seg` outputs of a few lines once and runs the rounds in workgroup memory,
+// each invocation a running sum over its part of the line (two reads per
+// output, whatever the radius). With Repeat Edge Pixels every round repeats
+// the edge of what the one before made.
+
+const SPAN: i32 = 512; // seg + 2 * radius * rounds, at most
+const RUNS: i32 = 64;  // invocations along a line
+
+var<workgroup> round_cache: array<Cached, 2 * BOX_LINES * SPAN>;
+
+@compute @workgroup_size(RUNS, BOX_LINES, 1)
+fn box_rounds(
+    @builtin(workgroup_id) wg: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+    let r = u.radius;
+    let reach = r * i32(u.rounds);
+    let n = min(u.seg + 2 * reach, SPAN);
+    let la = i32(lid.x);
+    let across = i32(wg.y) * BOX_LINES + i32(lid.y);
+    // The line's entry 0, and the source's ends in entries.
+    let start = select(u.dst_rect.y, u.dst_rect.x, u.axis == 0u) + i32(wg.x) * u.seg - reach;
+    var lo = 0;
+    var hi = n - 1;
+    if (u.clamp_mode == 1u) {
+        lo = clamp(select(u.src_rect.y, u.src_rect.x, u.axis == 0u) - start, 0, n - 1);
+        hi = clamp(select(u.src_rect.w, u.src_rect.z, u.axis == 0u) - 1 - start, 0, n - 1);
+    }
+    let step = axis_step();
+    let origin = select(
+        vec2<i32>(u.dst_rect.x + across, start),
+        vec2<i32>(start, u.dst_rect.y + across),
+        u.axis == 0u,
+    );
+    // The two halves of the cache: what a round reads and what it makes.
+    var reads = i32(lid.y) * SPAN;
+    var makes = reads + BOX_LINES * SPAN;
+    for (var k = la; k < n; k = k + RUNS) {
+        round_cache[reads + k] = cached(load_src(origin + step * k));
+    }
+    let norm = 1.0 / (f32(2 * r - 1) + 2.0 * u.frac);
+    for (var round = 1; round <= i32(u.rounds); round = round + 1) {
+        workgroupBarrier();
+        // The entries this round has all the taps of, a run for each invocation.
+        let first = r * round;
+        let run = (n - 2 * first + RUNS - 1) / RUNS;
+        let begin = first + la * run;
+        let end = min(begin + run, n - first);
+        var sum = vec4<f32>(0.0);
+        if (begin < end) {
+            for (var k = begin - r + 1; k < begin + r; k = k + 1) {
+                sum = sum + uncached(round_cache[reads + clamp(k, lo, hi)]);
+            }
+        }
+        var before = uncached(round_cache[reads + clamp(begin - r, lo, hi)]);
+        for (var k = begin; k < end; k = k + 1) {
+            let next = uncached(round_cache[reads + clamp(k + r, lo, hi)]);
+            let made = (sum + (before + next) * u.frac) * norm;
+            if (round == i32(u.rounds)) {
+                let p = origin + step * k;
+                if (all(p < u.dst_rect.zw)) {
+                    store_dst(p, made);
+                }
+            } else {
+                round_cache[makes + k] = cached(made);
+            }
+            before = uncached(round_cache[reads + clamp(k - r + 1, lo, hi)]);
+            sum = sum + next - before;
+        }
+        let made_at = makes;
+        makes = reads;
+        reads = made_at;
+    }
 }
 
 // ---- Box filter along one axis (sliding window) --------------------------------
