@@ -118,8 +118,12 @@ pub struct Frame {
 pub struct HardwareFrames {
     _reserved: [u8; 16],
     pub device: *const HardwareDevice,
-    _reserved2: [u8; 40],
-    pub format: i32,
+    _reserved2: [u8; 32],
+    pub initial_pool_size: i32,
+    _hardware_format: i32,
+    pub software_format: i32,
+    pub width: i32,
+    pub height: i32,
 }
 #[repr(C)]
 pub struct HardwareDevice {
@@ -149,7 +153,9 @@ pub struct Packet {
 }
 #[repr(C)]
 pub struct Codec {
-    _unused: [u8; 92],
+    _unused: [u8; 48],
+    pub opaque: Ptr,
+    _reserved: [u8; 36],
     pub time_base: Rational,
     _unused2: [u8; 92],
     pub get_format: unsafe extern "C" fn(*mut Codec, *const i32) -> i32,
@@ -186,8 +192,10 @@ const _: () = {
     assert!(offset_of!(Params, layout) == 128);
     assert!(offset_of!(Frame, timestamp) == 304);
     assert!(offset_of!(Frame, hw_frames) == 328);
-    assert!(offset_of!(HardwareFrames, format) == 64);
+    assert!(offset_of!(HardwareFrames, software_format) == 64);
     assert!(offset_of!(Frame, layout) == 384);
+    assert!(offset_of!(HardwareFrames, initial_pool_size) == 56);
+    assert!(offset_of!(Codec, opaque) == 48);
     assert!(offset_of!(Codec, device) == 560);
     assert!(offset_of!(Codec, threads) == 656);
 };
@@ -265,6 +273,7 @@ api! {
         swr_free(*mut Ptr) -> ();
     }
     codec: "avcodec", 62, avcodec_version {
+        avcodec_get_hw_frames_parameters(*mut Codec, Ptr, i32, *mut *mut Buffer) -> i32;
         avcodec_get_name(i32) -> Text;
         avcodec_find_decoder(i32) -> Ptr;
         avcodec_find_decoder_by_name(Text) -> Ptr;

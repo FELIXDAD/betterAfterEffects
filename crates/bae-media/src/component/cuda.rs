@@ -351,7 +351,7 @@ impl Bridge {
                 return Err(unsupported());
             }
             Ok(Self {
-                slots: Vec::with_capacity(3),
+                slots: Vec::with_capacity(super::BRIDGE_SLOTS),
                 next: 0,
                 d3d,
                 driver,
@@ -359,7 +359,7 @@ impl Bridge {
                 context: device.context,
                 stream: device.stream,
                 owner,
-                software: frames.format,
+                software: frames.software_format,
             })
         }
     }
@@ -415,7 +415,7 @@ impl Bridge {
             });
         }
         let target = &mut self.slots[self.next];
-        self.next = (self.next + 1) % 3;
+        self.next = (self.next + 1) % super::BRIDGE_SLOTS;
         if let Some(index) = target.last.take() {
             gpu.context()
                 .device()
