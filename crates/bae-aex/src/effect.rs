@@ -1701,7 +1701,9 @@ impl AexEffect {
         // The other layers the plug-in reads, which BAE rendered for it
         // (`layer_dependencies`): those its layer parameters are set to,
         // the layer renders it asks for, its own layer at other times.
-        let mut others: Vec<(OtherFrame, GpuImage)> = Vec::new();
+        // Its own layer has no pixels before it starts and after it ends:
+        // none are sent, and the plug-in gets nothing, as in AE.
+        let mut others: Vec<(OtherFrame, Option<GpuImage>)> = Vec::new();
         let now = Self::at(params);
         let other = |at: LayerTime, param: u32, render: Option<LayerRender>, image: GpuImage| {
             let [w, h] = image.texel_size();
@@ -1713,7 +1715,7 @@ impl AexEffect {
                 height: h,
                 origin: Self::origin(&image),
             };
-            (o, image)
+            (o, Some(image))
         };
         for (param, dep) in self.param_layers(params) {
             let Some(image) = ctx.effect_layer(&dep).cloned() else {
@@ -1734,10 +1736,10 @@ impl AexEffect {
                 others.push(other(r.time, 0, Some(r), image));
             }
             for t in pre.times {
-                let image = Self::layer_at(params, t)
-                    .and_then(|d| ctx.effect_layer(&d).cloned())
-                    .ok_or_else(|| format!("the layer at {} s was not rendered", t.seconds()))?;
-                others.push(other(t, 0, None, image));
+                match Self::layer_at(params, t).and_then(|d| ctx.effect_layer(&d).cloned()) {
+                    Some(image) => others.push(other(t, 0, None, image)),
+                    None => others.push((OtherFrame::empty(t), None)),
+                }
             }
         }
         let meta: Vec<OtherFrame> = others.iter().map(|(o, _)| *o).collect();
@@ -1762,6 +1764,7 @@ impl AexEffect {
                 layout.input.start as u64,
             );
             for ((o, image), r) in others.iter().zip(&layout.others) {
+                let Some(image) = image else { continue };
                 passes.to_ae(
                     ctx.gpu,
                     ctx.encoder(),

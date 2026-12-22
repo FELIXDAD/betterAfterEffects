@@ -268,6 +268,19 @@ pub struct OtherFrame {
 }
 
 impl OtherFrame {
+    /// The effect's own layer at `at`, when it has no pixels then (it has not
+    /// started, or is over).
+    pub fn empty(at: LayerTime) -> OtherFrame {
+        OtherFrame {
+            at,
+            param: 0,
+            render: None,
+            width: 0,
+            height: 0,
+            origin: [0, 0],
+        }
+    }
+
     /// Bytes of its pixels at `depth`.
     pub fn len(&self, depth: Depth) -> usize {
         self.width as usize * self.height as usize * depth.pixel_bytes()
