@@ -45,9 +45,9 @@ pub struct UpdateParts {
     update: Vec<u8>,
     /// What is left of it.
     left: Range<usize>,
-    /// Where its blocks end, once they were looked for (when more than one
-    /// part is taken): those in `left`, the last first.
-    ends: Option<Vec<usize>>,
+    /// Where its blocks end and how many operations they have, once they were
+    /// looked for: those in `left`, the last first.
+    blocks: Option<Vec<(usize, usize)>>,
 }
 
 impl UpdateParts {
@@ -55,7 +55,7 @@ impl UpdateParts {
         UpdateParts {
             left: 0..update.len(),
             update,
-            ends: None,
+            blocks: None,
         }
     }
 
@@ -64,34 +64,42 @@ impl UpdateParts {
         self.left.len()
     }
 
-    /// The next part, an update of its own: as many blocks as fit in `max`
-    /// bytes, at least one.
-    pub fn take(&mut self, max: usize) -> Vec<u8> {
-        if self.left == (0..self.update.len()) {
-            if self.left() <= max {
-                return self.take_all();
-            }
+    /// The next part, an update of its own, with as many blocks as have `max`
+    /// operations, at least one; and how many it has. How long they take to
+    /// import goes by that, not by the bytes: hundreds of layers alike take few.
+    /// Of what is no update of blocks, a snapshot, `max` is said.
+    pub fn take(&mut self, max: usize) -> (Vec<u8>, usize) {
+        if self.blocks.is_none() {
             // (One that cannot be read says so when it is imported.)
-            let Ok(Some(mut ends)) = update_blocks(&self.update) else {
-                return self.take_all();
+            let Ok(Some(mut blocks)) = update_blocks(&self.update) else {
+                return (self.take_rest(), max);
             };
-            ends.reverse();
-            self.ends = Some(ends);
+            let ops = blocks.iter().map(|(_, ops)| ops).sum();
+            if ops <= max {
+                return (self.take_rest(), ops);
+            }
+            blocks.reverse();
+            self.blocks = Some(blocks);
             self.left.start = UPDATE_BLOCKS_START;
         }
         let start = self.left.start;
-        let ends = self.ends.as_mut().expect("looked for");
-        let mut end = ends.pop().unwrap_or(self.left.end);
-        while let Some(next) = ends.pop_if(|next| *next - start <= max) {
+        let blocks = self.blocks.as_mut().expect("looked for");
+        let (mut end, mut ops) = blocks.pop().unwrap_or((self.left.end, 0));
+        while let Some((next, more)) = blocks.pop_if(|(_, more)| ops + *more <= max) {
             end = next;
+            ops += more;
         }
         self.left.start = end;
-        update_of_blocks(&self.update, start, end)
+        (update_of_blocks(&self.update, start, end), ops)
     }
 
-    fn take_all(&mut self) -> Vec<u8> {
-        self.left = 0..0;
-        std::mem::take(&mut self.update)
+    /// All that is left, an update of its own.
+    pub fn take_rest(&mut self) -> Vec<u8> {
+        let left = std::mem::take(&mut self.left);
+        match self.blocks.take() {
+            Some(_) => update_of_blocks(&self.update, left.start, left.end),
+            None => std::mem::take(&mut self.update),
+        }
     }
 }
 
@@ -131,19 +139,22 @@ mod tests {
         let blocks = |update: &[u8]| update_blocks(update).unwrap().unwrap().len();
         assert!(blocks(&fine) >= 2400 * 2 / 128, "{}", blocks(&fine));
         assert!(blocks(&fine) > 3 * blocks(&update));
-        for max in [1, 10_000, fine.len() - 100, fine.len()] {
+        let all = 2 * 6 * 200 * 2;
+        for max in [1, 1000, all - 1, all] {
             let mut parts = UpdateParts::new(fine.clone());
             let to = LoroDoc::new();
-            let mut taken = 0;
+            let (mut taken, mut sum) = (0, 0);
             while parts.left() > 0 {
                 let left = parts.left();
-                let part = parts.take(max);
+                let (part, ops) = parts.take(max);
                 assert!(parts.left() < left);
-                assert!(max < 8_000 || part.len() <= max + UPDATE_BLOCKS_START);
+                assert!(ops <= max.max(OPS));
                 to.import(&part).unwrap();
                 taken += 1;
+                sum += ops;
             }
-            assert_eq!(taken == 1, max == fine.len(), "{taken} of {max}");
+            assert_eq!(taken == 1, max >= all, "{taken} of {max}");
+            assert_eq!(sum, all);
             assert_eq!(to.get_deep_value(), doc.get_deep_value());
             assert_eq!(to.oplog_vv(), doc.oplog_vv());
             // Who made each edit, when and after what is as it was, wherever
@@ -181,9 +192,9 @@ mod tests {
             );
             to.import(&doc.export(old).unwrap()).unwrap();
             let mut parts = UpdateParts::new(update);
-            while parts.left() > 0 {
-                to.import(&parts.take(10_000)).unwrap();
-            }
+            to.import(&parts.take(1000).0).unwrap();
+            to.import(&parts.take_rest()).unwrap();
+            assert_eq!(parts.left(), 0);
             assert_eq!(to.get_deep_value(), doc.get_deep_value());
             assert_eq!(to.oplog_vv(), doc.oplog_vv());
         }
@@ -197,7 +208,7 @@ mod tests {
         *update.last_mut().unwrap() ^= 1;
         for bytes in [snapshot, update, b"no update".to_vec()] {
             let mut parts = UpdateParts::new(bytes.clone());
-            assert_eq!(parts.take(1), bytes);
+            assert_eq!(parts.take(1), (bytes.clone(), 1));
             assert_eq!(parts.left(), 0);
             assert_eq!(small_blocks(bytes.clone()), bytes);
         }
