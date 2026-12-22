@@ -38,6 +38,7 @@ struct SceneKey {
     display: u64,
     scope_source: bool,
     sources: Option<u64>,
+    /// [`PlaybackPreview::effects_version`].
     effects: Option<u64>,
     /// Half-float frames in the window's extended range: a 32-bpc project
     /// with HDR previews on a display that has the range (8 and 16 bpc have
@@ -482,11 +483,34 @@ fn make_room_in_play_order<T>(
     }
 }
 
+/// A frame the viewer can show.
+struct Ready {
+    slot: Arc<Slot>,
+    /// Drawn from the project as it is now. When edits follow one another
+    /// faster than frames are drawn, one that was on its way is shown in its
+    /// turn all the same ([`Mailbox::followed`]), but it is neither kept nor
+    /// shown once playback stops.
+    current: bool,
+}
+
+impl std::ops::Deref for Ready {
+    type Target = Slot;
+    fn deref(&self) -> &Slot {
+        &self.slot
+    }
+}
+
 #[derive(Default)]
 struct Mailbox {
     cache: DisplayCache,
     demand: Option<Demand>,
-    ready: VecDeque<Arc<Slot>>,
+    ready: VecDeque<Ready>,
+    /// A frame of the project as it is now was shown since the last edit. An
+    /// edit that comes before one was (another person dragging a value in a
+    /// shared project, many edits a second) lets the frames on their way
+    /// through: starting over at each stopped playback for as long as they
+    /// went on.
+    followed: bool,
     queued: Vec<Time>,
     failed: Vec<Time>,
     epoch: u64,
@@ -502,6 +526,12 @@ enum Work {
 }
 
 impl Mailbox {
+    /// Whether `scene` is what is asked for now: its frames may be kept.
+    fn is_current(&self, scene: &Scene) -> bool {
+        let demand = self.demand.as_ref();
+        demand.is_some_and(|d| d.scene.key == scene.key)
+    }
+
     fn next_frame(&mut self) -> Work {
         let Some(d) = self.demand.as_mut() else {
             return Work::Wait;
@@ -529,6 +559,15 @@ impl Mailbox {
                 time,
                 (i64::from(d.skip) + 1) * if d.reverse { -1 } else { 1 },
             );
+        }
+        // The playhead stayed on a frame from before an edit: as it is now.
+        if let Some(&time) = d.times.first()
+            && self.ready.iter().any(|s| s.time == time && !s.current)
+            && !self.cache.frames.contains(&d.scene.key.frame(time))
+            && !self.queued.contains(&time)
+            && !self.failed.contains(&time)
+        {
+            return Work::Render(d.scene.clone(), time, 1);
         }
         let Some(plan) = d.idle else {
             return Work::Wait;
@@ -595,6 +634,7 @@ pub(super) struct PlaybackPreview {
     ranges_revision: u64,
     /// Nothing was shown on the last poll (logged once per gap).
     missing: bool,
+    effects_in_use: crate::effects_in_use::EffectsInUse,
 }
 
 impl PlaybackPreview {
@@ -612,7 +652,15 @@ impl PlaybackPreview {
             running: false,
             ranges_revision: 0,
             missing: false,
+            effects_in_use: Default::default(),
         }
+    }
+
+    /// The version of the effect table frames of `stage` depend on: another
+    /// one only when an effect the project uses changed
+    /// ([`crate::effects_in_use`]).
+    pub(super) fn effects_version(&mut self, stage: &Stage, effects: &PreviewEffects) -> u64 {
+        self.effects_in_use.version(stage, &effects.0)
     }
 
     pub(super) fn publish_ranges(
@@ -944,7 +992,7 @@ impl PlaybackPreview {
             float,
             scope_source: crate::scopes::needs_working_frame(repaint),
             sources: sources.map(|s| s.0.generation()),
-            effects: effects.map(|e| e.0.generation()),
+            effects: effects.map(|e| self.effects_version(stage, e)),
         };
         let mut state = self.shared.state.lock().unwrap();
         let (budget_mib, reserved_gb, explicit) = resources
@@ -966,7 +1014,33 @@ impl PlaybackPreview {
         );
         let frame_key = key.frame(time);
         let replaced = state.demand.as_ref().is_none_or(|d| d.scene.key != key);
+        // While playing, an edit after an edit no frame has followed yet.
+        let playing = |range: TimeRange, rate: FrameRate| range.duration() > rate.frame_duration();
+        let through = replaced
+            && !state.followed
+            && playing(range, rate)
+            && state.demand.as_ref().is_some_and(|d| {
+                playing(d.range, d.rate)
+                    && d.scene.key.same_view(&key)
+                    && stage.changes_since(d.scene.key.revision).is_some()
+            });
         if replaced {
+            state.followed = false;
+        }
+        if through {
+            state.failed.clear();
+            for ready in &mut state.ready {
+                ready.current = false;
+            }
+            let scene = Arc::new(Scene {
+                key,
+                snapshot: PreviewSnapshot::take(stage),
+                sources: sources.cloned(),
+                effects: effects.cloned(),
+            });
+            state.demand.as_mut().expect("just looked at").scene = scene;
+            self.shared.changed.notify_one();
+        } else if replaced {
             tracing::debug!(
                 "playback: new scene at {:.3} s ({})",
                 time.as_seconds(),
@@ -1064,20 +1138,25 @@ impl PlaybackPreview {
                 d.idle_index = 0;
                 state.epoch += 1;
                 state.queued.clear();
-                state.ready.retain(|slot| times.contains(&slot.time));
+                state
+                    .ready
+                    .retain(|slot| slot.current && times.contains(&slot.time));
                 self.shown = None;
             }
             state.failed.retain(|t| times.contains(t));
             state.cache.uncached.retain(|t| times.contains(t));
             self.shared.changed.notify_one();
         }
+        let mut shown_current = false;
         if let Some(slot) = state
             .cache
             .frames
             .get(&frame_key)
             .filter(|s| s.image().is_some())
+            .cloned()
         {
-            self.shown = Some(slot.clone());
+            self.shown = Some(slot);
+            shown_current = true;
         } else if let Some(slot) = state
             .ready
             .iter()
@@ -1090,8 +1169,10 @@ impl PlaybackPreview {
             })
             .max_by_key(|s| s.time)
         {
-            self.shown = Some(slot.clone());
+            self.shown = Some(slot.slot.clone());
+            shown_current = slot.current;
         }
+        state.followed |= shown_current;
         let registering = state
             .ready
             .iter()
@@ -1429,11 +1510,20 @@ fn build_frames(
                 continue;
             }
         }
-        if current
-            .as_ref()
-            .is_some_and(|(s, _)| !Arc::ptr_eq(s, &job.scene))
+        if let Some((scene, engine)) = &mut current
+            && !Arc::ptr_eq(scene, &job.scene)
         {
-            current = None;
+            let (old, new) = (&scene.key, &job.scene.key);
+            if old.sources == new.sources
+                && old.effects == new.effects
+                && old.nested_switches == new.nested_switches
+            {
+                // An edit or another view: only what it compiled goes.
+                engine.anim.clear_compiled();
+                *scene = job.scene.clone();
+            } else {
+                current = None;
+            }
         }
         let (_, engine) = current.get_or_insert_with(|| {
             let mut engine = RenderEngine::new(gpu.clone(), 0);
@@ -1455,7 +1545,7 @@ fn build_frames(
             match engine.plan(&job.stage, &job.rc, job.scene.key.resolution, job.stride) {
                 Ok(graph) => graph,
                 Err(e) => {
-                    failed(&shared, job.epoch, job.time, &e.to_string());
+                    failed(&shared, job.epoch, &job.scene, job.time, &e.to_string());
                     continue;
                 }
             }
@@ -1526,8 +1616,8 @@ fn worker(
         };
         if let Some(cached) = cached {
             match cached.upload(&gpu, &registry, &spares, time) {
-                Ok(slot) => ready(&shared, epoch, slot),
-                Err(error) => failed(&shared, epoch, time, &error),
+                Ok(slot) => ready(&shared, epoch, &scene, slot),
+                Err(error) => failed(&shared, epoch, &scene, time, &error),
             }
             continue;
         }
@@ -1583,16 +1673,19 @@ fn worker(
                     return;
                 }
             }
-            Err(error) => failed(&shared, epoch, time, &error),
+            Err(error) => failed(&shared, epoch, &scene, time, &error),
         }
     }
 }
 
-fn failed(shared: &Shared, epoch: u64, time: Time, error: &str) {
+fn failed(shared: &Shared, epoch: u64, scene: &Scene, time: Time, error: &str) {
     tracing::warn!("playback: {error}");
     let mut state = shared.state.lock().unwrap();
     if state.epoch == epoch {
-        state.failed.push(time);
+        // As it was before an edit: tried again as it is now.
+        if state.is_current(scene) {
+            state.failed.push(time);
+        }
         state.queued.retain(|t| *t != time);
         let repaint = state.demand.as_ref().map(|d| d.repaint.clone());
         drop(state);
@@ -1778,17 +1871,18 @@ fn render_worker(
         let frame_key = job.scene.key.frame(job.time);
         let kept = {
             let state = shared.state.lock().unwrap();
-            state
-                .cache
-                .ram
-                .suspect(&frame_key)
-                .or_else(|| state.cache.frames.suspect(&frame_key))
+            let cache = state.is_current(&job.scene).then_some(&state.cache);
+            cache.and_then(|c| {
+                c.ram
+                    .suspect(&frame_key)
+                    .or_else(|| c.frames.suspect(&frame_key))
+            })
         };
         if let Some(kept) = kept {
             let same =
                 engine.content_key(&job.stage, &job.rc, job.scene.key.resolution) == Some(kept);
             let mut state = shared.state.lock().unwrap();
-            if state.epoch == job.epoch {
+            if state.epoch == job.epoch && state.is_current(&job.scene) {
                 let cache = &mut state.cache;
                 if same {
                     cache.ram.confirm(&frame_key);
@@ -1871,7 +1965,7 @@ fn render_worker(
                             let ram = Some(Arc::new(RamFrame::from_disk(&slot, pixels)));
                             deliver(&shared, epoch, &scene, slot, deps, true, ram);
                         }
-                        Err(e) => failed(&shared, epoch, time, &e.to_string()),
+                        Err(e) => failed(&shared, epoch, &scene, time, &e.to_string()),
                     }
                 }),
             );
@@ -1994,7 +2088,7 @@ fn render_worker(
                 {
                     let (cost, last_done) = (cost.clone(), last_done.clone());
                     let (shared, slot) = (shared.clone(), slot.clone());
-                    let (key, deps) = (scene.key.frame(time), deps.clone());
+                    let (scene, deps) = (scene.clone(), deps.clone());
                     let eager = {
                         let state = shared.state.lock().unwrap();
                         state.epoch == epoch
@@ -2006,15 +2100,18 @@ fn render_worker(
                         // its RAM entry exists so a cache pass cannot repeat it.
                         let mut state = shared.state.lock().unwrap();
                         if state.epoch == epoch && state.queued.contains(&time) && !state.shutdown {
-                            state.cache.frames.insert(
-                                key,
-                                slot.clone(),
-                                slot.bytes,
-                                deps,
-                                slot.content_key,
-                            );
-                            state.cache.dynamic |= dynamic;
-                            publish(&shared, state, slot, false);
+                            let current = state.is_current(&scene);
+                            if current {
+                                state.cache.frames.insert(
+                                    scene.key.frame(time),
+                                    slot.clone(),
+                                    slot.bytes,
+                                    deps,
+                                    slot.content_key,
+                                );
+                                state.cache.dynamic |= dynamic;
+                            }
+                            publish(&shared, state, Ready { slot, current }, false);
                         }
                     };
                     // The texture's writer has already submitted to this
@@ -2068,7 +2165,7 @@ fn render_worker(
                     return;
                 }
             }
-            Err(error) => failed(&shared, epoch, time, &error),
+            Err(error) => failed(&shared, epoch, &job.scene, time, &error),
         }
     }
 }
@@ -2167,6 +2264,18 @@ fn deliver(
         return;
     }
     let time = slot.time;
+    if !state.is_current(scene) {
+        // Drawn before an edit: shown in its turn, not kept.
+        let wanted = |d: &Demand| d.times.contains(&time);
+        if state.demand.as_ref().is_some_and(wanted) {
+            let current = false;
+            publish(shared, state, Ready { slot, current }, true);
+        } else {
+            state.queued.retain(|t| *t != time);
+            shared.changed.notify_all();
+        }
+        return;
+    }
     let key = scene.key.frame(time);
     let requested = state
         .demand
@@ -2194,7 +2303,8 @@ fn deliver(
     cache.dynamic |= dynamic;
     cache.revision += 1;
     if requested {
-        publish(shared, state, slot, true);
+        let current = true;
+        publish(shared, state, Ready { slot, current }, true);
     } else {
         // An older copy may finish after newer frames reached the viewer.
         // Its pixels belong in RAM, outside the display-ready queue.
@@ -2206,17 +2316,18 @@ fn deliver(
     }
 }
 
-fn ready(shared: &Shared, epoch: u64, slot: Arc<Slot>) {
+fn ready(shared: &Shared, epoch: u64, scene: &Scene, slot: Arc<Slot>) {
     let state = shared.state.lock().unwrap();
     if state.epoch == epoch && !state.shutdown {
-        publish(shared, state, slot, true);
+        let current = state.is_current(scene);
+        publish(shared, state, Ready { slot, current }, true);
     }
 }
 
 fn publish(
     shared: &Shared,
     mut state: std::sync::MutexGuard<'_, Mailbox>,
-    slot: Arc<Slot>,
+    slot: Ready,
     retire: bool,
 ) {
     if retire {

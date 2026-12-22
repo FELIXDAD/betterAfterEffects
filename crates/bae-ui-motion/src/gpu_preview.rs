@@ -410,6 +410,8 @@ pub(crate) struct GpuPreview {
     pub(super) playback: super::playback::PlaybackPreview,
     changes: StageChanges,
     sources_gen: Option<u64>,
+    /// The version of the effects this renderer has ([`Self::effects_version`]).
+    effects_synced: Option<u64>,
     solid_reload: u64,
     /// Edit ▸ Purge generation last applied (`Session::purge`).
     purged: u64,
@@ -544,6 +546,7 @@ impl GpuPreview {
             playback,
             changes: StageChanges::default(),
             sources_gen: None,
+            effects_synced: None,
             solid_reload: 0,
             purged: 0,
             snapshots_purged: 0,
@@ -672,12 +675,24 @@ impl GpuPreview {
         self.last = None;
     }
 
-    fn sync_effects(&mut self, resources: &Resources) {
+    fn sync_effects(&mut self, resources: &Resources, stage: &Stage) {
+        let version = self.effects_version(resources, stage);
+        if self.effects_synced == version {
+            return;
+        }
+        self.effects_synced = version;
         if let Some(PreviewEffects(registry)) = resources.get::<PreviewEffects>()
             && self.engine.renderer.sync_effects(registry)
         {
             self.last = None;
         }
+    }
+
+    /// The version of the effect table that counts for `stage`
+    /// ([`super::playback::PlaybackPreview::effects_version`]).
+    fn effects_version(&mut self, resources: &Resources, stage: &Stage) -> Option<u64> {
+        let effects = resources.get::<PreviewEffects>()?;
+        Some(self.playback.effects_version(stage, effects))
     }
 
     /// Edit ▸ Purge ▸ Image Cache Memory / All Memory: drop the rendered frames
@@ -777,7 +792,7 @@ impl GpuPreview {
         }
         self.end_continuous_if_idle();
         self.sync_sources(resources);
-        self.sync_effects(resources);
+        self.sync_effects(resources, stage);
         // A value or keyframe drag in a panel: motion blur samples and effects
         // reading other frames evaluate the uncommitted values too (#593).
         let overrides = resources
@@ -1172,7 +1187,7 @@ impl GpuPreview {
         let scene_key = (
             stage.revision(),
             sources.map(|s| s.0.generation()),
-            effects.map(|e| e.0.generation()),
+            self.effects_version(resources, stage),
         );
         let nested_switches =
             crate::prefs::current(resources).bool("composition.switches_affect_nested_comps");
@@ -1303,7 +1318,7 @@ impl GpuPreview {
         let key = (
             comp.clone(),
             stage.revision(),
-            effects.map(|e| e.0.generation()),
+            self.effects_version(resources, stage),
         );
         // Edits since the comp was looked at that change nothing the look
         // reads (a layer moved, a value changed): no walk over every layer.
@@ -1340,7 +1355,8 @@ impl GpuPreview {
         let Some(effects) = resources.get::<PreviewEffects>() else {
             return false;
         };
-        let key = (comp.clone(), stage.revision(), Some(effects.0.generation()));
+        let version = self.effects_version(resources, stage);
+        let key = (comp.clone(), stage.revision(), version);
         if let Some((k, wait)) = &self.may_wait
             && *k == key
         {
