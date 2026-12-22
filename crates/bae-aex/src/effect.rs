@@ -514,9 +514,10 @@ fn reclaim_idle(now: Instant) {
 pub const RUNNERS_ENV: &str = "BAE_AEX_RUNNERS";
 
 /// Runners an MFR-safe plug-in renders frames in at once: half the cores,
-/// one per 8 GiB of memory, at most four, with the frames in flight (input
-/// and output, `frame_bytes` each) in 1/16 of memory. Without a known
-/// memory size, one.
+/// one per 2 GiB of memory, at most eight, with the frames in flight (input
+/// and output, `frame_bytes` each) in 1/16 of memory; as far as there is room
+/// for them ([`ahead_budget`]). Without a known memory size, one. (CC Particle
+/// World at 1080p on 12 cores: 135 ms a frame in one, 45 in four, 35 in six.)
 fn pool_size(frame_bytes: usize) -> usize {
     if let Some(n) = std::env::var(RUNNERS_ENV)
         .ok()
@@ -527,9 +528,9 @@ fn pool_size(frame_bytes: usize) -> usize {
     }
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) / 2;
     let memory = bae_platform::memory::total_bytes().unwrap_or(0);
-    let by_memory = (memory >> 33) as usize;
+    let by_memory = (memory >> 31) as usize;
     let by_frames = (memory / 16 / frame_bytes.max(1) as u64) as usize;
-    cores.min(by_memory).min(by_frames).clamp(1, 4)
+    cores.min(by_memory).min(by_frames).clamp(1, 8)
 }
 
 impl Plugin {
@@ -2478,13 +2479,7 @@ impl Effect for AexEffect {
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
         let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
         if !self.caps.smart_render {
-            return param_layers
-                .chain(
-                    self.ahead_times(params)
-                        .into_iter()
-                        .filter_map(|t| Self::before_at(params, t)),
-                )
-                .collect();
+            return param_layers.collect();
         }
         let input = Self::whole_input(params);
         let mut layers: Vec<LayerDependency> = match self.pre_render(params, input, None) {
@@ -2504,12 +2499,15 @@ impl Effect for AexEffect {
             }
         };
         layers.extend(param_layers);
-        layers.extend(
-            self.ahead_times(params)
-                .into_iter()
-                .filter_map(|t| Self::before_at(params, t)),
-        );
         layers
+    }
+
+    /// Frames it renders ahead ([`Self::render_ahead`]) with this one.
+    fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
+        let times = self.ahead_times(params).into_iter();
+        times
+            .filter_map(|t| Some((t, Self::before_at(params, t)?)))
+            .collect()
     }
 
     /// Where to evaluate the expressions of its parameters (in layer time)
@@ -2534,11 +2532,6 @@ impl Effect for AexEffect {
         times.dedup();
         times.truncate(MOST_VALUE_TIMES);
         times
-    }
-
-    /// The parameters at the times rendered ahead.
-    fn parameter_sample_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
-        self.ahead_times(params)
     }
 
     /// What of its input a SmartFX plug-in checks out for `output`

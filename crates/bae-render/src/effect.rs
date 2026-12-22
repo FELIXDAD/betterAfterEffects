@@ -937,6 +937,15 @@ pub trait Effect: Send + Sync {
         Vec::new()
     }
 
+    /// Frames of [`EffectParams::ahead`] it starts on while it renders this one:
+    /// each time, and the layer before the effect then. It finds the layer in
+    /// the context and its parameters in [`EffectParams::history`]. This frame's
+    /// picture does not depend on them: one that is there already is used again
+    /// at the next times (a layer that stands still), and nothing is started.
+    fn starts_ahead(&self, _params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
+        Vec::new()
+    }
+
     /// Can a single equal-sized layer source be sampled at the output pixel
     /// centers, without a halo? See [`EffectParams::aligned_layer_roi`].
     fn accepts_aligned_layer_roi(&self) -> bool {

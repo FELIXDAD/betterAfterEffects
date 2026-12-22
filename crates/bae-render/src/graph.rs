@@ -693,6 +693,24 @@ pub(crate) struct EffectSamples {
     pub history: Vec<(Time, RenderEffect)>,
     pub history_worlds: Vec<DMat4>,
     pub ahead: Vec<Time>,
+    /// How many of the node's layers, the last ones, it only starts coming
+    /// frames with ([`Effect::starts_ahead`]).
+    pub starts: usize,
+}
+
+impl EffectNode {
+    /// The nodes its pixels are made from: [`NodeKind::for_each_input`] without
+    /// what it starts coming frames with.
+    pub(crate) fn for_each_pixel_input(&self, mut f: impl FnMut(NodeId)) {
+        let starts = self.samples.as_ref().map_or(0, |s| s.starts);
+        f(self.input);
+        for (_, node) in &self.layers[..self.layers.len() - starts] {
+            f(*node);
+        }
+        for (_, node) in &self.masks {
+            f(*node);
+        }
+    }
 }
 
 /// The frame context of an effect call, stored per effect node (everything in
@@ -4465,11 +4483,26 @@ impl Builder<'_, '_> {
         // With a scene, where the layer is at each time too (from the same
         // evaluation of the comp).
         let mut history_worlds = Vec::new();
-        for time in effect.parameter_sample_times(&params) {
+        let starts = effect.starts_ahead(&with_scene);
+        let read = layers.len();
+        let mut next = Vec::new();
+        let depends = self.time_dependent;
+        for (time, dep) in starts {
+            let node = self.layer_input(comp, &dep, Some(&layer.path), None, scale, depth)?;
+            if let Some((node, _)) = node {
+                layers.push((dep, node));
+                next.push(time);
+            }
+        }
+        // (Those are other pictures.)
+        self.time_dependent = depends;
+        let samples = effect.parameter_sample_times(&params).into_iter();
+        let samples = samples.map(|t| (t, true));
+        for (time, counts) in samples.chain(next.into_iter().map(|t| (t, false))) {
             let (sample, world) = if time == comp.time {
                 (Some(instance.clone()), scene.as_ref().map(|s| s.world))
             } else {
-                self.time_dependent = true;
+                self.time_dependent |= counts;
                 match self.frames.as_mut() {
                     Some(frames) if scene.is_some() => {
                         let at = frames.comp_at(&comp.path, time)?;
@@ -4494,11 +4527,15 @@ impl Builder<'_, '_> {
                 }
             };
             if let Some(sample) = sample {
-                time.hash(&mut h);
-                sample.hash_into(&mut h);
+                if counts {
+                    time.hash(&mut h);
+                    sample.hash_into(&mut h);
+                }
                 history.push((time, sample));
                 if let Some(world) = world {
-                    world.to_cols_array().map(f64::to_bits).hash(&mut h);
+                    if counts {
+                        world.to_cols_array().map(f64::to_bits).hash(&mut h);
+                    }
                     history_worlds.push(world);
                 }
             }
@@ -4520,6 +4557,7 @@ impl Builder<'_, '_> {
                     document,
                     tracks,
                     ahead,
+                    starts: layers.len() - read,
                 })
             });
         let limit = layer
@@ -4531,7 +4569,7 @@ impl Builder<'_, '_> {
                 ..mask.clone()
             });
         let settings = h.finish();
-        let read = layers.iter().map(|(_, n)| n);
+        let read = layers[..read].iter().map(|(_, n)| n);
         for id in [input]
             .iter()
             .chain(read)
