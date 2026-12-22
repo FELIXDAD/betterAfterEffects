@@ -360,6 +360,12 @@ impl Effect for BoxBlur {
         checked(instance, 4, true)
     }
 
+    /// Only its blur looks at the input's pixels ([`blur::Plan::encode`])
+    /// where it need not resample them; otherwise it hands the input back.
+    fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
+        crate::target::texel_aligned(params, input)
+    }
+
     fn def(&self) -> &EffectDef {
         &self.def
     }
@@ -412,8 +418,7 @@ impl TargetEffect for BoxBlur {
             if out.is_empty() {
                 return Ok(input.clone());
             }
-            let input = crate::common::premultiplied(target, input)?;
-            blur::plan_box(input.rect, r, n, edge, out).encode(target, &input)
+            blur::plan_box(input.rect, r, n, edge, out).encode(target, input)
         })
     }
 }

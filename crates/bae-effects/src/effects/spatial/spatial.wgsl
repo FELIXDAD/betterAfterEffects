@@ -201,30 +201,6 @@ fn mosaic_output(@builtin(global_invocation_id) id:vec3<u32>) {
 }
 
 @compute @workgroup_size(8,8)
-fn unsharp(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw){return;}
-    let c=load(src,f.src,p);
-    let detail=straight(c)-straight(load(aux,f.aux,p));
-    let luma=dot(detail,vec3<f32>(0.299,0.587,0.114));
-    let threshold = f.arg[0].y;
-    let channel_detail = sign(detail) * max(abs(detail)-threshold, vec3<f32>(0));
-    let color_detail = detail * max(0.0,1.0-threshold/max(abs(luma),1e-6));
-    let correction = select(channel_detail,color_detail,f.arg[0].z!=0.0);
-    store(p,vec4<f32>(c.rgb+correction*f.arg[0].x*c.a,c.a));
-}
-
-@compute @workgroup_size(8,8)
-fn shadow(@builtin(global_invocation_id) id:vec3<u32>) {
-    let p=f.out.xy+vec2<i32>(id.xy);
-    if any(p>=f.out.zw){return;}
-    let a=bilinear(aux,f.aux,vec2<f32>(p)-f.arg[0].xy).a*f.arg[0].z;
-    let shadow_color=vec4<f32>(f.arg[1].rgb*a,a);
-    let c=select(load(src,f.src,p),vec4<f32>(0),f.arg[0].w!=0.0);
-    store(p,c+shadow_color*(1.0-c.a));
-}
-
-@compute @workgroup_size(8,8)
 fn matte_choke(@builtin(global_invocation_id) id:vec3<u32>) {
     let p=f.out.xy+vec2<i32>(id.xy);
     if any(p>=f.out.zw) { return; }
