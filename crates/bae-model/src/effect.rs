@@ -45,6 +45,10 @@ pub const DEFINITION_ATTR: &str = "definition";
 /// its own), as an AE project has it. Only the plug-in knows what it is.
 pub const STATE_ATTR: &str = "state";
 
+/// The parameter ID evaluation gives a plug-in's effect its [`STATE_ATTR`] with:
+/// no parameter has it.
+pub const STATE_PARAM: u32 = u32::MAX;
+
 /// Per-instance AE control labels, popup choices and UI flags by parameter ID.
 pub const AEX_CONTROLS_ATTR: &str = "aex:controls";
 

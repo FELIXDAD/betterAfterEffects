@@ -2,7 +2,7 @@
 //! values and parameter order. The project stores only stable disk ids.
 
 use super::*;
-use bae_aex_host::ipc::{Dialog, DialogResult};
+use bae_aex_host::ipc::{Dialog, DialogResult, KeptData};
 pub use bae_aex_host::ipc::{DialogAction, ParamControls};
 use bae_aex_host::ui::{UiAnswer, UiEventKind};
 use bae_model::{PrimType, Stage, effect::param_attr};
@@ -10,7 +10,7 @@ use bae_render::{AnimEvaluator, CompEvaluator, graph::CompFrames};
 use serde_json::json;
 
 pub const ACTION: &str = "motion.effect.aex_dialog";
-use bae_model::effect::AEX_CONTROLS_ATTR as UI;
+use bae_model::effect::{AEX_CONTROLS_ATTR as UI, STATE_ATTR};
 
 /// UI actions carry a button's disk id, not its transient parameter index.
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
@@ -347,6 +347,14 @@ impl AexEffect {
                 value,
             });
         }
+        if let Some(KeptData(data)) = result.kept {
+            parameters.push(Parameter {
+                attr: STATE_ATTR.to_owned(),
+                name: self.def.name.clone(),
+                before: source.attr(STATE_ATTR).cloned(),
+                value: Value::Bytes(data),
+            });
+        }
         let mut controls = ParamControls::new();
         for (index, u) in result.controls {
             controls.insert(descriptor(index)?.disk_id.0, u);
@@ -471,6 +479,10 @@ pub fn run(
         let panel = own_control.map(|(_, panel)| panel);
         BuildHasherDefault::<DefaultHasher>::default().hash_one((effect.as_str(), panel))
     };
+    let mut context = fx.context(&params);
+    if let Some(Value::Bytes(kept)) = stage.prim(&effect).and_then(|p| p.value(STATE_ATTR)) {
+        context.kept = Kept::new(kept.clone());
+    }
     let dialog = Dialog {
         action,
         instance,
@@ -478,7 +490,7 @@ pub fn run(
         layer,
         at: AexEffect::at(&params),
         comp: AexEffect::comp(&params, true),
-        context: fx.context(&params),
+        context,
         values: fx.values(&params, 1.0),
         controls: fx
             .params
@@ -573,6 +585,7 @@ fn check_preview(result: DialogResult, error: Option<String>) -> Result<DialogRe
     if let Some(error) = error
         && result.values.is_empty()
         && result.controls.is_empty()
+        && result.kept.is_none()
         && result.message.is_empty()
     {
         return Err(error);

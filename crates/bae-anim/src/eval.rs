@@ -1314,6 +1314,14 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                     params.push((id, Prop::Static(value)));
                 }
             }
+            if let Some(state) = ev.value(bae_model::effect::STATE_ATTR)
+                && defs.is_plugin(&match_name)
+            {
+                params.push((
+                    bae_model::effect::STATE_PARAM.to_string(),
+                    Prop::Static(state.clone()),
+                ));
+            }
         }
         let fixed_params = params
             .iter()

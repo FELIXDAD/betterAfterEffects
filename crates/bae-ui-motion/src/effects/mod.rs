@@ -166,6 +166,11 @@ impl bae_anim::EffectParams for ParamNames {
             .filter_map(|p| Some((p.id, p.default.clone()?)))
             .collect()
     }
+
+    fn is_plugin(&self, match_name: &str) -> bool {
+        let def = self.0.get(&registry_id(match_name));
+        def.is_some_and(|def| def.plugin.is_some())
+    }
 }
 
 /// The parameters AE lists for `def`, in its order: `effect("X")(n)` is the

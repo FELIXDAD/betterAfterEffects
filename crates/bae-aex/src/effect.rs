@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use bae_aex_host::caps::EffectCaps;
 use bae_aex_host::ipc::{
     Animation, CompInfo, CompLayer, Depth, Frame, FrameContext, FrameLayout, FrameMemory,
-    FrameTime, IDENTITY, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath, OtherFrame,
+    FrameTime, IDENTITY, Kept, LayerInfo, LayerKind, LayerRender, LayerTime, MaskPath, OtherFrame,
     ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
@@ -159,6 +159,8 @@ struct AheadFrame {
     /// Comp time.
     time: Time,
     values: Vec<ParamValue>,
+    /// The [`Kept::id`] it was rendered with.
+    kept: u64,
     frame: Frame,
     /// What it covers, in layer pixels at the render scale.
     output: IRect,
@@ -1052,6 +1054,15 @@ impl AexEffect {
             comp: params.comp.map(|c| comp_info(c, params.scale)),
             masks: params.mask_paths.iter().map(mask_path).collect(),
             same: Vec::new(),
+            kept: Self::kept(params),
+        }
+    }
+
+    /// What the plug-in keeps of the effect besides its parameters.
+    fn kept(params: &EffectParams<'_>) -> Kept {
+        match params.value(bae_model::effect::STATE_PARAM) {
+            Some(Value::Bytes(data)) => Kept::new(data.clone()),
+            _ => Kept::default(),
         }
     }
 
@@ -1603,6 +1614,7 @@ impl AexEffect {
         {
             frames.deliver(ctx.gpu, frame_memory, 0..layout.output.start)?;
             let job_values = values.clone();
+            let kept = context.kept.id;
             let job = std::thread::spawn(move || {
                 let result = runner
                     .render_in_place(seed, at, &job_values, frame, &[], &comp, &context)
@@ -1615,6 +1627,7 @@ impl AexEffect {
                 effect: params.effect.path.clone(),
                 time: t,
                 values,
+                kept,
                 frame,
                 output: out,
                 at: layout.output.start as u64,
@@ -1659,7 +1672,9 @@ impl AexEffect {
                 self.learn_values(params.time.as_seconds(), asked);
                 "it asked for parameters at other times".into()
             }
-            Ok(_) if f.values != values => "its parameters changed".into(),
+            Ok(_) if f.values != values || f.kept != Self::kept(params).id => {
+                "its parameters changed".into()
+            }
             Ok(_) if f.frame != expected => "its input or layer changed".into(),
             Ok(_) if !f.output.contains(&out) => "it covers less than asked".into(),
             Ok(_) => String::new(),
@@ -2636,6 +2651,7 @@ mod tests {
                 effect: PrimPath::new("/comp/layers/solid/effects/fx").unwrap(),
                 time: Time::ZERO,
                 values: Vec::new(),
+                kept: 0,
                 frame: default_warm_up(0).frame,
                 output: IRect::new(0, 0, 1, 1),
                 at: 0,
