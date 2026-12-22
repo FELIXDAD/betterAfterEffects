@@ -65,6 +65,11 @@ pub struct Plugin {
     learned: Arc<crate::learned::Learned>,
     /// Its runner waits in [`WARM_UP_QUEUE`] or warms up ([`Plugin::prepare`]).
     queued: std::sync::atomic::AtomicBool,
+    /// The most memory its own runner held.
+    holds: std::sync::atomic::AtomicU64,
+    /// The most a runner of its held in a frame, with the frame's pixels, which
+    /// BAE holds for it (0: none has rendered one).
+    weighs: std::sync::atomic::AtomicU64,
 }
 
 /// A runner's frame memory as a GPU buffer, and which memory it is.
@@ -137,7 +142,10 @@ struct Ahead {
     /// Runners free to take a frame, with when each became free (it is
     /// stopped after [`AHEAD_IDLE`]).
     idle: Vec<((Runner, MemoryBuffer), Instant)>,
-    /// Runners started, idle or rendering.
+    /// Runners there is no memory for any more, with since when: they take no
+    /// frame, and stop once the GPU has read their last one.
+    leaving: Vec<((Runner, MemoryBuffer), Instant)>,
+    /// Runners started, idle, rendering or leaving.
     runners: usize,
     /// What they and the ones starting hold of [`AHEAD_SLOTS`].
     charged: u64,
@@ -384,6 +392,9 @@ fn warm_up_queued() {
 /// costs 40–90 ms in the background (#1084).
 const AHEAD_IDLE: Duration = Duration::from_secs(30);
 
+/// [`AHEAD_IDLE`] while the system has less than [`WARM_UP_ROOM`] free.
+const AHEAD_IDLE_SHORT: Duration = Duration::from_secs(5);
+
 /// The effect's own runner unused for this long is stopped, unless its
 /// plug-in asked for idle time (AEGP idle hooks): an effect not rendered
 /// for half an hour is not one the user is working with (or no longer in
@@ -411,9 +422,12 @@ fn ahead_budget_for(total: Option<u64>) -> u64 {
     total.map_or(1 << 30, |total| total / 8)
 }
 
+/// Memory runners rendering ahead leave to the system and other programs.
+const LEAVE_FREE: u64 = 3 << 30;
+
 /// What a runner rendering ahead frames of `frame_bytes` (input and
-/// output together) is counted with against [`ahead_budget`]: 8 times
-/// that, at least 64 MiB. Measured: S_Glow at 4K 8 bpc (66 MB in and out)
+/// output together) is counted with against [`ahead_budget`] before one has
+/// rendered a frame ([`Plugin::weighs`]): 8 times that, at least 64 MiB. Measured: S_Glow at 4K 8 bpc (66 MB in and out)
 /// holds 0.59 GB; ten Sapphire effects at 1080p (17 MB) 70 MB a runner.
 /// 16 GB then keeps 4 runners rendering 8-bit 4K ahead, 16 at 1080p.
 fn runner_charge(frame_bytes: usize) -> u64 {
@@ -460,6 +474,17 @@ impl Slots {
             bae_platform::memory::helpers()
                 .set_held(self.0.load(std::sync::atomic::Ordering::Acquire));
         }
+    }
+
+    /// Runners turned out to hold `bytes` more.
+    fn add(&self, bytes: u64) {
+        self.0.fetch_add(bytes, std::sync::atomic::Ordering::AcqRel);
+        self.publish();
+    }
+
+    /// Bytes taken.
+    fn held(&self) -> u64 {
+        self.0.load(std::sync::atomic::Ordering::Acquire)
     }
 
     /// Bytes taken.
@@ -515,9 +540,10 @@ fn reclaim_idle(now: Instant) {
 pub const RUNNERS_ENV: &str = "BAE_AEX_RUNNERS";
 
 /// Runners an MFR-safe plug-in renders frames in at once: half the cores,
-/// one per 8 GiB of memory, at most four, with the frames in flight (input
-/// and output, `frame_bytes` each) in 1/16 of memory. Without a known
-/// memory size, one.
+/// one per 2 GiB of memory, at most eight, with the frames in flight (input
+/// and output, `frame_bytes` each) in 1/16 of memory; as far as there is room
+/// for what they hold ([`room_for`]). Without a known memory size, one. (CC Particle
+/// World at 1080p on 12 cores: 135 ms a frame in one, 45 in four, 35 in six.)
 fn pool_size(frame_bytes: usize) -> usize {
     if let Some(n) = std::env::var(RUNNERS_ENV)
         .ok()
@@ -528,12 +554,69 @@ fn pool_size(frame_bytes: usize) -> usize {
     }
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()) / 2;
     let memory = bae_platform::memory::total_bytes().unwrap_or(0);
-    let by_memory = (memory >> 33) as usize;
+    let by_memory = (memory >> 31) as usize;
     let by_frames = (memory / 16 / frame_bytes.max(1) as u64) as usize;
-    cores.min(by_memory).min(by_frames).clamp(1, 4)
+    cores.min(by_memory).min(by_frames).clamp(1, 8)
+}
+
+/// Memory the runners of all effects hold that are not for rendering ahead.
+fn own_runners_hold() -> u64 {
+    let plugins = PLUGINS.lock();
+    let all = plugins.iter().filter_map(std::sync::Weak::upgrade);
+    all.map(|e| e.plugin.holds.load(std::sync::atomic::Ordering::Relaxed))
+        .sum()
+}
+
+/// How many more runners that hold `each` there is memory for: of `free` in the
+/// system, [`LEAVE_FREE`] stays; `held` by all runners is at most `budget`, but
+/// for the first `few`.
+fn room_for(each: u64, free: Option<u64>, held: u64, budget: u64, few: usize) -> usize {
+    let each = each.max(1);
+    let left = budget.saturating_sub(held) / each;
+    let free = free.map_or(u64::MAX, |free| free.saturating_sub(LEAVE_FREE) / each);
+    left.max(few as u64).min(free).min(64) as usize
+}
+
+/// Runners rendering ahead a plug-in has whatever they hold, while the system
+/// has memory: one per 8 GiB, at most four (Deep Glow 2 at 4K holds 1.2 GB).
+fn few_runners() -> usize {
+    let memory = bae_platform::memory::total_bytes().unwrap_or(0);
+    ((memory >> 33) as usize).clamp(1, 4)
 }
 
 impl Plugin {
+    /// Looks at what its `runner` held in the frame of `frame_bytes` it rendered.
+    fn weigh(&self, runner: &Runner, frame_bytes: usize) {
+        let held = runner.measure(bae_platform::process::most_memory);
+        let held = held.map_or_else(|| runner_charge(frame_bytes), |b| b + frame_bytes as u64);
+        self.weighs
+            .fetch_max(held.max(1), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A runner that rendered a frame ahead is free again, or leaves when all
+    /// hold more than they may by now.
+    fn free_again(&self, ahead: &mut Ahead, runner: (Runner, MemoryBuffer), slots: &Slots) {
+        // All count with what the largest held.
+        let each = self.weighs.load(std::sync::atomic::Ordering::Relaxed);
+        let more = (ahead.runners + ahead.starting) as u64 * each;
+        if more > ahead.charged {
+            slots.add(more - ahead.charged);
+            ahead.charged = more;
+        }
+        // (What leaves is as good as gone.)
+        let gone = ahead.leaving.len() as u64 * each;
+        let held = (own_runners_hold() + slots.held()).saturating_sub(gone);
+        let free = bae_platform::memory::available_bytes().map(|free| free + gone);
+        let others = ahead.runners.saturating_sub(ahead.leaving.len());
+        let too_much = held > ahead_budget() && others > few_runners();
+        if too_much || free.is_some_and(|free| free < LEAVE_FREE) {
+            tracing::debug!("{}: a runner leaves, memory is short", self.name);
+            ahead.leaving.push((runner, Instant::now()));
+        } else {
+            Self::give_back(ahead, Some(runner));
+        }
+    }
+
     /// `effect` of the plug-in at `path`, run by `runner_exe`.
     pub fn new(
         path: PathBuf,
@@ -556,6 +639,8 @@ impl Plugin {
             match_name,
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
+            holds: Default::default(),
+            weighs: Default::default(),
         }
     }
 
@@ -610,6 +695,11 @@ impl Plugin {
         if let Some(runner) = state.runner.as_mut() {
             runner.set_wanted(None);
         }
+        let runner = state.runner.as_ref();
+        let holds = runner.and_then(|r| r.measure(bae_platform::process::most_memory));
+        let holds = holds.unwrap_or(0);
+        self.holds
+            .store(holds, std::sync::atomic::Ordering::Relaxed);
         match result {
             Ok(v) => Ok(v),
             // Not the plug-in's fault: no crash counted, nobody told.
@@ -798,6 +888,7 @@ impl Plugin {
     /// to 2 s); the next frame that needs one starts it again.
     fn reclaim(&self, now: Instant, slots: &Slots, room: bool) -> Vec<Runner> {
         let own_idle = if room { OWN_IDLE } else { OWN_IDLE_SHORT };
+        let ahead_idle = if room { AHEAD_IDLE } else { AHEAD_IDLE_SHORT };
         let mut stopped = Vec::new();
         if let Some(mut ahead) = self.ahead.try_lock() {
             // Frames rendered ahead that nothing asked for (the preview
@@ -805,7 +896,7 @@ impl Plugin {
             let (stale, frames): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.frames)
                 .into_iter()
                 .partition(|f| {
-                    f.job.is_finished() && now.saturating_duration_since(f.started) >= AHEAD_IDLE
+                    f.job.is_finished() && now.saturating_duration_since(f.started) >= ahead_idle
                 });
             ahead.frames = frames;
             for f in stale {
@@ -820,8 +911,15 @@ impl Plugin {
             }
             let (old, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.idle)
                 .into_iter()
-                .partition(|(_, since)| now.saturating_duration_since(*since) >= AHEAD_IDLE);
+                .partition(|(_, since)| now.saturating_duration_since(*since) >= ahead_idle);
             ahead.idle = keep;
+            let (gone, stay): (Vec<_>, Vec<_>) = std::mem::take(&mut ahead.leaving)
+                .into_iter()
+                .partition(|(_, since)| {
+                    now.saturating_duration_since(*since) >= Duration::from_secs(1)
+                });
+            ahead.leaving = stay;
+            let old: Vec<_> = old.into_iter().chain(gone).collect();
             for _ in &old {
                 Self::release_ahead(&mut ahead, slots);
                 ahead.runners -= 1;
@@ -837,6 +935,7 @@ impl Plugin {
         {
             state.memory = None;
             state.used = None;
+            self.holds.store(0, std::sync::atomic::Ordering::Relaxed);
             stopped.push(runner);
             bae_render::effect::readiness_lost();
         }
@@ -853,20 +952,27 @@ impl Plugin {
     /// work in the plug-in (a GPU plug-in compiling its pipelines on its first
     /// frame in a process) happens meanwhile rather than on a frame the
     /// render thread waits for.
-    fn start_ahead_runners(
-        self: &Arc<Self>,
-        pool: usize,
-        frame_bytes: usize,
-        warm: impl FnOnce() -> WarmUp,
-    ) {
+    fn start_ahead_runners(self: &Arc<Self>, pool: usize, warm: impl FnOnce() -> WarmUp) {
         let mut ahead = self.ahead.lock();
-        // Nothing missing, or the system short of memory (as for warming
-        // runners up): the frames render in the effect's own runner.
-        if pool <= ahead.runners + ahead.starting || !room_for_runner() {
+        // They failed, nothing is missing, or the system is short of memory (as
+        // for warming runners up): the frames render in the effect's own runner.
+        if ahead.off || pool <= ahead.runners + ahead.starting || !room_for_runner() {
             return;
         }
-        let charge = runner_charge(frame_bytes);
-        let slots = Self::take_ahead_slots(&mut ahead, pool, &AHEAD_SLOTS, ahead_budget(), charge);
+        // Its own runner's first frame tells what one takes.
+        let weighs = self.weighs.load(std::sync::atomic::Ordering::Relaxed);
+        let charge = weighs.max(64 << 20);
+        let held = own_runners_hold() + AHEAD_SLOTS.held();
+        let free = bae_platform::memory::available_bytes();
+        let alive = (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len());
+        let few = few_runners().saturating_sub(alive);
+        let more = room_for(charge, free, held, ahead_budget(), few);
+        if weighs == 0 || more == 0 {
+            return;
+        }
+        let pool = pool.min(ahead.runners + ahead.starting + more);
+        // (`more` looked at the budget.)
+        let slots = Self::take_ahead_slots(&mut ahead, pool, &AHEAD_SLOTS, u64::MAX, charge);
         if slots == 0 {
             return;
         }
@@ -1446,32 +1552,20 @@ impl AexEffect {
     /// preview): for an MFR-safe plug-in in the rendered comp, the next
     /// ones its other runners can take that are not rendering yet.
     fn ahead_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
-        // Frames rendered ahead carry no other layers.
-        // A plug-in on the GPU renders in one runner: each runner would hold
-        // a device context of its own (600 MiB under CUDA) for a GPU that is
-        // busy anyway.
-        let on_gpu = self.caps.gpu_render_f32
-            && self.depth(params) == Depth::Float
-            && bae_aex_host::gpu_enabled();
-        if !self.caps.threaded_rendering
-            || on_gpu
-            || params.ahead.is_empty()
-            || params.translated_values.is_some()
-            || self.layer_inputs(params.effect).next().is_some()
-            // Nor other values of parameters with expressions.
-            || (Self::has_expression(params) && !self.values_off.lock().is_empty())
-        {
+        if !self.renders_ahead(params) {
             return Vec::new();
         }
-        let beyond = pool_size(self.frame_bytes(params)) - 1;
         let ahead = self.plugin.ahead.lock();
         if ahead.off {
             return Vec::new();
         }
+        // As many as there are runners for: the others would be drawn up to
+        // this effect for nothing.
+        let runners = (ahead.runners + ahead.starting).saturating_sub(ahead.leaving.len());
         params
             .ahead
             .iter()
-            .take(beyond)
+            .take(runners)
             .filter(|t| {
                 !ahead
                     .frames
@@ -1480,6 +1574,24 @@ impl AexEffect {
             })
             .copied()
             .collect()
+    }
+
+    /// Whether it may render the frames that come next with this one.
+    fn renders_ahead(&self, params: &EffectParams<'_>) -> bool {
+        // Frames rendered ahead carry no other layers.
+        // A plug-in on the GPU renders in one runner: each runner would hold
+        // a device context of its own (600 MiB under CUDA) for a GPU that is
+        // busy anyway.
+        let on_gpu = self.caps.gpu_render_f32
+            && self.depth(params) == Depth::Float
+            && bae_aex_host::gpu_enabled();
+        self.caps.threaded_rendering
+            && !on_gpu
+            && !params.ahead.is_empty()
+            && params.translated_values.is_none()
+            && self.layer_inputs(params.effect).next().is_none()
+            // Nor other values of parameters with expressions.
+            && (!Self::has_expression(params) || self.values_off.lock().is_empty())
     }
 
     /// The frame runners started to render ahead render first: this
@@ -1527,13 +1639,14 @@ impl AexEffect {
         window.push(params.comp_time);
         self.plugin.drop_unwanted(&params.effect.path, &window);
         let times = self.ahead_times(params);
+        if self.renders_ahead(params) {
+            let pool = pool_size(self.frame_bytes(params)) - 1;
+            self.plugin
+                .start_ahead_runners(pool, || self.warm_up(params, depth));
+        }
         if times.is_empty() {
             return Ok(());
         }
-        let frame_bytes = self.frame_bytes(params);
-        let pool = pool_size(frame_bytes);
-        self.plugin
-            .start_ahead_runners(pool, frame_bytes, || self.warm_up(params, depth));
         let passes = FramePasses::get(ctx.gpu);
         // Each frame's input goes into its runner's frame memory on the GPU;
         // the runners start once all of it is there.
@@ -1774,7 +1887,13 @@ impl AexEffect {
                 None
             }
         };
-        Plugin::give_back(&mut ahead, runner);
+        match runner {
+            Some(runner) => {
+                self.plugin.weigh(&runner.0, self.frame_bytes(params));
+                self.plugin.free_again(&mut ahead, runner, &AHEAD_SLOTS);
+            }
+            None => Plugin::give_back(&mut ahead, None),
+        }
         taken.transpose()
     }
 
@@ -1988,6 +2107,7 @@ impl AexEffect {
             steps[1] = Instant::now();
             runner.render_in_place(params.seed, now, &values, frame, &meta, &comp, &context)?;
             self.learn_values(params.time.as_seconds(), &runner.take_asked());
+            self.plugin.weigh(runner, layout.len);
             steps[2] = Instant::now();
             Ok((frames, frame_memory))
         })?;
@@ -2492,13 +2612,7 @@ impl Effect for AexEffect {
     fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
         let param_layers = self.param_layers(params).into_iter().map(|(_, d)| d);
         if !self.caps.smart_render {
-            return param_layers
-                .chain(
-                    self.ahead_times(params)
-                        .into_iter()
-                        .filter_map(|t| Self::before_at(params, t)),
-                )
-                .collect();
+            return param_layers.collect();
         }
         let input = Self::whole_input(params);
         let mut layers: Vec<LayerDependency> = match self.pre_render(params, input, None) {
@@ -2518,12 +2632,15 @@ impl Effect for AexEffect {
             }
         };
         layers.extend(param_layers);
-        layers.extend(
-            self.ahead_times(params)
-                .into_iter()
-                .filter_map(|t| Self::before_at(params, t)),
-        );
         layers
+    }
+
+    /// Frames it renders ahead ([`Self::render_ahead`]) with this one.
+    fn starts_ahead(&self, params: &EffectParams<'_>) -> Vec<(Time, LayerDependency)> {
+        let times = self.ahead_times(params).into_iter();
+        times
+            .filter_map(|t| Some((t, Self::before_at(params, t)?)))
+            .collect()
     }
 
     /// Where to evaluate the expressions of its parameters (in layer time)
@@ -2548,11 +2665,6 @@ impl Effect for AexEffect {
         times.dedup();
         times.truncate(MOST_VALUE_TIMES);
         times
-    }
-
-    /// The parameters at the times rendered ahead.
-    fn parameter_sample_times(&self, params: &EffectParams<'_>) -> Vec<Time> {
-        self.ahead_times(params)
     }
 
     /// What of its input a SmartFX plug-in checks out for `output`
@@ -2689,6 +2801,27 @@ mod tests {
         assert_eq!(runner_charge(frame(64, 64)), 64 << 20);
         assert_eq!(ahead_budget_for(None), gb);
         assert!(ahead_budget() > 0);
+    }
+
+    /// More runners only as long as 3 GB stay free, and all together hold no
+    /// more than their share.
+    #[test]
+    fn there_is_room_for_as_many_runners_as_the_memory_allows() {
+        let (mb, gb) = (1u64 << 20, 1u64 << 30);
+        // 16 GB: 2 GB for runners. Deep Glow 2 at 4K holds 1170 MB: its own
+        // is all there is room for; S_Glow's 590 MB leave room for two more.
+        let room = |each, free, held| room_for(each, Some(free), held, 2 * gb, 0);
+        assert_eq!(room(1170 * mb, 8 * gb, 1170 * mb), 0);
+        assert_eq!(room(590 * mb, 8 * gb, 590 * mb), 2);
+        assert_eq!(room(64 * mb, 8 * gb, 34 * mb), 31);
+        // Little is free.
+        assert_eq!(room(64 * mb, 3 * gb + 200 * mb, 34 * mb), 3);
+        assert_eq!(room(64 * mb, 2 * gb, 34 * mb), 0);
+        // The system does not tell.
+        assert_eq!(room_for(590 * mb, None, 0, 2 * gb, 0), 3);
+        // The first two are only for the system's memory to allow.
+        let few = |free| room_for(1170 * mb, Some(free), 1170 * mb, 2 * gb, 2);
+        assert_eq!([few(8 * gb), few(5 * gb), few(4 * gb)], [2, 1, 0]);
     }
 
     /// A plug-in starts only as many runners to render ahead as the memory
