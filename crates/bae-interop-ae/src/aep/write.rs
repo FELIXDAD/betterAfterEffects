@@ -74,6 +74,25 @@ impl Chunks {
     fn text(&mut self, s: &str) {
         self.leaf(b"Utf8", s.as_bytes());
     }
+    /// The expression of the property whose `tdbs` this is, its `tdb4`
+    /// already in it: byte 120 there says it has one, 119 that it is
+    /// turned off.
+    fn expression(&mut self, a: &AttrSpec) {
+        let Some(e) = &a.expression else {
+            return;
+        };
+        let mut at = 0;
+        while let Some(&[t, d, b, n, a, x, y, z]) = self.0[at..].first_chunk() {
+            let size = u32::from_be_bytes([a, x, y, z]) as usize;
+            if [t, d, b, n] == *b"tdb4" {
+                self.0[at + 8 + 119] = u8::from(!e.enabled);
+                self.0[at + 8 + 120] = 1;
+                break;
+            }
+            at += 8 + size.next_multiple_of(2);
+        }
+        self.text(&e.source);
+    }
     fn view(&mut self) {
         self.number(b"fvdv", 3);
         self.leaf(b"fiop", &[0]);

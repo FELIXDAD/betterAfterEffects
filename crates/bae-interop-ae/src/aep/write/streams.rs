@@ -500,6 +500,7 @@ impl Chunks {
             debug_assert_eq!(&tdbs.0[..4], b"tdsb");
             tdbs.0[8] |= 1;
         }
+        tdbs.expression(a);
         let mut stream = Self::default();
         stream.list(b"tdbs", tdbs);
         stream.list(b"omks", shapes);

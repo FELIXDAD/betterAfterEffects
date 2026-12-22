@@ -1743,10 +1743,10 @@ fn source_text(
 ) -> Option<AttrSpec> {
     const MN: &str = "ADBE Text Document";
     let raw = btds.list_child(b"tdbs").map(raw_prop);
-    let mut spec = AttrSpec::default();
-    if let Some(e) = raw.as_ref().and_then(|r| r.expression.clone()) {
-        spec.expression = Some(Expression::new(e));
-    }
+    let mut spec = AttrSpec {
+        expression: raw.as_ref().and_then(|r| r.expression.clone()),
+        ..Default::default()
+    };
     let (docs, notes) = match btds
         .list_child(b"btdk")
         .ok_or("no text data")
@@ -2524,10 +2524,10 @@ fn split_property(
     report: &mut Vec<ReportItem>,
 ) -> Option<AttrSpec> {
     let raw = raw_prop(tdbs);
-    let mut spec = AttrSpec::default();
-    if let Some(e) = &raw.expression {
-        spec.expression = Some(Expression::new(e.clone()));
-    }
+    let mut spec = AttrSpec {
+        expression: raw.expression.clone(),
+        ..Default::default()
+    };
     let count = raw
         .keys
         .map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
@@ -3646,7 +3646,7 @@ struct RawProp<'a> {
     keys: Option<(&'a [u8], &'a [u8])>,
     /// Orientation keys' values (`otda`, three doubles each).
     orientation: Vec<&'a [u8]>,
-    expression: Option<String>,
+    expression: Option<Expression>,
     /// Constrain Proportions off ([`unlinked`]).
     unlinked: bool,
 }
@@ -3697,14 +3697,20 @@ fn raw_prop<'a>(c: &'a Chunk<'a>) -> RawProp<'a> {
                 .collect()
         })
         .unwrap_or_default();
+    let tdb4 = tdbs.child(b"tdb4").map(|t| t.data);
     let expression = tdbs
         .children
         .iter()
         .filter(|k| k.is(b"Utf8"))
-        .map(|k| String::from_utf8_lossy(k.data).into_owned())
-        .find(|s| !s.is_empty() && s != "-_0_/-");
+        .map(|k| String::from_utf8_lossy(k.data))
+        .find(|s| !s.is_empty() && s != "-_0_/-")
+        .map(|source| Expression {
+            source: source.into_owned(),
+            // The switch beside it in the Timeline.
+            enabled: tdb4.is_none_or(|t| t.get(119) != Some(&1)),
+        });
     RawProp {
-        tdb4: tdbs.child(b"tdb4").map(|t| t.data),
+        tdb4,
         cdat: tdbs.child(b"cdat").map(|t| t.data),
         keys,
         orientation,
@@ -3777,10 +3783,10 @@ impl RawProp<'_> {
                 _ => Value::FloatList(v),
             }
         };
-        let mut spec = AttrSpec::default();
-        if let Some(e) = &self.expression {
-            spec.expression = Some(Expression::new(e.clone()));
-        }
+        let mut spec = AttrSpec {
+            expression: self.expression.clone(),
+            ..Default::default()
+        };
         let count = self
             .keys
             .map_or(0, |(h, _)| Fields(h).u32(8).unwrap_or(0) as usize);
