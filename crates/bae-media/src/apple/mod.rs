@@ -188,7 +188,17 @@ impl MediaFormat for AvFoundationFormat {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        Ok(Box::new(AvSource::open(path)?))
+        Ok(Box::new(AvSource::open_checked(path)?))
+    }
+
+    fn open_for_library(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        let mut source = AvSource::open_checked(path)?;
+        // A source kept just for metadata must not retain the probe's
+        // VideoToolbox session or output surfaces outside the decoder budget.
+        source.cancel_reader();
+        source.seeked = None;
+        source.direct = Direct::Untried;
+        Ok(Box::new(source))
     }
 }
 
@@ -403,6 +413,22 @@ fn describe(desc: &CMFormatDescription, video: &mut VideoInfo) {
 }
 
 impl AvSource {
+    fn open_checked(path: &Path) -> Result<Self, MediaError> {
+        let mut source = AvSource::open(path)?;
+        // A track and its sample descriptions can be readable even when
+        // AVFoundation cannot produce pixels (e.g. DNxHR or CineForm).
+        // Probe the real output format. The source retains frame zero.
+        // SAFETY: the track is retained by the source.
+        if !unsafe { source.track.isDecodable() } {
+            return Err(MediaError::DecoderComponentRequired);
+        }
+        source.pixel_buffer(0).map_err(|error| {
+            tracing::debug!("AVFoundation could not decode the first frame: {error}");
+            MediaError::DecoderComponentRequired
+        })?;
+        Ok(source)
+    }
+
     /// Opens the first video track of `path`.
     pub fn open(path: &Path) -> Result<Self, MediaError> {
         let path_str = path
@@ -635,10 +661,7 @@ impl AvSource {
     /// Starts a new reader on frame `index` (single-frame range when
     /// scrubbing, open-ended for playback).
     fn start_reader(&mut self, index: i64, single: bool) -> Result<(), MediaError> {
-        if let Some(old) = self.reader.take() {
-            // SAFETY: cancelling an AVAssetReader is always allowed.
-            unsafe { old.reader.cancelReading() };
-        }
+        self.cancel_reader();
         let settings = self.output_settings();
         let range = self.frame_range(index, single);
         // SAFETY: plain AVFoundation calls with valid arguments.
@@ -1537,12 +1560,18 @@ impl MediaSource for AvSource {
     }
 }
 
-impl Drop for AvSource {
-    fn drop(&mut self) {
+impl AvSource {
+    fn cancel_reader(&mut self) {
         if let Some(reader) = self.reader.take() {
             // SAFETY: cancelling is always allowed.
             unsafe { reader.reader.cancelReading() };
         }
+    }
+}
+
+impl Drop for AvSource {
+    fn drop(&mut self) {
+        self.cancel_reader();
     }
 }
 

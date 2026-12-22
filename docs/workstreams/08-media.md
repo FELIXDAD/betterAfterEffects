@@ -260,7 +260,12 @@ Windows 5090，DXVA，release，3840×2160、30 fps、210 帧、GOP 60。每轮�
 | AVI、MXF、MTS、WMV、GIF | MJPEG、MPEG-2、H.264、WMV2、GIF 动画 | 可选组件 |
 | WAV、AIFF、MP3、M4A、FLAC | PCM、MP3、AAC、FLAC | 内置音频读入器 |
 | AAC、OGG、WMA | AAC、Vorbis、WMA2 | 内置读入器无法解码时由组件读取 |
+| MPG、VOB、FLV、DV、OGV | MPEG-1、MPEG-2、Sorenson Spark、DV（PAL 和 NTSC）、Theora | 可选组件 |
+| AVI、MKV、MOV | H.263、HuffYUV、Ut Video、MagicYUV、FFV1、Hap | 可选组件 |
+| WAV、W64、CAF、AC3、DTS、AMR、AWB、APE | A 律、μ 律、PCM、64 位浮点、AC-3、DTS、AMR-NB、AMR-WB、Monkey’s Audio | 内置读入器无法解码时由组件读取 |
 
 用开发机的 FFmpeg 运行 `python tools/media/generate-decoder-samples.py <新目录>`。将 `BAE_DECODER_SAMPLES` 指向该目录，`BAE_HOME` 指向装有组件的测试目录。运行 `cargo test -p bae-media --test decoder_component component_decodes_video_seeks_and_sound -- --ignored --nocapture` 检查顺序读、跳转和音轨。有显卡时可单独运行 `decoder_planes_match_cpu` 检查颜色转换。Apple ProRes RAW、ProRes RAW HQ 和 Blackmagic RAW 不在支持范围内。
+
+新增格式用另一个空目录生成，脚本加 `--additional`。需要带 AMR-NB、AMR-WB 编码的 FFmpeg。可用 `--hap-encoder` 指定支持 Hap 编码的 FFmpeg，`--ape-encoder` 指定 Monkey’s Audio 命令行编码器。将 `BAE_DECODER_SAMPLES` 切到新目录，运行 `cargo test -p bae-media --test decoder_component component_decodes_additional_formats -- --ignored --nocapture`。
 
 用同一脚本加 `--throughput` 生成 4K 29.97 帧样片。指定 `BAE_BENCH_VIDEO` 为视频路径，`BAE_BENCH_STREAMS` 为并发路数。`decoder_throughput` 中的 `multistream` 测预热后 20 秒的独立解码、颜色转换和提交等待，`random_access` 测顺序读取 80 帧及跳转 50 次。设置 `BAE_BENCH_SOFTWARE=1` 可单独检查软解跳转。

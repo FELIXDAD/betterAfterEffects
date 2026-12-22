@@ -115,14 +115,21 @@ impl AudioSource for MemoryAudio {
     }
 }
 
+/// Standalone audio extensions shared by the importer and native picker.
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "wav", "wave", "aif", "aiff", "aifc", "m4a", "mp3", "flac", "aac", "ogg", "wma", "ac3", "ape",
+    "w64", "caf", "dts", "amr", "awb", "oga", "opus",
+];
+
+pub fn is_audio_file(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| AUDIO_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e)))
+}
+
 /// Metadata for a standalone sound asset. Video containers use their picture
 /// decoder's metadata, including audio track information.
 pub fn file_info(path: &std::path::Path) -> Option<crate::MediaInfo> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    if !matches!(
-        ext.as_str(),
-        "wav" | "wave" | "aif" | "aiff" | "aifc" | "m4a" | "mp3" | "flac" | "aac" | "ogg" | "wma"
-    ) {
+    if !is_audio_file(path) {
         return None;
     }
     let audio = FileAudio::open(path).ok()?;
@@ -184,6 +191,14 @@ fn open_format(
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
 
+    // APE embeds the original RIFF header before the compressed packets.
+    // Symphonia otherwise probes that header and reads the packets as PCM.
+    if path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ape"))
+    {
+        return Err(MediaError::DecoderComponentRequired);
+    }
     let file = std::fs::File::open(path).map_err(|e| MediaError::io(path, e))?;
     let iso = path
         .extension()

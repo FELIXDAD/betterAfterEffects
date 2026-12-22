@@ -7,14 +7,17 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("output", type=Path)
 parser.add_argument("--throughput", action="store_true", help="generate the 4K performance clips instead")
+parser.add_argument("--additional", action="store_true", help="generate the additional demuxer and decoder samples")
+parser.add_argument("--hap-encoder", default="ffmpeg", help="FFmpeg build with the Hap encoder")
+parser.add_argument("--ape-encoder", default="mac", help="Monkey's Audio command-line encoder")
 args = parser.parse_args()
 out = args.output
 out.mkdir(parents=True, exist_ok=False)
 
 
-def encode(name, *args):
+def encode(name, *args, encoder="ffmpeg"):
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-n", *args, str(out / name)],
+        [encoder, "-nostdin", "-v", "error", "-n", *args, str(out / name)],
         check=True,
     )
 
@@ -57,6 +60,40 @@ def clip(name, codec, pixel, *opts, size="192x128", camera=False, audio=None):
     if codec == "libx265":
         opts = (*opts, "-x265-params", "log-level=error:pools=1:frame-threads=1")
     encode(name, *inputs, "-threads", "1", "-c:v", codec, "-pix_fmt", pixel, *opts)
+
+
+if args.additional:
+    clip("movie.mpg", "mpeg1video", "yuv420p")
+    clip("dvd.vob", "mpeg2video", "yuv420p", "-f", "vob")
+    clip("sorenson.flv", "flv", "yuv420p")
+    clip("pal.dv", "dvvideo", "yuv420p", size="720x576")
+    encode("ntsc.dv", "-f", "lavfi", "-i", "testsrc2=s=720x480:r=30000/1001:d=0.24",
+           "-threads", "1", "-c:v", "dvvideo", "-pix_fmt", "yuv411p")
+    clip("h263.avi", "h263", "yuv420p", size="176x144")
+    clip("theora.ogv", "libtheora", "yuv420p")
+    clip("ffv1.mkv", "ffv1", "yuva444p10le")
+    clip("lossless.avi", "huffyuv", "yuv422p")
+    clip("utvideo.avi", "utvideo", "yuv422p")
+    clip("magicyuv.avi", "magicyuv", "yuv422p")
+    encode("hap.mov", "-f", "lavfi", "-i", "testsrc2=s=192x128:r=25:d=0.24",
+           "-threads", "1", "-c:v", "hap", "-pix_fmt", "rgba", encoder=args.hap_encoder)
+    for name, codec in [
+        ("alaw.wav", "pcm_alaw"), ("mulaw.wav", "pcm_mulaw"),
+        ("float.caf", "pcm_f64le"), ("pcm.w64", "pcm_s16le"),
+        ("dolby.ac3", "ac3"), ("surround.dts", "dca"),
+        ("narrow.amr", "libopencore_amrnb"), ("wide.awb", "libvo_amrwbenc"),
+    ]:
+        opts = []
+        if codec == "dca":
+            opts = ["-strict", "experimental", "-ac", "2"]
+        elif name.endswith((".amr", ".awb")):
+            opts = ["-ar", "8000" if name.endswith(".amr") else "16000", "-f", "amr"]
+        encode("tone-" + name, *tone(880), "-c:a", codec, *opts)
+    encode("input.wav", *tone(880), "-c:a", "pcm_s16le")
+    subprocess.run([args.ape_encoder, str(out / "input.wav"),
+                    str(out / "tone-lossless.ape"), "-c2000"], check=True)
+    (out / "input.wav").unlink()
+    raise SystemExit
 
 
 for codec in ("libx264", "libx265"):

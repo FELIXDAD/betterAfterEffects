@@ -16,6 +16,9 @@ fn samples() -> PathBuf {
 
 fn check_audio(path: &Path) {
     let mut reader = FileAudio::open(path).unwrap();
+    if path.extension().is_some_and(|e| e == "ape") {
+        assert_eq!(reader.info().codec, "ape");
+    }
     let samples = reader.read(0, 2048).unwrap();
     assert!(samples.samples.iter().any(|s| s.abs() > 0.01), "{path:?}");
 }
@@ -23,7 +26,16 @@ fn check_audio(path: &Path) {
 #[test]
 #[ignore = "uses the locally generated codec matrix and an offline component"]
 fn component_decodes_video_seeks_and_sound() {
-    let root = samples();
+    check_samples(samples(), (31, 8));
+}
+
+#[test]
+#[ignore = "requires the additional decoder samples"]
+fn component_decodes_additional_formats() {
+    check_samples(samples(), (12, 9));
+}
+
+fn check_samples(root: PathBuf, expected: (usize, usize)) {
     #[cfg(windows)]
     bae_media::media_foundation::set_hardware_decoding(false);
     let formats = MediaFormats::builtin();
@@ -31,7 +43,8 @@ fn component_decodes_video_seeks_and_sound() {
     for file in std::fs::read_dir(root).unwrap() {
         let path = file.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap();
-        if name.starts_with("tone.") {
+        if name.starts_with("tone.") || name.starts_with("tone-") {
+            assert!(bae_media::audio::file_info(&path).is_some(), "{name}");
             check_audio(&path);
             sounds += 1;
             continue;
@@ -70,7 +83,7 @@ fn component_decodes_video_seeks_and_sound() {
         }
         pictures += 1;
     }
-    assert_eq!((pictures, sounds), (31, 8));
+    assert_eq!((pictures, sounds), expected);
 }
 
 #[test]
@@ -105,5 +118,29 @@ fn decoder_planes_match_cpu() {
             }
         }
         assert!(peak < 0.003, "{name} max error {peak}");
+    }
+}
+
+#[test]
+#[ignore = "requires generated samples; run with or without the component"]
+fn movie_decoder_selection_at_open() {
+    let root = PathBuf::from(std::env::var_os("BAE_DECODER_SAMPLES").unwrap());
+    let formats = MediaFormats::builtin();
+    for name in ["cfhd.mov", "dnxhd.mov", "dnxhr.mov", "av1.mkv", "anim.gif"] {
+        let result = formats.open(&root.join(name), &OpenOptions::default());
+        if !component::installed() && result.is_err() {
+            assert!(
+                matches!(result, Err(bae_media::MediaError::DecoderComponentRequired)),
+                "{name}"
+            );
+            continue;
+        }
+        let mut source = result.unwrap_or_else(|e| panic!("{name}: {e}"));
+        println!("{name} via {}", source.info().format);
+        for index in [0, 1, 4, 0] {
+            source
+                .decode_cpu(&FrameRequest::new(index))
+                .unwrap_or_else(|e| panic!("{name} frame {index}: {e}"));
+        }
     }
 }

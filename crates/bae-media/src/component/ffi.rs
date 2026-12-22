@@ -13,6 +13,8 @@ pub type Text = *const c_char;
 pub const EOF: i32 = -541478725;
 pub const NOPTS: i64 = i64::MIN;
 pub const CUDA: i32 = 117;
+pub const VIDEOTOOLBOX: i32 = 157;
+pub const HWDEVICE_VIDEOTOOLBOX: i32 = 6;
 pub const EAGAIN: i32 = if cfg!(target_vendor = "apple") {
     -35
 } else {
@@ -265,6 +267,7 @@ api! {
     codec: "avcodec", 62, avcodec_version {
         avcodec_get_name(i32) -> Text;
         avcodec_find_decoder(i32) -> Ptr;
+        avcodec_find_decoder_by_name(Text) -> Ptr;
         avcodec_alloc_context3(Ptr) -> *mut Codec;
         avcodec_parameters_to_context(*mut Codec, *const Params) -> i32;
         avcodec_open2(*mut Codec, Ptr, *mut Ptr) -> i32;

@@ -19,7 +19,7 @@ pub fn descriptor(api: &'static Api, format: i32) -> Result<&'static Pixel, Medi
     let d = unsafe { (api.av_pix_fmt_desc_get)(format).as_ref() }.ok_or_else(invalid)?;
     if !(1..=4).contains(&d.count)
         || d.flags & (2 | 4 | 8 | 512) != 0
-        || d.horizontal > 1
+        || d.horizontal > 2
         || d.vertical > 1
     {
         return Err(invalid());
@@ -239,8 +239,10 @@ impl<'a> Picture<'a> {
                         let at = |col| {
                             read(i, col, a as usize) * wa + read(i, col, b as usize) * (1. - wa)
                         };
-                        if self.sub[0] == 2 && x % 2 == 1 {
-                            (at(cell) + at((cell + 1).min(cw - 1))) * 0.5
+                        let offset = x % self.sub[0] as usize;
+                        if offset != 0 {
+                            let f = offset as f32 / self.sub[0] as f32;
+                            at(cell) * (1. - f) + at((cell + 1).min(cw - 1)) * f
                         } else {
                             at(cell)
                         }

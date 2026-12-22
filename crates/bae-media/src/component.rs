@@ -34,20 +34,14 @@ pub fn installed() -> bool {
 }
 
 const MOVIES: &[&str] = &[
-    "mp4", "mov", "m4v", "mkv", "avi", "webm", "wmv", "mxf", "mts", "m2ts", "ts", "gif",
+    "mp4", "mov", "m4v", "qt", "3gp", "mkv", "avi", "webm", "wmv", "mxf", "mts", "m2ts", "ts",
+    "gif", "mpg", "mpeg", "vob", "m1v", "m2v", "flv", "dv", "dif", "h263", "263", "ogv",
 ];
 pub(crate) fn supports(path: &Path) -> bool {
-    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-        MOVIES
-            .iter()
-            .chain(
-                [
-                    "mp3", "wav", "aac", "m4a", "flac", "ogg", "wma", "aiff", "aif",
-                ]
-                .iter(),
-            )
-            .any(|s| s.eq_ignore_ascii_case(e))
-    })
+    crate::audio::is_audio_file(path)
+        || path
+            .extension()
+            .is_some_and(|ext| MOVIES.iter().any(|s| ext.eq_ignore_ascii_case(s)))
 }
 fn dimensions(path: &Path, w: i32, h: i32) -> Result<(u32, u32), MediaError> {
     if !(1..=32768).contains(&w)
@@ -137,7 +131,7 @@ impl MediaFormat for Movies {
         #[cfg(windows)]
         let try_hw = crate::media_foundation::hardware_enabled();
         #[cfg(not(windows))]
-        let try_hw = false;
+        let try_hw = cfg!(target_os = "macos");
         let reader = Reader::open(path, 0, try_hw, cancel)?;
         let info = metadata(&reader)?;
         let orientation = crate::mp4::read_moov(path)
@@ -172,10 +166,10 @@ impl Movie {
         img: &'a mut reader::Image,
     ) -> Result<pixels::Picture<'a>, MediaError> {
         crate::timing::note_decoder(
-            if img.frame().format == ffi::CUDA {
-                "FFmpeg NVDEC readback"
-            } else {
-                "FFmpeg software"
+            match img.frame().format {
+                ffi::CUDA => "FFmpeg NVDEC readback",
+                ffi::VIDEOTOOLBOX => "FFmpeg VideoToolbox",
+                _ => "FFmpeg software",
             }
             .into(),
         );

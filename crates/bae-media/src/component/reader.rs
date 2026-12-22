@@ -45,12 +45,15 @@ unsafe extern "C" fn interrupt(opaque: Ptr) -> i32 {
     // SAFETY: the Arc outlives the input context.
     i32::from(unsafe { &*opaque.cast::<AtomicBool>() }.load(Ordering::Relaxed))
 }
-unsafe extern "C" fn cuda_format(_ctx: *mut Codec, mut formats: *const i32) -> i32 {
+unsafe extern "C" fn hardware_format<const PIXEL: i32>(
+    _ctx: *mut Codec,
+    mut formats: *const i32,
+) -> i32 {
     // SAFETY: AVCodecContext.get_format receives an AV_PIX_FMT_NONE terminated list.
     unsafe {
         while *formats != -1 {
-            if *formats == CUDA {
-                return CUDA;
+            if *formats == PIXEL {
+                return PIXEL;
             }
             formats = formats.add(1);
         }
@@ -106,9 +109,11 @@ impl Reader {
                 draining: false,
                 transport_keys: (kind == 0
                     && path.extension().and_then(|s| s.to_str()).is_some_and(|e| {
-                        ["ts", "mts", "m2ts"]
-                            .iter()
-                            .any(|s| s.eq_ignore_ascii_case(e))
+                        [
+                            "ts", "mts", "m2ts", "mpg", "mpeg", "vob", "m1v", "m2v", "h263", "263",
+                        ]
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case(e))
                     }))
                 .then(Default::default),
                 cancel,
@@ -124,7 +129,7 @@ impl Reader {
                 opaque: Arc::as_ptr(&r.cancel).cast_mut().cast(),
             };
             let mut options = null_mut();
-            let containers = c"mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpegts,mxf,gif,ogg,aac,wav,aiff,flac,mp3";
+            let containers = c"mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,asf,mpegts,mxf,gif,ogg,aac,wav,aiff,flac,mp3,mpeg,mpegvideo,flv,dv,h263,ac3,ape,w64,caf,dts,amr";
             for (name, value) in [
                 (c"protocol_whitelist", c"file"),
                 (c"format_whitelist", containers),
@@ -168,9 +173,31 @@ impl Reader {
         // context before publishing it to the decode loop.
         unsafe {
             let p = &*params;
-            let decoder = (api.avcodec_find_decoder)(p.id);
-            if self.prefer_hardware
-                && self.name(p) == "h264"
+            let name = self.name(p);
+            // The native AV1 decoder drives FFmpeg hardware accelerators.
+            // Select dav1d explicitly for CPU decoding, including a retry
+            // after the hardware session failed on this stream.
+            #[cfg(target_os = "macos")]
+            let vt = self.prefer_hardware
+                && name == "av1"
+                && objc2_video_toolbox::VTIsHardwareDecodeSupported(
+                    objc2_core_media::kCMVideoCodecType_AV1,
+                );
+            #[cfg(not(target_os = "macos"))]
+            let vt = false;
+            let decoder = if name == "av1" {
+                self.hardware = vt;
+                let name = if vt { c"av1" } else { c"libdav1d" };
+                (api.avcodec_find_decoder_by_name)(name.as_ptr())
+            } else {
+                (api.avcodec_find_decoder)(p.id)
+            };
+            if decoder.is_null() {
+                return Err(MediaError::Unsupported(name));
+            }
+            if cfg!(windows)
+                && self.prefer_hardware
+                && name == "h264"
                 && super::pixels::descriptor(api, p.format).is_ok_and(|v| v.horizontal == 1)
             {
                 self.lease = super::admission::Lease::acquire(api, p);
@@ -192,7 +219,17 @@ impl Reader {
                             "CUDA device reference failed",
                         ));
                     }
-                    (*codec).get_format = cuda_format;
+                    (*codec).get_format = hardware_format::<CUDA>;
+                } else if vt {
+                    (*codec).threads = 1;
+                    self.check((api.av_hwdevice_ctx_create)(
+                        &mut (*codec).device,
+                        HWDEVICE_VIDEOTOOLBOX,
+                        null(),
+                        null_mut(),
+                        0,
+                    ))?;
+                    (*codec).get_format = hardware_format::<VIDEOTOOLBOX>;
                 } else {
                     (*codec).threads =
                         std::thread::available_parallelism().map_or(2, |n| n.get().min(8) as i32);
@@ -278,7 +315,7 @@ impl Reader {
         let stamp = self
             .start()
             .saturating_add((seconds / self.stream().time_base.seconds()).round() as i64);
-        // MPEG-TS has no container index. Its timestamp search can land on
+        // Unindexed program and transport streams can seek to
         // a non-sync PES. Use known key packet offsets (or the stream head),
         // and extend the index as packets are consumed.
         let (stream, target, flags) = if let Some(keys) = &self.transport_keys {
@@ -386,9 +423,9 @@ impl Image {
         unsafe { &*self.frame }
     }
     pub fn download(&mut self) -> Result<(), MediaError> {
-        if self.frame().format == CUDA {
+        if matches!(self.frame().format, CUDA | VIDEOTOOLBOX) {
             let _timer = crate::timing::Timed::new(crate::timing::Stage::Readback);
-            // SAFETY: the device frame and its CUDA context are retained for
+            // SAFETY: the device frame and its device context are retained for
             // the transfer. The new CPU frame replaces it only after success.
             unsafe {
                 let mut cpu = (self.api.av_frame_alloc)();
@@ -403,7 +440,7 @@ impl Image {
                 if code < 0 {
                     return Err(MediaError::Platform {
                         framework: "FFmpeg",
-                        message: format!("CUDA download failed ({code})"),
+                        message: format!("hardware frame transfer failed ({code})"),
                     });
                 }
             }

@@ -314,12 +314,7 @@ fn probe_file(
     };
     let info = match bae_media::audio::file_info(path) {
         Some(info) => Ok(info),
-        None if path.extension().is_some_and(|ext| {
-            ["ogg", "wma", "aac"]
-                .iter()
-                .any(|e| ext.eq_ignore_ascii_case(e))
-        }) && !bae_media::component::installed() =>
-        {
+        None if bae_media::audio::is_audio_file(path) && !bae_media::component::installed() => {
             Err(bae_media::MediaError::DecoderComponentRequired)
         }
         None => formats()
@@ -1287,6 +1282,44 @@ mod tests {
         assert_eq!(result.needs_decoder, !available);
         assert_eq!(result.files.len(), 1 + usize::from(available));
         assert_eq!(result.failed.len(), usize::from(!available));
+    }
+
+    #[test]
+    #[ignore = "requires the additional decoder samples and the offline component"]
+    fn component_import_probes_added_movie_and_audio_extensions() {
+        let root = PathBuf::from(std::env::var_os("BAE_DECODER_SAMPLES").unwrap());
+        let paths = [
+            "movie.mpg",
+            "dvd.vob",
+            "sorenson.flv",
+            "pal.dv",
+            "ntsc.dv",
+            "theora.ogv",
+            "tone-dolby.ac3",
+            "tone-lossless.ape",
+            "tone-pcm.w64",
+            "tone-float.caf",
+            "tone-surround.dts",
+            "tone-narrow.amr",
+            "tone-wide.awb",
+        ]
+        .map(|name| root.join(name));
+        let result = probe(&paths, &ImportDefaults::default());
+        assert!(result.failed.is_empty(), "{:?}", result.failed);
+        assert!(!result.needs_decoder);
+        assert_eq!(result.files.len(), paths.len());
+        for (i, file) in result.files.iter().enumerate() {
+            assert_eq!(
+                file.attrs.get("has_video"),
+                Some(&bae_model::Value::Bool(i < 6))
+            );
+            if i >= 6 {
+                assert_eq!(
+                    file.attrs.get("has_audio"),
+                    Some(&bae_model::Value::Bool(true))
+                );
+            }
+        }
     }
 
     #[test]
