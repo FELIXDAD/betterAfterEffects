@@ -415,3 +415,66 @@ fn recording_moves_all_selected_pins() {
         );
     }
 }
+
+/// With the Overlap tool the layer's outline shows where it rests, and what
+/// the pins reach; with the Position tool it does not.
+#[test]
+fn the_overlap_tool_shows_the_outline_at_rest() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    let r = h.click(320.0, 180.0, Modifiers::NONE);
+    h.apply(&r);
+    // Moved away, 150 px to the right.
+    h.drag_to((320.0, 180.0), (470.0, 180.0), Modifiers::NONE);
+    let r = h.release((470.0, 180.0), Modifiers::NONE);
+    h.apply(&r);
+    let left = h.screen(217.0, 180.0).x;
+    let reaches_left = |h: &mut H| {
+        let grey = egui::Color32::from_gray(170);
+        h.frame(Vec::new(), Modifiers::NONE);
+        h.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::LineSegment { points, stroke } => {
+                stroke.color == grey && points.iter().any(|p| (p.x - left).abs() < 2.0)
+            }
+            _ => false,
+        })
+    };
+    assert!(!reaches_left(&mut h));
+    h.tools().lock().set(Tool::PuppetOverlap);
+    assert!(reaches_left(&mut h), "the outline where the layer rests");
+}
+
+/// With the Selection tool the pins show while the Puppet effect or a pin is
+/// selected, not for the layer alone.
+#[test]
+fn pins_show_with_other_tools_while_the_effect_is_selected() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    let r = h.click(320.0, 180.0, Modifiers::NONE);
+    h.apply(&r);
+    let effect = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    let pin = bae_motion::puppet::pins_of(&h.stage, &effect)[0].clone();
+    h.tools().lock().set(Tool::Selection);
+    let at = h.screen(320.0, 180.0);
+    let shown = |h: &mut H| {
+        h.frame(Vec::new(), Modifiers::NONE);
+        h.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::Circle(c) => {
+                c.center.distance(at) < 1.0
+                    && c.stroke.color == egui::Color32::from_rgb(250, 215, 40)
+            }
+            _ => false,
+        })
+    };
+    assert!(!shown(&mut h), "for the layer alone");
+    for row in [&effect, &pin] {
+        h.session().lock().selected_groups = vec![format!("{solid}#{row}")];
+        assert!(shown(&mut h), "{row}");
+    }
+}
