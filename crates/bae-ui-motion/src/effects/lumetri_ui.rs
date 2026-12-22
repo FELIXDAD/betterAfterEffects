@@ -8,7 +8,7 @@ use bae_model::Value;
 use bae_ui::a11y::Accessible as _;
 use bae_ui::theme::{self, color};
 use bae_ui::tr;
-use egui::epaint::{Mesh, Vertex, WHITE_UV};
+use egui::epaint::{Vertex, WHITE_UV};
 use egui::{Color32, Id, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
 /// Parameters with a control area under their row.
@@ -160,7 +160,7 @@ fn wheel(ui: &Ui, id: Id, center: Pos2, radius: f32, value: Option<&Value>, labe
     let inner = radius * 0.62;
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        let mut mesh = Mesh::default();
+        let mut mesh = theme::true_color_mesh(painter.ctx());
         let steps = 96;
         for i in 0..=steps {
             let hue = i as f64 / steps as f64;
@@ -520,7 +520,7 @@ fn hsl_sliders(ui: &mut Ui, id: Id, read: &dyn Fn(u32) -> Option<Value>) -> Vec<
             theme::body(),
             color::TEXT,
         );
-        let mut mesh = Mesh::default();
+        let mut mesh = theme::true_color_mesh(painter.ctx());
         let steps = 30;
         for i in 0..=steps {
             let t = i as f64 / steps as f64;
