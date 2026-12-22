@@ -1551,6 +1551,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
   - Baseline of vertical text = centre axis of the characters (the type-tool pointer's line marks it). Leading advances columns to the left; paragraph alignment Left/Center/Right maps to Top/Center/Bottom; indents left/right map to top/bottom.
   - Paragraph box: columns wrap at the box height; overflow at the left edge.
   - Animators: Position x/y stay in layer axes (not rotated with the flow, UNVERIFIED); Tracking adds space along the column.
+  - Where characters stand (AE 26.2.1, `sourceRectAtTime`): upright ones are centred on the column; a sideways letter's baseline is half its font's capital height (`H`) to the left of the centre. An upright letter of a font without vertical metrics has its baseline 0.5 em plus that half height below the top of its cell. The first column of a box is `d` height − half `H` height of its largest font from the right edge; a column (the first one too) shows only while 0.45 of the `d` height fits to the left of its centre. Horizontal Scale is the screen's horizontal one and Vertical Scale the screen's vertical one, for sideways letters too; Vertical Scale changes the advance along the column, not Tracking. Tate-chu-yoko keeps the width of its characters however many they are.
 - **Priority:** P2 — vertical text is occasional for Chinese users.
 - **Owner:** bae-text
 - **Notes:** Scripting `lineOrientation` (24.2), `baselineDirection` (24.0). Not in Lottie.
@@ -1560,7 +1561,7 @@ offset(line 0) = 0;  offset(line k) = offset(line k-1) + lineSpacing(line k)    
 - **What it does:** Sets a short run of horizontal characters (e.g. 2-digit numbers) upright as one block within a vertical line.
 - **Exact semantics:**
   - Character panel menu > Tate-Chuu-Yoko toggles it for the selected characters; scripting `baselineDirection = BASELINE_VERTICAL_CROSS_STREAM` (AE 24.0).
-  - The run is laid out horizontally, centred on the column axis, occupying one em of column advance (compressed horizontally if wider than 1 em, UNVERIFIED: AE scales it to fit; Adobe calls this kumimoji / renmoji).
+  - The run is laid out horizontally, centred on the column axis, occupying one em of column advance (at its own width, also when wider than 1 em: AE 26.2.1).
   - The run remains editable and stylable; for animators each character remains a separate unit (UNVERIFIED).
 - **Priority:** P2
 - **Owner:** bae-text

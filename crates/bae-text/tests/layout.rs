@@ -549,3 +549,414 @@ fn postscript_outlines_are_as_large_as_in_ae() {
         );
     }
 }
+
+/// Vertical text stands where AE 26.2.1 puts it: `sourceRectAtTime` at 1000
+/// pixels, point text at the origin and paragraph text in a box 3000 × 3500
+/// around it. Sideways letters have the middle of their capitals on the
+/// column's centre, the first column's ascenders touch the box, combined
+/// digits keep their width, and Horizontal and Vertical Scale are the
+/// screen's.
+#[test]
+fn vertical_text_stands_where_ae_puts_it() {
+    use bae_model::BaselineDirection::{Default as Sideways, TateChuYoko, UprightRoman};
+    const ARIAL: &str = "ArialMT";
+    const TIMES: &str = "TimesNewRomanPSMT";
+    const HEITI: &str = "STHeitiSC-Medium";
+    const HIRAGINO: &str = "HiraginoSansGB-W3";
+    /// Horizontal and Vertical Scale, Tracking.
+    const PLAIN: [f64; 3] = [100.0, 100.0, 0.0];
+    let mut fonts = FontSystem::new();
+    let mut failed = Vec::new();
+    for (font, text, direction, [h, v, tracking], boxed, want) in [
+        (
+            ARIAL,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-357.99, 80.08, 715.82, 561.52],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            PLAIN,
+            false,
+            [-357.99, 80.08, 715.82, 1283.69],
+        ),
+        (
+            ARIAL,
+            "g",
+            Sideways,
+            PLAIN,
+            false,
+            [-568.44, 32.23, 740.72, 457.03],
+        ),
+        (
+            TIMES,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-331.50, 17.09, 662.11, 684.57],
+        ),
+        (
+            HIRAGINO,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-376.95, 77.55, 765.38, 628.42],
+        ),
+        (
+            HEITI,
+            "H",
+            Sideways,
+            PLAIN,
+            false,
+            [-336.00, 79.00, 732.00, 524.00],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 745.00, 908.00],
+        ),
+        (
+            HIRAGINO,
+            "中",
+            Sideways,
+            PLAIN,
+            false,
+            [-394.26, 40.09, 795.59, 912.42],
+        ),
+        (
+            HEITI,
+            "中H",
+            Sideways,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 769.00, 1552.02],
+        ),
+        (
+            HEITI,
+            "中12中",
+            Sideways,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 787.00, 3016.00],
+        ),
+        // Paragraph text.
+        (
+            ARIAL,
+            "H",
+            Sideways,
+            PLAIN,
+            true,
+            [784.01, -1669.92, 715.82, 561.52],
+        ),
+        (
+            TIMES,
+            "H",
+            Sideways,
+            PLAIN,
+            true,
+            [805.01, -1732.91, 662.11, 684.57],
+        ),
+        (
+            HIRAGINO,
+            "H",
+            Sideways,
+            PLAIN,
+            true,
+            [740.05, -1672.45, 765.38, 628.42],
+        ),
+        (
+            HIRAGINO,
+            "中",
+            Sideways,
+            PLAIN,
+            true,
+            [722.75, -1709.91, 795.59, 912.42],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            PLAIN,
+            true,
+            [713.00, -1699.01, 745.00, 908.00],
+        ),
+        (
+            HEITI,
+            "中H",
+            Sideways,
+            PLAIN,
+            true,
+            [713.00, -1699.01, 769.00, 1552.02],
+        ),
+        (
+            ARIAL,
+            "H\rH",
+            Sideways,
+            PLAIN,
+            true,
+            [-415.99, -1669.92, 1915.82, 561.52],
+        ),
+        (
+            HEITI,
+            "中\r中",
+            Sideways,
+            PLAIN,
+            true,
+            [-487.00, -1699.01, 1945.00, 908.00],
+        ),
+        // Horizontal Scale, Vertical Scale, Tracking.
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            false,
+            [-179.00, 80.08, 357.91, 1283.69],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [100.0, 50.0, 0.0],
+            false,
+            [-357.99, 40.04, 715.82, 641.85],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [100.0, 50.0, 200.0],
+            false,
+            [-357.99, 40.04, 715.82, 841.85],
+        ),
+        (
+            ARIAL,
+            "HH",
+            Sideways,
+            [50.0, 100.0, 200.0],
+            false,
+            [-179.00, 80.08, 357.91, 1383.69],
+        ),
+        (
+            HEITI,
+            "中中",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            false,
+            [-186.50, 50.99, 372.50, 1908.00],
+        ),
+        (
+            HEITI,
+            "中中",
+            Sideways,
+            [100.0, 50.0, 0.0],
+            false,
+            [-373.00, 25.49, 745.00, 954.00],
+        ),
+        (
+            HEITI,
+            "中中",
+            Sideways,
+            [100.0, 50.0, 200.0],
+            false,
+            [-373.00, 25.49, 745.00, 1154.00],
+        ),
+        (
+            ARIAL,
+            "H",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            true,
+            [963.01, -1669.92, 357.91, 561.52],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            [50.0, 100.0, 0.0],
+            true,
+            [899.50, -1699.01, 372.50, 908.00],
+        ),
+        (
+            HEITI,
+            "中",
+            Sideways,
+            [100.0, 50.0, 0.0],
+            true,
+            [713.00, -1724.51, 745.00, 454.00],
+        ),
+        // Standard Vertical Roman Alignment off, and Tate-Chu-Yoko.
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            PLAIN,
+            false,
+            [-281.01, 142.32, 561.52, 1715.82],
+        ),
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            [50.0, 100.0, 0.0],
+            false,
+            [-140.50, 142.32, 280.76, 1715.82],
+        ),
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            [100.0, 50.0, 0.0],
+            false,
+            [-281.01, 71.16, 561.52, 857.91],
+        ),
+        (
+            ARIAL,
+            "HH",
+            UprightRoman,
+            PLAIN,
+            true,
+            [861.00, -1607.68, 561.52, 1715.82],
+        ),
+        (
+            HEITI,
+            "中H",
+            UprightRoman,
+            PLAIN,
+            false,
+            [-373.00, 50.99, 745.00, 1749.00],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            PLAIN,
+            false,
+            [-447.27, 139.40, 950.68, 718.75],
+        ),
+        (
+            ARIAL,
+            "1234",
+            TateChuYoko,
+            PLAIN,
+            false,
+            [-1003.42, 139.40, 2067.38, 731.45],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            [50.0, 100.0, 0.0],
+            false,
+            [-223.63, 139.40, 475.34, 718.75],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            [100.0, 50.0, 0.0],
+            false,
+            [-447.27, 69.70, 950.68, 359.38],
+        ),
+        (
+            ARIAL,
+            "12",
+            TateChuYoko,
+            PLAIN,
+            true,
+            [694.74, -1610.60, 950.68, 718.75],
+        ),
+        // Vertical forms.
+        (
+            HEITI,
+            "。、",
+            Sideways,
+            PLAIN,
+            false,
+            [106.00, 40.99, 281.00, 1246.00],
+        ),
+        (
+            HEITI,
+            "（中）",
+            Sideways,
+            PLAIN,
+            false,
+            [-443.00, 641.99, 885.00, 1702.00],
+        ),
+        (
+            HIRAGINO,
+            "。",
+            Sideways,
+            PLAIN,
+            false,
+            [149.57, 69.29, 302.12, 302.12],
+        ),
+    ] {
+        let mut d = TextDocument::new(text, font, 1000.0);
+        d.line_orientation = bae_model::LineOrientation::Vertical;
+        d.style.baseline_direction = direction;
+        (d.style.horizontal_scale, d.style.vertical_scale) = (h, v);
+        d.style.tracking = tracking;
+        if boxed {
+            d.box_size = Some([3000.0, 3500.0]);
+            d.box_position = Some([-1500.0, -1750.0]);
+        }
+        let layout = layout_text(&mut fonts, &d);
+        if !matches!(layout.font, bae_text::FontMatch::Found(_)) {
+            continue; // not on this machine
+        }
+        let r = layout.source_rect().unwrap();
+        let got = [r.x0, r.y0, r.width(), r.height()];
+        if got
+            .iter()
+            .zip(want)
+            .any(|(g, w): (&f64, f64)| (g - w).abs() > 1.0)
+        {
+            let got = got.map(|v| (v * 100.0).round() / 100.0);
+            let how = format!("{direction:?} {h} {v} {tracking} box {boxed}");
+            failed.push(format!("{font} {text:?} {how}: {got:?}, AE {want:?}"));
+        }
+    }
+    assert!(failed.is_empty(), "\n{}", failed.join("\n"));
+}
+
+/// A column of vertical text shows once the box is wide enough for it, the
+/// first one too (AE 26.2.1, the narrowest boxes at 1000 pixels).
+#[test]
+fn vertical_columns_show_when_they_fit() {
+    let mut fonts = FontSystem::new();
+    for (font, text, columns, narrowest) in [
+        ("ArialMT", "H", 1, 681.0),
+        ("TimesNewRomanPSMT", "H", 1, 677.0),
+        ("HiraginoSansGB-W3", "中", 1, 728.0),
+        ("STHeitiSC-Medium", "中", 1, 779.0),
+        ("ArialMT", "H\rH", 2, 1881.0),
+        ("STHeitiSC-Medium", "中\r中", 2, 1979.0),
+    ] {
+        for (width, shown) in [(narrowest - 2.0, columns - 1), (narrowest + 1.0, columns)] {
+            let mut d = TextDocument::new(text, font, 1000.0);
+            d.line_orientation = bae_model::LineOrientation::Vertical;
+            d.box_size = Some([width, 3500.0]);
+            d.box_position = Some([-width / 2.0, -1750.0]);
+            let layout = layout_text(&mut fonts, &d);
+            if !matches!(layout.font, bae_text::FontMatch::Found(_)) {
+                continue; // not on this machine
+            }
+            assert_eq!(layout.lines.len(), shown, "{font} {text:?} in {width}");
+            assert_eq!(
+                layout.overset,
+                shown < columns,
+                "{font} {text:?} in {width}"
+            );
+        }
+    }
+}
