@@ -252,6 +252,122 @@ fn versions_and_branches_stay_in_the_file() {
     }
 }
 
+fn manifest(path: &Path) -> serde_json::Value {
+    serde_json::from_slice(&entry(path, "project.json").unwrap()).unwrap()
+}
+
+/// BAE 0.1.1 opens a `.baez` and would drop the versions in it when it saves:
+/// a file that has some says that it needs a newer one. Any other file, and
+/// one whose versions are all gone, does not.
+#[test]
+fn a_file_with_versions_in_it_asks_older_versions_to_update() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Film.baez");
+    let mut p = project(&path, "/A");
+    assert_eq!(manifest(&path)["version"], 1);
+    let empty = side(&LoroDoc::new(), &[]);
+    let contents = p.contents().with_side_docs(empty);
+    p.saved(&contents.write(&path, WriteJob::default()).unwrap());
+    assert_eq!(manifest(&path)["version"], 1);
+
+    let (index, branch) = (LoroDoc::new(), LoroDoc::new());
+    note(&index, "a version");
+    note(&branch, "a");
+    write_side_docs(&path, &side(&index, &[("a", &branch)])).unwrap();
+    assert_eq!(manifest(&path)["version"], 2);
+    // Saved by somebody who does not know them.
+    let mut p = Project::open(&path).unwrap();
+    make(&mut p, "root", "/B");
+    p.save().unwrap();
+    assert_eq!(manifest(&path)["version"], 2);
+    assert!(entry(&path, "branches/a/root.loro").is_some());
+    // A `.bae` folder stays one every version reads.
+    let folder = tmp.path().join("Old.bae");
+    p.save_as_folder(&folder).unwrap();
+    let json = fs::read(folder.join("project.json")).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    assert_eq!(json["version"], 1);
+}
+
+/// Two people name a version at the same time: both are in the file, and the
+/// branch only one of them has.
+#[test]
+fn versions_of_two_people_are_all_in_the_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Film.bae");
+    project(&path, "/A");
+    let (alice, bob, branch) = (LoroDoc::new(), LoroDoc::new(), LoroDoc::new());
+    note(&alice, "Alice's");
+    note(&bob, "Bob's");
+    note(&branch, "a");
+    write_side_docs(&path, &side(&alice, &[("a", &branch)])).unwrap();
+    write_side_docs(&path, &side(&bob, &[])).unwrap();
+    let there = LoroDoc::new();
+    there
+        .import(&entry(&path, "history.loro").unwrap())
+        .unwrap();
+    let text = there.get_text("t").to_string();
+    assert!(text.contains("Alice's") && text.contains("Bob's"), "{text}");
+    assert!(entry(&path, "branches/a/root.loro").is_some());
+}
+
+/// A link to a project is that project: it is saved, and edited together, with
+/// whoever opened the file itself.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_project_saves_the_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (nas, desktop) = (tmp.path().join("nas"), tmp.path().join("desktop"));
+    fs::create_dir_all(&nas).unwrap();
+    fs::create_dir_all(&desktop).unwrap();
+    let path = nas.join("Film.bae");
+    project(&path, "/A");
+    let link = desktop.join("Film.bae");
+    std::os::unix::fs::symlink("../nas/Film.bae", &link).unwrap();
+    let mut p = Project::open(&link).unwrap();
+    assert_eq!(file_id(p.location().unwrap()), file_id(&path));
+    assert_eq!(
+        team_folder(p.location().unwrap()).canonicalize().ok(),
+        team_folder(&path).canonicalize().ok()
+    );
+    make(&mut p, "root", "/B");
+    p.save().unwrap();
+    // Save As over a link, too.
+    let mut other = Project::new();
+    make(&mut other, "root", "/C");
+    let second = desktop.join("Other.bae");
+    std::os::unix::fs::symlink(&path, &second).unwrap();
+    assert!(has(&Project::open(&path).unwrap(), "/B"));
+    other.save_as(&second).unwrap();
+    for link in [&link, &second] {
+        assert!(fs::symlink_metadata(link).unwrap().is_symlink());
+    }
+    assert!(has(&Project::open(&path).unwrap(), "/C"));
+    assert_eq!(names(&nas), ["Film.bae"]);
+    assert_eq!(names(&desktop), ["Film.bae", "Other.bae"]);
+}
+
+/// A damaged file may say that something in it is as large as anything: it
+/// fails to open, and takes no memory for that.
+#[test]
+fn a_damaged_size_does_not_end_the_program() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("Film.bae");
+    project(&path, "/A");
+    let mut bytes = fs::read(&path).unwrap();
+    // The uncompressed size of each entry in the directory (`PK\x01\x02`).
+    let at: Vec<usize> = (0..bytes.len() - 4)
+        .filter(|i| bytes[*i..].starts_with(b"PK\x01\x02"))
+        .collect();
+    assert!(!at.is_empty());
+    for i in at {
+        bytes[i + 24..i + 28].copy_from_slice(&0xFFFF_FFF0_u32.to_le_bytes());
+    }
+    fs::write(&path, bytes).unwrap();
+    // (Whether it can be read all the same is up to the zip reader.)
+    let _ = Project::open(&path);
+}
+
 /// A `.bae` folder becomes a file in its place, with its footage; the edits
 /// people keep in its `updates/` are in the file's team folder.
 #[test]

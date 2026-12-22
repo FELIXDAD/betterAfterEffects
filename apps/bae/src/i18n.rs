@@ -358,6 +358,10 @@ const ZH: &[(&str, &str)] = &[
         "路径“{file}”太长。请存到短一些的文件夹里，或者换一个短一些的名字。",
     ),
     ("“{file}” could not be opened.", "无法打开“{file}”。"),
+    (
+        "The latest auto-saved copy of it is “{copy}”.",
+        "最近一次自动保存的副本在“{copy}”。",
+    ),
     // bae pack
     ("packed", "已打包"),
     ("asset file(s)", "个素材文件"),

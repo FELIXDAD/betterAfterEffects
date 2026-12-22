@@ -161,7 +161,7 @@ impl PackageReader {
     /// The whole entry in memory (small files; any compression).
     pub fn read_entry(&self, name: &str) -> Result<Vec<u8>, PackageError> {
         let entry = self.require(name)?;
-        let mut buf = Vec::with_capacity(entry.size as usize);
+        let mut buf = Vec::with_capacity(entry.size.min(64 << 20) as usize);
         if entry.stored {
             self.open_entry(name)?
                 .read_to_end(&mut buf)

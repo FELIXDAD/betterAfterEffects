@@ -256,6 +256,7 @@ impl ProjectContents {
             there.moved_to(&now);
             return there.write_file(&now, job);
         }
+        let path = &*super::real_file(path);
         container::check_names(&self.assets)?;
         // A rename would replace it all the same.
         if fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
@@ -275,7 +276,7 @@ impl ProjectContents {
         // Someone else saved the file while this was written: again, with theirs.
         const TRIES: usize = 5;
         let mut tried = 0;
-        let (stack, versions, theirs, id) = loop {
+        let (stack, versions, theirs, id, stamp) = loop {
             tried += 1;
             let seen = container::stamp(path);
             let theirs = match own {
@@ -299,17 +300,17 @@ impl ProjectContents {
                     return Err(e);
                 }
             };
-            if own.is_some() && container::stamp(path) != seen && tried < TRIES {
-                continue;
+            // Before the rename: right after it, it may be someone else's file.
+            let stamp = container::stamp(&tmp);
+            let still = || own.is_none() || tried == TRIES || container::stamp(path) == seen;
+            let done = container::put_in_place_while(&tmp, path, &still).map_err(|e| {
+                let _ = fs::remove_file(&tmp);
+                io_err(path)(e)
+            })?;
+            if done {
+                break (written.0, written.1, theirs, id, stamp);
             }
-            break (written.0, written.1, theirs, id);
         };
-        // Before the rename: right after it, it may be someone else's file.
-        let stamp = container::stamp(&tmp);
-        container::put_in_place(&tmp, path).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            io_err(path)(e)
-        })?;
         fault_point()?;
         sync_parent(path);
         let holds_files = self.holds_files || !self.assets.is_empty() || theirs.holds_files;
@@ -373,6 +374,15 @@ impl ProjectContents {
             Some(file) if !file.is_dir() => container::open_package(file)?.map(|p| (&**file, p)),
             _ => None,
         };
+        // Entries that stay, too, and what only the others have.
+        let side_docs = self.side.as_ref().is_some_and(|side| !side.is_empty())
+            || theirs.docs.keys().any(|name| is_side_doc(name))
+            || source
+                .as_ref()
+                .is_some_and(|(_, package)| keeps_side_docs(package, &drop));
+        if side_docs {
+            manifest.version = super::PROJECT_VERSION_WITH_SIDE_DOCS;
+        }
         let mut versions = BTreeMap::new();
         // What is written builds on what is there, for large documents
         // ([`LARGE`]): only of this project.
@@ -779,7 +789,27 @@ impl Theirs {
     }
 }
 
+/// Named versions and branches (bae-sync's `history.loro`, `branches/…`): the
+/// documents that `project.json` does not list.
+fn is_side_doc(name: &str) -> bool {
+    name.ends_with(".loro")
+        && !name.starts_with(SUBLAYERS)
+        && !container::FILE_DIRS.iter().any(|dir| name.starts_with(dir))
+}
+
+fn keeps_side_docs(package: &container::Package, drop: &dyn Fn(&[u8]) -> bool) -> bool {
+    let names = package.file_names().filter_map(Result::ok);
+    names
+        .into_iter()
+        .any(|name| is_side_doc(&name) && !drop(name.as_bytes()))
+}
+
 impl SideDocs {
+    /// Nothing was ever put into them.
+    fn is_empty(&self) -> bool {
+        self.docs.is_empty() && self.index.1.oplog_vv().is_empty()
+    }
+
     /// The entry `name` is of something deleted.
     fn goes(&self, name: &[u8]) -> bool {
         let folder = self.folder.as_ref().zip(std::str::from_utf8(name).ok());
@@ -817,15 +847,26 @@ pub fn write_side_docs(location: &Path, side: &SideDocs) -> Result<(), ProjectEr
         side.write_folder(location)?;
         return Ok(());
     }
+    let location = &*super::real_file(location);
     let tmp = temp_path(location);
-    let write = || -> Result<(), ProjectError> {
+    // Someone else saved the project while this was written: again, with
+    // what they have.
+    let write = |last: bool| -> Result<bool, ProjectError> {
+        let seen = container::stamp(location);
+        let mut there = container::ProjectDocs::open(location)?;
         let package = container::open_package(location)?
             .ok_or_else(|| ProjectError::NotAProject(location.to_owned()))?;
         let id = container::id_of(&package).unwrap_or_else(container::new_id);
+        let index = there.read(&side.index.0)?;
+        // Their list knows more than ours: what we do not have is theirs.
+        let ours = side.index.1.oplog_vv();
+        let theirs = index.as_deref().and_then(version_of);
+        let keep = theirs.is_some_and(|theirs| !ours.includes_vv(&theirs));
         let drop = |name: &[u8]| {
             name == side.index.0.as_bytes()
                 || side.docs.iter().any(|(n, _)| n.as_bytes() == name)
-                || side.goes(name)
+                || (side.goes(name) && !keep)
+                || name == MANIFEST.as_bytes()
         };
         container::write(
             &tmp,
@@ -839,18 +880,37 @@ pub fn write_side_docs(location: &Path, side: &SideDocs) -> Result<(), ProjectEr
             },
             |put| {
                 for (name, doc) in std::iter::once(&side.index).chain(&side.docs) {
-                    put(name, &export(doc, None)?.0)?;
+                    let theirs = there.read(name)?;
+                    put(name, &export(doc, theirs.as_deref())?.0)?;
                 }
-                Ok(())
+                let manifest = there
+                    .read(MANIFEST)?
+                    .ok_or_else(|| ProjectError::NotAProject(location.to_owned()))?;
+                put(MANIFEST, &with_side_docs(manifest)?)
             },
         )?;
-        container::put_in_place(&tmp, location).map_err(io_err(location))?;
-        sync_parent(location);
-        Ok(())
+        let still = || last || container::stamp(location) == seen;
+        container::put_in_place_while(&tmp, location, &still).map_err(io_err(location))
     };
-    write().inspect_err(|_| {
+    let written = (1..=5).try_fold(false, |done, tried| match done {
+        true => Ok(true),
+        false => write(tried == 5),
+    });
+    if written.is_err() {
         let _ = fs::remove_file(&tmp);
-    })
+    }
+    written?;
+    sync_parent(location);
+    Ok(())
+}
+
+/// The `project.json` of a file that gets side documents
+/// ([`super::PROJECT_VERSION_WITH_SIDE_DOCS`]), all else as it is.
+fn with_side_docs(manifest: Vec<u8>) -> Result<Vec<u8>, ProjectError> {
+    let mut json: serde_json::Value =
+        serde_json::from_slice(&manifest).map_err(|e| ProjectError::Manifest(e.to_string()))?;
+    json["version"] = super::PROJECT_VERSION_WITH_SIDE_DOCS.into();
+    Ok(serde_json::to_vec_pretty(&json).expect("it was JSON"))
 }
 
 /// Whether the documents `theirs` are versions of the project's: some have
@@ -909,6 +969,7 @@ const LARGE: u64 = 16 << 20;
 fn export_onto(doc: &LoroDoc, old: &[u8]) -> Option<(Vec<u8>, VersionVector)> {
     let copy = LoroDoc::new();
     copy.import(old).ok()?;
+    crate::sublayer::wait_for_edit(doc);
     let mut version = doc.oplog_vv();
     let since = doc.export(ExportMode::updates(&copy.oplog_vv())).ok()?;
     copy.import(&since).ok()?;

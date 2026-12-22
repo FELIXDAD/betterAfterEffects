@@ -702,7 +702,11 @@ impl Document {
         }
         if begun.generation != self.generation || begun.kind == Kind::Copy {
             // Another project is open by now, or it was a copy.
-            return result.map(drop);
+            return result.map(|written| {
+                if written.saved.lost_files {
+                    self.notices.push(SharingNotice::FootageLeftBehind);
+                }
+            });
         }
         let written = match result {
             Ok(written) => written,

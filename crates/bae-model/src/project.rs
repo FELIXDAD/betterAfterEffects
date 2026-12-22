@@ -46,8 +46,13 @@ pub use contents::{
 
 /// `format` value of `project.json`.
 pub const PROJECT_FORMAT: &str = "bae.project";
-/// Current `project.json` version. Bump it with a migration in [`MIGRATIONS`].
+/// The `project.json` version written. Bump it with a migration in
+/// [`MIGRATIONS`].
 pub const PROJECT_VERSION: u32 = 1;
+/// The one written into a single file with named versions or branches in it.
+/// BAE 0.1.1 opens a `.baez`, and drops them when it saves: it asks for an
+/// update instead.
+pub const PROJECT_VERSION_WITH_SIDE_DOCS: u32 = 2;
 /// Extension of a project whose footage is in the file.
 pub const BAEZ_EXTENSION: &str = "baez";
 /// Extension of a project.
@@ -64,8 +69,9 @@ const MAX_PROJECT_DEPTH: usize = 8;
 /// Upgrades `project.json` from version `i + 1` to `i + 2`.
 type Migration = fn(&mut Json) -> Result<(), String>;
 
-/// Format migrations, oldest first. Empty while the format is at version 1.
-const MIGRATIONS: &[Migration] = &[];
+/// Format migrations, oldest first. Version 2 only says that there is more in
+/// the file than `project.json` lists ([`PROJECT_VERSION_WITH_SIDE_DOCS`]).
+const MIGRATIONS: &[Migration] = &[|_| Ok(())];
 
 #[derive(Debug, thiserror::Error)]
 pub enum ProjectError {
@@ -102,7 +108,32 @@ pub enum ProjectError {
 
 impl From<zip::result::ZipError> for ProjectError {
     fn from(e: zip::result::ZipError) -> Self {
-        ProjectError::Zip(e.to_string())
+        match e {
+            // The system's (the disk is full), not the package's. Whoever
+            // knows the file names it ([`ProjectError::of`]).
+            zip::result::ZipError::Io(source) if source.raw_os_error().is_some() => {
+                ProjectError::Io {
+                    path: PathBuf::new(),
+                    source,
+                }
+            }
+            e => ProjectError::Zip(e.to_string()),
+        }
+    }
+}
+
+impl ProjectError {
+    /// The error happened with the file `path`, if it names none.
+    fn of(self, path: &Path) -> Self {
+        match self {
+            ProjectError::Io { path: none, source } if none.as_os_str().is_empty() => {
+                ProjectError::Io {
+                    path: path.to_owned(),
+                    source,
+                }
+            }
+            e => e,
+        }
     }
 }
 
@@ -489,6 +520,20 @@ pub fn shortened(name: &str, longest: usize) -> Option<String> {
     Some(format!("{}~{hash:016x}", &name[..end]))
 }
 
+/// The file that `path`, a symbolic link, stands for: it is what is saved and
+/// edited together, whoever has it open by which name. Any other path as it is.
+fn real_file(path: &Path) -> std::borrow::Cow<'_, Path> {
+    let mut real = std::borrow::Cow::Borrowed(path);
+    // (A link to itself ends too.)
+    for _ in 0..16 {
+        let Ok(target) = fs::read_link(&real) else {
+            break;
+        };
+        real = real.with_file_name("").join(target).into();
+    }
+    real
+}
+
 /// Two paths name the same file (symlinks and `..` resolved).
 pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b
@@ -509,13 +554,14 @@ fn open_inner(
     chain: &mut Vec<PathBuf>,
 ) -> Result<Project, ProjectError> {
     recover_upgrade(path);
+    let path = &*real_file(path);
     // Before it is read: a save meanwhile is noticed by the next one here.
     let stamp = container::stamp(path);
     let (manifest, blobs, id, holds_files) = if path.is_dir() {
         let (manifest, blobs) = read_dir(path)?;
         (manifest, blobs, None, false)
     } else if path.is_file() {
-        container::read(path)?
+        container::read(path).map_err(|e| e.of(path))?
     } else {
         return Err(ProjectError::NotAProject(path.to_owned()));
     };
@@ -1140,6 +1186,17 @@ mod tests {
             parse_manifest(newer.to_string().as_bytes()),
             Err(ProjectError::NewerFormat {
                 found: 7,
+                supported: 2
+            })
+        ));
+        // BAE 0.1.1, which has no migrations, with a file that has named
+        // versions in it.
+        let with_versions = PROJECT_VERSION_WITH_SIDE_DOCS;
+        let newer = serde_json::json!({"format": PROJECT_FORMAT, "version": with_versions});
+        assert!(matches!(
+            migrate(newer, &[]),
+            Err(ProjectError::NewerFormat {
+                found: 2,
                 supported: 1
             })
         ));

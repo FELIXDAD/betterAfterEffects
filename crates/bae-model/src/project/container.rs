@@ -106,15 +106,18 @@ pub(super) fn holds_files(package: &Package) -> bool {
         .any(|name| !name.ends_with('/') && FILE_DIRS.iter().any(|dir| name.starts_with(dir)))
 }
 
+/// Memory reserved before something is read.
+const MOST_RESERVED: u64 = 64 << 20;
+
 pub(super) fn read_entry<R: Read + Seek>(
     zip: &mut ZipArchive<R>,
     name: &str,
 ) -> Result<Option<Vec<u8>>, ProjectError> {
     match zip.by_name(name) {
         Ok(mut f) => {
-            let mut buf = Vec::with_capacity(f.size() as usize);
-            f.read_to_end(&mut buf)
-                .map_err(|e| ProjectError::Zip(e.to_string()))?;
+            // The size is what the file says: a damaged one says anything.
+            let mut buf = Vec::with_capacity(f.size().min(MOST_RESERVED) as usize);
+            f.read_to_end(&mut buf).map_err(zip::result::ZipError::Io)?;
             Ok(Some(buf))
         }
         Err(zip::result::ZipError::FileNotFound) => Ok(None),
@@ -259,6 +262,16 @@ pub(super) struct Entries<'a> {
 /// Writes a package to `tmp`: the entries that stay, `assets`, then what
 /// `data` writes; synced to disk.
 pub(super) fn write(
+    tmp: &Path,
+    entries: Entries<'_>,
+    data: impl FnOnce(
+        &mut dyn FnMut(&str, &[u8]) -> Result<(), ProjectError>,
+    ) -> Result<(), ProjectError>,
+) -> Result<(), ProjectError> {
+    write_entries(tmp, entries, data).map_err(|e| e.of(tmp))
+}
+
+fn write_entries(
     tmp: &Path,
     entries: Entries<'_>,
     data: impl FnOnce(
@@ -503,13 +516,26 @@ fn copy_in(
 /// `path` open (a virus scanner, a colleague's BAE reading it on the share),
 /// which passes: tried again for a few seconds.
 pub(super) fn put_in_place(tmp: &Path, path: &Path) -> io::Result<()> {
+    put_in_place_while(tmp, path, &|| true).map(drop)
+}
+
+/// [`put_in_place`] as long as `still`: asked right before each try. `false`:
+/// it was not, and nothing was replaced.
+pub(super) fn put_in_place_while(
+    tmp: &Path,
+    path: &Path,
+    still: &dyn Fn() -> bool,
+) -> io::Result<bool> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
+        if !still() {
+            return Ok(false);
+        }
         match fs::rename(tmp, path) {
             Err(e) if in_use(&e) && std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            done => return done,
+            done => return done.map(|()| true),
         }
     }
 }
