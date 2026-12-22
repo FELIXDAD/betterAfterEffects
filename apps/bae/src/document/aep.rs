@@ -243,10 +243,6 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
             tr("the data of the effect “{effect}” (Mesh Warp, Cryptomatte or EXtractoR)")
                 .replace("{effect}", e)
         }
-        Unwritable::PseudoEffect(e) => {
-            tr("the effect “{effect}”, defined in the project (such as a Dropdown Menu Control)")
-                .replace("{effect}", e)
-        }
         Unwritable::EffectParameter(e) => {
             tr("a parameter of the effect “{effect}”").replace("{effect}", e)
         }
@@ -334,7 +330,7 @@ mod tests {
             .map(|i| {
                 at(
                     format!("Main › L{i}"),
-                    Unwritable::PseudoEffect("Dropdown".into()),
+                    Unwritable::UnknownEffect("Dropdown".into()),
                 )
             })
             .collect();
