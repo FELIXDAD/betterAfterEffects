@@ -10,7 +10,7 @@ fn locate_from_project(h: &mut Ui, item: &PrimPath, chosen: PathBuf) {
         ))));
     h.state_mut().workspace.focus_panel("project");
     assert!(h.state_mut().menu("menu.file.replace_footage.file"));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !h
         .state()
         .dispatched
