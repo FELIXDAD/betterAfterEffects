@@ -1899,7 +1899,7 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("", "pixels", "Pixels", "像素"),
         ("wave:units", "cycles", "Cycles", "周期"),
     ];
-    const NAMES: [(&str, &str, &str); 31] = [
+    const NAMES: [(&str, &str, &str); 34] = [
         ("linear", "Linear", "线性"),
         ("radial", "Radial", "径向"),
         ("percentage", "Percentage", "百分比"),
@@ -1932,6 +1932,10 @@ fn option_label(attr: &str, token: &str) -> &'static str {
             "保留大小写及数位",
         ),
         ("full_unicode", "Full Unicode", "完整的 Unicode"),
+        // Tracking Type ($$$/AE/BEE/LStr/0663).
+        ("before_and_after", "Before & After", "之前和之后"),
+        ("before", "Before", "之前"),
+        ("after", "After", "之后"),
         // More Options > Anchor Point Grouping.
         ("character", "Character", "字符"),
         ("word", "Word", "词"),

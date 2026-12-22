@@ -43,16 +43,30 @@ struct Adjustment {
     skew: f64,
     skew_axis: f64,
     rotation: f64,
-    tracking: f64,
-    /// Tracking weighted by its animators' Line Anchor (the part of the
-    /// line's growth that moves it back, AE-TXT-064).
-    anchored_tracking: f64,
+    /// Space before and after the character (AE-TXT-064), each with the part of
+    /// it that moves its line back (Line Anchor).
+    before: Tracking,
+    after: Tracking,
     opacity: f64,
     fill: Option<Rgba>,
     stroke: Option<crate::TextStroke>,
     /// Line Spacing selected on this character (averaged per line).
     line_spacing: Vec2,
     blur: Vec2,
+}
+
+/// Space that Tracking adds, and how much of it its line moves back by.
+#[derive(Clone, Copy, Default)]
+struct Tracking {
+    amount: f64,
+    back: f64,
+}
+
+impl Tracking {
+    fn add(&mut self, amount: f64, anchor: f64) {
+        self.amount += amount;
+        self.back += amount * anchor;
+    }
 }
 
 /// The colour changes of one animator: RGB (interpolative), then Hue,
@@ -537,8 +551,8 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             skew: 0.0,
             skew_axis: 0.0,
             rotation: 0.0,
-            tracking: 0.0,
-            anchored_tracking: 0.0,
+            before: Tracking::default(),
+            after: Tracking::default(),
             opacity: 1.0,
             fill: c.paint.fill.or(fills.then_some(c.paint.base.fill)),
             stroke: c.paint.stroke.or(strokes.then_some(c.paint.base.stroke)),
@@ -572,7 +586,13 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
         let rotation_x = group.f64("animator:rotation_x").unwrap_or(0.0).to_radians();
         let rotation_y = group.f64("animator:rotation_y").unwrap_or(0.0).to_radians();
         let tracking = group.f64("animator:tracking").unwrap_or(0.0);
-        let line_anchor = group.f64("animator:line_anchor").unwrap_or(0.0) / 100.0;
+        let [before, after] = match token(group, "animator:tracking_type", "before_and_after") {
+            "before" => [tracking, 0.0],
+            "after" => [0.0, tracking],
+            _ => [tracking / 2.0; 2],
+        };
+        // Without a Line Anchor the side the line is aligned to stays (AE).
+        let line_anchor = group.f64("animator:line_anchor").map(|v| v / 100.0);
         let opacity = group.f64("animator:opacity").map(|v| v / 100.0);
         let fill = ColorOps::of(group, "fill");
         let stroke = ColorOps::of(group, "stroke");
@@ -585,7 +605,7 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
         // Vector properties take the selection's x, y and z, one-value ones
         // its first value (AE-TXT-053; a Wiggly Selector without Lock
         // Dimensions differs per component). No selector: fully.
-        for (adj, selection) in adjustments.iter_mut().zip(weights) {
+        for ((adj, selection), c) in adjustments.iter_mut().zip(weights).zip(&layout.chars) {
             let selection = selection.unwrap_or([1.0; 3]);
             let [w, wy, wz] = selection;
             adj.anchor += Vec2::new(anchor.x * w, anchor.y * wy);
@@ -600,8 +620,11 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             adj.scale_z *= 1.0 + (scale_z - 1.0) * wz;
             adj.rotation_x += rotation_x * w;
             adj.rotation_y += rotation_y * w;
-            adj.tracking += tracking * w;
-            adj.anchored_tracking += tracking * w * line_anchor;
+            let anchor = line_anchor
+                .or_else(|| layout.lines.get(c.line).map(|l| l.anchor))
+                .unwrap_or(0.0);
+            adj.before.add(before * w, anchor);
+            adj.after.add(after * w, anchor);
             adj.line_spacing += Vec2::new(line_spacing.x * w, line_spacing.y * wy);
             adj.blur += Vec2::new(blur.x * w, blur.y * wy);
             if let Some(o) = opacity {
@@ -641,13 +664,16 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
         let (mut acc, mut previous, mut line) = (0.0, 0.0, None);
         for (c, adj) in layout.chars.iter().zip(&adjustments) {
             if line == Some(c.line) {
-                acc += (previous + adj.anchored_tracking) / 2.0;
+                acc += previous + adj.before.back;
             } else {
                 acc = 0.0;
                 line = Some(c.line);
             }
-            previous = adj.anchored_tracking;
-            if let Some(shift) = line_anchor_shift.get_mut(c.line) {
+            previous = adj.after.back;
+            // Spaces at the end of a line hang outside it.
+            if c.kind == crate::CharKind::Glyph
+                && let Some(shift) = line_anchor_shift.get_mut(c.line)
+            {
                 *shift = acc;
             }
         }
@@ -658,12 +684,12 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
     let mut line = None;
     for ((c, adj), pivot) in layout.chars.iter().zip(adjustments).zip(pivots) {
         if line == Some(c.line) {
-            tracking += (previous + adj.tracking) / 2.0;
+            tracking += previous + adj.before.amount;
         } else {
             tracking = 0.0;
             line = Some(c.line);
         }
-        previous = adj.tracking;
+        previous = adj.after.amount;
         let axis = if layout.vertical() {
             Vec2::new(0., 1.)
         } else {

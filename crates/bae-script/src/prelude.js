@@ -1104,6 +1104,7 @@
     ["ADBE Text Stroke Brightness", "animator:stroke_brightness", "stroke_brightness", "Stroke Brightness"],
     ["ADBE Text Stroke Opacity", "animator:stroke_opacity", "stroke_opacity", "Stroke Opacity"],
     ["ADBE Text Stroke Width", "animator:stroke_width", "stroke_width", "Stroke Width"],
+    ["ADBE Text Track Type", "animator:tracking_type", "tracking_type", "Tracking Type"],
     ["ADBE Text Tracking Amount", "animator:tracking", "tracking", "Tracking Amount"],
     ["ADBE Text Line Spacing", "animator:line_spacing", "line_spacing", "Line Spacing"],
     ["ADBE Text Line Anchor", "animator:line_anchor", "line_anchor", "Line Anchor"],

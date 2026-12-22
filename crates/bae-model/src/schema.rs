@@ -1082,8 +1082,16 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("animator:stroke_brightness", 0.0),
             float("animator:stroke_opacity", 100.0),
             float("animator:stroke_width", 0.0),
+            // On which sides of a character its tracking goes (AE-TXT-064).
+            choice(
+                "animator:tracking_type",
+                "before_and_after",
+                &["before_and_after", "before", "after"],
+            )
+            .animated(),
             float("animator:tracking", 0.0),
             // Percent of the line kept in place as tracking grows (AE-TXT-064).
+            // Unset, the side the text is aligned to stays.
             float("animator:line_anchor", 0.0),
             // Pixels in x and y (AE-TXT-065).
             vec2("animator:line_spacing", [0.0, 0.0]),

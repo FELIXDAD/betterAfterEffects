@@ -76,6 +76,16 @@ impl Justification {
         }
     }
 
+    /// See [`TextLine::anchor`].
+    fn growth(self) -> f64 {
+        match self {
+            _ if self.is_justify() => 0.5,
+            Justification::Center => 0.5,
+            Justification::Right => 1.0,
+            _ => 0.0,
+        }
+    }
+
     fn is_justify(self) -> bool {
         matches!(
             self,
@@ -314,6 +324,9 @@ pub struct TextLine {
     pub descent: f64,
     /// Range in [`TextLayout::chars`].
     pub chars: Range<usize>,
+    /// The part of its growth that goes towards its start: 0 for lines aligned
+    /// left (top), 0.5 centred and in justified paragraphs, 1 right (bottom).
+    pub anchor: f64,
 }
 
 /// The result of laying out a text document: everything needed to draw it, to
@@ -1377,6 +1390,7 @@ fn shape_paragraph(
             ascent,
             descent,
             chars: line_chars_start..out.chars.len(),
+            anchor: justification.growth(),
         });
     }
 }
