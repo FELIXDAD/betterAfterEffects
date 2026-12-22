@@ -135,6 +135,11 @@ pub(crate) fn relink(
             report.counts.footage_found += 1;
         }
         None => {
+            // Not where it was for whoever made the project.
+            t.spec.attrs.insert(
+                ORIGINAL.into(),
+                AttrSpec::with_value(Value::String(bae_model::asset::named(&original))),
+            );
             if let Some(size) = size.and_then(|s| i64::try_from(s).ok()) {
                 t.spec
                     .attrs

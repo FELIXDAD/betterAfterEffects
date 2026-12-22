@@ -1357,6 +1357,14 @@ impl Shell {
                 Ok(()) => {
                     tracing::info!("saved {}", done.target.display());
                     self.after_file_command(!done.copy, before.as_deref());
+                    // Not between the user and what they are closing.
+                    let left_out = self.document.take_left_out().filter(|_| after.is_none());
+                    if let Some(left_out) = left_out {
+                        self.workspace.alert(PendingAlert::new(Alert::ok(
+                            AlertKind::Warning,
+                            files::left_out_text(&done.target, &left_out),
+                        )));
+                    }
                     self.pending.extend(after);
                 }
                 Err(error) if error.is::<crate::document::SaveCanceled>() => {
@@ -4533,6 +4541,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if self.workspace.take_save_request() {
             self.save_window_state();
         }
+        self.document.save_new_footage();
         let save_at = self.poll_save();
         let autosave_at = self.run_autosave();
         let snapshot_at = self.document.tick_versions(Instant::now());

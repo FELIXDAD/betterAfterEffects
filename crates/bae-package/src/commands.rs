@@ -52,8 +52,23 @@ pub fn write_asset_file(
     path: &PrimPath,
     file: &AssetFile,
 ) -> Result<(), CommandError> {
+    write_ops(tx, path, file.to_ops(path))
+}
+
+/// [`write_asset_file`] for a reference as it is stored
+/// ([`AssetFile::stored_at`]).
+pub(crate) fn write_stored_file(
+    tx: &mut Transaction<'_>,
+    path: &PrimPath,
+    file: &AssetFile,
+) -> Result<(), CommandError> {
+    write_ops(tx, path, file.to_ops_as_is(path))
+}
+
+fn write_ops(tx: &mut Transaction<'_>, path: &PrimPath, ops: Vec<Op>) -> Result<(), CommandError> {
     let view = tx.stage().require_prim(path)?;
-    if !view.is_a(&PrimType::ASSET) {
+    // (Or a mask with the pixels of a Photoshop file.)
+    if !view.is_a(&PrimType::ASSET) && view.value(bae_model::asset::attrs::ORIGINAL).is_none() {
         return Err(CommandError::Failed(format!("{path} is not an Asset prim")));
     }
     if path.is_root() {
@@ -71,7 +86,7 @@ pub fn write_asset_file(
         .next()
         .unwrap_or_else(|| tx.target().clone());
     let mut writes: Vec<(SublayerId, Op)> = Vec::new();
-    for op in file.to_ops(path) {
+    for op in ops {
         let Op::SetValue { attr, value, .. } = &op else {
             continue;
         };

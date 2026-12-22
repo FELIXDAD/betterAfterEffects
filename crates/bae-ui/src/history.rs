@@ -98,6 +98,11 @@ impl HistoryLog {
         if event.is_empty() {
             return;
         }
+        if event.author.as_ref() == Some(&AuthorId::system()) {
+            // What a save notes about the footage: nobody's step.
+            inner.seq += 1;
+            return;
+        }
         let same = group.is_some_and(|(g, _)| inner.last_group == Some(g));
         if same {
             inner.seq += 1;

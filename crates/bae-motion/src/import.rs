@@ -525,7 +525,9 @@ impl Command for ReplaceFile {
             && let Some(old) = AssetFile::from_prim(&view)
             && old.file_name() == file.file_name()
         {
-            file.relative = old.relative;
+            // Not the copy in the project (`.baez`): that is of the file as it
+            // was. The next save takes this one in.
+            file.relative = old.relative.filter(|r| !r.starts_with("assets/"));
         }
         if let Some(bad) = p.file.attrs.keys().find(|k| !ATTRS.contains(&k.as_str())) {
             return Err(fail(format!("{bad} is not a footage attribute")));

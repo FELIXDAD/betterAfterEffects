@@ -6,19 +6,23 @@
 //! line, tests). Edits made meanwhile stay unsaved: the save says which
 //! version of each document it wrote.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use bae_model::project::{Saved, sublayer_file};
 use bae_model::{ProjectContents, ProjectError, WriteJob};
-use bae_package::AssetLocator;
+use bae_package::embed::{self, Carried, Footage, Preparation};
+use bae_package::{AssetLocator, LeftOut, PackSource};
 use bae_sync::{DocKey, Line, ProjectDocs};
 
-use super::{Document, SavePoint, SharingNotice, StorageNotice, fault, put_in_place, sibling};
+use super::{
+    Document, SavePoint, SharingNotice, StorageNotice, fault, is_baez, put_in_place, sibling,
+};
 
 /// How long an upgrade waits for our own link to let go of the project's
 /// folder (Windows does not rename a folder with open files).
@@ -39,8 +43,16 @@ pub(super) struct Job {
     target: PathBuf,
     /// The target is where the project is already.
     in_place: bool,
+    copy: bool,
     /// The project is a `.bae` folder that may become one file.
     upgrade: bool,
+    /// The footage to look for first, for a project that carries it.
+    footage: Option<(Footage, Carried)>,
+    /// What was found: files to take in, and for a copy what it says about
+    /// the footage (the open project itself is changed before).
+    found: Preparation,
+    /// What is not in the file of a project that carries its footage.
+    left_out: Option<LeftOut>,
     progress: Arc<Progress>,
 }
 
@@ -77,10 +89,15 @@ pub(super) struct Written {
     assets: AssetLocator,
     /// The project is (still) a `.bae` folder.
     folder: bool,
+    /// For a project that carries its footage: what is not in it.
+    left_out: Option<LeftOut>,
 }
 
 /// How far a [`Job`] got on its thread.
 pub(super) enum Step {
+    /// Footage that is not in the file yet was found: the project says so
+    /// before it is written.
+    Found(Box<(Preparation, Job)>),
     Written(Box<Written>),
     /// The folder's project is written as one file next to it, which may have
     /// taken long. Our link to the folder has to let go before the file takes
@@ -99,7 +116,22 @@ impl Job {
         named(&target, &progress, self.write())
     }
 
-    fn write(self) -> anyhow::Result<Step> {
+    fn write(mut self) -> anyhow::Result<Step> {
+        if let Some((footage, carried)) = self.footage.take() {
+            let cancel = Some(&self.progress.cancel);
+            let found = footage.prepare(&self.target, &carried, None, cancel)?;
+            self.progress.report(0, found.bytes());
+            self.left_out = Some(found.left_out.clone());
+            if found.edits() && !self.copy {
+                return Ok(Step::Found(Box::new((found, self))));
+            }
+            self.found = found;
+        }
+        let found = std::mem::take(&mut self.found);
+        if found.edits() && self.copy {
+            self.contents = self.contents.edited(|stage| found.apply(stage))?;
+        }
+        self.contents = found.into_contents(self.contents);
         let folder = self.target.is_dir();
         if folder && !self.in_place {
             // Another project's folder, or an empty one: the user chose to
@@ -142,6 +174,7 @@ impl Job {
             saved,
             assets: AssetLocator::for_location(Some(target), mappings)?,
             folder,
+            left_out: self.left_out,
         }))
     }
 }
@@ -239,6 +272,8 @@ pub(super) struct Begun {
     relink: bool,
     /// The project it is of ([`Document::generation`]).
     generation: u64,
+    /// What the project says about its footage for this save.
+    applied: Preparation,
 }
 
 /// A save that ended on another thread ([`Document::poll_save`]).
@@ -258,6 +293,17 @@ pub(super) struct Saves {
     running: Option<Running>,
     /// Asked for while one was running, in order.
     waiting: std::collections::VecDeque<(PathBuf, Kind)>,
+    /// The footage in the project's file, as it was opened or saved last.
+    carried: Carried,
+    /// The footage that was not in it then.
+    outside: HashSet<String>,
+    /// When [`Document::save_new_footage`] looked last.
+    looked: Option<Instant>,
+    /// What the last save left out of a project that carries its footage,
+    /// not said yet ([`Document::take_left_out`]).
+    left_out: Option<LeftOut>,
+    /// What was said about this project so far.
+    said: LeftOut,
 }
 
 impl Document {
@@ -290,11 +336,85 @@ impl Document {
         }
     }
 
+    /// Files a save could not put into a project that carries its footage
+    /// (`.baez`), once: again only when others are missing.
+    pub fn take_left_out(&mut self) -> Option<LeftOut> {
+        self.saves.left_out.take()
+    }
+
+    /// The project carries its footage, and has some since it was opened or
+    /// saved that is not in its file. Edits reach the file without a save when
+    /// others have it open too; footage does not.
+    pub fn has_new_footage(&self) -> bool {
+        self.project.location().is_some_and(is_baez)
+            && !self.folder
+            && !embed::outside(self.main_stage()).is_subset(&self.saves.outside)
+    }
+
+    /// With others in a project that carries its footage, what was imported
+    /// here goes into it by itself: until it is there they see its name only.
+    /// For every turn of the event loop; looks once a second.
+    pub fn save_new_footage(&mut self) {
+        const EVERY: Duration = Duration::from_secs(1);
+        let together = self.sharing.as_ref().is_some_and(|s| s.others_here);
+        let looked = self.saves.looked;
+        if !together || self.is_saving() || looked.is_some_and(|at| at.elapsed() < EVERY) {
+            return;
+        }
+        self.saves.looked = Some(Instant::now());
+        if self.has_new_footage()
+            && let Err(error) = self.save()
+        {
+            tracing::warn!("the new footage was not saved: {error:#}");
+        }
+    }
+
+    /// Another project is open, or this one was saved.
+    pub(super) fn note_footage(&mut self, opened: bool) {
+        self.saves.carried = embed::carried(self.main_stage());
+        self.saves.outside = embed::outside(self.main_stage());
+        if opened {
+            self.saves.said = LeftOut::default();
+            self.saves.left_out = None;
+        }
+        bae_model::asset::project_is_at(self.project.location());
+    }
+
+    /// Notes what a save left out, for [`Document::take_left_out`]. Saving in
+    /// place again is silent about what was said before.
+    fn say_left_out(&mut self, left_out: LeftOut, in_place: bool) {
+        fn new<T: PartialEq>(now: &[T], said: &[T]) -> bool {
+            now.iter().any(|n| !said.contains(n))
+        }
+        let said = &self.saves.said;
+        let news = !in_place
+            || new(&left_out.missing, &said.missing)
+            || new(&left_out.missing_fonts, &said.missing_fonts)
+            || new(&left_out.fonts, &said.fonts)
+            || new(&left_out.projects, &said.projects);
+        self.saves.said.clone_from(&left_out);
+        self.saves.left_out = Some(left_out).filter(|l| news && !l.is_empty());
+    }
+
     /// The save that ended since the last call, and begins the next one asked
     /// for. Does not block.
     pub fn poll_save(&mut self) -> Option<SaveDone> {
         let running = self.saves.running.as_ref()?;
         let result = match running.rx.try_recv() {
+            Ok(Ok(Step::Found(found))) => {
+                let (found, job) = *found;
+                let running = self.saves.running.take().expect("just polled");
+                let (target, kind) = (running.begun.target.clone(), running.begun.kind);
+                let Err(error) = self.write_found(found, job, running.begun) else {
+                    return None;
+                };
+                self.begin_waiting();
+                return Some(SaveDone {
+                    target,
+                    copy: kind == Kind::Copy,
+                    result: Err(error),
+                });
+            }
             Ok(Ok(Step::Upgrade(upgrading))) => match self.finish_upgrade(upgrading) {
                 Ok(()) => return None,
                 Err(error) => Err(error),
@@ -317,19 +437,24 @@ impl Document {
             }
         }
         let result = self.finish_save(begun, result);
-        if let Some((target, kind)) = self.saves.waiting.pop_front()
-            && let Err(error) = self.begin_save(&target, kind)
-        {
-            return Some(SaveDone {
-                target,
-                copy: kind == Kind::Copy,
-                result: Err(error),
-            });
+        if let Some(failed) = self.begin_waiting() {
+            return Some(failed);
         }
         Some(SaveDone {
             target,
             copy,
             result,
+        })
+    }
+
+    /// Begins the save asked for next; it, if it did not even begin.
+    fn begin_waiting(&mut self) -> Option<SaveDone> {
+        let (target, kind) = self.saves.waiting.pop_front()?;
+        let error = self.begin_save(&target, kind).err()?;
+        Some(SaveDone {
+            target,
+            copy: kind == Kind::Copy,
+            result: Err(error),
         })
     }
 
@@ -355,12 +480,79 @@ impl Document {
             }
             return Ok(());
         }
-        let (job, begun) = self.prepare_save(target, kind);
+        // Its footage is somewhere else as seen from another folder.
+        let mut moved = Preparation::default();
+        let stays = (self.project.location()).is_some_and(|l| super::same_path(l, target));
+        if !stays && !is_baez(target) {
+            moved = self.footage().moved(target);
+            if kind == Kind::Project {
+                self.with_main(|p| moved.apply(&mut p.stage))?;
+            }
+        }
+        let (mut job, mut begun) = self.prepare_save(target, kind);
+        match kind {
+            Kind::Copy => job.found = moved,
+            Kind::Project => begun.applied = moved,
+        }
+        self.run_save(job, begun)
+    }
+
+    /// The footage the project shows, for a save.
+    fn footage(&self) -> Footage {
+        let source = PackSource {
+            manifest: Some(&self.project.manifest),
+            ..PackSource::stage(
+                self.main_stage(),
+                // An untitled project may have some from its template.
+                (self.assets.package().map(bae_package::PackageReader::path))
+                    .or(self.project.location()),
+            )
+        };
+        Footage::of(&source)
+    }
+
+    /// The save goes on: the project says where the footage found for it is,
+    /// and is written as it is by now.
+    fn write_found(
+        &mut self,
+        found: Preparation,
+        mut job: Job,
+        begun: Begun,
+    ) -> anyhow::Result<()> {
+        if begun.generation != self.generation {
+            // Another project is open: the one being saved is only known by
+            // what was taken from it.
+            job.copy = true;
+            job.found = found;
+            return self.run_save(job, begun);
+        }
+        self.with_main(|p| found.apply(&mut p.stage))?;
+        let (progress, left_out) = (job.progress, job.left_out);
+        let (job, mut begun) = self.prepare_save(&begun.target, begun.kind);
+        begun.applied.clone_from(&found);
+        let job = Job {
+            footage: None,
+            found,
+            left_out,
+            progress,
+            ..job
+        };
+        self.run_save(job, begun)
+    }
+
+    fn run_save(&mut self, job: Job, mut begun: Begun) -> anyhow::Result<()> {
         let progress = job.progress.clone();
         if self.saves.wake.is_none() {
-            let mut begun = begun;
-            let result = job.run().and_then(|step| match step {
+            let step = match job.run() {
+                Ok(Step::Found(found)) => {
+                    let (found, job) = *found;
+                    return self.write_found(found, job, begun);
+                }
+                step => step,
+            };
+            let result = step.and_then(|step| match step {
                 Step::Written(written) => Ok(*written),
+                Step::Found(_) => unreachable!("handled above"),
                 Step::Upgrade(upgrading) => {
                     let (link, alone) = self.let_go_to_upgrade(&mut begun);
                     upgrading.finish(link, alone)
@@ -449,7 +641,11 @@ impl Document {
             contents: self.contents(),
             target: target.to_owned(),
             in_place,
+            copy: kind == Kind::Copy,
             upgrade,
+            footage: is_baez(target).then(|| (self.footage(), self.saves.carried.clone())),
+            found: Preparation::default(),
+            left_out: None,
             progress: Arc::default(),
         };
         let begun = Begun {
@@ -461,6 +657,7 @@ impl Document {
             unsent_offline,
             relink: false,
             generation: self.generation,
+            applied: Preparation::default(),
         };
         (job, begun)
     }
@@ -492,7 +689,17 @@ impl Document {
         ))
     }
 
-    fn finish_save(&mut self, begun: Begun, result: anyhow::Result<Written>) -> anyhow::Result<()> {
+    fn finish_save(
+        &mut self,
+        begun: Begun,
+        mut result: anyhow::Result<Written>,
+    ) -> anyhow::Result<()> {
+        if let Ok(written) = &mut result
+            && begun.generation == self.generation
+            && let Some(left_out) = written.left_out.take()
+        {
+            self.say_left_out(left_out, begun.in_place && begun.kind == Kind::Project);
+        }
         if begun.generation != self.generation || begun.kind == Kind::Copy {
             // Another project is open by now, or it was a copy.
             return result.map(drop);
@@ -500,6 +707,13 @@ impl Document {
         let written = match result {
             Ok(written) => written,
             Err(error) => {
+                // It is not there, nor is the footage in it.
+                if let Err(error) = self.with_main(|p| begun.applied.take_back(&mut p.stage)) {
+                    tracing::warn!("{error}");
+                }
+                // The user hears why; closing the project must not try again
+                // and again.
+                self.saves.outside = embed::outside(self.main_stage());
                 if begun.relink {
                     self.work_online();
                 }
@@ -527,6 +741,7 @@ impl Document {
         }
         self.folder = written.folder;
         self.assets = written.assets;
+        self.note_footage(false);
         self.aep = None;
         let versions = &written.saved.versions;
         self.saved = begun.points;

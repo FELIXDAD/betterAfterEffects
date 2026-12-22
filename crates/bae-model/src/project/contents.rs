@@ -144,6 +144,8 @@ pub struct ProjectContents {
     pub(super) holds_files: bool,
     pub(super) side: Option<SideDocs>,
     pub(super) assets: Vec<BaezAsset>,
+    /// Embedded files that do not go along any more.
+    pub(super) forget: Vec<String>,
 }
 
 impl ProjectContents {
@@ -169,6 +171,35 @@ impl ProjectContents {
     pub fn embed(mut self, assets: Vec<BaezAsset>) -> Self {
         self.assets = assets;
         self
+    }
+
+    /// Leave these out of the files embedded in the project. They stay when
+    /// somebody else saved it meanwhile, who may need them.
+    #[must_use]
+    pub fn without_files(mut self, names: Vec<String>) -> Self {
+        self.forget = names;
+        self
+    }
+
+    /// These contents with what `edit` changes, in documents of their own: a
+    /// copy that says something else than the open project. Reads and writes
+    /// every sublayer once.
+    pub fn edited<E: From<ProjectError>>(
+        mut self,
+        edit: impl FnOnce(&mut crate::Stage) -> Result<(), E>,
+    ) -> Result<Self, E> {
+        let layers = self.layers.iter().map(|(id, doc)| {
+            let (bytes, _) = export(doc, None)?;
+            Ok(crate::Sublayer::from_snapshot(id.clone(), &bytes)?)
+        });
+        let layers = layers.collect::<Result<Vec<_>, ProjectError>>()?;
+        let mut stage = crate::Stage::from_sublayers(layers).map_err(ProjectError::from)?;
+        edit(&mut stage)?;
+        self.layers = stage
+            .sublayers()
+            .map(|l| (l.id().clone(), l.doc().clone()))
+            .collect();
+        Ok(self)
     }
 
     /// The manifest written.
@@ -325,7 +356,12 @@ impl ProjectContents {
                     || (side.goes(name) && !theirs.keeps_side(side))
             })
         };
-        let drop = |name: &[u8]| (is_project_data(name) && !kept_layer(name)) || side_goes(name);
+        let forgotten = |name: &[u8]| {
+            theirs.docs.is_empty() && self.forget.iter().any(|f| f.as_bytes() == name)
+        };
+        let drop = |name: &[u8]| {
+            (is_project_data(name) && !kept_layer(name)) || side_goes(name) || forgotten(name)
+        };
 
         // A folder's own files go in like any others.
         let from_folder = match &self.files_of {

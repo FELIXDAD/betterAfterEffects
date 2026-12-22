@@ -278,7 +278,9 @@ pub(super) fn write(
     let create =
         || Ok::<_, ProjectError>(ZipWriter::new(fs::File::create(tmp).map_err(io_err(tmp))?));
     let mut zip = match source {
-        Some((path, package)) if kept_size(&package, &goes)? >= COPY_WHOLE => {
+        Some((path, package))
+            if kept_size(&package, &goes)? >= COPY_WHOLE && !mostly_waste(&package, &goes)? =>
+        {
             append_to_copy(path, &package, tmp, &goes, progress, cancel)?
         }
         Some((_, mut package)) => {
@@ -322,6 +324,21 @@ fn kept_size(package: &Package, goes: &dyn Fn(&[u8]) -> bool) -> Result<u64, Pro
         }
     }
     Ok(total)
+}
+
+/// Copying the whole package would keep more than a quarter of it that nothing
+/// is in: footage that goes, or went before ([`append_to_copy`]).
+fn mostly_waste(package: &Package, goes: &dyn Fn(&[u8]) -> bool) -> Result<bool, ProjectError> {
+    let (mut used, mut gone) = (0, 0);
+    for i in 0..package.len() {
+        let entry = package.by_index_data(i)?;
+        used += entry.compressed_size();
+        if entry.name_raw().starts_with(b"assets/") && goes(entry.name_raw()) {
+            gone += entry.compressed_size();
+        }
+    }
+    let empty = package.central_directory_start().saturating_sub(used);
+    Ok((empty + gone).saturating_mul(4) > used)
 }
 
 /// Copies the whole package to `tmp` and opens it for writing where its last

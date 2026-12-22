@@ -274,10 +274,10 @@ impl Default for PackOptions {
 
 /// A file going into the package.
 #[derive(Clone, Debug)]
-struct PlannedFile {
+pub(crate) struct PlannedFile {
     /// Entry / relative path, `assets/…`.
-    name: String,
-    source: FileSource,
+    pub(crate) name: String,
+    pub(crate) source: FileSource,
     size: u64,
     /// Size before trimming.
     untrimmed: u64,
@@ -325,27 +325,54 @@ struct MovieTrim {
 }
 
 #[derive(Debug)]
-struct Plan {
+pub(crate) struct Plan {
     locator: AssetLocator,
-    inventory: Inventory,
+    pub(crate) inventory: Inventory,
     items: Vec<PlanItem>,
-    files: Vec<PlannedFile>,
+    pub(crate) files: Vec<PlannedFile>,
     names: Names,
     movies: Vec<MovieTrim>,
     /// One per `inventory.fonts`.
-    fonts: Vec<PlannedFont>,
+    pub(crate) fonts: Vec<PlannedFont>,
     warnings: Vec<Warning>,
 }
 
 /// What happens to a font.
 #[derive(Clone, Debug)]
-struct PlannedFont {
-    status: FontStatus,
+pub(crate) struct PlannedFont {
+    pub(crate) status: FontStatus,
     embedding: Option<Embedding>,
     packaged_as: Option<String>,
 }
 
 impl Plan {
+    /// Only the fonts in `inventory`, as [`FontPolicy::Embed`] packs them.
+    /// `location`: the project's.
+    pub(crate) fn fonts_only(
+        finder: Option<&dyn FontFinder>,
+        location: Option<&Path>,
+        locator: AssetLocator,
+        inventory: Inventory,
+        names: Names,
+    ) -> Self {
+        let mut plan = Plan {
+            locator,
+            inventory,
+            items: Vec::new(),
+            files: Vec::new(),
+            names,
+            movies: Vec::new(),
+            fonts: Vec::new(),
+            warnings: Vec::new(),
+        };
+        let options = PackOptions {
+            fonts: FontPolicy::Embed,
+            ..PackOptions::default()
+        };
+        plan.plan_fonts(finder, location, &options);
+        plan
+    }
+
     fn build(source: &PackSource<'_>, options: &PackOptions) -> Result<Self, PackageError> {
         let mut mappings = source
             .manifest
@@ -400,8 +427,8 @@ impl Plan {
                 }
                 AssetLocation::Missing => unreachable!("sources are empty when missing"),
             };
-            let placed = if entry.kind == AssetKind::Sequence {
-                names.place_sequence(&referenced, &sources)
+            let placed = if entry.kind == AssetKind::Sequence || sources.len() > 1 {
+                names.place_folder(&referenced, &sources)
             } else {
                 vec![names.place_file(&sources[0])]
             };
@@ -444,7 +471,7 @@ impl Plan {
             fonts: Vec::new(),
             warnings: Vec::new(),
         };
-        plan.plan_fonts(source, options);
+        plan.plan_fonts(source.font_finder, source.location, options);
         plan.warn(options);
         if let Some(trim) = &options.trim {
             plan.plan_trims(source.stage, trim);
@@ -518,11 +545,16 @@ impl Plan {
     /// Find each used font's file (the source package's own fonts first, then
     /// installed ones) and, with [`FontPolicy::Embed`], plan the ones the
     /// license allows into `fonts/`.
-    fn plan_fonts(&mut self, source: &PackSource<'_>, options: &PackOptions) {
+    fn plan_fonts(
+        &mut self,
+        finder: Option<&dyn FontFinder>,
+        location: Option<&Path>,
+        options: &PackOptions,
+    ) {
         let installed = installed_font_finder();
-        let finder = source.font_finder.or(installed.as_deref());
+        let finder = finder.or(installed.as_deref());
         let embed = options.fonts == FontPolicy::Embed && !options.project_only;
-        let packaged = self.package_fonts(source.location);
+        let packaged = self.package_fonts(location);
         let wanted: Vec<String> = self
             .inventory
             .fonts
@@ -1286,7 +1318,7 @@ fn clip_bytes(
 
 /// Unique entry names inside the package.
 #[derive(Debug, Default)]
-struct Names {
+pub(crate) struct Names {
     /// Lowercased taken names (files and sequence folders) → owner key.
     taken: HashMap<String, String>,
     /// Owner key → name, for files already placed.
@@ -1294,9 +1326,21 @@ struct Names {
 }
 
 impl Names {
+    /// Entries that are there already.
+    pub(crate) fn reserve(&mut self, entries: &[String]) {
+        for name in entries {
+            // Under `assets/` and `fonts/`, files and sequence folders.
+            let top = name
+                .match_indices('/')
+                .nth(1)
+                .map_or(name.as_str(), |(i, _)| &name[..i]);
+            self.taken.entry(top.to_lowercase()).or_default();
+        }
+    }
+
     /// `(name, fresh)` for one file; `fresh` is false when the same source was
     /// placed before (two assets sharing a file).
-    fn place_file(&mut self, src: &FileSource) -> (String, bool) {
+    pub(crate) fn place_file(&mut self, src: &FileSource) -> (String, bool) {
         let key = source_key(src);
         if let Some(name) = self.placed.get(&key) {
             return (name.clone(), false);
@@ -1317,13 +1361,19 @@ impl Names {
         (name, true)
     }
 
-    /// Names for every frame of a sequence, in a folder of their own.
-    fn place_sequence(&mut self, referenced: &str, frames: &[FileSource]) -> Vec<(String, bool)> {
+    /// Names for every frame of a sequence, or a model (first) and the files
+    /// it reads, in a folder of their own.
+    pub(crate) fn place_folder(
+        &mut self,
+        referenced: &str,
+        frames: &[FileSource],
+    ) -> Vec<(String, bool)> {
         let key = format!("seq:{}", source_key(&frames[0]));
-        if let Some(folder) = self.placed.get(&key).cloned() {
-            return frames
+        let names = names_in_folder(frames);
+        if let Some(folder) = self.placed.get(&key) {
+            return names
                 .iter()
-                .map(|f| (format!("{folder}/{}", sanitize(&f.file_name())), false))
+                .map(|n| (format!("{folder}/{n}"), false))
                 .collect();
         }
         let base = sanitize(&sequence::folder_name(referenced));
@@ -1335,9 +1385,9 @@ impl Names {
             }
         });
         self.placed.insert(key, folder.clone());
-        frames
+        names
             .iter()
-            .map(|f| (format!("{folder}/{}", sanitize(&f.file_name())), true))
+            .map(|n| (format!("{folder}/{n}"), true))
             .collect()
     }
 
@@ -1357,6 +1407,30 @@ impl Names {
     }
 }
 
+/// What `files` are called in a folder of their own: as they are named next
+/// to the first one.
+pub(crate) fn names_in_folder(files: &[FileSource]) -> Vec<String> {
+    let folder = match files.first() {
+        Some(FileSource::Disk(first)) => first.parent().map(|p| to_slash(p) + "/"),
+        Some(FileSource::Packaged(first)) => crate::container::own_folder(first),
+        None => None,
+    }
+    .unwrap_or_default();
+    files
+        .iter()
+        .map(|f| {
+            let path = match f {
+                FileSource::Disk(p) => to_slash(p),
+                FileSource::Packaged(e) => e.clone(),
+            };
+            match path.strip_prefix(&folder) {
+                Some(rest) => rest.split('/').map(sanitize).collect::<Vec<_>>().join("/"),
+                None => sanitize(&f.file_name()),
+            }
+        })
+        .collect()
+}
+
 fn source_key(src: &FileSource) -> String {
     match src {
         FileSource::Disk(p) => {
@@ -1368,7 +1442,7 @@ fn source_key(src: &FileSource) -> String {
 }
 
 /// A file name that is valid on every platform and inside a zip.
-fn sanitize(name: &str) -> String {
+pub(crate) fn sanitize(name: &str) -> String {
     let mut s: String = name
         .chars()
         .map(|c| match c {
@@ -1795,10 +1869,10 @@ mod tests {
             FileSource::Disk(PathBuf::from("/nonexistent/s/a_01.png")),
             FileSource::Disk(PathBuf::from("/nonexistent/s/a_02.png")),
         ];
-        let placed = n.place_sequence("a_01.png", &frames);
+        let placed = n.place_folder("a_01.png", &frames);
         assert_eq!(placed[0], ("assets/a/a_01.png".into(), true));
         assert_eq!(placed[1], ("assets/a/a_02.png".into(), true));
-        assert!(n.place_sequence("a_01.png", &frames).iter().all(|p| !p.1));
+        assert!(n.place_folder("a_01.png", &frames).iter().all(|p| !p.1));
     }
 
     #[test]
