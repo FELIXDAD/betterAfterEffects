@@ -1,0 +1,59 @@
+name: Crash hunt
+on:
+  push:
+    branches: ['release/*-crash*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  hunt:
+    name: hunt ${{ matrix.n }}
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install; rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Build
+        shell: bash
+        run: |
+          cargo test --locked -p bae-render --lib --no-run --message-format=json > build.json
+          python - <<'P'
+          import json
+          exe = [m["executable"] for m in map(json.loads, open("build.json", encoding="utf-8")) if m.get("reason") == "compiler-artifact" and m.get("executable") and m["target"]["name"] == "bae_render"]
+          print(exe)
+          open("exe.txt", "w").write(exe[-1])
+          P
+      - name: Under the debugger, again and again
+        shell: pwsh
+        env:
+          BAE_GPU_VALIDATION: '0'
+          _NO_DEBUG_HEAP: '1'
+        run: |
+          $env:_NT_SYMBOL_PATH = 'srv*C:\symbols*https://msdl.microsoft.com/download/symbols'
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (-not (Test-Path $cdb)) { Write-Host 'no cdb'; exit 1 }
+          $root = (Get-Location).Path
+          $exe = (Get-Content "$root\exe.txt").Trim()
+          Set-Location crates\bae-render
+          $said = 0
+          foreach ($i in 1..18) {
+            $t = Get-Date
+            & $cdb -xd av -xd eh -g -G -lines -c '.echo CRASHED; .lastevent; .ecxr; kn 60; !analyze -v; ~*kn 40; lm m d3d*; lm m *warp*; q' $exe *> "$root\run$i.txt"
+            $crashed = Select-String -Path "$root\run$i.txt" -Pattern '^CRASHED|0:\d+> .*CRASHED' -Quiet
+            $result = (Select-String -Path "$root\run$i.txt" -Pattern 'test result').Line
+            Write-Host "$i crashed=$crashed $result $([int]((Get-Date) - $t).TotalSeconds) s"
+            if ($crashed) { Get-Content "$root\run$i.txt" | Select-Object -Last 1800; $said++; if ($said -ge 2) { break } }
+          }
+          if ($said) { exit 1 }
