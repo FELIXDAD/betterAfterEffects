@@ -140,6 +140,10 @@ pub struct Sublayer {
     /// Prims this client deleted, so an import cannot bring them back by a
     /// side effect (see [`Sublayer::keep_own_deletes`]).
     own_deletes: OwnDeletes,
+    /// Parents this step took children from or reordered: a sibling left may
+    /// have waited for the name ([`Sublayer::settle_names`]).
+    loosened: FxHashSet<TreeParentId>,
+    reborn: Reborn,
     /// Set while the mirror shows a preview ([`Sublayer::begin_preview`]).
     preview: Option<Box<Preview>>,
 }
@@ -203,6 +207,61 @@ impl OwnDeletes {
     }
 }
 
+/// Prims undo put back are other nodes than before: which is which, for the
+/// steps from before.
+#[derive(Default)]
+struct Reborn {
+    /// The node a prim was at first, to the one it is.
+    now: FxHashMap<TreeID, TreeID>,
+    /// And back.
+    first: FxHashMap<TreeID, TreeID>,
+}
+
+impl Reborn {
+    fn first(&self, id: TreeID) -> TreeID {
+        self.first.get(&id).copied().unwrap_or(id)
+    }
+
+    fn now(&self, id: TreeID) -> TreeID {
+        self.now.get(&id).copied().unwrap_or(id)
+    }
+
+    /// `first` ([`Reborn::first`]) is `id` from now on.
+    fn note(&mut self, first: TreeID, id: TreeID) {
+        if let Some(before) = self.now.insert(first, id) {
+            self.first.remove(&before);
+        }
+        self.first.insert(id, first);
+    }
+}
+
+/// An op that reverts another, and the prims it is about. Its paths are those
+/// of the time it was made: when it is applied, somebody else's prim may have
+/// one of them (two people make the same name at once, and the later sibling
+/// goes by another; [`child_path`]).
+#[derive(Clone, Debug)]
+pub(crate) struct Revert {
+    pub op: Op,
+    /// The prim the op changes.
+    node: Option<TreeID>,
+    /// The one it puts something into (`None`: the root).
+    parent: Option<TreeID>,
+    /// Those it brings back ([`Sublayer::subtree_ids`]).
+    nodes: Vec<TreeID>,
+}
+
+impl From<Op> for Revert {
+    /// By its paths alone.
+    fn from(op: Op) -> Self {
+        Revert {
+            op,
+            node: None,
+            parent: None,
+            nodes: Vec::new(),
+        }
+    }
+}
+
 impl std::fmt::Debug for Sublayer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Sublayer")
@@ -230,6 +289,8 @@ impl Sublayer {
             meta: BTreeMap::new(),
             orders: Orders::default(),
             own_deletes: OwnDeletes::default(),
+            loosened: FxHashSet::default(),
+            reborn: Reborn::default(),
             preview: None,
         }
     }
@@ -251,6 +312,8 @@ impl Sublayer {
                 meta: BTreeMap::new(),
                 orders: Orders::default(),
                 own_deletes: OwnDeletes::default(),
+                loosened: FxHashSet::default(),
+                reborn: Reborn::default(),
                 preview: None,
             };
             layer.rebuild();
@@ -288,6 +351,8 @@ impl Sublayer {
             orders: mirror.orders,
             meta: BTreeMap::new(),
             own_deletes: OwnDeletes::default(),
+            loosened: FxHashSet::default(),
+            reborn: Reborn::default(),
             preview: None,
         }
     }
@@ -912,6 +977,143 @@ impl Sublayer {
 
     // ---- ops ----
 
+    /// [`Self::apply`], its inverse knowing which prims it is about.
+    pub(crate) fn apply_edit(&mut self, op: &Op) -> Result<(Revert, Vec<Change>)> {
+        let mut nodes = Vec::new();
+        if let Op::DeletePrim { path } = op
+            && let Some(id) = self.by_path.get(path)
+        {
+            nodes = self.subtree_ids(*id);
+            for id in &mut nodes {
+                *id = self.reborn.first(*id);
+            }
+        }
+        let Applied { inverse, changes } = self.apply(op)?;
+        let node = |path: &PrimPath| self.by_path.get(path).map(|id| self.reborn.first(*id));
+        let into = |path: &PrimPath| node(&path.parent()?);
+        let (node, parent) = match &inverse {
+            Op::RestorePrim { path, .. } => (None, into(path)),
+            Op::MovePrim { from, to, .. } => (node(from), into(to)),
+            Op::SetMeta { .. } => (None, None),
+            other => (node(other.path()), None),
+        };
+        let revert = Revert {
+            op: inverse,
+            node,
+            parent,
+            nodes,
+        };
+        Ok((revert, changes))
+    }
+
+    /// Applies an edit of an undo step to the prims it was made for, whatever
+    /// their paths are by now.
+    pub(crate) fn revert(&mut self, revert: &Revert) -> Result<(Revert, Vec<Change>)> {
+        let op = self.aimed(revert)?;
+        let done = self.apply_edit(&op)?;
+        if let Op::RestorePrim { path, .. } = &op
+            && let Some(id) = self.by_path.get(path)
+        {
+            let ids = self.subtree_ids(*id);
+            if ids.len() == revert.nodes.len() {
+                for (first, id) in revert.nodes.iter().zip(ids) {
+                    self.reborn.note(*first, id);
+                }
+            }
+        }
+        Ok(done)
+    }
+
+    /// The op of `revert` with the paths its prims have now.
+    fn aimed(&self, revert: &Revert) -> Result<Op> {
+        let now = |first: TreeID| self.node_path(self.reborn.now(first));
+        let mut op = revert.op.clone();
+        // A prim that is gone may be back as another node (whoever deleted it
+        // undid that), so its path is still tried, but not to delete there.
+        if let (Op::DeletePrim { path }, Some(first)) = (&op, revert.node)
+            && now(first).is_none()
+        {
+            return Err(ModelError::PrimNotFound {
+                sublayer: self.id.clone(),
+                path: path.clone(),
+            });
+        }
+        let is = revert.node.and_then(now);
+        match &mut op {
+            Op::CreatePrim { .. } | Op::SetMeta { .. } => {}
+            Op::RestorePrim { path, .. } => {
+                *path = self.free_path(path, revert.parent.and_then(now), None);
+            }
+            Op::MovePrim { from, to, .. } => {
+                let renames = from.name() != to.name();
+                if let Some(is) = is {
+                    *from = is.clone();
+                }
+                if !renames && let Some(parent) = to.parent() {
+                    *to = parent.child_unchecked(from.name());
+                }
+                *to = self.free_path(to, revert.parent.and_then(now), Some(from));
+            }
+            Op::DeletePrim { path }
+            | Op::SetPrimType { path, .. }
+            | Op::SetSpecifier { path, .. }
+            | Op::SetValue { path, .. }
+            | Op::SetKeyframe { path, .. }
+            | Op::RemoveKeyframe { path, .. }
+            | Op::SetExpression { path, .. }
+            | Op::SetAttr { path, .. }
+            | Op::SetReferences { path, .. } => {
+                if let Some(is) = is {
+                    *path = is.clone();
+                }
+            }
+        }
+        Ok(op)
+    }
+
+    /// `path`, or if `parent` is elsewhere by now the same name there; another
+    /// name if a prim other than `own` has it.
+    fn free_path(
+        &self,
+        path: &PrimPath,
+        parent: Option<&PrimPath>,
+        own: Option<&PrimPath>,
+    ) -> PrimPath {
+        let Some(parent) = parent.cloned().or_else(|| path.parent()) else {
+            return path.clone();
+        };
+        let name = path.name();
+        let taken = |path: &PrimPath| own != Some(path) && self.by_path.contains_key(path);
+        let mut free = parent.child_unchecked(name);
+        let mut i = 2;
+        while taken(&free) {
+            free = parent.child_unchecked(&format!("{name}_{i}"));
+            i += 1;
+        }
+        free
+    }
+
+    /// Gives the prims next to those this step took away or reordered the
+    /// names others see them by: of siblings with one name the first has it,
+    /// and each other one goes by a name of its own only as long as it is not
+    /// the first ([`child_path`]). What that changed.
+    pub(crate) fn settle_names(&mut self) -> Vec<Change> {
+        let mut parents = std::mem::take(&mut self.loosened);
+        parents.retain(|parent| {
+            self.child_ids(*parent).iter().any(|id| {
+                let node = self.nodes.get(id);
+                node.is_some_and(|node| named_apart(node.path.name(), *id))
+            })
+        });
+        if parents.is_empty() {
+            return Vec::new();
+        }
+        self.reread(Touched {
+            parents,
+            ..Touched::default()
+        })
+    }
+
     /// Apply one op. All validation happens before anything is written, so a failed
     /// op leaves the sublayer untouched.
     pub(crate) fn apply(&mut self, op: &Op) -> Result<Applied> {
@@ -958,6 +1160,9 @@ impl Sublayer {
                 }
                 if let Some(parent) = path.parent().and_then(|p| self.parent_id(&p)) {
                     self.forget_child(parent, id);
+                    if live {
+                        self.loosened.insert(parent);
+                    }
                 }
                 for id in ids {
                     self.kids.remove(&TreeParentId::Node(id));
@@ -1217,6 +1422,10 @@ impl Sublayer {
         }
         if live && from.name() != to.name() {
             self.tree.get_meta(id)?.insert(K_NAME, to.name())?;
+        }
+        if live {
+            self.loosened.extend(self.parent_id(&old_parent));
+            self.loosened.insert(new_parent);
         }
         if from != to {
             for sub in self.subtree_ids(id) {
