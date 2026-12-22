@@ -378,20 +378,41 @@ pub fn sanitize_name(display: &str) -> String {
 /// yet (`base`, `base_2`, `base_3` …), nor anybody who edits the project at
 /// the same time ([`Stage::name_tag`]).
 pub fn unique_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
+    unique_child_name_but(stage, parent, base, |_| false)
+}
+
+/// [`unique_child_name`] that is not `given` either: names of prims that are
+/// about to be created together.
+pub(crate) fn unique_child_name_but(
+    stage: &Stage,
+    parent: &PrimPath,
+    base: &str,
+    given: impl Fn(&str) -> bool,
+) -> String {
     let base = sanitize_name(base);
-    match stage.name_tag() {
-        Some(tag) => free_child_name(stage, parent, &format!("{base}_{tag}")),
-        None => free_child_name(stage, parent, &base),
-    }
+    let base = match stage.name_tag() {
+        Some(tag) => format!("{base}_{tag}"),
+        None => base,
+    };
+    free_name(stage, parent, base, given)
 }
 
 /// [`unique_child_name`] for a prim that comes from elsewhere with its name.
 pub(crate) fn free_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
-    let base = sanitize_name(base);
+    free_name(stage, parent, sanitize_name(base), |_| false)
+}
+
+fn free_name(
+    stage: &Stage,
+    parent: &PrimPath,
+    base: String,
+    given: impl Fn(&str) -> bool,
+) -> String {
     let taken = |name: &str| {
-        parent
-            .child(name)
-            .is_ok_and(|p| stage.has_prim(&p) || stage.sublayers().any(|s| s.has_spec(&p)))
+        given(name)
+            || parent
+                .child(name)
+                .is_ok_and(|p| stage.has_prim(&p) || stage.sublayers().any(|s| s.has_spec(&p)))
     };
     if !taken(&base) {
         return base;
