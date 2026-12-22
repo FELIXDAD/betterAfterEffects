@@ -17,7 +17,7 @@ pub(crate) mod rewrite;
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use bae_model::{PrimPath, Time, Value};
 use rquickjs::context::EvalOptions;
@@ -949,7 +949,7 @@ impl fast::Env for FastEnv<'_, '_, '_> {
             .effects
             .iter()
             .find(|e| e.path == *effect)?;
-        param_attr(e, which).map(|a| fast::Attr::Shared(Arc::from(a)))
+        e.names.attr(which, || param_attr(e, which))
     }
 
     fn seed_of(&self, p: &fast::PropRef) -> u32 {
@@ -2656,41 +2656,130 @@ fn find_effect<'a>(
     }
 }
 
-/// The attribute of an effect's parameter by name, match name or index.
-fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<String> {
-    let id = match which {
+/// How the expressions of a comp call an effect's parameters
+/// (`effect("Speed")("Slider")`, `effect(1)(3)`), and the attribute each is.
+/// Looked up once: the names are in the app's effect definitions, and an
+/// expression control is read by hundreds of expressions every frame.
+#[derive(Debug, Default)]
+pub(crate) struct ParamNames(std::sync::RwLock<Vec<(ParamName, fast::Attr)>>);
+
+#[derive(Debug)]
+enum ParamName {
+    Name(Box<str>),
+    Index(usize),
+}
+
+impl ParamName {
+    fn is(&self, which: fast::Which<'_>) -> bool {
+        match (self, which) {
+            (ParamName::Name(a), fast::Which::Name(b)) => **a == *b,
+            (ParamName::Index(a), fast::Which::Index(b)) => *a == b,
+            _ => false,
+        }
+    }
+}
+
+impl ParamNames {
+    fn attr(
+        &self,
+        which: fast::Which<'_>,
+        find: impl FnOnce() -> Option<(String, bool)>,
+    ) -> Option<fast::Attr> {
+        let known = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, attr)) = known.iter().find(|(name, _)| name.is(which)) {
+            return Some(attr.clone());
+        }
+        drop(known);
+        let (attr, sure) = find()?;
+        let attr = fast::Attr::Shared(Arc::from(attr));
+        if sure {
+            let name = match which {
+                fast::Which::Name(name) => ParamName::Name(name.into()),
+                fast::Which::Index(i) => ParamName::Index(i),
+            };
+            let mut known = self.0.write().unwrap_or_else(PoisonError::into_inner);
+            known.push((name, attr.clone()));
+        }
+        Some(attr)
+    }
+}
+
+#[cfg(test)]
+mod param_name_tests {
+    use super::*;
+
+    /// A name is looked up once, but one of an effect the app does not know is
+    /// asked for again: its plug-in may have loaded since.
+    #[test]
+    fn names_are_kept_once_they_are_sure() {
+        let names = ParamNames::default();
+        let asked = std::cell::Cell::new(0);
+        let get = |which, found: Option<(&str, bool)>| {
+            let attr = names.attr(which, || {
+                asked.set(asked.get() + 1);
+                found.map(|(attr, sure)| (attr.to_owned(), sure))
+            });
+            attr.map(|a| a.as_str().to_owned())
+        };
+        let (name, index) = (fast::Which::Name("Speed"), fast::Which::Index(1));
+        assert_eq!(get(name, None), None);
+        assert_eq!(
+            get(name, Some(("param:0001", false))).as_deref(),
+            Some("param:0001")
+        );
+        assert_eq!(
+            get(name, Some(("param:0002", true))).as_deref(),
+            Some("param:0002")
+        );
+        assert_eq!(get(name, None).as_deref(), Some("param:0002"));
+        assert_eq!(asked.get(), 3);
+        // By number it is another question.
+        assert_eq!(
+            get(index, Some(("param:0003", true))).as_deref(),
+            Some("param:0003")
+        );
+        assert_eq!(get(index, None).as_deref(), Some("param:0003"));
+        assert_eq!(get(fast::Which::Index(2), None), None);
+        assert_eq!(asked.get(), 5);
+    }
+}
+
+/// The attribute of an effect's parameter by name, match name or index, and
+/// whether that stays so: not for an effect the app has no definition of (its
+/// plug-in may still be loading).
+fn param_attr(e: &crate::eval::CompiledEffect, which: fast::Which<'_>) -> Option<(String, bool)> {
+    let defined = crate::effect_params::effect_params();
+    let (id, sure) = match which {
         // AE's n-th parameter (Effect Controls order, group ends counted);
         // an effect the app has no definition of reads parameter id n.
-        fast::Which::Index(i) => match crate::effect_params::effect_params() {
+        fast::Which::Index(i) => match defined {
             Some(p) => match p.id_at(&e.match_name, i) {
-                Some(id) => format!("{id:04}"),
+                Some(id) => (format!("{id:04}"), true),
                 None if p.count(&e.match_name).is_some() => return None,
-                None => format!("{i:04}"),
+                None => (format!("{i:04}"), false),
             },
-            None => format!("{i:04}"),
+            None => (format!("{i:04}"), false),
         },
         // The model stores parameter IDs only: names come from the
         // expression controls and the effect definitions; matchName
         // ("ADBE Gaussian Blur 2-0001") and ID lookups keep working.
         fast::Which::Name(s) => {
             if control_param_name(&e.match_name, s) {
-                "0001".into()
-            } else if let Some(id) =
-                crate::effect_params::effect_params().and_then(|p| p.id(&e.match_name, s))
-            {
-                format!("{id:04}")
+                ("0001".into(), true)
+            } else if let Some(id) = defined.and_then(|p| p.id(&e.match_name, s)) {
+                (format!("{id:04}"), true)
             } else {
-                s.rsplit('-').next().unwrap_or(s).to_owned()
+                (s.rsplit('-').next().unwrap_or(s).to_owned(), false)
             }
         }
     };
     if e.match_name == "ADBE Layer Control" && id == "0001" {
-        return Some("param:0001".to_owned());
+        return Some(("param:0001".to_owned(), sure));
     }
     e.params
         .iter()
         .find(|(i, _)| *i == id)
-        .map(|(i, _)| format!("param:{i}"))
+        .map(|(i, _)| (format!("param:{i}"), sure))
 }
 
 /// An item of the layer's Contents (`parent` empty) or of a group's
@@ -3515,8 +3604,8 @@ fn install_host<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
                 };
                 let mut name = String::new();
                 Ok::<_, rquickjs::Error>(match which_of(&which, &mut name) {
-                    Some(i) => param_attr(e, fast::Which::Index(i)),
-                    None => param_attr(e, fast::Which::Name(&name)),
+                    Some(i) => param_attr(e, fast::Which::Index(i)).map(|(a, _)| a),
+                    None => param_attr(e, fast::Which::Name(&name)).map(|(a, _)| a),
                 })
             },
         )?,
