@@ -953,6 +953,26 @@ impl RenderQueue {
         self.running
     }
 
+    /// The name of the comp rendering now, or next.
+    pub fn rendering(&self) -> Option<String> {
+        let mut items = self.items.iter().filter(|_| self.running);
+        let now = items
+            .clone()
+            .find(|i| matches!(i.status, ItemStatus::Rendering { .. }));
+        now.or_else(|| items.find(|i| self.batch.contains(&i.id)))
+            .map(|i| i.comp_name.clone())
+    }
+
+    /// Stops the running render; what it wrote is kept.
+    pub fn stop(&mut self) {
+        let now = |i: &&mut QueueItem| matches!(i.status, ItemStatus::Rendering { .. });
+        for item in self.items.iter_mut().filter(now) {
+            item.cancel.store(true, Ordering::Relaxed);
+        }
+        // The rest stays queued.
+        self.batch.clear();
+    }
+
     /// A render started for this document since the last auto-save poll.
     pub fn take_render_start(&mut self) -> bool {
         std::mem::take(&mut self.started_since_autosave)
@@ -2352,16 +2372,7 @@ impl RenderQueuePanel {
                 }
             }
             keys::STOP => {
-                let mut q = queue.lock();
-                let rendering: Vec<u64> = q
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
-                    .map(|i| i.id)
-                    .collect();
-                for id in rendering {
-                    q.cancel(id);
-                }
+                queue.lock().stop();
             }
             keys::SELECT_NEXT | keys::SELECT_PREVIOUS => {
                 let order: Vec<u64> = queue.lock().items.iter().map(|i| i.id).collect();
@@ -2630,16 +2641,7 @@ impl RenderQueuePanel {
                 render(cx);
             }
             Some(chrome::BarAction::Stop) => {
-                let mut q = queue.lock();
-                let rendering: Vec<u64> = q
-                    .items
-                    .iter()
-                    .filter(|i| matches!(i.status, ItemStatus::Rendering { .. }))
-                    .map(|i| i.id)
-                    .collect();
-                for id in rendering {
-                    q.cancel(id);
-                }
+                queue.lock().stop();
             }
             None => {}
         }

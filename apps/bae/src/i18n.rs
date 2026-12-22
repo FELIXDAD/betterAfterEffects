@@ -391,6 +391,11 @@ const ZH: &[(&str, &str)] = &[
     ),
     (crate::files::QUIT_ANYWAY, "仍然退出"),
     (
+        crate::files::RENDERING_QUESTION,
+        "BAE 还在渲染“{}”。继续的话，渲染会停止。已经渲染好的部分会保留。",
+    ),
+    (crate::files::STOP_RENDERING, "停止渲染"),
+    (
         crate::files::SHARED_TARGET,
         "“{file}”是共享项目。替换它会删除协作者保存在其中的更改和版本。请换一个名称。",
     ),
@@ -615,6 +620,8 @@ mod tests {
                 crate::files::UNSENT_QUESTION,
                 crate::files::WRITING_QUESTION,
                 crate::files::QUIT_ANYWAY,
+                crate::files::RENDERING_QUESTION,
+                crate::files::STOP_RENDERING,
                 crate::files::SHARED_TARGET,
                 crate::collab::UNSENT_AFTER_STOP,
                 crate::collab::CLOSE_FAILED,
