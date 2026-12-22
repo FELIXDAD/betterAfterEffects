@@ -12,6 +12,7 @@ pub(crate) mod stabilizer;
 #[cfg(test)]
 #[path = "tests/analysis.rs"]
 mod tests;
+mod watch;
 mod worker;
 
 use crate::common;
@@ -44,6 +45,18 @@ struct State {
     live_masks: Vec<(bae_model::Time, Vec<(PrimPath, bae_model::BezierPath)>)>,
 }
 type Shared = Arc<Mutex<State>>;
+/// Another project is open now: what is analyzed for the last one ends.
+pub fn project_opened(resources: &Resources) {
+    if let Some(shared) = resources.get::<Shared>() {
+        let mut state = shared.lock().unwrap();
+        *state = State {
+            display: std::mem::take(&mut state.display),
+            mask_method: state.mask_method,
+            ..State::default()
+        };
+    }
+    camera::project_opened(resources);
+}
 fn shared(resources: &Resources) -> Shared {
     resources
         .get::<Shared>()
@@ -667,6 +680,24 @@ fn mask_method(ui: &mut Ui, method: &mut worker::mask::MaskMethod, width: f32) {
         *method = *m;
     }
 }
+/// Keeps what an analysis found, in one undo step.
+fn record(cx: &mut PanelContext<'_>, s: &mut State, tracker: &PrimPath) {
+    let frames = std::mem::take(&mut s.live);
+    let points = model::points(cx.stage, tracker).len();
+    if frames.first().is_some_and(|f| f.points.len() == points) {
+        let frames = json!({"tracker": tracker, "frames": frames});
+        cx.invoke_with("tracker.record", frames);
+    }
+    // Track Mask: every tracked frame keys the Mask Path.
+    let mut masks = std::mem::take(&mut s.live_masks);
+    for (_, paths) in &mut masks {
+        paths.retain(|(mask, _)| cx.stage.has_prim(mask));
+    }
+    let edits = mask_keys(cx.stage, &masks);
+    if !edits.is_empty() {
+        cx.invoke_with("attr.set_many", json!({"auto_key": true, "edits": edits}));
+    }
+}
 struct Host;
 impl bae_ui::DialogHost for Host {
     fn is_open(&self, r: &Resources) -> bool {
@@ -678,9 +709,15 @@ impl bae_ui::DialogHost for Host {
         stabilizer::tick(ctx, cx);
         let shared = shared(cx.resources);
         let mut s = shared.lock().unwrap();
-        if let Some(job) = s.job.take() {
-            if cx.stage.revision() != job.revision {
-                s.message = "Analysis stopped because the project changed".into();
+        // On a locked layer the frames wait until they can be kept.
+        let locked =
+            |job: &mut worker::Job| query::locked_layer_of(cx.stage, &job.tracker).is_some();
+        if let Some(mut job) = s.job.take_if(|job| !locked(job)) {
+            let own = &job.tracker;
+            let edited = job.watch.edited(cx.stage, |change| {
+                own.is_prefix_of(change.path()).then_some(true)
+            });
+            if !cx.stage.has_prim(own) {
                 s.live.clear();
                 s.live_masks.clear();
             } else {
@@ -701,6 +738,10 @@ impl bae_ui::DialogHost for Host {
                         }
                     }
                 }
+                // What was found before an edit stays.
+                if edited && end.is_none() {
+                    end = Some(Err("Analysis stopped because the project changed".into()));
+                }
                 let last = s
                     .live
                     .last()
@@ -716,18 +757,7 @@ impl bae_ui::DialogHost for Host {
                     if let Err(e) = result {
                         s.message = e;
                     }
-                    if !s.live.is_empty() {
-                        cx.invoke_with(
-                            "tracker.record",
-                            json!({"tracker":job.tracker,"frames":std::mem::take(&mut s.live)}),
-                        );
-                    }
-                    // Track Mask: every tracked frame keys the Mask Path, in
-                    // one undo step.
-                    let edits = mask_keys(cx.stage, &std::mem::take(&mut s.live_masks));
-                    if !edits.is_empty() {
-                        cx.invoke_with("attr.set_many", json!({"auto_key": true, "edits": edits}));
-                    }
+                    record(cx, &mut s, &job.tracker);
                 } else {
                     s.job = Some(job);
                 }

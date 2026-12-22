@@ -1,6 +1,7 @@
 pub(super) mod mask;
 mod stabilize;
 use super::gpu::{Ready, Region, TrackingGpu};
+use super::watch::Watch;
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use bae_anim::{Evaluator, glam::DVec2};
 use bae_gpu::{GpuContext, wgpu};
@@ -27,7 +28,7 @@ pub(super) enum Update {
 }
 pub(super) struct Job {
     pub updates: Receiver<Update>,
-    pub revision: u64,
+    pub watch: Watch,
     pub tracker: PrimPath,
     /// The Analyze button it started from: direction, one frame.
     pub button: Option<(i32, bool)>,
@@ -91,7 +92,7 @@ pub(super) fn launch(
     let (tx, updates) = mpsc::channel();
     let job = Job {
         updates,
-        revision: cx.stage.revision(),
+        watch: Watch::new(cx.stage, &comp, &source),
         tracker: tracker.clone(),
         button: match mode {
             Mode::Point { step, single, .. } | Mode::Mask { step, single, .. } => {
@@ -116,7 +117,7 @@ pub(super) fn launch(
             }
             let result = (|| {
                 let stage = snapshot().map_err(|e| e.to_string())?;
-                let mut renderer = gpu.renderer.lock().map_err(|e| e.to_string())?;
+                let mut renderer = gpu.renderer();
                 let renderer = &mut *renderer;
                 if let Some(src) = sources {
                     for e in src.0.snapshot().iter() {

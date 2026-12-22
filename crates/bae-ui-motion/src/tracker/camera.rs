@@ -1,6 +1,7 @@
 //! Background camera analysis runs independently of the active panel.
 use super::{
     gpu::TrackingGpu,
+    watch::Watch,
     worker::{FrameInput, pictures},
 };
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
@@ -39,9 +40,7 @@ struct Job {
     progress: Arc<Progress>,
     started: Instant,
     result: mpsc::Receiver<Result<serde_json::Value, String>>,
-    revision: u64,
-    sources: Vec<PrimPath>,
-    comp: PrimPath,
+    watch: Watch,
 }
 /// How many of the frames are measured; none are left when it solves.
 #[derive(Default)]
@@ -164,35 +163,13 @@ fn start(
     let (send, result) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
     let progress = Arc::new(Progress::default());
-    let mut inputs = vec![source.clone()];
-    let mut n = 0;
-    while n < inputs.len() {
-        let path = &inputs[n];
-        let mut next = query::comp_layers(cx.stage, path);
-        if let Some(v) = cx
-            .stage
-            .prim(path)
-            .and_then(|p| query::static_value(&p, "source"))
-            && let Some(src) = v.as_prim_ref()
-        {
-            next.push(src.clone());
-        }
-        for p in next {
-            if !inputs.contains(&p) {
-                inputs.push(p);
-            }
-        }
-        n += 1;
-    }
     let job = Job {
         settings,
         stop: stop.clone(),
         progress: progress.clone(),
         started: Instant::now(),
         result,
-        revision: cx.stage.revision(),
-        sources: inputs,
-        comp: comp.clone(),
+        watch: Watch::new(cx.stage, &comp, &source),
     };
     let ui = ui.clone();
     std::thread::Builder::new()
@@ -280,7 +257,7 @@ fn measure(
     let times = frame_times(stage, source, &info);
     let count = times.clone().count() as u32;
     progress.frames.store(count, Ordering::Relaxed);
-    let mut slot = ready.renderer.lock().map_err(|e| e.to_string())?;
+    let mut slot = ready.renderer();
     let renderer = &mut *slot;
     if let Some(src) = inputs.sources {
         for entry in src.0.snapshot().iter() {
@@ -374,6 +351,11 @@ pub(crate) fn request_solve(r: &Resources, effect: &PrimPath, revision: u64) {
         .unwrap()
         .resolve
         .insert(effect.clone(), revision);
+}
+pub(super) fn project_opened(r: &Resources) {
+    if let Some(shared) = r.get::<Shared>() {
+        *shared.lock().unwrap() = Analysis::default();
+    }
 }
 fn shared(r: &Resources) -> Shared {
     r.get::<Shared>().expect("camera tracker state").clone()
@@ -555,15 +537,6 @@ pub(crate) fn press(
         ),
     }
 }
-/// Edits that change nothing the analysis sees: names, labels, switches of
-/// the panels, the work area and markers.
-fn harmless(change: &bae_model::Change) -> bool {
-    matches!(change, bae_model::Change::AttrChanged { attr, .. } if matches!(
-        attr.as_str(),
-        "name" | "label" | "comment" | "shy" | "locked" | "solo" | "guide" | "guides"
-            | "markers_locked" | "work_area_start" | "work_area_duration"
-    ))
-}
 struct Host;
 impl bae_ui::DialogHost for Host {
     fn is_open(&self, _: &Resources) -> bool {
@@ -572,8 +545,8 @@ impl bae_ui::DialogHost for Host {
     fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
         let shared = shared(cx.resources);
         let mut state = shared.lock().unwrap();
-        state.finished.retain(|p, _| cx.stage.has_prim(p));
         let revision = cx.stage.revision();
+        state.finished.retain(|p, _| cx.stage.has_prim(p));
         let due: Vec<_> = state
             .resolve
             .iter()
@@ -609,39 +582,19 @@ impl bae_ui::DialogHost for Host {
             if !cx.stage.has_prim(p) {
                 return false;
             }
-            let invalid = cx.stage.changes_since(j.revision).is_none_or(|events| {
-                events.flat_map(|e| &e.changes).any(|change| {
-                    if harmless(change) {
-                        return false;
-                    }
-                    let path = change.path();
-                    // The points it solves changed (an undo or redo of a delete).
-                    if let bae_model::Change::AttrChanged { attr, .. } = change
-                        && path == p
-                        && (attr == camera_track::SOLUTION || attr == "tracker:needs_solve")
-                    {
-                        return true;
-                    }
-                    if p.is_prefix_of(path) {
-                        return Settings::read(cx.stage, p) != j.settings;
-                    }
-                    // The layer is analyzed without its effects and masks.
-                    let unseen = ["effects", "masks"].map(|name| j.sources[0].child(name));
-                    if unseen.iter().flatten().any(|at| at.is_prefix_of(path)) {
-                        return false;
-                    }
-                    let touches = |path: &PrimPath| {
-                        path == &j.comp
-                            || j.sources
-                                .iter()
-                                .any(|src| src.is_prefix_of(path) || path.is_prefix_of(src))
-                    };
-                    touches(path)
-                        || matches!(change,bae_model::Change::PrimMoved{from,..} if touches(from))
-                })
+            let edited = j.watch.edited(cx.stage, |change| {
+                let path = change.path();
+                // The points it solves changed (an undo or redo of a delete).
+                if let bae_model::Change::AttrChanged { attr, .. } = change
+                    && path == p
+                    && (attr == camera_track::SOLUTION || attr == "tracker:needs_solve")
+                {
+                    return Some(true);
+                }
+                let own = p.is_prefix_of(path);
+                own.then(|| Settings::read(cx.stage, p) != j.settings)
             });
-            j.revision = cx.stage.revision();
-            if invalid {
+            if edited {
                 completed.push((
                     p.clone(),
                     j.settings,
@@ -649,12 +602,17 @@ impl bae_ui::DialogHost for Host {
                 ));
                 return false;
             }
+            // On a locked layer the result waits until it can be kept.
+            let stopped = j.stop.load(Ordering::Relaxed);
+            if !stopped && query::locked_layer_of(cx.stage, p).is_some() {
+                return true;
+            }
             let result = match j.result.try_recv() {
                 Ok(r) => r,
                 Err(mpsc::TryRecvError::Empty) => return true,
                 Err(_) => Err("Analysis interrupted".into()),
             };
-            let result = if j.stop.load(Ordering::Relaxed) {
+            let result = if stopped {
                 Err("Tracking stopped".into())
             } else {
                 result

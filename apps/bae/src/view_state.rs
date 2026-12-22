@@ -252,8 +252,8 @@ pub fn run_file_command(
 }
 
 /// Another project is open now: Home goes away, the project's view and
-/// workspace come back, and the render queue empties (it belongs to the
-/// project, AE #231).
+/// workspace come back, the render queue empties (it belongs to the
+/// project, AE #231), and motion tracking ends.
 pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::Workspace) {
     workspace.dismiss_home();
     restore(app, doc);
@@ -261,6 +261,7 @@ pub fn project_opened(app: &mut App, doc: &Document, workspace: &mut crate::ui::
     if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
         queue.lock().clear();
     }
+    bae_ui_motion::end_tracking(app.resources());
 }
 
 /// Open Project, once the project was read ([`files::read_project`]; the
