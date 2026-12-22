@@ -294,6 +294,56 @@ fn peers_accept_different_children_concurrently() {
     assert_eq!(items(&a), original);
 }
 
+/// One person accepts a proposed layer while the other changes it, or works in
+/// it: it is one layer for both, with the change.
+#[test]
+fn a_layer_accepted_while_somebody_changes_it_stays_one() {
+    let reg = registry();
+    // Whose is the later one is up to their documents' numbers.
+    for round in 0..8 {
+        let mut a = base(&reg);
+        propose(&reg, &mut a, "agent/a", "p", 3, "Layer");
+        let original = items(&a);
+        let mut b = a.snapshot_reader()().unwrap();
+        run(
+            &reg,
+            &mut a,
+            "proposal.accept",
+            json!({"sublayer":"agent/a"}),
+        );
+        let layer = &original[1];
+        let opacity = json!({"path":layer,"attr":"opacity","value":Value::Float(40.0)});
+        run(&reg, &mut b, "attr.set", opacity);
+        let mask = format!("{layer}/mask");
+        run(
+            &reg,
+            &mut b,
+            "prim.create",
+            json!({"path":mask,"prim_type":"Mask"}),
+        );
+        let update = |from: &Stage, to: &mut Stage| {
+            for layer in from.sublayers() {
+                let has = to.sublayer(layer.id()).unwrap().version();
+                let update = layer.export_updates(&has).unwrap();
+                to.import_updates(layer.id(), &update).unwrap();
+            }
+        };
+        for _ in 0..3 {
+            update(&a, &mut b);
+            update(&b, &mut a);
+        }
+        for (who, stage) in [("a", &a), ("b", &b)] {
+            assert_eq!(items(stage), original, "round {round}, {who}");
+            let view = stage.prim(layer).unwrap();
+            let value = |attr: &str| view.value(attr).cloned();
+            assert_eq!(value("opacity"), Some(Value::Float(40.0)), "round {round}");
+            let name = Value::String(layer.name().into());
+            assert_eq!(value("name"), Some(name), "round {round}, {who}");
+            assert_eq!(stage.children(layer), [path(&mask)], "round {round}, {who}");
+        }
+    }
+}
+
 #[test]
 fn explicit_moves_rename_and_rejection_retire_the_interleaving() {
     let reg = registry();
