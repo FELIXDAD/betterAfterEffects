@@ -572,7 +572,6 @@ const PLUGIN_FIRST: &[&str] = &[
     "CC Glass Wipe",
     "CC Glue Gun",
     "CC Hair",
-    "CC Mr. Smoothie",
     "CC PS Classic",
     "CC PS LE Classic",
     "CC Particle Systems II",

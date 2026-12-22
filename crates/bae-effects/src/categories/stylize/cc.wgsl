@@ -90,10 +90,8 @@ fn block_load(p:vec2f)->vec4f {
 }
 fn smoothie(p:vec2f)->vec4f {
     if !has(0u) { return fx_sample(input_tex,u.images[0],p,false); }
-    let d=value(3u)*u.scale*0.25;
-    var c=aux_a(p)*0.5;
-    c+=0.125*(aux_a(p+vec2f(d,0))+aux_a(p-vec2f(d,0))+aux_a(p+vec2f(0,d))+aux_a(p-vec2f(0,d)));
-    let v=saturate(channel(c,u32(value(2u))));
+    // The flow arrives blurred by Smoothness.
+    let v=saturate(channel(aux_a(p),u32(value(2u))));
     let phase=value(6u)/360.0;
     var t=v;
     if phase!=0.0 { t=fract(v+phase); }
