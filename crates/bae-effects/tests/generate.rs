@@ -1,6 +1,6 @@
 mod common;
 use bae_model::{Time, Value};
-use bae_render::{IRect, RenderComp};
+use bae_render::{EffectParams, IRect, RenderComp};
 use common::*;
 
 #[test]
@@ -616,4 +616,34 @@ fn radio_waves_match_ae() {
     mask.extend(float(&[(50, 20.), (52, 20.)]));
     let ae = [205, 182, 160, 138, 116, 93, 71, 49, 27, 6, 0];
     check("mask", 15, mask, 150, 181, &ae);
+}
+
+/// A picture that takes the GPU long is drawn in bands, each a submission of
+/// its own: the same pixels as in one piece.
+#[test]
+fn a_picture_drawn_in_bands_is_the_same() {
+    let Some(gpu) = context() else { return };
+    let rect = IRect::from_size(240, 160);
+    let input = test_image(rect).upload(&gpu, F16);
+    let fx = builtin("ADBE Fractal");
+    // Every pixel of a Julia set 16 x 16 times.
+    let settings = [(2, 6), (25, 2), (26, 16)].map(|(id, v)| (id, Value::Int(v)));
+    let instance = instance("ADBE Fractal", settings.to_vec());
+    let p = EffectParams {
+        layer_bounds: rect,
+        ..EffectParams::new(&instance)
+    };
+    let effect = fx.effect();
+    let bands =
+        bae_render::testing::render_effect(&gpu, effect.as_ref(), &p, &input, rect).unwrap();
+    let mut target = bae_effects::Standalone::new(gpu.clone(), F16);
+    let whole = fx.render(&mut target, &p, &input, rect).unwrap();
+    target.finish().unwrap();
+    assert_close(
+        &Pixels::download(&gpu, &bands),
+        &Pixels::download(&gpu, &whole),
+        rect,
+        0.,
+        "bands",
+    );
 }

@@ -355,6 +355,47 @@ impl Scene<'_> {
         if self.p.f(231) != 0. { 5. } else { 1. }
     }
 
+    /// How many sprites one submission draws: some 80 ms of an Apple M4's
+    /// time, which slower GPUs take several times as long for. A few pixels of
+    /// thin and small sprites come out one half-float step apart in parts;
+    /// the kinds that only draw such ones stay whole.
+    fn sprites_at_once(&self, kind: Kind, roi: IRect) -> u32 {
+        const PIXELS: f64 = 600e6;
+        let f = |id| self.p.f(id);
+        let layer = f64::from(self.size[0]);
+        // About the average sprite, as the shaders size it.
+        let [w, h] = match kind {
+            Kind::Hair => [0.25 * f(1) * (1. + f(3).abs()), 2. * f(2)],
+            Kind::Bubbles => [0.018 * f(5) * layer; 2],
+            Kind::Ball => [(f(6) + 1.).max(1.) * f(7) * 0.01; 2],
+            Kind::Systems => {
+                let size = 0.018 * (f(19) + f(20)) * layer;
+                // Lines are thin.
+                [
+                    size,
+                    if self.p.popup(18) == 1 {
+                        0.016 * size
+                    } else {
+                        size
+                    },
+                ]
+            }
+            Kind::Mercury => [0.06 * (f(14) + f(15)) * layer; 2],
+            Kind::Foam => [0.044 * f(16) * layer * f(46) / f(48).max(0.1); 2],
+            Kind::Playground => [2. * f(136).max(f(202)).max(f(231)); 2],
+            _ => return u32::MAX,
+        };
+        let [across, down] = roi.size().map(f64::from);
+        let pixels = w.max(0.).min(across) * h.max(0.).min(down);
+        // The two read the layer's pixels for every sprite.
+        let sprites = if matches!(kind, Kind::Hair | Kind::Ball) {
+            262_144.
+        } else {
+            1_048_576.
+        };
+        (1. / (1. / sprites + pixels / PIXELS)).ceil() as u32
+    }
+
     fn count(&self, k: Kind) -> u32 {
         let f = |id| self.p.f(id);
         let tiles = |spacing: f64| {
