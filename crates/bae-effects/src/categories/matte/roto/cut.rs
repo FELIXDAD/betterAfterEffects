@@ -35,8 +35,9 @@ const REACH: u32 = 256;
 const TILE: [u32; 3] = [8, 8, 1];
 /// Every pass: entry point, slots besides the uniform (even: read, odd:
 /// written), workgroup.
-const PASSES: [(&str, &[u32], [u32; 3]); 27] = [
-    ("load", &[1, 3], TILE),
+const PASSES: [(&str, &[u32], [u32; 3]); 33] = [
+    ("load", &[1, 3, 27], TILE),
+    ("pair", &[20, 30, 32], TILE),
     ("halve_picture", &[2, 3], TILE),
     ("classify", &[4, 7], TILE),
     ("depart", &[6, 15], TILE),
@@ -48,18 +49,23 @@ const PASSES: [(&str, &[u32], [u32; 3]); 27] = [
     ("weigh", &[2, 6, 8, 10, 13], TILE),
     ("coarsen", &[12, 13, 14, 15], TILE),
     ("refine", &[14, 15], TILE),
-    ("iterate", &[12, 14, 15], TILE),
+    ("rouse", &[12, 14, 17, 24], TILE),
+    ("iterate", &[12, 14, 15, 28], TILE),
     ("link", &[5, 14, 25], TILE),
     ("join", &[25], TILE),
     ("claim", &[5, 6, 22, 25], TILE),
     ("prune", &[5, 15, 25], TILE),
-    ("row_distance", &[6, 14, 17], TILE),
-    ("column_distance", &[6, 16, 19, 22], [64, 1, 1]),
-    ("enlarge", &[1, 2, 4, 18, 20], TILE),
+    ("part", &[6, 14, 17], TILE),
+    ("alone", &[17, 28], TILE),
+    ("row_distance", &[6, 14, 17, 28], TILE),
+    ("column_distance", &[6, 16, 19, 22, 28], [64, 1, 1]),
+    ("vary", &[17, 18], TILE),
+    ("enlarge", &[1, 2, 4, 18, 20, 28], TILE),
+    ("fringe", &[18, 20], TILE),
     ("recall", &[15, 18], TILE),
-    ("separate", &[1, 15, 18, 21], TILE),
-    ("gather", &[14, 15], TILE),
-    ("spread", &[14, 15], TILE),
+    ("separate", &[1, 15, 18, 29], TILE),
+    ("gather", &[14, 15, 24, 29], TILE),
+    ("spread", &[14, 15, 24, 29], TILE),
     ("predict", &[2, 14, 18, 23, 24, 26], TILE),
     ("soften", &[17, 22], TILE),
     ("prefer", &[2, 6, 8, 10, 13, 15, 16, 22], TILE),
@@ -193,6 +199,8 @@ struct Look {
 /// Work buffers for one grid.
 pub(super) struct Space {
     size: [u32; 2],
+    /// The chain and the time of the frame looked at last.
+    pub looked: Option<(u64, bae_model::Time)>,
     levels: Vec<Level>,
     looks: Vec<Look>,
     votes: [wgpu::Buffer; 2],
@@ -200,6 +208,8 @@ pub(super) struct Space {
     /// The picture of the frame before, and what its motion says about this.
     before: wgpu::Buffer,
     forecast: wgpu::Buffer,
+    /// The brightness of this frame and of the one before.
+    lumas: [wgpu::Buffer; 2],
 }
 
 fn tiles(size: [u32; 2]) -> ([u32; 2], u32) {
@@ -231,7 +241,7 @@ impl Space {
             levels.push(Level {
                 size: at,
                 cells: buffer(rt, "bae.vision.cut.cells", 8 * n),
-                states: [(); 2].map(|()| buffer(rt, "bae.vision.cut.state", 16 * n)),
+                states: [(); 2].map(|()| buffer(rt, "bae.vision.cut.state", 8 * n)),
                 current: 0,
             });
             if levels.len() > 1 && at[0].min(at[1]) <= 4 {
@@ -271,14 +281,17 @@ impl Space {
         let spans = buffer(rt, "bae.vision.cut.spans", 4 * n);
         let before = buffer(rt, "bae.vision.cut.before", 4 * n);
         let forecast = buffer(rt, "bae.vision.cut.forecast", 8 * n);
+        let lumas = [(); 2].map(|()| buffer(rt, "bae.vision.cut.luma", 4 * n));
         Self {
             size,
+            looked: None,
             levels,
             looks,
             votes,
             spans,
             before,
             forecast,
+            lumas,
         }
     }
 }
@@ -325,7 +338,7 @@ fn kernel(
             bindings: std::iter::once((0, Binding::Uniform(BYTES)))
                 .chain(slots.iter().map(|&slot| {
                     let kind = match slot {
-                        1 | 21 => Binding::Texture,
+                        1 => Binding::Texture,
                         20 => Binding::Storage(format),
                         n if n % 2 == 0 => Binding::ReadBuffer,
                         _ => Binding::ReadWriteBuffer,
@@ -474,7 +487,53 @@ impl<'a> Cutter<'a> {
     /// The picture looked at before is kept.
     pub fn look(&mut self, image: &GpuImage, levels: usize) -> Result<(), RenderError> {
         std::mem::swap(&mut self.space.looks[0].picture, &mut self.space.before);
+        self.space.lumas.swap(0, 1);
+        self.space.looked = None;
         self.look_again(image, 0..levels)
+    }
+
+    /// The flow from the frame looked at before to the last one, and back:
+    /// in full detail where the outline of `matte`, that before, may go.
+    pub fn motion(&mut self, matte: &wgpu::Buffer) -> Result<flow::Field, RenderError> {
+        let step = self.grid.step;
+        // Motion comes in from outside of the layer.
+        let margin = 32_u32.div_ceil(step);
+        let size = self.grid.size.map(|n| n + 2 * margin);
+        let pair = self
+            .target
+            .allocate(IRect::from_size(size[0], size[1]), 1.)?;
+        let mut u = self.uniform(0, 0);
+        u.u32(56, margin);
+        let [now, before] = self.space.lumas.clone();
+        self.run(
+            "pair",
+            &u,
+            [&[
+                Resource::View(&pair.view),
+                Resource::Buffer(&now),
+                Resource::Buffer(&before),
+            ]],
+            size,
+            1,
+        )?;
+        let near = self.fringe(matte)?;
+        let [x, y] = self.grid.origin.map(|v| v - (margin * step) as i32);
+        flow::between(
+            self.target,
+            pair,
+            IRect::new(
+                x,
+                y,
+                x + (size[0] * step) as i32,
+                y + (size[1] * step) as i32,
+            ),
+            step as f32,
+            flow::Wanted {
+                image: &near,
+                origin: self.grid.origin,
+                texel: Self::FRINGE * step,
+            },
+        )
     }
 
     fn look_again(
@@ -488,10 +547,15 @@ impl<'a> Cutter<'a> {
             let size = self.space.levels[level].size;
             if level == 0 {
                 image_grid::image_coords(&mut u, 0, image, self.grid.scale);
+                let luma = self.space.lumas[0].clone();
                 self.run(
                     "load",
                     &u,
-                    [&[Resource::View(&image.view), Resource::Buffer(&picture)]],
+                    [&[
+                        Resource::View(&image.view),
+                        Resource::Buffer(&picture),
+                        Resource::Buffer(&luma),
+                    ]],
                     size,
                     1,
                 )?;
@@ -614,22 +678,32 @@ impl<'a> Cutter<'a> {
             if level < last {
                 self.refine(level)?;
             }
-            let u = self.uniform(level, level);
+            let mut u = self.uniform(level, level);
             let l = &self.space.levels[level];
             let (size, cells) = (l.size, l.cells.clone());
             let a = l.states[l.current].clone();
             let b = l.states[1 - l.current].clone();
-            self.run(
-                "iterate",
-                &u,
-                [
-                    &[&cells, &a, &b].map(Resource::Buffer),
-                    &[&cells, &b, &a].map(Resource::Buffer),
-                ],
-                size,
-                // Back in the state it started from.
-                steps.next_multiple_of(2),
-            )?;
+            let busy = self.space.spans.clone();
+            let ways = [
+                [&cells, &a, &b, &busy].map(Resource::Buffer),
+                [&cells, &b, &a, &busy].map(Resource::Buffer),
+            ];
+            // Back in the state it started from. Most of a grid is settled at
+            // once: after two steps both states have it.
+            let steps = steps.next_multiple_of(2);
+            let first = 2;
+            self.run("iterate", &u, [&ways[0], &ways[1]], size, first.min(steps))?;
+            if steps > first {
+                self.run(
+                    "rouse",
+                    &u,
+                    [&[&cells, &a, &busy, &b].map(Resource::Buffer)],
+                    size.map(|n| n.div_ceil(8)),
+                    1,
+                )?;
+                u.u32(116, 1);
+                self.run("iterate", &u, [&ways[0], &ways[1]], size, steps - first)?;
+            }
         }
         Ok(())
     }
@@ -742,13 +816,39 @@ impl<'a> Cutter<'a> {
         Ok(())
     }
 
+    /// The squares of cells ([`Self::FRINGE`] along a side) whose motion the
+    /// matte one frame on depends on.
+    fn fringe(&mut self, matte: &wgpu::Buffer) -> Result<GpuImage, RenderError> {
+        let size = self.space.levels[0].size.map(|n| n.div_ceil(Self::FRINGE));
+        let out = self
+            .target
+            .allocate(IRect::from_size(size[0], size[1]), 1.)?;
+        let mut u = self.uniform(0, 0);
+        u.f32(104, self.search().min(15.2));
+        self.run(
+            "fringe",
+            &u,
+            [&[Resource::Buffer(matte), Resource::View(&out.view)]],
+            size,
+            1,
+        )?;
+        Ok(out)
+    }
+    const FRINGE: u32 = 8;
+
+    /// How far the outline may be from where it is expected, in cells.
+    fn search(&self) -> f32 {
+        let per_cell = f64::from(self.grid.step) * self.grid.scale;
+        (self.follow.search / per_cell).max(2.) as f32
+    }
+
     /// The matte one frame on. `before` is the matte of the picture looked at
-    /// before this one, `fields` the flow from that picture to this and back,
+    /// before this one, `field` the flow from that picture to this and back,
     /// `seeds` the strokes on this one.
     pub fn advance(
         &mut self,
         before: &wgpu::Buffer,
-        fields: &[flow::Field; 2],
+        field: &flow::Field,
         seeds: &wgpu::Buffer,
         count: u32,
     ) -> Result<(), RenderError> {
@@ -768,46 +868,48 @@ impl<'a> Cutter<'a> {
         let old = self.space.before.clone();
         self.count(0, &old, true, false)?;
         // The motion of either side, everywhere.
-        for (side, state) in states.iter().enumerate() {
-            let [there, back] = fields;
-            let mut u = self.uniform(0, 0);
-            let texels = there.image.texel_size();
-            u.f32s(
-                0,
-                &[
-                    there.region.x0 as f32,
-                    there.region.y0 as f32,
-                    1. / there.scale,
-                ],
-            )
-            .u32(16, texels[0])
-            .u32(20, texels[1])
-            .u32(76, side as u32);
+        let mut u = self.uniform(0, 0);
+        u.f32s(
+            0,
+            &[
+                field.region.x0 as f32,
+                field.region.y0 as f32,
+                1. / field.scale,
+            ],
+        )
+        .u32(16, field.size[0])
+        .u32(20, field.size[1]);
+        let [subject, behind] = &states;
+        self.run(
+            "separate",
+            &u,
+            [&[
+                Resource::View(&field.image.view),
+                Resource::Buffer(subject),
+                Resource::Buffer(before),
+                Resource::Buffer(behind),
+            ]],
+            size,
+            1,
+        )?;
+        let levels = self.space.levels.len();
+        for (entry, from, to) in (1..levels)
+            .map(|to| ("gather", to - 1, to))
+            .chain((1..levels).rev().map(|from| ("spread", from, from - 1)))
+        {
+            let mut u = self.uniform(to, from);
+            // The coarsest grid's motion is final.
+            u.u32(116, u32::from(entry == "gather" && to + 1 == levels));
+            let [from, to] = [from, to].map(|l| &self.space.levels[l]);
+            let size = to.size;
+            let [[a, b], [c, d]] = [&from.states, &to.states].map(Clone::clone);
             self.run(
-                "separate",
+                entry,
                 &u,
-                [&[
-                    Resource::View(&there.image.view),
-                    Resource::Buffer(state),
-                    Resource::Buffer(before),
-                    Resource::View(&back.image.view),
-                ]],
+                [&[&a, &c, &b, &d].map(Resource::Buffer)],
                 size,
                 1,
             )?;
-            let levels = self.space.levels.len();
-            for pass in (1..levels)
-                .map(|to| ("gather", to - 1, to))
-                .chain((1..levels).rev().map(|from| ("spread", from, from - 1)))
-            {
-                let (entry, from, to) = pass;
-                let mut u = self.uniform(to, from);
-                // The coarsest grid's motion is final.
-                u.u32(116, u32::from(entry == "gather" && to + 1 == levels));
-                let [from, to] = [from, to].map(|l| &self.space.levels[l]);
-                let (size, a, b) = (to.size, from.states[side].clone(), to.states[side].clone());
-                self.run(entry, &u, [&[&a, &b].map(Resource::Buffer)], size, 1)?;
-            }
         }
         let look = &self.space.looks[0];
         let (picture, marks) = (look.picture.clone(), look.marks.clone());
@@ -815,7 +917,7 @@ impl<'a> Cutter<'a> {
         let (spans, forecast) = (self.space.spans.clone(), self.space.forecast.clone());
         let votes = self.space.votes[1].clone();
         let cells = self.space.levels[0].cells.clone();
-        let [subject, behind] = &states;
+        let u = self.uniform(0, 0);
         self.run(
             "predict",
             &u,
@@ -831,14 +933,7 @@ impl<'a> Cutter<'a> {
             1,
         )?;
         let mut u = self.uniform(0, 0);
-        let per_cell = f64::from(self.grid.step) * self.grid.scale;
-        u.f32s(
-            100,
-            &[
-                (0.18 * self.follow.pull) as f32,
-                (self.follow.search / per_cell).max(2.) as f32,
-            ],
-        );
+        u.f32s(100, &[(0.18 * self.follow.pull) as f32, self.search()]);
         self.run(
             "prefer",
             &u,
@@ -893,17 +988,33 @@ impl<'a> Cutter<'a> {
         let marks = self.space.looks[0].marks.clone();
         let (spans, forecast) = (self.space.spans.clone(), self.space.forecast.clone());
         let matte = buffer(&self.rt, "bae.vision.cut.matte", self.grid.kept());
+        let [parts, whole] = self.space.votes.clone();
+        let squares = size.map(|n| n.div_ceil(8));
+        self.run(
+            "part",
+            &u,
+            [&[&marks, &state, &whole].map(Resource::Buffer)],
+            squares,
+            1,
+        )?;
+        self.run(
+            "alone",
+            &u,
+            [&[&parts, &whole].map(Resource::Buffer)],
+            squares,
+            1,
+        )?;
         self.run(
             "row_distance",
             &u,
-            [&[&marks, &state, &spans].map(Resource::Buffer)],
+            [&[&marks, &state, &spans, &parts].map(Resource::Buffer)],
             size,
             1,
         )?;
         self.run(
             "column_distance",
             &u,
-            [&[&marks, &spans, &matte, &forecast].map(Resource::Buffer)],
+            [&[&marks, &spans, &matte, &forecast, &parts].map(Resource::Buffer)],
             [(self.grid.cells().div_ceil(2)) as u32, 1],
             1,
         )?;
@@ -933,6 +1044,14 @@ impl<'a> Cutter<'a> {
             .f32(108, 1.)
             .i32s(120, &[roi.x0, roi.y0]);
         let picture = self.space.looks[0].picture.clone();
+        let vary = self.space.spans.clone();
+        self.run(
+            "vary",
+            &u,
+            [&[&vary, matte].map(Resource::Buffer)],
+            self.grid.size.map(|n| n.div_ceil(8)),
+            1,
+        )?;
         self.run(
             "enlarge",
             &u,
@@ -942,6 +1061,7 @@ impl<'a> Cutter<'a> {
                 Resource::Buffer(seeds),
                 Resource::Buffer(matte),
                 Resource::View(&out.view),
+                Resource::Buffer(&vary),
             ]],
             roi.size(),
             1,
