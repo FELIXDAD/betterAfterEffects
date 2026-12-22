@@ -1345,11 +1345,34 @@ impl ExportSettings {
         }
     }
 
+    /// The crop applied to frames rendered at `rendered` pixels: the output
+    /// module's, and for H.264 and HEVC, which need even sizes, the last
+    /// column or row of an odd one (AE writes 641 × 359 as 640 × 358).
+    fn final_crop(&self, rendered: [u32; 2]) -> [i32; 4] {
+        let [w, h] = self.resize.map_or(rendered, |r| r.size);
+        let [top, left, mut bottom, mut right] = self.crop;
+        if matches!(
+            self.format,
+            ExportFormat::H264
+                | ExportFormat::Hevc
+                | ExportFormat::QuickTimeH264
+                | ExportFormat::QuickTimeHevc
+        ) {
+            let odd = |size: u32, crop: [i32; 2]| {
+                let left = i64::from(size) - i64::from(crop[0]) - i64::from(crop[1]);
+                i32::from(left > 1 && left % 2 == 1)
+            };
+            bottom += odd(h, [top, bottom]);
+            right += odd(w, [left, right]);
+        }
+        [top, left, bottom, right]
+    }
+
     /// The size written for frames rendered at `rendered` pixels: resized,
     /// then cropped (AE's Final Size); `None` when the crop leaves nothing.
     pub fn final_size(&self, rendered: [u32; 2]) -> Option<[u32; 2]> {
         let [w, h] = self.resize.map_or(rendered, |r| r.size);
-        let [top, left, bottom, right] = self.crop.map(i64::from);
+        let [top, left, bottom, right] = self.final_crop(rendered).map(i64::from);
         let w = i64::from(w) - left - right;
         let h = i64::from(h) - top - bottom;
         let ok = |v: i64| (1..=1 << 15).contains(&v);
@@ -2368,7 +2391,6 @@ fn export_continuous(
     let float_work = renderer.work_format(job.request) == wgpu::TextureFormat::Rgba32Float;
     let depth = job.settings.frames_in_flight.clamp(1, READBACK_DEPTH);
     let mut readback = ExportReadback::new(renderer.gpu().clone(), depth);
-    readback.set_geometry(job.settings.resize, job.settings.crop);
     let float_output = job.settings.format == ExportFormat::Exr
         || (job.settings.format == ExportFormat::Tiff && job.settings.bits == Some(32));
     readback.set_output_color(output_color(job.stage, float_output).as_ref());
@@ -2508,12 +2530,12 @@ fn export_continuous(
                 }
             }
             if run.sink.is_none() {
-                let size = job
-                    .settings
-                    .final_size(rendered.image.texel_size())
-                    .ok_or_else(|| {
-                        RenderError::Other("the output module's crop leaves no pixels".into())
-                    })?;
+                let rendered_size = rendered.image.texel_size();
+                run.readback
+                    .set_geometry(job.settings.resize, job.settings.final_crop(rendered_size));
+                let size = job.settings.final_size(rendered_size).ok_or_else(|| {
+                    RenderError::Other("the output module's crop leaves no pixels".into())
+                })?;
                 run.sink = Some(Sink::create(
                     &*evaluator,
                     job,

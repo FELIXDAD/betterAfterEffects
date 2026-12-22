@@ -153,6 +153,12 @@ impl VideoCodec {
         matches!(self, Self::Png | Self::Exr(_) | Self::Tiff(_))
     }
 
+    /// Whether frames need an even width and height (4:2:0 chroma). ProRes
+    /// takes any size.
+    pub fn needs_even_size(self) -> bool {
+        matches!(self, Self::H264 | Self::Hevc)
+    }
+
     /// Whether the codec can carry alpha.
     pub fn supports_alpha(self) -> bool {
         match self {
@@ -413,15 +419,12 @@ impl EncodeSettings {
                 "Unsupported movie audio codec, container, sample rate or channel count".into(),
             );
         }
-        // 4:2:0 / 4:2:2 chroma subsampling needs even sizes.
-        if matches!(
-            self.codec,
-            VideoCodec::H264 | VideoCodec::Hevc | VideoCodec::ProRes(_)
-        ) && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2))
+        if self.codec.needs_even_size()
+            && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2))
         {
             return bad(format!(
-                "{}×{} (video codecs need even sizes)",
-                self.width, self.height
+                "{}×{} ({:?} needs an even width and height)",
+                self.width, self.height, self.codec
             ));
         }
         Ok(())
