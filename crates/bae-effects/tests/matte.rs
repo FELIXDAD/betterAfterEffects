@@ -1,5 +1,6 @@
 #[path = "common/time_scene.rs"]
 mod scene;
+use bae_gpu::wgpu;
 use bae_model::{Time, Value};
 use bae_render::RenderComp;
 use scene::*;
@@ -250,7 +251,7 @@ fn reference_frame_screenshots() {
             let image = bae_gpu::transfer::ImageData {
                 width: 160,
                 height: 96,
-                format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 bytes_per_row: 160 * 4,
                 data,
             };
@@ -328,6 +329,147 @@ fn roto_without_its_seed_frame_still_renders() {
     };
     let frame = pixels(&mut renderer, scene, 1.04);
     assert_eq!(frame[(4 * 64 + 45) * 4 + 3], 255);
+}
+
+/// The way from a base frame without strokes: what it left on the frames
+/// before the first stroke is taken up again when they are drawn.
+#[test]
+fn roto_frames_before_the_first_stroke_render_again() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let step = bae_model::FrameRate::FPS_30.frame_duration();
+    let at = |frame: i64| Time(frame * step.0);
+    let scene = |t: Time| {
+        let mut comp = RenderComp::new(path("/comps/main"), 64, 8);
+        comp.time = t;
+        comp.frame_rate = bae_model::FrameRate::FPS_30;
+        let mut layer = solid(CLIP, 64, [1.; 4]);
+        layer.time = t;
+        let span = bae_vision::Span {
+            start: at(0),
+            base: at(0),
+            end: at(9),
+        };
+        let stroke = vec![at(3).0 as f64, 2., 3., 4., 6., 4.];
+        layer.effects.push(effect(
+            "roto",
+            bae_vision::ROTO,
+            vec![
+                (bae_vision::STROKES, Value::FloatList(stroke)),
+                (bae_vision::SPAN, bae_vision::span_value(&[span])),
+            ],
+        ));
+        comp.layers.push(layer);
+        comp
+    };
+    let mut far = |frame| {
+        let image = pixels(&mut renderer, scene, at(frame).as_seconds());
+        image[(4 * 64 + 45) * 4 + 3]
+    };
+    far(5);
+    assert_eq!([far(1), far(2), far(0)], [255; 3], "nothing selected yet");
+}
+
+/// Paints the layer grey once `ready`; until then its picture is still to
+/// come.
+struct Later(
+    bae_model::EffectDef,
+    std::sync::Arc<std::sync::atomic::AtomicBool>,
+);
+
+impl bae_render::Effect for Later {
+    fn def(&self) -> &bae_model::EffectDef {
+        &self.0
+    }
+    fn render(
+        &self,
+        ctx: &mut bae_render::EncodeContext<'_>,
+        _: &bae_render::EffectParams<'_>,
+        input: &bae_render::GpuImage,
+        _: bae_render::IRect,
+    ) -> Result<bae_render::GpuImage, bae_render::RenderError> {
+        if !self.1.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(bae_render::warming_up("test.later"));
+        }
+        let out = ctx.allocate(input.rect, input.pixel_scale)?;
+        let view = out.view.clone();
+        let grey = wgpu::Color {
+            r: 0.5,
+            g: 0.5,
+            b: 0.5,
+            a: 1.,
+        };
+        let pass = wgpu::RenderPassColorAttachment {
+            view: &view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(grey),
+                store: wgpu::StoreOp::Store,
+            },
+        };
+        ctx.encoder()
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                color_attachments: &[Some(pass)],
+                ..Default::default()
+            });
+        Ok(out)
+    }
+}
+
+/// A matte made while the layer's picture was still to come would stay.
+#[test]
+fn roto_waits_for_the_picture_it_selects_on() {
+    use std::sync::{Arc, atomic::AtomicBool};
+    let with = |ready: &Arc<AtomicBool>| {
+        let mut renderer = renderer()?;
+        let def = bae_model::EffectDef {
+            match_name: "test.later".into(),
+            name: "Later".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: true,
+        };
+        renderer
+            .effects_mut()
+            .register(Arc::new(Later(def, ready.clone())));
+        Some(renderer)
+    };
+    let scene = |t: Time| {
+        let mut sub = RenderComp::new(path("/comps/sub"), 64, 8);
+        sub.layers = vec![
+            solid("/comps/sub/layers/subject", 16, [1., 0., 0., 1.]),
+            solid("/comps/sub/layers/back", 64, [0., 0., 1., 1.]),
+        ];
+        let mut layer =
+            bae_render::RenderLayer::new(path(CLIP), bae_render::LayerContent::Comp(sub.into()));
+        layer.time = t;
+        let stroke = Value::FloatList(vec![0., 2., 3., 4., 12., 4.]);
+        layer.effects = vec![
+            effect("later", "test.later", Vec::new()),
+            effect("roto", bae_vision::ROTO, vec![(0, stroke)]),
+        ];
+        let mut comp = RenderComp::new(path("/comps/main"), 64, 8);
+        comp.time = t;
+        comp.layers.push(layer);
+        comp
+    };
+    let request = bae_render::RenderRequest::default();
+    let ready = Arc::new(AtomicBool::new(false));
+    let (Some(mut early), Some(mut fresh)) = (with(&ready), with(&ready)) else {
+        return;
+    };
+    let mut frames = Frames(scene);
+    let frame = early.render_frame_with(&scene(Time::ZERO), &request, Some(&mut frames));
+    assert!(frame.unwrap().incomplete);
+    ready.store(true, std::sync::atomic::Ordering::Relaxed);
+    let want = pixels(&mut fresh, scene, 0.);
+    assert_eq!(pixels(&mut early, scene, 0.), want);
+    // Not the matte of the picture without the effect.
+    assert!(want[(4 * 64 + 20) * 4 + 3] > 127, "past the red subject");
 }
 
 /// Freezing before any stroke stores "nothing masked out", not the layer's
@@ -483,7 +625,7 @@ fn roto_view_screenshots() {
             let image = bae_gpu::transfer::ImageData {
                 width: w,
                 height: h,
-                format: bae_gpu::wgpu::TextureFormat::Rgba8Unorm,
+                format: wgpu::TextureFormat::Rgba8Unorm,
                 bytes_per_row: w * 4,
                 data,
             };

@@ -125,6 +125,7 @@ impl Effect for Roto {
         }
         let route = Route::new(p, span);
         let grid = Grid::new(image_grid::layer_rect(p), 1. / p.scale);
+        self.mattes.pace();
         let plan = self
             .mattes
             .plan(p, &route, key(p, &grid, span, follow(&self.def, p)));
@@ -248,6 +249,10 @@ impl Roto {
         roi: IRect,
         span: Span,
     ) -> Result<Option<GpuImage>, RenderError> {
+        // The mattes are kept: none is made from a picture still to come.
+        if target.late() {
+            return Err(bae_render::warming_up("a picture Object Matte reads"));
+        }
         let grid = image_grid::grid_scale(p, input);
         let layer = if p.layer_bounds.is_empty() {
             roi
@@ -276,11 +281,19 @@ impl Roto {
         let mut shown = span.base;
         if let Some(from) = &plan.from {
             shown = from.0.shown;
-            if let Some(image) = picture(target, shown)? {
-                if !self.mattes.agrees(p, key, from, &image) {
-                    return Err(unfinished());
-                }
-                last = from.0.matte.clone().map(|m| (m, image, shown));
+            if let Some(matte) = from.0.matte.clone() {
+                // Kept for this frame, from an earlier picture: there was none
+                // here.
+                let image = if plan.frames.is_empty() && shown != p.time {
+                    Some(input.clone())
+                } else {
+                    let image = picture(target, shown)?;
+                    if !self.mattes.agrees(p, key, from, image.as_ref()) {
+                        return Err(unfinished());
+                    }
+                    image
+                };
+                last = image.map(|image| (matte, image, shown));
             }
         }
         let gpu = target.gpu().clone();
