@@ -1,5 +1,6 @@
 // Fractal Noise and Turbulent Noise. `mod.rs` works out what each octave is
-// (where it is, how much it counts); `lattice.wgsl` has the noise's values.
+// (where it is, how much it counts); `values.wgsl` (Fractal Noise) and
+// `gradient.wgsl` (Turbulent Noise) have the noise itself.
 struct Octave {
     // Render pixels to lattice cells: matrix columns, then the origin.
     matrix: vec4<f32>,
@@ -10,6 +11,9 @@ struct Octave {
     // and the same for the second lookup in zw.
     grids: vec4<i32>,
     weight: f32,
+    // Turbulent Noise: the plane of its lattice before it, how far past that.
+    plane: i32,
+    depth: f32,
 }
 
 struct Fractal {
@@ -41,60 +45,15 @@ struct Fractal {
     // second lookup's coordinates are scaled by.
     finer: vec2<f32>,
     second: vec2<f32>,
-    unused: vec2<f32>,
+    uneven: f32,
+    unused: f32,
     table: array<vec4<f32>, 6>,
     octave: array<Octave, 20>,
 }
 
 @group(0) @binding(0) var<uniform> u: Fractal;
 @group(0) @binding(1) var input_tex: texture_2d<f32>;
-@group(0) @binding(2) var<storage, read> values: array<f32>;
 @group(0) @binding(3) var output_tex: texture_storage_2d<WORKING_FORMAT, write>;
-
-fn value(cell: vec2<i32>, grid: vec2<i32>) -> f32 {
-    if STORED { return values[grid.x + cell.y * grid.y + cell.x]; }
-    return lattice(cell, u.evolution);
-}
-
-// The values at `cell` and its neighbours to the right, below, and both.
-fn corners(cell: vec2<i32>, grid: vec2<i32>) -> vec4<f32> {
-    return vec4<f32>(value(cell, grid), value(cell + vec2<i32>(1, 0), grid),
-        value(cell + vec2<i32>(0, 1), grid), value(cell + vec2<i32>(1, 1), grid));
-}
-
-fn value_noise(q: vec2<f32>, footprint: vec2<f32>, grid: vec2<i32>) -> f32 {
-    let noise_type = select(LOOKUP, u.noise_type, LOOKUP == 0u);
-    if noise_type == 1u {
-        let cell = vec2<i32>(floor(q));
-        let offset = fract(q) - 0.5;
-        let neighbor = vec2<i32>(sign(offset));
-        let weight = saturate(0.5 - (0.5 - abs(offset)) / max(footprint, vec2<f32>(1e-6)));
-        // Block noise only crosses a cell edge inside its filter footprint.
-        let here = value(cell, grid);
-        if all(weight == vec2<f32>(0.0)) { return here; }
-        let a = mix(here, value(cell + vec2<i32>(neighbor.x, 0), grid), weight.x);
-        let b = mix(value(cell + vec2<i32>(0, neighbor.y), grid), value(cell + neighbor, grid), weight.x);
-        return mix(a, b, weight.y);
-    }
-    let uv = q - 0.5;
-    let cell = vec2<i32>(floor(uv));
-    var w = fract(uv);
-    if noise_type == 4u {
-        // AE's Spline: a cubic B-spline of the lattice along x and y.
-        let wx = bspline(w.x);
-        let wy = bspline(w.y);
-        var s = 0.0;
-        for (var j = 0; j < 4; j += 2) {
-            let left = corners(cell + vec2<i32>(-1, j - 1), grid);
-            let right = corners(cell + vec2<i32>(1, j - 1), grid);
-            s += wy[j] * dot(wx, vec4<f32>(left.xy, right.xy)) + wy[j + 1] * dot(wx, vec4<f32>(left.zw, right.zw));
-        }
-        return 0.5 + SPLINE_CONTRAST * SPLINE_CONTRAST * (s - 0.5);
-    }
-    if u.noise_type == 3u { w = w * w * (3.0 - 2.0 * w); }
-    let v = corners(cell, grid);
-    return mix(mix(v.x, v.y, w.x), mix(v.z, v.w, w.x), w.y);
-}
 
 // ---- Fractal types (AE 26.2, measured on 32-bpc renders) ---------------------
 //
@@ -119,20 +78,23 @@ fn octave(q: vec2<f32>, i: u32) -> vec2<f32> {
     var second = 0.0;
     if TWICE && u.finer.y != 0.0 {
         let k = u.finer.y;
-        second = value_noise(q * k + u.second, footprint * k, grids.zw) - 0.5;
+        second = noise_at(q * k + u.second, footprint * k, grids.zw, i) - 0.5;
         p.x += u.smear.x * second;
         if u.smear.y != 0.0 {
             let turn = 6.2831853 * (second + 0.5);
             p += u.smear.y * vec2<f32>(cos(turn), sin(turn));
         }
     }
-    let n = value_noise(p, footprint, grids.xy);
+    let n = noise_at(p, footprint, grids.xy, i);
+    if PLAIN { return vec2<f32>(n); }
     if TWICE && u.finer.x != 0.0 {
         let x = saturate(n) * 20.0;
         let at = min(u32(x), 19u);
         let to = at + 1u;
         let v = mix(u.table[at / 4u][at % 4u], u.table[to / 4u][to % 4u], x - f32(at));
-        return vec2<f32>(n, v + u.finer.x * second);
+        // Subscale of Turbulent Noise varies where its noise is far from 0.5.
+        let far = abs(2.0 * n - 1.0);
+        return vec2<f32>(n, v + u.finer.x * second * mix(1.0, far * far * far, u.uneven));
     }
     var v = clamp(u.ramp.x * n + u.ramp.y, u.ramp.z, u.ramp.w);
     v = max(v, u.fold.x * v);
@@ -149,6 +111,10 @@ fn fractal(pixel: vec2<f32>) -> f32 {
     for (var i = 0u; i < u.octaves; i++) {
         let m = u.octave[i].matrix;
         let v = octave(m.xy * pixel.x + m.zw * pixel.y + u.octave[i].origin + drift, i);
+        if PLAIN {
+            sum += u.octave[i].weight * v.y;
+            continue;
+        }
         if u.moves != 0.0 {
             drift += (v.x - 0.5) * u.moves * vec2<f32>(1.0, -1.0);
             drift = u.step.xy * drift.x + u.step.zw * drift.y;
@@ -158,7 +124,7 @@ fn fractal(pixel: vec2<f32>) -> f32 {
         screen *= 1.0 - part;
         peak = max(peak, part);
     }
-    var v = select(select(peak, 1.0 - screen, u.combine == 1u), sum, u.combine == 0u);
+    var v = select(select(peak, 1.0 - screen, u.combine == 1u), sum, PLAIN || u.combine == 0u);
     v = v * u.level.x + u.level.y;
     switch u.overflow {
         case 1u: { v = saturate(v); }
@@ -176,7 +142,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
     let pixel = vec2<f32>(p) + 0.5;
     let noise = vec3<f32>(fractal(pixel));
     let c = fx_sample(input_tex, u.image, pixel, true);
-    var out = c.a * generated_blend(vec4<f32>(c.rgb, 1.0), noise, u.opacity, u.mode);
+    // Noise as opaque as the layer lies over it; the layer keeps its shape (AE).
+    var out = c.a * vec4<f32>(noise * u.opacity, u.opacity);
+    if u.mode != 1u {
+        let over = generated_blend(vec4<f32>(c.rgb * c.a, c.a), noise, u.opacity * c.a, u.mode);
+        out = vec4<f32>(over.rgb * c.a / max(over.a, 1e-6), c.a);
+    }
     if u.float == 0u {
         let a = saturate(out.a);
         out = vec4<f32>(clamp(out.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
