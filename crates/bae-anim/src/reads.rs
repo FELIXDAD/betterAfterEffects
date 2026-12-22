@@ -84,12 +84,29 @@ impl ExprRead {
 /// Each sample also carries its property-local time for Change::AttrChanged.
 #[derive(Debug, Default)]
 pub struct FrameReads {
+    /// Geometry sampled between display times, in the sampled layer's time.
+    layers: Vec<(PrimPath, Time)>,
     pub(crate) evaluated: bool,
     pub(crate) unknown: bool,
     pub(crate) samples: Vec<(ExprRead, Option<Time>)>,
 }
 
 impl FrameReads {
+    /// A composition whose layers are flattened into its parent in 3D.
+    pub fn sample_comp(&mut self, path: &PrimPath, time: Time) {
+        self.evaluated = true;
+        self.samples.push((
+            ExprRead::prim(path.clone(), ReadKind::Prim, Some(time)),
+            Some(time),
+        ));
+    }
+
+    /// Include the transform, masks or an instance override sampled at this
+    /// layer-local time. Ordinary center samples are tracked by the renderer.
+    pub fn sample_layer(&mut self, path: &PrimPath, local: Time) {
+        self.layers.push((path.clone(), local));
+    }
+
     /// A frame that used untracked inputs, e.g. a renderer's temporal samples.
     pub fn untracked() -> Self {
         Self {
@@ -102,8 +119,19 @@ impl FrameReads {
     /// Name and index resolution can change even for an expression that only
     /// read its own index. Key lists and timing metadata have no sample time.
     pub fn touched_by(&self, change: &Change) -> bool {
-        if self.unknown || !self.evaluated {
-            return self.unknown;
+        if self.unknown {
+            return true;
+        }
+        if let Change::AttrChanged { path, range, .. } = change
+            && self
+                .layers
+                .iter()
+                .any(|(layer, t)| layer.is_prefix_of(path) && range.contains(*t))
+        {
+            return true;
+        }
+        if !self.evaluated {
+            return false;
         }
         let Change::AttrChanged { path, attr, range } = change else {
             return true;

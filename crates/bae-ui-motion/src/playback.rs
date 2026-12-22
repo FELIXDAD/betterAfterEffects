@@ -1473,13 +1473,13 @@ impl Evaluate {
         &mut self,
         time: Time,
     ) -> Result<(bae_anim::EvaluatedComp, bae_render::RenderComp, FrameReads), String> {
-        let (comp, reads) = self
+        let (comp, mut reads) = self
             .eval
             .evaluate_comp_traced(&self.stage, &self.scene.key.path, time)
             .map_err(|e| e.to_string())?;
         let rc = self
             .anim
-            .convert(&self.stage, &comp, 0)
+            .convert_traced(&self.stage, &comp, &mut reads)
             .map_err(|e| e.to_string())?;
         Ok((comp, rc, reads))
     }
@@ -1932,18 +1932,10 @@ fn render_worker(
             evaluated = Some(job.scene.key.revision);
         }
         engine.extended = job.scene.key.float;
+        // RenderComp includes nested instances at the times they showed.
+        // The trace adds expressions and the shutter's off-center samples.
         let deps = job.rc.dependencies();
-        let dynamic_rc = job.rc.motion_blur.is_some()
-            || job
-                .rc
-                .layers
-                .iter()
-                .any(|l| matches!(l.content, bae_render::LayerContent::Comp(_)));
-        let reads = Arc::new(if dynamic_rc {
-            FrameReads::untracked()
-        } else {
-            job.reads
-        });
+        let reads = Arc::new(job.reads);
         // A frame kept through an edit: shown again without drawing when its
         // content key is unchanged, dropped when it is not.
         let frame_key = job.scene.key.frame(job.time);
@@ -1986,8 +1978,6 @@ fn render_worker(
             }
         }
         let (epoch, time) = (job.epoch, job.time);
-        // What the frame depends on (selective invalidation), unless it reads
-        // other times, nested comps or motion-blur samples.
         let scene = job.scene.clone();
         // A stored frame that reads back faster than it renders: the disk thread
         // reads it while this one goes on with the next frame.

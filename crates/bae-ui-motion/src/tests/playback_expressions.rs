@@ -126,46 +126,8 @@ fn common_expressions_and_random_remote_edits_match_a_fresh_render() {
     };
     let registry = Arc::new(ViewportTextureRegistry::new());
     let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
-    let frame = |w: &mut PlaybackPreview, h: &super::Harness, n| {
-        let time = rate.frame_to_time(n);
-        let deadline = Instant::now() + Duration::from_secs(20);
-        loop {
-            for item in registry.snapshot() {
-                if item.texture.is_some() {
-                    registry.set_display_handle(item.id, Some(item.id.raw()));
-                }
-            }
-            if let Some((handle, actual)) = w
-                .poll(
-                    &h.stage,
-                    &h.resources,
-                    &comp,
-                    time,
-                    rate,
-                    TimeRange::new(Time::ZERO, rate.frame_to_time(12)),
-                    false,
-                    0,
-                    [1; 2],
-                    true,
-                    &h.ctx,
-                )
-                .map(|(image, actual, errors)| {
-                    assert!(errors.is_empty(), "{errors:?}");
-                    (image.handle, actual)
-                })
-                && actual == time
-                && w.displayed_cached_frame(time)
-            {
-                let pixels =
-                    bae_gpu::transfer::read_texture(&gpu, &w.shown_texture().unwrap().texture)
-                        .unwrap()
-                        .data;
-                return (handle, pixels);
-            }
-            assert!(Instant::now() < deadline, "{}", w.debug_state());
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    };
+    let frame =
+        |w: &mut PlaybackPreview, h: &super::Harness, n| pixels(&gpu, &registry, w, h, &comp, n);
     let early = frame(&mut worker, &h, 0);
     let generation = worker.scene_generation();
     let checks = worker.kept_frames();
@@ -230,4 +192,204 @@ fn common_expressions_and_random_remote_edits_match_a_fresh_render() {
         );
     }
     assert!(hits != 0);
+}
+
+fn pixels(
+    gpu: &bae_gpu::GpuContext,
+    registry: &ViewportTextureRegistry,
+    w: &mut PlaybackPreview,
+    h: &super::Harness,
+    comp: &PrimPath,
+    n: i64,
+) -> (u64, Vec<u8>) {
+    let rate = FrameRate::FPS_30;
+    let time = rate.frame_to_time(n);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        for item in registry.snapshot() {
+            if item.texture.is_some() {
+                registry.set_display_handle(item.id, Some(item.id.raw()));
+            }
+        }
+        if let Some((handle, actual)) = w
+            .poll(
+                &h.stage,
+                &h.resources,
+                comp,
+                time,
+                rate,
+                TimeRange::new(Time::ZERO, rate.frame_to_time(12)),
+                false,
+                0,
+                [1; 2],
+                true,
+                &h.ctx,
+            )
+            .map(|(image, actual, errors)| {
+                assert!(errors.is_empty(), "{errors:?}");
+                (image.handle, actual)
+            })
+            && actual == time
+            && w.displayed_cached_frame(time)
+        {
+            let pixels = bae_gpu::transfer::read_texture(gpu, &w.shown_texture().unwrap().texture)
+                .unwrap()
+                .data;
+            return (handle, pixels);
+        }
+        assert!(Instant::now() < deadline, "{}", w.debug_state());
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+#[test]
+fn nested_remapped_motion_blur_keeps_only_unaffected_frames() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let mut comps = Vec::new();
+    for i in 0..4 {
+        let path: PrimPath = serde_json::from_value(
+            h.run(
+                "comp.create",
+                json!({"width":64,"height":64,"fps":30,"name":format!("C{i}")}),
+            )["path"]
+                .clone(),
+        )
+        .unwrap();
+        comps.push(path);
+    }
+    let set = |h: &mut super::Harness, p: &PrimPath, attr: &str, v: Value| {
+        h.run("attr.set", json!({"path":p,"attr":attr,"value":v}));
+    };
+    let mut instances = Vec::new();
+    for (i, c) in comps.iter().enumerate() {
+        set(&mut h, c, "motion_blur", Value::Bool(true));
+        set(&mut h, c, "motion_blur_samples", Value::Int(4));
+        if let Some(source) = comps.get(i + 1) {
+            let layer: PrimPath = serde_json::from_value(
+                h.run(
+                    "layer.create",
+                    json!({"comp":c,"kind":"pre_comp","source":source}),
+                )["path"]
+                    .clone(),
+            )
+            .unwrap();
+            set(&mut h, &layer, "motion_blur", Value::Bool(true));
+            instances.push(layer);
+        }
+    }
+    set(&mut h, &instances[0], "stretch", Value::Float(200.));
+    set(
+        &mut h,
+        &instances[2],
+        "time_remap_enabled",
+        Value::Bool(true),
+    );
+    set(
+        &mut h,
+        &instances[2],
+        "time_remap",
+        Value::Time(Time::ONE_SECOND),
+    );
+    let inner = &comps[3];
+    let layer = |h: &mut super::Harness, name: &str, kind: &str| -> PrimPath {
+        serde_json::from_value(
+            h.run(
+                "layer.create",
+                json!({"comp":inner,"kind":kind,"name":name,"size":[38,14],"color":[1.,0.,0.,1.]}),
+            )["path"]
+                .clone(),
+        )
+        .unwrap()
+    };
+    let driver = layer(&mut h, "Driver", "null");
+    let shutter = layer(&mut h, "Shutter", "null");
+    let unrelated = layer(&mut h, "Unrelated", "null");
+    let bar = layer(&mut h, "Bar", "solid");
+    for p in [&driver, &shutter, &unrelated] {
+        set(&mut h, p, "enabled", Value::Bool(false));
+    }
+    let opacity = "transform:opacity";
+    set(&mut h, &driver, opacity, Value::Float(60.));
+    set(&mut h, &bar, "motion_blur", Value::Bool(true));
+    h.run(
+        "attr.set_expression",
+        json!({"path":bar,"attr":opacity,"source":"thisComp.layer('Driver').opacity.value"}),
+    );
+    // Only the negative shutter samples take this branch. The center is at 1s.
+    h.run("attr.set_expression",json!({"path":bar,"attr":"transform:rotation","source":"time < 1 ? thisComp.layer('Shutter').opacity.value : 0"}));
+    let published: PrimPath = serde_json::from_value(
+        h.run("essential.add", json!({"path":instances[2],"attr":opacity}))["path"].clone(),
+    )
+    .unwrap();
+    let attr = bae_model::essential::override_attr(&published);
+    let override_layer = &instances[1];
+    h.run(
+        "attr.set_at",
+        json!({"path":override_layer,"attr":attr,"time":0,"value":Value::Float(80.)}),
+    );
+    let root = SublayerId::root();
+    let mut peer = Stage::from_sublayers(vec![
+        Sublayer::from_snapshot(
+            root.clone(),
+            &h.stage.sublayer(&root).unwrap().export_snapshot().unwrap(),
+        )
+        .unwrap(),
+    ])
+    .unwrap();
+    let mut edit = |h: &mut super::Harness, p: &PrimPath, v: f64| {
+        let name = if p == override_layer { &attr } else { opacity };
+        h.reg
+            .execute(
+                &mut peer,
+                &h.author,
+                "attr.set",
+                json!({"path":p,"attr":name,"value":Value::Float(v)}),
+            )
+            .unwrap();
+        let blob = peer
+            .sublayer(&root)
+            .unwrap()
+            .export_updates(&h.stage.sublayer(&root).unwrap().version())
+            .unwrap();
+        assert!(!h.stage.import_updates(&root, &blob).unwrap().is_empty());
+    };
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let frame = |w: &mut PlaybackPreview, h: &super::Harness, n| {
+        pixels(&gpu, &registry, w, h, &comps[0], n)
+    };
+    let initial = frame(&mut worker, &h, 6);
+    let generation = worker.scene_generation();
+    let checks = worker.kept_frames();
+    edit(&mut h, &unrelated, 48.);
+    assert_eq!(frame(&mut worker, &h, 6).0, initial.0);
+    assert_eq!(generation, worker.scene_generation());
+    assert_eq!(checks, worker.kept_frames());
+    let mut previous = initial.1;
+    for (p, v) in [(&driver, 92.), (&shutter, 70.), (override_layer, 32.)] {
+        edit(&mut h, p, v);
+        let now = frame(&mut worker, &h, 6).1;
+        assert!(now != previous, "{p} should change pixels");
+        previous = now;
+    }
+    let mut seed = 523u32;
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed >> 8
+    };
+    for _ in 0..12 {
+        let n = i64::from(random() % 10);
+        frame(&mut worker, &h, n);
+        let target = [&driver, &unrelated, &shutter, override_layer][random() as usize % 4];
+        edit(&mut h, target, f64::from(random() % 9900) / 100.);
+        let cached = frame(&mut worker, &h, n).1;
+        let mut fresh = PlaybackPreview::new(gpu.clone(), registry.clone());
+        assert!(
+            frame(&mut fresh, &h, n).1 == cached,
+            "frame {n} after editing {target}"
+        );
+    }
 }
