@@ -454,7 +454,8 @@ fn claim(@builtin(global_invocation_id) id: vec3u) {
     let i = at(vec2i(id.xy));
     if atomicLoad(&links[i]) == NONE { return; }
     let kind = marks[i] & KIND;
-    var sure = kind == FOREGROUND || kind == PAINTED;
+    // (`flags.z`: any stroke, `differ`.)
+    var sure = kind == FOREGROUND || kind == PAINTED || (u.flags.z != 0u && kind != 0u);
     if u.flags.y != 0u {
         let f = forecast[i].y;
         sure |= ((f >> 30u) & 1u) != 0u || arrived(f) > LARGE;
@@ -468,6 +469,41 @@ fn prune(@builtin(global_invocation_id) id: vec3u) {
     if atomicLoad(&links[i]) != NONE && atomicLoad(&ballots[root(i)]) == 0u {
         state_out[i] = vec2u(0u);
     }
+}
+
+// A correction changes what its strokes touch. The labels without it are held;
+// then the strokes and what has other labels, thin parts left out, is linked
+// (`link`, `join` and `claim`), and where no stroke is part of it the labels
+// held come back.
+@compute @workgroup_size(8, 8)
+fn hold(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let i = at(vec2i(id.xy));
+    picture_out[i] = u32(wide(state[i]).w > 0.5);
+}
+fn changed(i: u32) -> bool { return (wide(state[i]).w > 0.5) != (other_picture[i] != 0u); }
+@compute @workgroup_size(8, 8)
+fn differ(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let p = vec2i(id.xy);
+    var whole = true;
+    for (var k = 0; k < 9; k++) { whole &= changed(held(p + vec2i(k % 3, k / 3) - 1)); }
+    let i = at(p);
+    let on = whole || (marks[i] & KIND) != 0u;
+    state_out[i] = tight(vec4f(0.0, 0.0, 0.0, select(0.0, 1.0, on)));
+}
+@compute @workgroup_size(8, 8)
+fn mend(@builtin(global_invocation_id) id: vec3u) {
+    if any(id.xy >= u.size) { return; }
+    let p = vec2i(id.xy);
+    let i = at(p);
+    let old = f32(other_picture[i]);
+    if (wide(state_out[i]).w > 0.5) == (old > 0.5) { return; }
+    for (var k = 0; k < 25; k++) {
+        let j = held(p + vec2i(k % 5, k / 5) - 2);
+        if atomicLoad(&links[j]) != NONE && atomicLoad(&ballots[root(j)]) != 0u { return; }
+    }
+    state_out[i] = tight(vec4f(old, 0.0, 0.0, old));
 }
 
 // Signed distance to the outline, cells, positive inside: first along the

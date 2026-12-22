@@ -322,6 +322,11 @@ impl Roto {
                 if let Some((matte, ..)) = &last {
                     cutter.look(&image, 1)?;
                     let field = cutter.motion(matte)?;
+                    if selects {
+                        // Without them first: only what they touch changes.
+                        cutter.advance(matte, &field, &strokes, 0)?;
+                        cutter.hold()?;
+                    }
                     cutter.advance(matte, &field, &strokes, count)?;
                     if selects {
                         cutter.correct(&image)?;
