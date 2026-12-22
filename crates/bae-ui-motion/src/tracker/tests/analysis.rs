@@ -300,7 +300,7 @@ fn gpu_finds_translated_feature_in_all_channels() {
                 )
                 .unwrap()[0];
             assert!(
-                (m[0] - 20. - dx).hypot(m[1] - 18. - dy) < 0.1 && m[2] > 0.96,
+                (m[0] - 20. - dx).hypot(m[1] - 18. - dy) < 0.05 && m[2] > 0.98,
                 "channel {channel}, shift ({dx}, {dy}): {m:?}"
             );
         }
