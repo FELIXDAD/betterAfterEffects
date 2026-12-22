@@ -43,9 +43,7 @@ impl LayerEdit {
             path: l.path.clone(),
             start: l.transform,
             now: l.transform,
-            parent: l
-                .parent
-                .map_or(DMat4::IDENTITY, |i| comp.layers[i].world_matrix),
+            parent: comp.parent_space(l),
             // Cameras and lights are always 3D.
             three_d: l.switches.three_d || matches!(l.kind, LayerKind::Camera | LayerKind::Light),
         }

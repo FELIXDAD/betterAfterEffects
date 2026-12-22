@@ -54,6 +54,17 @@ impl EvaluatedComp {
         self.layers.iter().find(|l| &l.path == path)
     }
 
+    /// What `layer`'s Position is measured in → comp space: its parent's space,
+    /// as a 2D layer sees it for one that is 2D (AE-ANI-016).
+    pub fn parent_space(&self, layer: &EvaluatedLayer) -> DMat4 {
+        let eye = matches!(layer.kind, LayerKind::Camera | LayerKind::Light);
+        let parent = layer.parent.and_then(|i| self.layers.get(i));
+        parent.map_or(DMat4::IDENTITY, |p| match layer.switches.three_d || eye {
+            true => p.world_matrix,
+            false => p.flat_matrix,
+        })
+    }
+
     /// Whether any layer has its solo switch on (then only soloed layers are visible).
     pub fn has_solo(&self) -> bool {
         self.layers.iter().any(|l| l.switches.solo)

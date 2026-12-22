@@ -1966,7 +1966,7 @@ fn transform_edits(
     layers: &[PrimPath],
     id: &str,
 ) -> Vec<serde_json::Value> {
-    use bae_anim::glam::{DMat4, DVec3};
+    use bae_anim::glam::DVec3;
     use bae_model::Value;
     let Ok(comp) = bae_anim::Evaluator::new().evaluate_comp(stage, &info.path, now) else {
         return Vec::new();
@@ -1979,11 +1979,7 @@ fn transform_edits(
     let mut out = Vec::new();
     for l in comp.layers.iter().filter(|l| layers.contains(&l.path)) {
         let three_d = l.switches.three_d;
-        // 2D layers see their parents as if they were 2D.
-        let parent = l.parent.map_or(DMat4::IDENTITY, |i| match three_d {
-            true => comp.layers[i].world_matrix,
-            false => comp.layers[i].flat_matrix,
-        });
+        let parent = comp.parent_space(l);
         let mut t = l.transform;
         match id {
             ids::FLIP_HORIZONTAL => t.scale.x = -t.scale.x,
