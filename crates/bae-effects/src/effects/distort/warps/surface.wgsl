@@ -20,33 +20,6 @@ fn inverse_surface(p:vec2f)->vec2f {
     }
     return q;
 }
-fn warp_style(p:vec2f)->vec4f {
-    var q=uv(p)*2.-1.;
-    q/=max(vec2f(0.05),1.+0.008*vec2f(v(4)*q.y,v(5)*q.x));
-    let vertical=v(2)>1.5;
-    if vertical {q=q.yx;}
-    let bend=v(3)*0.01;
-    let arch=1.-q.x*q.x;
-    switch i32(v(1)) {
-        case 1:{let r=1.+0.5*bend*q.y;q.x/=max(0.25,r);q.y+=bend*arch;}
-        case 2:{q.y=(q.y-bend*arch)/(1.+abs(bend)*arch);}
-        case 3:{q.y=(q.y+bend*arch)/(1.+abs(bend)*arch);}
-        case 4:{q.y+=bend*arch;}
-        case 5:{q.y/=max(0.05,1.+bend*arch);}
-        case 6:{q.y-=bend*arch*(1.+q.y)*0.5;q.x*=1.-0.35*bend*q.y;}
-        case 7:{q.y+=bend*arch*(1.-q.y)*0.5;q.x*=1.+0.35*bend*q.y;}
-        case 8:{q.y+=bend*sin(q.x*3.14159);}
-        case 9:{q.y+=bend*cos(q.x*4.71239);}
-        case 10:{q.y/=max(0.1,1.+bend*(arch-q.x));}
-        case 11:{q.y+=bend*q.x;}
-        case 12:{q*=1.-0.7*bend*max(0.,1.-length(q));}
-        case 13:{q*=1.-0.45*bend*max(0.,1.-q.x*q.x)*max(0.,1.-q.y*q.y);}
-        case 14:{q=rotate(q,-bend*max(0.,1.-length(q))*2.);}
-        default:{q.x/=max(0.1,1.-0.75*bend*(1.-q.y*q.y));}
-    }
-    if vertical {q=q.yx;}
-    return sample_at(pos(0.5*q+0.5));
-}
 fn magnify(p:vec2f)->vec4f {
     let d=p-pt(1);let mag=v(3)*0.01;
     let dist=select(length(d),max(abs(d.x),abs(d.y)),v(10)>1.5);
@@ -87,7 +60,6 @@ fn warp(p:vec2f)->vec4f {
     switch u.kind {
         case 1u:{return sample_at(pos(inverse_surface(p)));}
         case 2u:{return magnify(p);}
-        case 3u:{return warp_style(p);}
         case 4u:{return page(p);}
         default:{
             let d=p-pt(1);let size=u.layer.z*v(2)*0.01;let r=length(d)/max(size,0.001);
