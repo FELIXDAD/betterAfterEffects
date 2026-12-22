@@ -268,6 +268,24 @@ fn chinese_paragraph_text_wraps_with_kinsoku() {
     assert!(short.chars.len() < l.chars.len());
 }
 
+/// AE 26.2.1 composes a line of box text while its baseline is in the box,
+/// its descenders or not: Arial 50 px shows three lines from 155.8 px.
+#[test]
+#[cfg(target_os = "macos")]
+fn a_box_shows_the_lines_whose_baselines_fit() {
+    let mut fonts = FontSystem::new();
+    let mut d = TextDocument::new("Hxg\rHxg\rHxg", "ArialMT", 50.0);
+    let mut lines = |height: f64| {
+        d.box_size = Some([400.0, height]);
+        let l = layout_text(&mut fonts, &d);
+        (l.lines.len(), l.overset)
+    };
+    assert_eq!(lines(156.0), (3, false));
+    assert_eq!(lines(155.0), (2, true));
+    assert_eq!(lines(96.0), (2, true));
+    assert_eq!(lines(95.0), (1, true));
+}
+
 #[test]
 fn centred_paragraph_lines_centre_in_the_box() {
     let mut fonts = FontSystem::new();
