@@ -2036,10 +2036,18 @@ impl TimelinePanel {
         // Project items dragged into the Timeline: the insertion line between
         // layers and, over the time graph, where in time they start (AE).
         // With Alt/Option held over a layer with a source, the item replaces
-        // that layer's source instead (AE).
+        // that layer's source instead (AE); over a media Essential Property,
+        // it is shown there.
+        let media = project_drop.as_ref().and_then(|(items, pointer)| {
+            let (rect, layer, attr) = prop_rows.iter().find(|(r, ..)| r.contains(*pointer))?;
+            bae_model::essential::media_property(cx.stage, layer, attr)?;
+            let accepts = |i: &&PrimPath| bae_motion::essential_media::accepts(cx.stage, layer, i);
+            let item = items.0.iter().find(accepts)?;
+            Some((*rect, layer.clone(), attr.clone(), item.clone()))
+        });
         let replace = project_drop
             .as_ref()
-            .filter(|_| ui.input(|i| i.modifiers.alt))
+            .filter(|_| media.is_none() && ui.input(|i| i.modifiers.alt))
             .and_then(|(item, pointer)| {
                 let (rect, layer) = layer_rows.iter().find(|(r, _)| r.contains(*pointer))?;
                 let layers =
@@ -2047,7 +2055,11 @@ impl TimelinePanel {
                 let items = item.layer_items(cx.stage, &info.path);
                 (!layers.is_empty() && !items.is_empty()).then_some((*rect, layers, items))
             });
-        if let Some((rect, layers, items)) = replace {
+        let target = media
+            .as_ref()
+            .map(|(rect, ..)| *rect)
+            .or_else(|| replace.as_ref().map(|(rect, ..)| *rect));
+        if let Some(rect) = target {
             crate::drag_feedback::accept(ui.ctx());
             ui.painter().with_clip_rect(body).rect_stroke(
                 rect,
@@ -2055,6 +2067,12 @@ impl TimelinePanel {
                 Stroke::new(2.0, color::ACCENT),
                 egui::StrokeKind::Inside,
             );
+        }
+        if let Some((_, layer, attr, item)) = media {
+            if ui.input(|i| i.pointer.primary_released()) {
+                crate::common::replace_media(cx, &layer, &attr, &item);
+            }
+        } else if let Some((_, layers, items)) = replace {
             if ui.input(|i| i.pointer.primary_released()) {
                 crate::actions::replace_layer_sources(cx, &layers, &items);
             }

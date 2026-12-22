@@ -5,7 +5,8 @@
 //! The list is described in [`bae_model::essential`]. A pre-comp layer's
 //! Essential Properties are ordinary attributes (`essential:<name>`): the
 //! generic `attr.set_at`, `key.set`, `attr.set_expression` and `attr.clear`
-//! edit and reset them.
+//! edit and reset them; media is replaced with `essential.replace_media`
+//! ([`crate::essential_media`]).
 
 use std::collections::BTreeMap;
 
@@ -32,11 +33,15 @@ pub fn comp_of(stage: &Stage, path: &PrimPath) -> Option<PrimPath> {
 }
 
 /// Whether `attr` of `path` can be published: a number, switch, color,
-/// point, menu or text (not paths or references, as in AE).
+/// point, menu or text (not paths or references, as in AE), or a layer's
+/// media.
 pub fn can_publish(stage: &Stage, path: &PrimPath, attr: &str) -> bool {
     let Some(view) = stage.prim(path) else {
         return false;
     };
+    if attr == essential::MEDIA {
+        return crate::essential_media::is_media(stage, path);
+    }
     let ty = view
         .attr(attr)
         .and_then(|a| {
@@ -152,7 +157,8 @@ pub struct AddProperty;
 pub struct AddPropertyParams {
     /// The prim whose property is published (a layer, effect, mask…).
     pub path: PrimPath,
-    /// Its attribute (e.g. `transform:opacity`, `text:source`, `param:0002`).
+    /// Its attribute (e.g. `transform:opacity`, `text:source`, `param:0002`;
+    /// a footage or pre-comp layer's `source`: replaceable media).
     pub attr: String,
     /// The comp whose list gets it (default: the comp holding `path`).
     #[serde(default)]
@@ -209,6 +215,7 @@ impl Command for AddProperty {
             let layer = layer_of(&p.path);
             let label = attr_label(&p.attr);
             match layer {
+                Some(l) if p.attr == essential::MEDIA => crate::query::display_name_of(stage, &l),
                 Some(l) => format!("{} {label}", crate::query::display_name_of(stage, &l)),
                 None => label,
             }

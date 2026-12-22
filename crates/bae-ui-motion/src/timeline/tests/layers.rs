@@ -1513,3 +1513,71 @@ fn the_layer_list_is_kept_across_value_edits() {
     assert_eq!(shown(&added), fresh(&h));
     assert_eq!(added.paths.len(), 3);
 }
+
+/// Replaceable media: the layer menu publishes a layer's source, and a
+/// Project item dropped on the property's row in a pre-comp layer is shown
+/// there (instead of becoming a layer); a comp that holds it is refused.
+#[test]
+fn a_project_item_dropped_on_a_media_property_is_shown_there() {
+    use crate::project::ItemDrag;
+    let mut h = H::new();
+    let comp = |h: &mut H, name: &str, size: u32| {
+        let params = json!({"name": name, "width": size, "height": 60, "fps": 25});
+        PrimPath::new(h.run("comp.create", params)["path"].as_str().unwrap()).unwrap()
+    };
+    let (red, blue) = (comp(&mut h, "Red", 100), comp(&mut h, "Blue", 60));
+    let slot = comp(&mut h, "Slot", 200);
+    let layer = |h: &mut H, comp: &PrimPath, source: &PrimPath| {
+        let params = json!({"comp": comp, "kind": "pre_comp", "source": source});
+        PrimPath::new(h.run("layer.create", params)["path"].as_str().unwrap()).unwrap()
+    };
+    let clip = layer(&mut h, &slot, &red);
+    let main = h.comp.clone();
+    let shown = layer(&mut h, &main, &slot);
+    let session = h.session();
+    session.lock().selected_layers = vec![clip.clone()];
+    assert_eq!(
+        crate::essential_graphics::media_to_add(&h.stage, &session),
+        std::slice::from_ref(&clip)
+    );
+    h.run("essential.add", json!({"path": clip, "attr": "source"}));
+    assert!(crate::essential_graphics::media_to_add(&h.stage, &session).is_empty());
+    session.lock().selected_layers.clear();
+    let attr = bae_model::essential::properties(&h.stage, &slot)[0].override_attr();
+    let mut tl = TimelinePanel::default();
+    tl.expanded.insert(shown.to_string());
+    tl.expanded.insert(format!("{shown}#essential"));
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let rows = tl.prop_rows(&h.stage, &main, &session.lock());
+    assert!(rows.contains(&(shown.clone(), attr.clone())), "{rows:?}");
+    // The property has the published layer's name.
+    h.painted_text = Some(Vec::new());
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let texts = h.painted_text.take().unwrap();
+    let row = texts.iter().find(|(t, _)| t == "Red").expect("drawn").1;
+    let row = row.center();
+    let mut drop = |h: &mut H, item: &PrimPath| {
+        egui::DragAndDrop::set_payload(&h.ctx, ItemDrag(vec![item.clone()]));
+        h.frame(&mut tl, vec![Event::PointerMoved(row)], Modifiers::NONE);
+        let release = Event::PointerButton {
+            pos: row,
+            button: PointerButton::Primary,
+            pressed: false,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame(&mut tl, vec![release], Modifiers::NONE)
+    };
+    let r = drop(&mut h, &blue);
+    let ids: Vec<_> = r.invocations.iter().map(|i| i.id.as_str()).collect();
+    assert_eq!(ids, ["essential.replace_media"]);
+    h.apply(&r);
+    let view = h.stage.prim(&shown).unwrap();
+    let item = view.value(&attr).unwrap().as_prim_ref().unwrap();
+    assert_eq!(
+        bae_motion::essential_media::shown_item(&h.stage, item),
+        blue
+    );
+    let r = drop(&mut h, &main);
+    assert!(r.invocations.is_empty(), "{:?}", r.invocations);
+}

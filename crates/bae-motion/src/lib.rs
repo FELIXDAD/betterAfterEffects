@@ -88,6 +88,7 @@ pub mod data;
 pub mod dimensions;
 pub mod effect;
 pub mod essential;
+pub mod essential_media;
 pub mod expressions;
 pub mod fill;
 pub mod import;
@@ -204,6 +205,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(essential::Rename),
         r.register(essential::Move),
         r.register(essential::Remove),
+        r.register(essential_media::ReplaceMedia),
         r.register(comp_from_items::CompFromItems),
         r.register(paint::AddStroke),
         r.register(roto::Freeze),

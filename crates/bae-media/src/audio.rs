@@ -19,8 +19,15 @@ pub fn layer_footage<'a>(
     stage: &'a bae_model::Stage,
     layer: &bae_model::PrimPath,
 ) -> Option<bae_model::PrimView<'a>> {
-    let source = stage.prim(layer)?.value("source")?.as_prim_ref()?;
-    let asset = stage.prim(source)?;
+    footage_with_sound(stage, stage.prim(layer)?.value("source")?.as_prim_ref()?)
+}
+
+/// The footage item `item` if it has sound, and a file.
+pub(crate) fn footage_with_sound<'a>(
+    stage: &'a bae_model::Stage,
+    item: &bae_model::PrimPath,
+) -> Option<bae_model::PrimView<'a>> {
+    let asset = stage.prim(item)?;
     let sound = asset.value("has_audio")?.as_bool()? && asset.value("file:original").is_some();
     sound.then_some(asset)
 }

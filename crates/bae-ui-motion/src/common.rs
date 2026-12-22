@@ -1327,6 +1327,77 @@ pub(crate) fn clone_source_picker(
     }
 }
 
+/// A media Essential Property of a pre-comp layer: its comp's own media (the
+/// first entry, which resets it) or another Project item shown instead.
+pub(crate) fn media_picker(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    layer: &PrimPath,
+    media: &bae_model::essential::Property,
+    id: egui::Id,
+) {
+    use bae_motion::essential_media::{choices, shown_item};
+    let stage = cx.stage;
+    let attr = media.override_attr();
+    let at = |prim: &PrimPath, attr: &str| {
+        stage
+            .prim(prim)
+            .and_then(|v| query::static_value(&v, attr))
+            .and_then(|v| v.as_prim_ref().cloned())
+    };
+    let own = at(&media.target, &media.attr);
+    let current = at(layer, &attr).map(|item| shown_item(stage, &item));
+    let name = |item: &PrimPath| query::display_name_of(stage, item);
+    let shown = current.as_ref().or(own.as_ref()).map(name);
+    // `Some(None)`: the comp's own media again.
+    let mut chosen: Option<Option<PrimPath>> = None;
+    let locked = query::locked_layer_of(stage, layer).is_some();
+    ui.add_enabled_ui(!locked, |ui| {
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(shown.unwrap_or_default())
+            .width(140.0)
+            .show_ui(ui, |ui| {
+                if let Some(own) = &own
+                    && ui
+                        .selectable_label(current.is_none(), name(own))
+                        .on_hover_text(tr("The composition's own media"))
+                        .clicked()
+                {
+                    chosen = Some(None);
+                }
+                ui.separator();
+                for item in choices(stage, layer) {
+                    let on = current.as_ref() == Some(&item);
+                    if ui.selectable_label(on, name(&item)).clicked() {
+                        chosen = Some(Some(item));
+                    }
+                }
+            });
+    });
+    match chosen {
+        Some(None) if current.is_some() => {
+            cx.invoke_with("attr.clear", json!({"path": layer, "attr": attr}));
+        }
+        Some(Some(item)) if current.as_ref() != Some(&item) => {
+            replace_media(cx, layer, &attr, &item)
+        }
+        _ => {}
+    }
+}
+
+/// Shows Project item `item` for `layer`'s media Essential Property `attr`.
+pub(crate) fn replace_media(
+    cx: &mut PanelContext<'_>,
+    layer: &PrimPath,
+    attr: &str,
+    item: &PrimPath,
+) {
+    cx.invoke_with(
+        "essential.replace_media",
+        json!({"layer": layer, "attr": attr, "item": item}),
+    );
+}
+
 /// Light Options > Source of an environment light (AE's 源): a popup of the
 /// comp's 2D layers whose picture lights the scene, or None.
 pub(crate) fn light_source_picker(

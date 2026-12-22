@@ -2,7 +2,7 @@
 //! Project items as layers, or one comp per item; Sequence Layers puts them one
 //! after another, optionally overlapping with a dissolve. One undo step.
 
-use bae_model::{Command, CommandError, LayerKind, PrimPath, Time, Transaction, Value};
+use bae_model::{Command, CommandError, LayerKind, PrimPath, Stage, Time, Transaction, Value};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -65,19 +65,18 @@ pub struct CompFromItemsOutput {
 }
 
 /// What a Project item brings to a comp.
-struct Item {
+pub(crate) struct Item {
     path: PrimPath,
-    name: String,
-    size: [u32; 2],
-    pixel_aspect: f64,
-    fps: Option<f64>,
+    pub(crate) name: String,
+    pub(crate) size: [u32; 2],
+    pub(crate) pixel_aspect: f64,
+    pub(crate) fps: Option<f64>,
     /// Its own length (movies, sequences, comps); `None` for stills.
-    duration: Option<Time>,
-    kind: LayerKind,
+    pub(crate) duration: Option<Time>,
+    pub(crate) kind: LayerKind,
 }
 
-fn item(tx: &Transaction<'_>, path: &PrimPath) -> Result<Item, CommandError> {
-    let stage = tx.stage();
+pub(crate) fn item(stage: &Stage, path: &PrimPath) -> Result<Item, CommandError> {
     let name = query::display_name_of(stage, path);
     if let Some(c) = query::comp_info(stage, path) {
         return Ok(Item {
@@ -142,7 +141,7 @@ impl Command for CompFromItems {
         let items = p
             .items
             .iter()
-            .map(|i| item(tx, i))
+            .map(|i| item(tx.stage(), i))
             .collect::<Result<Vec<_>, _>>()?;
         let still = p.still_duration.unwrap_or(Time::from_seconds(5.0));
         let fps = |i: &Item| i.fps.or(p.fps).unwrap_or(30.0);

@@ -213,11 +213,21 @@ pub fn precomp_source(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
         .then(|| source.clone())
 }
 
-/// The composition source of each pre-comp layer, in layer order.
+/// The composition source of each pre-comp layer, in layer order, each
+/// followed by the comps the layer shows in it instead of its own media
+/// ([`bae_model::essential`]).
 pub fn child_comps<'a>(stage: &'a Stage, comp: &PrimPath) -> impl Iterator<Item = PrimPath> + 'a {
-    comp_layers(stage, comp)
-        .into_iter()
-        .filter_map(|layer| precomp_source(stage, &layer))
+    comp_layers(stage, comp).into_iter().flat_map(|layer| {
+        let source = precomp_source(stage, &layer);
+        // Only a pre-comp layer has a comp to show other media in.
+        let replaced = match &source {
+            Some(_) => bae_model::essential::replaced_media(stage, &layer),
+            None => Vec::new(),
+        };
+        let comps = replaced.into_iter().map(|(_, item)| item);
+        let is_comp = |item: &PrimPath| stage.prim(item).is_some_and(|v| v.is_a(&PrimType::COMP));
+        source.into_iter().chain(comps.filter(is_comp))
+    })
 }
 
 /// Whether using `source` inside `parent` would close a composition cycle.

@@ -40,9 +40,10 @@ pub(crate) fn property_menu_entries(
         .map(|s| s.keyframes.keys().copied().collect())
         .unwrap_or_default();
     let on_layer = query::is_layer(stage, path);
-    let animatable = stage
-        .prim(path)
-        .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), attr));
+    let animatable = bae_model::essential::media_property(stage, path, attr).is_none()
+        && stage
+            .prim(path)
+            .is_some_and(|v| bae_model::schema::is_animatable(v.prim_type(), attr));
     let slider = crate::effects::param_of(stage, path, attr)
         .is_some_and(|(_, p)| matches!(p.kind, bae_model::effect::ParamKind::Slider { .. }));
     let edit_value = on_layer && crate::dialogs::TransformKind::of_attr(attr).is_some() || slider;
@@ -481,13 +482,16 @@ pub(crate) fn layer_menu(
     session: &SharedSession,
     layer: &PrimPath,
 ) -> Option<LayerMenuOut> {
-    let locked: &[&str] = if query::is_locked(cx.stage, layer) {
-        &["Rename"]
-    } else {
-        &[]
-    };
-    match crate::context_menu::show_with(ui, cx, crate::context_menu::VIEWER_LAYER, locked) {
+    let mut off = Vec::new();
+    if query::is_locked(cx.stage, layer) {
+        off.push("Rename");
+    }
+    if crate::essential_graphics::media_to_add(cx.stage, session).is_empty() {
+        off.push(crate::context_menu::ADD_MEDIA);
+    }
+    match crate::context_menu::show_with(ui, cx, crate::context_menu::VIEWER_LAYER, &off) {
         Some("Rename") => return Some(LayerMenuOut::Rename),
+        Some(crate::context_menu::ADD_MEDIA) => crate::essential_graphics::add_media(cx, session),
         Some("Invert Selection") => invert_layer_selection(cx.stage, session, layer),
         Some("Select Children") => select_children(cx.stage, session),
         _ => {}

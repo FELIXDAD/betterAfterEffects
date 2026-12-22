@@ -10,11 +10,11 @@ use sinc::Sinc;
 
 use crate::conform::ConformedAudio;
 use bae_anim::{Curve, CurveKind, LayerTiming};
-use bae_model::{PrimPath, PrimView, Stage, Time, Value};
+use bae_model::{PrimPath, PrimView, Stage, Time, Value, essential};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::audio::{imported_from, layer_footage, sample_to_time};
+use crate::audio::{footage_with_sound, imported_from, layer_footage, sample_to_time};
 use crate::{AudioSource, FileAudio, MediaError};
 
 struct Track {
@@ -129,17 +129,24 @@ impl AudioMix {
     /// thread. `place`: where a footage item's file is (one in the project
     /// itself, taken out); `None`: where it was imported from.
     pub fn with_files(stage: &Stage, comp: &PrimPath, place: Place<'_>) -> Self {
-        Self::nested(stage, comp, place, &mut Vec::new())
+        Self::nested(stage, comp, &[], place, &mut Vec::new())
     }
 
-    /// [`AudioMix::with_files`] of a comp inside those of `outer`.
-    fn nested(stage: &Stage, comp: &PrimPath, place: Place<'_>, outer: &mut Vec<PrimPath>) -> Self {
+    /// [`AudioMix::with_files`] of a comp inside those of `outer`; `media`:
+    /// its layers that show other media there (Essential Properties).
+    fn nested(
+        stage: &Stage,
+        comp: &PrimPath,
+        media: &[(PrimPath, PrimPath)],
+        place: Place<'_>,
+        outer: &mut Vec<PrimPath>,
+    ) -> Self {
         // A comp in itself (a broken project) is silent there.
         if outer.contains(comp) {
             return Self::default();
         }
         outer.push(comp.clone());
-        let mix = Self::layers_of(stage, comp, place, outer);
+        let mix = Self::layers_of(stage, comp, media, place, outer);
         outer.pop();
         mix
     }
@@ -147,6 +154,7 @@ impl AudioMix {
     fn layers_of(
         stage: &Stage,
         comp: &PrimPath,
+        media: &[(PrimPath, PrimPath)],
         place: Place<'_>,
         outer: &mut Vec<PrimPath>,
     ) -> Self {
@@ -166,14 +174,23 @@ impl AudioMix {
                     return None;
                 }
                 let effects = crate::audio_fx::Rack::read(stage, l);
+                let shown = media.iter().find(|(at, _)| at == l).map(|(_, item)| item);
+                let footage = match shown {
+                    Some(item) => footage_with_sound(stage, item),
+                    None => layer_footage(stage, l),
+                };
                 let input = if effects.generates {
                     Input::Silence
-                } else if let Some(asset) = layer_footage(stage, l) {
+                } else if let Some(asset) = footage {
                     let file = place(&asset).or_else(|| imported_from(&asset))?;
                     Input::File(file, None)
                 } else {
-                    let source = precomp(stage, l)?;
-                    let mix = Self::nested(stage, &source, place, outer);
+                    let source = match shown {
+                        Some(item) => comp_item(stage, item)?,
+                        None => precomp(stage, l)?,
+                    };
+                    let inner = essential::media_shown(stage, l);
+                    let mix = Self::nested(stage, &source, &inner, place, outer);
                     if mix.is_empty() {
                         return None;
                     }
@@ -412,9 +429,13 @@ fn precomp(stage: &Stage, layer: &PrimPath) -> Option<PrimPath> {
     if view.value("kind")?.as_str()? != "pre_comp" {
         return None;
     }
-    let source = view.value("source")?.as_prim_ref()?;
-    let is_comp = stage.prim(source)?.is_a(&bae_model::PrimType::COMP);
-    is_comp.then(|| source.clone())
+    comp_item(stage, view.value("source")?.as_prim_ref()?)
+}
+
+/// `item` if it is a composition.
+fn comp_item(stage: &Stage, item: &PrimPath) -> Option<PrimPath> {
+    let is_comp = stage.prim(item)?.is_a(&bae_model::PrimType::COMP);
+    is_comp.then(|| item.clone())
 }
 
 fn source_step(timing: LayerTiming, source_rate: f64, output_rate: u32) -> f64 {
@@ -478,4 +499,67 @@ fn tone_on_a_silent_layer_plays_seeks_and_bypasses() {
     }
     set(&mut stage, tone, "enabled", bae_model::Value::Bool(false));
     assert!(AudioMix::from_stage(&stage, &comp).is_empty());
+}
+
+/// A pre-comp layer that shows other media in its comp (an Essential
+/// Property) plays that media's sound, the other layers the comp's own.
+#[test]
+fn replaced_media_brings_its_own_sound() {
+    use bae_model::{AuthorId, CommandRegistry};
+    use serde_json::json;
+    let mut stage = Stage::new();
+    let reg = CommandRegistry::with_builtins();
+    let user = AuthorId::new("user:test").unwrap();
+    let mut run = |id: &str, params| {
+        reg.execute(&mut stage, &user, id, params).unwrap();
+    };
+    for comp in ["/red", "/blue", "/slot", "/main", "/plain"] {
+        run("prim.create", json!({"path": comp, "prim_type": "Comp"}));
+        let layers = format!("{comp}/layers");
+        run(
+            "prim.create",
+            json!({"path": layers, "prim_type": "Folder"}),
+        );
+        let layer = format!("{comp}/layers/l");
+        run("prim.create", json!({"path": layer, "prim_type": "Layer"}));
+    }
+    for (path, ty) in [
+        ("/blue/layers/l/effects", "Folder"),
+        ("/blue/layers/l/effects/tone", "Effect"),
+        ("/slot/essential", "Folder"),
+        ("/slot/essential/P", "EssentialProperty"),
+    ] {
+        run("prim.create", json!({"path": path, "prim_type": ty}));
+    }
+    let item = |path: &str| Value::PrimRef(PrimPath::new(path).unwrap());
+    let kind = Value::Enum("pre_comp".into());
+    for (path, attr, value) in [
+        (
+            "/blue/layers/l/effects/tone",
+            "match_name",
+            Value::String("ADBE Aud Tone".into()),
+        ),
+        ("/slot/layers/l", "kind", kind.clone()),
+        ("/slot/layers/l", "source", item("/red")),
+        ("/slot/essential/P", "target", item("/slot/layers/l")),
+        (
+            "/slot/essential/P",
+            "target_attr",
+            Value::String("source".into()),
+        ),
+        ("/main/layers/l", "kind", kind.clone()),
+        ("/main/layers/l", "source", item("/slot")),
+        ("/main/layers/l", "essential:P", item("/blue")),
+        ("/plain/layers/l", "kind", kind),
+        ("/plain/layers/l", "source", item("/slot")),
+    ] {
+        run(
+            "attr.set",
+            json!({"path": path, "attr": attr, "value": value}),
+        );
+    }
+    let silent =
+        |comp: &str| AudioMix::from_stage(&stage, &PrimPath::new(comp).unwrap()).is_empty();
+    assert!(!silent("/main"));
+    assert!(silent("/plain"));
 }

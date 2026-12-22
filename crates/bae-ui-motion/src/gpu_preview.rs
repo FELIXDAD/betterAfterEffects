@@ -1937,7 +1937,10 @@ pub(crate) fn effects_may_differ(stage: &Stage, revision: u64) -> bool {
     };
     events.any(|event| {
         event.changes.iter().any(|change| match change {
-            bae_model::Change::AttrChanged { attr, .. } => READ.contains(&attr.as_str()),
+            bae_model::Change::AttrChanged { attr, .. } => {
+                READ.contains(&attr.as_str())
+                    || attr.starts_with(bae_model::essential::OVERRIDE_PREFIX)
+            }
             _ => true,
         })
     })
@@ -1990,6 +1993,9 @@ pub(crate) fn comp_effects(stage: &Stage, comp: &bae_model::PrimPath) -> Vec<Str
             };
             if let Some(nested) = query::precomp_source(stage, layer) {
                 comps.push((nested, false));
+                // Other media it shows there (a footage item has no layers).
+                let shown = bae_model::essential::replaced_media(stage, layer);
+                comps.extend(shown.into_iter().map(|(_, item)| (item, false)));
             }
             if !on(&view, "effects_enabled", true) {
                 continue;

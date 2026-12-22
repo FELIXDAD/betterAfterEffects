@@ -22,6 +22,8 @@ use crate::value::Value;
 pub const FOLDER: &str = "essential";
 /// Prefix of a pre-comp layer's override attributes.
 pub const OVERRIDE_PREFIX: &str = "essential:";
+/// The property of a layer that is its media.
+pub const MEDIA: &str = "source";
 
 /// One published property.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,6 +86,52 @@ fn collect(stage: &Stage, parent: &PrimPath, out: &mut Vec<Property>) {
             });
         }
     }
+}
+
+/// The items a pre-comp layer shows in its comp instead of the comp's own
+/// media: the override attribute and the item, for each one.
+pub fn replaced_media(stage: &Stage, layer: &PrimPath) -> Vec<(String, PrimPath)> {
+    let Some(view) = stage.prim(layer) else {
+        return Vec::new();
+    };
+    view.attr_names()
+        .into_iter()
+        .filter(|a| a.starts_with(OVERRIDE_PREFIX))
+        .filter_map(|a| Some((a.to_owned(), view.value(a)?.as_prim_ref()?.clone())))
+        .collect()
+}
+
+/// The published property that is media (a layer's `source`) and that
+/// `layer` overrides with `attr`.
+pub fn media_property(stage: &Stage, layer: &PrimPath, attr: &str) -> Option<Property> {
+    if !attr.starts_with(OVERRIDE_PREFIX) {
+        return None;
+    }
+    let comp = layer_comp(stage, layer)?;
+    properties(stage, &comp)
+        .into_iter()
+        .find(|p| p.attr == MEDIA && p.override_attr() == attr)
+}
+
+/// The layers of the comp a pre-comp layer shows that show other media in
+/// it, with that media.
+pub fn media_shown(stage: &Stage, layer: &PrimPath) -> Vec<(PrimPath, PrimPath)> {
+    let replaced = replaced_media(stage, layer);
+    if replaced.is_empty() {
+        return Vec::new();
+    }
+    let published = layer_comp(stage, layer)
+        .map(|comp| properties(stage, &comp))
+        .unwrap_or_default();
+    published
+        .into_iter()
+        .filter(|p| p.attr == MEDIA)
+        .filter_map(|p| {
+            let attr = p.override_attr();
+            let (_, item) = replaced.iter().find(|(a, _)| *a == attr)?;
+            Some((p.target, item.clone()))
+        })
+        .collect()
 }
 
 /// The comp a pre-comp layer shows, if it is one.

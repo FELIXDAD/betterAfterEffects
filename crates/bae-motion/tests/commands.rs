@@ -2987,6 +2987,155 @@ fn precomposing_moves_published_properties() {
     assert!((nested.as_ref().unwrap().layers[0].opacity - 0.25).abs() < 1e-9);
 }
 
+/// Replaceable media: a layer's source published, one pre-comp layer shows
+/// another item, in a comp of the media's size that covers it (AE); what is
+/// only shown there counts as used, and the comp cannot end up in itself.
+#[test]
+fn a_pre_comp_layer_shows_other_media() {
+    use bae_anim::LayerSource;
+    use bae_model::essential;
+    let mut f = Fx::new();
+    let comp = |f: &mut Fx, name: &str, w: u32, h: u32| {
+        // Red's length and rate are its own.
+        let (fps, seconds) = if name == "Red" { (12, 3) } else { (25, 6) };
+        let duration = Time::from_seconds(f64::from(seconds));
+        let params =
+            json!({"name": name, "width": w, "height": h, "fps": fps, "duration": duration});
+        p(f.run("comp.create", params)["path"].as_str().unwrap())
+    };
+    let (red, blue) = (comp(&mut f, "Red", 100, 50), comp(&mut f, "Blue", 60, 60));
+    let slot = comp(&mut f, "Slot", 200, 100);
+    let clip = f.layer(&slot, "pre_comp", json!({"source": red, "name": "Clip"}));
+    let main = comp(&mut f, "Main", 400, 300);
+    let other = f.layer(&main, "pre_comp", json!({"source": slot}));
+    let plain = f.layer(&main, "pre_comp", json!({"source": slot}));
+    // Media is footage and comps, not solids; it is listed under the layer's
+    // name.
+    let publish = |l: &PrimPath| json!({"path": l, "attr": "source"});
+    for kind in ["null", "solid"] {
+        let layer = f.layer(&slot, kind, json!({}));
+        assert!(f.try_run("essential.add", publish(&layer)).is_err());
+    }
+    f.run("essential.add", publish(&clip));
+    let listed = essential::properties(&f.stage, &slot);
+    assert_eq!((listed.len(), listed[0].name.as_str()), (1, "Clip"));
+    let attr = listed[0].override_attr();
+    let replace = |item: &PrimPath| json!({"layer": other, "attr": attr, "item": item});
+    let out = f.run("essential.replace_media", replace(&blue));
+    let fitted = p(out["comp"].as_str().unwrap());
+    let info = query::comp_info(&f.stage, &fitted).unwrap();
+    // Of the media's size, length and rate (AE 26.2.1).
+    assert_eq!((info.width, info.height), (100, 50));
+    assert_eq!(info.duration, Time::from_seconds(3.0));
+    assert_eq!(info.frame_rate.as_f64(), 12.0);
+    assert_eq!(info.name, "Clip_Blue");
+    let folder = fitted.parent().unwrap();
+    assert_eq!(
+        query::display_name_of(&f.stage, &folder),
+        "Media Replacement Comps"
+    );
+    let inside = query::comp_layers(&f.stage, &fitted);
+    assert_eq!(
+        f.value(&inside[0], "source"),
+        Some(Value::PrimRef(blue.clone()))
+    );
+    let Some(Value::Vec3(scale)) = f.value(&inside[0], "transform:scale") else {
+        panic!("no scale")
+    };
+    assert!(
+        (scale[0] - 100.0 / 0.6).abs() < 1e-9 && scale[0] == scale[1],
+        "{scale:?}"
+    );
+    assert_eq!(
+        bae_motion::essential_media::shown_item(&f.stage, &fitted),
+        blue
+    );
+    // Only that layer shows it.
+    let shown = |f: &Fx, layer: &PrimPath| {
+        let e = bae_anim::evaluate_comp(&f.stage, &main, Time::ZERO).unwrap();
+        let at = query::comp_layers(&f.stage, &main);
+        let i = at.iter().position(|l| l == layer).unwrap();
+        let LayerSource::Comp { nested, .. } = &e.layers[i].source else {
+            panic!("not a comp")
+        };
+        let nested = nested.as_ref().unwrap();
+        let clip = nested.layers.iter().find(|l| l.path == clip).unwrap();
+        let LayerSource::Comp { comp, .. } = &clip.source else {
+            panic!("not a comp")
+        };
+        comp.clone()
+    };
+    assert_eq!(shown(&f, &other), fitted);
+    assert_eq!(shown(&f, &plain), red);
+    // The same item again makes no second comp.
+    let again = f.run("essential.replace_media", replace(&blue));
+    assert_eq!(again["comp"], out["comp"]);
+    // Reduce Project keeps what only the property shows.
+    let gone = bae_motion::cleanup::unused_by(&f.stage, std::slice::from_ref(&main));
+    assert!(!gone.contains(&fitted) && !gone.contains(&blue), "{gone:?}");
+    // Neither the comp the layer is in nor the one it shows, nor comps
+    // holding them; and those cannot take them in later.
+    for bad in [&main, &slot] {
+        assert!(f.try_run("essential.replace_media", replace(bad)).is_err());
+    }
+    let choices = bae_motion::essential_media::choices(&f.stage, &other);
+    assert!(choices.contains(&blue) && choices.contains(&red) && choices.contains(&fitted));
+    assert!(
+        !choices.contains(&main) && !choices.contains(&slot),
+        "{choices:?}"
+    );
+    let nest = json!({"comp": blue, "kind": "pre_comp", "source": main});
+    assert!(f.try_run("layer.create", nest).is_err());
+    let not_media = json!({"layer": other, "attr": "essential:None", "item": blue});
+    assert!(f.try_run("essential.replace_media", not_media).is_err());
+    // One undo step each; the reset is the generic one.
+    f.run("attr.clear", json!({"path": other, "attr": attr}));
+    assert_eq!(shown(&f, &other), red);
+    let mut g = Fx::new();
+    std::mem::swap(&mut f.stage, &mut g.stage);
+    g.stage.undo(&g.author).unwrap();
+    assert_eq!(shown(&g, &other), fitted);
+}
+
+/// Footage only an Essential Property shows is used: Remove Unused Footage
+/// leaves it, Consolidate All Footage points the property at the first of
+/// two same items.
+#[test]
+fn replaced_media_counts_as_used_footage() {
+    use bae_model::essential;
+    let dir = std::env::temp_dir().join(format!("bae-media-used-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let clip = dir.join("clip.mov");
+    std::fs::write(&clip, b"clip").unwrap();
+    let mut f = Fx::new();
+    let import = |f: &mut Fx| {
+        let out = f.run("item.import", json!({"files": [{"path": clip}]}));
+        p(out["items"][0].as_str().unwrap())
+    };
+    let (first, second) = (import(&mut f), import(&mut f));
+    let (red, slot, main) = (f.comp(), f.comp(), f.comp());
+    let clip = f.layer(&slot, "pre_comp", json!({"source": red}));
+    let layer = f.layer(&main, "pre_comp", json!({"source": slot}));
+    f.run("essential.add", json!({"path": clip, "attr": "source"}));
+    let attr = essential::properties(&f.stage, &slot)[0].override_attr();
+    // A file can name the footage itself.
+    let value = Value::PrimRef(second.clone());
+    f.run(
+        "attr.set",
+        json!({"path": layer, "attr": attr, "value": value}),
+    );
+    f.run("item.consolidate", json!({}));
+    assert!(!f.stage.has_prim(&second));
+    assert_eq!(f.value(&layer, &attr), Some(Value::PrimRef(first.clone())));
+    let kept = f.run("item.remove_unused", json!({}));
+    assert_eq!(kept["removed"], 0);
+    f.run("attr.clear", json!({"path": layer, "attr": attr}));
+    let gone = f.run("item.remove_unused", json!({}));
+    assert_eq!(gone["removed"], 1);
+    assert!(!f.stage.has_prim(&first));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Layer > Scene Edit Detection's "Apply Detections": markers at the cuts,
 /// the layer split there (each piece marked at its start), the pieces
 /// pre-composed into a "Scene Edit Detection" folder; one undo step.
