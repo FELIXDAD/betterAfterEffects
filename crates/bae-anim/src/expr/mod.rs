@@ -11,6 +11,7 @@
 //!   calling back into JavaScript.
 
 pub(crate) mod fast;
+mod limit;
 pub(crate) mod noise;
 mod path;
 pub(crate) mod rewrite;
@@ -74,6 +75,7 @@ impl Engine {
         let rt = Runtime::new().expect("QuickJS runtime");
         // Expressions are small; a runaway loop should not take the app down.
         rt.set_memory_limit(256 << 20);
+        rt.set_interrupt_handler(Some(Box::new(|| limit::spend(JS_TURNS))));
         // Native stack QuickJS may use from the entry point ([`with_js`] resets it),
         // shared by the nested expression evaluations (at most MAX_DEPTH) and user
         // recursion. Small enough to leave room on 1 MiB thread stacks (Windows main
@@ -114,6 +116,10 @@ fn take_or_new() -> Engine {
     let ready = PREWARMED.lock().unwrap().pop();
     ready.unwrap_or_else(Engine::new)
 }
+
+/// Turns and calls between two questions of QuickJS whether to go on
+/// (`JS_INTERRUPT_COUNTER_INIT`).
+const JS_TURNS: u64 = 10_000;
 
 /// QuickJS stack budget, see [`Engine::new`].
 const JS_STACK: usize = 384 << 10;
@@ -445,6 +451,10 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         None if SCOPE.with(|s| s.borrow().is_none()) => return e.base.sample(cx),
         None => {}
     }
+    if is_given_up(cx, e) {
+        return e.base.sample(cx);
+    }
+    let running = limit::Running::start(&e.source);
     // AE's ExtendScript engine knows ES3 only: later syntax is its syntax error.
     if SCOPE.with(|s| s.borrow().as_ref().is_some_and(|s| s.project.extendscript))
         && let Some((line, message)) = es3_error(&e.source)
@@ -548,7 +558,7 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         Ok(v) => clamped(e, v),
         Err(msg) => {
             count(&e.source, Run::Error);
-            record_error(cx, e, msg);
+            record_error(cx, e, over_or(&running, msg));
             pre
         }
     };
@@ -558,6 +568,30 @@ pub(crate) fn evaluate(ctx: &Ctx<'_>, cx: &Cx<'_, '_>, e: &ExprProp) -> Value {
         }
     });
     value
+}
+
+/// `e` was stopped in this scope already, at another time or for another unit
+/// of a text: it is not tried again.
+fn is_given_up(cx: &Cx<'_, '_>, e: &ExprProp) -> bool {
+    SCOPE.with(|s| {
+        s.borrow().as_ref().is_some_and(|s| {
+            s.errors.iter().any(|(c, err)| {
+                *c == cx.comp
+                    && err.message == limit::ENDLESS
+                    && err.prim == e.prim
+                    && *err.attr == *e.attr
+            })
+        })
+    })
+}
+
+/// The error of an expression that failed with `message`.
+fn over_or(running: &limit::Running<'_>, message: String) -> String {
+    if running.is_over() {
+        limit::ENDLESS.to_owned()
+    } else {
+        message
+    }
 }
 
 /// Puts the evaluation of `e` on the stack; `false` (deferred) past the
@@ -596,9 +630,10 @@ pub(crate) fn evaluate_selector(
     total: usize,
     selector_value: [f64; 3],
 ) -> Option<[f64; 3]> {
-    if SCOPE.with(|s| s.borrow().is_none()) {
+    if SCOPE.with(|s| s.borrow().is_none()) || is_given_up(cx, e) {
         return None;
     }
+    let running = limit::Running::start(&e.source);
     if let Some(f) = e.fast.as_ref().filter(|_| fast_enabled())
         && let Some(v) = eval_fast_selector(f, cx, e, index, total, selector_value)
     {
@@ -641,7 +676,7 @@ pub(crate) fn evaluate_selector(
         }
         Ok(_) => None,
         Err(msg) => {
-            record_error(cx, e, msg);
+            record_error(cx, e, over_or(&running, msg));
             None
         }
     }
