@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bae_aex::effect::dialog::{ACTION, DialogAction, Request};
 use bae_aex::effect::drawn::{
-    self, Align, DrawCmd, Modifiers, PathEl, Rgba, UiAnswer, UiEvent, UiEventKind,
+    self, Align, DrawCmd, Modifiers, Over, PathEl, Rgba, UiAnswer, UiEvent, UiEventKind,
 };
 use bae_model::{PrimPath, TextDocument, Time, UndoGroup, Value};
 use bae_ui::color_picker::{ColorEdit, picker};
@@ -24,22 +24,34 @@ const LEFT: f32 = 47.0;
 
 /// What a drawing depends on.
 #[derive(Clone, PartialEq)]
-struct Look {
-    values: Vec<Option<Value>>,
-    size: [i32; 2],
-    scale: f32,
+pub(crate) struct Look {
+    /// Every value of the effect: the plug-in may draw any of them.
+    pub values: Vec<Option<Value>>,
+    /// Of the control or the panel, in points.
+    pub size: [i32; 2],
+    pub scale: f32,
+    /// For the handles over the picture.
+    pub over: Option<Over>,
 }
 
-/// One control, from one frame to the next.
+/// One control, or an effect's handles, from one frame to the next.
 #[derive(Default)]
-pub(super) struct Own {
+pub(crate) struct Own {
     texture: Option<TextureHandle>,
+    /// Where the texture is, in the coordinates of the frame.
+    region: Rect2,
+    /// Points of a handle something is drawn at (`region`, row by row).
+    inked: Vec<bool>,
+    /// How the panel showed the composition when they were drawn.
+    over: Option<Over>,
     /// A drawing whose text waits for the fonts.
     undrawn: Option<std::sync::Arc<UiAnswer>>,
     /// As it was when the plug-in last drew it.
     look: Option<Look>,
     /// The plug-in draws nothing.
     empty: bool,
+    /// And never will.
+    never: bool,
     /// The last answer it knows.
     seen: u64,
     /// Asked at this time, and no answer yet.
@@ -49,6 +61,10 @@ pub(super) struct Own {
     events: VecDeque<UiEvent>,
     /// The plug-in follows the pointer.
     follows: bool,
+    /// Where it last heard the pointer is, and when.
+    hovered: Option<([i32; 2], f64)>,
+    /// The pointer is on something it would take hold of.
+    on: bool,
     /// The button is down on it.
     held: bool,
     /// Where, when and how often it was clicked last.
@@ -79,6 +95,26 @@ impl Pass {
     }
 }
 
+/// Left, top, width and height, in whole points.
+type Rect2 = [i32; 4];
+
+/// What is asked about, in this frame.
+pub(crate) struct Asked<'a> {
+    pub effect: &'a PrimPath,
+    /// The parameter's disk id, or [`drawn::HANDLES`].
+    pub param: u32,
+    pub now: Time,
+    /// AE leaves it alone meanwhile.
+    pub playing: bool,
+    pub enabled: bool,
+    pub visible: bool,
+    /// Where the pointer is over it, for a plug-in that wants to know.
+    pub hover: Option<Pos2>,
+    /// Where it is on the screen.
+    pub rect: Rect,
+    pub look: Look,
+}
+
 /// What the row knows of the control.
 pub(super) struct Control<'a> {
     pub effect: &'a PrimPath,
@@ -87,10 +123,8 @@ pub(super) struct Control<'a> {
     pub label: &'a str,
     pub height: f32,
     pub enabled: bool,
-    /// AE leaves such a control alone meanwhile.
     pub playing: bool,
     pub now: Time,
-    /// Every value of the effect: the plug-in may draw any of them.
     pub values: Vec<Option<Value>>,
 }
 
@@ -110,111 +144,220 @@ pub(super) fn show(ui: &mut Ui, cx: &mut PanelContext<'_>, own: &mut Own, contro
     let response = ui
         .interact(rect, id, Sense::click_and_drag())
         .labeled(egui::WidgetType::Other, control.label);
-
-    match drawn::new_answer(control.effect, control.param, &mut own.seen) {
-        Some(Ok(answer)) => own.answered(ui, &answer, [rect.width(), control.height]),
-        Some(Err(_)) => {
-            // It is asked again when a value changes, not in every frame.
-            own.waiting = None;
-            own.follows = false;
-            own.events.clear();
-        }
-        None => {}
-    }
-    if own.undrawn.is_some() {
-        own.draw(ui, [rect.width(), control.height]);
-    }
-    let size = [rect.width(), control.height].map(|v| v.round() as i32);
-    let scale = ui.pixels_per_point();
-    let event = |kind, at: Pos2, clicks| UiEvent {
+    let asked = Asked {
+        effect: control.effect,
         param: control.param,
-        kind,
-        frame: [0, 0, size[0], size[1]],
-        scale,
-        point: [at.x - rect.left(), at.y - rect.top()].map(|v| v.round() as i32),
-        clicks,
-        modifiers: ui.input(|i| Modifiers {
-            shift: i.modifiers.shift,
-            command: i.modifiers.command,
-            option: i.modifiers.alt,
-            control: i.modifiers.mac_cmd && i.modifiers.ctrl,
-        }),
+        now: control.now,
+        playing: control.playing,
+        enabled: control.enabled,
+        visible: ui.is_rect_visible(rect),
+        hover: None,
+        rect,
+        look: Look {
+            values: control.values,
+            size: [rect.width(), control.height].map(|v| v.round() as i32),
+            scale: ui.pixels_per_point(),
+            over: None,
+        },
     };
-    if control.enabled {
-        own.pointer(ui, &response, event);
-    }
-
-    let look = Look {
-        values: control.values,
-        size,
-        scale,
+    own.step(ui, cx, asked, response.contains_pointer());
+    let tint = match control.enabled {
+        true => Color32::WHITE,
+        false => Color32::from_white_alpha(90),
     };
-    if let Some((pass, request)) = &mut own.asked
-        && pass.is_lost(ui.ctx())
-    {
-        *pass = Pass::now(ui.ctx());
-        cx.invoke_with(ACTION, json!(request));
-    } else if own.waiting.is_none() && ui.is_rect_visible(rect) {
-        let next = own.next_event();
-        let next = next.or_else(|| {
-            let due = own.look.as_ref() != Some(&look) && (!control.playing || own.look.is_none());
-            due.then(|| event(UiEventKind::Draw, rect.min, 0))
-        });
-        if let Some(event) = next {
-            own.waiting = Some(ui.input(|i| i.time));
-            own.look = Some(look);
-            let request = Request {
-                effect: control.effect.clone(),
-                time: control.now,
-                action: DialogAction::Event(event),
-                step: own.step.filter(|_| event.kind != UiEventKind::Draw),
-            };
-            cx.invoke_with(ACTION, json!(request));
-            own.asked = Some((Pass::now(ui.ctx()), request));
-        }
-    }
-    if own.waiting.is_some() {
-        // (It may ask for a colour meanwhile.)
-        ui.ctx().request_repaint_after(Duration::from_millis(50));
-    }
-
-    if let Some(texture) = &own.texture
-        && !own.empty
-    {
-        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        let tint = match control.enabled {
-            true => Color32::WHITE,
-            false => Color32::from_white_alpha(90),
-        };
-        ui.painter_at(rect).image(texture.id(), rect, uv, tint);
-    }
+    own.paint(&ui.painter_at(rect), rect.min, None, tint);
 }
 
 impl Own {
-    fn answered(&mut self, ui: &Ui, answer: &std::sync::Arc<UiAnswer>, size: [f32; 2]) {
+    /// The plug-in draws no handles, whatever the values are.
+    pub(crate) fn is_never(&self) -> bool {
+        self.never
+    }
+
+    /// The button is down on it.
+    pub(crate) fn is_held(&self) -> bool {
+        self.held
+    }
+
+    /// Takes the plug-in's answer, and tells it what the user does. `takes`: a
+    /// press now is for it.
+    pub(crate) fn step(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        asked: Asked<'_>,
+        takes: bool,
+    ) {
+        let panel = {
+            use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
+            BuildHasherDefault::<DefaultHasher>::default().hash_one(cx.panel.as_str())
+        };
+        match drawn::new_answer(asked.effect, asked.param, panel, &mut self.seen) {
+            Some(Ok(answer)) => self.answered(ui, &answer),
+            Some(Err(_)) => {
+                // It is asked again when a value changes, not in every frame.
+                self.waiting = None;
+                self.follows = false;
+                self.events.clear();
+            }
+            None => {}
+        }
+        if self.undrawn.is_some() {
+            self.draw(ui);
+        }
+        let look = asked.look;
+        let event = |kind, at: Pos2, clicks| UiEvent {
+            param: asked.param,
+            panel,
+            over: look.over,
+            kind,
+            frame: [0, 0, look.size[0], look.size[1]],
+            scale: look.scale,
+            point: [at.x - asked.rect.left(), at.y - asked.rect.top()].map(|v| v.round() as i32),
+            clicks,
+            modifiers: ui.input(|i| Modifiers {
+                shift: i.modifiers.shift,
+                command: i.modifiers.command,
+                option: i.modifiers.alt,
+                control: i.modifiers.mac_cmd && i.modifiers.ctrl,
+            }),
+        };
+        if asked.enabled {
+            self.pointer(ui, takes, event);
+        }
+        if let Some((pass, request)) = &mut self.asked
+            && pass.is_lost(ui.ctx())
+        {
+            *pass = Pass::now(ui.ctx());
+            cx.invoke_with(ACTION, json!(request));
+        } else if self.waiting.is_none() && asked.visible {
+            let next = self.next_event().or_else(|| {
+                let due = self.look.as_ref() != Some(&look)
+                    && (!asked.playing || self.look.is_none())
+                    && !self.never;
+                due.then(|| event(UiEventKind::Draw, asked.rect.min, 0))
+            });
+            let next = next.or_else(|| self.hover(ui, asked.hover, event));
+            if let Some(event) = next {
+                self.waiting = Some(ui.input(|i| i.time));
+                if event.kind != UiEventKind::Hover {
+                    self.look = Some(look);
+                }
+                let request = Request {
+                    effect: asked.effect.clone(),
+                    time: asked.now,
+                    action: DialogAction::Event(event),
+                    step: self.step.filter(|_| event.kind.is_press()),
+                };
+                cx.invoke_with(ACTION, json!(request));
+                self.asked = Some((Pass::now(ui.ctx()), request));
+            }
+        }
+        if self.waiting.is_some() {
+            // (It may ask for a colour meanwhile.)
+            ui.ctx().request_repaint_after(Duration::from_millis(50));
+        }
+    }
+
+    /// Draws it at `origin`. `over`: how the panel shows the composition now;
+    /// until the plug-in has drawn its handles again they go along with it.
+    pub(crate) fn paint(
+        &self,
+        painter: &egui::Painter,
+        origin: Pos2,
+        over: Option<Over>,
+        tint: Color32,
+    ) {
+        let Some(texture) = self.texture.as_ref().filter(|_| !self.empty) else {
+            return;
+        };
+        let [left, top, width, height] = self.region.map(|v| v as f32);
+        let mut at = pos2(left, top) + vec2(width, height) / 2.0;
+        if let (Some(then), Some(now)) = (self.over, over)
+            && then != now
+        {
+            let ([a0, _, _, d0, e0, f0], [a1, _, _, d1, e1, f1]) = (then.to_frame, now.to_frame);
+            let along = |v: f32, (s0, o0): (f64, f64), (s1, o1): (f64, f64)| {
+                ((f64::from(v) - o0) / s0 * s1 + o1) as f32
+            };
+            at = pos2(
+                along(at.x, (a0, e0), (a1, e1)),
+                along(at.y, (d0, f0), (d1, f1)),
+            );
+        }
+        let rect = Rect::from_center_size(origin + at.to_vec2(), vec2(width, height));
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        painter.image(texture.id(), rect, uv, tint);
+    }
+
+    /// Whether the plug-in would take hold of something at `at`, in the
+    /// coordinates of the frame: it said so, or something is drawn within a few
+    /// points.
+    pub(crate) fn is_near(&self, at: egui::Vec2) -> bool {
+        const NEAR: i32 = 5;
+        if self.on
+            && let Some(([x, y], _)) = self.hovered
+            && (at - vec2(x as f32, y as f32)).length() < 3.0
+        {
+            return true;
+        }
+        let [left, top, width, height] = self.region;
+        let (x, y) = (at.x.round() as i32 - left, at.y.round() as i32 - top);
+        !self.empty
+            && !self.inked.is_empty()
+            && (y - NEAR..=y + NEAR)
+                .filter(|y| (0..height).contains(y))
+                .any(|y| {
+                    (x - NEAR..=x + NEAR)
+                        .filter(|x| (0..width).contains(x))
+                        .any(|x| self.inked[(y * width + x) as usize])
+                })
+    }
+
+    fn answered(&mut self, ui: &Ui, answer: &std::sync::Arc<UiAnswer>) {
         self.waiting = None;
+        self.on = answer.on;
+        if answer.same {
+            return;
+        }
         self.follows = answer.drag;
+        self.never = answer.never;
         if std::mem::replace(&mut self.empty, answer.drawing.is_empty()) != self.empty {
             ui.ctx().request_repaint();
         }
         self.undrawn = Some(answer.clone());
-        self.draw(ui, size);
+        self.draw(ui);
     }
 
-    fn draw(&mut self, ui: &Ui, size: [f32; 2]) {
-        let Some(answer) = &self.undrawn else {
+    fn draw(&mut self, ui: &Ui) {
+        let (Some(answer), Some(look)) = (&self.undrawn, &self.look) else {
+            self.undrawn = None;
             return;
         };
-        let scale = ui.pixels_per_point();
+        let (scale, over) = (look.scale, look.over);
+        let whole = [0, 0, look.size[0], look.size[1]];
+        // The handles are small in a large panel.
+        let region = match over.is_some() {
+            true => bounds(&answer.drawing, whole),
+            false => Some(whole),
+        };
+        let Some(region) = region.filter(|[_, _, w, h]| *w > 0 && *h > 0) else {
+            (self.undrawn, self.empty) = (None, true);
+            return;
+        };
         let image = crate::ae_panels::character::with_fonts(|fonts| {
-            rasterize(&answer.drawing, size.map(|v| v.round()), scale, fonts)
+            rasterize(&answer.drawing, region, scale, fonts)
         });
         let Some(image) = image else {
             // The fonts are being read, right after BAE started.
             ui.ctx().request_repaint_after(Duration::from_millis(100));
             return;
         };
-        self.undrawn = None;
+        (self.undrawn, self.region, self.over) = (None, region, over);
+        self.inked = match over.is_some() {
+            true => inked(&image, region),
+            false => Vec::new(),
+        };
         match &mut self.texture {
             Some(texture) => texture.set(image, TextureOptions::LINEAR),
             none => {
@@ -227,12 +370,7 @@ impl Own {
     }
 
     /// What the user does with the pointer, for the plug-in.
-    fn pointer(
-        &mut self,
-        ui: &Ui,
-        response: &egui::Response,
-        event: impl Fn(UiEventKind, Pos2, u32) -> UiEvent,
-    ) {
+    fn pointer(&mut self, ui: &Ui, takes: bool, event: impl Fn(UiEventKind, Pos2, u32) -> UiEvent) {
         // (egui counts a click when the button is up again.)
         const AGAIN: f64 = 0.4;
         let (pressed, down, at, now) = ui.input(|i| {
@@ -249,7 +387,7 @@ impl Own {
         };
         // It has a window of its own open: clicks meanwhile are not for later.
         let away = self.waiting.is_some_and(|since| now - since > 1.0);
-        if pressed && response.contains_pointer() && !self.held && !away {
+        if pressed && takes && !self.held && !away {
             let clicks = match self.clicked {
                 Some((before, when, clicks)) if now - when < AGAIN && before.distance(at) < 4.0 => {
                     clicks + 1
@@ -278,6 +416,29 @@ impl Own {
             _ if last || ui.input(|i| i.pointer.is_moving()) => self.events.push_back(moved),
             _ => {}
         }
+    }
+
+    /// Where the pointer is now, if the plug-in wants to know and did not hear.
+    fn hover(
+        &mut self,
+        ui: &Ui,
+        at: Option<Pos2>,
+        event: impl Fn(UiEventKind, Pos2, u32) -> UiEvent,
+    ) -> Option<UiEvent> {
+        const OFTEN: f64 = 0.03;
+        let event = event(UiEventKind::Hover, at.filter(|_| !self.held)?, 0);
+        let now = ui.input(|i| i.time);
+        if let Some((before, when)) = self.hovered {
+            if before == event.point {
+                return None;
+            }
+            if now - when < OFTEN {
+                ui.ctx().request_repaint_after(Duration::from_millis(30));
+                return None;
+            }
+        }
+        self.hovered = Some((event.point, now));
+        Some(event)
     }
 
     /// The next one the plug-in wants to hear of.
@@ -365,16 +526,92 @@ fn outline(path: &[PathEl]) -> BezPath {
     out
 }
 
-/// The control as an image of `size` points, `scale` pixels each.
+/// What of `whole` is drawn at: `None` if nothing.
+fn bounds(drawing: &[DrawCmd], [left, top, width, height]: Rect2) -> Option<Rect2> {
+    let mut transform = Affine::IDENTITY;
+    let mut saved = Vec::new();
+    let mut all: Option<kurbo::Rect> = None;
+    for command in drawing {
+        let rect = match command {
+            DrawCmd::Save => {
+                saved.push(transform);
+                continue;
+            }
+            DrawCmd::Restore => {
+                transform = saved.pop().unwrap_or(transform);
+                continue;
+            }
+            DrawCmd::Transform(m) => {
+                transform *= Affine::new(m.map(f64::from));
+                continue;
+            }
+            DrawCmd::Clip(_) => continue,
+            DrawCmd::Fill { path, .. } => kurbo::Shape::bounding_box(&outline(path)),
+            DrawCmd::Stroke { path, width, .. } => {
+                // (Corners reach further than half the width.)
+                let around = f64::from(width.max(1.0)) * 2.0;
+                kurbo::Shape::bounding_box(&outline(path)).inflate(around, around)
+            }
+            DrawCmd::Text {
+                origin, text, size, ..
+            } => {
+                let (size, [x, y]) = (f64::from(*size), origin.map(f64::from));
+                let wide = size * 1.2 * text.chars().count() as f64;
+                kurbo::Rect::new(x - wide, y - size * 1.5, x + wide, y + size)
+            }
+            DrawCmd::Image {
+                origin,
+                size,
+                scale,
+                ..
+            } => {
+                let [x, y] = origin.map(f64::from);
+                let [w, h] = size.map(|v| f64::from(v) * f64::from(*scale));
+                kurbo::Rect::new(x, y, x + w, y + h)
+            }
+        };
+        let rect = transform.transform_rect_bbox(rect);
+        if rect.is_finite() {
+            all = Some(all.map_or(rect, |all| all.union(rect)));
+        }
+    }
+    let within = kurbo::Rect::new(
+        f64::from(left),
+        f64::from(top),
+        f64::from(left + width),
+        f64::from(top + height),
+    );
+    let all = all?.inflate(1.0, 1.0).intersect(within);
+    let [x0, y0] = [all.x0, all.y0].map(|v| v.floor() as i32);
+    let [x1, y1] = [all.x1, all.y1].map(|v| v.ceil() as i32);
+    (x1 > x0 && y1 > y0).then_some([x0, y0, x1 - x0, y1 - y0])
+}
+
+/// Where something shows in `image`, by points.
+fn inked(image: &ColorImage, [_, _, width, height]: Rect2) -> Vec<bool> {
+    let [w, h] = [width, height].map(|v| v as usize);
+    let mut inked = vec![false; w * h];
+    for (y, row) in image.pixels.chunks_exact(image.width()).enumerate() {
+        let to = y * h / image.height() * w;
+        for (x, pixel) in row.iter().enumerate() {
+            inked[to + x * w / image.width()] |= pixel.a() > 40;
+        }
+    }
+    inked
+}
+
+/// `region` of the drawing as an image, `scale` pixels a point.
 fn rasterize(
     drawing: &[DrawCmd],
-    size: [f32; 2],
+    [left, top, width, height]: Rect2,
     scale: f32,
     fonts: &mut bae_text::FontSystem,
 ) -> ColorImage {
-    let [width, height] = size.map(|v| (v * scale).round().clamp(1.0, 8192.0) as u16);
+    let [width, height] =
+        [width, height].map(|v| (v as f32 * scale).round().clamp(1.0, 8192.0) as u16);
     let mut ctx = vello_cpu::RenderContext::new(width, height);
-    let mut transform = Affine::scale(f64::from(scale));
+    let corner = Affine::translate((-f64::from(left), -f64::from(top)));
+    let mut transform = Affine::scale(f64::from(scale)) * corner;
     // Transforms before each `Save`, and how many clips there were.
     let (mut saved, mut clips) = (Vec::new(), 0);
     for command in drawing {
@@ -571,7 +808,7 @@ mod tests {
             },
         ];
         let mut fonts = bae_text::FontSystem::new();
-        let image = rasterize(&drawing, [20.0, 20.0], 2.0, &mut fonts);
+        let image = rasterize(&drawing, [0, 0, 20, 20], 2.0, &mut fonts);
         assert_eq!(image.size, [40, 40]);
         let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
         assert_eq!(pixel(&image, 4, 4), red);
@@ -600,7 +837,7 @@ mod tests {
             ellipsis: false,
         };
         let mut columns = |command| {
-            let image = rasterize(&[command], [100.0, 20.0], 1.0, &mut fonts);
+            let image = rasterize(&[command], [0, 0, 100, 20], 1.0, &mut fonts);
             let inked = |x: &usize| (0..20).any(|y| pixel(&image, *x, y)[3] > 60);
             let inked: Vec<usize> = (0..100).filter(inked).collect();
             (inked[0], inked[inked.len() - 1])
@@ -612,6 +849,42 @@ mod tests {
         assert!(left.0 >= 50 && right.1 <= 50, "{left:?} {right:?}");
         let middle = columns(text(Align::Center, 50.0));
         assert!(middle.0.abs_diff(100 - middle.1) <= 3, "{middle:?}");
+    }
+
+    /// Handles are small in a large panel: only what is drawn becomes a picture,
+    /// and only a press near to it is the plug-in's.
+    #[test]
+    fn a_press_near_a_handle_is_for_the_plugin() {
+        let whole = [0, 0, 800, 600];
+        let drawing = [
+            DrawCmd::Save,
+            DrawCmd::Transform([1.0, 0.0, 0.0, 1.0, 100.0, 50.0]),
+            fill(square(0.0, 0.0, 8.0), RED),
+            DrawCmd::Restore,
+            fill(square(200.0, 90.0, 8.0), RED),
+        ];
+        assert_eq!(bounds(&drawing, whole), Some([99, 49, 110, 50]));
+        assert_eq!(bounds(&[], whole), None);
+        assert_eq!(bounds(&[fill(square(900.0, 0.0, 9.0), RED)], whole), None);
+        let region = bounds(&drawing, whole).unwrap();
+        let image = rasterize(&drawing, region, 2.0, &mut bae_text::FontSystem::new());
+        assert_eq!(image.size, [220, 100]);
+        let own = Own {
+            inked: inked(&image, region),
+            region,
+            ..Own::default()
+        };
+        for (at, near) in [
+            ([104.0, 54.0], true),
+            ([96.0, 46.0], true),
+            ([112.0, 54.0], true),
+            ([118.0, 54.0], false),
+            ([150.0, 75.0], false),
+            ([204.0, 94.0], true),
+            ([600.0, 300.0], false),
+        ] {
+            assert_eq!(own.is_near(at.into()), near, "{at:?}");
+        }
     }
 
     /// A question asked in a pass egui throws away is asked in the next one.
@@ -644,6 +917,8 @@ mod tests {
     fn drags_go_only_to_who_follows_them() {
         let event = |kind, x| UiEvent {
             param: 1,
+            panel: 1,
+            over: None,
             kind,
             frame: [0; 4],
             scale: 1.0,
@@ -675,8 +950,11 @@ mod tests {
         for file in files.split(':') {
             let drawing: Vec<DrawCmd> =
                 serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+            let size = std::env::var("BAE_OWN_SIZE").unwrap_or("280,160".into());
+            let (w, h) = size.split_once(',').unwrap();
+            let (w, h) = (w.parse().unwrap(), h.parse().unwrap());
             let began = std::time::Instant::now();
-            let image = rasterize(&drawing, [280.0, 160.0], 2.0, &mut fonts);
+            let image = rasterize(&drawing, [0, 0, w, h], 2.0, &mut fonts);
             println!("{file}: {:?}", began.elapsed());
             let out = std::fs::File::create(format!("{file}.png")).unwrap();
             let [w, h] = image.size.map(|v| v as u32);

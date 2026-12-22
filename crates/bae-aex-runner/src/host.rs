@@ -3805,6 +3805,8 @@ pub struct Module {
     _strings: Vec<CString>,
     /// The plug-in's set-up GPU (GPU_DEVICE_SETUP), once asked.
     gpu: std::sync::OnceLock<Option<GpuSetup>>,
+    /// Where it wants to hear of events (`PF_CustomEFlag_*`).
+    ui_events: i32,
     /// Its global setup succeeded: only then is there one to set down.
     set_up: bool,
     /// Never unloaded: the exit handlers of its libraries call into each
@@ -3867,6 +3869,7 @@ impl Module {
             params: Vec::new(),
             _strings: Vec::new(),
             gpu: std::sync::OnceLock::new(),
+            ui_events: 0,
             set_up: false,
             _library: std::mem::ManuallyDrop::new(library),
         };
@@ -3892,6 +3895,7 @@ impl Module {
             .command(ae::PF_Cmd_PARAMS_SETUP as u32, "PARAMS_SETUP", &mut setup)
             .map_err(lacks)?;
         module.options_button = setup.options_button;
+        module.ui_events = setup.custom_ui.map_or(0, |info| info.events as i32);
         module.params = setup.added;
         module._strings = setup.strings;
         Ok(module)

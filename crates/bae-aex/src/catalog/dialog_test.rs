@@ -142,7 +142,7 @@ fn installed_plugin_answers_a_change() {
     std::fs::remove_dir_all(a.dir).unwrap();
 }
 
-/// The controls the plug-in draws itself: each as it draws it first, then after
+/// The controls and the handles the plug-in draws itself: each as it draws it first, then after
 /// each step of `BAE_AEX_OWN_STEPS` ("c10,20 d30,20 l30,20": a click, a drag, its
 /// end; "2…": a double-click), as `BAE_AEX_OWN_OUT`-parameter-step.json. A
 /// colour it asks for is red.
@@ -169,15 +169,30 @@ fn installed_plugin_draws_its_controls() {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     });
-    for param in &def.params {
-        let Some([width, height]) = plugin.own_control(param.id) else {
+    // Then its handles over the picture: a composition of 320 by 180 at 200 %.
+    let over = drawn::Over {
+        to_comp: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        to_frame: [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
+    };
+    let mut handles = def.params[0].clone();
+    handles.id = drawn::HANDLES;
+    handles.name = "(handles)".into();
+    for param in def.params.iter().chain([&handles]) {
+        let over = (param.id == drawn::HANDLES).then_some(over);
+        let size = match over {
+            Some(_) => Some([640.0, 360.0]),
+            None => plugin.own_control(param.id),
+        };
+        let Some([width, height]) = size else {
             continue;
         };
+        let wide = if over.is_some() { 640 } else { 280 };
         println!("{} {:?}: {width} x {height}", param.id, param.name);
         let place = std::env::var("BAE_AEX_OWN_PLACE").unwrap_or_default();
         let place = place.split_once(',').unwrap_or(("0", "0"));
         let (left, top): (i32, i32) = (place.0.parse().unwrap(), place.1.parse().unwrap());
         let draw = (UiEventKind::Draw, [0, 0], 0);
+        let mut moved = [0.0; 2];
         let steps = steps.split_whitespace().map(|step| {
             let (kind, at) = step.split_at(1);
             let (x, y) = at.split_once(',').unwrap();
@@ -185,15 +200,27 @@ fn installed_plugin_draws_its_controls() {
             match kind {
                 "c" => (UiEventKind::Click, at, 1),
                 "2" => (UiEventKind::Click, at, 2),
+                "h" => (UiEventKind::Hover, at, 0),
+                // The layer is somewhere else.
+                "m" => (UiEventKind::Draw, at, 0),
                 "d" => (UiEventKind::Drag { last: false }, at, 1),
                 _ => (UiEventKind::Drag { last: true }, at, 1),
             }
         });
         for (n, (kind, point, clicks)) in [draw, draw].into_iter().chain(steps).enumerate() {
+            let over = over.map(|mut over| {
+                if kind == UiEventKind::Draw {
+                    moved = point.map(f64::from);
+                }
+                [over.to_comp[4], over.to_comp[5]] = moved;
+                over
+            });
             let event = UiEvent {
                 param: param.id,
+                panel: u64::from(over.is_some()),
+                over,
                 kind,
-                frame: [left, top, left + 280, top + height as i32],
+                frame: [left, top, left + wide, top + height as i32],
                 scale: 2.0,
                 point,
                 clicks,
@@ -221,13 +248,14 @@ fn installed_plugin_draws_its_controls() {
                     break;
                 }
             };
-            let (_, _, ui) = changes.take_ui().unwrap();
+            let (.., ui) = changes.take_ui().unwrap();
             println!(
-                "  {n} {kind:?} {point:?} in {:?}: {} drawn, drag {}, window {}",
+                "  {n} {kind:?} {point:?} in {:?}: {} drawn, drag {}, window {}, on {}",
                 began.elapsed(),
                 ui.drawing.len(),
                 ui.drag,
-                ui.window
+                ui.window,
+                ui.on
             );
             let file = format!("{out}-{}-{n}.json", param.id);
             std::fs::write(file, serde_json::to_vec(&ui.drawing).unwrap()).unwrap();

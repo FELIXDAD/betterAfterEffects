@@ -2415,8 +2415,10 @@ unsafe extern "C" fn pick_color(
     ok()
 }
 
-/// PF_InvalidateRect: BAE draws a control again after every event anyway.
+/// PF_InvalidateRect: BAE draws a control again after every event anyway, but
+/// for one that only says where the pointer is.
 unsafe extern "C" fn invalidate(_: ae::PF_ContextH, _: *const ae::PF_Rect) -> ae::PF_Err {
+    crate::host::events::invalidate();
     ok()
 }
 

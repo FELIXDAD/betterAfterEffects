@@ -123,13 +123,13 @@ impl Shell {
                 None
             }
         };
-        if let Some((effect, param, answer)) = control {
+        if let Some((effect, param, panel, answer)) = control {
             if answer.window
                 && let Some(view) = &self.view
             {
                 view.window.focus_window();
             }
-            drawn::answered(effect, param, Ok(answer));
+            drawn::answered(effect, param, panel, Ok(answer));
         }
         let Some(answer) = answer else {
             self.request_redraw();
@@ -307,7 +307,9 @@ fn answer(questions: &std::sync::mpsc::Receiver<Question>, proxy: &Proxy) {
         }
         let step = question.request.step;
         let control = match question.request.action {
-            DialogAction::Event(event) => Some((question.request.effect.clone(), event.param)),
+            DialogAction::Event(event) => {
+                Some((question.request.effect.clone(), event.param, event.panel))
+            }
             _ => None,
         };
         let result = dialog::run(
@@ -318,8 +320,8 @@ fn answer(questions: &std::sync::mpsc::Receiver<Question>, proxy: &Proxy) {
             || unreachable!("no pixels are read for a quiet question"),
             question.base,
         );
-        if let (Err(e), Some((effect, param))) = (&result, control) {
-            drawn::answered(effect, param, Err(e.clone()));
+        if let (Err(e), Some((effect, param, panel))) = (&result, control) {
+            drawn::answered(effect, param, panel, Err(e.clone()));
         }
         let event = UserEvent::AexAnswer(Box::new(result), step);
         if proxy.send_event(event).is_err() {

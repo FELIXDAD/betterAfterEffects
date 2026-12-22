@@ -20,7 +20,7 @@ mod lumetri_ui;
 pub(crate) mod lut;
 pub mod manager;
 mod pinyin;
-mod plugin_ui;
+pub(crate) mod plugin_ui;
 pub(crate) mod pseudo;
 mod warp_grid;
 

@@ -44,8 +44,9 @@ pub struct Changes {
     /// The plug-in answered a change of the user's ([`DialogAction::is_quiet`]):
     /// what the user changed since stays.
     quiet: bool,
-    /// The control `DialogAction::Event` was about (its parameter's disk id).
-    ui: Option<(u32, UiAnswer)>,
+    /// The control `DialogAction::Event` was about: its parameter's disk id and
+    /// its panel.
+    ui: Option<((u32, u64), UiAnswer)>,
 }
 
 pub struct Writeback {
@@ -56,9 +57,9 @@ pub struct Writeback {
 
 impl Changes {
     /// The effect, and what became of its own control ([`super::drawn`]).
-    pub fn take_ui(&mut self) -> Option<(PrimPath, u32, UiAnswer)> {
-        let (param, answer) = self.ui.take()?;
-        Some((self.effect.clone(), param, answer))
+    pub fn take_ui(&mut self) -> Option<(PrimPath, u32, u64, UiAnswer)> {
+        let ((param, panel), answer) = self.ui.take()?;
+        Some((self.effect.clone(), param, panel, answer))
     }
 
     /// Merge onto the live instance, preserving other parameters and UI edits.
@@ -420,8 +421,10 @@ pub fn run(
     match &mut action {
         DialogAction::Changed(id) => *id = index_of(*id)?,
         DialogAction::Event(event) => {
-            own_control = Some(event.param);
-            event.param = index_of(event.param)?;
+            own_control = Some((event.param, event.panel));
+            if event.over.is_none() {
+                event.param = index_of(event.param)?;
+            }
         }
         _ => {}
     }
@@ -464,7 +467,9 @@ pub fn run(
     let previous = controls(stage, &effect);
     let instance = {
         use std::hash::{BuildHasher as _, BuildHasherDefault, DefaultHasher};
-        BuildHasherDefault::<DefaultHasher>::default().hash_one(effect.as_str())
+        // AE has a context for each panel the effect is shown in.
+        let panel = own_control.map(|(_, panel)| panel);
+        BuildHasherDefault::<DefaultHasher>::default().hash_one((effect.as_str(), panel))
     };
     let dialog = Dialog {
         action,

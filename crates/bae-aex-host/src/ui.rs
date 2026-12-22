@@ -1,22 +1,27 @@
-//! The controls a plug-in draws itself in Effect Controls (`PF_PUI_CONTROL`).
+//! What a plug-in draws itself: controls in Effect Controls (`PF_PUI_CONTROL`),
+//! and handles over the picture in the Composition panel (`PF_CustomEFlag_COMP`).
 //!
-//! AE sends such a plug-in `PF_Cmd_EVENT`: to draw the control, and what the
-//! user does on it with the pointer. The plug-in draws with the Drawbot suites
+//! AE sends such a plug-in `PF_Cmd_EVENT`: to draw them, and what the user does
+//! on them with the pointer. The plug-in draws with the Drawbot suites
 //! (paths, pens, brushes, images, text). BAE never gives it a window: what it
 //! draws is recorded as [`DrawCmd`]s, which the user interface draws, and a
 //! click travels to it as a [`UiEvent`].
 
 use serde::{Deserialize, Serialize};
 
-/// What happens on a control.
+/// What happens on a control, or on the handles over the picture.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UiEvent {
     /// The parameter it belongs to: by its disk id, by its index on the way to
-    /// the runner.
+    /// the runner. ([`HANDLES`] if it is about `over`.)
     pub param: u32,
+    /// The panel it happens in: two may show the same effect.
+    pub panel: u64,
+    /// The Composition panel, for the handles.
+    pub over: Option<Over>,
     /// What it is.
     pub kind: UiEventKind,
-    /// Where the control is, in points: left, top, right, bottom.
+    /// Where the control or the panel is, in points: left, top, right, bottom.
     pub frame: [i32; 4],
     /// Pixels per point.
     pub scale: f32,
@@ -28,11 +33,26 @@ pub struct UiEvent {
     pub modifiers: Modifiers,
 }
 
-/// The kinds of [`UiEvent`]; the control is drawn again after each.
+/// [`UiEvent::param`] of an effect's handles.
+pub const HANDLES: u32 = u32::MAX;
+
+/// How the panel shows the layer: a point is `[a x + c y + e, b x + d y + f]`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Over {
+    /// From the effect's input to the composition, in pixels of each.
+    pub to_comp: [f64; 6],
+    /// From the composition to the panel, in points.
+    pub to_frame: [f64; 6],
+}
+
+/// The kinds of [`UiEvent`]; it is drawn again after each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UiEventKind {
     /// Only drawn.
     Draw,
+    /// The pointer moved over it: the plug-in may mark what it is on. Drawn again
+    /// only if the plug-in says so ([`UiAnswer::same`]).
+    Hover,
     /// The button went down on it.
     Click,
     /// The pointer moved with the button down, after a click the plug-in wants
@@ -41,6 +61,13 @@ pub enum UiEventKind {
         /// The button is up now.
         last: bool,
     },
+}
+
+impl UiEventKind {
+    /// The button is down, or was until now.
+    pub fn is_press(self) -> bool {
+        matches!(self, UiEventKind::Click | UiEventKind::Drag { .. })
+    }
 }
 
 /// Keys held during a [`UiEvent`].
@@ -61,6 +88,12 @@ pub struct Modifiers {
 pub struct UiAnswer {
     /// The control as it looks now.
     pub drawing: Vec<DrawCmd>,
+    /// It looks as before: there is no `drawing`.
+    pub same: bool,
+    /// The pointer is on something the plug-in would take hold of.
+    pub on: bool,
+    /// The plug-in has no handles, whatever its values are.
+    pub never: bool,
     /// It follows the pointer until the button is up.
     pub drag: bool,
     /// It had a window of its own open meanwhile: BAE's comes to the front
