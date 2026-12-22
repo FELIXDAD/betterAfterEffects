@@ -41,8 +41,7 @@ pub enum Unwritable {
     MaskFeather(String),
     /// A working gamma other than 2.2 and 2.4.
     WorkingGamma,
-    /// Essential Graphics: the comp's published properties and the values
-    /// its instances set.
+    /// A property the comp publishes (Essential Graphics) that AE has not.
     EssentialGraphics,
     /// A layer's layer styles as read from an AE file (AE's properties, kept
     /// as they were): BAE does not take them over as its own yet, so they
@@ -140,18 +139,7 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
         _ => place.to_owned(),
     };
     match ty(t) {
-        "Comp"
-            if string(t, "essential_name").is_some()
-                || !children(&t.children, "essential").is_empty() =>
-        {
-            push(&here, Unwritable::EssentialGraphics);
-        }
-        "Layer"
-            if t.spec
-                .attrs
-                .keys()
-                .any(|k| k.starts_with(bae_model::essential::OVERRIDE_PREFIX)) =>
-        {
+        "Comp" if super::essential::unknown_entry(t, &format!("/comps/{}", t.name), defs) => {
             push(&here, Unwritable::EssentialGraphics);
         }
         _ => {}

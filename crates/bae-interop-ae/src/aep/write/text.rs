@@ -217,13 +217,14 @@ impl Chunks {
         self.match_name("ADBE Text Path");
         self.list(b"tdbs", prop);
     }
-    pub(super) fn text_layer(&mut self, t: &PrimTree, timing: Timing, id: u32) -> Result<()> {
-        let key = "ae:ADBE_Text_Properties:ADBE_Text_Document";
-        let attr = t
-            .spec
-            .attrs
-            .get(key)
-            .ok_or_else(|| format_error("missing source text"))?;
+    /// Source Text (`mn`), on the layer or the controller `id`.
+    pub(super) fn source_text(
+        &mut self,
+        mn: &str,
+        attr: &AttrSpec,
+        timing: Timing,
+        id: u32,
+    ) -> Result<()> {
         let mut times = Vec::new();
         let mut docs = Vec::new();
         if attr.keyframes.is_empty() {
@@ -240,20 +241,30 @@ impl Chunks {
                 docs.push(d.as_ref());
             }
         }
-        let mut text = Self::group("-_0_/-");
         let mut source = Self::default();
         let mut stream = Self::split(timing, &times, None);
         stream.expression(attr);
         source.list(b"tdbs", stream);
         source.list(b"btdk", Self(engine(&docs)?));
-        text.match_name("ADBE Text Document");
-        text.list(b"btds", source);
+        self.match_name(mn);
+        self.list(b"btds", source);
         let mut guids = Self::default();
         for i in 0..docs.len() {
             guids.leaf(b"pgui", &((i as u128) << 32 | u128::from(id)).to_be_bytes());
         }
         guids.leaf(b"pgui", &[0; 16]);
-        text.list(b"btgu", guids);
+        self.list(b"btgu", guids);
+        Ok(())
+    }
+    pub(super) fn text_layer(&mut self, t: &PrimTree, timing: Timing, id: u32) -> Result<()> {
+        let key = "ae:ADBE_Text_Properties:ADBE_Text_Document";
+        let attr = t
+            .spec
+            .attrs
+            .get(key)
+            .ok_or_else(|| format_error("missing source text"))?;
+        let mut text = Self::group("-_0_/-");
+        text.source_text("ADBE Text Document", attr, timing, id)?;
         // Path Options (the path is one of the layer's masks, by its id: its
         // place among them, see `masks`) and More Options.
         let mut path_options = Self::group("-_0_/-");
