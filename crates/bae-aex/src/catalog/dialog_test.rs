@@ -121,7 +121,10 @@ fn preset_round_trip() {
         || bae_render::Renderer::new(gpu.clone()),
         None,
     )
+    .unwrap()
+    .prepare(&stage)
     .unwrap();
+    assert!(changes.conflict.is_none());
     println!("{} edits", changes.edits.len());
     reg.execute(
         &mut stage,

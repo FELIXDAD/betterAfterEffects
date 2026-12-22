@@ -20,9 +20,61 @@ pub struct Request {
 }
 
 #[derive(Debug)]
+struct Parameter {
+    attr: String,
+    name: String,
+    before: Option<bae_model::AttrSpec>,
+    value: Value,
+}
+
+/// Only values the plug-in edited carry a snapshot for conflict detection.
+#[derive(Debug)]
 pub struct Changes {
+    effect: PrimPath,
+    layer: PrimPath,
+    time: Time,
+    parameters: Vec<Parameter>,
+    controls: ParamControls,
+    message: String,
+}
+
+pub struct Writeback {
     pub edits: Vec<serde_json::Value>,
+    pub conflict: Option<String>,
     pub message: String,
+}
+
+impl Changes {
+    /// Merge onto the live instance, preserving other parameters and UI edits.
+    /// None means the effect or its layer disappeared while the editor was open.
+    pub fn prepare(self, stage: &Stage) -> Option<Writeback> {
+        let mut write = Writeback {
+            edits: Vec::new(),
+            conflict: None,
+            message: self.message,
+        };
+        if self.parameters.is_empty() && self.controls.is_empty() {
+            return Some(write);
+        }
+        let current = stage.prim(&self.effect)?;
+        if !current.is_a(&PrimType::EFFECT) || !stage.prim(&self.layer)?.is_a(&PrimType::LAYER) {
+            return None;
+        }
+        let edit = |attr: &str, value: Value| json!({"path":self.effect,"attr":attr,"time":self.time,"value":value});
+        for p in self.parameters {
+            if write.conflict.is_none() && current.attr(&p.attr) != p.before.as_ref() {
+                write.conflict = Some(p.name);
+            }
+            write.edits.push(edit(&p.attr, p.value));
+        }
+        if !self.controls.is_empty() {
+            let mut merged = controls(stage, &self.effect);
+            merged.extend(self.controls);
+            let text = serde_json::to_string(&merged).expect("control ids are integers");
+            write.edits.push(edit(UI, Value::String(text)));
+        }
+        Some(write)
+    }
 }
 
 /// A registered AE plug-in, excluding built-in effects with the same name.
@@ -70,33 +122,48 @@ impl AexEffect {
 
     fn changes(
         &self,
-        effect: &PrimPath,
+        stage: &Stage,
+        effect: PrimPath,
+        layer: PrimPath,
         time: Time,
-        mut controls: ParamControls,
+        previous: &ParamControls,
         result: DialogResult,
     ) -> Result<Changes, String> {
-        let id = |index: u32| {
+        let descriptor = |index: u32| {
             self.params
                 .get(index.wrapping_sub(1) as usize)
                 .filter(|p| p.index == index)
-                .map(|p| p.disk_id.0)
                 .ok_or("invalid effect parameter index")
         };
-        let edit =
-            |attr: &str, value: Value| json!({"path":effect,"attr":attr,"time":time,"value":value});
-        let mut edits = Vec::new();
+        let source = stage.prim(&effect).ok_or("missing effect")?;
+        let mut parameters = Vec::new();
         for (index, value) in result.values {
-            edits.push(edit(&param_attr(id(index)?), value));
+            let p = descriptor(index)?;
+            let attr = param_attr(p.disk_id.0);
+            let name = previous
+                .get(&p.disk_id.0)
+                .map_or(p.name.as_str(), |u| u.name.as_str());
+            parameters.push(Parameter {
+                before: source.attr(&attr).cloned(),
+                name: if name.is_empty() {
+                    attr.clone()
+                } else {
+                    name.to_owned()
+                },
+                attr,
+                value,
+            });
         }
-        if !result.controls.is_empty() {
-            for (index, u) in result.controls {
-                controls.insert(id(index)?, u);
-            }
-            let text = serde_json::to_string(&controls).map_err(|e| e.to_string())?;
-            edits.push(edit(UI, Value::String(text)));
+        let mut controls = ParamControls::new();
+        for (index, u) in result.controls {
+            controls.insert(descriptor(index)?.disk_id.0, u);
         }
         Ok(Changes {
-            edits,
+            effect,
+            layer,
+            time,
+            parameters,
+            controls,
             message: result.message,
         })
     }
@@ -254,5 +321,181 @@ pub fn run(
             },
         )
         .map_err(|e| e.to_string())?;
-    fx.changes(&effect, l.time, previous, result)
+    fx.changes(stage, effect, l.path.clone(), l.time, &previous, result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bae_model::{AuthorId, CommandRegistry};
+
+    fn opened() -> (Stage, CommandRegistry, AuthorId, Changes) {
+        let mut stage = Stage::new();
+        let mut commands = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut commands);
+        let user = AuthorId::new("user:editor").unwrap();
+        for (path, ty) in [
+            ("/a", "Layer"),
+            ("/b", "Layer"),
+            ("/a/effects", "Folder"),
+            ("/a/effects/glow", "Effect"),
+        ] {
+            commands
+                .execute(
+                    &mut stage,
+                    &user,
+                    "prim.create",
+                    json!({"path":path,"prim_type":ty}),
+                )
+                .unwrap();
+        }
+        let effect = PrimPath::new("/a/effects/glow").unwrap();
+        let attr = param_attr(12);
+        commands
+            .execute(
+                &mut stage,
+                &user,
+                "attr.set",
+                json!({"path":effect,"attr":attr,"value":Value::Float(1.)}),
+            )
+            .unwrap();
+        let before = stage.prim(&effect).unwrap().attr(&attr).cloned();
+        let changes = Changes {
+            effect,
+            layer: PrimPath::new("/a").unwrap(),
+            time: Time::ZERO,
+            parameters: vec![Parameter {
+                attr,
+                name: "Radius".into(),
+                before,
+                value: Value::Float(5.),
+            }],
+            controls: ParamControls::new(),
+            message: String::new(),
+        };
+        (stage, commands, user, changes)
+    }
+
+    #[test]
+    fn other_layer_and_other_parameters_survive_dialog_and_undo() {
+        let (mut stage, commands, user, changes) = opened();
+        let other = AuthorId::new("user:other").unwrap();
+        let b = PrimPath::new("/b").unwrap();
+        let effect = changes.effect.clone();
+        commands
+            .execute(
+                &mut stage,
+                &other,
+                "attr.set",
+                json!({"path":b,"attr":"name","value":Value::String("New".into())}),
+            )
+            .unwrap();
+        commands
+            .execute(
+                &mut stage,
+                &other,
+                "attr.set",
+                json!({"path":effect,"attr":param_attr(13),"value":Value::Float(7.)}),
+            )
+            .unwrap();
+        let write = changes.prepare(&stage).unwrap();
+        assert!(write.conflict.is_none());
+        commands
+            .execute(
+                &mut stage,
+                &user,
+                "attr.set_many",
+                json!({"edits":write.edits}),
+            )
+            .unwrap();
+        assert_eq!(
+            stage.prim(&effect).unwrap().value(&param_attr(12)),
+            Some(&Value::Float(5.))
+        );
+        stage.undo(&user).unwrap();
+        let current = stage.prim(&effect).unwrap();
+        assert_eq!(current.value(&param_attr(12)), Some(&Value::Float(1.)));
+        assert_eq!(current.value(&param_attr(13)), Some(&Value::Float(7.)));
+        assert_eq!(
+            stage.prim(&b).unwrap().value("name").unwrap().as_str(),
+            Some("New")
+        );
+    }
+
+    #[test]
+    fn same_parameter_warns_and_undo_restores_the_concurrent_value() {
+        let (mut stage, commands, user, changes) = opened();
+        let other = AuthorId::new("user:other").unwrap();
+        let effect = changes.effect.clone();
+        let attr = param_attr(12);
+        commands
+            .execute(
+                &mut stage,
+                &other,
+                "attr.set",
+                json!({"path":effect,"attr":attr,"value":Value::Float(2.)}),
+            )
+            .unwrap();
+        let write = changes.prepare(&stage).unwrap();
+        assert_eq!(write.conflict.as_deref(), Some("Radius"));
+        commands
+            .execute(
+                &mut stage,
+                &user,
+                "attr.set_many",
+                json!({"edits":write.edits}),
+            )
+            .unwrap();
+        assert_eq!(
+            stage.prim(&effect).unwrap().value(&attr),
+            Some(&Value::Float(5.))
+        );
+        stage.undo(&user).unwrap();
+        assert_eq!(
+            stage.prim(&effect).unwrap().value(&attr),
+            Some(&Value::Float(2.))
+        );
+    }
+
+    #[test]
+    fn deleted_effect_or_layer_signals_missing_target() {
+        for deleted in ["/a/effects/glow", "/a"] {
+            let (mut stage, commands, user, changes) = opened();
+            commands
+                .execute(&mut stage, &user, "prim.delete", json!({"path":deleted}))
+                .unwrap();
+            assert!(changes.prepare(&stage).is_none());
+        }
+    }
+
+    #[test]
+    fn layer_locked_while_open_uses_the_command_error() {
+        let (mut stage, commands, user, changes) = opened();
+        let effect = changes.effect.clone();
+        commands
+            .execute(
+                &mut stage,
+                &user,
+                "attr.set",
+                json!({"path":"/a","attr":"locked","value":Value::Bool(true)}),
+            )
+            .unwrap();
+        let write = changes.prepare(&stage).unwrap();
+        let rev = stage.revision();
+        assert!(
+            commands
+                .execute(
+                    &mut stage,
+                    &user,
+                    "attr.set_many",
+                    json!({"edits":write.edits})
+                )
+                .is_err()
+        );
+        assert_eq!(stage.revision(), rev);
+        assert_eq!(
+            stage.prim(&effect).unwrap().value(&param_attr(12)),
+            Some(&Value::Float(1.))
+        );
+    }
 }

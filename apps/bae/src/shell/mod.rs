@@ -216,7 +216,7 @@ enum UserEvent {
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
-    AexDialog(u64, Result<bae_aex::effect::dialog::Changes, String>),
+    AexDialog(Result<bae_aex::effect::dialog::Changes, String>),
     /// An action from another thread (a script's `app.quit()`).
     Invoke(Invocation),
 }
@@ -4290,9 +4290,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // runs them in order), not ahead of them.
                 self.pending.push(inv);
             }
-            UserEvent::AexDialog(revision, result) => {
-                self.finish_aex_dialog(event_loop, revision, result)
-            }
+            UserEvent::AexDialog(result) => self.finish_aex_dialog(event_loop, result),
             UserEvent::Invoke(inv) => {
                 self.pending.push(inv);
                 self.request_redraw();

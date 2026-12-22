@@ -34,7 +34,6 @@ impl Shell {
             .and_then(|p| p.parent())
             .map(std::path::Path::to_owned);
         let stage = self.document.stage();
-        let revision = stage.revision();
         let snapshot = stage.snapshot_reader();
         let proxy = self.proxy.clone();
         let started = std::thread::Builder::new()
@@ -65,7 +64,7 @@ impl Shell {
                         base,
                     )
                 });
-                let _ = proxy.send_event(UserEvent::AexDialog(revision, result));
+                let _ = proxy.send_event(UserEvent::AexDialog(result));
             });
         match started {
             Ok(_) => self.aex_dialog = true,
@@ -76,7 +75,6 @@ impl Shell {
     pub(super) fn finish_aex_dialog(
         &mut self,
         event_loop: &ActiveEventLoop,
-        revision: u64,
         result: Result<dialog::Changes, String>,
     ) {
         self.aex_dialog = false;
@@ -85,17 +83,25 @@ impl Shell {
         }
         match result {
             Ok(changes) => {
+                let Some(changes) = changes.prepare(self.document.stage()) else {
+                    self.set_notice(tr("The effect or its layer was deleted. Plug-in changes were not applied.").to_owned());
+                    self.request_redraw();
+                    return;
+                };
                 if !changes.edits.is_empty() {
-                    if self.document.stage().revision() == revision {
-                        self.dispatch(
-                            event_loop,
-                            Invocation::with_params(
-                                "attr.set_many",
-                                serde_json::json!({"edits":changes.edits}),
-                            ),
-                        );
-                    } else {
-                        self.set_notice(tr("The project changed while the plug-in was open. Its changes were not applied.").to_owned());
+                    let before = self.document.stage().revision();
+                    self.dispatch(
+                        event_loop,
+                        Invocation::with_params(
+                            "attr.set_many",
+                            serde_json::json!({"edits":changes.edits}),
+                        ),
+                    );
+                    // Leave the command's lock or read-only error visible on failure.
+                    if let Some(name) = changes.conflict
+                        && self.document.stage().revision() != before
+                    {
+                        self.set_notice(tr("Someone else also changed “{parameter}”. The plug-in value was applied.").replace("{parameter}",&name));
                     }
                 }
                 if !changes.message.is_empty() {
