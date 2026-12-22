@@ -39,6 +39,15 @@ pub(crate) fn take_missed() -> Vec<String> {
     std::mem::take(&mut MISSED.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
+/// The plug-in asked for `what` at another time than the frame's, where it may be
+/// something else (it is animated): BAE has only the frame's and gives that. A
+/// frame of a plug-in that is refused it would show without the effect.
+pub(crate) fn as_now(what: &str) {
+    once(Key::Text(format!("as now: {what}")), || {
+        format!("{what} at another time: it got the one of the frame")
+    });
+}
+
 /// What a line is said once for.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Key {
