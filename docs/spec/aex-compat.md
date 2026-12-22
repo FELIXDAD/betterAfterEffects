@@ -236,6 +236,12 @@ ARCHITECTURE §15 要求 AE 插件优先进程外运行。19 的进程外模式�
 
 宿主自己也要遵守调用顺序：先 `GLOBAL_SETUP` 再别的；实例选择器之前必须有 `SEQUENCE_SETUP` 或 `RESETUP`；每个 `RENDER` 夹在 `FRAME_SETUP` 和 `FRAME_SETDOWN` 之间；`GLOBAL_SETDOWN` 之后不能再调用。`selector::ProtocolTracker` 在测试里检查这些规则。很多选择器有"先在 PiPL 和 `GLOBAL_SETUP` 里声明对应标志，宿主才会发"的前提（附录 §3.2）。
 
+runner 起停插件时另外守三条（2026-12-22）：
+
+- Windows 上，载入插件之前先启动 GDI+（`gdiplus.rs`），和 AE 一样；有的插件直接用它画自己的窗口，不自己启动（Optical Flares）。
+- `GLOBAL_SETUP` 失败的效果不发 `GLOBAL_SETDOWN`：它没有全局数据，发了会空指针崩溃（Cineware）。失败原因后面写明它要了哪些 BAE 没有的 suite（`ipc::NOT_PROVIDED`），界面据此用中英文提示。
+- 插件的代码载入后不再卸载，进程直接结束：各个库的退出处理函数会互相调用，先卸载的那个就成了空地址（蓝宝石）。扫描时读完参数也不发 `GLOBAL_SETDOWN`，结果传回后进程就结束。
+
 附录 §2.2、§3、§4。
 
 ### 3.3 PiPL 资源

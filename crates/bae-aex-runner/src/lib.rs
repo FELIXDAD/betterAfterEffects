@@ -39,6 +39,8 @@ mod aegp;
 mod color;
 mod crash;
 mod gaps;
+#[cfg(windows)]
+pub mod gdiplus;
 mod gpu;
 pub mod host;
 mod param_utils;

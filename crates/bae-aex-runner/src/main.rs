@@ -36,6 +36,8 @@ fn main() {
     bae_aex_runner::report_crashes();
     #[cfg(windows)]
     find_ae_libraries();
+    #[cfg(windows)]
+    let gdiplus = std::mem::ManuallyDrop::new(bae_aex_runner::gdiplus::GdiPlus::start());
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match &args[..] {
         [] => serve(),
@@ -58,12 +60,17 @@ fn main() {
             1
         }
     };
+    // Effects that were only described are still there, and may be using it.
+    #[cfg(windows)]
+    if !DESCRIBED.load(std::sync::atomic::Ordering::Relaxed) {
+        drop(std::mem::ManuallyDrop::into_inner(gdiplus));
+    }
     end(code)
 }
 
-/// Ends the runner once its plug-ins are set down, without the teardown
-/// of their libraries at exit (C++ statics, DLL detach), which hangs in
-/// some (Mocha Pro).
+/// Ends the runner once its plug-ins are set down, or have been described,
+/// without the teardown of their libraries at exit (C++ statics, DLL detach),
+/// which hangs in some (Mocha Pro).
 fn end(code: u8) -> ! {
     unsafe extern "C" {
         fn fflush(stream: *mut std::ffi::c_void) -> i32;
@@ -121,13 +128,19 @@ fn info(module: &Module) -> EffectInfo {
     }
 }
 
+/// Effects were described: they are never set down.
+static DESCRIBED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What the effects of a plug-in file are. They are not set down: the runner
+/// ends as soon as BAE has the answer.
 fn describe(path: &Path) -> Result<Vec<Result<EffectInfo, String>>, String> {
+    DESCRIBED.store(true, std::sync::atomic::Ordering::Relaxed);
     let file = read_plugin(path).map_err(|e| e.to_string())?;
     Ok((0..file.effects.len())
         .map(|i| {
-            Module::load(path, i)
-                .map(|m| info(&m))
-                .map_err(|e| e.to_string())
+            let module =
+                std::mem::ManuallyDrop::new(Module::load(path, i).map_err(|e| e.to_string())?);
+            Ok(info(&module))
         })
         .collect())
 }

@@ -430,6 +430,10 @@ const ZH: &[(&str, &str)] = &[
         crate::plugin_failures::GAVE_UP,
         "BAE 每次读取它的效果时它都崩溃，所以不再载入。更新这个插件或更新 BAE 后会再试。",
     ),
+    (
+        crate::plugin_failures::LACKS,
+        "它没能启动。它要用 After Effects 的这些接口，BAE 还没有：{suites}。更新这个插件或更新 BAE 后会再试。",
+    ),
     (crate::plugin_failures::MORE, "另外还有 {n} 个。"),
     // Status bar: plugin problems (bae-plugin notices)
     (
@@ -659,6 +663,7 @@ mod tests {
                 p::BLOCKED,
                 p::CRASHED,
                 p::GAVE_UP,
+                p::LACKS,
                 p::MORE,
             ];
             strings.extend(texts.map(String::from));
