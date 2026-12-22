@@ -826,8 +826,19 @@ impl DecodeQueue {
         let mut state = self.state.lock();
         loop {
             if let Some((mut job, input)) = state.take(stage) {
-                drop(state);
                 let key = job.key();
+                // Compare throughput at the concurrency actually reached,
+                // even if many requested frames were cache hits.
+                let concurrent = if stage == Stage::Read {
+                    state
+                        .reading
+                        .iter()
+                        .filter(|k| k.source == key.source)
+                        .count()
+                } else {
+                    0
+                };
+                drop(state);
                 let path = job.source.path.clone();
                 let mut compressed = input.as_ref().map_or(0, SequenceRead::buffered);
                 let work = if stage == Stage::Decode {
@@ -863,12 +874,11 @@ impl DecodeQueue {
                 state.reading.remove(&key);
                 match result {
                     Ok(Some(input)) if state.wanted.contains(&key) => {
-                        let slots = state.read_limits.get(&key.source).copied().unwrap_or(1);
                         job.file.pace.lock().read(
                             Instant::now(),
                             input.elapsed,
                             input.buffered(),
-                            slots,
+                            concurrent,
                         );
                         state.ready.push_back((job, input))
                     }
@@ -2242,6 +2252,23 @@ mod tests {
         std::fs::copy(&paths[0], &another).unwrap();
         read(&another, 0);
         assert_eq!(library.decoders(), (1, 16));
+    }
+
+    #[test]
+    fn compressed_bytes_cannot_spend_the_decode_reservation() {
+        let mut state = QueueState {
+            budget: 1024,
+            read_budget: 512,
+            working_bytes: 600,
+            ..QueueState::default()
+        };
+        assert!(state.reserve(400));
+        assert!(!state.reserve(25));
+        assert_eq!(state.free(), 24);
+        state.working_bytes = 0;
+        assert!(state.reserve(112));
+        assert!(!state.reserve(1));
+        assert_eq!(state.free(), 512);
     }
 
     #[test]

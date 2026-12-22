@@ -1,5 +1,5 @@
-//! Per-sequence feedback for the two queues. Count active read time rather
-//! than idle time between presentations when comparing throughput.
+//! Per-sequence feedback for the two queues. Short windows compare the bytes
+//! delivered by concurrent readers. A pause starts a fresh comparison.
 use std::time::{Duration, Instant};
 
 pub(super) const MAX_READERS: usize = 32;
