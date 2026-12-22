@@ -96,6 +96,11 @@ impl AttrDef {
         self.kinds = kinds;
         self
     }
+    /// A switch, menu or whole number AE animates too, with keys that hold.
+    const fn animated(mut self) -> Self {
+        self.animatable = true;
+        self
+    }
     const fn fixed(mut self) -> Self {
         self.animatable = false;
         self
@@ -356,9 +361,9 @@ const LAYER: &[AttrDef] = &[
         .kinds(&["text"])
         .doc("Mask used as the text path."),
     // AE's Path Options (Text > Path Options) of text on a path.
-    boolean("text:reverse_path", false).kinds(&["text"]),
-    boolean("text:perpendicular_to_path", true).kinds(&["text"]),
-    boolean("text:force_alignment", false).kinds(&["text"]),
+    boolean("text:reverse_path", false).kinds(&["text"]).animated(),
+    boolean("text:perpendicular_to_path", true).kinds(&["text"]).animated(),
+    boolean("text:force_alignment", false).kinds(&["text"]).animated(),
     float("text:first_margin", 0.0)
         .kinds(&["text"])
         .doc("Pixels along the path before the text."),
@@ -386,12 +391,13 @@ const LAYER: &[AttrDef] = &[
     float("camera:zoom", 1777.8)
         .kinds(&["camera"])
         .doc("Pixels."),
-    boolean("camera:depth_of_field", false).kinds(&["camera"]),
+    boolean("camera:depth_of_field", false).kinds(&["camera"]).animated(),
     float("camera:focus_distance", 1777.8).kinds(&["camera"]),
     float("camera:aperture", 25.3).kinds(&["camera"]),
     float("camera:blur_level", 100.0).kinds(&["camera"]),
     int("camera:iris_shape", 1)
         .kinds(&["camera"])
+        .animated()
         .doc("AE's Iris Shape: 1 Fast Rectangle, 3–10 the polygon's blade count."),
     float("camera:iris_rotation", 0.0)
         .kinds(&["camera"])
@@ -421,7 +427,8 @@ const LAYER: &[AttrDef] = &[
         "none",
         &["none", "smooth", "inverse_square_clamped"],
     )
-    .kinds(&["light"]),
+    .kinds(&["light"])
+    .animated(),
     float("light:radius", 500.0).kinds(&["light"]),
     float("light:falloff_distance", 500.0).kinds(&["light"]),
     boolean("light:casts_shadows", false).kinds(&["light"]),
@@ -1090,7 +1097,8 @@ pub static SCHEMAS: &[PrimSchema] = &[
                 "mode",
                 "add",
                 &["add", "subtract", "intersect", "min", "max", "difference"],
-            ),
+            )
+            .animated(),
             float("amount", 100.0),
             // Expression Selector: the Amount its expression drives, per axis
             // (AE's three values; `amount` holds it in older projects).
@@ -1111,7 +1119,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("ease_high", 0.0),
             float("ease_low", 0.0),
             boolean("randomize_order", false),
-            int("random_seed", 0),
+            int("random_seed", 0).animated(),
             // Wiggly Selector (AE-TXT-075); percent, Hz, degrees.
             float("max_amount", 50.0),
             float("min_amount", -50.0),
@@ -1119,7 +1127,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("correlation", 50.0),
             float("temporal_phase", 0.0),
             float("spatial_phase", 0.0),
-            boolean("lock_dimensions", false),
+            boolean("lock_dimensions", false).animated(),
         ],
     },
     PrimSchema {

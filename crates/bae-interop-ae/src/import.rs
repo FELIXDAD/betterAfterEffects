@@ -32,7 +32,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::format::Interchange;
-use crate::mapping::{self, Conv};
+use crate::mapping;
 use crate::names;
 use crate::report::{EntryKind, ImportReport};
 use crate::time::{bae_rate, comp_to_layer, import_time};
@@ -835,14 +835,14 @@ impl Importer<'_> {
             }
             return (name, a);
         };
-        match convert(&a, m.conv) {
+        match convert(&a, m) {
             Some(b)
                 if schema::attr_def(prim_type, m.attr).is_none()
                     || b.value.as_ref().is_none_or(|v| {
                         schema::check_value(&PrimPath::root(), Some(prim_type), m.attr, v).is_ok()
                     }) =>
             {
-                if a.keyframes.len() > 1 && b.keyframes.is_empty() && !m.conv.keeps_keyframes() {
+                if a.keyframes.len() > 1 && b.keyframes.is_empty() && !keeps_keyframes(m) {
                     self.report.add(
                         EntryKind::Property,
                         crumbs,
@@ -1226,7 +1226,14 @@ pub fn carried_definition(attrs: &BTreeMap<String, AttrSpec>) -> Option<EffectDe
 
 /// An attribute's value and keyframes through `conv`; `None` when a value
 /// does not convert.
-pub(crate) fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
+/// Whether BAE's attribute keeps the keyframes of AE's property.
+pub(crate) fn keeps_keyframes(m: &mapping::PropertyMap) -> bool {
+    m.conv.keeps_keyframes()
+        || schema::attr_def(&PrimType::new(m.prim), m.attr).is_some_and(|d| d.animatable)
+}
+
+pub(crate) fn convert(a: &AttrSpec, m: &mapping::PropertyMap) -> Option<AttrSpec> {
+    let conv = m.conv;
     let mut out = AttrSpec {
         value: None,
         keyframes: BTreeMap::new(),
@@ -1235,7 +1242,7 @@ pub(crate) fn convert(a: &AttrSpec, conv: Conv) -> Option<AttrSpec> {
     if let Some(v) = &a.value {
         out.value = Some(conv.import(v)?);
     }
-    if conv.keeps_keyframes() {
+    if keeps_keyframes(m) {
         for (t, k) in &a.keyframes {
             out.keyframes.insert(
                 *t,

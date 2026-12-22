@@ -2809,6 +2809,73 @@ fn keys_of_stretched_layers_are_where_ae_has_them() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_switch_keys.jsx: keyframes of switches, menus and whole numbers
+/// (camera Depth of Field and Iris Shape, a light's Falloff, text path
+/// options, a selector's Mode, Lock Dimensions and Random Seed) come in, with
+/// no report line, hold until the next key as in AE, and come back from
+/// BAE's own `.aep`.
+#[test]
+fn keyframes_of_switches_and_menus_are_aes() {
+    use bae_anim::LightFalloff;
+    fn check(r: &Run, report: &ImportReport) {
+        let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+        assert!(dropped.is_empty(), "{dropped:#?}");
+        for (t, late) in [(0.5, false), (1.5, true)] {
+            let time = Time::from_seconds(t);
+            let ec = bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap();
+            assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+            let layer = |name: &str| ec.layers.iter().find(|l| &*l.name == name).unwrap();
+            let camera = layer("camera").camera.as_ref().unwrap();
+            assert_eq!(camera.depth_of_field, late);
+            assert_eq!(camera.iris.shape, if late { 5 } else { 1 });
+            let light = layer("light").light.as_ref().unwrap();
+            let falloff = if late {
+                LightFalloff::InverseSquareClamped
+            } else {
+                LightFalloff::None
+            };
+            assert_eq!(light.falloff, falloff);
+            let text = layer("text");
+            let path = text.text_path.as_ref().unwrap();
+            assert_eq!(
+                (path.reverse, path.perpendicular, path.force_alignment),
+                (late, !late, late)
+            );
+            let selectors = &text.text_animators[0].children;
+            let get = |i: usize, attr: &str| selectors[i].get(attr).cloned();
+            let token = |i: usize| get(i, "mode").and_then(|v| v.as_str().map(str::to_owned));
+            let (range, wiggly) = if late {
+                ("subtract", "difference")
+            } else {
+                ("add", "intersect")
+            };
+            assert_eq!(token(0).as_deref(), Some(range));
+            assert_eq!(token(1).as_deref(), Some(wiggly));
+            assert_eq!(get(1, "lock_dimensions"), Some(Value::Bool(late)));
+            if late {
+                let seed = |i: usize| get(i, "random_seed").and_then(|v| v.as_f64());
+                assert_eq!((seed(0), seed(1)), (Some(8.0), Some(7.0)));
+            }
+        }
+    }
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "switch_keys");
+    check(&r, &report);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let defs = ae_defs(&fixture_bytes("switch_keys"));
+    let bytes = bae_interop_ae::aep::encode(&doc, &defs).unwrap();
+    let keep = std::env::var_os("BAE_NEW_AEP_OUT").map(std::path::PathBuf::from);
+    let dir = keep.clone().unwrap_or_else(tempdir);
+    let file = dir.join("switch_keys_bae.aep");
+    std::fs::write(&file, bytes).unwrap();
+    let mut back = Run::new();
+    let again = back.import(&file);
+    check(&back, &again);
+    if keep.is_none() {
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.
