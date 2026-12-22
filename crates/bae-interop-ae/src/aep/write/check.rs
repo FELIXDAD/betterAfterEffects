@@ -111,7 +111,7 @@ pub(super) fn unknown_content(g: &PrimTree) -> bool {
 
 /// Whether AE has layers of `kind`.
 pub(super) fn known_kind(kind: &str) -> bool {
-    matches!(kind, "text" | "shape" | "camera" | "light") || super::needs_source(kind)
+    matches!(kind, "text" | "shape" | "camera" | "light" | "mesh") || super::needs_source(kind)
 }
 
 fn is_odd(gamma: f64) -> bool {
