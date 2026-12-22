@@ -524,11 +524,19 @@ fn scale_paths(tree: &mut bae_model::PrimTree, size: [f64; 2]) {
 /// Relative point defaults ([`bae_model::ParamFlags::relative_default`]) are
 /// scaled by the layer's source size (else the comp size); built-in AE point
 /// defaults measured on a 640 × 360 reference layer are scaled the same way.
+/// A path parameter starts on one of the layer's masks where AE starts it on
+/// one (Stroke's Path: the first), a layer parameter unset
+/// ([`bae_model::ParamFlags::default_ref`]).
 pub fn instance_default(
     stage: &Stage,
     layer: &PrimPath,
     param: &bae_model::EffectParamDef,
 ) -> Option<Value> {
+    if matches!(param.kind, bae_model::ParamKind::Path) {
+        let n = usize::try_from(param.flags.default_ref).ok()?;
+        let masks = stage.children(&layer.child("masks").ok()?);
+        return masks.get(n.checked_sub(1)?).cloned().map(Value::PrimRef);
+    }
     let space = param.flags.point_default_space();
     if space == PointDefaultSpace::Pixels {
         return param.default.clone();

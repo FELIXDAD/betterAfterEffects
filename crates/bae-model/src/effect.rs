@@ -78,7 +78,8 @@ pub enum ParamKind {
     Popup {
         options: Vec<String>,
     },
-    /// A layer of the same comp (value: prim_ref, none = this layer / none).
+    /// A layer of the same comp (value: prim_ref; an empty string: None;
+    /// no value: where the parameter starts, [`ParamFlags::default_ref`]).
     Layer,
     /// Start of a twirly group; parameters until the matching `GroupEnd` belong to it.
     GroupStart,
@@ -165,6 +166,19 @@ pub struct ParamFlags {
     /// table of its built-in effects has theirs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ae_type: Option<u8>,
+    /// What a layer or path parameter starts on: a layer parameter on the
+    /// effect's own layer ([`OWN_LAYER`]), a path parameter on the layer's
+    /// n-th mask (n from 1: Stroke's Path on the first). 0: on nothing.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub default_ref: i32,
+}
+
+/// [`ParamFlags::default_ref`] of a layer parameter that starts on the
+/// effect's own layer (AE's `PF_LayerDefault_MYSELF`).
+pub const OWN_LAYER: i32 = -1;
+
+fn is_zero(n: &i32) -> bool {
+    *n == 0
 }
 
 /// Coordinate units of an unauthored effect point. Authored points use layer pixels.

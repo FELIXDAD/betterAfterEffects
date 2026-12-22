@@ -450,7 +450,7 @@ AEGP 不是效果，而是"插件版的脚本"：注册菜单命令、创建面�
 | 参数出现之前保存的工程用另一个值（`USE_VALUE_FOR_OLD_PROJECTS`） | `EffectParamDef` 只有一个 `default` | 🟡 | R02-01 |
 | 未来新增的参数类型原样往返 | `ParamKind` 是封闭枚举，未知 `kind` 反序列化失败 | 🟡 | R02-01 |
 | 点参数默认值按图层尺寸比例 | 19:R02-9 | ✅（已由 19 提出） | — |
-| 图层参数默认"本图层"与"无"要区分；目标删除后变"无" | `ParamKind::Layer` 文档写的是"none = this layer / none"，含义不清 | 🟡 | R02-07 |
+| 图层参数默认"本图层"与"无"要区分；蒙版参数默认第几个蒙版；目标删除后变"无" | `ParamFlags::default_ref`（-1 本图层，n 第 n 个蒙版，0 无）；没有值 = 默认，空字符串 = 选了"无" | ✅ | R02-07 |
 | 不能设关键帧、受监视、默认折叠、隐藏、禁用、自绘 | `cannot_animate` / `cannot_time_vary`、`supervise`、`collapsed`、`hidden`、`disabled`、`custom_ui` | ✅ | — |
 | 运行时隐藏、禁用、改名（界面状态，不进文档） | 19 的 `update_params_ui` + `set_ui`（19 规格 §8.5） | ✅ | — |
 | 受监视参数变化时插件改写其他参数（一个撤销步骤） | 19:R02-4（`EffectLogic` 钩子） | ✅（已由 19 提出） | — |

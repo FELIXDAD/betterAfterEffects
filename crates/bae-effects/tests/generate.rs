@@ -354,3 +354,47 @@ fn glue_gun_connects_historical_brush_positions() {
         assert!((a - expected).abs() < 0.001, "stroke alpha {a}");
     }
 }
+
+/// AE draws Stroke along its path wherever that is on the layer: outside a
+/// mask's inside, and beside a text layer's letters.
+#[test]
+fn stroke_reaches_past_the_layers_pixels() {
+    use bae_render::{EffectParams, MaskMode, RenderMask};
+    let fx = builtin("ADBE Stroke");
+    let inst = instance(&fx.info.match_name, vec![(3, Value::Float(5.))]);
+    let shape = bae_model::BezierPath {
+        vertices: vec![[40., 40.], [90., 40.], [90., 90.]],
+        in_tangents: vec![[0.; 2]; 3],
+        out_tangents: vec![[0.; 2]; 3],
+        closed: false,
+        feather: Vec::new(),
+    };
+    let paths = [RenderMask {
+        path: bae_model::PrimPath::new("/c/layers/l/masks/m").unwrap(),
+        shape,
+        mode: MaskMode::None,
+        inverted: false,
+        opacity: 1.,
+        feather: [0.; 2],
+        expansion: 0.,
+        linear_falloff: false,
+        motion: Vec::new(),
+    }];
+    let p = EffectParams {
+        layer_bounds: IRect::from_size(100, 95),
+        ..EffectParams::new(&inst)
+    };
+    let letters = IRect::new(60, 50, 80, 70);
+    let fx = fx.effect();
+    // Without a path it draws nothing.
+    assert_eq!(fx.output_bounds(&p, letters), letters);
+    let p = EffectParams {
+        mask_paths: &paths,
+        ..p
+    };
+    // The path and the brush around it, on the layer.
+    assert_eq!(fx.output_bounds(&p, letters), IRect::new(33, 33, 97, 95));
+    let half = EffectParams { scale: 0.5, ..p };
+    let bounds = fx.output_bounds(&half, IRect::new(30, 25, 40, 35));
+    assert_eq!(bounds, IRect::new(16, 16, 49, 48));
+}

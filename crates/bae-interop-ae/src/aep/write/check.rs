@@ -295,6 +295,8 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &dyn Effect
                             | Value::PrimRef(_),
                         )
                         | None => {}
+                        // A layer or path parameter set to None.
+                        Some(Value::String(s)) if s.is_empty() => {}
                         Some(_) => push(&here, Unwritable::EffectParameter(label.to_owned())),
                     }
                 }

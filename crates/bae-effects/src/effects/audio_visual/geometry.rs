@@ -1,5 +1,5 @@
 //! Stroke segments and stackless bounding-volume hierarchy in pixel coordinates.
-use crate::params::Params;
+use crate::{effects::image_grid, params::Params};
 use bae_model::{BezierPath, Value};
 type Point = [f32; 2];
 fn plus(a: Point, b: Point) -> Point {
@@ -101,10 +101,15 @@ pub(super) fn nodes(p: Params<'_>, spectrum: bool, radius: f32, reach: f32) -> V
         return vec![];
     }
     let scale = p.p.scale as f32;
-    // AE's points are pixel centres.
-    let point = |id| match p.value(id) {
-        Some(Value::Vec2(v)) => v.map(|c| (c as f32 + 0.5) * scale),
-        _ => [0.0; 2],
+    // AE's points are pixel centres; one never set is where AE starts it on
+    // the layer.
+    let layer = image_grid::layer_rect(p.p);
+    let origin = [f64::from(layer.x0), f64::from(layer.y0)];
+    let point = |id| {
+        p.def
+            .param(id)
+            .and_then(|d| p.render_point(d, origin, layer.size().map(f64::from)))
+            .map_or([0.0; 2], |v| v.map(|c| c as f32 + 0.5 * scale))
     };
     let a = point(2);
     let b = point(3);
