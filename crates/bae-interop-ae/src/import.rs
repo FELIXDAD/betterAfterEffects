@@ -184,7 +184,14 @@ pub fn plan_import(
     let mut built: BTreeMap<PrimPath, PrimTree> = BTreeMap::new();
     let base_dir = file.parent().unwrap_or(Path::new("."));
     let project_dir = options.project_dir.as_deref().map(Path::new);
-    let search = crate::relink::ProjectSearch::new(base_dir, doc);
+    // The footage files, many at a time: a disk can be slow, or away.
+    let search = crate::relink::ProjectSearch::new(base_dir, project_dir, doc);
+    let assets: Vec<_> = items
+        .iter()
+        .filter(|(_, _, kind)| *kind == "asset")
+        .map(|(old, tree, _)| (old, *tree))
+        .collect();
+    let mut files = search.find_all(&assets).into_iter();
     for (old, tree, kind) in &items {
         let new = &placed[old];
         let mut t = (*tree).clone();
@@ -199,7 +206,8 @@ pub fn plan_import(
                 ctx.rewrite_tree(&mut t, &[], None);
                 ctx.report.assets.push(new.clone());
                 let report = &mut ctx.report;
-                if crate::relink::relink(&mut t, old, doc, &search, project_dir, report) {
+                let file = files.next().expect("one for each asset");
+                if crate::relink::relink(&mut t, old, doc, file, report) {
                     report.changed_footage.push(new.clone());
                 }
                 crate::relink::mark_vector_footage(&mut t);

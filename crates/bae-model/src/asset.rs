@@ -84,21 +84,28 @@ impl AssetFile {
     ) -> std::io::Result<Self> {
         let abs = fs::canonicalize(file)?;
         let meta = fs::metadata(&abs)?;
-        let relative = base_dir
-            .and_then(|b| fs::canonicalize(b).ok())
-            .and_then(|b| relative_path(&b, &abs));
+        let base = base_dir.and_then(|b| fs::canonicalize(b).ok());
         Ok(AssetFile {
-            relative,
-            original: to_slash(&abs),
-            size: meta.len(),
-            mtime_ms: mtime_ms(&meta),
             hash: if with_hash {
                 Some(hash_file(&abs)?)
             } else {
                 None
             },
-            trim_start: None,
+            ..Self::from_metadata(&abs, base.as_deref(), &meta)
         })
+    }
+
+    /// The file `file` as the disk described it already; `file` and `base_dir`
+    /// are real paths ([`fs::canonicalize`]).
+    pub fn from_metadata(file: &Path, base_dir: Option<&Path>, meta: &fs::Metadata) -> Self {
+        AssetFile {
+            relative: base_dir.and_then(|b| relative_path(b, file)),
+            original: to_slash(file),
+            size: meta.len(),
+            mtime_ms: mtime_ms(meta),
+            hash: None,
+            trim_start: None,
+        }
     }
 
     /// Read from an `Asset` prim's attributes.
