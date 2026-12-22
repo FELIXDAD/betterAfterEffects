@@ -32,26 +32,33 @@ fn hex_tile(p:vec2f)->vec4f {
     let at=source+radius*cell+(p-origin)*value(6u)*0.01;
     return cover*fx_bilinear(input_tex,u.images[0],at,false);
 }
+// The CC effects weigh Luminance in their own way, and Lightness is the average.
 fn channel(c:vec4f, index:u32)->f32 {
+    if index==5u { return dot(c.rgb,vec3f(70.0,135.0,50.0)/255.0); }
+    if index==6u { return dot(c.rgb,vec3f(1.0/3.0)); }
     let channels=array<u32,8>(2,3,4,1,5,7,6,8);
     return fx_channel(c,channels[clamp(index,1u,8u)-1u]);
 }
+// As AE's plug-in: how steep the bump is for how bright it is, so its logarithm.
 fn relief(p:vec2f)->f32 {
-    let low=value(6u)*0.01; let high=value(7u)*0.01;
-    let h=channel(aux_a(p),u32(value(3u)));
-    if abs(high-low)<0.0001 { return step(low,h); }
-    return saturate((h-low)/(high-low));
+    let low=value(6u)*0.01;
+    let h=min(channel(aux_a(p),u32(value(3u))),value(7u)*0.01)-low;
+    return log(max(h,max(0.004,0.25*low)));
 }
 fn plastic(p:vec2f)->vec4f {
     let c=fx_sample(input_tex,u.images[0],p,true);
     if !has(0u) { return output(c.rgb,c.a); }
-    let d=max(1.0,value(4u)*u.scale*0.25);
-    let normal=normalize(vec3f(vec2f(relief(p-vec2f(d,0))-relief(p+vec2f(d,0)),
-        relief(p-vec2f(0,d))-relief(p+vec2f(0,d)))*value(5u)*u.scale/(2.0*d),1.0));
+    // The bump arrives blurred by Softness; Height is how many pixels high white is.
+    let normal=normalize(vec3f(vec2f(relief(p-vec2f(1,0))-relief(p+vec2f(1,0)),
+        relief(p-vec2f(0,1))-relief(p+vec2f(0,1)))*value(5u)*u.scale*0.5,1.0));
+    let up=value(13u)*0.01;
     let angle=radians(value(15u));
-    var xy=vec2f(sin(angle),-cos(angle));
-    if value(12u)==2.0 { xy=(u.values[14].xy-p)/max(1.0,0.25*length(vec2f(u.layer.zw-u.layer.xy))); }
-    let light=normalize(vec3f(xy,value(13u)*0.01+0.00001));
+    var toward=vec3f(vec2f(sin(angle),-cos(angle))*(1.0-abs(up)),up);
+    if value(12u)==2.0 {
+        let size=vec2f(u.layer.zw-u.layer.xy);
+        toward=vec3f(u.values[14].xy-(p-0.5),0.5*(size.x+size.y)*up);
+    }
+    let light=normalize(toward+vec3f(0,0,0.00001));
     if value(26u)==2.0 {
         return output(surface_lights(p,normal,c.rgb,value(19u)*0.01,value(20u)*0.01,value(22u)*0.01,value(23u),value(24u)*0.01),c.a);
     }
@@ -60,7 +67,7 @@ fn plastic(p:vec2f)->vec4f {
     let spec=pow(reflection,1.0/max(0.001,value(23u)))*value(22u)*0.01;
     let lit=u.values[11].rgb*value(10u)*0.01;
     let ambient=u.values[16].rgb*value(19u)*0.01;
-    let dust=(1.0-normal.z)*value(21u)*0.01;
+    let dust=0.5*(1.0-dot(normal,light))*value(21u)*0.01;
     return output(c.rgb*(ambient+lit*lambert*value(20u)*0.01)+lit*(dust+spec*mix(vec3f(1),c.rgb,value(24u)*0.01)),c.a);
 }
 fn block_load(p:vec2f)->vec4f {
