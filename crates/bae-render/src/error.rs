@@ -71,6 +71,13 @@ pub enum RenderError {
         /// What the system reported.
         source: std::io::Error,
     },
+    /// The output is a file the composition reads: writing it would destroy
+    /// the footage (AE refuses it too).
+    #[error("{} cannot be overwritten because the composition uses it", path.display())]
+    OutputIsSource {
+        /// The output file.
+        path: PathBuf,
+    },
     /// Something else (effect or source specific).
     #[error("{0}")]
     Other(String),

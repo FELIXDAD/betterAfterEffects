@@ -21,7 +21,8 @@ use bae_motion::query::CompInfo;
 use bae_platform::disk::WriteProblem;
 use bae_render::{
     AnimEvaluator, ExportAlpha, ExportFormat, ExportJob, ExportSettings, ProxyUse, RenderError,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, export_frames,
+    RenderPurpose, RenderRequest, Renderer, RendererConfig, SourceProvider, existing_files,
+    export_frames,
 };
 use bae_ui::Accessible as _;
 use bae_ui::theme::color;
@@ -576,6 +577,9 @@ pub struct QueueOutput {
     pub geometry: OutputGeometry,
     /// Output Audio, sample rate, bit depth and channels.
     pub audio: QueueAudio,
+    /// The `output` the system's save dialog asked about replacing: Render
+    /// does not ask again.
+    replace_agreed: Option<String>,
 }
 
 /// AE's Output Audio.
@@ -703,7 +707,15 @@ impl QueueOutput {
             start_number: None,
             geometry: OutputGeometry::default(),
             audio: QueueAudio::for_format(format),
+            replace_agreed: None,
         }
+    }
+
+    /// Writes `path`, picked in the system's save dialog (it asks before a
+    /// file is replaced).
+    fn set_picked(&mut self, path: &Path) {
+        self.output = path.to_string_lossy().into_owned();
+        self.replace_agreed = Some(self.output.clone());
     }
 
     /// The Color written: the format's when it fixes one.
@@ -793,6 +805,8 @@ pub struct RenderQueue {
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
     selected: Vec<u64>,
+    /// Why Render did not start.
+    error: Option<String>,
 }
 
 impl RenderQueue {
@@ -993,7 +1007,7 @@ impl RenderQueue {
             item.proxy_use = ProxyUse::Current;
             item.post_render = PostRender::SetProxy(comp.path.clone());
             let module = &mut item.outputs[0];
-            module.output = output.to_string_lossy().into_owned();
+            module.set_picked(&output);
             module.naming.pattern = None;
             module.channels = Channels::RgbAlpha;
         }
@@ -1011,7 +1025,7 @@ impl RenderQueue {
             let module = &mut item.outputs[0];
             module.channels = channels;
             module.bit_rate_mbps = rate;
-            module.output = output.to_string_lossy().into_owned();
+            module.set_picked(output);
             module.naming.pattern = None;
             item.post_render = PostRender::ImportReplace(comp.path.clone());
         }
@@ -1041,7 +1055,7 @@ impl RenderQueue {
             } else {
                 output.to_owned()
             };
-            module.output = output.to_string_lossy().into_owned();
+            module.set_picked(&output);
             module.naming.pattern = None;
         }
         id
@@ -1178,6 +1192,9 @@ impl RenderQueue {
             .map_or(0, |(start, end)| (end - start + 1) as usize);
         let total = total * item.outputs.len();
         item.status = ItemStatus::Rendering { done: 0, total };
+        for output in &mut item.outputs {
+            output.replace_agreed = None;
+        }
         item.started = Some(std::time::SystemTime::now());
         Some(Job {
             id: item.id,
@@ -1515,6 +1532,10 @@ pub(crate) fn failure_message(error: &RenderError, tr: fn(&'static str) -> &'sta
         RenderError::Write { path, source } => {
             write_failure(path, WriteProblem::from_error(source), tr)
         }
+        RenderError::OutputIsSource { path } => tr(
+            "The file “{file}” cannot be overwritten because it is used in this render. Choose another file name.",
+        )
+        .replace("{file}", &path.display().to_string()),
         error => error.to_string(),
     }
 }
@@ -1644,8 +1665,12 @@ pub(crate) fn render_job(
                 without_frame_run(&pattern.file_stem().unwrap_or_default().to_string_lossy());
             (pattern, stem)
         });
-        for (index, chunk) in times.chunks(segment.unwrap_or(per_output)).enumerate() {
+        let start_number = settings.start_number;
+        let chunk_len = segment.unwrap_or(per_output);
+        for (index, chunk) in times.chunks(chunk_len).enumerate() {
             if let Some((pattern, stem)) = &segment_name {
+                // Starting # counts on through the folders.
+                settings.start_number = start_number.map(|n| n + (index * chunk_len) as i64);
                 settings.path = pattern
                     .with_file_name(format!("{stem}_{:04}", index + 1))
                     .join(pattern.file_name().unwrap());
@@ -1820,6 +1845,93 @@ fn extension_follows_format(output: &str, format: ExportFormat) -> Option<&'stat
     (typed.extension() != format.extension()).then(|| format.extension())
 }
 
+/// What an output module writes: its file (a pattern for a sequence) and the
+/// numbers of the frames.
+struct Written {
+    format: ExportFormat,
+    path: PathBuf,
+    numbers: std::ops::Range<i64>,
+}
+
+impl Written {
+    /// `None` without an output file, or with a range outside the comp of
+    /// `frames` frames.
+    fn of(output: &QueueOutput, comp: &str, range: (i64, i64), frames: i64) -> Option<Self> {
+        let path = output_path(Path::new(&output.output), output.format, comp).ok()?;
+        let (start, end) = limited_range(range.0, range.1, frames)?;
+        let first = output
+            .start_number
+            .filter(|_| output.format.is_image())
+            .unwrap_or(start);
+        Some(Self {
+            format: output.format,
+            path,
+            numbers: first..first + (end - start + 1),
+        })
+    }
+
+    /// Both write the same file (parts of one sequence do not).
+    fn meets(&self, other: &Self) -> bool {
+        output_key(&self.path) == output_key(&other.path)
+            && (!self.format.is_image()
+                || (self.numbers.start < other.numbers.end
+                    && other.numbers.start < self.numbers.end))
+    }
+}
+
+impl RenderQueue {
+    /// The files that are there already and that Render would write over,
+    /// but for those the save dialog asked about.
+    fn existing_files(&self, stage: &Stage) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        for item in &self.items {
+            if item.status != ItemStatus::Queued || !item.render {
+                continue;
+            }
+            let Some(info) = bae_motion::query::comp_info(stage, &item.comp) else {
+                continue;
+            };
+            for output in &item.outputs {
+                let range = (item.start, item.end);
+                let Some(w) = Written::of(output, &info.name, range, info.frame_count()) else {
+                    continue;
+                };
+                let asked = output.replace_agreed.as_deref().map(Path::new);
+                for file in existing_files(w.format, &w.path, w.numbers) {
+                    if asked != Some(file.as_path()) && !found.contains(&file) {
+                        found.push(file);
+                    }
+                }
+            }
+        }
+        found
+    }
+}
+
+/// Render: as AE, asks first when files would be written over.
+pub(crate) fn render(cx: &PanelContext<'_>) {
+    let existing = {
+        let queue = shared(cx.resources);
+        let queue = queue.lock();
+        if queue.running {
+            return;
+        }
+        queue.existing_files(cx.stage)
+    };
+    if existing.is_empty() {
+        render_now(cx);
+    } else {
+        crate::dialogs::replace_files::ask(cx, &existing);
+    }
+}
+
+/// Starts the queued items; the panel says when that fails.
+pub(crate) fn render_now(cx: &PanelContext<'_>) {
+    let queue = shared(cx.resources);
+    let error = start(&queue, cx.stage, cx.resources).err();
+    queue.lock().error = error;
+}
+
 /// Starts rendering the queued items on a background thread, one after
 /// another. Does nothing when already rendering or nothing is queued.
 pub fn start(
@@ -1945,6 +2057,8 @@ pub(crate) fn run_worker(
         let stage = stage.as_ref().ok()?;
         bae_motion::query::comp_info(stage, comp).map(|c| c.frame_count())
     };
+    // What this render wrote: a later item does not write over it.
+    let mut written: Vec<Written> = Vec::new();
     loop {
         let Some(job) = queue.lock().take_next(&comp_frames) else {
             break;
@@ -1992,14 +2106,34 @@ pub(crate) fn run_worker(
                 let preview = job
                     .preview_output
                     .then_some(&show as &bae_render::export::ExportPreview<'_>);
-                match render_job(
-                    &mut renderer,
-                    &mut evaluator,
-                    stage,
-                    &job,
-                    &mut progress,
-                    preview,
-                ) {
+                let writes: Vec<Written> = bae_motion::query::comp_info(stage, &job.comp)
+                    .into_iter()
+                    .flat_map(|info| {
+                        let (range, frames) = ((job.start, job.end), info.frame_count());
+                        job.outputs
+                            .iter()
+                            .filter_map(move |o| Written::of(o, &info.name, range, frames))
+                    })
+                    .collect();
+                let taken = writes.iter().find(|w| written.iter().any(|o| o.meets(w)));
+                let result = match taken {
+                    Some(taken) => Err(RenderError::Other(
+                        tr("Another item of this render just wrote “{file}”. Choose another file name.")
+                            .replace("{file}", &taken.path.display().to_string()),
+                    )),
+                    None => render_job(
+                        &mut renderer,
+                        &mut evaluator,
+                        stage,
+                        &job,
+                        &mut progress,
+                        preview,
+                    ),
+                };
+                if result.is_ok() {
+                    written.extend(writes);
+                }
+                match result {
                     Ok(status) => status,
                     Err(error) => {
                         let message = failure_message(&error, tr);
@@ -2144,7 +2278,7 @@ impl RenderQueuePanel {
         match inv.id.as_str() {
             keys::START => {
                 if !queue.lock().is_running() {
-                    self.error = start(&queue, cx.stage, cx.resources).err();
+                    render(cx);
                 }
             }
             keys::STOP => {
@@ -2199,7 +2333,6 @@ pub struct RenderQueuePanel {
     views: std::collections::HashMap<u64, ItemView>,
     /// The Current Render twirl / Info.
     details: bool,
-    error: Option<String>,
     naming: Option<(u64, Option<usize>, NameDialog)>,
     file_editor: Option<filenames::Editor>,
 }
@@ -2299,7 +2432,7 @@ impl Panel for RenderQueuePanel {
                 .item_mut(id)
                 .and_then(|i| i.outputs.get_mut(index))
         {
-            module.output = path.to_string_lossy().into_owned();
+            module.set_picked(&path);
             module.naming = Default::default();
         }
         true
@@ -2423,7 +2556,7 @@ impl RenderQueuePanel {
         match chrome::current_render(ui, &progress, &mut self.details) {
             // `start` locks the queue itself.
             Some(chrome::BarAction::Render) => {
-                self.error = start(&queue, cx.stage, cx.resources).err();
+                render(cx);
             }
             Some(chrome::BarAction::Stop) => {
                 let mut q = queue.lock();
@@ -2444,7 +2577,8 @@ impl RenderQueuePanel {
         {
             ui.label(format!("{comp}  ·  {done} / {total}"));
         }
-        if let Some(error) = &self.error {
+        let error = queue.lock().error.clone();
+        if let Some(error) = error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let mut open = None;
@@ -2559,7 +2693,7 @@ impl RenderQueuePanel {
                 if let Some(store) = store
                     && let Err(e) = store.save("", &Template::DefaultFilename(pattern))
                 {
-                    self.error = Some(e);
+                    queue.lock().error = Some(e);
                 }
             }
             Some((id, QueueLink::Make(module, template))) => {
@@ -3424,6 +3558,14 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "文件夹“{folder}”不存在。请换一个输出文件夹。",
     ),
     (
+        "The file “{file}” cannot be overwritten because it is used in this render. Choose another file name.",
+        "由于文件“{file}”将用于渲染，因此无法被覆盖。请换一个文件名。",
+    ),
+    (
+        "Another item of this render just wrote “{file}”. Choose another file name.",
+        "这次渲染里的另一项刚写过“{file}”。请换一个文件名。",
+    ),
+    (
         "“{file}” is in use by another program. Close it there, then render again.",
         "“{file}”正被别的程序占用。请在那个程序里关掉它，再重新渲染。",
     ),
@@ -3804,6 +3946,7 @@ mod tests {
     /// tests.
     fn zh(en: &'static str) -> &'static str {
         ZH.iter()
+            .chain(crate::dialogs::replace_files::ZH)
             .find(|(key, _)| *key == en)
             .map_or(en, |(_, zh)| zh)
     }
@@ -3914,6 +4057,14 @@ mod tests {
         assert_eq!(
             failure_message(&error, zh),
             format!("没有权限替换“{file}”。请换一个文件名，或者把这个文件改成可写。")
+        );
+        // Footage of the render is never written over.
+        let error = RenderError::OutputIsSource {
+            path: movie.clone(),
+        };
+        assert_eq!(
+            failure_message(&error, zh),
+            format!("由于文件“{file}”将用于渲染，因此无法被覆盖。请换一个文件名。")
         );
         // Other errors keep their message (the queue's own are translated).
         let own = RenderError::Other("Output modules must use different files.".into());
@@ -5375,6 +5526,102 @@ mod tests {
     /// The worker renders every queued item in order (PNG and TIFF), with
     /// progress; stopped and failing items end canceled / failed without
     /// output, and the queue goes idle.
+    /// Render asks about the files it would write over, but not about the
+    /// one the save dialog asked about; one render never writes a file twice,
+    /// while two parts of one sequence are fine.
+    #[test]
+    fn files_that_are_there_are_asked_about() {
+        use crate::dialogs::replace_files::question;
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let at = |name: &str| dir.path().join(name);
+        for name in ["a.mov", "f_0002.png", "f_0003.png", "f_0040.png"] {
+            std::fs::write(at(name), b"x").unwrap();
+        }
+        let mut q = RenderQueue::default();
+        let movie = q.add_with_format(&info, dir.path(), ExportFormat::ProRes);
+        let existing = |q: &RenderQueue| q.existing_files(&stage);
+        assert_eq!(existing(&q), Vec::<PathBuf>::new(), "a new file");
+        q.item_mut(movie).unwrap().outputs[0].output = at("a.mov").to_string_lossy().into();
+        assert_eq!(existing(&q), [at("a.mov")]);
+        let text = question(&existing(&q), zh);
+        assert_eq!(
+            text,
+            format!("文件“{}”已存在。是否覆盖？", at("a.mov").display())
+        );
+
+        let sequence = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+        let item = q.item_mut(sequence).unwrap();
+        item.outputs[0].output = at("f_[####].png").to_string_lossy().into();
+        assert_eq!(
+            existing(&q),
+            [at("a.mov"), at("f_0002.png"), at("f_0003.png")]
+        );
+        assert!(question(&existing(&q), zh).ends_with("和另外 2 个文件已存在。是否覆盖？"));
+        assert!(question(&existing(&q)[..2], zh).ends_with("和另外 1 个文件已存在。是否覆盖？"));
+        // Unchecked items do not render.
+        q.item_mut(sequence).unwrap().render = false;
+        // Picked in the save dialog, which asked already; for this file only.
+        q.item_mut(movie).unwrap().outputs[0].set_picked(&at("a.mov"));
+        assert!(existing(&q).is_empty());
+        std::fs::write(at("b.mov"), b"x").unwrap();
+        q.item_mut(movie).unwrap().outputs[0].output = at("b.mov").to_string_lossy().into();
+        assert_eq!(existing(&q), [at("b.mov")]);
+
+        let writes = |id: u64, q: &mut RenderQueue, range| {
+            let output = q.item_mut(id).unwrap().outputs[0].clone();
+            Written::of(&output, "c", range, 30).unwrap()
+        };
+        let first = writes(sequence, &mut q, (0, 9));
+        assert!(first.meets(&writes(sequence, &mut q, (9, 12))));
+        assert!(!first.meets(&writes(sequence, &mut q, (10, 29))));
+        let movies = [(0, 9), (10, 29)].map(|r| writes(movie, &mut q, r));
+        assert!(movies[0].meets(&movies[1]) && !movies[0].meets(&first));
+    }
+
+    #[test]
+    fn a_render_does_not_write_the_same_file_twice() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            for range in [(0, 1), (1, 2), (3, 4)] {
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let item = q.item_mut(id).unwrap();
+                (item.start, item.end) = range;
+                item.outputs[0].output = dir.path().join("f_[####].png").to_string_lossy().into();
+            }
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            None,
+        );
+        let q = queue.lock();
+        let [a, b, c] = q.items() else {
+            panic!("three items");
+        };
+        assert!(matches!(a.status, ItemStatus::Done { files: 2, .. }));
+        assert!(
+            matches!(&b.status, ItemStatus::Failed(m) if m.contains("f_[####].png")),
+            "{:?}",
+            b.status
+        );
+        assert!(matches!(c.status, ItemStatus::Done { files: 2, .. }));
+    }
+
     #[test]
     fn worker_renders_cancels_and_reports_errors() {
         let Some(gpu) = gpu() else {

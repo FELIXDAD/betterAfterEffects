@@ -41,8 +41,10 @@ use crate::source::GpuImage;
 #[cfg(feature = "media")]
 mod audio_blocks;
 mod prepare;
+mod replaced;
 #[cfg(feature = "media")]
 use audio_blocks::ExportAudio;
+pub use replaced::existing_files;
 
 #[cfg(feature = "media")]
 fn export_wav(
@@ -2353,6 +2355,7 @@ fn export_continuous(
     on_frame: &mut dyn FnMut(&ExportedFrame),
 ) -> Result<ExportReport, RenderError> {
     let started = Instant::now();
+    replaced::check_sources(&*evaluator, job)?;
     #[cfg(feature = "media")]
     if job.settings.format == ExportFormat::Wav {
         job.settings.validate(job.rate, job.request)?;
