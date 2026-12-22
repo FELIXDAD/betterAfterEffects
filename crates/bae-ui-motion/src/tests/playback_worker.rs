@@ -664,15 +664,16 @@ fn the_ram_budget_holds_through_swings_and_shrinks_under_pressure() {
     worker.simulate_memory(16 * gib, gib / 2, false, secs(30));
     poll(&mut worker, &h);
     let short = worker.ram_budget();
-    assert_eq!(short, 0);
-    assert_eq!(worker.cached_in_ram(), 0);
-    // Memory back: not within a minute of shrinking, then once it stayed.
-    for at in [60, 81] {
+    // Never nothing: these frames would be drawn again on every loop.
+    assert_eq!(short, gib / 4);
+    assert_eq!(worker.cached_in_ram(), FRAMES as usize);
+    // Memory back: not right after shrinking, then once it stayed.
+    for at in [35, 36] {
         worker.simulate_memory(16 * gib, 5 * gib, false, secs(at));
         poll(&mut worker, &h);
         assert_eq!(worker.ram_budget(), short, "{at} s");
     }
-    worker.simulate_memory(16 * gib, 5 * gib, false, secs(92));
+    worker.simulate_memory(16 * gib, 5 * gib, false, secs(41));
     poll(&mut worker, &h);
     assert_eq!(worker.ram_budget(), budget);
 }
