@@ -7,7 +7,7 @@
 //! (`f1.png … f120.png`) may vary in width.
 
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Cursor, Read, Seek};
+use std::io::{BufReader, Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,14 +17,44 @@ use crate::meta::{MediaInfo, MediaKind, SequenceInfo};
 use crate::source::{MediaError, MediaFormat, MediaSource, check_index};
 use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, is_valid_rate};
 
-pub(crate) trait ImageReader: BufRead + Seek + Send {}
-impl<T: BufRead + Seek + Send> ImageReader for T {}
+enum Member {
+    Memory(Vec<u8>),
+    Stream(BufReader<std::fs::File>),
+}
 
 /// One sequence member in transit to a decoder. A member too large for
 /// its reservation keeps the same open handle and streams on demand.
 pub(crate) struct SequenceRead {
-    pub(crate) reader: Box<dyn ImageReader>,
+    member: Member,
     pub(crate) elapsed: std::time::Duration,
+}
+
+impl SequenceRead {
+    // JPEG entropy decoding reads a byte at a time. Choose the reader
+    // once per frame so those reads can inline into the decoder.
+    pub(crate) fn jpeg(self, path: &Path) -> Result<CpuFrame, MediaError> {
+        match self.member {
+            Member::Memory(bytes) => crate::still::decode_jpeg_from(path, Cursor::new(bytes)),
+            Member::Stream(file) => crate::still::decode_jpeg_from(path, file),
+        }
+    }
+
+    fn exr(
+        self,
+        path: &Path,
+        request: &FrameRequest,
+        gpu: &MediaGpu,
+        pixels: &mut Vec<u8>,
+    ) -> Result<GpuFrame, MediaError> {
+        match self.member {
+            Member::Memory(bytes) => {
+                crate::still::decode_exr_gpu_from(path, Cursor::new(bytes), request, gpu, pixels)
+            }
+            Member::Stream(file) => {
+                crate::still::decode_exr_gpu_from(path, file, request, gpu, pixels)
+            }
+        }
+    }
 }
 
 /// A file name split around its frame number.
@@ -404,7 +434,7 @@ impl ImageSequenceSource {
         let io = |e| MediaError::io(&path, e);
         let mut file = std::fs::File::open(&path).map_err(io)?;
         let len = file.metadata().map_err(io)?.len();
-        let reader: Box<dyn ImageReader> = if len <= limit {
+        let member = if len <= limit {
             let mut bytes = vec![0; len as usize];
             for chunk in bytes.chunks_mut(1024 * 1024) {
                 if !wanted() {
@@ -412,12 +442,12 @@ impl ImageSequenceSource {
                 }
                 file.read_exact(chunk).map_err(io)?;
             }
-            Box::new(Cursor::new(bytes))
+            Member::Memory(bytes)
         } else {
-            Box::new(BufReader::new(file))
+            Member::Stream(BufReader::new(file))
         };
         Ok(SequenceRead {
-            reader,
+            member,
             elapsed: start.elapsed(),
         })
     }
@@ -429,6 +459,7 @@ impl ImageSequenceSource {
         request: &FrameRequest,
         gpu: &MediaGpu,
         input: Option<SequenceRead>,
+        pixels: &mut Vec<u8>,
     ) -> Result<GpuFrame, MediaError> {
         let path = self.frame_path(request.index)?;
         let request = FrameRequest {
@@ -436,13 +467,8 @@ impl ImageSequenceSource {
             ..*request
         };
         match (self.format.id(), input) {
-            ("jpeg", Some(input)) => gpu.upload(
-                &crate::still::decode_jpeg_from(&path, input.reader)?,
-                &request,
-            ),
-            ("exr", Some(input)) => {
-                crate::still::decode_exr_gpu_from(&path, input.reader, &request, gpu)
-            }
+            ("jpeg", Some(input)) => gpu.upload(&input.jpeg(&path)?, &request),
+            ("exr", Some(input)) => input.exr(&path, &request, gpu, pixels),
             ("jpeg", None) => gpu.upload(&crate::still::decode_jpeg(&path)?, &request),
             ("exr", None) => crate::still::decode_exr_gpu(&path, &request, gpu),
             _ => self.format.open(&path)?.decode_gpu(&request, gpu),
@@ -472,7 +498,7 @@ impl MediaSource for ImageSequenceSource {
         request: &FrameRequest,
         gpu: &MediaGpu,
     ) -> Result<GpuFrame, MediaError> {
-        self.frame_gpu(request, gpu, None)
+        self.frame_gpu(request, gpu, None, &mut Vec::new())
     }
 
     fn sync_frames(&mut self) -> Option<Vec<i64>> {
