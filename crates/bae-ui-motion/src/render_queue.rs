@@ -401,6 +401,14 @@ pub fn default_channels(format: ExportFormat) -> Channels {
     }
 }
 
+/// A new output module's format: AE's Movie Default, "H.264 - Match Render
+/// Settings - 15 Mbps" (systems without an H.264 encoder: PNG Sequence).
+pub(crate) const DEFAULT_FORMAT: ExportFormat = if cfg!(any(target_os = "macos", windows)) {
+    ExportFormat::H264
+} else {
+    ExportFormat::Png
+};
+
 /// Target bit rate of a new H.264 / HEVC output module, in Mbps (AE 26's
 /// Movie Default "H.264 - Match Render Settings - 15 Mbps").
 pub const DEFAULT_BIT_RATE_MBPS: f64 = 15.0;
@@ -972,14 +980,7 @@ impl RenderQueue {
     /// Queues `comp` over its work area with AE's default output module, in a folder
     /// named after the comp under `output_dir`. Returns the item id.
     pub fn add(&mut self, comp: &CompInfo, output_dir: &Path) -> u64 {
-        // AE's Movie Default, "H.264 - Match Render Settings - 15 Mbps"
-        // (systems without an H.264 encoder: PNG Sequence).
-        let format = if cfg!(any(target_os = "macos", windows)) {
-            ExportFormat::H264
-        } else {
-            ExportFormat::Png
-        };
-        self.add_with_format(comp, output_dir, format)
+        self.add_with_format(comp, output_dir, DEFAULT_FORMAT)
     }
 
     fn add_with_format(&mut self, comp: &CompInfo, output_dir: &Path, format: ExportFormat) -> u64 {
