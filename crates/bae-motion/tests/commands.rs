@@ -4384,3 +4384,29 @@ fn what_a_plug_in_keeps_goes_with_its_effect() {
     fx.stage.undo(&fx.author).unwrap();
     assert_eq!(keeps(&fx, &layer), one);
 }
+
+/// Footage without a picture (a WAV) makes an audio layer whoever asks for
+/// a footage layer; as footage it would show colour bars.
+#[test]
+fn footage_with_sound_only_is_an_audio_layer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fx = Fx::new();
+    let comp = p(fx.run("comp.create", json!({}))["path"].as_str().unwrap());
+    let mut kind = |name: &str, video: bool| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, name).unwrap();
+        let out = fx.run(
+            "item.import",
+            json!({"files": [{"path": file, "attrs": {
+                "has_video": {"type": "bool", "value": video},
+                "has_audio": {"type": "bool", "value": true}}}]}),
+        );
+        let layer = fx.run(
+            "layer.create",
+            json!({"comp": comp, "kind": "footage", "source": out["items"][0]}),
+        );
+        fx.value(&p(layer["path"].as_str().unwrap()), "kind")
+    };
+    assert_eq!(kind("beat.wav", false), Some(Value::Enum("audio".into())));
+    assert_eq!(kind("take.mov", true), Some(Value::Enum("footage".into())));
+}
