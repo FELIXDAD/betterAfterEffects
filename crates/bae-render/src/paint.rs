@@ -134,6 +134,8 @@ pub struct Dab {
 
 /// The shortest step between dabs, in pixels.
 const MIN_STEP: f64 = 0.25;
+/// The most dabs of one stroke: a longer path has them further apart.
+const MAX_DABS: f64 = 262_144.0;
 
 /// `pairs` (ascending first numbers) at `x`, linear between them.
 fn along(pairs: &[[f64; 2]], x: f64) -> Option<f64> {
@@ -142,10 +144,13 @@ fn along(pairs: &[[f64; 2]], x: f64) -> Option<f64> {
         return Some(first[1]);
     }
     let i = pairs.partition_point(|p| p[0] <= x);
+    // Not a number, from a damaged project.
+    let Some(at) = i.checked_sub(1).map(|i| pairs[i]) else {
+        return Some(first[1]);
+    };
     let Some(next) = pairs.get(i) else {
         return Some(last[1]);
     };
-    let at = pairs[i - 1];
     Some(at[1] + (next[1] - at[1]) * (x - at[0]) / (next[0] - at[0]))
 }
 
@@ -222,12 +227,23 @@ impl Stroke {
     /// start, whatever Start and End are, each on as much as the drawn part
     /// covers of the way to the next one.
     pub fn dabs(&self) -> Vec<Dab> {
+        self.dabs_apart(MIN_STEP)
+    }
+
+    /// [`Stroke::dabs`] at least `apart` pixels from one to the next.
+    pub fn dabs_apart(&self, apart: f64) -> Vec<Dab> {
         let mut out = Vec::new();
         let (from, to) = (self.from.clamp(0.0, 1.0), self.to.clamp(0.0, 1.0));
         if self.path.vertices.is_empty() || from >= to {
             return out;
         }
         let track = Track::new(&self.path);
+        let length = track.length();
+        // A path or a brush out of all bounds (a damaged project).
+        if !length.is_finite() || !self.diameter.is_finite() {
+            return out;
+        }
+        let apart = apart.max(length / MAX_DABS);
         // The time against the length.
         let even;
         let times: Vec<[f64; 2]> = if self.timing.len() > 1 {
@@ -247,14 +263,13 @@ impl Stroke {
         let (Some(start), Some(end)) = (start, end) else {
             return out;
         };
-        let length = track.length();
         let factor = |pairs: &[[f64; 2]], t: f64| along(pairs, t).unwrap_or(1.0).max(0.0);
         let mut at = 0.0;
         loop {
             let t = along(&lengths, at).unwrap_or(0.0);
             let diameter = self.diameter * factor(&self.pressure.diameter, t);
             let roundness = (self.roundness * factor(&self.pressure.roundness, t)).clamp(0.01, 1.0);
-            let step = (self.spacing * diameter * roundness).max(MIN_STEP);
+            let step = (self.spacing * diameter * roundness).max(apart);
             // A click: one whole dab.
             let on = if length < step {
                 1.0
@@ -643,6 +658,37 @@ mod tests {
             })
             .is_empty()
         );
+    }
+
+    /// Paths out of all bounds lay nothing, and a very long one no more dabs
+    /// than there is room for.
+    #[test]
+    fn dabs_have_an_end() {
+        let brush = |to: f64| Stroke {
+            path: line(&[[0.0, 0.0], [to, 0.0]]),
+            diameter: 1.0,
+            spacing: 0.01,
+            ..Default::default()
+        };
+        for to in [f64::NAN, f64::INFINITY, 1e300] {
+            let n = brush(to).dabs().len();
+            assert!(n <= MAX_DABS as usize + 1, "{to}: {n}");
+        }
+        let long = brush(1e6).dabs();
+        assert!((250_000..=MAX_DABS as usize + 1).contains(&long.len()));
+        assert!(long.last().unwrap().center.x > 999_990.0);
+        // Up to there nothing changes.
+        assert_eq!(brush(60_000.0).dabs().len(), 240_000);
+        let huge = Stroke {
+            diameter: f64::INFINITY,
+            ..brush(10.0)
+        };
+        assert!(huge.dabs().is_empty());
+        let nan = Stroke {
+            timing: vec![[0.0, f64::NAN], [f64::NAN, 1.0]],
+            ..brush(10.0)
+        };
+        assert!(nan.dabs().len() <= 41);
     }
 
     /// A pen pressed harder along the way: wider dabs further apart.
