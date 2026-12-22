@@ -526,6 +526,49 @@ fn register_dropdown(fx: &Fx) {
         .unwrap();
 }
 
+/// `property(n)` is AE's n-th parameter: the menu BAE has beside a layer
+/// parameter is not among them.
+#[test]
+fn effect_parameters_are_numbered_as_in_ae() {
+    let mut fx = Fx::new();
+    let param = |id, name: &str, listed: bool, kind| bae_model::EffectParamDef {
+        id,
+        name: name.into(),
+        match_name: listed.then(|| format!("CC Glass-{id:04}")),
+        kind,
+        default: None,
+        flags: bae_model::ParamFlags {
+            hidden: !listed,
+            ..Default::default()
+        },
+    };
+    let menu = |n: usize| bae_model::ParamKind::Popup {
+        options: (1..=n).map(|i| format!("Item {i}")).collect(),
+    };
+    let glass = EffectDef {
+        match_name: "CC Glass".into(),
+        name: "CC Glass".into(),
+        category: "Stylize".into(),
+        plugin: None,
+        params: vec![
+            param(1, "Surface", true, bae_model::ParamKind::GroupStart),
+            param(2, "Bump Map", true, bae_model::ParamKind::Layer),
+            param(10002, "Input Stage", false, menu(3)),
+            param(3, "Property", true, menu(6)),
+        ],
+        thread_safe: true,
+        gpu: true,
+    };
+    fx.defs.register(Owner::Core, "CC%20Glass", glass).unwrap();
+    let got = fx.ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 1, 25);
+        var e = c.layers.addNull().property("ADBE Effect Parade").addProperty("CC Glass");
+        e.property(3).setValue(6);
+        [e.numProperties, e.property(3).name, e.property("Property").value, e.property("Property").propertyIndex];
+    "#);
+    assert_eq!(got, norm(json!([3, "Property", 6, 3])));
+}
+
 #[test]
 fn dropdown_menu_items_are_set_per_effect() {
     let mut fx = Fx::new();
