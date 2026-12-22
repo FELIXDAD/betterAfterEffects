@@ -12,6 +12,8 @@ use bae_ui::{PanelContext, tr};
 use egui::{Id, Ui};
 use serde_json::json;
 
+use super::fields;
+
 const TABS: [&str; 5] = [
     "Video Rendering and Effects",
     "Time Display Style",
@@ -70,7 +72,7 @@ impl ProjectSettings {
     /// Draw the dialog; returns whether it stays open.
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         let id = Id::new("bae-ui-motion.project-settings");
-        let shown = dialog::window(ctx, id, tr("Project Settings"), |ui| self.body(ui, id));
+        let shown = dialog::window(ctx, id, tr("Project Settings"), |ui| self.body(ui));
         let outcome = match shown {
             Some(o) => o,
             None if dialog::closed_by_title_bar(ctx, id) => Outcome::Cancel,
@@ -96,27 +98,13 @@ impl ProjectSettings {
         }
     }
 
-    fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_width(560.0);
-        ui.horizontal(|ui| {
-            for (i, t) in TABS.iter().enumerate() {
-                if ui.selectable_label(self.tab == i, tr(t)).clicked() {
-                    self.tab = i;
-                }
-            }
-        });
-        ui.separator();
-        let lw = 170.0;
-        let greyed = |ui: &mut Ui, label: &str, value: &str| {
-            dialog::row(ui, lw, tr(label), |ui| {
-                ui.add_enabled_ui(false, |ui| {
-                    let mut i = 0;
-                    bae_ui::widgets::dropdown(ui, label, &mut i, &[tr(value)], 260.0);
-                });
-            });
-        };
-        egui::Frame::new().inner_margin(6).show(ui, |ui| {
+    fn body(&mut self, ui: &mut Ui) -> Outcome {
+        fields::rows(ui);
+        ui.set_width(630.0);
+        dialog::tabs(ui, &mut self.tab, &TABS.map(tr));
+        ui.scope(|ui| {
             ui.set_min_height(300.0);
+            ui.add_space(5.0);
             match self.tab {
                 0 => {
                     let gpu = if cfg!(target_os = "macos") {
@@ -124,89 +112,105 @@ impl ProjectSettings {
                     } else {
                         "Mercury GPU Acceleration (Direct3D)"
                     };
-                    greyed(ui, "Use:", gpu);
+                    fixed(ui, 71.0, "Use:", gpu);
                 }
-                1 => {
-                    if bae_ui::widgets::radio(ui, !self.frames, tr("Timecode")).clicked() {
-                        self.frames = false;
-                    }
-                    ui.indent(id.with("tc"), |ui| {
-                        greyed(ui, "Footage Start Time:", "Use Media Source");
-                        greyed(ui, "Default Base:", "30");
-                    });
-                    if bae_ui::widgets::radio(ui, self.frames, tr("Frames")).clicked() {
-                        self.frames = true;
-                    }
-                    ui.indent(id.with("frames"), |ui| {
-                        ui.add_enabled_ui(false, |ui| {
-                            let mut feet = false;
-                            bae_ui::widgets::checkbox(ui, &mut feet, tr("Use Feet + Frames:"));
-                        });
-                        greyed(ui, "Frame Count:", "Timecode Conversion");
-                    });
-                }
-                2 => {
-                    greyed(ui, "Color Engine:", "Adobe color managed");
-                    dialog::row(ui, lw, tr("Bit Depth:"), |ui| {
-                        let names: Vec<&str> = DEPTHS.iter().map(|(_, n)| tr(n)).collect();
-                        let mut i = DEPTHS
-                            .iter()
-                            .position(|(v, _)| *v == self.depth)
-                            .unwrap_or(1);
-                        if bae_ui::widgets::dropdown(ui, "depth", &mut i, &names, 260.0).changed() {
-                            self.depth = DEPTHS[i].0.to_owned();
-                        }
-                    });
-                    dialog::row(ui, lw, tr("Working Color Space:"), |ui| {
-                        let names: Vec<&str> = SPACES
-                            .iter()
-                            .map(|s| if s.is_empty() { tr("None") } else { s })
-                            .collect();
-                        let mut i = SPACES.iter().position(|s| *s == self.space).unwrap_or(0);
-                        if bae_ui::widgets::dropdown(ui, "space", &mut i, &names, 260.0).changed() {
-                            self.space = SPACES[i].to_owned();
-                        }
-                    });
-                    ui.add_enabled_ui(!self.space.is_empty(), |ui| {
-                        bae_ui::widgets::checkbox(
-                            ui,
-                            &mut self.linearize,
-                            tr("Linearize Working Space"),
-                        );
-                    });
-                    bae_ui::widgets::checkbox(
-                        ui,
-                        &mut self.gamma_1,
-                        tr("Blend Colors Using 1.0 Gamma"),
-                    );
-                    ui.add_enabled_ui(false, |ui| {
-                        let mut on = true;
-                        bae_ui::widgets::checkbox(
-                            ui,
-                            &mut on,
-                            tr("Compensate for Scene-referred Profiles"),
-                        );
-                    });
-                }
-                3 => greyed(ui, "Sample Rate:", "48.000 kHz"),
+                1 => self.time_display(ui),
+                2 => self.color(ui),
+                3 => fixed(ui, 71.0, "Sample Rate:", "48.000 kHz"),
                 _ => {
-                    dialog::row(ui, lw, tr("Expressions Engine:"), |ui| {
-                        let names: Vec<&str> = ENGINES.iter().map(|(_, n)| tr(n)).collect();
-                        let mut i = ENGINES
-                            .iter()
-                            .position(|(v, _)| *v == self.engine)
-                            .unwrap_or(1);
-                        if bae_ui::widgets::dropdown(ui, "engine", &mut i, &names, 260.0).changed()
-                        {
-                            self.engine = ENGINES[i].0.to_owned();
-                        }
-                    });
+                    let current = ENGINES.iter().position(|(v, _)| *v == self.engine);
+                    let names = ENGINES.map(|(_, n)| tr(n));
+                    if let Some(i) = choose(ui, 71.0, "Expressions Engine:", current, &names) {
+                        self.engine = ENGINES[i].0.to_owned();
+                    }
                 }
             }
         });
-        dialog::buttons(ui, true)
+        fields::buttons(ui, true)
+    }
+
+    fn time_display(&mut self, ui: &mut Ui) {
+        let labels = ["Footage Start Time:", "Default Base:", "Frame Count:"].map(tr);
+        let column = 42.0 + dialog::widest(ui, &labels);
+        let mut choice = |ui: &mut Ui, frames: bool, label: &str| {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                dialog::at_x(ui, 20.0);
+                if bae_ui::widgets::radio(ui, self.frames == frames, tr(label)).clicked() {
+                    self.frames = frames;
+                }
+            });
+        };
+        choice(ui, false, "Timecode");
+        fixed(ui, column, "Footage Start Time:", "Use Media Source");
+        fixed(ui, column, "Default Base:", "30");
+        choice(ui, true, "Frames");
+        dialog::line(ui, dialog::CONTROL_H, |ui| {
+            dialog::at_x(ui, 42.0);
+            dialog::fixed_check(ui, false, tr("Use Feet + Frames:"));
+        });
+        fixed(ui, column, "Frame Count:", "Timecode Conversion");
+    }
+
+    fn color(&mut self, ui: &mut Ui) {
+        let labels = ["Color Engine:", "Bit Depth:", "Working Color Space:"].map(tr);
+        let column = 20.0 + dialog::widest(ui, &labels);
+        fixed(ui, column, "Color Engine:", "Adobe color managed");
+        let current = DEPTHS.iter().position(|(v, _)| *v == self.depth);
+        let names = DEPTHS.map(|(_, n)| tr(n));
+        if let Some(i) = choose(ui, column, "Bit Depth:", current, &names) {
+            self.depth = DEPTHS[i].0.to_owned();
+        }
+        let current = SPACES.iter().position(|s| *s == self.space);
+        let names = SPACES.map(|s| if s.is_empty() { tr("None") } else { s });
+        if let Some(i) = choose(ui, column, "Working Color Space:", current, &names) {
+            self.space = SPACES[i].to_owned();
+        }
+        let check = |ui: &mut Ui, on: &mut bool, label: &str| {
+            dialog::line(ui, dialog::CONTROL_H, |ui| {
+                dialog::at_x(ui, 20.0);
+                bae_ui::widgets::checkbox(ui, on, tr(label));
+            });
+        };
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            dialog::enabled_ui(ui, !self.space.is_empty(), |ui| {
+                check(ui, &mut self.linearize, "Linearize Working Space");
+            });
+            check(ui, &mut self.gamma_1, "Blend Colors Using 1.0 Gamma");
+            dialog::enabled_ui(ui, false, |ui| {
+                check(ui, &mut true, "Compensate for Scene-referred Profiles");
+            });
+        });
     }
 }
+
+/// A setting BAE does not have, its label ending at `column` or as the label
+/// needs.
+fn fixed(ui: &mut Ui, column: f32, label: &str, value: &str) {
+    let column = column.max(20.0 + dialog::widest(ui, &[tr(label)]));
+    dialog::row(ui, column, tr(label), |ui| {
+        dialog::fixed_dropdown(ui, label, tr(value), MENU_W);
+    });
+}
+
+/// A row with a menu of `names`; what was chosen.
+fn choose(
+    ui: &mut Ui,
+    column: f32,
+    label: &str,
+    current: Option<usize>,
+    names: &[&str],
+) -> Option<usize> {
+    let column = column.max(20.0 + dialog::widest(ui, &[tr(label)]));
+    let items: Vec<Option<&str>> = names.iter().copied().map(Some).collect();
+    let shown = current.map_or("", |i| names[i]);
+    dialog::row(ui, column, tr(label), |ui| {
+        let id = ui.id().with(label);
+        bae_ui::widgets::menu_dropdown(ui, id, shown, &items, MENU_W, tr(label))
+    })
+}
+
+const MENU_W: f32 = 260.0;
 
 /// English strings of Project Settings (i18n completeness test).
 #[cfg(test)]

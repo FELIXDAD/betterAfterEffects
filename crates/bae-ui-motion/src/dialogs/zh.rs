@@ -74,7 +74,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Use Feet + Frames:", "使用英尺数 + 帧数:"),
     ("Frame Count:", "帧计数:"),
     ("Timecode Conversion", "时间码转换"),
-    ("Color Engine:", "颜色引擎："),
+    ("Color Engine:", "颜色引擎:"),
     ("Bit Depth:", "位深度:"),
     ("8 bits per channel", "每通道 8 位"),
     ("16 bits per channel", "每通道 16 位"),

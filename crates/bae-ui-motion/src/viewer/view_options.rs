@@ -296,51 +296,83 @@ fn outcome(ctx: &egui::Context, id: Id, shown: Option<Outcome>) -> Outcome {
 }
 
 fn view_options_body(ui: &mut Ui, id: Id, v: &mut LayerControls, shown: &mut bool) -> Outcome {
-    ui.set_width(340.0);
-    let check = |ui: &mut Ui, on: &mut bool, label: &str| {
+    dialogs::fields::rows(ui);
+    let labels = ["Camera Wireframes:", "Spotlight Wireframes:"].map(tr);
+    let column = dialog::widest(ui, &labels).max(68.0);
+    let right = [
+        "Keyframes",
+        "Motion Paths",
+        "Motion Path Tangents",
+        "3D Transform Gizmos",
+    ];
+    let left = [
+        "Handles",
+        "Effect Controls",
+        "Masks",
+        "Mask Feather Boundaries",
+    ];
+    // The second column starts after the longest of the first (its last one is
+    // 22 pt further in).
+    let second = (22.0 + 34.0 + dialog::widest(ui, &left.map(tr))).max(134.0);
+    let width = second + 26.0 + dialog::widest(ui, &right.map(tr)) + 20.0;
+    ui.set_width(width.max(column + 188.0).max(261.0));
+    let check = |ui: &mut Ui, x: f32, on: &mut bool, label: &str| {
+        dialog::at_x(ui, x);
         bae_ui::widgets::checkbox(ui, on, tr(label));
     };
     // AE 26: the group's title is the Layer Controls checkbox (View > Show
     // Layer Controls); two columns of controls under it, disabled while off.
-    dialog::group_box(
-        ui,
-        dialog::GroupTitle::Check(tr("Layer Controls"), shown),
-        |ui| {
-            ui.columns(2, |cols| {
-                check(&mut cols[0], &mut v.handles, "Handles");
-                check(&mut cols[0], &mut v.effect_controls, "Effect Controls");
-                check(&mut cols[0], &mut v.masks, "Masks");
-                cols[0].indent(id.with("feather"), |ui| {
-                    ui.add_enabled_ui(v.masks, |ui| {
-                        check(ui, &mut v.mask_feather, "Mask Feather Boundaries");
-                    });
-                });
-                check(&mut cols[1], &mut v.keyframes, "Keyframes");
-                check(&mut cols[1], &mut v.motion_paths, "Motion Paths");
-                check(&mut cols[1], &mut v.tangents, "Motion Path Tangents");
-                check(&mut cols[1], &mut v.gizmo_3d, "3D Transform Gizmos");
-            });
-            ui.add_space(4.0);
-            for (label, w, key) in [
-                ("Camera Wireframes:", &mut v.cameras, "cameras"),
-                ("Spotlight Wireframes:", &mut v.lights, "lights"),
-            ] {
-                dialog::row(ui, 130.0, tr(label), |ui| {
-                    let titles: Vec<&str> = Wireframes::ALL.iter().map(|w| tr(w.title())).collect();
-                    let mut i = Wireframes::ALL.iter().position(|x| x == w).unwrap_or(2);
-                    if bae_ui::widgets::dropdown(ui, id.with(key), &mut i, &titles, 140.0).changed()
-                    {
-                        *w = Wireframes::ALL[i];
-                    }
+    let title = dialog::GroupTitle::Check(tr("Layer Controls"), shown);
+    dialog::group_box(ui, title, |ui| {
+        ui.add_space(1.0);
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let feather = v.masks;
+            for ((left, a), (right, b)) in left
+                .into_iter()
+                .zip([
+                    &mut v.handles,
+                    &mut v.effect_controls,
+                    &mut v.masks,
+                    &mut v.mask_feather,
+                ])
+                .zip(right.into_iter().zip([
+                    &mut v.keyframes,
+                    &mut v.motion_paths,
+                    &mut v.tangents,
+                    &mut v.gizmo_3d,
+                ]))
+            {
+                let of_masks = left == "Mask Feather Boundaries";
+                dialog::line(ui, dialog::CONTROL_H, |ui| {
+                    let x = if of_masks { 22.0 } else { 0.0 };
+                    dialog::enabled_ui(ui, feather || !of_masks, |ui| check(ui, x, a, left));
+                    check(ui, second, b, right);
                 });
             }
-        },
-    );
-    dialog::group(ui, tr("View"), |ui| {
-        check(ui, &mut v.pixel_aspect, "Pixel Aspect Ratio Correction");
+        });
+        for (label, w, key) in [
+            (labels[0], &mut v.cameras, "cameras"),
+            (labels[1], &mut v.lights, "lights"),
+        ] {
+            dialog::row(ui, column, label, |ui| {
+                let titles = Wireframes::ALL.map(|w| Some(tr(w.title()).to_owned()));
+                let shown = tr(w.title());
+                let id = id.with(key);
+                if let Some(i) =
+                    bae_ui::widgets::menu_dropdown(ui, id, shown, &titles, 160.0, label)
+                {
+                    *w = Wireframes::ALL[i];
+                }
+            });
+        }
     });
-    ui.add_space(4.0);
-    dialog::buttons(ui, true)
+    dialog::group(ui, tr("View"), |ui| {
+        ui.add_space(1.0);
+        let label = tr("Pixel Aspect Ratio Correction");
+        bae_ui::widgets::checkbox(ui, &mut v.pixel_aspect, label);
+    });
+    dialogs::fields::buttons(ui, true)
 }
 
 /// Select Custom Background Color…: AE's color picker; OK makes Custom the
@@ -375,22 +407,10 @@ pub(crate) fn custom_resolution_ui(
     nested: bool,
 ) -> bool {
     let id = Id::new("bae-ui-motion.custom-resolution");
-    let shown = dialog::window(ctx, id, tr("Custom Resolution"), |ui| {
-        ui.set_width(300.0);
-        for (i, label) in [(0, "pixel(s) horizontally."), (1, "pixel(s) vertically.")] {
-            ui.horizontal(|ui| {
-                ui.label(tr("Render every"));
-                let mut n = f64::from(steps[i]);
-                if dialogs::fields::number(ui, &mut n, 1.0..=99.0, 0, "", tr(label)).changed() {
-                    steps[i] = n.round().clamp(1.0, 99.0) as u32;
-                }
-                ui.label(tr(label));
-            });
-        }
-        ui.add_space(4.0);
-        dialog::buttons(ui, true)
-    });
-    match outcome(ctx, id, shown) {
+    let mut values = steps.map(f64::from);
+    let outcome = dialogs::fields::custom_resolution(ctx, id, &mut values);
+    *steps = values.map(|n| n.round().clamp(1.0, 99.0) as u32);
+    match outcome {
         Outcome::None => true,
         Outcome::Cancel => false,
         Outcome::Ok => {
@@ -414,8 +434,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Motion Paths", "运动路径"),
     ("Motion Path Tangents", "运动路径切线"),
     ("3D Transform Gizmos", "3D 变换小工具"),
-    ("Camera Wireframes:", "摄像机线框："),
-    ("Spotlight Wireframes:", "点光线框："),
+    ("Camera Wireframes:", "摄像机线框:"),
+    ("Spotlight Wireframes:", "点光线框:"),
     ("On", "开"),
     ("Off", "关"),
     ("When Selected", "选定时"),

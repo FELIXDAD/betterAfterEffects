@@ -653,32 +653,13 @@ impl CompSettings {
             return;
         };
         let sub = id.with("custom-resolution");
-        let shown = dialog::window(ctx, sub, tr("Custom Resolution"), |ui| {
-            for (i, (text, name)) in [
-                ("pixel(s) horizontally.", "Horizontal"),
-                ("pixel(s) vertically.", "Vertical"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                ui.horizontal(|ui| {
-                    ui.label(tr("Render every"));
-                    fields::number(ui, &mut steps[i], 1.0..=99.0, 0, "", tr(name));
-                    ui.label(tr(text));
-                });
-            }
-            ui.add_space(6.0);
-            dialog::buttons(ui, true)
-        });
-        let steps = *steps;
-        match shown {
-            Some(Outcome::Ok) => {
+        match fields::custom_resolution(ctx, sub, steps) {
+            Outcome::Ok => {
                 self.values.resolution = steps.map(|s| s.round().clamp(1.0, 99.0) as u32);
                 self.custom_resolution = None;
             }
-            Some(Outcome::Cancel) => self.custom_resolution = None,
-            None if dialog::closed_by_title_bar(ctx, sub) => self.custom_resolution = None,
-            _ => {}
+            Outcome::Cancel => self.custom_resolution = None,
+            Outcome::None => {}
         }
     }
 

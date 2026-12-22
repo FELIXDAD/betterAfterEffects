@@ -122,7 +122,7 @@ impl TimeStretch {
             });
             dialog::row(ui, column, labels[2], |ui| {
                 let r = ui
-                    .add(dialog::text_edit(&mut self.duration_text, 82.0).id(id.with("duration")))
+                    .add(fields::time_text(&mut self.duration_text).id(id.with("duration")))
                     .labeled(egui::WidgetType::TextEdit, labels[2]);
                 if r.lost_focus()
                     && let Some(f) =
