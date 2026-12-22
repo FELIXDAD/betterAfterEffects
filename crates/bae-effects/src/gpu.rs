@@ -324,7 +324,9 @@ impl Runtime {
 
     fn build(&self, src: &KernelSource) -> Result<Kernel, RenderError> {
         let dev = &self.device;
-        let scope = dev.push_error_scope(wgpu::ErrorFilter::Validation);
+        let invalid = dev.push_error_scope(wgpu::ErrorFilter::Validation);
+        // What Windows' shader compiler does not take is an internal error.
+        let failed = dev.push_error_scope(wgpu::ErrorFilter::Internal);
         let module = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(src.label),
             source: wgpu::ShaderSource::Wgsl(src.wgsl.as_str().into()),
@@ -400,7 +402,8 @@ impl Runtime {
             },
             cache: None,
         });
-        if let Some(err) = pollster::block_on(scope.pop()) {
+        let failed = pollster::block_on(failed.pop());
+        if let Some(err) = pollster::block_on(invalid.pop()).or(failed) {
             return Err(RenderError::Other(format!(
                 "{} ({}): pipeline creation failed: {err}",
                 src.label, src.entry
