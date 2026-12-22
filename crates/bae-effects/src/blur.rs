@@ -63,8 +63,8 @@ pub enum Shape {
     /// exp(−x²/2σ²) with taps only to 2.25σ (Lumetri's HSL Secondary mask
     /// blur in AE 26.2: its blurred mask ends there).
     ShortGaussian,
-    /// A box blurred three times over (Roughen Edges in AE 26.2.1).
-    ThreeBoxes,
+    /// Boxes over each other ([`boxes`]).
+    Boxes,
 }
 
 impl Shape {
@@ -77,7 +77,10 @@ impl Shape {
             Shape::AeGaussianBlur => (7.0 * sigma + 1e-9).floor() as i32,
             Shape::ShortGaussian if sigma <= 0.0 => 0,
             Shape::ShortGaussian => (2.25 * sigma + 1e-9).floor() as i32,
-            Shape::ThreeBoxes => 3 * box_weights(third_box(sigma)).0,
+            Shape::Boxes => {
+                let (passes, r) = boxes(sigma);
+                passes as i32 * box_weights(r).0
+            }
         }
     }
 
@@ -91,13 +94,21 @@ impl Shape {
                 let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
                 w.into_iter().map(|x| (x / sum) as f32).collect()
             }
-            Shape::ThreeBoxes => {
-                let (taps, w) = box_weights(third_box(sigma));
-                let row = |k: i32| w.get(k.unsigned_abs() as usize).copied().unwrap_or(0.0);
-                let twice = |k: i32| (-taps..=taps).map(|i| row(i) * row(k - i)).sum::<f32>();
-                (0..=r)
-                    .map(|k| (-taps..=taps).map(|i| row(i) * twice(k - i)).sum())
-                    .collect()
+            Shape::Boxes => {
+                let (passes, radius) = boxes(sigma);
+                let (taps, w) = box_weights(radius);
+                let mut out = w.clone();
+                for pass in 1..passes as i32 {
+                    let so_far = |k: i32| out.get(k.unsigned_abs() as usize).copied();
+                    out = (0..=taps * (pass + 1))
+                        .map(|k| {
+                            let part = |i: i32| Some(w[i.unsigned_abs() as usize] * so_far(k - i)?);
+                            (-taps..=taps).filter_map(part).sum()
+                        })
+                        .collect();
+                }
+                out.resize(r as usize + 1, 0.0);
+                out
             }
         }
     }
@@ -110,7 +121,7 @@ impl Shape {
     /// Variance of the shape in units of σ².
     fn variance(self) -> f64 {
         match self {
-            Shape::Gaussian | Shape::ThreeBoxes => 1.0,
+            Shape::Gaussian | Shape::Boxes => 1.0,
             Shape::AeGaussianBlur => AE_GAUSSIAN_VARIANCE,
             // A normal distribution cut at ±2.25σ.
             Shape::ShortGaussian => 0.8536,
@@ -304,10 +315,39 @@ pub fn gaussian_weights(sigma: f64, r: i32) -> Vec<f32> {
     w.into_iter().map(|x| (x / sum) as f32).collect()
 }
 
-/// The radius of a box that has a standard deviation of `sigma` after three
-/// passes.
-fn third_box(sigma: f64) -> f64 {
-    let variance = sigma * sigma / 3.0;
+/// The deviation of the blur AE makes for a border of `pixels`: Roughen
+/// Edges' Border, Block Dissolve's Feather (AE 26.2.1, from steps).
+pub(crate) fn border_sigma(pixels: f64) -> f64 {
+    const SMALL: [(f64, f64); 9] = [
+        (0., 0.5),
+        (0.5, 0.598),
+        (1., 0.709),
+        (1.5, 0.965),
+        (2., 1.105),
+        (2.5, 1.335),
+        (3., 1.633),
+        (4., 2.1),
+        (5., 2.36),
+    ];
+    match SMALL.windows(2).find(|w| pixels < w[1].0) {
+        Some(w) => {
+            let ((a, from), (b, to)) = (w[0], w[1]);
+            from + (to - from) * (pixels - a) / (b - a)
+        }
+        None => 0.37 * pixels + 0.5,
+    }
+}
+
+/// The box blurs of [`border_sigma`]: how many over each other, and the radius
+/// that gives them this deviation together. AE blurs once up to 1 pixel, twice
+/// up to 2, then three times.
+pub(crate) fn boxes(sigma: f64) -> (u32, f64) {
+    let passes = match sigma {
+        s if s <= 0.71 => 1,
+        s if s <= 1.11 => 2,
+        _ => 3,
+    };
+    let variance = sigma * sigma / f64::from(passes);
     // With n whole taps and a part f of the next a side:
     // variance = (n(n+1)(2n+1)/3 + 2f(n+1)²) / (2n+1+2f).
     let mut n = 0.0;
@@ -315,7 +355,7 @@ fn third_box(sigma: f64) -> f64 {
         let (width, next) = (2.0 * n + 1.0, (n + 1.0) * (n + 1.0));
         let f = (variance * width - n * (n + 1.0) * width / 3.0) / (2.0 * (next - variance));
         if variance < next && f <= 1.0 {
-            return n + f.max(0.0);
+            return (passes, n + f.max(0.0));
         }
         n += 1.0;
     }

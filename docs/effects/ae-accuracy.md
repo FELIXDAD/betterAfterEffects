@@ -452,7 +452,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Block Dissolve | `ADBE Block Dissolve` | 声明式（逐像素） | 有对照 1 组，最大差 255 / 平均差 98.69（有偏差） |
+| Block Dissolve | `ADBE Block Dissolve` | Rust | 有对照 11 组，块消失的顺序和 AE 一样：硬边和柔化边缘逐像素一致，羽化最大差 9 / 平均差 1.06 |
 | CC Glass Wipe | `CC Glass Wipe` | Rust | 有实现，没对照 |
 | CC Grid Wipe | `CC Grid Wipe` | 声明式（逐像素） | 有实现，没对照 |
 | CC Image Wipe | `CC Image Wipe` | Rust | 有实现，没对照 |

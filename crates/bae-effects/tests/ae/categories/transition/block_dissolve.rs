@@ -1,8 +1,7 @@
-// Block Dissolve removes its blocks in BAE's own order: AE's random sequence
-// is not reproduced (categories/transition.md), so the same frame differs
-// block by block. Everything else is compared, on each engine's own blocks:
-// AE's 16.16 fixed-point grid, hard edges, and the Soft Edges and Feather
-// kernels fitted to AE renders (cases-block-dissolve.json, golden/block_*.png).
+// Block Dissolve's grid, edges and kernels, on each engine's own blocks: AE's
+// 16.16 fixed-point grid, hard edges, and the Soft Edges and Feather kernels
+// fitted to AE renders (cases-block-dissolve.json, golden/block_*.png). Those
+// cases also compare the pictures pixel by pixel.
 
 /// The Feather tent's half-width in px, as in block_dissolve.wgsl.
 fn block_feather_width(feather: u32) -> f64 {
@@ -166,6 +165,17 @@ fn block_dissolve_structure_matches_ae() {
     for ((engine, out), (_, soft)) in images("block_feather_4_soft").into_iter().zip(images("block_soft_8")) {
         let model = block_tent(&soft, block_feather_width(4));
         check(&mut failures, &format!("block_feather_4_soft {engine}"), block_error(&out, &model, 16), [1.0, 3.0]);
+    }
+    // The same blocks are there in both, so the pictures are the same; a wide
+    // Feather differs a little at the layer's edges.
+    for case in &cases {
+        let [(_, ae), (_, bae)] = images(&case.name);
+        let limits = match case.name.as_str() {
+            "block_feather_4" | "block_feather_4_soft" => [0.4, 6.0],
+            "block_feather_20" | "block_feather_40" => [1.2, 10.0],
+            _ => [0.01, 1.0],
+        };
+        check(&mut failures, &format!("{} BAE and AE", case.name), block_error(&ae, &bae, 0), limits);
     }
     assert!(failures.is_empty(), "Block Dissolve: {}", failures.join("; "));
 }
