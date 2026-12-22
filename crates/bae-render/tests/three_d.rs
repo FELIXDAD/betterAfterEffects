@@ -513,7 +513,7 @@ fn depth_of_field_blurs_layers_away_from_the_focus_plane() {
         );
         camera.depth_of_field = dof;
         camera.focus_distance = zoom;
-        camera.aperture = 20.0;
+        camera.aperture = 180.0;
         comp.camera = Some(camera);
         comp.layers = vec![solid_3d(
             "a",
@@ -535,7 +535,8 @@ fn depth_of_field_blurs_layers_away_from_the_focus_plane() {
         "in focus: {}",
         soft(&sharp, 0..200)
     );
-    // Twice the focus distance: a 10 px blur (20 px aperture, half of it).
+    // Twice the focus distance: a 10 px blur (180 px aperture, a ninth of it
+    // for the lens, half of that).
     let far = render(&mut r, &comp_with(200.0, DVec3::ZERO, true));
     assert!(
         soft(&far, 0..200) >= 10,
@@ -544,9 +545,9 @@ fn depth_of_field_blurs_layers_away_from_the_focus_plane() {
     );
     let off = render(&mut r, &comp_with(200.0, DVec3::ZERO, false));
     assert!(soft(&off, 0..200) <= 4, "depth of field off");
-    // A wide aperture: a 25 px blur, gathered over a reduced copy.
+    // A wide aperture: a 50 px blur, gathered over a reduced copy.
     let mut wide = comp_with(200.0, DVec3::ZERO, true);
-    wide.camera.as_mut().unwrap().aperture = 100.0;
+    wide.camera.as_mut().unwrap().aperture = 900.0;
     let wide = render(&mut r, &wide);
     assert!(
         soft(&wide, 0..200) >= 30,
