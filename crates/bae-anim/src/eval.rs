@@ -1626,7 +1626,8 @@ fn finish_selectors(
     animators
         .iter()
         .zip(compiled)
-        .map(|(animator, compiled)| {
+        .enumerate()
+        .map(|(index, (animator, compiled))| {
             let mut selectors: Vec<EvaluatedPrim> = Vec::new();
             for (s, c) in animator.children.iter().zip(&compiled.children) {
                 let mut s = s.clone();
@@ -1642,7 +1643,14 @@ fn finish_selectors(
                         // The selectors above this one, as AE hands them in.
                         let above: Vec<(&str, Vec<[f64; 3]>)> = selectors
                             .iter()
-                            .filter_map(|a| Some((ts::mode(a), ts::unit_values(a, count)?)))
+                            .enumerate()
+                            .filter_map(|(selector, a)| {
+                                let place = ts::Place {
+                                    animator: index,
+                                    selector,
+                                };
+                                Some((ts::mode(a), ts::unit_values(a, place, count)?))
+                            })
                             .collect();
                         for i in 0..count {
                             let mut v = match selectors.first() {

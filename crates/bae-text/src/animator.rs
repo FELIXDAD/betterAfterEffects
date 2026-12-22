@@ -1,6 +1,7 @@
 //! Apply sampled AE animator groups after shaping and line breaking (AE-TXT-053..072).
 
 use bae_anim::glam::{DMat4, DVec3};
+use bae_anim::text_select::Place;
 use bae_anim::{EvaluatedPrim, TextAnchor, text_select};
 use bae_model::{PrimType, Value};
 use bae_vector::paint::{Rgba, paint_color};
@@ -167,7 +168,13 @@ fn vec2(p: &EvaluatedPrim, attr: &str, default: f64) -> Vec2 {
 /// character takes the value of its unit (character, word or line) under the
 /// selector's Based On. Tracking and rendering later walk visual order, which
 /// can differ within bidirectional lines.
-fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, values: &mut [[f64; 3]]) {
+fn select(
+    layout: &TextLayout,
+    order: &[usize],
+    s: &EvaluatedPrim,
+    place: Place,
+    values: &mut [[f64; 3]],
+) {
     let based_on = text_select::based_on(s);
     let mut count: usize = 0;
     let mut in_word = false;
@@ -196,7 +203,7 @@ fn select(layout: &TextLayout, order: &[usize], s: &EvaluatedPrim, values: &mut 
         count = layout.lines.len();
     }
     // A selector BAE cannot evaluate leaves the selection as it is.
-    let Some(unit_values) = text_select::unit_values(s, count) else {
+    let Some(unit_values) = text_select::unit_values(s, place, count) else {
         return;
     };
     let mode = text_select::mode(s);
@@ -330,9 +337,10 @@ fn axis_offsets(
     groups: &[EvaluatedPrim],
 ) -> Vec<([u8; 4], Vec<f64>)> {
     let mut out: Vec<([u8; 4], Vec<f64>)> = Vec::new();
-    for g in groups
+    for (index, g) in groups
         .iter()
         .filter(|g| g.prim_type == Some(PrimType::TEXT_ANIMATOR))
+        .enumerate()
     {
         let axes: Vec<([u8; 4], f64)> = g
             .attrs
@@ -350,7 +358,7 @@ fn axis_offsets(
         if axes.is_empty() {
             continue;
         }
-        let weights = text_weights(g, &doc.text);
+        let weights = text_weights(g, index, &doc.text);
         for (tag, value) in axes {
             let at = match out.iter().position(|(t, _)| *t == tag) {
                 Some(at) => at,
@@ -369,7 +377,7 @@ fn axis_offsets(
 
 /// Each character's selection by an animator's selectors, counted in the
 /// text itself (Unicode scalars; lines are hard lines), first component.
-fn text_weights(group: &EvaluatedPrim, text: &str) -> Vec<f64> {
+fn text_weights(group: &EvaluatedPrim, animator: usize, text: &str) -> Vec<f64> {
     let n = text.chars().count();
     let mut selectors = group
         .children
@@ -380,9 +388,10 @@ fn text_weights(group: &EvaluatedPrim, text: &str) -> Vec<f64> {
         .peek()
         .map_or(1.0, |s| text_select::initial(text_select::mode(s)));
     let mut weights = vec![[start; 3]; n];
-    for s in selectors {
+    for (selector, s) in selectors.enumerate() {
         let (units, count) = text_select::char_units(text, text_select::based_on(s));
-        let Some(values) = text_select::unit_values(s, count) else {
+        let place = Place { animator, selector };
+        let Some(values) = text_select::unit_values(s, place, count) else {
             continue;
         };
         let mode = text_select::mode(s);
@@ -404,12 +413,13 @@ fn replace_characters(
     doc: &bae_model::TextDocument,
     groups: &[EvaluatedPrim],
 ) -> Option<bae_model::TextDocument> {
-    let animators: Vec<&EvaluatedPrim> = groups
+    let animators: Vec<(usize, &EvaluatedPrim)> = groups
         .iter()
-        .filter(|g| {
-            g.prim_type == Some(PrimType::TEXT_ANIMATOR)
-                && (g.get("animator:character_offset").is_some()
-                    || g.get("animator:character_value").is_some())
+        .filter(|g| g.prim_type == Some(PrimType::TEXT_ANIMATOR))
+        .enumerate()
+        .filter(|(_, g)| {
+            g.get("animator:character_offset").is_some()
+                || g.get("animator:character_value").is_some()
         })
         .collect();
     if animators.is_empty() {
@@ -419,12 +429,12 @@ fn replace_characters(
     let mut offset = vec![0.0; chars.len()];
     let mut value: Vec<Option<u32>> = vec![None; chars.len()];
     let mut full = vec![false; chars.len()];
-    for g in animators {
+    for (index, g) in animators {
         let off = g.f64("animator:character_offset").unwrap_or(0.0);
         let val = g.f64("animator:character_value").unwrap_or(0.0);
         let full_unicode =
             token(g, "animator:character_range", "preserve_case_digits") == "full_unicode";
-        for (i, w) in text_weights(g, &doc.text).into_iter().enumerate() {
+        for (i, w) in text_weights(g, index, &doc.text).into_iter().enumerate() {
             if w == 0.0 {
                 continue;
             }
@@ -517,9 +527,10 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             blur: Vec2::ZERO,
         })
         .collect();
-    for group in groups
+    for (animator, group) in groups
         .iter()
         .filter(|p| p.prim_type == Some(PrimType::TEXT_ANIMATOR))
+        .enumerate()
     {
         let mut selectors = group
             .children
@@ -531,8 +542,9 @@ pub fn apply_animators(layout: &mut TextLayout, groups: &[EvaluatedPrim], anchor
             .peek()
             .map_or(1.0, |s| text_select::initial(text_select::mode(s)));
         let mut weights = vec![[start; 3]; order.len()];
-        for s in selectors {
-            select(layout, &order, s, &mut weights);
+        for (selector, s) in selectors.enumerate() {
+            let place = Place { animator, selector };
+            select(layout, &order, s, place, &mut weights);
         }
         let anchor = vec2(group, "animator:anchor_point", 0.0);
         let position = vec2(group, "animator:position", 0.0);
