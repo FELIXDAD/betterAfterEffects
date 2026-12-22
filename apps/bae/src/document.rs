@@ -27,6 +27,8 @@ pub(crate) use aep::AeRefused;
 mod links;
 #[cfg(test)]
 mod package_tests;
+#[cfg(test)]
+mod sync_perf;
 pub(crate) mod stored;
 pub use aep::{AeRead, AepSource};
 use std::fs;

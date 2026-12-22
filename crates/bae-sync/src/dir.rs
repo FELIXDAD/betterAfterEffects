@@ -11,7 +11,12 @@
 //! them (§4.7, [`DirTransport`]'s cleanup section below).
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+#[cfg(not(feature = "test-nas"))]
 use std::fs::{self, File, OpenOptions};
+#[cfg(feature = "test-nas")]
+mod test_fs;
+#[cfg(feature = "test-nas")]
+use test_fs::{self as fs, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
