@@ -23,6 +23,14 @@ const SMOKE_SIZE: [u32; 2] = [1280, 720];
 /// When set, the headless smoke test writes its last frame to this path (BMP), for
 /// screenshots in PRs and CI artifacts.
 const SCREENSHOT_ENV: &str = "BAE_SMOKE_SCREENSHOT";
+/// `BAE_SMOKE_SIZE=<width>x<height>`: the offscreen window's size in points.
+const SIZE_ENV: &str = "BAE_SMOKE_SIZE";
+/// `BAE_SMOKE_SCALE=1.5`: the display scale the UI is drawn at.
+const SCALE_ENV: &str = "BAE_SMOKE_SCALE";
+/// `BAE_SMOKE_PANELS=<panel>@<width>x<height>[,…]`: draw these panels side by
+/// side, each at its own size, instead of the workbench (screenshots of a
+/// panel's layout at several widths).
+const PANELS_ENV: &str = "BAE_SMOKE_PANELS";
 
 /// Runs headless mode.
 pub fn run(app: &mut App, global: &GlobalOptions) -> ExitCode {
@@ -113,22 +121,18 @@ fn render_offscreen(
     frames: u32,
     project: Option<&std::path::Path>,
 ) -> anyhow::Result<String> {
-    // `BAE_SMOKE_SCALE=2`: render at 2× (Retina-like screenshots).
-    let scale: u32 = std::env::var("BAE_SMOKE_SCALE")
+    let scale: f32 = std::env::var(SCALE_ENV)
         .ok()
         .and_then(|s| s.parse().ok())
-        .filter(|s| (1..=3).contains(s))
-        .unwrap_or(1);
-    // `BAE_SMOKE_SIZE=<w>x<h>`: the window in points (default 1280x720), e.g.
-    // 1920x1080 with `BAE_SMOKE_SCALE=2` for a 3840x2160 screenshot.
-    let size: [u32; 2] = std::env::var("BAE_SMOKE_SIZE")
+        .filter(|s| (0.5..=4.0).contains(s))
+        .unwrap_or(1.0);
+    let points = std::env::var(SIZE_ENV)
         .ok()
-        .and_then(|s| {
-            let (w, h) = s.split_once('x')?;
-            Some([w.parse().ok()?, h.parse().ok()?])
-        })
-        .unwrap_or(SMOKE_SIZE);
-    let [width, height] = size.map(|v| v * scale);
+        .and_then(|s| parse_size(&s))
+        .unwrap_or(SMOKE_SIZE.map(|v| v as f32));
+    let size = points.map(|v| (v * scale).round().max(1.0) as u32);
+    let [width, height] = size;
+    let sheet = parse_panels(&std::env::var(PANELS_ENV).unwrap_or_default());
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let target = gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("bae.smoke-test"),
@@ -185,8 +189,8 @@ fn render_offscreen(
         bae_ui_motion::demo::open(app.resources(), document.stage());
     }
     let mut status = StatusInfo {
-        size_px: [width, height],
-        pixels_per_point: scale as f32,
+        size_px: size,
+        pixels_per_point: scale,
         ..StatusInfo::default()
     };
 
@@ -194,25 +198,32 @@ fn render_offscreen(
     let start = Instant::now();
     for frame in 0..frames {
         let frame_start = Instant::now();
-        let mut input = egui::RawInput {
+        let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(size[0] as f32, size[1] as f32),
+                egui::Vec2::from(points),
             )),
+            viewports: std::iter::once((
+                egui::ViewportId::ROOT,
+                egui::ViewportInfo {
+                    native_pixels_per_point: Some(scale),
+                    ..Default::default()
+                },
+            ))
+            .collect(),
             time: Some(start.elapsed().as_secs_f64()),
             max_texture_side: Some(gpu.limits().max_texture_dimension_2d as usize),
             events: smoke_pointer(&pointer, frame),
             ..Default::default()
         };
-        if scale > 1
-            && let Some(viewport) = input.viewports.get_mut(&egui::ViewportId::ROOT)
-        {
-            viewport.native_pixels_per_point = Some(scale as f32);
-        }
         let mut invocations = Vec::new();
         let resources = app.resources();
         let output = egui_ctx.run_ui(input, |ui| {
-            invocations = workspace.ui(ui, &status, &document, resources);
+            invocations = if sheet.is_empty() {
+                workspace.ui(ui, &status, &document, resources)
+            } else {
+                workspace.panel_sheet(ui, &sheet, &document, resources)
+            };
         });
         // `BAE_SMOKE_INVOKE=<action>[,<action>…][|<action>…]`: run actions after
         // the first frame (screenshots of dialogs, e.g.
@@ -343,7 +354,7 @@ fn render_offscreen(
                 pixels_per_point: output.pixels_per_point,
             },
             &view,
-            [width, height],
+            size,
             background,
         );
         gpu.poll();
@@ -413,6 +424,22 @@ pub fn recovery_dir(app: &App) -> std::path::PathBuf {
     app.resource::<bae_platform::AppDirs>()
         .map(|d| d.data.join("Crash Recovery"))
         .unwrap_or_else(std::env::temp_dir)
+}
+
+/// `300x420` as a width and a height.
+fn parse_size(text: &str) -> Option<[f32; 2]> {
+    let (w, h) = text.trim().split_once('x')?;
+    Some([w.parse().ok()?, h.parse().ok()?])
+}
+
+/// [`PANELS_ENV`]'s panels with their sizes.
+fn parse_panels(text: &str) -> Vec<(bae_ui::PanelId, egui::Vec2)> {
+    text.split(',')
+        .filter_map(|p| {
+            let (id, size) = p.trim().split_once('@')?;
+            Some((bae_ui::PanelId::new(id), parse_size(size)?.into()))
+        })
+        .collect()
 }
 
 /// `a,b{"x":1,"y":2},c` → `a`, `b{"x":1,"y":2}`, `c`: commas inside JSON

@@ -111,6 +111,7 @@
     "FirstFrame": "bae/FirstFrame.svg",
     "PrevFrame": "bae/PrevFrame.svg",
     "Play": "bae/Play.svg",
+    "PlayBackward": "bae/PlayBackward.svg",
     "Pause": "bae/Pause.svg",
     "NextFrame": "bae/NextFrame.svg",
     "LastFrame": "bae/LastFrame.svg",

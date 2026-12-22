@@ -701,6 +701,46 @@ impl Workspace {
         out
     }
 
+    /// `panels` side by side on black, each `size` large, wrapped at the
+    /// window's right edge: the headless mode's screenshots of panel layouts.
+    pub fn panel_sheet(
+        &mut self,
+        ui: &mut egui::Ui,
+        panels: &[(bae_ui::PanelId, egui::Vec2)],
+        doc: &Document,
+        resources: &Resources,
+    ) -> Vec<Invocation> {
+        const GAP: f32 = 4.0;
+        let title = doc.title();
+        let cx = WorkbenchContext {
+            stage: doc.stage(),
+            author: doc.author(),
+            resources,
+            title: &title,
+            dirty: doc.is_dirty(),
+        };
+        let screen = ui.ctx().viewport_rect();
+        ui.painter()
+            .rect_filled(screen, 0.0, bae_ui::theme::color::APP_BG);
+        let (mut at, mut row) = (screen.min, 0.0_f32);
+        let mut out = Vec::new();
+        for (i, (panel, size)) in panels.iter().enumerate() {
+            if at.x > screen.left() && at.x + size.x > screen.right() {
+                at = egui::pos2(screen.left(), at.y + row + GAP);
+                row = 0.0;
+            }
+            let rect = egui::Rect::from_min_size(at, *size);
+            ui.painter()
+                .rect_filled(rect, 0.0, bae_ui::theme::color::PANEL);
+            let mut child = ui.new_child(egui::UiBuilder::new().id_salt(i).max_rect(rect));
+            child.set_clip_rect(rect);
+            out.extend(self.workbench.present_panel(&mut child, &cx, panel.clone()));
+            at.x += size.x + GAP;
+            row = row.max(size.y);
+        }
+        out
+    }
+
     fn frame_ui(
         &mut self,
         ui: &mut egui::Ui,

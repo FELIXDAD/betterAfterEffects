@@ -671,6 +671,14 @@ pub fn checkbox(ui: &mut Ui, checked: &mut bool, label: &str) -> Response {
     checkbox_spaced(ui, checked, label, Toggle::GAP)
 }
 
+/// The width of a [`checkbox`] with this label.
+pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), theme::body(), color::TEXT);
+    Toggle::BOX + Toggle::GAP + galley.size().x
+}
+
 /// [`checkbox`] with its label `gap` pt after the box (AE's Effect Controls
 /// puts a checkbox parameter's name 4 pt after it).
 pub fn checkbox_spaced(ui: &mut Ui, checked: &mut bool, label: &str, gap: f32) -> Response {
@@ -801,11 +809,25 @@ impl Toggle {
     }
 }
 
+/// AE 26's labels, values and glyphs of a disabled control.
+pub const DISABLED_INK: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 /// AE 26.2's disabled value (a row another parameter greys in Effect Controls).
-const NUMBER_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
+const NUMBER_DISABLED: Color32 = DISABLED_INK;
+
+/// The painter of `ui` without egui's fading of disabled controls: AE draws a
+/// disabled control in its own colors instead of fading it.
+pub fn unfaded(ui: &Ui) -> egui::Painter {
+    let mut p = ui.painter().clone();
+    if !ui.is_enabled() {
+        // Only the fading of the disabled: a window may be fading in.
+        let faded = p.opacity() / ui.visuals().disabled_alpha();
+        p.set_opacity(faded.min(1.0));
+    }
+    p
+}
 
 /// AE 26's checkbox ring and label while disabled, and its ring while hovered.
-const TOGGLE_DISABLED: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
+const TOGGLE_DISABLED: Color32 = DISABLED_INK;
 const TOGGLE_HOVER: Color32 = Color32::from_rgb(0xd0, 0xd0, 0xd0);
 
 /// On/off switch with a label (AE 26's Preferences > Appearance >
@@ -855,10 +877,12 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
 
 /// AE 26's dropdown well (Accessibility Color Contrast off): #0e0e0e with a
 /// 1 pt #303030 border (#8d8d8d with the contrast on), its value and chevron in
-/// body text color. Paints the well; returns the color for the value and the
+/// body text color; all #303030 while disabled, its value #6a6a6a. Paints the well; returns the color for the value and the
 /// chevron. Every dropdown-like field draws through this.
 pub fn field_frame(p: &egui::Painter, rect: Rect, hovered: bool, enabled: bool) -> Color32 {
-    let fill = if hovered && enabled {
+    let fill = if !enabled {
+        color::FIELD_BORDER
+    } else if hovered {
         color::FIELD_HOVER
     } else {
         color::FIELD
@@ -871,7 +895,7 @@ pub fn field_frame(p: &egui::Painter, rect: Rect, hovered: bool, enabled: bool) 
         egui::StrokeKind::Inside,
     );
     match (enabled, hovered) {
-        (false, _) => color::TEXT_DISABLED,
+        (false, _) => DISABLED_INK,
         (true, true) => color::TEXT_STRONG,
         (true, false) => color::TEXT,
     }
@@ -1068,6 +1092,19 @@ pub fn menu_dropdown<S: AsRef<str>>(
     width: f32,
     label: &str,
 ) -> Option<usize> {
+    list_dropdown(ui, id, current, None, items, width, label)
+}
+
+/// [`menu_dropdown`] with the item it shows, `selected`, marked in its menu.
+pub fn list_dropdown<S: AsRef<str>>(
+    ui: &mut Ui,
+    id: Id,
+    current: &str,
+    selected: Option<usize>,
+    items: &[Option<S>],
+    width: f32,
+    label: &str,
+) -> Option<usize> {
     crate::read_only::lockable(ui, |ui| {
         let resp = dropdown_field(ui, width, current, label);
         let mut picked = None;
@@ -1076,7 +1113,7 @@ pub fn menu_dropdown<S: AsRef<str>>(
             .id(id)
             .width(width.max(DROPDOWN_MENU_WIDTH))
             .show(|ui| {
-                let lines = || crate::native_menu::list(items, None);
+                let lines = || crate::native_menu::list(items, selected);
                 match crate::native_menu::instead_of_popup(ui, id, below, lines) {
                     crate::native_menu::Outcome::Draw => {}
                     outcome => {
@@ -1087,7 +1124,12 @@ pub fn menu_dropdown<S: AsRef<str>>(
                 for (i, item) in items.iter().enumerate() {
                     match item {
                         Some(text) => {
-                            if ui.button(text.as_ref()).clicked() {
+                            let clicked = if selected.is_some() {
+                                ui.selectable_label(selected == Some(i), text.as_ref())
+                            } else {
+                                ui.button(text.as_ref())
+                            };
+                            if clicked.clicked() {
                                 picked = Some(i);
                             }
                         }
@@ -1102,26 +1144,39 @@ pub fn menu_dropdown<S: AsRef<str>>(
 }
 
 /// AE's closed dropdown: the field box with `text` and a chevron, 18 points
-/// tall.
+/// tall, or as tall as the other controls where `ui` makes them taller (a
+/// form's rows).
 fn dropdown_field(ui: &mut Ui, width: f32, text: &str, label: &str) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 18.0), Sense::click());
+    let height = ui.spacing().interact_size.y.clamp(18.0, 24.0);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
     let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, text);
     if ui.is_rect_visible(rect) {
-        let p = ui.painter();
+        let p = &unfaded(ui);
         let ink = field_frame(p, rect, resp.hovered(), ui.is_enabled());
-        p.with_clip_rect(rect.shrink2(vec2(4.0, 0.0)).with_max_x(rect.right() - 18.0))
-            .text(
-                pos2(rect.left() + 7.0, rect.center().y),
-                Align2::LEFT_CENTER,
-                text,
-                theme::body(),
-                ink,
-            );
-        let chev = Rect::from_center_size(
-            pos2(rect.right() - 10.0, rect.center().y),
-            Vec2::splat(12.0),
+        // AE's insets; the compact field keeps the room for its text.
+        let (text_x, arrow_x) = if height > 18.0 {
+            (9.0, 14.0)
+        } else {
+            (7.0, 10.0)
+        };
+        p.with_clip_rect(
+            rect.shrink2(vec2(4.0, 0.0))
+                .with_max_x(rect.right() - arrow_x - 8.0),
+        )
+        .text(
+            pos2(rect.left() + text_x, rect.center().y),
+            Align2::LEFT_CENTER,
+            text,
+            theme::body(),
+            ink,
         );
-        icons::paint(p, chev, Icon::ChevronDown, ink);
+        let at = pos2(rect.right() - arrow_x, rect.center().y);
+        if height > 18.0 {
+            crate::dialog::chevron(p, at, ink);
+        } else {
+            let chev = Rect::from_center_size(at, Vec2::splat(12.0));
+            icons::paint(p, chev, Icon::ChevronDown, ink);
+        }
     }
     resp
 }

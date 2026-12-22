@@ -141,6 +141,8 @@ pub enum Icon {
     FirstFrame,
     PrevFrame,
     Play,
+    /// The Tracker's Analyze Backward: Play mirrored.
+    PlayBackward,
     Pause,
     NextFrame,
     LastFrame,
@@ -326,6 +328,7 @@ impl Icon {
         Icon::FirstFrame,
         Icon::PrevFrame,
         Icon::Play,
+        Icon::PlayBackward,
         Icon::Pause,
         Icon::NextFrame,
         Icon::LastFrame,
