@@ -8,12 +8,6 @@ use std::sync::Arc;
 
 const UNIFORM_SIZE: u32 = 160;
 const SOURCE: &str = bae_gpu::wgsl!("spatial.wgsl");
-const PIXEL: &str = bae_gpu::wgsl!("pixel.wgsl");
-/// Glow's two ends, run inside its blur.
-pub(super) const GLOW: blur::Pixels = blur::Pixels {
-    name: "bae.effects/glow",
-    wgsl: &[PIXEL, bae_gpu::wgsl!("glow.wgsl")],
-};
 const ENTRIES: &[&str] = &[
     "matte_choke",
     "directional",
@@ -24,6 +18,8 @@ const ENTRIES: &[&str] = &[
     "mosaic_output",
     "unsharp",
     "shadow",
+    "glow_extract",
+    "glow_composite",
     "emboss",
     "cartoon_smooth",
     "cartoon_fill",
@@ -97,7 +93,6 @@ fn pipeline(
             label: "bae.effects.spatial",
             wgsl: [
                 SOURCE,
-                PIXEL,
                 crate::categories::noise_grain::LATTICE,
                 bae_gpu::wgsl!("stylize/stylize.wgsl"),
                 if filtered { FILTERED } else { UNFILTERED },
@@ -115,7 +110,7 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
     for &entry in ENTRIES {
         pipeline(rt, format, entry, filterable(rt, format))?;
     }
-    blur::prewarm_between(rt, format, &GLOW)
+    Ok(())
 }
 
 pub(crate) fn dispatch(

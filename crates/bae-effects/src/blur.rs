@@ -21,7 +21,7 @@
 use std::sync::Arc;
 
 use bae_gpu::wgpu;
-use bae_render::{GpuImage, IRect, ImageAlpha, RenderError};
+use bae_render::{GpuImage, IRect, RenderError};
 
 use crate::gpu::{
     self, Binding, Kernel, KernelKey, KernelSource, Resource, Runtime, UniformWriter,
@@ -29,18 +29,17 @@ use crate::gpu::{
 use crate::target::EffectTarget;
 
 const SOURCE: &str = bae_gpu::wgsl!("shaders/blur.wgsl");
-const PARAMS_SIZE: u32 = 96 + 27 * 16 + 32 + ARGS * 16;
-/// `args` of [`Pixels`].
-const ARGS: u32 = 5;
+const PARAMS_SIZE: u32 = 96 + 25 * 16;
 /// Direct (full-resolution) passes up to this σ, pyramid above.
 pub const DIRECT_MAX_SIGMA: f64 = 6.0;
-/// `conv_line` tile: outputs along the axis, 8 to an invocation.
+/// `conv_line` tile: outputs along the axis × lines across it.
 const TILE_ALONG: u32 = 128;
+const TILE_ACROSS: u32 = 4;
 /// Box blurs with more taps per side run as `box_line` (running sums).
 const BOX_TAPS: i32 = 24;
 /// Index of offset 0 in the symmetric weight table (`WPAD` in blur.wgsl):
 /// `conv_line` takes up to 44 taps per side (`MAX_TAPS` there).
-const WPAD: usize = 52;
+const WPAD: usize = 48;
 
 /// Kernel radius (taps per side) for σ, as AE: taps with |x| ≤ 3σ (AE 26
 /// impulse responses end there; σ < 1/3 leaves the image unchanged).
@@ -187,120 +186,35 @@ pub enum Edge {
     Inside,
 }
 
-/// What an effect does to every pixel around its blur: WGSL that defines
-/// `first` and `last` (see blur.wgsl), run inside the plan's first and last
-/// step ([`Plan::encode_between`]) instead of in passes of its own.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Pixels {
-    /// Kernel cache owner.
-    pub name: &'static str,
-    pub wgsl: &'static [&'static str],
-}
-
-/// `Cached` in blur.wgsl: a texel of an RGBA16F image as it is there, in half
-/// the memory (the tap loop is as fast as that is read); any other in full.
-const HALF_CACHE: &str = "
-alias Cached = vec2<u32>;
-fn cached(c: vec4<f32>) -> Cached { return vec2(pack2x16float(c.xy), pack2x16float(c.zw)); }
-fn uncached(c: Cached) -> vec4<f32> { return vec4(unpack2x16float(c.x), unpack2x16float(c.y)); }
-";
-const FULL_CACHE: &str = "
-alias Cached = vec4<f32>;
-fn cached(c: vec4<f32>) -> Cached { return c; }
-fn uncached(c: Cached) -> vec4<f32> { return c; }
-";
-/// Lines across a `conv_line` tile: what fits WebGPU's 16 KiB of workgroup
-/// memory.
-fn lines(format: wgpu::TextureFormat) -> u32 {
-    match format {
-        wgpu::TextureFormat::Rgba16Float => 8,
-        _ => 4,
-    }
-}
-
-/// The ends of a plain blur.
-const PLAIN: &str = "
-fn first(c: vec4<f32>) -> vec4<f32> { return c; }
-fn last(p: vec2<i32>, c: vec4<f32>) -> vec4<f32> { return c; }
-";
-/// The blur's input, for `last`, and what it returns below 32 bpc.
-const ORIGINAL: &str = "
-@group(0) @binding(3) var original: texture_2d<f32>;
-fn original_at(p: vec2<i32>) -> vec4<f32> {
-    if any(p < u.original_rect.xy) || any(p >= u.original_rect.zw) { return vec4<f32>(0.0); }
-    return premultiplied(textureLoad(original, p - u.original_origin, 0), u.original_alpha);
-}
-fn in_range(c: vec4<f32>, float: bool) -> vec4<f32> {
-    if float { return c; }
-    let a = saturate(c.a);
-    return vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(a)), a);
-}
-";
-
-/// `ends`: the effect around the blur, and whether the step is the plan's
-/// first and last one.
 fn kernel(
     rt: &Runtime,
     format: wgpu::TextureFormat,
     entry: &'static str,
-    ends: Option<(&Pixels, bool, bool)>,
 ) -> Result<Arc<Kernel>, RenderError> {
-    let ends = ends.filter(|(_, first, last)| *first || *last);
     let fmt = format_name(format)?;
     let key = KernelKey {
-        owner: Arc::from(match ends {
-            Some((pixels, ..)) => pixels.name,
-            None => "bae.effects/blur",
-        }),
+        owner: Arc::from("bae.effects/blur"),
         entry: Arc::from(entry),
-        variant: match ends {
-            Some((_, first, last)) => gpu::hash_key(&(format, first, last)),
-            None => gpu::format_key(format),
-        },
+        variant: crate::gpu::format_key(format),
     };
     let workgroup = match entry {
-        "conv_line" => [TILE_ALONG / 8, lines(format), 1],
+        "conv_line" => [32, TILE_ACROSS, 1],
         "box_line" => [64, 1, 1],
         _ => [8, 8, 1],
     };
     rt.kernel(&key, || {
-        let mut wgsl = SOURCE.replace("WORKING_FORMAT", fmt);
-        wgsl += &format!("const LINES: i32 = {};\n", lines(format));
-        wgsl += match format {
-            wgpu::TextureFormat::Rgba16Float => HALF_CACHE,
-            _ => FULL_CACHE,
-        };
-        let mut bindings = vec![
-            (0, Binding::Uniform(PARAMS_SIZE)),
-            (1, Binding::Texture),
-            (2, Binding::Storage(format)),
-        ];
-        match ends {
-            Some((pixels, first, last)) => {
-                wgsl += &format!("const FIRST: bool = {first};\nconst LAST: bool = {last};\n");
-                wgsl += ORIGINAL;
-                pixels.wgsl.iter().for_each(|part| wgsl += part);
-                bindings.push((3, Binding::Texture));
-            }
-            None => wgsl += PLAIN,
-        }
         Ok(KernelSource {
             label: "bae.effects.blur",
-            wgsl,
+            wgsl: SOURCE.replace("WORKING_FORMAT", fmt),
             entry,
-            bindings,
+            bindings: vec![
+                (0, Binding::Uniform(PARAMS_SIZE)),
+                (1, Binding::Texture),
+                (2, Binding::Storage(format)),
+            ],
             workgroup,
         })
     })
-}
-
-/// `source_alpha` in blur.wgsl.
-fn alpha_mode(alpha: ImageAlpha) -> u32 {
-    match alpha {
-        ImageAlpha::Premultiplied => 0,
-        ImageAlpha::Straight => 1,
-        ImageAlpha::Opaque => 2,
-    }
 }
 
 /// WGSL storage format name of a working format.
@@ -332,6 +246,7 @@ struct Step {
     /// [`Edge::Inside`] (box passes).
     inside: bool,
     radius: i32,
+    sigma: f32,
     frac: f32,
     seg: i32,
     /// Power applied to the straight colour of what the step reads / writes
@@ -362,6 +277,7 @@ impl Step {
             clamp: false,
             inside: false,
             radius: 0,
+            sigma: 1.0,
             frac: 0.0,
             seg: 1,
             load_gamma: 1.0,
@@ -384,6 +300,7 @@ impl Step {
         let mut s = Self::new("conv_line", src, dst, src_rect, dst_rect);
         s.axis = axis;
         s.radius = r;
+        s.sigma = sigma as f32;
         s.weights = shape.weights(sigma, r);
         s
     }
@@ -391,9 +308,6 @@ impl Step {
 
 /// Normalised Gaussian weights for offsets 0..=r (the kernel spans -r..=r).
 pub fn gaussian_weights(sigma: f64, r: i32) -> Vec<f32> {
-    if r == 0 {
-        return vec![1.0];
-    }
     let w: Vec<f64> = (0..=r)
         .map(|k| (-f64::from(k * k) / (2.0 * sigma * sigma)).exp())
         .collect();
@@ -641,7 +555,7 @@ pub(crate) fn reduce_level(
         output,
         read: r,
     }
-    .encode(target, input)
+    .encode_steps(target, input)
 }
 
 fn plan_direct(shape: Shape, input: IRect, sigma: [f64; 2], clamp: bool, output: IRect) -> Plan {
@@ -853,31 +767,14 @@ impl Plan {
         self
     }
 
-    /// Records the plan: reads `input` (whatever its alpha, where it sits in
-    /// its texture), allocates the intermediates and the output (a
-    /// premultiplied working image covering `self.output`).
+    /// Records the plan: reads `input`, allocates the intermediates and the
+    /// output (a working image covering `self.output`).
     pub fn encode(
         &self,
         target: &mut dyn EffectTarget,
         input: &GpuImage,
     ) -> Result<GpuImage, RenderError> {
-        self.encode_steps(target, input, None)
-    }
-
-    /// [`Self::encode`] with `pixels` run on what it reads and on what it
-    /// writes (also when there is nothing to blur).
-    pub(crate) fn encode_between(
-        mut self,
-        target: &mut dyn EffectTarget,
-        input: &GpuImage,
-        pixels: &Pixels,
-        args: &[[f32; 4]],
-    ) -> Result<GpuImage, RenderError> {
-        if self.steps.is_empty() {
-            let still = Step::conv(Shape::Gaussian, 0, None, input.rect, self.output, 0, 0.0);
-            self.steps.push(still);
-        }
-        self.encode_steps(target, input, Some((pixels, args)))
+        self.encode_steps(target, input)
     }
 
     /// Encodes in the input texel grid and leaves the final bilinear upsample
@@ -890,13 +787,13 @@ impl Plan {
     ) -> Result<GpuImage, RenderError> {
         let last = self.steps.last().unwrap();
         if last.entry != "upsample" || last.factor[0] != last.factor[1] {
-            return self.encode_steps(target, input, None);
+            return self.encode_steps(target, input);
         }
         let step = self.steps.pop().unwrap();
         self.images.pop();
         self.output = step.src_rect;
         self.steps.last_mut().unwrap().dst = None;
-        let mut image = self.encode_steps(target, input, None)?;
+        let mut image = self.encode_steps(target, input)?;
         let [x, y] = step.base;
         let factor = step.factor[0];
         image.rect = IRect::new(
@@ -913,7 +810,6 @@ impl Plan {
         &self,
         target: &mut dyn EffectTarget,
         input: &GpuImage,
-        ends: Option<(&Pixels, &[[f32; 4]])>,
     ) -> Result<GpuImage, RenderError> {
         let rt = gpu::runtime(target.gpu());
         let format = target.format();
@@ -926,11 +822,9 @@ impl Plan {
             images.push(target.allocate(*rect, 1.0)?);
         }
         let output = target.allocate(self.output, scale)?;
-        let args = ends.map_or(&[][..], |(_, args)| args);
         let mut prepared = Vec::with_capacity(self.steps.len());
         for s in &self.steps {
-            let ends = ends.map(|(pixels, _)| (pixels, s.src == 0, s.dst.is_none()));
-            let k = kernel(&rt, format, s.entry, ends)?;
+            let k = kernel(&rt, format, s.entry)?;
             let src = if s.src == 0 {
                 input
             } else {
@@ -943,13 +837,14 @@ impl Plan {
             let mut w = UniformWriter::with_size(PARAMS_SIZE as usize);
             w.i32s(0, &rect4(s.src_rect))
                 .i32s(16, &rect4(s.dst_rect))
-                .i32s(32, &texture_origin(src))
+                .i32s(32, &[src.rect.x0, src.rect.y0])
                 .i32s(40, &[dst.rect.x0, dst.rect.y0])
                 .i32s(48, &s.base)
                 .i32s(56, &s.factor)
                 .u32(64, s.axis)
                 .u32(68, if s.inside { 2 } else { u32::from(s.clamp) })
                 .i32(72, s.radius)
+                .f32(76, s.sigma.max(1e-6))
                 .f32(80, s.frac)
                 .i32(84, s.seg)
                 .f32(88, s.load_gamma)
@@ -959,32 +854,20 @@ impl Plan {
                 w.f32(96 + 4 * (WPAD + d), *x);
                 w.f32(96 + 4 * (WPAD - d), *x);
             }
-            w.u32(528, alpha_mode(src.alpha))
-                .u32(532, alpha_mode(input.alpha))
-                .i32s(536, &texture_origin(input))
-                .i32s(544, &rect4(input.rect));
-            for (i, row) in args.iter().enumerate() {
-                for (j, v) in row.iter().enumerate() {
-                    w.f32(560 + i * 16 + j * 4, *v);
-                }
-            }
             let offset = gpu::push_uniform(&rt, &w);
-            let resources = [
-                Resource::Uniform,
-                Resource::View(&src.view),
-                Resource::View(&dst.view),
-                Resource::View(&input.view),
-            ];
-            let group = rt.bind_group(&k, &resources[..k.bindings.len()]);
+            let group = rt.bind_group(
+                &k,
+                &[
+                    Resource::Uniform,
+                    Resource::View(&src.view),
+                    Resource::View(&dst.view),
+                ],
+            );
             let [w, h] = s.dst_rect.size();
             let groups = match s.entry {
                 "conv_line" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
-                    [
-                        along.div_ceil(TILE_ALONG),
-                        across.div_ceil(lines(format)),
-                        1,
-                    ]
+                    [along.div_ceil(TILE_ALONG), across.div_ceil(TILE_ACROSS), 1]
                 }
                 "box_line" => {
                     let (along, across) = if s.axis == 0 { (w, h) } else { (h, w) };
@@ -1026,12 +909,6 @@ impl Plan {
     }
 }
 
-/// The image pixel at texel (0, 0) of `image`'s texture.
-fn texture_origin(image: &GpuImage) -> [i32; 2] {
-    let [x, y] = image.origin.map(|v| v as i32);
-    [image.rect.x0 - x, image.rect.y0 - y]
-}
-
 fn rect4(r: IRect) -> [i32; 4] {
     [r.x0, r.y0, r.x1, r.y1]
 }
@@ -1039,25 +916,7 @@ fn rect4(r: IRect) -> [i32; 4] {
 /// Prewarms the blur kernels for `format`.
 pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     for entry in ["conv_line", "downsample", "upsample", "box_line"] {
-        kernel(rt, format, entry, None)?;
-    }
-    Ok(())
-}
-
-/// Prewarms the Gaussian's kernels with `pixels` around it.
-pub(crate) fn prewarm_between(
-    rt: &Runtime,
-    format: wgpu::TextureFormat,
-    pixels: &Pixels,
-) -> Result<(), RenderError> {
-    for (entry, first, last) in [
-        ("conv_line", true, false),
-        ("conv_line", false, true),
-        ("conv_line", true, true),
-        ("downsample", true, false),
-        ("upsample", false, true),
-    ] {
-        kernel(rt, format, entry, Some((pixels, first, last)))?;
+        kernel(rt, format, entry)?;
     }
     Ok(())
 }

@@ -13,13 +13,6 @@
 // the straight colour of what it reads to `load_gamma`, the last step writes
 // its result raised to `store_gamma` (AE's Gaussian Blur blurs in linear light
 // in non-linear projects).
-//
-// What an effect does to every pixel before and after its blur runs inside
-// the first and the last step (`Pixels` in blur.rs), not in passes of its own: a
-// full-resolution pass is bound by memory bandwidth, whatever it computes.
-// `first` takes the premultiplied source texel, `last` the blurred one at `p`
-// and may read the unblurred source there (`original_at`). The code that comes
-// after this file defines both.
 
 @group(0) @binding(0) var<uniform> u: Params;
 @group(0) @binding(1) var src: texture_2d<f32>;
@@ -36,7 +29,7 @@ struct Params {
     axis: u32,
     clamp_mode: u32,
     radius: i32,
-    _unused: u32,
+    sigma: f32,
     // Box blur: fractional weight of the outermost taps, run length per thread.
     frac: f32,
     seg: i32,
@@ -44,25 +37,8 @@ struct Params {
     store_gamma: f32,
     // conv_line: normalised weights by offset, symmetric and zero padded:
     // weights[WPAD + d] for d in -WPAD..=WPAD (0 where |d| > radius).
-    // `weights` is read as a flat f32 table of 108 entries.
-    weights: array<vec4<f32>, 27>,
-    // Colour of `src` and of `original`: 0 = premultiplied, 1 = straight,
-    // 2 = opaque (alpha is 1 whatever the texture holds).
-    source_alpha: u32,
-    original_alpha: u32,
-    original_origin: vec2<i32>,
-    original_rect: vec4<i32>,
-    args: array<vec4<f32>, 5>,
-}
-
-fn premultiplied(c: vec4<f32>, alpha: u32) -> vec4<f32> {
-    if (alpha == 1u) {
-        return vec4<f32>(c.rgb * c.a, c.a);
-    }
-    if (alpha == 2u) {
-        return vec4<f32>(c.rgb, 1.0);
-    }
-    return c;
+    // `weights` is read as a flat f32 table of 100 entries.
+    weights: array<vec4<f32>, 25>,
 }
 
 // Premultiplied colour with its straight colour raised to `g` (sign kept).
@@ -76,8 +52,7 @@ fn regamma(c: vec4<f32>, g: f32) -> vec4<f32> {
 
 // Source texel `q` (texture coordinates), in the working light.
 fn texel(q: vec2<i32>) -> vec4<f32> {
-    let c = premultiplied(textureLoad(src, q, 0), u.source_alpha);
-    return regamma(first(c), u.load_gamma);
+    return regamma(textureLoad(src, q, 0), u.load_gamma);
 }
 
 fn load_src(p: vec2<i32>) -> vec4<f32> {
@@ -122,7 +97,7 @@ fn store_dst(p: vec2<i32>, c: vec4<f32>) {
     if (u.store_gamma != 1.0) {
         v = vec4<f32>(max(c.rgb, vec3<f32>(0.0)), c.a);
     }
-    textureStore(dst, p - u.dst_origin, last(p, regamma(v, u.store_gamma)));
+    textureStore(dst, p - u.dst_origin, regamma(v, u.store_gamma));
 }
 
 fn axis_step() -> vec2<i32> {
@@ -131,36 +106,24 @@ fn axis_step() -> vec2<i32> {
 
 // ---- Separable convolution along one axis (Gaussian, or box up to MAX_TAPS) --
 //
-// A workgroup computes a tile of TA outputs along the axis × LINES lines across
+// A workgroup computes a tile of TA outputs along the axis × TC lines across
 // it; the TA + 2R source texels of each line are loaded once into workgroup
-// memory (`Cached`: at the precision of the working format, blur.rs). Each
-// invocation computes OUT consecutive outputs, so every cached texel read feeds
-// OUT accumulators: the tap loop is bound by workgroup-memory reads. Weights
-// (normalised) come from the uniform and are laid out symmetrically, zero
-// padded, so the loop has no branches.
+// memory. Each invocation computes OUT consecutive outputs, so every cached
+// texel read feeds OUT accumulators (the tap loop is bound by workgroup-memory
+// reads otherwise). Weights (normalised) come from the uniform and are laid
+// out symmetrically, zero padded, so the loop has no branches.
 
-const OUT: i32 = 8;
-const TA: i32 = 128; // ALONG invocations × OUT
-const ALONG: i32 = 16;
+const OUT: i32 = 4;
+const TA: i32 = 128; // 32 invocations × OUT
+const TC: i32 = 4;
 const MAX_TAPS: i32 = 44;
 const LINE: i32 = 216; // TA + 2 * MAX_TAPS
-const WPAD: i32 = 52;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
+const WPAD: i32 = 48;  // MAX_TAPS + OUT: offset of tap 0 in line_weights
 
-var<workgroup> line_cache: array<Cached, LINES * LINE>;
-var<workgroup> line_weights: array<f32, 108>;   // 2 * WPAD + 1, rounded up
+var<workgroup> line_cache: array<vec4<f32>, 864>; // TC * LINE
+var<workgroup> line_weights: array<f32, 100>;     // 2 * WPAD + 1, rounded up
 
-fn emit(p: vec2<i32>, c: vec4<f32>, r: i32) {
-    if (any(p >= u.dst_rect.zw)) {
-        return;
-    }
-    if (u.clamp_mode == 2u) {
-        store_dst(p, c / inside_weight(p, r));
-        return;
-    }
-    store_dst(p, c);
-}
-
-@compute @workgroup_size(ALONG, LINES, 1)
+@compute @workgroup_size(32, 4, 1)
 fn conv_line(
     @builtin(workgroup_id) wg: vec3<u32>,
     @builtin(local_invocation_id) lid: vec3<u32>,
@@ -169,7 +132,7 @@ fn conv_line(
     let la = i32(lid.x);
     let lc = i32(lid.y);
     let along0 = i32(wg.x) * TA;
-    let across = i32(wg.y) * LINES + lc;
+    let across = i32(wg.y) * TC + lc;
     var origin: vec2<i32>;
     var step: vec2<i32>;
     if (u.axis == 0u) {
@@ -180,63 +143,56 @@ fn conv_line(
         step = vec2<i32>(0, 1);
     }
     let row = lc * LINE;
-    for (var k = la; k < TA + 2 * r; k = k + ALONG) {
-        line_cache[row + k] = cached(load_src(origin + step * (k - r)));
+    for (var k = la; k < TA + 2 * r; k = k + 32) {
+        line_cache[row + k] = load_src(origin + step * (k - r));
     }
     // The symmetric weight table into workgroup memory (read as a broadcast in
     // the tap loop; reading it from the uniform with a computed index is slower).
-    for (var i = lc * ALONG + la; i < 108; i = i + LINES * ALONG) {
-        line_weights[i] = u.weights[i / 4][i % 4];
+    let li = lc * 32 + la;
+    if (li < 100) {
+        line_weights[li] = u.weights[li / 4][li % 4];
     }
     workgroupBarrier();
-    let a0 = la * OUT;
-    let p = origin + step * a0;
     // Outputs a0 .. a0 + OUT - 1; output j reads cache entries base + j .. base + j + 2r.
+    let a0 = la * OUT;
     let base = row + a0;
     var acc0 = vec4<f32>(0.0);
     var acc1 = vec4<f32>(0.0);
     var acc2 = vec4<f32>(0.0);
     var acc3 = vec4<f32>(0.0);
-    var acc4 = vec4<f32>(0.0);
-    var acc5 = vec4<f32>(0.0);
-    var acc6 = vec4<f32>(0.0);
-    var acc7 = vec4<f32>(0.0);
-    var w1 = 0.0;
-    var w2 = 0.0;
-    var w3 = 0.0;
-    var w4 = 0.0;
-    var w5 = 0.0;
-    var w6 = 0.0;
-    var w7 = 0.0;
     for (var t = 0; t < 2 * r + OUT; t = t + 1) {
-        let v = uncached(line_cache[base + t]);
-        // Output j weighs entry t by its offset t - j - r: output 0's weight
-        // now is output 1's next (one read each round, not eight).
-        let w0 = line_weights[WPAD + t - r];
-        acc0 = acc0 + v * w0;
-        acc1 = acc1 + v * w1;
-        acc2 = acc2 + v * w2;
-        acc3 = acc3 + v * w3;
-        acc4 = acc4 + v * w4;
-        acc5 = acc5 + v * w5;
-        acc6 = acc6 + v * w6;
-        acc7 = acc7 + v * w7;
-        w7 = w6;
-        w6 = w5;
-        w5 = w4;
-        w4 = w3;
-        w3 = w2;
-        w2 = w1;
-        w1 = w0;
+        let v = line_cache[base + t];
+        // Offset of entry t for output j: t - j - r.
+        let o = WPAD + t - r;
+        acc0 = acc0 + v * line_weights[o];
+        acc1 = acc1 + v * line_weights[o - 1];
+        acc2 = acc2 + v * line_weights[o - 2];
+        acc3 = acc3 + v * line_weights[o - 3];
     }
-    emit(p, acc0, r);
-    emit(p + step, acc1, r);
-    emit(p + step * 2, acc2, r);
-    emit(p + step * 3, acc3, r);
-    emit(p + step * 4, acc4, r);
-    emit(p + step * 5, acc5, r);
-    emit(p + step * 6, acc6, r);
-    emit(p + step * 7, acc7, r);
+    let p = origin + step * a0;
+    let end = u.dst_rect.zw;
+    if (any(p >= end)) {
+        return;
+    }
+    if (u.clamp_mode == 2u) {
+        acc0 = acc0 / inside_weight(p, r);
+        acc1 = acc1 / inside_weight(p + step, r);
+        acc2 = acc2 / inside_weight(p + step * 2, r);
+        acc3 = acc3 / inside_weight(p + step * 3, r);
+    }
+    store_dst(p, acc0);
+    if (any(p + step >= end)) {
+        return;
+    }
+    store_dst(p + step, acc1);
+    if (any(p + step * 2 >= end)) {
+        return;
+    }
+    store_dst(p + step * 2, acc2);
+    if (any(p + step * 3 >= end)) {
+        return;
+    }
+    store_dst(p + step * 3, acc3);
 }
 
 // ---- Block-average downsample -------------------------------------------------

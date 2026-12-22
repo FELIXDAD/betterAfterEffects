@@ -194,7 +194,7 @@ impl Effect for GaussianBlur {
         !self.legacy && checked(instance, 3, true)
     }
 
-    /// Only its blur looks at the input's pixels ([`blur::Plan::encode`]);
+    /// Its only look at the input's pixels is `common::premultiplied`;
     /// otherwise it hands the input back.
     fn premultiplies_input(&self, _params: &EffectParams<'_>, _input: &GpuImage) -> bool {
         true
@@ -266,6 +266,7 @@ impl TargetEffect for GaussianBlur {
         if out.is_empty() {
             return Ok(input.clone());
         }
+        let source = crate::common::premultiplied(target, &source)?;
         let mut plan = blur::plan_shape(self.shape(), source.rect, sigma, edge, out);
         if !self.legacy {
             plan = plan.in_linear_light(LINEAR_LIGHT_GAMMA);

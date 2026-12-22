@@ -128,8 +128,8 @@ impl Effect for Spatial {
         &self.def
     }
 
-    /// Glow on an input it need not resample: only its blur looks at the
-    /// pixels ([`blur::Plan::encode`]), or it hands the input back.
+    /// Glow on an input it need not resample: its only look at the pixels
+    /// is `common::premultiplied`, or it hands the input back.
     fn premultiplies_input(&self, params: &EffectParams<'_>, input: &GpuImage) -> bool {
         self.kind == Kind::Glow && crate::target::texel_aligned(params, input)
     }
@@ -240,11 +240,7 @@ impl Spatial {
         if out.is_empty() || identity {
             return Ok(input.clone());
         }
-        let input = match self.kind {
-            // Its blur reads the input as it comes.
-            Kind::Glow => input.clone(),
-            _ => common::premultiplied(target, input)?,
-        };
+        let input = common::premultiplied(target, input)?;
         let float = params.float;
         let sigma = self.sigma(p);
         match self.kind {
@@ -448,44 +444,56 @@ impl Spatial {
                     float,
                 )
             }
-            Kind::Glow => self.glow(target, p, &input, out),
+            Kind::Glow => {
+                let settings = [
+                    [
+                        p.popup(1) as f32,
+                        p.f(2) as f32 / 255.,
+                        p.f(4) as f32,
+                        p.popup(5) as f32,
+                    ],
+                    [
+                        p.popup(6) as f32,
+                        p.popup(7) as f32,
+                        p.popup(8) as f32,
+                        p.f(9) as f32,
+                    ],
+                    [
+                        p.f(10) as f32 / 360.,
+                        p.f(11) as f32,
+                        f32::from(u8::from(float)),
+                        0.,
+                    ],
+                    color(p, 12),
+                    color(p, 13),
+                ];
+                let read = blur::plan_gaussian(input.rect, sigma, Edge::Transparent, out)
+                    .read
+                    .intersect(&input.rect);
+                if read.is_empty() {
+                    return Ok(input);
+                }
+                let bright = dispatch(
+                    target,
+                    "glow_extract",
+                    &input,
+                    &input,
+                    read,
+                    &settings,
+                    true,
+                )?;
+                let soft = blurred(target, &bright, sigma, Edge::Transparent, out)?;
+                dispatch(
+                    target,
+                    "glow_composite",
+                    &input,
+                    &soft,
+                    out,
+                    &settings,
+                    float,
+                )
+            }
         }
-    }
-
-    fn glow(
-        &self,
-        target: &mut dyn EffectTarget,
-        p: Params<'_>,
-        input: &GpuImage,
-        out: IRect,
-    ) -> Result<GpuImage, RenderError> {
-        let settings = [
-            [
-                p.popup(1) as f32,
-                p.f(2) as f32 / 255.,
-                p.f(4) as f32,
-                p.popup(5) as f32,
-            ],
-            [
-                p.popup(6) as f32,
-                p.popup(7) as f32,
-                p.popup(8) as f32,
-                p.f(9) as f32,
-            ],
-            [
-                p.f(10) as f32 / 360.,
-                p.f(11) as f32,
-                f32::from(u8::from(p.p.float)),
-                0.,
-            ],
-            color(p, 12),
-            color(p, 13),
-        ];
-        let plan = blur::plan_gaussian(input.rect, self.sigma(p), Edge::Transparent, out);
-        if plan.read.intersect(&input.rect).is_empty() {
-            return Ok(input.clone());
-        }
-        plan.encode_between(target, input, &pass::GLOW, &settings)
     }
 }
 
