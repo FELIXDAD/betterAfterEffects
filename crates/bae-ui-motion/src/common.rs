@@ -1278,6 +1278,55 @@ pub(crate) fn text_path_picker(
     }
 }
 
+/// A Clone Stamp stroke's Clone Source: this layer or another of the comp.
+pub(crate) fn clone_source_picker(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    stroke: &PrimPath,
+    id: egui::Id,
+) {
+    let stage = cx.stage;
+    let own = query::owning_layer(stage, stroke);
+    let current = stage
+        .prim(stroke)
+        .and_then(|v| query::static_value(&v, "clone:source"))
+        .and_then(|v| v.as_prim_ref().cloned());
+    let layers: Vec<PrimPath> = query::owning_comp(stage, stroke)
+        .map(|comp| query::comp_layers(stage, &comp))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| {
+            !matches!(
+                query::layer_kind(stage, l).as_deref(),
+                Some("camera" | "light" | "null" | "audio")
+            )
+        })
+        .collect();
+    let name = |l: &PrimPath| query::display_name_of(stage, l);
+    let shown = match &current {
+        Some(l) if Some(l) != own.as_ref() => name(l),
+        _ => tr("Current Layer").to_owned(),
+    };
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .width(140.0)
+        .show_ui(ui, |ui| {
+            for l in &layers {
+                let on = current.as_ref().or(own.as_ref()) == Some(l);
+                if ui.selectable_label(on, name(l)).clicked() {
+                    chosen = Some(l.clone());
+                }
+            }
+        });
+    if let Some(layer) = chosen.filter(|l| Some(l) != current.as_ref()) {
+        cx.invoke_with(
+            "attr.set",
+            json!({"path": stroke, "attr": "clone:source", "value": bae_model::Value::PrimRef(layer)}),
+        );
+    }
+}
+
 /// Light Options > Source of an environment light (AE's 源): a popup of the
 /// comp's 2D layers whose picture lights the scene, or None.
 pub(crate) fn light_source_picker(

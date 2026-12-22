@@ -24,6 +24,7 @@ mod panel_menu;
 mod rows;
 pub(crate) use rows::frame_blending_switch;
 mod search;
+mod stroke_row;
 mod switches;
 #[cfg(test)]
 mod tests;

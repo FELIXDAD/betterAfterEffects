@@ -1,10 +1,144 @@
 //! Dispatch only the result back onto the event loop, even for a modal plug-in.
 
 use super::*;
-use bae_aex::effect::dialog;
+use bae_aex::effect::dialog::{self, DialogAction};
+use bae_model::{BY_ITSELF, PREVIEW, PrimPath, UNDO_GROUP, UndoGroup};
+
+/// A question to an AE plug-in no window belongs to: what a change of the user's
+/// means for its other parameters and which controls it shows.
+pub(super) struct Question {
+    request: dialog::Request,
+    stage: Box<dyn FnOnce() -> bae_model::Result<bae_model::Stage> + Send>,
+    base: Option<std::path::PathBuf>,
+    /// The undo step the answer belongs to (`None`: no step of the user's).
+    step: Option<UndoGroup>,
+}
+
+/// Whether the user changes values with command `id`: not Reset, a preset or a
+/// script, after which AE only asks which controls to show.
+fn is_users_edit(id: &str) -> bool {
+    matches!(id, "attr.set" | "attr.set_at" | "attr.set_many")
+}
 
 impl Shell {
+    /// Runs a command on the project; AE plug-ins hear of the changes to their
+    /// parameters, and their answer joins the command's undo step.
+    pub(super) fn run_watched(&mut self, inv: &mut Invocation) -> Outcome {
+        let preview = inv.params.get(PREVIEW).is_some_and(|p| p == true);
+        if preview || matches!(inv.id.as_str(), ids::UNDO | ids::REDO) || !dialog::any() {
+            return self.document.run(inv);
+        }
+        let edit = is_users_edit(&inv.id);
+        let step = (edit || inv.id.starts_with("effect."))
+            .then(|| inv.params.as_object_mut())
+            .flatten()
+            .and_then(|params| {
+                let step = params
+                    .entry(UNDO_GROUP)
+                    .or_insert_with(|| serde_json::json!(UndoGroup::new()));
+                serde_json::from_value(step.clone()).ok()
+            });
+        let before = dialog::before(self.document.stage());
+        let outcome = self.document.run(inv);
+        if matches!(outcome, Outcome::Changed) {
+            for (effect, action) in dialog::questions(self.document.stage(), before, edit) {
+                self.ask_aex(effect, action, step);
+            }
+        }
+        outcome
+    }
+
+    /// Asks the plug-in of `effect` on a thread of its own ([`Question`]); its
+    /// answer comes back as an event.
+    fn ask_aex(&mut self, effect: PrimPath, action: DialogAction, step: Option<UndoGroup>) {
+        let stage = self.document.stage();
+        let is_comp = |p: &PrimPath| {
+            let comp = &bae_model::PrimType::COMP;
+            stage.prim(p).is_some_and(|prim| prim.is_a(comp))
+        };
+        let session = self.app.resource::<bae_ui_motion::SharedSession>();
+        let time = effect
+            .ancestors()
+            .find(is_comp)
+            .zip(session)
+            .map(|(comp, session)| session.lock().time(&comp))
+            .unwrap_or_default();
+        let question = Question {
+            request: dialog::Request {
+                effect,
+                time,
+                action,
+            },
+            stage: self.document.stage().snapshot_reader(),
+            base: self.project_folder(),
+            step,
+        };
+        let questions = self.aex_questions.get_or_insert_with(|| {
+            let (send, receive) = std::sync::mpsc::channel();
+            let proxy = self.proxy.clone();
+            let started = std::thread::Builder::new()
+                .name("bae-aex-questions".into())
+                .spawn(move || answer(&receive, &proxy));
+            if let Err(e) = started {
+                tracing::warn!("AE plug-ins do not hear of changes: {e}");
+            }
+            send
+        });
+        let _ = questions.send(question);
+    }
+
+    fn project_folder(&self) -> Option<std::path::PathBuf> {
+        let folder = self.document.location()?.parent()?;
+        Some(folder.to_owned())
+    }
+
+    /// What a plug-in answered to a change of the user's.
+    pub(super) fn apply_aex_answer(
+        &mut self,
+        result: Result<dialog::Changes, String>,
+        step: Option<UndoGroup>,
+    ) {
+        let answer = match result {
+            Ok(changes) => changes.prepare(self.document.stage()),
+            Err(e) => {
+                tracing::warn!("an AE plug-in did not answer a change: {e}");
+                None
+            }
+        };
+        let Some(answer) = answer else {
+            return;
+        };
+        if !answer.edits.is_empty() {
+            let mut params = serde_json::json!({"edits": answer.edits});
+            match step {
+                Some(step) => params[UNDO_GROUP] = serde_json::json!(step),
+                None => params[BY_ITSELF] = true.into(),
+            }
+            let inv = Invocation::with_params("attr.set_many", params);
+            if let Outcome::Failed(e) = self.document.run(&inv) {
+                tracing::warn!("an AE plug-in's answer was not applied: {e}");
+            }
+            if let Some(menu) = &mut self.menu {
+                menu.set_undo_state(self.document.undo_state());
+            }
+        }
+        if !answer.message.is_empty() {
+            self.workspace.alert(PendingAlert::new(Alert::ok(
+                AlertKind::Info,
+                answer.message.as_str(),
+            )));
+        }
+        self.request_redraw();
+    }
+
     pub(super) fn open_aex_dialog(&mut self, params: serde_json::Value) {
+        // Effect Controls shows an effect whose plug-in was not asked yet.
+        if let Ok(request) = serde_json::from_value::<dialog::Request>(params.clone())
+            && request.action.is_quiet()
+        {
+            self.ask_aex(request.effect, request.action, None);
+            return;
+        }
         if self.aex_dialog {
             self.set_notice(tr("A plug-in dialog is already open.").to_owned());
             return;
@@ -131,6 +265,36 @@ impl Shell {
             ))),
         }
         self.request_redraw();
+    }
+}
+
+/// Asks the plug-ins, one question after the other.
+fn answer(questions: &std::sync::mpsc::Receiver<Question>, proxy: &Proxy) {
+    let mut waiting = std::collections::VecDeque::new();
+    while let Some(question) = waiting.pop_front().or_else(|| questions.recv().ok()) {
+        waiting.extend(questions.try_iter());
+        // A later one about the same effect says which controls to show too.
+        let later = |q: &Question| q.request.effect == question.request.effect;
+        if question.request.action == DialogAction::Update && waiting.iter().any(later) {
+            continue;
+        }
+        let result = (question.stage)()
+            .map_err(|e| e.to_string())
+            .and_then(|stage| {
+                let no_pixels = || unreachable!("no pixels are read for a quiet question");
+                dialog::run(
+                    &stage,
+                    question.request,
+                    0,
+                    |_| {},
+                    no_pixels,
+                    question.base,
+                )
+            });
+        let event = UserEvent::AexAnswer(Box::new(result), question.step);
+        if proxy.send_event(event).is_err() {
+            break;
+        }
     }
 }
 

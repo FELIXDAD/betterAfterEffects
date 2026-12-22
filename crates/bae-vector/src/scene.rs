@@ -607,10 +607,12 @@ impl Builder {
                 if style.width <= 0.0 {
                     return Vec::new();
                 }
-                let outline = (!style.profile.is_uniform()).then(|| {
-                    let tolerance = 0.01 / max_scale(&to_layer).max(1e-3);
-                    variable_stroke::outline(&path, style, tolerance)
-                });
+                let tolerance = 0.01 / max_scale(&to_layer).max(1e-3);
+                let outline = if style.profile.is_uniform() {
+                    variable_stroke::merged(&path, style, tolerance)
+                } else {
+                    Some(variable_stroke::outline(&path, style, tolerance))
+                };
                 DrawItem::Stroke(StrokeDraw {
                     path,
                     transform: to_layer,

@@ -9,7 +9,7 @@
 //! defaults. Like AE, only the parameters that are set get a stream (and
 //! the group and button rows, always); AE takes the others' defaults.
 
-use super::super::paint;
+use super::super::{paint, puppet};
 use super::ae_params::{AE_PARAMS, KINDS};
 use super::streams::mask_id;
 use super::*;
@@ -162,6 +162,18 @@ pub(super) fn plan<'a>(
         .filter_map(|(k, a)| Some((param_id(k)?, a)))
         .collect();
     let mut out = Vec::new();
+    if mn == puppet::EFFECT {
+        // The rest is in its group (`super::puppet`).
+        for def in super::puppet::PARAMS.iter() {
+            out.push(Param {
+                id: def.id,
+                kind: kind_of(def).expect("a kind of AE's"),
+                def: Some(def),
+                attr: held.remove(&def.id),
+            });
+        }
+        return Ok(out);
+    }
     if let Some(ae) = ae_params(mn) {
         let def = def.ok_or(Problem::NoDefinition)?;
         for (id, kind) in ae {
@@ -220,8 +232,12 @@ pub(super) fn plan<'a>(
 
 /// Parameter `id` of effect `mn` as AE names it.
 fn param_name(mn: &str, id: u32) -> String {
-    let own = |(_, n): &&(&str, i32)| mn == paint::EFFECT && *n as u32 == id;
-    match paint::PARAMS.iter().find(own) {
+    let own: &[(&str, i32)] = match mn {
+        paint::EFFECT => &paint::PARAMS,
+        puppet::EFFECT => &puppet::PARAMS,
+        _ => &[],
+    };
+    match own.iter().find(|(_, n)| *n as u32 == id) {
         Some((name, _)) => (*name).to_owned(),
         None => format!("{mn}-{id:04}"),
     }
@@ -547,14 +563,15 @@ impl Chunks {
     }
 
     /// The layer's effects; `size`: what point parameters are a fraction
-    /// of (the source's size, or the comp's for text and shape layers);
+    /// of (the source's size, or the comp's for text and shape layers, which
+    /// are not `sourced`);
     /// `layer_id`: a layer's id by its path (for layer parameters).
     pub(super) fn effects(
         &mut self,
         t: &PrimTree,
         timing: Timing,
         layer: u32,
-        size: [f64; 3],
+        (size, sourced): ([f64; 3], bool),
         layer_id: &dyn Fn(&str) -> Option<u32>,
         defs: &dyn EffectDefs,
     ) -> Result<()> {
@@ -592,10 +609,10 @@ impl Chunks {
             if !flag(effect, "enabled", true) {
                 props.0[11] = 0;
             }
-            // The effect's layer, the parameters, a Paint effect's strokes and
-            // Compositing Options.
-            let strokes = u32::from(mn == paint::EFFECT);
-            table.number(b"parn", params.len() as u32 + 2 + strokes);
+            // The effect's layer, the parameters, a Paint effect's strokes or
+            // Puppet's pins, and Compositing Options.
+            let group = u32::from(mn == paint::EFFECT || mn == puppet::EFFECT);
+            table.number(b"parn", params.len() as u32 + 2 + group);
             let source = format!("{mn}-0000");
             table.match_name(&source);
             let mut input = [0; 148];
@@ -684,6 +701,14 @@ impl Chunks {
                 table.leaf(b"pard", &strokes);
                 props.strokes(effect, timing, size, layer, layer_id)?;
             }
+            if mn == puppet::EFFECT {
+                table.match_name(puppet::GROUP);
+                let mut row = [0; 148];
+                row[15] = NO_DATA;
+                table.leaf(b"pard", &row);
+                let group = super::puppet::group(effect, timing, size, sourced)?;
+                props.subgroup(puppet::GROUP, group);
+            }
             let builtin = "ADBE Effect Built In Params";
             table.match_name(builtin);
             let mut end = [0; 148];
@@ -697,6 +722,10 @@ impl Chunks {
             stream.list(b"tdgp", props.end());
             stream.leaf(b"pgui", &[0; 16]);
             parade.match_name(mn);
+            if mn == puppet::EFFECT {
+                // From before this mark AE takes it for the Legacy engine's.
+                parade.number(b"engv", 2);
+            }
             parade.list(b"sspc", stream);
         }
         self.subgroup("ADBE Effect Parade", parade);
@@ -929,7 +958,7 @@ mod tests {
             stretch: 1.,
         };
         let defs = |m: &str| (m == def.match_name).then(|| def.clone());
-        out.effects(&layer, timing, 1, [100.; 3], &|_| None, &defs)
+        out.effects(&layer, timing, 1, ([100.; 3], true), &|_| None, &defs)
             .unwrap();
         fn references(chunks: &[Chunk<'_>], out: &mut Vec<(String, Option<u32>)>) {
             let mut name = None;

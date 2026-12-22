@@ -181,3 +181,40 @@ fn backdrops_the_layer_cache_keeps_are_not_overwritten() {
         );
     }
 }
+
+/// The stack finds a near outline itself and reads a far one from an image:
+/// a stroke and a precise glow on either side of the limit look the same (the
+/// image's distances are a fiftieth of a pixel off in places).
+#[test]
+fn near_and_far_outlines_draw_the_same_stroke_and_glow() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let styled = |size: f64, position: i64| {
+        let mut comp = comp(5., false);
+        comp.layers[0]
+            .layer_styles
+            .as_mut()
+            .unwrap()
+            .params
+            .extend([
+                (903, Value::Float(size)),
+                (905, Value::Int(position)),
+                (300, Value::Bool(true)),
+                (308, Value::Int(2)),
+                (310, Value::Float(size)),
+            ]);
+        self::draw(&mut renderer(&gpu, false), &comp)
+    };
+    for position in 1..=3 {
+        let (near, far) = (styled(7., position), styled(7.001, position));
+        let level = |p: u32| f32::from_bits(p) * 255.;
+        let off = near
+            .iter()
+            .flatten()
+            .zip(far.iter().flatten())
+            .map(|(a, b)| (level(*a) - level(*b)).abs())
+            .fold(0., f32::max);
+        assert!(off <= 5., "position {position}: {off} levels apart");
+    }
+}

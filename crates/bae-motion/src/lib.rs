@@ -213,6 +213,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(puppet::DeletePins),
         r.register(puppet::SetMesh),
         r.register(paint::ExtendStroke),
+        r.register(paint::SetSpan),
         r.register(tracker::CreateTracker),
         r.register(camera_track::Record),
         r.register(camera_track::attach::Attach),

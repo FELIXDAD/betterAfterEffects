@@ -1638,6 +1638,35 @@ fn motion_trackers_in_expressions() {
     assert_eq!(ec.layers[0].transform.rotation.z, 21_008_305_105.0);
 }
 
+/// What is below an effect (a paint stroke) has expressions of its own, and
+/// they run even when nothing else in the comp has one.
+#[test]
+fn a_paint_strokes_expression_runs() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "S", "solid");
+        let paint = format!("{l}/effects/Paint");
+        let stroke = format!("{paint}/brush_1");
+        b.prim(&format!("{l}/effects"), PrimType::FOLDER)
+            .prim(&paint, PrimType::EFFECT)
+            .set(&paint, "match_name", "ADBE Paint")
+            .prim(&stroke, PrimType::PAINT_STROKE)
+            .set(&stroke, "diameter", 10.0);
+        // Past the fast path: JavaScript.
+        let source = "var d = 0; for (var i = 0; i < 3; i++) d += time; d + value";
+        b.expr(&stroke, "diameter", 10.0, source).expr(
+            &stroke,
+            "transform:rotation",
+            0.0,
+            "time * 5",
+        );
+    });
+    let ec = eval(&s, 2.0);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let stroke = &ec.layers[0].effects[0].children[0];
+    assert_eq!(stroke.f64("diameter"), Some(16.0));
+    assert_eq!(stroke.f64("transform:rotation"), Some(10.0));
+}
+
 /// Shape contents as AE's pick whip writes them in projects: groups called
 /// like functions by match name (`("ADBE Vector Group")` is the first
 /// group), properties by match name or name, the group's transform too; a

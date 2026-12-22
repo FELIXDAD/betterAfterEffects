@@ -1,7 +1,7 @@
 //! The Paint effect: brush strokes are painted on the layer, newest on top,
 //! and an Eraser stroke removes what is under it.
 
-use bae_model::{PrimPath, Value};
+use bae_model::{BezierPath, PrimPath, Value};
 use bae_render::paint::{Erase, PAINT_EFFECT, STROKES_PARAM, Stroke, Tool, pack};
 use bae_render::{
     LayerContent, OutputAlpha, RenderComp, RenderEffect, RenderLayer, RenderRequest, Renderer,
@@ -15,25 +15,25 @@ fn path(s: &str) -> PrimPath {
 fn stroke(tool: Tool, from: DVec2, to: DVec2, color: [f32; 4]) -> Stroke {
     Stroke {
         tool,
-        erase: Erase::LayerAndPaint,
-        points: vec![from, to],
+        path: BezierPath {
+            vertices: vec![from.to_array(), to.to_array()],
+            in_tangents: vec![[0.0; 2]; 2],
+            out_tangents: vec![[0.0; 2]; 2],
+            ..Default::default()
+        },
         color,
         diameter: 8.0,
-        angle: 0.0,
-        hardness: 1.0,
-        roundness: 1.0,
-        spacing: 0.25,
-        opacity: 1.0,
-        flow: 1.0,
-        channels: 0,
-        clone_offset: DVec2::ZERO,
-        clone_source: None,
-        clone_time: Default::default(),
+        ..Default::default()
     }
 }
 
 /// RGBA8 of a 32 × 32 white solid with `strokes` painted on it.
 fn paint(strokes: &[Stroke]) -> Option<Vec<u8>> {
+    paint_on([1.0; 4], strokes)
+}
+
+/// The same on a solid of `color`.
+fn paint_on(color: [f32; 4], strokes: &[Stroke]) -> Option<Vec<u8>> {
     let mut renderer = Renderer::new(bae_gpu::testing::shared_context()?);
     bae_effects::register(
         &mut bae_model::EffectRegistry::new(),
@@ -43,7 +43,7 @@ fn paint(strokes: &[Stroke]) -> Option<Vec<u8>> {
     let mut layer = RenderLayer::new(
         path("/comps/main/layers/solid"),
         LayerContent::Solid {
-            color: [1.0; 4],
+            color,
             width: 32,
             height: 32,
         },
@@ -139,6 +139,133 @@ fn clone_stamp_and_the_eraser_modes() {
     .unwrap();
     assert_eq!(at(&px, 16, 16), [255, 0, 0, 255]);
     assert_eq!(at(&px, 8, 16), [0, 0, 255, 255], "blue elsewhere");
+}
+
+/// What After Effects 26.2.1 gives for the same strokes on the same blue
+/// solid (8 bits per channel, premultiplied), read in the middle of the
+/// stroke.
+#[test]
+fn strokes_mix_as_in_ae() {
+    let blue = [0.2, 0.4, 0.8, 1.0];
+    let orange = [0.8, 0.4, 0.2, 1.0];
+    let white = [1.0; 4];
+    let black = [0.0, 0.0, 0.0, 1.0];
+    let mode = |name: &str| {
+        let modes = bae_model::schema::BLEND_MODES;
+        modes.iter().position(|m| *m == name).unwrap()
+    };
+    let line = |color| {
+        let (a, b) = (DVec2::new(-20.0, 16.0), DVec2::new(52.0, 16.0));
+        stroke(Tool::Brush, a, b, color)
+    };
+    let half = |s: Stroke| Stroke { opacity: 0.5, ..s };
+    let of = |channels, name: &str, color| Stroke {
+        channels,
+        mode: mode(name),
+        diameter: 20.0,
+        ..line(color)
+    };
+    let cases = [
+        ("rgb", of(1, "normal", orange), [204, 102, 51, 255]),
+        ("alpha, white", of(2, "normal", white), [51, 102, 204, 255]),
+        ("alpha, black", of(2, "normal", black), [0, 0, 0, 0]),
+        ("alpha, orange", of(2, "normal", orange), [25, 51, 102, 127]),
+        (
+            "alpha, black, half",
+            half(of(2, "normal", black)),
+            [25, 51, 102, 127],
+        ),
+        ("multiply", of(0, "multiply", orange), [41, 41, 41, 255]),
+        (
+            "rgb, multiply",
+            of(1, "multiply", orange),
+            [41, 41, 41, 255],
+        ),
+        ("erase mode, white", of(0, "silhouette_luma", white), [0; 4]),
+        (
+            "erase mode, orange",
+            of(0, "silhouette_luma", orange),
+            [26, 51, 102, 128],
+        ),
+        // Paint builds up where dabs overlap, to the opacity.
+        (
+            "flow",
+            Stroke {
+                flow: 0.5,
+                diameter: 40.0,
+                ..line(white)
+            },
+            [242, 245, 251, 255],
+        ),
+        (
+            "flow and opacity",
+            half(Stroke {
+                flow: 0.5,
+                diameter: 40.0,
+                ..line(white)
+            }),
+            [146, 173, 228, 255],
+        ),
+    ];
+    for (name, stroke, want) in cases {
+        let Some(px) = paint_on(blue, &[stroke]) else {
+            assert!(bae_gpu::testing::shared_context().is_none(), "{name}");
+            return;
+        };
+        let got = at(&px, 16, 16);
+        let far = got.iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
+        assert!(!far, "{name}: {got:?}, AE {want:?}");
+    }
+}
+
+/// A soft dab reaches past its diameter, a flat one follows its angle, and
+/// the stroke's transform takes the brush with it (AE 26.2.1).
+#[test]
+fn the_brush_has_ae_shape() {
+    let dot = |more: Stroke| {
+        let c = DVec2::new(16.0, 16.0);
+        let path = stroke(Tool::Brush, c, c, [1.0; 4]).path;
+        paint_on([0.0, 0.0, 0.0, 1.0], &[Stroke { path, ..more }])
+    };
+    let soft = Stroke {
+        diameter: 20.0,
+        hardness: 0.0,
+        ..Default::default()
+    };
+    let Some(px) = dot(soft) else {
+        assert!(bae_gpu::testing::shared_context().is_none(), "rendered");
+        return;
+    };
+    // 0.5 to 13.5 px from the middle, as AE's 20 px brush at hardness 0.
+    for (x, want) in [(16, 252), (19, 191), (21, 128), (24, 49), (27, 13)] {
+        let got = at(&px, x, 16)[0];
+        assert!(got.abs_diff(want) <= 6, "{x}: {got}, AE {want}");
+    }
+    let flat = Stroke {
+        diameter: 20.0,
+        roundness: 0.3,
+        angle: 90.0,
+        ..Default::default()
+    };
+    let px = dot(flat.clone()).unwrap();
+    assert_eq!(at(&px, 16, 8)[0], 255, "upright");
+    assert_eq!(at(&px, 8, 16)[0], 0);
+    // Turned back and doubled along x by the stroke's transform.
+    let place = DVec2::new(16.0, 16.0);
+    let turned = Stroke {
+        transform: glam::DAffine2::from_scale_angle_translation(
+            DVec2::new(1.0, 2.0),
+            90f64.to_radians(),
+            place,
+        ) * glam::DAffine2::from_translation(-place),
+        ..Stroke {
+            diameter: 14.0,
+            ..flat
+        }
+    };
+    let px = dot(turned).unwrap();
+    assert_eq!(at(&px, 8, 16)[0], 255, "flat and long");
+    assert_eq!(at(&px, 16, 8)[0], 0);
 }
 
 /// The Clone Stamp reads another layer of the comp (its Source).

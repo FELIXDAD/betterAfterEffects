@@ -11,7 +11,7 @@ mod mesh;
 mod rig;
 mod weights;
 
-pub use ae::{MADE, made_for, rig_of_ae};
+pub use ae::{MADE, made_for, outlines_of_ae, rig_of_ae};
 pub use rig::Rig;
 
 use bae_model::{PrimType, Value};

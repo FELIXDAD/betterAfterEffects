@@ -184,13 +184,7 @@ impl TargetEffect for Photoshop {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        self.shading(p).encode(
-            target,
-            Params::new(&self.def, p),
-            input,
-            input,
-            roi,
-            Default::default(),
-        )
+        self.shading(p)
+            .encode(target, Params::new(&self.def, p), input, roi)
     }
 }

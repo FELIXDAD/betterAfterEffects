@@ -169,7 +169,7 @@ fn first_drag() {
     h.solid([600.0, 400.0], [1920.0, 1080.0]);
     h.session().lock().open_comp(&comp);
     let opened = Instant::now();
-    let deadline = opened + Duration::from_secs(60);
+    let deadline = crate::tests::hang_deadline();
     while !h.viewer.on_gpu {
         tick(&mut h, &registry, Vec::new());
         assert!(Instant::now() < deadline, "no first picture");

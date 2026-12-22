@@ -1,8 +1,32 @@
 use super::gpu::{Matcher, Options, Region};
 use bae_gpu::WarmUp;
 
+/// Held by the tests that keep the GPU at work for long: on a software GPU
+/// one waits in its queue for over a minute behind another.
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The next of `job`'s updates, after `got` frames.
+fn next(job: &super::worker::Job, got: usize) -> super::worker::Update {
+    use std::sync::mpsc::RecvTimeoutError;
+    let mut patience = crate::tests::Patience::new(got);
+    loop {
+        let tick = std::time::Duration::from_millis(100);
+        match job.updates.recv_timeout(tick) {
+            Ok(update) => return update,
+            Err(RecvTimeoutError::Timeout) => patience.check(got, "tracking"),
+            Err(RecvTimeoutError::Disconnected) => panic!("the analysis is gone"),
+        }
+    }
+}
+
 #[test]
 fn background_analysis_follows_motion_inside_a_precomp() {
+    let _alone = alone();
     use bae_model::{AuthorId, CommandRegistry, FrameRate, PrimPath, Time, Value};
     use bae_ui::{PanelContext, PanelId, PanelRequests};
     use serde_json::json;
@@ -60,11 +84,7 @@ fn background_analysis_follows_motion_inside_a_precomp() {
         super::worker::start(&cx, &egui::Context::default(), &track, Time::ZERO, 1, false).unwrap();
     let mut frames = Vec::new();
     loop {
-        match job
-            .updates
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .unwrap()
-        {
+        match next(&job, frames.len()) {
             super::worker::Update::Frame(f) => frames.push(f),
             super::worker::Update::Mask(..) => unreachable!(),
             super::worker::Update::End(result) => {
@@ -106,6 +126,7 @@ fn background_analysis_follows_motion_inside_a_precomp() {
 /// follows it, a key per frame from the start frame on.
 #[test]
 fn mask_tracking_follows_the_image_inside_the_mask() {
+    let _alone = alone();
     use bae_model::{AuthorId, BezierPath, CommandRegistry, FrameRate, PrimPath, Time, Value};
     use bae_ui::{PanelContext, PanelId, PanelRequests};
     use serde_json::json;
@@ -180,11 +201,7 @@ fn mask_tracking_follows_the_image_inside_the_mask() {
     .unwrap();
     let mut frames: Vec<(Time, Vec<(PrimPath, BezierPath)>)> = Vec::new();
     loop {
-        match job
-            .updates
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .unwrap()
-        {
+        match next(&job, frames.len()) {
             super::worker::Update::Mask(t, paths) => frames.push((t, paths)),
             super::worker::Update::Frame(_) => unreachable!(),
             super::worker::Update::End(result) => {
@@ -292,6 +309,7 @@ fn gpu_finds_translated_feature_in_all_channels() {
 
 #[test]
 fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
+    let _alone = alone();
     use bae_model::{
         AuthorId, CommandRegistry, FrameRate, Time, Value,
         effect::{
@@ -361,11 +379,7 @@ fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
     .unwrap();
     let mut frames = Vec::new();
     loop {
-        match job
-            .updates
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .unwrap()
-        {
+        match next(&job, frames.len()) {
             super::worker::Update::Frame(frame) => frames.push(frame),
             super::worker::Update::Mask(..) => unreachable!(),
             super::worker::Update::End(result) => {
@@ -405,6 +419,7 @@ fn warp_analysis_records_pan_and_reuses_it_after_a_smoothing_edit() {
 
 #[test]
 fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
+    let _alone = alone();
     let Some(gpu) = shared_context() else {
         return;
     };
@@ -498,6 +513,7 @@ fn camera_features_follow_a_textured_plate_and_reject_a_blank_one() {
 
 #[test]
 fn camera_search_reaches_fast_motion_on_a_portrait_plate() {
+    let _alone = alone();
     let Some(gpu) = shared_context() else {
         return;
     };

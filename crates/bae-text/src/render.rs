@@ -19,6 +19,7 @@ use bae_vector::batch::VectorBatch;
 use bae_vector::render::{
     RenderMemo, ShapeSource, SourceCache, VectorDraw, VelloRenderer, cpu_paint,
 };
+use bae_vector::variable_stroke::merged;
 use kurbo::{Affine, BezPath, Diagonal2, Rect};
 use parking_lot::Mutex;
 use vello::peniko::{self, Color};
@@ -26,7 +27,7 @@ use vello::{FontEmbolden, Glyph, NormalizedCoord};
 
 use crate::fonts::{FontSystem, SharedFonts};
 use crate::layout::{GlyphRun, PositionedGlyph, TextLayout, TextPaint, layout_text};
-use crate::outline::glyph_outlines;
+use crate::outline::{glyph_outlines, run_of, wider_than_a_contour};
 
 /// Rasterize a family sample for the Character menu during background warm-up.
 pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height: u16) -> Vec<u8> {
@@ -194,8 +195,7 @@ fn encode_batch(
             join: s.join,
             miter_limit: s.miter_limit,
             ..bae_vector::StrokeStyle::default()
-        }
-        .to_kurbo();
+        };
         (style, peniko::Brush::Solid(Color::new(s.color)))
     });
     match (&fill, &stroke) {
@@ -222,8 +222,11 @@ fn encode_batch(
 
 enum Paint<'a> {
     Fill(&'a peniko::Brush),
-    Stroke(&'a kurbo::Stroke, &'a peniko::Brush),
+    Stroke(&'a bae_vector::StrokeStyle, &'a peniko::Brush),
 }
+
+/// How far a stroke's outline may be from it, in pixels.
+const TOLERANCE: f64 = 0.01;
 
 fn draw(
     scene: &mut vello::Scene,
@@ -231,6 +234,35 @@ fn draw(
     transform: Affine,
     glyphs: &[PositionedGlyph],
     paint: Paint<'_>,
+) {
+    // Strokes wider than a contour of their glyph are filled as outlines.
+    if let Paint::Stroke(style, brush) = &paint
+        && glyphs
+            .iter()
+            .any(|g| wider_than_a_contour(run, g.id, style.width))
+    {
+        let scale = transform.as_coeffs()[..4]
+            .iter()
+            .fold(0.0, |m: f64, c| m.max(c.abs()));
+        for g in glyphs {
+            let path = glyph_outlines(&run_of(run, *g)).pop().flatten();
+            let outline = path.and_then(|path| merged(&path, style, TOLERANCE / scale.max(1e-3)));
+            match outline {
+                Some(o) => scene.fill(peniko::Fill::NonZero, transform, *brush, None, &o),
+                None => draw_run(scene, run, transform, std::slice::from_ref(g), &paint),
+            }
+        }
+        return;
+    }
+    draw_run(scene, run, transform, glyphs, &paint);
+}
+
+fn draw_run(
+    scene: &mut vello::Scene,
+    run: &GlyphRun,
+    transform: Affine,
+    glyphs: &[PositionedGlyph],
+    paint: &Paint<'_>,
 ) {
     // vello's `NormalizedCoord` is the raw F2Dot14 bits.
     let coords: &[NormalizedCoord] = &run.normalized_coords;
@@ -260,8 +292,8 @@ fn draw(
         y: g.y,
     });
     match paint {
-        Paint::Fill(brush) => builder.brush(brush).draw(peniko::Fill::NonZero, glyphs),
-        Paint::Stroke(style, brush) => builder.brush(brush).draw(style, glyphs),
+        Paint::Fill(brush) => builder.brush(*brush).draw(peniko::Fill::NonZero, glyphs),
+        Paint::Stroke(style, brush) => builder.brush(*brush).draw(&style.to_kurbo(), glyphs),
     }
 }
 
@@ -340,18 +372,19 @@ fn blended_scene(text: &TextLayout) -> Option<bae_vector::VectorScene> {
                 })
             });
             let stroke = paint.stroke.map(|s| {
+                let style = StrokeStyle {
+                    width: s.width,
+                    join: s.join,
+                    miter_limit: s.miter_limit,
+                    ..StrokeStyle::default()
+                };
                 DrawItem::Stroke(StrokeDraw {
+                    outline: merged(&path, &style, TOLERANCE),
                     path: path.clone(),
                     transform,
-                    style: StrokeStyle {
-                        width: s.width,
-                        join: s.join,
-                        miter_limit: s.miter_limit,
-                        ..StrokeStyle::default()
-                    },
+                    style,
                     brush: Brush::Solid(s.color),
                     opacity: 1.0,
-                    outline: None,
                 })
             });
             let mut items: Vec<DrawItem> = fill.into_iter().chain(stroke).collect();
@@ -580,8 +613,7 @@ pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform
                         join: s.join,
                         miter_limit: s.miter_limit,
                         ..bae_vector::StrokeStyle::default()
-                    }
-                    .to_kurbo();
+                    };
                     (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
                 });
                 for path in paths.flatten() {
@@ -594,8 +626,13 @@ pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform
                     let paint_stroke = |ctx: &mut vello_cpu::RenderContext| {
                         if let Some((style, brush)) = &stroke {
                             ctx.set_paint(brush.clone());
-                            ctx.set_stroke(style.clone());
-                            ctx.stroke_path(path);
+                            match merged(path, style, TOLERANCE) {
+                                Some(outline) => ctx.fill_path(&outline),
+                                None => {
+                                    ctx.set_stroke(style.to_kurbo());
+                                    ctx.stroke_path(path);
+                                }
+                            }
                         }
                     };
                     if paint.stroke_over_fill {

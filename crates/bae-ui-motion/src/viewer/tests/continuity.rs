@@ -78,7 +78,7 @@ fn the_viewer_keeps_its_picture_while_the_next_frame_renders() {
         json!({"path": solid, "attr": "transform:rotation", "source": "time*90"}),
     );
     // The first picture.
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = crate::tests::hang_deadline();
     loop {
         register(&registry);
         h.frame(Vec::new(), Modifiers::NONE);

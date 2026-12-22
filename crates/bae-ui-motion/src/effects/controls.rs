@@ -32,6 +32,10 @@ pub(crate) struct ControlsState {
     /// Parameter groups twirled away from their default (open, or closed for
     /// AE's start-collapsed groups).
     toggled_groups: HashSet<String>,
+    /// AE plug-ins asked which controls to show (an effect from an After
+    /// Effects project, or of a BAE before it asked), at which revision:
+    /// another project starts again.
+    asked: std::collections::HashMap<PrimPath, u64>,
 }
 
 impl ControlsState {
@@ -801,6 +805,14 @@ fn params(
         );
     }
     let plugin = dialog::registered(def);
+    let revision = cx.stage.revision();
+    if plugin.is_some()
+        && state.asked.get(effect).is_none_or(|at| *at > revision)
+        && dialog::controls_unasked(cx.stage, effect)
+    {
+        state.asked.insert(effect.clone(), revision);
+        invoke_dialog(cx, effect, now, DialogAction::Update);
+    }
     let controls = super::instance_controls(cx.stage, effect);
     let mut depth = 1usize;
     // Depth at which a closed group hides its contents.

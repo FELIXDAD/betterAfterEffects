@@ -51,6 +51,9 @@ Overlap pins differ in some 30 pixels at the outline.
 
 ### AE-PUP-004 · In a project
 
+`engv` 2 stands between the effect's `tdmn` and `sspc`. Without it AE takes a
+project whose Puppet Engine is not set for the Legacy engine's.
+
 The effect's group `ADBE FreePin3 ARAP Group` has (numbers big-endian):
 
 - `fpol`: the outlines. `u32` count, then per outline `02 00`, `f32` top, left,
@@ -59,10 +62,12 @@ The effect's group `ADBE FreePin3 ARAP Group` has (numbers big-endian):
   pixels.
 - `ADBE FreePin3 Mesh Group`, per mesh an `ADBE FreePin3 Mesh Atom` followed by
   its own `menv`, `PEvr`, `PEsz`, `PEdt`. In the atom:
-  - `fpms`: `02 01`, the mesh's outline as above but in shares of the layer's
-    size, `ad0beb0a`, `u32` 1, `20`, `u32` number of vertices, `f64` x, y pairs
-    in shares of the layer's longer side, `u32` number of triangles, `u32`
-    corners;
+  - `fpms`: the mesh's outline as above, but with `02 01` its points in shares
+    of its bounds, and these in shares of the layer's size (in pixels for shape
+    and text layers, which have no source); `ad0beb0a`, `u32` 1, `20`, `u32`
+    number of vertices, `f64` x, y pairs in shares of the longer side of the
+    layer (of the comp for shape and text layers), `u32` number of triangles,
+    `u32` corners;
   - `ADBE FreePin3 Mesh Tri Count`, `… Mesh Tri Density`, `… Mesh Expansion`;
   - `ADBE FreePin3 PosPins` with a `PosPin Atom` per pin: Vtx Index (its vertex;
     -1: on no mesh, AE ignores it), Type (1 Position, 2 Starch, 3 Bend,
@@ -76,8 +81,10 @@ The effect's group `ADBE FreePin3 ARAP Group` has (numbers big-endian):
   weights (`f64`); where each group starts, and the end (`u32`); then each
   pin's kind (1 Position, 0 Starch, 2 Bend, 3 Advanced) and places again.
 
-AE works out `PEdt` anew when it is empty (30 bytes, no mesh), from `fpms` and
-the pins; it does not make an empty `fpms` anew. In shape and text layers the
+When `PEdt` is empty (30 bytes, no mesh) AE makes the mesh anew from the
+outline in `fpms`, the pins on its vertices and the Density, and `PEdt` with
+it: a makeshift mesh with the pins on it is enough. It does nothing with an
+empty `fpms`. In shape and text layers the
 effect works in composition pixels.
 
 Not measured: the Legacy engine's deformation; which of two meshes is in front.

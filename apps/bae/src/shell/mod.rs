@@ -34,6 +34,7 @@ mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
+mod play_report;
 mod project_read;
 #[cfg(any(windows, test))]
 mod save_guard;
@@ -71,7 +72,7 @@ use bae_platform::single_instance::SingleInstanceError;
 use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, crash};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopClosed, EventLoopProxy};
 use winit::window::{Window, WindowId};
 
 use crate::document::{Document, Outcome};
@@ -219,6 +220,11 @@ enum UserEvent {
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
     AexDialog(Result<bae_aex::effect::dialog::Changes, String>),
+    /// An AE plug-in's answer to a change of the user's, and the undo step of it.
+    AexAnswer(
+        Box<Result<bae_aex::effect::dialog::Changes, String>>,
+        Option<bae_model::UndoGroup>,
+    ),
     /// An action from another thread (a script's `app.quit()`).
     Invoke(Invocation),
     /// The recent projects that exist, for File ▸ Open Recent.
@@ -253,7 +259,7 @@ fn restart_in_safe_mode() -> Invocation {
     Invocation::with_params(ids::QUIT, serde_json::json!({ "restart_safe": true }))
 }
 
-fn measure_cache_volume(proxy: EventLoopProxy<UserEvent>, dir: std::path::PathBuf) {
+fn measure_cache_volume(proxy: Proxy, dir: std::path::PathBuf) {
     let _ = std::thread::Builder::new()
         .name("bae-cache-volume".into())
         .spawn(move || {
@@ -528,7 +534,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         });
         app.insert_resource(cache);
         measure_cache_volume(
-            proxy.clone(),
+            Proxy::new(proxy.clone()),
             prefs.current().preview_cache_dir(&dirs.cache),
         );
         app.insert_resource(bae_ui_motion::disk_frames::DiskFrames::new(
@@ -565,9 +571,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
 
     let mut shell = Shell {
         aex_dialog: false,
+        aex_questions: None,
         app,
-        proxy,
+        proxy: Proxy::new(proxy),
         smoke: global.smoke_test.map(SmokeTest::new),
+        play_report: play_report::PlayReport::from_env(),
         window_file,
         window_state,
         menu: None,
@@ -691,6 +699,28 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     exit_code
 }
 
+/// Wakes the event loop from anywhere. Clones share winit's own proxy: on
+/// macOS each clone of that one wakes the loop and leaves a run loop source
+/// behind for good, so the loop never slept while something cloned it in
+/// every round.
+#[derive(Clone)]
+struct Proxy(Arc<std::sync::Mutex<EventLoopProxy<UserEvent>>>);
+
+impl Proxy {
+    fn new(proxy: EventLoopProxy<UserEvent>) -> Self {
+        Proxy(Arc::new(std::sync::Mutex::new(proxy)))
+    }
+
+    fn send_event(&self, event: UserEvent) -> Result<(), EventLoopClosed<UserEvent>> {
+        self.0.lock().unwrap().send_event(event)
+    }
+
+    /// For AccessKit, once for each window.
+    fn for_window(&self) -> EventLoopProxy<UserEvent> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
 struct SmokeTest {
     target: u32,
     rendered: u32,
@@ -714,6 +744,8 @@ impl SmokeTest {
 
 struct Shell {
     aex_dialog: bool,
+    /// The thread that asks AE plug-ins about the user's changes.
+    aex_questions: Option<std::sync::mpsc::Sender<aex_dialog::Question>>,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
     /// The offline merge being summarized on a worker.
@@ -752,8 +784,9 @@ struct Shell {
     /// The crash recovery copy of the open project (not for smoke tests).
     emergency: Option<crate::emergency::Emergency>,
     app: App,
-    proxy: EventLoopProxy<UserEvent>,
+    proxy: Proxy,
     smoke: Option<SmokeTest>,
+    play_report: Option<play_report::PlayReport>,
     window_file: Option<SettingsFile<WindowState>>,
     window_state: WindowState,
     menu: Option<menu::AppMenu>,
@@ -1113,7 +1146,7 @@ impl Shell {
     /// panel and the workbench first, then the shell's own actions, then the
     /// document (undo/redo and `bae-model` commands).
     fn dispatch(&mut self, event_loop: &ActiveEventLoop, inv: Invocation) {
-        let Some(inv) = self
+        let Some(mut inv) = self
             .workspace
             .handle(inv, &self.document, self.app.resources())
         else {
@@ -1189,7 +1222,7 @@ impl Shell {
             // Edit ▸ Purge: the motion module empties the memory caches; the
             // undo steps and the disk cache belong to the shell.
             "motion.edit.purge" => self.purge(inv.params.get("what").and_then(|w| w.as_str())),
-            _ => match self.document.run(&inv) {
+            _ => match self.run_watched(&mut inv) {
                 Outcome::Changed => {
                     let notes = self.document.take_edit_notes();
                     if let Some(taken) = self.app.resource::<Arc<crate::agent_feed::TakeOvers>>() {
@@ -3685,6 +3718,25 @@ impl Shell {
             self.pending.push(Invocation::new(ids::QUIT));
             return;
         }
+        if presented
+            && let Some(report) = &mut self.play_report
+            && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
+        {
+            let media = self.app.resource::<Arc<bae_media::MediaLibrary>>();
+            match report.next(&mut self.document, session, media.map(Arc::as_ref)) {
+                play_report::Next::Wait => {}
+                play_report::Next::Press(inv) => self.pending.push(inv),
+                play_report::Next::Done(text) => {
+                    println!("{text}");
+                    tracing::info!("{text}");
+                    self.play_report = None;
+                    event_loop.exit();
+                }
+            }
+            // Playback paces its own frames; this only keeps looking.
+            let look = Instant::now() + Duration::from_millis(200);
+            self.repaint_at = Some(self.repaint_at.map_or(look, |at| at.min(look)));
+        }
         if presented && let Some(smoke) = &mut self.smoke {
             smoke.rendered += 1;
             smoke.last_progress = Instant::now();
@@ -4137,7 +4189,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // Screen readers (VoiceOver, Narrator) and UI automation read the
                 // labelled widgets through accesskit (issue #116).
                 view.egui_state
-                    .init_accesskit(event_loop, &view.window, self.proxy.clone());
+                    .init_accesskit(event_loop, &view.window, self.proxy.for_window());
                 #[cfg(not(windows))]
                 {
                     view.window.set_visible(true);
@@ -4425,6 +4477,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 self.pending.push(inv);
             }
             UserEvent::AexDialog(result) => self.finish_aex_dialog(event_loop, result),
+            UserEvent::AexAnswer(result, step) => self.apply_aex_answer(*result, step),
             UserEvent::Invoke(inv) => {
                 self.pending.push(inv);
                 self.request_redraw();

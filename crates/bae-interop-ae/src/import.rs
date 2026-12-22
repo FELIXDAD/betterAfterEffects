@@ -95,9 +95,11 @@ pub fn plan_import(
     let (folder, folder_name) = if options.at_root {
         (root.clone(), String::new())
     } else {
-        let name = unique_name(&sanitize(&project_name, "ae_project"), |n| {
-            root.child(n).is_ok_and(|p| stage.has_prim(&p))
-        });
+        let mut name = sanitize(&project_name, "ae_project");
+        if let Some(tag) = stage.name_tag() {
+            name = format!("{name}_{tag}");
+        }
+        let name = unique_name(&name, |n| root.child(n).is_ok_and(|p| stage.has_prim(&p)));
         (root.child(&name)?, name)
     };
     let mut ctx = Importer {

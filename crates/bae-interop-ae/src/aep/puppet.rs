@@ -16,12 +16,12 @@ pub(super) const PARAMS: [(&str, i32); 3] = [
     ("ADBE FreePin3 Auto Rotate Pins", 2),
     ("ADBE FreePin3 On Transparent", 3),
 ];
-const EXPANSION: &str = "param:0004";
-const DENSITY: &str = "param:0005";
-const OUTLINES: &str = "param:0006";
-const MESHES: &str = "param:0007";
+pub(super) const EXPANSION: &str = "param:0004";
+pub(super) const DENSITY: &str = "param:0005";
+pub(super) const OUTLINES: &str = "param:0006";
+pub(super) const MESHES: &str = "param:0007";
 /// Density and Expansion as AE has them when a file leaves them out.
-const UNSET: [f64; 2] = [10.0, 3.0];
+pub(super) const UNSET: [f64; 2] = [10.0, 3.0];
 /// Pin Type, from 1.
 const KINDS: [&str; 4] = ["position", "starch", "bend", "advanced"];
 /// The groups of a mesh's pins, and what BAE names them after (as
@@ -31,6 +31,14 @@ const PINS: [(&str, &str, &str); 3] = [
     ("ADBE FreePin3 HghtPins", "overlap", "Overlap"),
     ("ADBE FreePin3 StarchPins", "starch", "Starch"),
 ];
+
+/// A Puppet effect without AE's `engv` 2 is from before there was a choice of
+/// engines: unless it says otherwise, the Legacy one's.
+pub(super) fn from_before_the_advanced_engine(spec: &mut PrimSpec) {
+    spec.attrs
+        .entry("param:0001".into())
+        .or_insert_with(|| AttrSpec::with_value(Value::Float(1.0)));
+}
 
 /// Reads `group`, the effect's [`GROUP`], into its `spec`; the pins.
 /// `size`: the layer's.
@@ -99,6 +107,20 @@ fn keep(out: &mut Vec<u8>, id: &[u8; 4], data: &[u8]) {
     out.extend(data);
 }
 
+/// The chunks in what [`keep`] made.
+pub(super) fn kept(mut all: &[u8]) -> Vec<([u8; 4], &[u8])> {
+    let mut out = Vec::new();
+    while let Some((head, rest)) = all.split_at_checked(8) {
+        let size = u32::from_be_bytes(head[4..].try_into().expect("4 bytes")) as usize;
+        let Some((data, after)) = rest.split_at_checked(size) else {
+            break;
+        };
+        out.push((head[..4].try_into().expect("4 bytes"), data));
+        all = after;
+    }
+    out
+}
+
 /// The vertices of an `fpms`, in layer pixels.
 fn vertices(data: &[u8], side: f64) -> Vec<[f64; 2]> {
     let at = data
@@ -122,7 +144,7 @@ struct Places {
 
 /// The pins' places in a `PEdt`, in layer pixels (after the vertices and
 /// their weights).
-fn pin_places(data: &[u8]) -> Option<Vec<[f64; 2]>> {
+pub(super) fn pin_places(data: &[u8]) -> Option<Vec<[f64; 2]>> {
     let f = Fields(data);
     if data.len() <= 30 || f.u8(8)? != 1 {
         return None;
@@ -132,6 +154,38 @@ fn pin_places(data: &[u8]) -> Option<Vec<[f64; 2]>> {
     (0..pins)
         .map(|i| Some([f.f64(at + 16 * i)?, f.f64(at + 16 * i + 8)?]))
         .collect()
+}
+
+/// A `PEdt`'s vertices, in layer pixels.
+pub(super) fn solved_vertices(data: &[u8]) -> Option<Vec<[f64; 2]>> {
+    let f = Fields(data);
+    (0..f.u32(13)? as usize)
+        .map(|i| Some([f.f64(29 + 16 * i)?, f.f64(37 + 16 * i)?]))
+        .collect()
+}
+
+/// The vertices of the outlines in a `fpol`, in layer pixels.
+pub(super) fn outline_vertices(data: &[u8]) -> Vec<Vec<[f64; 2]>> {
+    let f = Fields(data);
+    let mut at = 4;
+    let mut out = Vec::new();
+    for _ in 0..f.u32(0).unwrap_or(0) {
+        let Some(points) = f.u32(at + 18) else { break };
+        at += 22;
+        // Each with the two handles after it.
+        let vertices: Option<Vec<_>> = (0..points as usize / 3)
+            .map(|i| {
+                let c = |o: usize| f.f32(at + 24 * i + o).map(f64::from);
+                Some([c(0)?, c(4)?])
+            })
+            .collect();
+        let Some(vertices) = vertices else { break };
+        at += 8 * points as usize;
+        if vertices.len() > 2 {
+            out.push(vertices);
+        }
+    }
+    out
 }
 
 fn read_pins(

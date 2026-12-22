@@ -15,27 +15,54 @@ use crate::frame::{CpuFrame, FrameRequest, GpuFrame};
 use crate::gpu::MediaGpu;
 use crate::meta::{MediaInfo, MediaKind, SequenceInfo};
 use crate::source::{MediaError, MediaFormat, MediaSource, check_index};
-use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, is_valid_rate};
+use crate::time::{DEFAULT_SEQUENCE_RATE, FrameRate, Time, is_valid_rate};
+
+/// The timeline's actual render order, shared by all sequences in one
+/// presentation. Each layer maps comp offsets to its own source clock.
+#[derive(Clone, Debug)]
+pub struct SequencePlayback {
+    /// Current composition time.
+    pub at: Time,
+    /// Requested presentations per second (zero during a scrub).
+    pub fps: f64,
+    /// Preview clock divided by the composition rate.
+    pub speed: f64,
+    /// Signed composition offsets, in the order the renderer wants them: the
+    /// frames already asked for, then those it will ask for if it goes on
+    /// like this ([`SequencePlayback::AHEAD`] at most).
+    pub upcoming: Vec<Time>,
+}
+
+impl SequencePlayback {
+    /// As many frames as reads can be on their way at once, and a few more.
+    pub const AHEAD: usize = 36;
+}
 
 enum Member {
     Memory(Vec<u8>),
-    Stream(BufReader<std::fs::File>),
+    Stream(std::fs::File),
 }
 
 /// One sequence member in transit to a decoder. A member too large for
 /// its reservation keeps the same open handle and streams on demand.
 pub(crate) struct SequenceRead {
     member: Member,
-    pub(crate) elapsed: std::time::Duration,
 }
 
 impl SequenceRead {
+    pub(crate) fn buffered(&self) -> u64 {
+        match &self.member {
+            Member::Memory(bytes) => bytes.capacity() as u64,
+            Member::Stream(_) => 0,
+        }
+    }
+
     // JPEG entropy decoding reads a byte at a time. Choose the reader
     // once per frame so those reads can inline into the decoder.
     pub(crate) fn jpeg(self, path: &Path) -> Result<CpuFrame, MediaError> {
         match self.member {
             Member::Memory(bytes) => crate::still::decode_jpeg_from(path, Cursor::new(bytes)),
-            Member::Stream(file) => crate::still::decode_jpeg_from(path, file),
+            Member::Stream(file) => crate::still::decode_jpeg_from(path, BufReader::new(file)),
         }
     }
 
@@ -51,7 +78,7 @@ impl SequenceRead {
                 crate::still::decode_exr_gpu_from(path, Cursor::new(bytes), request, gpu, pixels)
             }
             Member::Stream(file) => {
-                crate::still::decode_exr_gpu_from(path, file, request, gpu, pixels)
+                crate::still::decode_exr_gpu_from(path, BufReader::new(file), request, gpu, pixels)
             }
         }
     }
@@ -426,15 +453,14 @@ impl ImageSequenceSource {
     pub(crate) fn read_member(
         &self,
         index: i64,
-        limit: u64,
+        reserve: impl FnOnce(u64) -> bool,
         wanted: impl Fn() -> bool,
     ) -> Result<SequenceRead, MediaError> {
-        let start = std::time::Instant::now();
         let path = self.frame_path(index)?;
         let io = |e| MediaError::io(&path, e);
         let mut file = std::fs::File::open(&path).map_err(io)?;
         let len = file.metadata().map_err(io)?.len();
-        let member = if len <= limit {
+        let member = if reserve(len) {
             let mut bytes = vec![0; len as usize];
             for chunk in bytes.chunks_mut(1024 * 1024) {
                 if !wanted() {
@@ -444,12 +470,9 @@ impl ImageSequenceSource {
             }
             Member::Memory(bytes)
         } else {
-            Member::Stream(BufReader::new(file))
+            Member::Stream(file)
         };
-        Ok(SequenceRead {
-            member,
-            elapsed: start.elapsed(),
-        })
+        Ok(SequenceRead { member })
     }
 
     /// Independent members do not share a read cursor. Preserve per-frame

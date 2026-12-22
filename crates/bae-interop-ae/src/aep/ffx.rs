@@ -183,19 +183,16 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
         .iter()
         .find(|c| c.is_list(b"besc"))
         .ok_or_else(|| error("no preset body (besc)"))?;
-    let clock = besc
-        .child(b"beso")
-        .map(|b| {
-            let f = Fields(b.data);
-            Clock {
-                base: f64::from(f.u32(12).filter(|b| *b != 0).unwrap_or(1)),
-                fps: f.i32(16).map_or(30.0, |r| f64::from(r) / 65536.0).max(1.0),
-            }
-        })
-        .unwrap_or(Clock {
-            base: 1.0,
-            fps: 30.0,
-        });
+    // Keys stay where the preset has them, on a frame of the layer they go to
+    // or not (AE 26.2.1).
+    let clock = Clock {
+        base: besc
+            .child(b"beso")
+            .and_then(|b| Fields(b.data).u32(12))
+            .filter(|b| *b != 0)
+            .map_or(1.0, f64::from),
+        fps: f64::INFINITY,
+    };
     // The targets, then their parts in the same order.
     let mut targets: Vec<(Vec<Step<'_>>, String)> = Vec::new();
     // Each part, with the `mkif` before it (a mask's settings).
@@ -922,6 +919,29 @@ mod tests {
         );
         assert!(b.tree.children.is_empty());
         assert_ne!(a.tree.name, b.tree.name);
+    }
+
+    /// Presets of AE before CS6 keep an expression as `expr`.
+    #[test]
+    fn older_expressions_are_read() {
+        let mut tdb4 = vec![0u8; 124];
+        tdb4[2..4].copy_from_slice(&1u16.to_be_bytes());
+        let opacity = list(
+            b"tdbs",
+            &[
+                leaf(b"tdb4", &tdb4),
+                leaf(b"cdat", &0.5f64.to_be_bytes()),
+                leaf(b"expr", b"// \xa9\rtime * 10\0"),
+            ],
+        );
+        let path: &[&str] = &["ADBE Transform Group", "ADBE Opacity"];
+        let ffx = read_ffx(&preset(&[(path, "Opacity")], &[opacity])).unwrap();
+        let [p] = ffx.properties.as_slice() else {
+            panic!("{ffx:?}")
+        };
+        let source = p.spec.expression.as_ref().map(|e| e.source.as_str());
+        assert_eq!(source, Some("// \u{a9}\rtime * 10"));
+        assert_eq!(p.spec.value, Some(Value::Float(50.0)));
     }
 
     #[test]

@@ -459,6 +459,58 @@ fn effect_with_opacity_expression(match_name: &str, expression: &str) -> Vec<u8>
     )
 }
 
+/// A one-dimensional property with keys: (seconds, value).
+fn keyed(keys: &[(u32, f64)]) -> Vec<u8> {
+    let mut tdb4 = vec![0u8; 124];
+    tdb4[2..4].copy_from_slice(&1u16.to_be_bytes());
+    let mut header = vec![0u8; 52];
+    header[8..12].copy_from_slice(&(keys.len() as u32).to_be_bytes());
+    header[16..20].copy_from_slice(&48u32.to_be_bytes());
+    let mut data = Vec::new();
+    for (time, value) in keys {
+        data.extend_from_slice(&time.to_be_bytes());
+        data.extend_from_slice(&[1, 1, 0, 0]);
+        data.extend_from_slice(&value.to_be_bytes());
+        data.extend_from_slice(&[0; 32]);
+    }
+    let list_ = list(b"list", &[leaf(b"lhd3", &header), leaf(b"ldat", &data)]);
+    list(b"tdbs", &[leaf(b"tdb4", &tdb4), list_])
+}
+
+/// A preset's first key goes to the playhead, be it a text animator's; the
+/// others keep their distance from it (AE 26.2.1).
+#[test]
+fn ae_presets_start_at_their_first_key_wherever_it_is() {
+    let opacity = &[
+        "ADBE Text Properties",
+        "ADBE Text Animators",
+        "ADBE Text Animator",
+        "ADBE Text Animator Properties",
+        "ADBE Text Opacity",
+    ];
+    let bytes = ffx(
+        &[
+            (opacity, "Opacity"),
+            (&["ADBE Transform Group", "ADBE Rotate Z"], "Rotation"),
+        ],
+        &[
+            keyed(&[(2, 0.0), (4, 100.0)]),
+            keyed(&[(3, 0.0), (5, 90.0)]),
+        ],
+    );
+    let preset = read_preset(&bytes, &|_| None).unwrap();
+    let seconds = |times: Vec<bae_model::Time>| -> Vec<f64> {
+        times.into_iter().map(bae_model::Time::as_seconds).collect()
+    };
+    let animator = &preset.contents[0].tree.spec.attrs["animator:opacity"];
+    assert_eq!(
+        seconds(animator.keyframes.keys().copied().collect()),
+        [0.0, 2.0]
+    );
+    let rotation = preset.properties[0].keys.iter().map(|(t, _)| *t);
+    assert_eq!(seconds(rotation.collect()), [1.0, 3.0]);
+}
+
 /// An expression on an effect's Effect Opacity (Compositing Options) comes
 /// with the preset, as AE 26.2.1 applies it: AE's own Pixelated Dissolve
 /// has one on its 12th effect, and BAE read 7 of its 8 expressions.

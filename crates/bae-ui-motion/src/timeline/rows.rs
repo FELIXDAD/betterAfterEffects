@@ -745,6 +745,19 @@ impl TimelinePanel {
                         }
                     }
                 }
+                // A paint stroke's eye, blend mode and duration bar (AE).
+                let stroke = crate::session::group_prim(id).filter(|p| {
+                    let view = stage.prim(p);
+                    view.is_some_and(|v| v.is_a(&bae_model::PrimType::PAINT_STROKE))
+                });
+                if let Some(stroke) = &stroke {
+                    let title = bae_ui::a11y::context(&[&layer_ctx, label]);
+                    let lit = session.lock().selected_groups.contains(id);
+                    self.stroke_switches(ui, cx, cols, rect, base, &title, stroke);
+                    if !self.graph_mode {
+                        self.stroke_bar(graph_ui, cx, info, axis, rect, &title, stroke, lit);
+                    }
+                }
                 // AE: a closed group shows where the keyframes inside it are.
                 if !*open && !self.graph_mode {
                     let times = self.closed_group_keys(stage, layer, id);
@@ -1386,6 +1399,18 @@ impl TimelinePanel {
                     .id_salt(id.with("val")),
             );
             common::light_source_picker(&mut child, cx, path, id.with("source"));
+        } else if attr == "clone:source" {
+            let vr = Rect::from_min_max(
+                pos2(l + cols.x(Column::Switches), rect.top()),
+                pos2(l + cols.end - 2.0, rect.bottom()),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(vr)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .id_salt(id.with("val")),
+            );
+            common::clone_source_picker(&mut child, cx, path, id.with("source"));
         } else if attr == "colors" {
             // A gradient's Colors: AE's "Edit Gradient..." opens the editor.
             let vr = Rect::from_min_max(
@@ -1899,7 +1924,11 @@ fn option_label(attr: &str, token: &str) -> &'static str {
         ("", "pixels", "Pixels", "像素"),
         ("wave:units", "cycles", "Cycles", "周期"),
     ];
-    const NAMES: [(&str, &str, &str); 38] = [
+    const NAMES: [(&str, &str, &str); 41] = [
+        // A paint stroke's Channels.
+        ("rgba", "RGBA", "RGBA"),
+        ("rgb", "RGB", "RGB"),
+        ("alpha", "Alpha", "Alpha"),
         ("linear", "Linear", "线性"),
         ("radial", "Radial", "径向"),
         ("percentage", "Percentage", "百分比"),
