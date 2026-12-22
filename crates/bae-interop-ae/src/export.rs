@@ -926,6 +926,18 @@ impl Exporter {
         layout: SelectorLayout,
         ctx: &Ctx,
     ) -> Option<(String, AttrSpec)> {
+        // Only an expression (BAE keeps only what was set): AE's file needs
+        // the value under it, the default.
+        let mut under = None;
+        if spec.expression.is_some() && spec.value.is_none() && spec.keyframes.is_empty() {
+            under = bae_model::schema::attr_def(&PrimType::parse(prim_type), name)
+                .and_then(|def| def.default.to_value())
+                .map(|value| AttrSpec {
+                    value: Some(value),
+                    ..spec.clone()
+                });
+        }
+        let spec = under.as_ref().unwrap_or(spec);
         // Essential Graphics: names and the template's name as they are.
         if (matches!(
             prim_type,

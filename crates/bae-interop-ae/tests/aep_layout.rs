@@ -1500,3 +1500,55 @@ fn psd_layers_keyed_by_id_are_written_with_their_index() {
     assert_eq!(listed[0].what, aep::Unwritable::PsdLayer);
     assert!(aep::encode(&doc, &lookup).is_err());
 }
+
+/// BAE keeps only what was set: a property with nothing but an expression
+/// is written with the default under it (`missing value for ADBE Rotate Z`:
+/// a new layer with a wiggle on its rotation could not be saved).
+#[test]
+fn a_property_with_only_an_expression_has_its_default() {
+    use bae_model::{AttrSpec, Expression, PrimTree, schema};
+    fn only_expressions(t: &mut PrimTree, n: &mut usize) {
+        if let Some(ty) = &t.spec.prim_type {
+            for def in schema::attr_defs(ty) {
+                let animated =
+                    (t.spec.attrs.get(def.name)).is_some_and(|a| !a.keyframes.is_empty());
+                if def.animatable && !animated && def.default.to_value().is_some() {
+                    let a = AttrSpec {
+                        expression: Some(Expression::new("value")),
+                        ..AttrSpec::default()
+                    };
+                    t.spec.attrs.insert(def.name.into(), a);
+                    *n += 1;
+                }
+            }
+        }
+        t.children.iter_mut().for_each(|c| only_expressions(c, n));
+    }
+    for name in ["t4", "t7"] {
+        let ae = fixture(name);
+        let file = Path::new("/nonexistent").join(format!("{name}.aep"));
+        let doc = bae_interop_ae::read_project_bytes(&file, &ae).unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+        let defs = aep::effect_definitions(&ae).unwrap();
+        let mut trees = stage.flatten();
+        let mut n = 0;
+        trees.iter_mut().for_each(|t| only_expressions(t, &mut n));
+        assert!(n > 100, "{name}: {n}");
+        let mut stage = Stage::new();
+        let author = bae_model::AuthorId::system();
+        for tree in trees {
+            let path = bae_model::PrimPath::new(&format!("/{}", tree.name)).unwrap();
+            let op = bae_model::Op::RestorePrim {
+                path,
+                tree,
+                index: None,
+            };
+            stage
+                .transact::<_, bae_model::ModelError>(&author, "fixture", |tx| tx.apply(op))
+                .unwrap();
+        }
+        let doc = export::export(&stage, &Default::default());
+        aep::encode(&doc, &|m: &str| defs.get(m).cloned()).unwrap();
+    }
+}

@@ -1043,6 +1043,8 @@ fn report_save_error(dialogs: &mut dyn FileDialogs, path: &Path, error: &anyhow:
 
 /// The alert text when the project could not be saved to `path`.
 pub fn save_error(path: &Path, error: &anyhow::Error) -> String {
+    // The alert says it in the user's words; the log keeps what went wrong.
+    tracing::warn!("{} was not saved: {error:#}", path.display());
     let mut reason = crate::file_error::describe_save(path, error);
     // "Save as AE project" refused: what and where, as it says.
     let refused = error.downcast_ref::<crate::document::AeRefused>();
