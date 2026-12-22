@@ -102,6 +102,13 @@ AE 工程能进来，也能回去。让团队里只用 AE 的人照常工作，�
 - “字符间混合”（`ADBE Text Character Blend Mode`）能显示、能改、能渲染、能存回，规则在 `docs/spec/ae/text.md` AE-TXT-050。还差：“溶解”按正常画；字符上有“模糊”动画器时不混合。
 - 文字描边的尖角限制是 2.5，不是 4，五种字体对过。
 
+### 旧版文字预设（2026-12-22，反馈 21）
+
+- 带“分组对齐”的预设以前套用失败（值是三维的，属性是二维的），现在能套。
+- 预设里单独保存的文字动画属性（路径里有动画器和选择器的编号）放进新的动画器，和 AE 一样每次新建；AE 26.2.1 自己套 Blue Flash、Twisty Ribbons 会报错并丢掉一部分属性。
+- 三维文字之前的属性名 `ADBE Text Position`、`ADBE Text Scale`、`ADBE Text Anchor Point` 按现在的读（AE 26.2.1 也这样，缩放的 Z 是 100）。
+- Legacy 文件夹 25 个文字预设和 AE 逐帧对过，10 个一致，其余 15 个还有差别没查（Contract - Expand、Front - Back、Frontside - Backside、Outgoing - Incoming、Twisty Ribbons 等）。
+
 ### 关掉的表达式（2026-12-22）
 
 - AE 时间轴里关掉的表达式，以前从 `.aep` 和 `.ffx` 读进来会变成开着的。标志在属性的 `tdb4` 第 119 字节（1 是关掉），第 120 字节是“有表达式”；所有种类的属性都一样（26.2.1 里 334 个能写表达式的属性都试过）。
