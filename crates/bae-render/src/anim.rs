@@ -1416,7 +1416,8 @@ fn active_camera(ec: &EvaluatedComp) -> Option<Camera> {
     Some(Camera {
         world: c.world_matrix,
         zoom: c.zoom,
-        depth_of_field: c.depth_of_field,
+        // Advanced 3D draws none (AE 26.2.1).
+        depth_of_field: c.depth_of_field && !ec.advanced_3d,
         focus_distance: c.focus_distance,
         aperture: c.aperture,
         blur_level: c.blur_level,

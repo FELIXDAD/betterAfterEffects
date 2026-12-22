@@ -1423,8 +1423,33 @@ fn model_matrix(layer: &RenderLayer, model: &crate::model::Model) -> DMat4 {
     place * model.layer_matrix()
 }
 
-/// Largest depth-of-field blur radius (space pixels).
-const MAX_DOF_RADIUS: f64 = 500.0;
+/// Largest depth-of-field blur radius (space pixels): AE's Fast Rectangle
+/// grows to 1000 pixels.
+const MAX_DOF_RADIUS: f64 = 500.0 * std::f64::consts::SQRT_2;
+
+/// The blur's diameter far away ([`DepthBlurNode::coc`]) and the iris drawn,
+/// measured in AE 26.2.1 (AE-CMP-421): a thin lens whose focal length is a
+/// tenth of the camera's Zoom at Blur Level 100, focused at Focus Distance.
+/// Closer than its focal length nothing is in focus.
+fn lens(camera: &crate::camera::Camera) -> (f64, bae_anim::Iris) {
+    let focal = camera.zoom * camera.blur_level / 1000.0;
+    let past = camera.focus_distance - focal;
+    let coc = if past > 0.0 {
+        camera.aperture * focal / past
+    } else {
+        f64::MAX.sqrt()
+    };
+    let mut iris = camera.iris;
+    if iris.shape >= 3 {
+        return (coc, iris);
+    }
+    // Fast Rectangle: an upright square as wide as a polygon's circle.
+    iris.shape = 4;
+    iris.rotation = 45.0;
+    iris.roundness = 0.0;
+    iris.aspect_ratio = 1.0;
+    (coc * std::f64::consts::SQRT_2, iris)
+}
 
 /// Camera depth over a plane (layer pixels → comp space `matrix`) on
 /// screen: `1 / z = a·x + b·y + c` at comp pixel (x, y) through a
@@ -2506,7 +2531,7 @@ impl Builder<'_, '_> {
             return op;
         }
         let focus = camera.focus_distance;
-        let coc = camera.blur_level / 100.0 * camera.aperture * camera.zoom / focus;
+        let (coc, iris) = lens(&camera);
         // The plane's homography has the camera depth as w, so 1 / depth is
         // affine on screen (composite pixels are comp pixels).
         let size = DVec2::new(f64::from(comp.width), f64::from(comp.height));
@@ -2521,6 +2546,8 @@ impl Builder<'_, '_> {
                 let inv_z = inv_depth[0] * x + inv_depth[1] * y + inv_depth[2];
                 if inv_z <= 0.0 || 1.0 / inv_z <= crate::camera::NEAR {
                     MAX_DOF_RADIUS
+                } else if (1.0 - focus * inv_z).abs() < 1e-9 {
+                    0.0
                 } else {
                     0.5 * coc * (1.0 - focus * inv_z).abs()
                 }
@@ -2581,7 +2608,7 @@ impl Builder<'_, '_> {
                     focus,
                     coc,
                     max_radius,
-                    iris: camera.iris,
+                    iris,
                 }),
                 rect,
                 pixel_scale: scale,

@@ -1,10 +1,10 @@
 // Depth of field of one 3D layer (graph::DepthBlurNode). The layer, drawn
 // alone, is blurred per pixel by the circle of confusion of its plane: the
 // plane's 1 / depth is affine on screen, and the blur's diameter at depth z is
-// coc · |1 − focus / z| (a thin lens of AE's Aperture focused at Focus
-// Distance, seen at the camera's Zoom). The blur gathers the layer over the
-// camera's iris (a polygon of AE's blade count, rounded, stretched and turned)
-// with brighter highlights and rim. Large blurs gather a prefiltered
+// coc · |1 − focus / z| (`graph::lens`). The blur gathers the layer over the
+// camera's iris (a polygon of AE's blade count, rounded, turned and stretched)
+// with brighter highlights and rim: small blurs over every texel of it by the
+// part of the texel inside, others at points spread over it. Large blurs gather a prefiltered
 // reduced copy (`fs_down`) and are resolved against the sharp layer
 // (`fs_resolve`) so in-focus parts stay exact.
 
@@ -23,8 +23,8 @@ struct Params {
     reduction: f32,
     // 1 / depth = plane.x · x + plane.y · y + plane.z; plane.w: focus depth.
     plane: vec4<f32>,
-    // Blur diameter far away and the largest radius (space pixels), blades
-    // (4 for Fast Rectangle), rotation (radians).
+    // Diameter far away of the blur's circle around the polygon and its
+    // largest radius (space pixels), blades, rotation (radians).
     lens: vec4<f32>,
     // Roundness 0–1, aspect ratio, diffraction fringe 0–5.
     iris: vec4<f32>,
@@ -70,42 +70,100 @@ fn highlight(c: vec4<f32>) -> vec4<f32> {
     if u.light.x <= 0.0 {
         return c;
     }
-    let luma = dot(c.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let luma = dot(c.rgb, vec3<f32>(0.299, 0.587, 0.114));
     let over = max(luma - u.light.y * c.a, 0.0);
     let tint = mix(vec3<f32>(1.0), c.rgb / max(luma, 1e-4), u.light.z);
     return vec4<f32>(c.rgb + over * u.light.x * tint, c.a);
 }
 
-// The iris offset of tap `i` of `n` (unit radius): a golden-angle spiral over
-// the polygon, rounded, stretched by the aspect ratio and turned.
+// The angle of direction `angle` from the middle of its side of the iris: a
+// polygon whose first corner points down, turned by the rotation (AE).
+fn from_middle(angle: f32) -> f32 {
+    let side = 6.2831853 / u.lens.z;
+    return (fract((angle - 1.5707963 - u.lens.w) / side) - 0.5) * side;
+}
+
+// How far out the iris reaches there, of its corners' distance: Roundness
+// moves the sides out to the circle.
+fn outline(away: f32) -> f32 {
+    return mix(cos(3.1415927 / u.lens.z) / cos(away), 1.0, u.iris.x);
+}
+
+// Diffraction Fringe: a rim that much brighter than the rest (AE 26.2.1 at
+// 100, 300 and 500 %).
+fn rim(radial: f32) -> f32 {
+    return 1.0 + select(0.0, 3.13 * pow(u.iris.z * 0.2, 6.9), radial > 0.83);
+}
+
+// The offset of tap `i` of `n` (unit radius) on a golden-angle spiral over the
+// iris, stretched by the aspect ratio, and its weight.
 fn iris_tap(i: u32, n: u32) -> vec3<f32> {
     let angle = f32(i) * 2.3999632;
     let radial = sqrt((f32(i) + 0.5) / f32(n));
-    let sector = 6.2831853 / u.lens.z;
-    let edge = cos(0.5 * sector) / cos((fract(angle / sector + 0.5) - 0.5) * sector);
-    var p = vec2<f32>(cos(angle), sin(angle)) * radial * mix(edge, 1.0, u.iris.x);
-    p.x *= u.iris.y;
-    let s = sin(u.lens.w);
-    let c = cos(u.lens.w);
-    return vec3<f32>(c * p.x - s * p.y, s * p.x + c * p.y, radial);
+    let edge = outline(from_middle(angle));
+    let p = vec2<f32>(cos(angle), sin(angle)) * radial * edge;
+    // Where the iris reaches further the taps lie further apart.
+    return vec3<f32>(p.x * u.iris.y, p.y, edge * edge * rim(radial));
+}
+
+// Whether the iris is a square (also AE's Fast Rectangle, turned upright).
+fn is_square() -> bool {
+    return u.lens.z == 4.0 && u.iris.x == 0.0;
+}
+
+// The part of the texel at `o` inside the iris of radius `r` (texels).
+fn coverage(o: vec2<f32>, r: f32) -> f32 {
+    let p = vec2<f32>(o.x / u.iris.y, o.y);
+    if is_square() {
+        let a = u.lens.w + 0.78539816;
+        let n = vec2<f32>(cos(a), sin(a));
+        let across = abs(vec2<f32>(dot(p, n), dot(p, vec2<f32>(-n.y, n.x))));
+        // Texels per unit across each side (the stretch).
+        let unit = vec2<f32>(length(vec2<f32>(n.x / u.iris.y, n.y)), length(vec2<f32>(n.y / u.iris.y, n.x)));
+        let c = clamp((r * 0.70710678 - across) / unit + 0.5, vec2<f32>(0.0), vec2<f32>(1.0));
+        return c.x * c.y * rim(max(across.x, across.y) / (r * 0.70710678));
+    }
+    let away = select(0.0, from_middle(atan2(p.y, p.x)), any(p != vec2<f32>(0.0)));
+    let middle = atan2(p.y, p.x) - away;
+    let reach = r * outline(away);
+    let unit = length(vec2<f32>(cos(middle) / u.iris.y, sin(middle)));
+    let inside = (reach - length(p)) * mix(cos(away), 1.0, u.iris.x);
+    return clamp(inside / unit + 0.5, 0.0, 1.0) * rim(length(p) / reach);
 }
 
 fn gather(t: texture_2d<f32>, img: Img, q: vec2<f32>, r: f32) -> vec4<f32> {
     let center = highlight(fetch(t, img, q));
-    // Taps by the radius in the gathered image's texels.
+    // The radius in the gathered image's texels.
     let texels = r / img.info.x;
     if texels < 0.5 {
         return center;
     }
-    let n = u32(clamp(ceil(texels * 2.0), 12.0, 64.0));
+    // Texels it reaches to a side.
+    let upright = is_square() && abs(u.lens.w - 0.78539816) < 1e-4;
+    let far = texels * select(max(u.iris.y, 1.0), 0.70710678, upright);
+    let reach = i32(ceil(far - 0.5));
+    if reach <= 3 {
+        var sum = vec4<f32>(0.0);
+        var norm = 0.0;
+        for (var y = -reach; y <= reach; y++) {
+            for (var x = -reach; x <= reach; x++) {
+                let o = vec2<f32>(f32(x), f32(y));
+                let w = coverage(o, texels);
+                if w > 0.0 {
+                    sum += highlight(fetch(t, img, q + o * img.info.x)) * w;
+                    norm += w;
+                }
+            }
+        }
+        return sum / max(norm, 1e-6);
+    }
+    let n = u32(clamp(ceil(texels * 6.0), 24.0, 64.0));
     var sum = center;
     var norm = 1.0;
     for (var i = 0u; i < n; i++) {
         let tap = iris_tap(i, n);
-        // A brighter rim (Diffraction Fringe).
-        let w = 1.0 + u.iris.z * tap.z * tap.z;
-        sum += highlight(fetch(t, img, q + tap.xy * r)) * w;
-        norm += w;
+        sum += highlight(fetch(t, img, q + tap.xy * r)) * tap.z;
+        norm += tap.z;
     }
     return sum / norm;
 }

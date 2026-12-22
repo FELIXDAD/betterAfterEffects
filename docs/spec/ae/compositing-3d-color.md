@@ -1552,17 +1552,18 @@
 ### AE-CMP-421 · Camera depth-of-field blur (摄像机景深模糊)
 
 - **What it does:** When Depth of Field is On, 3D layers away from the focus distance are blurred according to aperture and blur level.
-- **Exact semantics:** Best-known model (thin-lens circle of confusion in comp pixels). UNVERIFIED: Adobe does not publish the formula; this matches observed behaviour (no blur at focus distance, blur grows with aperture, symmetric in 1/z).
+- **Exact semantics:** A thin lens, measured in AE 26.2.1 (Classic 3D, 65 set-ups at 16 bpc: distance, Aperture, Blur Level, Zoom, Focus Distance, every iris):
   ```
   // zc = camera-space depth of the layer point, s = Focus Distance, A = Aperture (px),
-  // k = Blur Level / 100, zoom = camera zoom (image-plane distance in px)
-  coc_diameter_px = k * A * zoom * abs(1/s - 1/zc)
-  blur_radius_px  = coc_diameter_px / 2
-  // applied as a disc (iris-shaped, AE-CMP-422) blur of the projected layer image
+  // k = Blur Level / 100, zoom = camera zoom (px)
+  f        = zoom * k / 10                          // focal length
+  diameter = A * f / (s - f) * abs(1 - s/zc)        // px in the comp; s <= f: the largest, 1000 px
   ```
-  - Applied per layer, after projection, only to 3D layers; 2D layers are never blurred. Blur varies across a layer that recedes in depth (per-pixel depth). UNVERIFIED: whether Classic 3D uses per-pixel or per-layer-centre depth; per-pixel is believed.
+  - With the default camera this is about a ninth of `k * A * zoom * |1/s - 1/zc|`; under 1 px nothing blurs.
+  - Applied per layer, after projection, only to 3D layers; 2D layers are never blurred. Blur varies across a layer that recedes in depth (per-pixel depth).
+  - Fast Rectangle is an upright box `diameter` wide; every texel counts by the part of it inside.
   - Not affected by layer Quality; scaled by preview Resolution (radius / downsample factor).
-  - Draft 3D disables DOF (AE-CMP-409).
+  - Draft 3D disables DOF (AE-CMP-409). The Advanced 3D renderer draws none.
   - Edge cases: Aperture 0 or Blur Level 0 ⇒ no blur; zc ≤ 0 ⇒ not drawn.
 - **Priority:** P1
 - **Owner:** bae-render
@@ -1572,9 +1573,9 @@
 
 - **What it does:** Shapes the DOF blur kernel (bokeh) and boosts bright highlights inside the blur, mimicking real lens blur. UNVERIFIED: added in AE CS6 (11.0).
 - **Exact semantics:**
-  - Iris Shape enum (menu order, scripting value 1-based UNVERIFIED): Fast Rectangle (快速矩形) 1, Triangle (三角形) 2, Square (正方形) 3, Pentagon (五边形) 4, Hexagon (六边形) 5, Heptagon (七边形) 6, Octagon (八边形) 7, Nonagon (九边形) 8, Decagon (十边形) 9. Fast Rectangle uses a fast separable box approximation; others use a polygon kernel.
-  - Iris Rotation rotates the polygon; Iris Roundness blends polygon → circle (100 % = circle); Iris Aspect Ratio stretches the kernel horizontally (>1) / vertically (<1) UNVERIFIED direction; Diffraction Fringe brightens the kernel rim.
-  - Highlight Threshold: pixels with luminance ≥ threshold are treated as highlights; Highlight Gain boosts them before blurring (brighter bokeh discs); Highlight Saturation keeps their colour (0 = desaturated to white?) UNVERIFIED exact curves; same algorithm as the Camera Lens Blur effect (see effects.md, Blur & Sharpen).
+  - Iris Shape values: 1 Fast Rectangle (快速矩形), 3 Triangle (三角形), 4 Square (正方形), 5 Pentagon (五边形), 6 Hexagon (六边形), 7 Heptagon (七边形), 8 Octagon (八边形), 9 Nonagon (九边形), 10 Decagon (十边形); 2 (the menu's separator) draws as 1. The polygons lie in the circle of AE-CMP-421's diameter with a corner pointing down (a Square stands on its corner), the same in front of and behind the focus. The other iris options are hidden for Fast Rectangle.
+  - Iris Rotation turns the polygon clockwise, then Iris Aspect Ratio stretches it horizontally (its height stays); Iris Roundness moves the sides out to the circle; Diffraction Fringe brightens a rim about a sixth of the radius wide (barely at 100 %, 4 times at 500 %).
+  - Highlights: `luma = 0.299 r + 0.587 g + 0.114 b`; above Threshold, `add = (luma - threshold) * gain * 0.05`, white at Saturation 0, in the pixel's colour (`c / luma`) at 100. AE clips the sum to 1 before blurring at 8 and 16 bpc; BAE does not.
 - **Priority:** P2
 - **Owner:** bae-render (+ bae-effects)
 - **Notes:** Implementation hint: share the kernel code with the Camera Lens Blur effect.
