@@ -1,7 +1,8 @@
 //! Motion paths in the Composition panel (AE): for each selected layer whose
 //! Position is animated, the path it travels — a dot per frame (their spacing shows
 //! the speed), a square per keyframe (filled when the keyframe is selected, in sync
-//! with the Timeline) and the spatial Bezier handles.
+//! with the Timeline) and the spatial Bezier handles. Selected puppet pins and
+//! effect points (their Timeline rows) show theirs too.
 //!
 //! With the Selection tool: click a keyframe square to select the keyframe (Shift
 //! adds or removes); drag it to change that keyframe's value; drag a handle to
@@ -152,16 +153,36 @@ pub(crate) struct PathFrame {
     pub cursor: Option<CursorIcon>,
 }
 
-/// One layer's motion path.
+/// A point whose motion shows, below a layer: a puppet pin's Position or an
+/// effect's point.
+#[derive(Clone, Debug, PartialEq)]
+struct Point {
+    layer: PrimPath,
+    prim: PrimPath,
+    attr: String,
+}
+
+/// One motion path: a layer's or a point's.
 struct LayerPath {
     layer: PrimPath,
+    /// What has the keyframes: the layer, a pin or an effect.
+    prim: PrimPath,
+    attr: String,
     spec: AttrSpec,
-    /// Parent space (Position values) → comp space.
+    /// The values' space (a layer's Position: its parent's) → comp space.
     to_comp: DMat4,
     color: Color32,
 }
 
 impl LayerPath {
+    fn key(&self, time: Time) -> KeyRef {
+        KeyRef::new(self.prim.clone(), &self.attr, time)
+    }
+
+    fn has(&self, key: &KeyRef) -> bool {
+        self.prim == key.path && self.attr == key.attr
+    }
+
     fn screen(&self, view: &View, p: DVec3) -> Pos2 {
         let c = self.to_comp.transform_point3(p);
         view.to_screen(bae_anim::glam::DVec2::new(c.x, c.y))
@@ -205,16 +226,53 @@ fn shown_keys(spec: &AttrSpec, mode: PathMode, now: Time, rate: f64) -> Vec<Time
     }
 }
 
-/// The paths of the `keyed` selected layers ([`MotionPathState::keyed_layers`];
-/// `edit` applied as a drag preview).
+/// The selected puppet pins with more than one keyframe (one has them all from
+/// the start) and the selected effect points with keyframes.
+fn selected_points(stage: &bae_model::Stage, s: &crate::session::Session) -> Vec<Point> {
+    let point = |prim: PrimPath, attr: String, least: usize| {
+        let spec = query::attr_spec(stage, &prim, &attr)?;
+        let place = |k: &bae_model::Keyframe| matches!(k.value, bae_model::Value::Vec2(_));
+        (spec.keyframes.len() >= least && spec.keyframes.values().all(place)).then(|| {
+            let layer = query::owning_layer(stage, &prim)?;
+            Some(Point { layer, prim, attr })
+        })?
+    };
+    let pins = super::puppet_tool::selected_pins(stage, s).into_iter();
+    let mut out: Vec<Point> = pins
+        .filter_map(|p| point(p, "position".to_owned(), 2))
+        .collect();
+    for (prim, attr) in &s.selected_props {
+        let below_effect = attr.starts_with("param:") || attr == "position";
+        if below_effect
+            && prim.as_str().contains("/effects/")
+            && let Some(p) = point(prim.clone(), attr.clone(), 1)
+            && !out.contains(&p)
+        {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The paths of the `keyed` selected layers ([`MotionPathState::keyed_layers`])
+/// and of `points` (`edit` applied as a drag preview).
 fn layer_paths(
     cx: &PanelContext<'_>,
     keyed: &[PrimPath],
+    points: &[Point],
     comp: &EvaluatedComp,
     prefs: &ViewerPrefs,
     edits: &[KeyEdit],
 ) -> Vec<LayerPath> {
     let stage = cx.stage;
+    let color = |layer: &PrimPath| {
+        let label = stage
+            .prim(layer)
+            .and_then(|v| query::static_value(&v, "label"))
+            .and_then(|v| v.as_f64())
+            .map_or(8, |v| v as usize);
+        prefs.handle_color(bae_ui::theme::label_color(label))
+    };
     let mut out = Vec::new();
     for l in crate::common::layers_in(comp, keyed) {
         let Some(spec) = query::attr_spec(stage, &l.path, POSITION) else {
@@ -223,31 +281,46 @@ fn layer_paths(
         if spec.keyframes.is_empty() || bae_motion::dimensions::is_separated(stage, &l.path) {
             continue;
         }
-        let mut spec = spec.clone();
-        let ours: Vec<&KeyEdit> = edits
-            .iter()
-            .filter(|e| e.key.path == l.path && e.key.attr == POSITION)
-            .collect();
-        if !ours.is_empty() {
-            spec = bae_motion::apply_key_edits(POSITION, &spec, &ours).0;
-        }
+        let spec = edited(spec, &l.path, POSITION, edits);
         let to_comp = l
             .parent
             .and_then(|i| comp.layers.get(i))
             .map_or(DMat4::IDENTITY, |p| p.world_matrix);
-        let label = stage
-            .prim(&l.path)
-            .and_then(|v| query::static_value(&v, "label"))
-            .and_then(|v| v.as_f64())
-            .map_or(8, |v| v as usize);
         out.push(LayerPath {
             layer: l.path.clone(),
+            prim: l.path.clone(),
+            attr: POSITION.to_owned(),
             spec,
             to_comp,
-            color: prefs.handle_color(bae_ui::theme::label_color(label)),
+            color: color(&l.path),
         });
     }
+    for p in points {
+        let spec = query::attr_spec(stage, &p.prim, &p.attr);
+        if let (Some(l), Some(spec)) = (comp.layer(&p.layer), spec) {
+            out.push(LayerPath {
+                layer: p.layer.clone(),
+                prim: p.prim.clone(),
+                attr: p.attr.clone(),
+                spec: edited(spec, &p.prim, &p.attr, edits),
+                to_comp: l.effect_to_comp(),
+                color: color(&p.layer),
+            });
+        }
+    }
     out
+}
+
+/// `spec`, the property `attr` of `prim`, with those of `edits` that are its.
+fn edited(spec: &AttrSpec, prim: &PrimPath, attr: &str, edits: &[KeyEdit]) -> AttrSpec {
+    let ours: Vec<&KeyEdit> = edits
+        .iter()
+        .filter(|e| e.key.path == *prim && e.key.attr == attr)
+        .collect();
+    match ours.is_empty() {
+        true => spec.clone(),
+        false => bae_motion::apply_key_edits(attr, spec, &ours).0,
+    }
 }
 
 /// Geometry of the paths: dots, keyframe squares and handles on screen.
@@ -304,7 +377,7 @@ fn geometry(
                 continue;
             };
             let at = vec3(&v);
-            let kr = KeyRef::new(p.layer.clone(), POSITION, *t);
+            let kr = p.key(*t);
             d.keys.push((kr.clone(), p.screen(view, at)));
             for (out, tangent) in [(false, k.spatial_in), (true, k.spatial_out)] {
                 if let Some(tg) = tangent.filter(|tg| tg.iter().any(|c| c.abs() > 1e-9)) {
@@ -331,7 +404,7 @@ fn drag_edit_one(
 ) -> Option<Vec<KeyEdit>> {
     let (key, path) = match drag {
         PathDrag::Key { key, .. } | PathDrag::Handle { key, .. } => {
-            (key, paths.iter().find(|p| p.layer == key.path)?)
+            (key, paths.iter().find(|p| p.has(key))?)
         }
     };
     let kf = path.spec.keyframes.get(&key.time)?;
@@ -355,7 +428,7 @@ fn drag_edit_one(
                         .keyframes
                         .iter()
                         .filter_map(|(t, k)| {
-                            let mut e = KeyEdit::new(KeyRef::new(key.path.clone(), POSITION, *t));
+                            let mut e = KeyEdit::new(path.key(*t));
                             e.value = Some(moved(&k.value)?);
                             Some(e)
                         })
@@ -410,7 +483,7 @@ impl MotionPathState {
 /// Convert Vertex on a keyframe square: handles retract (linear), or a linear
 /// keyframe becomes Auto Bezier.
 fn convert_edit(key: &KeyRef, paths: &[LayerPath]) -> Option<KeyEdit> {
-    let path = paths.iter().find(|p| p.layer == key.path)?;
+    let path = paths.iter().find(|p| p.has(key))?;
     let kf = path.spec.keyframes.get(&key.time)?;
     let has = |t: Option<[f64; 3]>| t.is_some_and(|t| DVec3::from_array(t).length() > 1e-9);
     let curved = kf.flags.spatial_auto_bezier || has(kf.spatial_in) || has(kf.spatial_out);
@@ -489,8 +562,9 @@ pub(crate) fn frame(
     let pointer = ui.input(|i| i.pointer.interact_pos());
     let selected = session.lock().selected_layers.clone();
     let keyed = state.keyed_layers(cx.stage, &selected);
+    let points = selected_points(cx.stage, &session.lock());
     // Drag preview: the edit the drag would make now, applied locally.
-    let base = layer_paths(cx, &keyed, comp, prefs, &[]);
+    let base = layer_paths(cx, &keyed, &points, comp, prefs, &[]);
     let preview = match (&state.drag, pointer) {
         (Some(d), Some(p)) => drag_edit(d, &base, view, p),
         _ => Vec::new(),
@@ -498,7 +572,7 @@ pub(crate) fn frame(
     let paths = if preview.is_empty() {
         base
     } else {
-        layer_paths(cx, &keyed, comp, prefs, &preview)
+        layer_paths(cx, &keyed, &points, comp, prefs, &preview)
     };
     let mut drawn = geometry(cx, info, view, &paths, mode, now);
     for (_, d) in &mut drawn {
@@ -519,7 +593,7 @@ pub(crate) fn frame(
             d.dots
                 .iter()
                 .zip(&d.dot_times)
-                .map(|(p, t)| (*p, KeyRef::new(paths[*pi].layer.clone(), POSITION, *t)))
+                .map(|(p, t)| (*p, paths[*pi].key(*t)))
         })
         .collect();
     let selected = session.lock().selected_keys.clone();
@@ -650,7 +724,7 @@ pub(crate) fn frame(
                     let whole = s.selected_keys.contains(&k)
                         && s.selected_props
                             .iter()
-                            .any(|(p, a)| *p == k.path && a == POSITION);
+                            .any(|(p, a)| *p == k.path && *a == k.attr);
                     if !s.selected_keys.contains(&k) {
                         s.selected_keys = vec![k.clone()];
                     }
@@ -667,7 +741,7 @@ pub(crate) fn frame(
     if state.drag.is_some() && ui.input(|i| i.pointer.any_released()) {
         let edits = match (&state.drag, pointer) {
             (Some(d), Some(p)) => {
-                let base = layer_paths(cx, &keyed, comp, prefs, &[]);
+                let base = layer_paths(cx, &keyed, &points, comp, prefs, &[]);
                 drag_edit(d, &base, view, p)
             }
             _ => Vec::new(),
