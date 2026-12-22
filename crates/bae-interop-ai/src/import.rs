@@ -334,7 +334,10 @@ impl Names<'_> {
     }
 
     fn unique_child(&mut self, parent: &PrimPath, display: &str) -> Result<PrimPath, Error> {
-        let base = sanitize_name(display);
+        let mut base = sanitize_name(display);
+        if let Some(tag) = self.stage.name_tag() {
+            base = format!("{base}_{tag}");
+        }
         let mut candidate = parent.child(&base)?;
         let mut n = 2;
         while self.exists(&candidate) {

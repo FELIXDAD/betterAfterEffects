@@ -374,9 +374,19 @@ pub fn sanitize_name(display: &str) -> String {
     if s.is_empty() { "item".to_owned() } else { s }
 }
 
-/// A child name of `parent` based on `base` that no sublayer uses yet
-/// (`base`, `base_2`, `base_3` …).
+/// A name for a new child of `parent`, based on `base`, that no sublayer uses
+/// yet (`base`, `base_2`, `base_3` …), nor anybody who edits the project at
+/// the same time ([`Stage::name_tag`]).
 pub fn unique_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
+    let base = sanitize_name(base);
+    match stage.name_tag() {
+        Some(tag) => free_child_name(stage, parent, &format!("{base}_{tag}")),
+        None => free_child_name(stage, parent, &base),
+    }
+}
+
+/// [`unique_child_name`] for a prim that comes from elsewhere with its name.
+pub(crate) fn free_child_name(stage: &Stage, parent: &PrimPath, base: &str) -> String {
     let base = sanitize_name(base);
     let taken = |name: &str| {
         parent
