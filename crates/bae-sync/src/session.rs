@@ -1199,7 +1199,9 @@ impl SyncSession {
         } else {
             return Ok(());
         };
-        self.presence_seq += 1;
+        // A desktop folder may publish a motion-free heartbeat immediately
+        // before this sample. Leave room for both in the same sequence.
+        self.presence_seq += 2;
         let msg = Message::Presence {
             client: self.config.client.clone(),
             seq: self.presence_seq,
