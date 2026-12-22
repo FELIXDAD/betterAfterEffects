@@ -1791,6 +1791,7 @@ impl Document {
     /// Replace the open project with a loaded one (unsaved changes are dropped:
     /// ask first). A shared project stops being shared.
     pub fn replace(&mut self, opened: OpenedProject) {
+        self.leave_saves();
         self.stop_sharing();
         // A package's own fonts win over installed ones (workstream 21).
         bae_text::add_project_fonts(opened.font_data());

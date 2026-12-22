@@ -6,7 +6,7 @@
 //! line, tests). Edits made meanwhile stay unsaved: the save says which
 //! version of each document it wrote.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -323,7 +323,9 @@ pub(super) struct Saves {
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     running: Option<Running>,
     /// Asked for while one was running, in order.
-    waiting: std::collections::VecDeque<(PathBuf, Kind)>,
+    waiting: VecDeque<(PathBuf, Kind)>,
+    /// Those of a project that is not open any more ([`Document::leave_saves`]).
+    left: VecDeque<(Job, Begun)>,
     /// The footage in the project's file, as it was opened or saved last.
     carried: Carried,
     /// The footage that was not in it then.
@@ -364,6 +366,19 @@ impl Document {
         if let Some(running) = &self.saves.running {
             running.progress.cancel.store(true, Ordering::Release);
             self.saves.waiting.clear();
+            self.saves.left.clear();
+        }
+    }
+
+    /// Another project is about to be opened: the saves of this one that wait
+    /// for the one being written are of what it is now. (Of its versions, an
+    /// edited project's go with its save only.)
+    pub(super) fn leave_saves(&mut self) {
+        for (target, kind) in std::mem::take(&mut self.saves.waiting) {
+            if !matches!(kind, Kind::Versions { .. }) {
+                let save = self.prepare_save(&target, kind);
+                self.saves.left.push_back(save);
+            }
         }
     }
 
@@ -484,6 +499,12 @@ impl Document {
                 next.clone_from(&target);
             }
         }
+        for (job, begun) in &mut self.saves.left {
+            if begun.target == old {
+                job.target.clone_from(&target);
+                begun.target.clone_from(&target);
+            }
+        }
         let result = self.finish_save(begun, result);
         if let Some(failed) = self.begin_waiting() {
             return Some(failed);
@@ -510,8 +531,14 @@ impl Document {
 
     /// Begins the save asked for next; it, if it did not even begin.
     fn begin_waiting(&mut self) -> Option<SaveDone> {
-        let (target, kind) = self.saves.waiting.pop_front()?;
-        let error = self.begin_save(&target, kind).err()?;
+        let (target, kind, begun) = if let Some((job, begun)) = self.saves.left.pop_front() {
+            (begun.target.clone(), begun.kind, self.run_save(job, begun))
+        } else {
+            let (target, kind) = self.saves.waiting.pop_front()?;
+            let begun = self.begin_save(&target, kind);
+            (target, kind, begun)
+        };
+        let error = begun.err()?;
         Some(SaveDone {
             target,
             copy: kind != Kind::Project,
