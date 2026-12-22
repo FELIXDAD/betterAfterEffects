@@ -212,6 +212,16 @@ struct Store {
     more: u64,
 }
 
+/// Whether a picture is still the one a matte was made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Known {
+    /// Another one, or none any more.
+    Not,
+    /// Taken for it.
+    Likely,
+    Surely,
+}
+
 /// The mattes of every Object Matte.
 #[derive(Default)]
 pub(super) struct Mattes(Mutex<Store>);
@@ -437,21 +447,28 @@ impl Mattes {
         key: u64,
         (kept, chain): &(Kept, u64),
         picture: Option<&GpuImage>,
-    ) -> bool {
+    ) -> Known {
         let role = usize::from(kept.shown != p.time);
         let now = picture.and_then(GpuImage::content_key);
         let mut same = match (kept.pictures[role], now) {
-            (Some(a), Some(b)) => a == b,
-            _ => picture.is_some(),
+            (Some(a), Some(b)) if a == b => Known::Surely,
+            (Some(_), Some(_)) => Known::Not,
+            _ if picture.is_some() => Known::Likely,
+            _ => Known::Not,
         };
         let mut store = self.0.lock();
         // A picture that is another one every time does not start it all over
         // for ever.
         if let Some(track) = store.track(p, key) {
-            track.doubts = if same { 0 } else { track.doubts + 1 };
-            same |= track.doubts > DOUBTS;
+            track.doubts = match same {
+                Known::Not => track.doubts + 1,
+                _ => 0,
+            };
+            if track.doubts > DOUBTS {
+                same = Known::Likely;
+            }
         }
-        if !same {
+        if same == Known::Not {
             store.start(p, key);
         } else if let Some(chain) = store.chain(*chain) {
             if let Some(kept) = chain.frames.get_mut(&kept.shown.0) {
@@ -462,6 +479,9 @@ impl Mattes {
                     chain.documents.remove(0);
                 }
                 chain.documents.push(p.document);
+            } else if kept.pictures[role].is_none() {
+                // Only the other way to identify it was known.
+                same = Known::Surely;
             }
         }
         same
@@ -476,7 +496,7 @@ impl Mattes {
         (route, key): (&Route<'_>, u64),
         chain: Option<u64>,
         frames: Vec<(Time, Kept)>,
-        space: Space,
+        (mut space, looked): (Space, Option<Time>),
     ) {
         let mut store = self.0.lock();
         if !store.device.as_ref().is_some_and(|d| Arc::ptr_eq(d, gpu)) {
@@ -487,14 +507,6 @@ impl Mattes {
                 clock,
                 ..Store::default()
             };
-        }
-        // One for the viewer, one for a render beside it.
-        if store.spare.len() >= 2 {
-            store.spare.remove(0);
-        }
-        store.spare.push(space);
-        if frames.is_empty() {
-            return;
         }
         let known = |store: &mut Store| {
             store.track(p, key).and_then(|t| {
@@ -507,7 +519,16 @@ impl Mattes {
         let id = chain
             .filter(|id| store.chain(*id).is_some())
             .or_else(|| known(&mut store));
+        if frames.is_empty() && id.is_none() {
+            return;
+        }
         let id = id.unwrap_or_else(|| store.start(p, key));
+        space.looked = looked.map(|t| (id, t));
+        // One for the viewer, one for a render beside it.
+        if store.spare.len() >= 2 {
+            store.spare.remove(0);
+        }
+        store.spare.push(space);
         store.clock += 1;
         let clock = store.clock;
         let (mut more, mut less) = (0, 0);
@@ -523,13 +544,23 @@ impl Mattes {
         store.trim();
     }
 
-    /// A workspace an earlier render left.
-    pub fn spare(&self, gpu: &Arc<GpuContext>, grid: &Grid) -> Option<Space> {
+    /// A workspace an earlier render left, best the one that has looked at the
+    /// frame gone on from.
+    pub fn spare(
+        &self,
+        gpu: &Arc<GpuContext>,
+        grid: &Grid,
+        from: Option<(u64, Time)>,
+    ) -> Option<Space> {
         let mut store = self.0.lock();
         if !store.device.as_ref().is_some_and(|d| Arc::ptr_eq(d, gpu)) {
             return None;
         }
-        let at = store.spare.iter().position(|s| s.fits(grid))?;
+        let fits = |s: &Space| s.fits(grid);
+        let mut spare = store.spare.iter();
+        let at = spare
+            .position(|s| fits(s) && from.is_some() && s.looked == from)
+            .or_else(|| store.spare.iter().position(fits))?;
         Some(store.spare.swap_remove(at))
     }
 }

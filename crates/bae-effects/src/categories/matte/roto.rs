@@ -21,7 +21,7 @@ use crate::{
 mod chain;
 mod cut;
 
-use chain::{Kept, Mattes, Route};
+use chain::{Kept, Known, Mattes, Route};
 use cut::{Cutter, Follow, Grid, Mark};
 
 const LABEL: &str = "bae.vision.roto";
@@ -279,6 +279,8 @@ impl Roto {
         // Whose picture and matte the next step starts from.
         let mut last: Option<(wgpu::Buffer, GpuImage, Time)> = None;
         let mut shown = span.base;
+        // The frame gone on from, when its picture is the one it had.
+        let mut seen = None;
         if let Some(from) = &plan.from {
             shown = from.0.shown;
             if let Some(matte) = from.0.matte.clone() {
@@ -288,8 +290,10 @@ impl Roto {
                     Some(input.clone())
                 } else {
                     let image = picture(target, shown)?;
-                    if !self.mattes.agrees(p, key, from, image.as_ref()) {
-                        return Err(unfinished());
+                    match self.mattes.agrees(p, key, from, image.as_ref()) {
+                        Known::Not => return Err(unfinished()),
+                        Known::Likely => {}
+                        Known::Surely => seen = Some((from.1, shown)),
                     }
                     image
                 };
@@ -297,9 +301,12 @@ impl Roto {
             }
         }
         let gpu = target.gpu().clone();
-        let spare = self.mattes.spare(&gpu, &cells);
+        let spare = self.mattes.spare(&gpu, &cells, seen);
         let mut cutter = Cutter::new(target, cells, p.linear, follow, spare);
-        if let Some((_, image, _)) = &last {
+        // Unless it is the picture this workspace has seen last.
+        if let Some((_, image, _)) = &last
+            && (seen.is_none() || cutter.space.looked != seen)
+        {
             cutter.look(image, 1)?;
         }
         let mut frames = Vec::with_capacity(plan.frames.len());
@@ -312,19 +319,10 @@ impl Roto {
             if let Some(image) = image.filter(|_| last.is_some() || !seeds.is_empty()) {
                 let strokes = cutter.seeds(&seeds);
                 let count = seeds.len() as u32;
-                if let Some((matte, before, time)) = &last {
-                    let fields = flow::Pair {
-                        images: [before, &image],
-                        times: [*time, t],
-                        layer: &p.effect.path,
-                        roi: layer,
-                        grid,
-                        detail: 100. / f64::from(cells.step),
-                        analysis: Default::default(),
-                    }
-                    .fresh(cutter.target)?;
+                if let Some((matte, ..)) = &last {
                     cutter.look(&image, 1)?;
-                    cutter.advance(matte, &fields, &strokes, count)?;
+                    let field = cutter.motion(matte)?;
+                    cutter.advance(matte, &field, &strokes, count)?;
                     if selects {
                         cutter.correct(&image)?;
                     }
@@ -358,9 +356,14 @@ impl Roto {
             out = Some(cutter.enlarge(input, matte, &strokes, seeds.len() as u32, roi)?);
             cutter.target.flush();
         }
+        // (A frame without a picture of its own has been looked at instead of
+        // the one shown.)
+        let looked = last.map(|(.., t)| t);
+        let looked = looked.filter(|t| !frames.is_empty() || *t == p.time);
         let chain = plan.from.map(|(_, chain)| chain);
+        let space = (cutter.space, looked);
         self.mattes
-            .keep(&gpu, p, (&route, key), chain, frames, cutter.space);
+            .keep(&gpu, p, (&route, key), chain, frames, space);
         if plan.whole {
             Ok(out)
         } else {
