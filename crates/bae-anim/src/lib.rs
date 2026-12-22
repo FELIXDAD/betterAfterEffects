@@ -41,7 +41,7 @@ pub mod wiggle;
 pub use bae_model::{Stage, Time, Value};
 pub use bounds::{SourceBounds, SourceRect, SourceText, layer_source_rect, set_source_bounds};
 pub use curve::{Curve, CurveKind};
-pub use effect_params::{EffectParams, set_effect_params};
+pub use effect_params::{EffectParams, curve_of, set_effect_params};
 pub use error::EvalError;
 pub use eval::{AttrOverride, Evaluator, layer_timing};
 pub use evaluated::{
