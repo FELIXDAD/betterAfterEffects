@@ -295,3 +295,55 @@ fn property_tracking_adds_independent_points_and_preserves_active_transform_poin
     stage.undo(&author).unwrap();
     assert_eq!(bae_motion::tracker::points(&stage, &path), points);
 }
+
+/// Measured in AE 26.2: a corner pin's points start 50 pixels to each side of
+/// the origin, points a type adds later 50 right of and below the first.
+#[test]
+fn new_track_points_start_where_ae_puts_them() {
+    let mut reg = CommandRegistry::with_builtins();
+    bae_motion::register_commands(&mut reg);
+    let author = AuthorId::new("user:tracker").unwrap();
+    let mut stage = Stage::new();
+    let run = |s: &mut Stage, id: &str, p: Json| reg.execute(s, &author, id, p).unwrap().output;
+    let comp = run(
+        &mut stage,
+        "comp.create",
+        json!({"width":1920,"height":1080,"fps":30}),
+    )["path"]
+        .clone();
+    let layer = run(
+        &mut stage,
+        "layer.create",
+        json!({"comp":comp,"kind":"solid"}),
+    )["path"]
+        .clone();
+    let mut centers = |types: &[Json]| {
+        let track = run(
+            &mut stage,
+            "tracker.create",
+            json!({"layer":layer,"center":[960,540]}),
+        );
+        for values in types {
+            run(
+                &mut stage,
+                "tracker.configure",
+                json!({"tracker":track,"values":values}),
+            );
+        }
+        let path = PrimPath::new(track.as_str().unwrap()).unwrap();
+        bae_motion::tracker::points(&stage, &path)
+            .iter()
+            .map(|p| bae_motion::tracker::vector_at(&stage, p, "attach_point", Time::ZERO).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let corner_pin = json!({"track_type":Value::Enum("perspective".into())});
+    let rotation = json!({"rotation":Value::Bool(true)});
+    assert_eq!(
+        centers(std::slice::from_ref(&corner_pin)),
+        [[910., 490.], [1010., 490.], [910., 590.], [1010., 590.]]
+    );
+    assert_eq!(
+        centers(&[rotation, corner_pin]),
+        [[960., 540.], [1010., 540.], [960., 590.], [1010., 590.]]
+    );
+}

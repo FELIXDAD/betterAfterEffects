@@ -342,8 +342,8 @@ const ANALYZE: [(Icon, i32, bool); 4] = [
     (Icon::NextFrame, 1, true),
 ];
 
-/// The Analyze row: the four buttons, or Stop while an analysis runs. Returns
-/// the button clicked.
+/// The Analyze row: the four buttons; the one an analysis runs from stops it
+/// (AE). Returns the button clicked.
 fn analyze_row(
     ui: &mut Ui,
     form: &Form,
@@ -354,18 +354,18 @@ fn analyze_row(
     let mut clicked = None;
     bae_ui::dialog::enabled_ui(ui, enabled || job.is_some(), |ui| {
         form.row(ui, tr("Analyze:"), |ui| {
-            if let Some(job) = job {
-                if form::button(ui, tr("Stop"), 0.0).clicked() {
-                    job.stop.store(true, Ordering::Relaxed);
-                }
-                return;
-            }
             ui.spacing_mut().item_spacing.x = 0.0;
             // AE: 26 pt apart; closer where the panel is narrower.
             let width = (form.control / ANALYZE.len() as f32).min(26.0);
             for ((icon, dir, single), name) in ANALYZE.into_iter().zip(names) {
+                let running = job.filter(|j| j.button == Some((dir, single)));
+                let (icon, name) = running.map_or((icon, name), |_| (Icon::Stop, "Stop"));
                 if form::icon_button(ui, icon, width, tr(name)).clicked() {
-                    clicked = Some((dir, single));
+                    match running {
+                        Some(job) => job.stop.store(true, Ordering::Relaxed),
+                        None if job.is_none() => clicked = Some((dir, single)),
+                        None => {}
+                    }
                 }
             }
         });
@@ -533,8 +533,8 @@ fn controls(ui: &mut Ui, cx: &mut PanelContext<'_>, form: &Form) {
                 &[
                     ("stabilize", "Stabilize"),
                     ("transform", "Transform"),
-                    ("parallel", "Parallel Corner Pin"),
-                    ("perspective", "Perspective Corner Pin"),
+                    ("parallel", "Parallel corner pin"),
+                    ("perspective", "Perspective corner pin"),
                     ("raw", "Raw"),
                 ],
                 form.control,

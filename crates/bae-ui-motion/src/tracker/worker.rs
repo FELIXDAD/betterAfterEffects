@@ -27,6 +27,8 @@ pub(super) struct Job {
     pub updates: Receiver<Update>,
     pub revision: u64,
     pub tracker: PrimPath,
+    /// The Analyze button it started from: direction, one frame.
+    pub button: Option<(i32, bool)>,
     pub stop: Arc<AtomicBool>,
 }
 impl Drop for Job {
@@ -89,6 +91,12 @@ pub(super) fn launch(
         updates,
         revision: cx.stage.revision(),
         tracker: tracker.clone(),
+        button: match mode {
+            Mode::Point { step, single, .. } | Mode::Mask { step, single, .. } => {
+                Some((step, single))
+            }
+            Mode::Stabilize(_) => None,
+        },
         stop: Arc::default(),
     };
     let stop = job.stop.clone();
