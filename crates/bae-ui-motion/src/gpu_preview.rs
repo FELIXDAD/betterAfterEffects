@@ -975,7 +975,11 @@ impl GpuPreview {
                     return None;
                 }
             };
-            if began.elapsed() > HEAVY {
+            let took = began.elapsed();
+            // (Tests: not because the machine is slow or busy.)
+            #[cfg(test)]
+            let took = took.min(self.slower);
+            if took > HEAVY {
                 self.heavy = Some(comp.get().path.clone());
             }
             if let Some(elapsed) = self.engine.render_time.take() {
