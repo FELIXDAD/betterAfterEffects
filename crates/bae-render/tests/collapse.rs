@@ -865,7 +865,14 @@ fn adjustment_layers_of_a_cut_off_pre_comp_read_all_of_it() {
         for i in 0..layers {
             let middle = [100.0, 80.0, 0.0];
             let name = format!("adj{i}");
-            let a = s.solid(&pre, &name, WHITE, [200, 160], middle, std::slice::from_ref(&on));
+            let a = s.solid(
+                &pre,
+                &name,
+                WHITE,
+                [200, 160],
+                middle,
+                std::slice::from_ref(&on),
+            );
             s.effect(&a, ASIDE);
         }
         s.solid(&pre, "s", WHITE, [10, 40], [10.0, 80.0, 0.0], &[]);
