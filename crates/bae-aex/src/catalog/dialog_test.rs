@@ -109,9 +109,9 @@ fn every_installed_plugin_draws() {
         let fx = a.registries.effects.get(&registry_id(&a.match_name));
         let def = fx.ok_or("not registered")?.def().clone();
         let plugin = dialog::registered(&def).ok_or("not a plug-in's")?;
-        let same = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
         let over = Over {
-            to_comp: same,
+            to_comp: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            middle: [160.0, 90.0],
             to_frame: [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
         };
         let controls = def.params.iter().filter_map(|p| {
@@ -280,7 +280,8 @@ fn installed_plugin_draws_its_controls() {
     });
     // Then its handles over the picture: a composition of 320 by 180 at 200 %.
     let over = drawn::Over {
-        to_comp: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+        to_comp: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        middle: [160.0, 90.0],
         to_frame: [2.0, 0.0, 0.0, 2.0, 0.0, 0.0],
     };
     let mut handles = def.params[0].clone();
@@ -321,7 +322,7 @@ fn installed_plugin_draws_its_controls() {
                 if kind == UiEventKind::Draw {
                     moved = point.map(f64::from);
                 }
-                [over.to_comp[4], over.to_comp[5]] = moved;
+                [over.to_comp[2][0], over.to_comp[2][1]] = moved;
                 over
             });
             let event = UiEvent {

@@ -5,21 +5,41 @@
 use std::collections::HashMap;
 
 use bae_aex::effect::{dialog, drawn};
-use bae_anim::EvaluatedComp;
+use bae_anim::glam::{DVec2, DVec3};
+use bae_anim::{EvaluatedComp, EvaluatedLayer};
 use bae_model::{PrimPath, Time};
 use bae_ui::PanelContext;
 use egui::{Color32, CursorIcon, Painter, Rect, Response, Ui};
 
 use crate::effects::plugin_ui::{Asked, Look, Own, interface};
-use crate::render::View;
+use crate::render::{View, layer_bounds};
 use crate::session::SharedSession;
 use crate::tools::Tool;
 
-use super::effect_points::PointsFrame;
+use super::effect_points::{PointsFrame, in_comp};
 
 #[derive(Default)]
 pub(crate) struct PluginHandles {
     effects: HashMap<PrimPath, Own>,
+}
+
+/// How the composition shows the input of `layer`'s effects
+/// ([`drawn::Over::to_comp`]), from where the corners of a square in it are.
+pub(super) fn seen(layer: &EvaluatedLayer, view: &View) -> Option<[[f64; 3]; 3]> {
+    const SIDE: f64 = 100.0;
+    let at = |x: f64, y: f64| in_comp(layer, view, DVec3::new(x * SIDE, y * SIDE, 0.0));
+    let [o, x, xy, y] = [at(0.0, 0.0)?, at(1.0, 0.0)?, at(1.0, 1.0)?, at(0.0, 1.0)?];
+    // Where parallel sides meet: nowhere, without a camera.
+    let (a, b, c) = (x - xy, y - xy, o - x + xy - y);
+    let det = a.perp_dot(b);
+    if det.abs() < 1e-9 {
+        // Seen from the side.
+        return None;
+    }
+    let (g, h) = (c.perp_dot(b) / det, a.perp_dot(c) / det);
+    let (right, down) = (x - o + g * x, y - o + h * y);
+    let side = |v: DVec2, w: f64| [v.x / SIDE, v.y / SIDE, w / SIDE];
+    Some([side(right, g), side(down, h), [o.x, o.y, 1.0]])
 }
 
 /// `area`: the panel's picture. `taken`: another handle has the pointer.
@@ -83,9 +103,21 @@ pub(crate) fn frame(
             {
                 continue;
             }
-            let m = layer.effect_to_comp().to_cols_array_2d();
+            // (Partly behind the camera.)
+            let Some(to_comp) = seen(layer, view) else {
+                continue;
+            };
+            let bounds = match layer.effects_in_comp_space() {
+                true => None,
+                false => layer_bounds(layer),
+            };
+            let middle = match bounds {
+                Some((min, max)) => (min + max) / 2.0,
+                None => DVec2::new(comp.width.into(), comp.height.into()) / 2.0,
+            };
             let over = drawn::Over {
-                to_comp: [m[0][0], m[0][1], m[1][0], m[1][1], m[3][0], m[3][1]],
+                to_comp,
+                middle: middle.to_array(),
                 to_frame,
             };
             let own = state.effects.entry(effect.path.clone()).or_default();

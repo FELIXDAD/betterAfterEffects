@@ -71,12 +71,17 @@ impl Interface {
 /// [`UiEvent::param`] of an effect's handles.
 pub const HANDLES: u32 = u32::MAX;
 
-/// How the panel shows the layer: a point is `[a x + c y + e, b x + d y + f]`.
+/// How the panel shows the layer.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Over {
-    /// From the effect's input to the composition, in pixels of each.
-    pub to_comp: [f64; 6],
-    /// From the composition to the panel, in points.
+    /// From the effect's input to the composition, in pixels of each: for
+    /// `[x, y, w]`, the row `[x, y, 1]` times this, it is `[x / w, y / w]`. (A
+    /// 3D layer is seen through a camera.)
+    pub to_comp: [[f64; 3]; 3],
+    /// The middle of the effect's input.
+    pub middle: [f64; 2],
+    /// From the composition to the panel, in points:
+    /// `[a x + c y + e, b x + d y + f]`.
     pub to_frame: [f64; 6],
 }
 
