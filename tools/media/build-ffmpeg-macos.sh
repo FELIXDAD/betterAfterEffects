@@ -27,10 +27,13 @@ prefix="$work/ffmpeg"
   --disable-avdevice --disable-swscale --enable-swresample --enable-zlib \
   --install-name-dir=@loader_path --enable-protocol=file \
   --enable-demuxer=mov,matroska,avi,mxf,mpegts,asf,gif,wav,aiff,mp3,aac,flac,ogg \
-  --enable-parser=aac,aac_latm,h264,hevc,av1,vp9,vp8,mpegvideo,mpegaudio,ac3,flac,opus,vorbis,dnxhd,mjpeg \
+  --enable-demuxer=mpegps,mpegvideo,flv,dv,ac3,ape,w64,caf,dts,amr,h263 \
+  --enable-parser=aac,aac_latm,h264,hevc,av1,vp9,vp8,mpegvideo,mpegaudio,ac3,flac,opus,vorbis,dnxhd,mjpeg,h263,dca \
   --enable-decoder=h264,hevc,av1,vp9,vp8,prores,dnxhd,qtrle,png,mjpeg,cfhd,gif,mpeg2video,mpeg4,wmv1,wmv2,wmv3,vc1,rawvideo \
+  --enable-decoder=mpeg1video,dvvideo,flv,h263,theora,ffv1,huffyuv,utvideo,hap,magicyuv,prores_raw \
   --enable-decoder=aac,aac_latm,ac3,eac3,alac,flac,vorbis,opus,mp2,mp3,wmav1,wmav2,wmapro,wmalossless \
-  --enable-decoder=pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_u8
+  --enable-decoder=pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_f32be,pcm_u8 \
+  --enable-decoder=pcm_alaw,pcm_mulaw,pcm_f64le,dca,amrnb,amrwb,ape
 make -j "$(sysctl -n hw.logicalcpu)"
 make install-libs
 mkdir -p "$work/package/ffmpeg/lib"
