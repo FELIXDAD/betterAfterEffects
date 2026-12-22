@@ -1,5 +1,6 @@
 //! Bake layer-space frames on a low-priority worker. Only finished sequences
 //! reach the document. Dropping a job cancels it and removes partial output.
+mod frames;
 mod inputs;
 
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
@@ -10,10 +11,7 @@ use bae_anim::{
 use bae_gpu::{GpuContext, WarmUp};
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::{import::ImportFile, query};
-use bae_render::{
-    AnimEvaluator, OutputAlpha, RenderPurpose, RenderRequest, Renderer, RendererConfig,
-    export::{ExportReadback, ReadbackFormat},
-};
+use bae_render::{AnimEvaluator, RenderPurpose, RenderRequest, Renderer, RendererConfig};
 use bae_ui::{PanelContext, tr};
 use inputs::FreezeInputs;
 use std::{
@@ -472,7 +470,11 @@ pub(super) fn start(
     std::thread::Builder::new()
         .name("vision-bake".into())
         .spawn(move || {
-            bae_gpu::warm_up::lower_priority();
+            // A freeze blocks the window behind its progress box, so it gets
+            // the fast cores; a fill runs while the user works on.
+            if !matches!(mode, Mode::Freeze(_)) {
+                bae_gpu::warm_up::lower_priority();
+            }
             let render = || -> Result<Sequence, String> {
                 let stage = snapshot().map_err(|e| e.to_string())?;
                 let mut renderer = ready.lock().map_err(|e| e.to_string())?;
@@ -564,7 +566,6 @@ pub(super) fn start(
                         Ok((frame, min.to_array()))
                     };
                 let mut size = None;
-                let mut readback = sixteen.then(|| ExportReadback::new(renderer.gpu().clone(), 1));
                 let mut origin = None;
                 let mut cached = std::collections::BTreeMap::new();
                 let settings = match &mode {
@@ -604,7 +605,8 @@ pub(super) fn start(
                 let timing = query::layer_timing(&stage, &layer);
                 let first_visible = (timing.in_point.0.max(0) as u64).div_ceil(step as u64) as i64;
                 let last_visible = (timing.out_point.min(info.duration).0 - 1).div_euclid(step);
-                for n in first..end {
+                let render = |renderer: &mut Renderer, index: u64| {
+                    let n = first + index as i64;
                     if stop.load(Ordering::Acquire) {
                         return Err("Generation cancelled".into());
                     }
@@ -626,7 +628,7 @@ pub(super) fn start(
                     cached.retain(|&t, _| t >= left);
                     for t in left..=right {
                         if let std::collections::btree_map::Entry::Vacant(slot) = cached.entry(t) {
-                            slot.insert(read_source(&mut renderer, t, None)?);
+                            slot.insert(read_source(renderer, t, None)?);
                         }
                     }
                     let (mut frame, min) = cached[&n].clone();
@@ -641,7 +643,7 @@ pub(super) fn start(
                         {
                             let (at, path) = &references[i];
                             let framing = Some((path, DVec2::from(min), frame.image.texel_size()));
-                            let guide = read_source(&mut renderer, *at, framing).ok();
+                            let guide = read_source(renderer, *at, framing).ok();
                             guides.insert(i, guide.map(|(f, _)| f));
                         }
                         let reference = nearest
@@ -667,55 +669,21 @@ pub(super) fn start(
                         .map_err(|e| e.to_string())?;
                         target.submit();
                     }
-                    // 16-bit samples are big-endian in PNG.
-                    let (width, height, depth, data) = match readback.as_mut() {
-                        Some(readback) => {
-                            readback.submit(
-                                &mut renderer,
-                                &frame,
-                                OutputAlpha::Straight,
-                                ReadbackFormat::Rgba16Float,
-                                0,
-                            );
-                            let read = readback
-                                .wait_next()
-                                .ok_or("Frame readback failed")?
-                                .map_err(|e| e.to_string())?;
-                            let data = half_to_png16(&read.data);
-                            (read.width, read.height, png::BitDepth::Sixteen, data)
-                        }
-                        None => {
-                            let pixels = renderer
-                                .read_rgba8(&frame, OutputAlpha::Straight)
-                                .map_err(|e| e.to_string())?;
-                            (
-                                pixels.width,
-                                pixels.height,
-                                png::BitDepth::Eight,
-                                pixels.data,
-                            )
-                        }
-                    };
                     if size
-                        .replace([width, height])
-                        .is_some_and(|s| s != [width, height])
+                        .replace(frame.image.texel_size())
+                        .is_some_and(|s| s != frame.image.texel_size())
                     {
                         return Err(tr(BOUNDS_CHANGED).to_owned());
                     }
-                    let file = dir.path().join(format!("frame_{:08}.png", n - first));
-                    let stream =
-                        std::io::BufWriter::new(fs::File::create(file).map_err(|e| e.to_string())?);
-                    let mut enc = png::Encoder::new(stream, width, height);
-                    enc.set_color(png::ColorType::Rgba);
-                    enc.set_depth(depth);
-                    let mut writer = enc.write_header().map_err(|e| e.to_string())?;
-                    writer.write_image_data(&data).map_err(|e| e.to_string())?;
-                    writer.finish().map_err(|e| e.to_string())?;
-                    tx.send(Update::Frame((n - first + 1) as u64))
-                        .map_err(|e| e.to_string())?;
+                    Ok(frame)
+                };
+                let done = |files| {
+                    tx.send(Update::Frame(files)).map_err(|e| e.to_string())?;
                     ui.request_repaint();
-                }
-                let first = dir.path().join("frame_00000000.png");
+                    Ok(())
+                };
+                frames::write(&mut renderer, dir.path(), 0..frames, sixteen, render, done)?;
+                let first = frames::frame_path(dir.path(), 0);
                 // A reference frame is a still, as AE's.
                 let options = match &mode {
                     Mode::Reference(..) => bae_media::OpenOptions::default(),
@@ -777,17 +745,4 @@ fn aligned(
     l.masks = src.masks.clone();
     [one.width, one.height] = size;
     Some(one)
-}
-
-/// Half-float RGBA samples (native endian) as 16-bit PNG samples: clamped to
-/// 0–1, big-endian. A plain loop: the generic per-pixel conversion took
-/// seconds per HD frame in debug builds.
-fn half_to_png16(data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len());
-    for sample in data.as_chunks::<2>().0 {
-        let value = half::f16::from_ne_bytes(*sample).to_f32();
-        let v = (value.clamp(0., 1.) * 65535. + 0.5) as u16;
-        out.extend_from_slice(&v.to_be_bytes());
-    }
-    out
 }
