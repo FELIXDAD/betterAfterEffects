@@ -53,6 +53,8 @@ pub(super) struct Render {
     /// Use this frame rate; `None`: the comp's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame_rate: Option<FrameRate>,
+    #[serde(default)]
+    pub skip_existing: bool,
 }
 
 /// [`ProxyUse`] in template files: `none`, `comps`, `all`, `current`.
@@ -91,6 +93,7 @@ impl Render {
             resolution: item.resolution,
             proxy_use: item.proxy_use,
             frame_rate: item.frame_rate,
+            skip_existing: item.skip_existing,
         }
     }
 
@@ -99,6 +102,7 @@ impl Render {
         item.resolution = self.resolution;
         item.proxy_use = self.proxy_use;
         item.frame_rate = self.frame_rate;
+        item.skip_existing = self.skip_existing;
     }
 }
 
