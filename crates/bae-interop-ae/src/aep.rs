@@ -2825,8 +2825,39 @@ fn bezier(shap: &Chunk<'_>, (w, h): (f64, f64)) -> Option<BezierPath> {
         in_tangents,
         out_tangents,
         closed,
-        feather: Vec::new(),
+        feather: shap
+            .child(b"fth5")
+            .map_or_else(Vec::new, |f| feather_points(f.data)),
     })
+}
+
+/// A mask's variable-width feather points (`fth5`), 32 bytes each: the
+/// segment and the interpolation (2: hold) little-endian, then the place on
+/// the segment, the radius (negative: "inner", to the left of the path's
+/// direction), the corner angle (-1 to 1) and the tension.
+fn feather_points(data: &[u8]) -> Vec<bae_model::FeatherPoint> {
+    data.as_chunks::<32>()
+        .0
+        .iter()
+        .map(|b| {
+            let f = Fields(b);
+            let little = |at| f.u32(at).unwrap_or(0).swap_bytes();
+            let radius = f.f64(16).unwrap_or(0.0);
+            bae_model::FeatherPoint {
+                segment: little(0),
+                t: f.f64(8).unwrap_or(0.0),
+                radius: if radius > -1e-7 {
+                    radius.max(0.0)
+                } else {
+                    -radius
+                },
+                tension: f.f32(28).unwrap_or(0.0).into(),
+                hold: little(4) & 2 != 0,
+                inner: radius < 0.0,
+                corner_angle: f.f32(24).unwrap_or(0.0).into(),
+            }
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------- effects

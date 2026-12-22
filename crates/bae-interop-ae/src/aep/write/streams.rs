@@ -711,7 +711,9 @@ impl Chunks {
 
 /// One path value; a RotoBezier path also gets its vertices' tensions
 /// (AE writes 1 for each, then works the tangents out from them), a paint
-/// `stroke`'s how it was drawn.
+/// `stroke`'s how it was drawn, a mask its variable-width feather. A path
+/// without vertices (a shape group's or a mask's nobody has drawn yet) is an
+/// empty list in a box of 0 to 1.
 fn shape(
     v: Option<&Value>,
     units: [f64; 2],
@@ -722,9 +724,6 @@ fn shape(
         return Err(format_error("expected Bezier path"));
     };
     let n = p.vertices.len();
-    if n == 0 || !p.feather.is_empty() {
-        return Err(format_error("empty path or variable feather"));
-    }
     let mut points = Vec::with_capacity(n * 3);
     let add = |x: [f64; 2], d: Option<&[f64; 2]>| d.map_or(x, |d| [x[0] + d[0], x[1] + d[1]]);
     for (i, &v) in p.vertices.iter().enumerate() {
@@ -742,7 +741,11 @@ fn shape(
         [0xb3, 0xde, 2, if p.closed { 1 } else { 9 }],
     );
     header[20] = 1;
-    for i in 0..2 {
+    if n == 0 {
+        put(&mut header, 12, 1f32.to_be_bytes());
+        put(&mut header, 16, 1f32.to_be_bytes());
+    }
+    for i in (0..2).take_while(|_| n > 0) {
         let lo = points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min);
         let hi = points
             .iter()
@@ -782,7 +785,31 @@ fn shape(
         vec![]
     };
     shape.leaf(b"omtn", &tensions);
+    if !p.feather.is_empty() {
+        shape.leaf(b"fth5", &feather_points(&p.feather));
+    }
     Ok(shape)
+}
+
+/// A mask's variable-width feather points, 32 bytes each ([`crate::aep`]
+/// reads them back). An inner point's radius is negative.
+fn feather_points(points: &[bae_model::FeatherPoint]) -> Vec<u8> {
+    let mut data = Vec::with_capacity(points.len() * 32);
+    for f in points {
+        let radius = if f.inner || f.radius < 0.0 {
+            // What AE keeps for an inner point of radius 0.
+            -f.radius.abs().max(1e-8)
+        } else {
+            f.radius
+        };
+        data.extend(f.segment.to_le_bytes());
+        data.extend((if f.hold { 2u32 } else { 0 }).to_le_bytes());
+        data.extend(f.t.to_be_bytes());
+        data.extend(radius.to_be_bytes());
+        data.extend((f.corner_angle as f32).to_be_bytes());
+        data.extend((f.tension as f32).to_be_bytes());
+    }
+    data
 }
 
 /// One gradient as AE's XML: each stop with its midpoint (the gap after

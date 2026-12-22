@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use bae_model::{AttrSpec, Time, Value};
+use bae_model::{AttrSpec, BezierPath, FeatherPoint, Time, Value};
 
 /// How a value converts from the AE property to the BAE attribute.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +28,11 @@ pub enum Conv {
     Seconds,
     /// A 2D value of an older AE → 3D, with this Z.
     Flat(f64),
+    /// A mask's path. A variable-width feather radius of AE's is positive to
+    /// the right of the path's direction: outside of a path that runs
+    /// counterclockwise, inside of one that runs clockwise. BAE's feather
+    /// points say which side of the shape they are on.
+    MaskPath,
 }
 
 impl Conv {
@@ -48,6 +53,10 @@ impl Conv {
                 Value::Vec2([x, y]) | Value::Vec3([x, y, _]) => Some(Value::Vec3([*x, *y, z])),
                 _ => None,
             },
+            Conv::MaskPath => mask_path(v, |f, clockwise| {
+                f.inner = (f.radius < 0.0 || f.inner) != clockwise;
+                f.radius = f.radius.abs();
+            }),
         }
     }
 
@@ -77,14 +86,54 @@ impl Conv {
                 Value::Vec3([x, y, _]) => Some(Value::Vec2([*x, *y])),
                 _ => None,
             },
+            Conv::MaskPath => mask_path(v, |f, clockwise| {
+                f.inner = (f.radius < 0.0 || f.inner) != clockwise;
+                f.radius = f.radius.abs() * if f.inner { -1.0 } else { 1.0 };
+            }),
         }
     }
 
     /// Whether keyframes survive the conversion (discrete BAE attributes
     /// cannot be animated).
     pub fn keeps_keyframes(self) -> bool {
-        matches!(self, Conv::Same | Conv::Seconds | Conv::Flat(_))
+        matches!(
+            self,
+            Conv::Same | Conv::Seconds | Conv::Flat(_) | Conv::MaskPath
+        )
     }
+}
+
+/// `v`, a path, with `turn` on each feather point (and whether the path runs
+/// clockwise on the screen).
+fn mask_path(v: &Value, turn: impl Fn(&mut FeatherPoint, bool)) -> Option<Value> {
+    let Value::Bezier(path) = v else { return None };
+    let mut path = path.clone();
+    if !path.feather.is_empty() {
+        let clockwise = area(&path) > 0.0;
+        for f in &mut path.feather {
+            turn(f, clockwise);
+        }
+    }
+    Some(Value::Bezier(path))
+}
+
+/// The area inside a path, closed if it is not: below 0 when it runs
+/// counterclockwise (y points down).
+fn area(p: &BezierPath) -> f64 {
+    let n = p.vertices.len();
+    let handle = |list: &[[f64; 2]], i: usize| list.get(i).copied().unwrap_or_default();
+    let segment = |i: usize| {
+        let j = (i + 1) % n;
+        let ([x0, y0], [x3, y3]) = (p.vertices[i], p.vertices[j]);
+        let (out, into) = (handle(&p.out_tangents, i), handle(&p.in_tangents, j));
+        let ([x1, y1], [x2, y2]) = ([x0 + out[0], y0 + out[1]], [x3 + into[0], y3 + into[1]]);
+        // Green's theorem on the cubic.
+        3.0 / 20.0
+            * ((y3 - y0) * (x1 + x2) - (x3 - x0) * (y1 + y2) + y1 * (x0 - x2) - x1 * (y0 - y2)
+                + y3 * (x2 + x0 / 3.0)
+                - x3 * (y2 + y0 / 3.0))
+    };
+    (0..n).map(segment).sum()
 }
 
 fn number(v: &Value) -> Option<f64> {
@@ -121,7 +170,7 @@ const fn p(
     }
 }
 
-use Conv::{Bool, Int, Menu, Same, Seconds};
+use Conv::{Bool, Int, MaskPath, Menu, Same, Seconds};
 
 const TRANSFORM: &str = "ADBE Transform Group";
 const CAMERA: &str = "ADBE Camera Options Group";
@@ -701,7 +750,7 @@ pub static PROPERTIES: &[PropertyMap] = &[
         Same,
     ),
     // Mask.
-    p("Mask", &["ADBE Mask Shape"], "path", Same),
+    p("Mask", &["ADBE Mask Shape"], "path", MaskPath),
     p("Mask", &["ADBE Mask Feather"], "feather", Same),
     p("Mask", &["ADBE Mask Opacity"], "opacity", Same),
     p("Mask", &["ADBE Mask Offset"], "expansion", Same),
@@ -2262,6 +2311,30 @@ impl SettingMap {
 mod tests {
     use super::*;
     use crate::names::{Segment, decode};
+
+    /// The area of a path of straight and of curved segments: positive when it
+    /// runs clockwise on the screen.
+    #[test]
+    fn area_tells_which_way_a_path_runs() {
+        let square = BezierPath {
+            vertices: vec![[100.0, 80.0], [300.0, 80.0], [300.0, 220.0], [100.0, 220.0]],
+            in_tangents: vec![[0.0; 2]; 4],
+            out_tangents: vec![[0.0; 2]; 4],
+            ..Default::default()
+        };
+        assert!((area(&square) - 28_000.0).abs() < 1e-6);
+        let mut back = square.clone();
+        back.vertices.reverse();
+        assert!((area(&back) + 28_000.0).abs() < 1e-6);
+        // Two vertices, 100 apart: there below, back above.
+        let lens = BezierPath {
+            vertices: vec![[0.0, 0.0], [100.0, 0.0]],
+            out_tangents: vec![[0.0, 40.0], [0.0, -40.0]],
+            in_tangents: vec![[0.0, -40.0], [0.0, 40.0]],
+            ..Default::default()
+        };
+        assert!(area(&lens) < -1000.0, "{}", area(&lens));
+    }
 
     /// Every BAE attribute in the tables is in the bae-model schema of its
     /// prim type, with a value type the conversion can produce.

@@ -1199,6 +1199,9 @@
 
     Importer.prototype.shape = function (b) {
         var s = new Shape();
+        if (!b.vertices.length) {
+            return s;
+        }
         s.vertices = b.vertices;
         s.inTangents = b.in_tangents;
         s.outTangents = b.out_tangents;

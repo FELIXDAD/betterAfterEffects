@@ -451,6 +451,24 @@ fn every_shape_item_is_laid_out_as_ae() {
     }
 }
 
+/// The header, the number of points and the feather points of every path
+/// below, sorted.
+fn path_records<'a>(nodes: &[Node<'a>], out: &mut Vec<[&'a [u8]; 3]>) {
+    for n in nodes {
+        if n.kind == Some(*b"shap") {
+            let points = list(n, b"list").and_then(|l| child(l, b"lhd3"));
+            let of = |id| child(n, id).map_or(&[][..], |c| c.data);
+            out.push([
+                of(b"shph"),
+                points.map_or(&[][..], |c| &c.data[8..12]),
+                of(b"fth5"),
+            ]);
+        }
+        path_records(&n.children, out);
+    }
+    out.sort_unstable();
+}
+
 /// Fields 2 to 7 of every record list's header (`lhd3`).
 fn list_headers(nodes: &[Node<'_>], out: &mut Vec<Vec<u32>>) {
     for n in nodes {
@@ -477,6 +495,21 @@ fn long_lists_are_laid_out_as_ae() {
     for h in lists {
         assert!(h[5] >= h[0] && h[5] == h[1] * h[3], "{h:?}");
     }
+}
+
+/// paths (build_paths.jsx): a path without vertices and masks with
+/// variable-width feather.
+#[test]
+fn empty_paths_and_variable_feather_are_laid_out_as_ae() {
+    compare("paths");
+    let theirs = fixture("paths");
+    let ours = written_by_bae("paths", &theirs);
+    let (mut ae, mut bae) = (vec![], vec![]);
+    path_records(&top(&theirs), &mut ae);
+    path_records(&top(&ours), &mut bae);
+    assert_eq!(ae.iter().filter(|[_, n, _]| n == &[0; 4]).count(), 1);
+    assert_eq!(ae.iter().filter(|[.., f]| !f.is_empty()).count(), 7);
+    assert_eq!(ae, bae);
 }
 
 /// puppet and puppet_layers: a Puppet effect's settings and pins.
