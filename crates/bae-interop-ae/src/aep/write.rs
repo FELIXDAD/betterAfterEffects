@@ -680,7 +680,7 @@ impl<'a> Index<'a> {
         match string(t, "auto_orient") {
             Some("along_path") => ld[38] |= 1,
             // Towards the camera; a camera or light: its point of interest.
-            Some("towards_point_of_interest") => ld[38] |= 64,
+            Some("towards_point_of_interest") => ld[38] |= if av { 32 } else { 64 },
             _ => {}
         }
         if av {

@@ -27,7 +27,7 @@ use crate::schema::{
     transform as tr,
 };
 use crate::time::{LayerTiming, MotionBlur, frame_rate_from_value, nested_comp_time};
-use crate::transform::{AutoOrientRotation, Transform, look_along};
+use crate::transform::{AutoOrientRotation, Transform, look_along, look_along_in_comp};
 
 /// An animatable attribute, compiled.
 #[derive(Clone, Debug)]
@@ -2160,6 +2160,23 @@ impl CompiledComp {
         }
     }
 
+    /// Orient Towards Camera (AE-ANI-021): layer `i`'s front, local -z, faces the
+    /// camera at `eye`, upright in the comp, however its parent turns.
+    fn towards_camera(
+        &self,
+        i: usize,
+        position: DVec3,
+        parent: Option<DMat4>,
+        eye: DVec3,
+    ) -> AutoOrientRotation {
+        let Some(parent) = parent else {
+            return look_along(self.square_pixels(i).dir(position - eye));
+        };
+        let away = parent.transform_point3(position) - eye;
+        let square = DVec3::new(self.pixel_aspect, 1.0, 1.0);
+        look_along_in_comp(away * square, parent)
+    }
+
     /// World matrix of layer `i` (memoised in `world`; parent cycles are cut).
     #[allow(clippy::too_many_arguments)]
     fn world_matrix(
@@ -2200,18 +2217,10 @@ impl CompiledComp {
                 look_along(square.dir(layer.transform.point_of_interest.vec3(&cx) - tf.position))
             }
             (AutoOrient::Towards, _) if three_d => {
-                // Orient towards the active camera (AE-ANI-021), in the parent's space.
-                let cam_pos = camera
-                    .and_then(|c| world[c])
-                    .unwrap_or_else(|| {
-                        crate::default_camera(self.width, self.height, self.pixel_aspect).0
-                    })
-                    .w_axis
-                    .truncate();
-                let to_parent = parent_world.map_or(DMat4::IDENTITY, |m| m.inverse());
-                let cam_local = to_parent.transform_point3(cam_pos);
-                // The layer's front (local -z) faces the camera: +z points away.
-                look_along(square.dir(tf.position - cam_local))
+                let default =
+                    || crate::default_camera(self.width, self.height, self.pixel_aspect).0;
+                let eye = camera.and_then(|c| world[c]).unwrap_or_else(default);
+                self.towards_camera(i, tf.position, parent_world, eye.w_axis.truncate())
             }
             _ => AutoOrientRotation::None,
         };
@@ -2312,8 +2321,14 @@ fn along_path(
 /// Direction of motion of a layer's position, as AE computes it: a forward difference
 /// over one step of its 1/1024-frame time grid (`tick`, comp time) from the quantized
 /// time, kept inside the keyframe range so the first/last segments keep their tangent.
+/// A position with an expression goes by what that gives, keyframes or not (AE 26.2.1).
 fn position_direction(layer: &CompiledLayer, cx: &Cx<'_, '_>, tick: Time) -> Option<DVec3> {
+    let written = match &layer.transform.position {
+        Position::Combined(p) => matches!(p, Prop::Expr(_)),
+        Position::Separate(xyz) => xyz.iter().any(|p| matches!(p, Prop::Expr(_))),
+    };
     let range = match &layer.transform.position {
+        _ if written => (Time(i64::MIN / 4), Time(i64::MAX / 4)),
         Position::Combined(p) => p.curve()?.time_range(),
         Position::Separate(xyz) => {
             let ranges: Vec<(Time, Time)> = xyz
@@ -3861,7 +3876,7 @@ impl CompiledComp {
     }
 
     /// Layer `i`'s world matrix (layer space → comp space) at comp time `ct`, for
-    /// expression space transforms. Auto-orient towards the camera is not applied.
+    /// expression space transforms.
     pub(crate) fn world_at(
         &self,
         i: usize,
@@ -3899,10 +3914,24 @@ impl CompiledComp {
         let three_d = layer.switches.three_d;
         let mut tf = sample_transform(layer, &cx);
         let square = self.square_pixels(i);
+        let parent = layer.parent.filter(|p| !visiting.contains(p));
+        let parent =
+            parent.map(|p| self.world_at_inner(p, ct, comp_id, js, flat || !three_d, visiting));
         tf.auto_orient = match (layer.auto_orient, layer.kind) {
             (AutoOrient::AlongPath, _) => along_path(layer, &cx, three_d, self.tick()),
             (AutoOrient::Towards, LayerKind::Camera | LayerKind::Light) => {
                 look_along(square.dir(layer.transform.point_of_interest.vec3(&cx) - tf.position))
+            }
+            // (Not on the way to the camera itself, when it is parented to this.)
+            (AutoOrient::Towards, _)
+                if three_d
+                    && !flat
+                    && visiting
+                        .iter()
+                        .all(|v| self.layers[*v].kind != LayerKind::Camera) =>
+            {
+                let eye = self.camera_at(ct, comp_id, js).0.inverse().w_axis;
+                self.towards_camera(i, tf.position, parent, eye.truncate())
             }
             _ => AutoOrientRotation::None,
         };
@@ -3913,12 +3942,7 @@ impl CompiledComp {
             _ => tf.matrix(three_d),
         };
         let local = square.matrix(&tf, local, camera);
-        let m = match layer.parent {
-            Some(p) if !visiting.contains(&p) => {
-                self.world_at_inner(p, ct, comp_id, js, flat || !three_d, visiting) * local
-            }
-            _ => local,
-        };
+        let m = parent.map_or(local, |p| p * local);
         visiting.pop();
         m
     }

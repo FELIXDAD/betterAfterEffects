@@ -236,9 +236,9 @@ impl AutoOrient {
                 "Orient Towards Point of Interest",
             );
         } else if self.three_d {
-            // AE's 3D layers can face the camera (not in BAE yet).
+            radio(ui, "towards_point_of_interest", "Orient Towards Camera");
+            // (Not in BAE yet.)
             ui.add_enabled_ui(false, |ui| {
-                let _ = bae_ui::widgets::radio(ui, false, tr("Orient Towards Camera"));
                 let mut each = false;
                 bae_ui::widgets::checkbox(
                     ui,

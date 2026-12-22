@@ -379,7 +379,7 @@ Conventions used in this file (apply to every item unless an item says otherwise
 
   - Before the first Position keyframe the tangent at the first keyframe (outgoing) is used; after the last keyframe the incoming tangent at the last keyframe; at a Hold segment or where the speed is 0 the direction is the path tangent direction (Bezier derivative with respect to the curve parameter), not undefined. UNVERIFIED: if the spatial segment is degenerate (both keys equal and zero tangents) AE keeps the previous non-degenerate direction.
   - The angle is added to Rotation inside `Rz(rotation + autoOrientAngle)`; Rotation stays editable as an offset.
-  - Position with no keyframes: angle 0. Position driven by an expression: tangent is computed by finite difference of the expression result (UNVERIFIED step size; lottie-web uses 0.01 frame backward difference).
+  - Position with no keyframes: angle 0. Position driven by an expression: tangent is the forward difference of the expression's result over 1/1024 frame, as for keyframes (AE 26.2.1).
 - **Priority:** P0
 - **Owner:** bae-anim
 - **Notes:** lottie-web approximates with `-atan2(p(t) - p(t - 0.01 frame))` and, before the first key, `p(t0 + 0.01) - p(t0)`; after the last key, `p(tN) - p(tN - 0.05)` (frames). Implementation hint: use the analytic Bezier derivative; fall back to a central difference of ±1/1000 frame for expressions.
@@ -420,7 +420,8 @@ Conventions used in this file (apply to every item unless an item says otherwise
   L = Ry(yaw) * Rx(pitch)                       // no roll; layer stays upright
   ```
 
-  - UNVERIFIED: AE faces the camera **position** (point billboarding) rather than the camera plane; with a parent, `L` is computed in world space and converted to the parent's space.
+  - AE 26.2.1 faces the camera's **position**, not its plane; its roll does not matter. With a parent `L` is this in the comp's space, upright there, with the parent's turn taken back: `inverse(turn(parent)) * L`.
+  - In `ldta` byte 38: bit 5 for AV layers, bit 6 for a camera's or light's point of interest, bit 0 along the path.
   - Only for 3D AV layers. Orient Each Character Independently applies the same per character about each character's anchor (text.md).
 - **Priority:** P1
 - **Owner:** bae-anim

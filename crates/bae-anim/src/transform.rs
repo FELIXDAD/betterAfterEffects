@@ -4,7 +4,7 @@
 //! in degrees; scale and opacity in percent. Everything is `f64` (comps can be large);
 //! the renderer converts to `f32` when uploading.
 
-use glam::{DMat4, DVec3, DVec4};
+use glam::{DMat3, DMat4, DQuat, DVec3, DVec4};
 use serde::Serialize;
 
 /// Evaluated transform group of a layer, in AE units.
@@ -36,6 +36,8 @@ pub enum AutoOrientRotation {
     /// 3D: `Ry(yaw) * Rx(pitch)` in degrees, turning local +z towards a direction
     /// without roll (along path, towards the point of interest or the camera).
     YawPitch { yaw: f64, pitch: f64 },
+    /// The same direction and upright, but in the comp, under a parent that turns.
+    Turn(DQuat),
 }
 
 impl Default for Transform {
@@ -60,6 +62,7 @@ impl AutoOrientRotation {
                 DMat4::from_rotation_y(yaw.to_radians())
                     * DMat4::from_rotation_x(pitch.to_radians())
             }
+            AutoOrientRotation::Turn(by) => DMat4::from_quat(by),
         }
     }
 }
@@ -128,6 +131,23 @@ fn xyz_rotation(r: DVec3) -> DMat4 {
     DMat4::from_rotation_x(r.x.to_radians())
         * DMat4::from_rotation_y(r.y.to_radians())
         * DMat4::from_rotation_z(r.z.to_radians())
+}
+
+/// [`look_along`] `d`, a direction in the comp, for a layer whose parent's space
+/// is `parent`: what the parent turns is taken back (AE-ANI-021).
+pub(crate) fn look_along_in_comp(d: DVec3, parent: DMat4) -> AutoOrientRotation {
+    let m = DMat3::from_mat4(parent);
+    let x = m.x_axis.normalize_or_zero();
+    let y = (m.y_axis - x * x.dot(m.y_axis)).normalize_or_zero();
+    let turned = DMat3::from_cols(x, y, x.cross(y));
+    match look_along(d) {
+        AutoOrientRotation::None => AutoOrientRotation::None,
+        _ if turned.determinant() < 0.5 => AutoOrientRotation::None,
+        turn => {
+            let turn = turned.transpose() * DMat3::from_mat4(turn.matrix());
+            AutoOrientRotation::Turn(DQuat::from_mat3(&turn))
+        }
+    }
 }
 
 /// Yaw/pitch that turn local +z towards `d` without roll (AE-ANI-020/022).

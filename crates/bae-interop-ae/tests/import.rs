@@ -4311,6 +4311,65 @@ fn puppet_effects_go_back_to_ae() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_auto_orient.jsx: layers turned towards the camera, alone and under a
+/// turned null, and one along the path an expression draws lie as in AE, and
+/// still do when they come back from BAE's own `.aep`.
+#[test]
+fn auto_orientation_turns_layers_as_in_ae() {
+    // Three corners of each at 0.4 s, by `toWorld`.
+    let corners = [
+        (
+            "facing",
+            [
+                [420.1310, 322.1135, 207.3921],
+                [608.2059, 387.7370, 225.3201],
+                [391.7941, 412.2630, 174.6799],
+            ],
+        ),
+        (
+            "child",
+            [
+                [159.3738, 215.7129, 48.3677],
+                [433.5814, 215.7129, 170.0648],
+                [170.9114, 362.9918, 22.3713],
+            ],
+        ),
+        (
+            "written",
+            [
+                [651.1372, 373.0337, 0.0],
+                [471.2253, 460.3934, 0.0],
+                [607.4574, 283.0778, 0.0],
+            ],
+        ),
+    ];
+    let check = |r: &Run, comp: &PrimPath| {
+        let e = bae_anim::evaluate_comp(&r.stage, comp, Time::from_seconds(0.4)).unwrap();
+        for (name, want) in corners {
+            let layer = e.layers.iter().find(|l| &*l.name == name).unwrap();
+            for (corner, want) in [[0.0, 0.0], [200.0, 0.0], [0.0, 100.0]].iter().zip(want) {
+                let p = glam::DVec3::new(corner[0], corner[1], 0.0);
+                let at = layer.world_matrix.transform_point3(p);
+                let off = at.distance(glam::DVec3::from_array(want));
+                assert!(off < 0.01, "{name} {corner:?}: {at}, in AE {want:?}");
+            }
+        }
+    };
+    let bytes = fixture_bytes("auto_orient");
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "auto_orient");
+    check(&r, &report.comps[0]);
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let dir = tempdir();
+    let file = dir.join("back.aep");
+    let written = bae_interop_ae::aep::encode(&doc, &ae_defs(&bytes)).unwrap();
+    std::fs::write(&file, written).unwrap();
+    let mut back = Run::new();
+    let report = back.import(&file);
+    check(&back, &report.comps[0]);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// A puppet made in BAE, with the outline BAE traced or with none yet, can be
 /// written: the project is not refused, and AE's outline goes round the shape.
 #[test]
