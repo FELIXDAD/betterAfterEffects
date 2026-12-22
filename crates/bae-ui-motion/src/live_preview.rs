@@ -18,7 +18,8 @@ use crate::preview_snapshot::PreviewSnapshot;
 /// The project version and the layer sources and effects a live frame
 /// renders with (the same for the whole drag).
 pub(crate) struct LiveScene {
-    /// Stage revision and the sources' and effects' registry generations.
+    /// Stage revision, the sources' registry generation and the version of
+    /// the effects the project uses.
     pub key: (u64, Option<u64>, Option<u64>),
     pub nested_switches: bool,
     pub snapshot: PreviewSnapshot,

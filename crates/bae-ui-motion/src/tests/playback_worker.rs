@@ -993,3 +993,180 @@ fn measure_cadence(
         samples[samples.len() * 95 / 100].as_secs_f64() * 1000.
     );
 }
+
+/// After Effects plug-ins are found and registered one by one for a minute
+/// or more after the app starts (one runner process each). Playing meanwhile
+/// goes on: an effect the project does not use changes no frame.
+#[test]
+fn plug_ins_registered_while_playing_do_not_hold_up_frames() {
+    use bae_app::Owner;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let mut b = bae_app::AppBuilder::new();
+    b.add_module(bae_render::RenderModule)
+        .add_module(bae_effects::EffectsModule);
+    let mut app = b.build();
+    let effects = app.registry::<dyn bae_render::Effect>();
+    bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
+    h.resources
+        .insert(crate::gpu_preview::PreviewEffects(effects.clone()));
+    let (path, solid, _) = h.comp_with_layers();
+    let used = "ADBE Gaussian Blur 2";
+    h.run(
+        "effect.apply",
+        serde_json::json!({"layers": [solid], "match_name": used}),
+    );
+    let any = effects
+        .get(&bae_render::effect::registry_id(used))
+        .expect("a built-in effect");
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let rate = FrameRate::FPS_60;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(60));
+    let stop = Arc::new(AtomicBool::new(false));
+    let scan = std::thread::spawn({
+        let (effects, any, stop) = (effects.clone(), any.clone(), stop.clone());
+        move || {
+            for i in 0.. {
+                if stop.load(Ordering::Relaxed) {
+                    return i;
+                }
+                let id = format!("vendor.fx{i}");
+                effects
+                    .replace(Owner::plugin("vendor"), id, any.clone())
+                    .unwrap();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            unreachable!()
+        }
+    });
+    let show = |worker: &mut PlaybackPreview, h: &super::Harness, frame| {
+        let time = rate.frame_to_time(frame);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            for e in registry.snapshot() {
+                if e.texture.is_some() {
+                    registry.set_display_handle(e.id, Some(e.id.raw()));
+                }
+            }
+            let shown = worker.poll(
+                &h.stage,
+                &h.resources,
+                &path,
+                time,
+                rate,
+                range,
+                false,
+                0,
+                [1; 2],
+                false,
+                &h.ctx,
+            );
+            if shown.is_some_and(|(_, actual, _)| actual == time) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "frame {frame} never came: {}",
+                worker.debug_state()
+            );
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    for frame in 0..60 {
+        show(&mut worker, &h, frame);
+    }
+    let drawn = worker.frames_rendered();
+    stop.store(true, Ordering::Relaxed);
+    let registered = scan.join().unwrap();
+    assert!(registered > 5, "{registered}");
+    // Starting over at each one drew twice as many (and a heavy comp's
+    // frames never got done in between).
+    assert!(drawn < 90, "{drawn} frames drawn to show 60");
+    // The one the project uses goes: its frames are drawn again.
+    effects.unregister(&bae_render::effect::registry_id(used));
+    show(&mut worker, &h, 0);
+    assert!(worker.frames_rendered() > drawn, "drawn without the effect");
+}
+
+/// Another person dragging a value in a shared project: dozens of edits a
+/// second, each before a frame of the last one is done. Playing goes on, and
+/// once they stop the frames are the project's as it is.
+#[test]
+fn edits_faster_than_frames_do_not_stop_playback() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let mut h = super::Harness::new();
+    let (path, solid, _) = h.comp_with_layers();
+    let registry = Arc::new(ViewportTextureRegistry::new());
+    let mut worker = PlaybackPreview::new(gpu.clone(), registry.clone());
+    let rate = FrameRate::FPS_60;
+    let range = TimeRange::new(Time::ZERO, rate.frame_to_time(60));
+    let poll = |worker: &mut PlaybackPreview, h: &super::Harness, frame| {
+        for e in registry.snapshot() {
+            if e.texture.is_some() {
+                registry.set_display_handle(e.id, Some(e.id.raw()));
+            }
+        }
+        let time = rate.frame_to_time(frame);
+        let shown = worker.poll(
+            &h.stage,
+            &h.resources,
+            &path,
+            time,
+            rate,
+            range,
+            false,
+            0,
+            [1; 2],
+            false,
+            &h.ctx,
+        );
+        shown.is_some_and(|(_, actual, _)| actual == time)
+    };
+    let opacity = |h: &mut super::Harness, percent: f64| {
+        h.run(
+            "attr.set",
+            serde_json::json!({"path": solid, "attr": "transform:opacity",
+                               "value": {"type": "float", "value": percent}}),
+        );
+    };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !poll(&mut worker, &h, 0) {
+        assert!(Instant::now() < deadline, "no first frame");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // An edit before every look: no frame of any one of them is done in time.
+    let (mut frame, mut edits) = (0, 0);
+    while frame < 30 {
+        edits += 1;
+        opacity(&mut h, 40.0 + f64::from(edits % 50));
+        frame += i64::from(poll(&mut worker, &h, frame));
+        assert!(
+            Instant::now() < deadline,
+            "stuck at frame {frame} after {edits} edits: {}",
+            worker.debug_state()
+        );
+    }
+    // The last edit counts, at the frame the playhead is on and after it.
+    opacity(&mut h, 0.0);
+    let alpha = |worker: &PlaybackPreview| {
+        let shown = worker.shown_texture().unwrap();
+        let image = bae_gpu::transfer::read_texture(&gpu, &shown.texture).unwrap();
+        // A corner: the solid alone, not the star.
+        image.data[3]
+    };
+    for frame in [30, 31, 32, 33] {
+        loop {
+            if poll(&mut worker, &h, frame) && alpha(&worker) == 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "frame {frame} is out of date");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
