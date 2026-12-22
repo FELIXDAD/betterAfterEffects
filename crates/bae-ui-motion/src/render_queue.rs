@@ -512,6 +512,8 @@ pub struct QueueItem {
     pub comp_name: String,
     /// Its frame rate.
     pub rate: FrameRate,
+    /// Render Settings ▸ Frame Rate ▸ Use this frame rate; `None`: the comp's.
+    pub(crate) frame_rate: Option<FrameRate>,
     /// All destinations, in the order shown under this render item.
     pub outputs: Vec<QueueOutput>,
     log: LogMode,
@@ -543,9 +545,70 @@ pub struct QueueItem {
 }
 
 impl QueueItem {
-    /// Frames in the range.
+    /// Frames rendered of the range.
     pub fn frame_count(&self) -> usize {
-        (self.end - self.start + 1).max(0) as usize
+        if self.end < self.start {
+            return 0;
+        }
+        self.frames((self.start, self.end)).count as usize
+    }
+
+    /// The frames rendered of the comp frames `range`.
+    fn frames(&self, range: (i64, i64)) -> Frames {
+        Frames::of(self.rate, self.frame_rate, range)
+    }
+}
+
+/// The frames a render item writes of a range of comp frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Frames {
+    rate: FrameRate,
+    /// The time of the first one.
+    from: Time,
+    /// Its number.
+    first: i64,
+    count: i64,
+    /// At the comp's own frame rate.
+    own: bool,
+}
+
+impl Frames {
+    /// Comp frames `start..=end` at `comp` frames per second written at
+    /// `other` (the comp's when `None`). As AE 26.2.1 (measured): from the
+    /// range's start in steps of that rate, the number of frames rounded up,
+    /// numbered from the frame the start has at that rate, rounded down.
+    fn of(comp: FrameRate, other: Option<FrameRate>, (start, end): (i64, i64)) -> Self {
+        let from = comp.frame_to_time(start);
+        match other.filter(|rate| *rate != comp) {
+            None => Self {
+                rate: comp,
+                from,
+                first: start,
+                count: end - start + 1,
+                own: true,
+            },
+            Some(rate) => Self {
+                rate,
+                from,
+                first: rate.time_to_frame(from),
+                count: rate.time_to_frame(comp.frame_to_time(end + 1) - from - Time(1)) + 1,
+                own: false,
+            },
+        }
+    }
+
+    /// Number and comp time of each.
+    fn times(&self) -> Vec<(Option<i64>, Time)> {
+        (0..self.count)
+            .map(|i| {
+                let time = if self.own {
+                    self.rate.frame_to_time(self.first + i)
+                } else {
+                    self.from + self.rate.frame_to_time(i)
+                };
+                (Some(self.first + i), time)
+            })
+            .collect()
     }
 }
 
@@ -924,6 +987,7 @@ impl RenderQueue {
             comp: comp.path.clone(),
             comp_name: comp.name.clone(),
             rate,
+            frame_rate: None,
             render_template: None,
             outputs: vec![QueueOutput::new(
                 format,
@@ -1189,7 +1253,7 @@ impl RenderQueue {
         // A missing comp or a range outside it renders nothing (and fails).
         let total = comp_frames(&item.comp)
             .and_then(|frames| limited_range(item.start, item.end, frames))
-            .map_or(0, |(start, end)| (end - start + 1) as usize);
+            .map_or(0, |range| item.frames(range).count as usize);
         let total = total * item.outputs.len();
         item.status = ItemStatus::Rendering { done: 0, total };
         for output in &mut item.outputs {
@@ -1200,6 +1264,7 @@ impl RenderQueue {
             id: item.id,
             comp: item.comp.clone(),
             rate: item.rate,
+            frame_rate: item.frame_rate,
             outputs: item.outputs.clone(),
             log: item.log,
             sequence_files_per_folder: self.sequence_files_per_folder,
@@ -1386,7 +1451,10 @@ fn sanitize(name: &str) -> String {
 pub(crate) struct Job {
     id: u64,
     comp: PrimPath,
+    /// The comp's.
     rate: FrameRate,
+    /// Another one to write at.
+    frame_rate: Option<FrameRate>,
     outputs: Vec<QueueOutput>,
     log: LogMode,
     sequence_files_per_folder: Option<usize>,
@@ -1596,15 +1664,14 @@ pub(crate) fn render_job(
     let info = bae_motion::query::comp_info(stage, &job.comp)
         .ok_or_else(|| RenderError::Other(tr("The composition no longer exists.").to_owned()))?;
     // AE limits the range to the comp.
-    let Some((start, end)) = limited_range(job.start, job.end, info.frame_count()) else {
+    let Some(range) = limited_range(job.start, job.end, info.frame_count()) else {
         return Err(RenderError::Other(
             tr("The frames are outside the composition (0–{last}).")
                 .replace("{last}", &(info.frame_count() - 1).to_string()),
         ));
     };
-    let times: Vec<(Option<i64>, Time)> = (start..=end)
-        .map(|f| (Some(f), job.rate.frame_to_time(f)))
-        .collect();
+    let frames = Frames::of(job.rate, job.frame_rate, range);
+    let times = frames.times();
     // The progress counts the frames actually rendered (the limited range).
     let total = times.len();
     // A `#` run in the name numbers the frames, one frame too (#207);
@@ -1626,7 +1693,7 @@ pub(crate) fn render_job(
                 export_settings(o, path.clone(), job.render_threads, job.audio_block);
             settings.hardware_prores = job.hardware_prores;
             settings.segment_bytes = job.movie_segment_bytes;
-            settings.validate(job.rate, &request)?;
+            settings.validate(frames.rate, &request)?;
             Ok((path, settings))
         })
         .collect::<Result<Vec<_>, RenderError>>()?;
@@ -1682,7 +1749,7 @@ pub(crate) fn render_job(
                     stage,
                     comp: &job.comp,
                     times: chunk,
-                    rate: job.rate,
+                    rate: frames.rate,
                     request: &request,
                     settings: &settings,
                     encoders: None,
@@ -1854,19 +1921,17 @@ struct Written {
 }
 
 impl Written {
-    /// `None` without an output file, or with a range outside the comp of
-    /// `frames` frames.
-    fn of(output: &QueueOutput, comp: &str, range: (i64, i64), frames: i64) -> Option<Self> {
+    /// `None` without an output file.
+    fn of(output: &QueueOutput, comp: &str, frames: Frames) -> Option<Self> {
         let path = output_path(Path::new(&output.output), output.format, comp).ok()?;
-        let (start, end) = limited_range(range.0, range.1, frames)?;
         let first = output
             .start_number
             .filter(|_| output.format.is_image())
-            .unwrap_or(start);
+            .unwrap_or(frames.first);
         Some(Self {
             format: output.format,
             path,
-            numbers: first..first + (end - start + 1),
+            numbers: first..first + frames.count,
         })
     }
 
@@ -1891,9 +1956,11 @@ impl RenderQueue {
             let Some(info) = bae_motion::query::comp_info(stage, &item.comp) else {
                 continue;
             };
+            let Some(range) = limited_range(item.start, item.end, info.frame_count()) else {
+                continue;
+            };
             for output in &item.outputs {
-                let range = (item.start, item.end);
-                let Some(w) = Written::of(output, &info.name, range, info.frame_count()) else {
+                let Some(w) = Written::of(output, &info.name, item.frames(range)) else {
                     continue;
                 };
                 let asked = output.replace_agreed.as_deref().map(Path::new);
@@ -2107,12 +2174,15 @@ pub(crate) fn run_worker(
                     .preview_output
                     .then_some(&show as &bae_render::export::ExportPreview<'_>);
                 let writes: Vec<Written> = bae_motion::query::comp_info(stage, &job.comp)
+                    .and_then(|info| {
+                        let range = limited_range(job.start, job.end, info.frame_count())?;
+                        Some((info.name, Frames::of(job.rate, job.frame_rate, range)))
+                    })
                     .into_iter()
-                    .flat_map(|info| {
-                        let (range, frames) = ((job.start, job.end), info.frame_count());
+                    .flat_map(|(name, frames)| {
                         job.outputs
                             .iter()
-                            .filter_map(move |o| Written::of(o, &info.name, range, frames))
+                            .filter_map(move |o| Written::of(o, &name, frames))
                     })
                     .collect();
                 let taken = writes.iter().find(|w| written.iter().any(|o| o.meets(w)));
@@ -2485,7 +2555,8 @@ impl RenderQueuePanel {
                 ItemStatus::Done { first, .. } if i.post_render != PostRender::None => {
                     let straight = i.outputs.first().is_some_and(QueueOutput::is_straight);
                     let action = std::mem::take(&mut i.post_render);
-                    Some((action, first.clone(), i.rate, straight))
+                    let rate = i.frame_rate.unwrap_or(i.rate);
+                    Some((action, first.clone(), rate, straight))
                 }
                 _ => None,
             })
@@ -2983,7 +3054,7 @@ fn item_ui(
                 .map(|c| format!("{} × {}", c.width, c.height))
                 .unwrap_or_default(),
             "Frames" => item.frame_count().to_string(),
-            "Duration" => bae_ui::widgets::timecode(item.frame_count() as i64, item.rate.as_f64()),
+            "Duration" => bae_ui::widgets::timecode(item.end - item.start + 1, item.rate.as_f64()),
             _ => unreachable!(),
         };
         // AE marks a selected item by its name.
@@ -3054,6 +3125,7 @@ fn item_ui(
                     let settings = render.as_ref()?;
                     RS_TEMPLATES.iter().find_map(|(name, resolution, proxies)| {
                         (settings.span == Span::WorkArea
+                            && settings.frame_rate.is_none()
                             && *resolution == Some(settings.resolution)
                             && *proxies == settings.proxy_use)
                             .then(|| tr(name))
@@ -3083,6 +3155,7 @@ fn item_ui(
                                 span: Span::WorkArea,
                                 resolution,
                                 proxy_use,
+                                frame_rate: None,
                             }
                             .apply(item, comp);
                             item.render_template = None;
@@ -3121,6 +3194,10 @@ fn item_ui(
             indent,
             &format!("{} {} – {}", tr("Time Span:"), item.start, item.end),
         );
+        if let Some(rate) = item.frame_rate {
+            let rate = crate::dialogs::fields::trimmed(rate.as_f64(), 2);
+            details(ui, indent, &format!("{} {rate}", tr("Frame Rate:")));
+        }
     }
     if let Some(path) = &item.log_file {
         let link = ui.link(path.display().to_string());
@@ -5571,13 +5648,110 @@ mod tests {
 
         let writes = |id: u64, q: &mut RenderQueue, range| {
             let output = q.item_mut(id).unwrap().outputs[0].clone();
-            Written::of(&output, "c", range, 30).unwrap()
+            let frames = Frames::of(info.frame_rate, None, range);
+            Written::of(&output, "c", frames).unwrap()
         };
         let first = writes(sequence, &mut q, (0, 9));
         assert!(first.meets(&writes(sequence, &mut q, (9, 12))));
         assert!(!first.meets(&writes(sequence, &mut q, (10, 29))));
         let movies = [(0, 9), (10, 29)].map(|r| writes(movie, &mut q, r));
         assert!(movies[0].meets(&movies[1]) && !movies[0].meets(&first));
+    }
+
+    /// Use this frame rate: which frames AE 26.2.1 wrote (their number, the
+    /// first one's number and the time they show).
+    #[test]
+    fn another_frame_rate_takes_the_frames_ae_takes() {
+        let fps = FrameRate::from_fps;
+        for (comp, rate, (start, end), first, count) in [
+            (29.97, 30.0, (0, 89), 0, 91),
+            (29.97, 24.0, (0, 89), 0, 73),
+            (30.0, 25.0, (0, 89), 0, 75),
+            (30.0, 24.0, (0, 9), 0, 8),
+            (30.0, 24.0, (5, 14), 4, 8),
+            (30.0, 29.97, (0, 89), 0, 90),
+            (30.0, 60.0, (7, 17), 14, 22),
+            (25.0, 30.0, (3, 22), 3, 24),
+            (60.0, 24.0, (5, 41), 2, 15),
+            (30.0, 12.0, (1, 8), 0, 4),
+        ] {
+            let frames = Frames::of(fps(comp), Some(fps(rate)), (start, end));
+            assert_eq!(
+                (frames.first, frames.count),
+                (first, count),
+                "{comp} to {rate}"
+            );
+            let times = frames.times();
+            assert_eq!(times.len() as i64, count);
+            for (i, (number, time)) in times.iter().enumerate() {
+                assert_eq!(*number, Some(first + i as i64));
+                let want = start as f64 / fps(comp).as_f64() + i as f64 / fps(rate).as_f64();
+                assert!((time.as_seconds() - want).abs() < 1e-6);
+            }
+        }
+        // The comp's own rate changes nothing.
+        let own = Frames::of(fps(29.97), None, (3, 8));
+        assert_eq!(own, Frames::of(fps(29.97), Some(fps(29.97)), (3, 8)));
+        assert_eq!((own.first, own.count), (3, 6));
+        assert_eq!(own.times()[1].1, fps(29.97).frame_to_time(4));
+    }
+
+    #[test]
+    fn a_render_at_another_frame_rate() {
+        let Some(gpu) = gpu() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        assert_eq!(
+            (info.frame_rate, info.frame_count()),
+            (FrameRate::FPS_30, 30)
+        );
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            for (name, format) in [
+                ("f_[####].png", ExportFormat::Png),
+                ("f.mov", ExportFormat::QuickTimeAnimation),
+                ("f.wav", ExportFormat::Wav),
+            ] {
+                let id = q.add_with_format(&info, dir.path(), format);
+                let item = q.item_mut(id).unwrap();
+                item.frame_rate = Some(FrameRate::FPS_24);
+                item.outputs[0].output = dir.path().join(name).to_string_lossy().into();
+                assert_eq!(item.frame_count(), 24);
+            }
+            assert!(q.begin());
+        }
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            AnimEvaluator::new(None),
+            None,
+        );
+        for item in queue.lock().items() {
+            assert!(
+                matches!(item.status, ItemStatus::Done { .. }),
+                "{:?}",
+                item.status
+            );
+        }
+        let at = |name: &str| dir.path().join(name);
+        assert!(at("f_0023.png").is_file() && !at("f_0024.png").exists());
+        let movie = bae_media::MediaFormats::builtin()
+            .open(&at("f.mov"), &Default::default())
+            .unwrap();
+        let video = movie.info().video.as_ref().unwrap();
+        assert_eq!(video.frame_count, Some(24));
+        assert_eq!(video.frame_rate, Some(FrameRate::FPS_24));
+        // One second of stereo sound.
+        let wav = std::fs::metadata(at("f.wav")).unwrap().len();
+        assert_eq!((wav - 44) % 48_000, 0, "{wav}");
     }
 
     #[test]
