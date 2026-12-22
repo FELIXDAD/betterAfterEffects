@@ -34,6 +34,8 @@ struct Part {
     nodes: usize,
     /// Leave the GPU to the UI in between ([`Paced`]).
     paced: bool,
+    /// The renderer's thread has a raised priority: so has this part.
+    raised: bool,
 }
 
 #[derive(Default)]
@@ -109,6 +111,7 @@ impl Submitter {
             encoder,
             nodes,
             paced,
+            raised: bae_gpu::warm_up::is_raised(),
         };
         parts.send(part).expect("the threads run as long as this");
     }
@@ -135,6 +138,7 @@ fn run(gpu: &GpuContext, parts: &Mutex<mpsc::Receiver<Part>>, shared: &Shared) {
     // Not in the loop's head: the lock would be held while the part is done.
     let next = || parts.lock().recv();
     while let Ok(part) = next() {
+        bae_gpu::warm_up::raise_priority(part.raised);
         // A wgpu validation error panics in debug builds: the renderer's to
         // report ([`Submitter::wait`]).
         let catch = |f: &mut dyn FnMut() -> Result<(), GpuError>| {

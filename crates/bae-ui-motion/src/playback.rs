@@ -23,8 +23,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 pub(crate) mod idle;
+mod lanes;
 mod ram;
 mod reads;
+use lanes::{Coming, Planned, sync_engine, worker};
 use ram::RamFrame;
 use reads::Reads;
 
@@ -308,6 +310,19 @@ impl Demand {
         }
         Some(self.rate.frame_to_time(frame))
     }
+
+    /// How many frames the playhead has to go to the one at `time`; negative
+    /// when it has passed it and does not come back.
+    fn until(&self, time: Time) -> i64 {
+        let frame = |t| self.rate.time_to_frame(t);
+        let ahead = frame(time) - frame(self.at);
+        let ahead = if self.reverse { -ahead } else { ahead };
+        if self.looping {
+            ahead.rem_euclid(frame(self.range.duration()).max(1))
+        } else {
+            ahead
+        }
+    }
 }
 
 struct DisplayCache {
@@ -544,6 +559,12 @@ struct Mailbox {
     queued: Vec<Time>,
     /// Those of them drawn only for RAM ([`Mailbox::next_missing`]).
     for_ram: Vec<Time>,
+    /// Beyond those, the frames being prepared until their turn comes.
+    ahead: Vec<Time>,
+    /// Frames being prepared at once at most ([`lanes::lane_count`]).
+    lanes: usize,
+    /// Processor time the lanes had for a frame, and how long it took.
+    worked: Vec<(Duration, Duration)>,
     failed: Vec<Time>,
     epoch: u64,
     shutdown: bool,
@@ -553,6 +574,8 @@ struct Mailbox {
 
 enum Work {
     Render(Arc<Scene>, Time, i64),
+    /// Evaluate it and build its graph; it is drawn when its turn comes.
+    Prepare(Arc<Scene>, Time, i64),
     CheckMore,
     Wait,
 }
@@ -615,13 +638,27 @@ impl Mailbox {
         demand.is_some_and(|d| d.scene.key == scene.key)
     }
 
+    /// The next frame to draw, in the order they are played; with [`DEPTH`]
+    /// of them on their way, the next to prepare for later.
     fn next_frame(&mut self) -> Work {
+        if self.queued.len() < DEPTH {
+            return self.next_wanted(false);
+        }
+        if self.lanes < 2 || self.ahead.len() >= self.lanes {
+            return Work::Wait;
+        }
+        match self.next_wanted(true) {
+            Work::Render(scene, time, stride) => Work::Prepare(scene, time, stride),
+            work => work,
+        }
+    }
+
+    /// The next frame that is not at hand nor drawn; `beyond` those being
+    /// prepared.
+    fn next_wanted(&mut self, beyond: bool) -> Work {
         let Some(d) = self.demand.as_mut() else {
             return Work::Wait;
         };
-        if self.queued.len() >= DEPTH {
-            return Work::Wait;
-        }
         let needed = |t: Time, display: bool| {
             let key = d.scene.key.frame(t);
             let available = if display {
@@ -629,7 +666,12 @@ impl Mailbox {
             } else {
                 self.cache.ram.contains(&key) || self.cache.uncached.contains(&t)
             };
-            !available && !self.queued.contains(&t) && !self.failed.contains(&t)
+            // From RAM it only has to be uploaded: nothing to prepare.
+            let available = available || beyond && self.cache.ram.contains(&key);
+            !available
+                && !self.queued.contains(&t)
+                && !self.failed.contains(&t)
+                && !(beyond && self.ahead.contains(&t))
         };
         if let Some((_, &time)) = d
             .times
@@ -644,6 +686,9 @@ impl Mailbox {
                 (i64::from(d.skip) + 1) * if d.reverse { -1 } else { 1 },
             );
         }
+        if beyond {
+            return self.next_missing(true);
+        }
         // The playhead stayed on a frame from before an edit: as it is now.
         let time = d.at;
         if self.ready.iter().any(|s| s.time == time && !s.current)
@@ -654,7 +699,7 @@ impl Mailbox {
             return Work::Render(d.scene.clone(), time, 1);
         }
         let Some(plan) = d.idle else {
-            return self.next_missing();
+            return self.next_missing(false);
         };
         if d.idle_allowance == 0 {
             return Work::Wait;
@@ -694,7 +739,7 @@ impl Mailbox {
     /// once the pictures due next are at hand: those the display steps over,
     /// and what comes later (a light stretch makes up for a heavy one). As
     /// many as RAM holds: the frames behind the playhead make room.
-    fn next_missing(&mut self) -> Work {
+    fn next_missing(&mut self, beyond: bool) -> Work {
         let queued = &self.queued;
         self.for_ram.retain(|t| queued.contains(t));
         let Some(d) = &self.demand else {
@@ -717,21 +762,25 @@ impl Mailbox {
         let room = (ram.capacity() / bytes).saturating_sub(DEPTH as u64);
         let count = (frames / stride).min(room.min(i64::MAX as u64) as i64);
         let mut index = d.fill_index;
-        let mut work = Work::CheckMore;
-        for _ in 0..64 {
+        // Those being prepared are few and next: not a long way to look.
+        let mut work = if beyond { Work::Wait } else { Work::CheckMore };
+        for _ in 0..if beyond { 512 } else { 64 } {
             let Some(time) = d.beyond(index).filter(|_| index < count) else {
                 work = Work::Wait;
                 break;
             };
-            if self.missing(d, time) {
+            if self.missing(d, time) && !(beyond && self.ahead.contains(&time)) {
                 let stride = if d.reverse { -stride } else { stride };
                 work = Work::Render(d.scene.clone(), time, stride);
-                self.for_ram.push(time);
+                if !beyond {
+                    self.for_ram.push(time);
+                }
                 break;
             }
             index += 1;
         }
-        if let Some(d) = &mut self.demand {
+        // What is prepared is still to be drawn.
+        if let Some(d) = self.demand.as_mut().filter(|_| !beyond) {
             d.fill_index = index;
         }
         work
@@ -762,6 +811,12 @@ struct Shared {
     /// Tests: how much longer each frame takes to draw, in milliseconds.
     #[cfg(test)]
     slower: std::sync::atomic::AtomicU64,
+    /// Tests: and how much longer to prepare.
+    #[cfg(test)]
+    slower_cpu: std::sync::atomic::AtomicU64,
+    /// Tests: frames evaluated.
+    #[cfg(test)]
+    prepared: std::sync::atomic::AtomicU64,
     /// Tests: the RAM preview's budget instead of the system's (0: that).
     #[cfg(test)]
     test_ram_budget: std::sync::atomic::AtomicU64,
@@ -967,6 +1022,44 @@ impl PlaybackPreview {
     pub(crate) fn slow_down(&self, by: Duration) {
         self.shared
             .slower
+            .store(by.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Tests: frames evaluated so far.
+    #[cfg(test)]
+    pub(crate) fn frames_prepared(&self) -> u64 {
+        self.shared
+            .prepared
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Tests: how far the playhead is from the frames prepared ahead.
+    #[cfg(test)]
+    pub(crate) fn waiting_ahead(&self) -> Vec<i64> {
+        let state = self.shared.state.lock().unwrap();
+        let demand = state.demand.as_ref();
+        let until = |d: &Demand| state.ahead.iter().map(|t| d.until(*t)).collect();
+        demand.map_or_else(Vec::new, until)
+    }
+
+    /// Tests: how many frames are prepared at once at most.
+    #[cfg(test)]
+    pub(crate) fn lanes(&self) -> usize {
+        self.shared.state.lock().unwrap().lanes
+    }
+
+    /// Tests: whether a thread of this viewer still runs, once it is gone.
+    #[cfg(test)]
+    pub(crate) fn threads_left(&self) -> impl Fn() -> bool + use<> {
+        let shared = Arc::downgrade(&self.shared);
+        move || shared.strong_count() > 0
+    }
+
+    /// Tests: every frame takes `by` longer to prepare (in its lane).
+    #[cfg(test)]
+    pub(crate) fn slow_down_cpu(&self, by: Duration) {
+        self.shared
+            .slower_cpu
             .store(by.as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
     }
 
@@ -1577,380 +1670,6 @@ struct Job {
     reads: FrameReads,
 }
 
-/// The pipeline's first stage: evaluates and converts frames ahead.
-struct Evaluate {
-    disk_revision: u64,
-    scene: Arc<Scene>,
-    stage: Arc<Stage>,
-    eval: Evaluator,
-    anim: AnimEvaluator,
-    gpu: Arc<GpuContext>,
-    /// Layer pixels for `sampleImage`, and the renderer that reads them back
-    /// (made when an expression first samples).
-    samples: Arc<bae_anim::ImageSamples>,
-    sampler: Option<RenderEngine>,
-    dynamic: bool,
-}
-
-impl Evaluate {
-    fn new(scene: Arc<Scene>, gpu: Arc<GpuContext>) -> Result<Self, String> {
-        let stage = scene.snapshot.restore()?;
-        let dynamic = scene
-            .reads
-            .get_or_init(|| Arc::new(Reads::collect(&stage, &scene.key.path)))
-            .dynamic;
-        let samples = Arc::new(bae_anim::ImageSamples::new());
-        let mut eval = Evaluator::new();
-        eval.set_image_samples(Some(samples.clone()));
-        let mut anim = AnimEvaluator::new(None).with_purpose(RenderPurpose::Preview);
-        anim.set_preview_files(scene.files.files.clone());
-        anim.set_nested_switches(scene.key.nested_switches);
-        Ok(Self {
-            disk_revision: scene.snapshot.disk_revision(),
-            dynamic,
-            stage: Arc::new(stage),
-            eval,
-            anim,
-            gpu,
-            samples,
-            sampler: None,
-            scene,
-        })
-    }
-
-    /// Evaluates `scene`, a later version of the current project, by
-    /// importing only the operations in between (an edit's: milliseconds)
-    /// instead of restoring the whole project (seconds on a large one).
-    /// False when that cannot be done.
-    fn update(&mut self, scene: &Arc<Scene>) -> bool {
-        // The render thread holds the last job's stage until it finishes
-        // or drops that frame.
-        let deadline = Instant::now() + std::time::Duration::from_secs(2);
-        while Arc::strong_count(&self.stage) > 1 {
-            if Instant::now() > deadline {
-                return false;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        let Some(stage) = Arc::get_mut(&mut self.stage) else {
-            return false;
-        };
-        let events = match scene.snapshot.update(&self.scene.snapshot, stage) {
-            Ok(Some(events)) => events,
-            Ok(None) => return false,
-            Err(error) => {
-                tracing::warn!("playback: {error}; restoring the project again");
-                return false;
-            }
-        };
-        for event in &events {
-            self.eval.invalidate(event);
-            bae_render::CompEvaluator::invalidate(&mut self.anim, event);
-        }
-        if scene.key.path == self.scene.key.path
-            && let Some(old) = self.scene.reads.get()
-            && old.stable(stage, &events)
-        {
-            let _ = scene.reads.set(old.clone());
-        }
-        self.disk_revision = scene.snapshot.disk_revision();
-        self.sampler = None;
-        self.samples = Arc::new(bae_anim::ImageSamples::new());
-        self.eval.set_image_samples(Some(self.samples.clone()));
-        self.retarget(scene.clone());
-        true
-    }
-
-    /// Evaluates `scene` with the project restored for the current one: it
-    /// holds the same project version, and only the view differs (the
-    /// resolution, the display transform, the comp or the switches).
-    fn retarget(&mut self, scene: Arc<Scene>) {
-        let (old, new) = (&self.scene.key, &scene.key);
-        if old.files != new.files
-            || old.sources != new.sources
-            || old.effects != new.effects
-            || old.nested_switches != new.nested_switches
-        {
-            self.sampler = None;
-            self.samples = Arc::new(bae_anim::ImageSamples::new());
-            self.eval.set_image_samples(Some(self.samples.clone()));
-        }
-        self.dynamic = scene
-            .reads
-            .get_or_init(|| Arc::new(Reads::collect(&self.stage, &new.path)))
-            .dynamic;
-        self.anim.set_preview_files(scene.files.files.clone());
-        self.anim.set_nested_switches(new.nested_switches);
-        self.scene = scene;
-    }
-
-    fn evaluate(
-        &mut self,
-        time: Time,
-    ) -> Result<(bae_anim::EvaluatedComp, bae_render::RenderComp, FrameReads), String> {
-        let (comp, mut reads) = self
-            .eval
-            .evaluate_comp_traced(&self.stage, &self.scene.key.path, time)
-            .map_err(|e| e.to_string())?;
-        let rc = self
-            .anim
-            .convert_traced(&self.stage, &comp, &mut reads)
-            .map_err(|e| e.to_string())?;
-        Ok((comp, rc, reads))
-    }
-
-    fn frame(&mut self, epoch: u64, time: Time, stride: i64) -> Result<Job, String> {
-        let (mut comp, mut rc, mut reads) = self.evaluate(time)?;
-        // sampleImage: not an interactive thread, so it waits for the sampled
-        // pixels (as export does) and evaluates again.
-        for _ in 0..bae_anim::SAMPLE_ROUNDS {
-            if !self.samples.has_requests() {
-                break;
-            }
-            let sampler = match &mut self.sampler {
-                Some(s) => s,
-                None => {
-                    let mut engine = RenderEngine::new(self.gpu.clone(), 0);
-                    sync_engine(&mut engine, &self.scene);
-                    self.sampler.insert(engine)
-                }
-            };
-            sampler
-                .read_samples(&self.stage, &rc, &self.samples)
-                .and_then(|()| sampler.renderer.wait_samples(&self.samples))
-                .map_err(|e| e.to_string())?;
-            (comp, rc, reads) = self.evaluate(time)?;
-        }
-        Ok(Job {
-            stride,
-            disk_revision: self.disk_revision,
-            epoch,
-            scene: self.scene.clone(),
-            stage: self.stage.clone(),
-            time,
-            rc: Arc::new(rc),
-            errors: comp.errors,
-            reads: if self.dynamic {
-                FrameReads::untracked()
-            } else {
-                reads
-            },
-        })
-    }
-}
-
-/// Registers `scene`'s layer sources and effects with `engine`.
-fn sync_engine(engine: &mut RenderEngine, scene: &Scene) {
-    engine.sync_files(&scene.files);
-    engine.anim.set_nested_switches(scene.key.nested_switches);
-    if let Some(sources) = &scene.sources {
-        for entry in sources.0.snapshot().iter() {
-            engine
-                .renderer
-                .providers_mut()
-                .register(entry.item().clone());
-        }
-    }
-    if let Some(effects) = &scene.effects {
-        engine.renderer.sync_effects(&effects.0);
-    }
-}
-
-struct Planned {
-    job: Job,
-    graph: Option<crate::gpu_preview::PlaybackGraph>,
-    disk_key: Option<u64>,
-}
-
-/// Graph construction can evaluate other times (for example Echo). Keep
-/// that evaluator on this thread, separate from the playhead evaluator.
-/// Only the render thread owns the GPU frame caches and submits frames.
-fn build_frames(
-    gpu: Arc<GpuContext>,
-    shared: Arc<Shared>,
-    jobs: std::sync::mpsc::Receiver<Job>,
-    planned: std::sync::mpsc::SyncSender<Planned>,
-    disk: Option<Arc<DiskFrames>>,
-) {
-    let mut current: Option<(Arc<Scene>, RenderEngine)> = None;
-    for job in jobs {
-        {
-            let state = shared.state.lock().unwrap();
-            if state.shutdown {
-                return;
-            }
-            if state.epoch != job.epoch {
-                continue;
-            }
-        }
-        if let Some((scene, engine)) = &mut current
-            && !Arc::ptr_eq(scene, &job.scene)
-        {
-            let (old, new) = (&scene.key, &job.scene.key);
-            if old.sources == new.sources
-                && old.effects == new.effects
-                && old.nested_switches == new.nested_switches
-            {
-                // An edit or another view: only what it compiled goes.
-                engine.anim.clear_compiled();
-                *scene = job.scene.clone();
-            } else {
-                current = None;
-            }
-        }
-        let (_, engine) = current.get_or_insert_with(|| {
-            let mut engine = RenderEngine::new(gpu.clone(), 0);
-            sync_engine(&mut engine, &job.scene);
-            (job.scene.clone(), engine)
-        });
-        // The disk cache keeps 8-bit frames only.
-        let disk_key = disk
-            .as_ref()
-            .filter(|d| d.enabled() && !job.scene.key.scope_source && !job.scene.key.float)
-            .and_then(|d| disk_key(&job, engine, d.binary_stamp()));
-        let from_disk = disk
-            .as_ref()
-            .zip(disk_key)
-            .is_some_and(|(d, k)| d.worth_reading(k));
-        let graph = if from_disk {
-            None
-        } else {
-            match engine.plan(&job.stage, &job.rc, job.scene.key.resolution, job.stride) {
-                Ok(graph) => graph,
-                Err(e) => {
-                    failed(&shared, job.epoch, &job.scene, job.time, &e.to_string());
-                    continue;
-                }
-            }
-        };
-        if planned
-            .send(Planned {
-                job,
-                graph,
-                disk_key,
-            })
-            .is_err()
-        {
-            return;
-        }
-    }
-}
-
-fn worker(
-    gpu: Arc<GpuContext>,
-    registry: Arc<ViewportTextureRegistry>,
-    shared: Arc<Shared>,
-    disk: Option<Arc<DiskFrames>>,
-) {
-    let (tx, jobs) = std::sync::mpsc::sync_channel::<Job>(0);
-    let (planned, rx) = std::sync::mpsc::sync_channel::<Planned>(0);
-    {
-        let (gpu, shared) = (gpu.clone(), shared.clone());
-        let disk = disk.clone();
-        std::thread::Builder::new()
-            .name("bae-playback-graph".into())
-            .spawn(move || build_frames(gpu, shared, jobs, planned, disk))
-            .expect("spawn playback graph thread");
-    }
-    let spares: Arc<Mutex<Spares>> = Arc::default();
-    {
-        let (registry, spares) = (registry.clone(), spares.clone());
-        let (gpu, shared) = (gpu.clone(), shared.clone());
-        std::thread::Builder::new()
-            .name("bae-playback-render".into())
-            .spawn(move || render_worker(gpu, registry, shared, rx, disk, spares))
-            .expect("spawn playback render thread");
-    }
-    let mut current: Option<Evaluate> = None;
-    loop {
-        let (epoch, scene, time, stride, cached) = {
-            let mut state = shared.state.lock().unwrap();
-            loop {
-                if state.shutdown || gpu.is_lost() {
-                    return;
-                }
-                match state.next_frame() {
-                    Work::Render(scene, time, stride) => {
-                        state.queued.push(time);
-                        let cached = state.cache.ram.get(&scene.key.frame(time)).cloned();
-                        break (state.epoch, scene, time, stride, cached);
-                    }
-                    Work::CheckMore => {
-                        drop(state);
-                        std::thread::yield_now();
-                        state = shared.state.lock().unwrap();
-                        continue;
-                    }
-                    Work::Wait => {}
-                }
-                // Frames finishing on the GPU or a new demand wake us.
-                state = shared.changed.wait(state).unwrap();
-            }
-        };
-        if let Some(cached) = cached {
-            match cached.upload(&gpu, &registry, &spares, time) {
-                Ok(slot) => ready(&shared, epoch, &scene, slot),
-                Err(error) => failed(&shared, epoch, &scene, time, &error),
-            }
-            continue;
-        }
-        let started = Instant::now();
-        let result = (|| {
-            let reused = match &mut current {
-                Some(c) if Arc::ptr_eq(&c.scene, &scene) => true,
-                // A view change: restoring the same project again takes
-                // seconds on a large one.
-                Some(c) if c.scene.snapshot.same_version(&scene.snapshot) => {
-                    c.retarget(scene.clone());
-                    true
-                }
-                // An edit: only its operations are imported.
-                Some(c) => {
-                    let updated = c.update(&scene);
-                    if updated {
-                        tracing::debug!(
-                            "playback: scene updated in {:.0} ms",
-                            started.elapsed().as_secs_f64() * 1e3
-                        );
-                    }
-                    updated
-                }
-                None => false,
-            };
-            if !reused {
-                // Drop the old project first: two large ones at once can be
-                // more memory than there is.
-                current = None;
-                shared.state.lock().unwrap().preparing = true;
-                let made = Evaluate::new(scene.clone(), gpu.clone());
-                shared.state.lock().unwrap().preparing = false;
-                current = Some(made?);
-                shared
-                    .restored
-                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                tracing::debug!(
-                    "playback: scene prepared in {:.0} ms",
-                    started.elapsed().as_secs_f64() * 1e3
-                );
-            }
-            current.as_mut().unwrap().frame(epoch, time, stride)
-        })();
-        tracing::debug!(
-            "playback: {:.3} s evaluated in {:.0} ms",
-            time.as_seconds(),
-            started.elapsed().as_secs_f64() * 1e3
-        );
-        match result {
-            Ok(job) => {
-                if tx.send(job).is_err() {
-                    return;
-                }
-            }
-            Err(error) => failed(&shared, epoch, &scene, time, &error),
-        }
-    }
-}
-
 fn failed(shared: &Shared, epoch: u64, scene: &Scene, time: Time, error: &str) {
     tracing::warn!("playback: {error}");
     let mut state = shared.state.lock().unwrap();
@@ -2048,7 +1767,7 @@ fn render_worker(
     gpu: Arc<GpuContext>,
     registry: Arc<ViewportTextureRegistry>,
     shared: Arc<Shared>,
-    rx: std::sync::mpsc::Receiver<Planned>,
+    rx: std::sync::mpsc::Receiver<Coming>,
     disk: Option<Arc<DiskFrames>>,
     spares: Arc<Mutex<Spares>>,
 ) {
@@ -2084,11 +1803,7 @@ fn render_worker(
     drop(recycle);
     let last_done = Arc::new(Mutex::new(Instant::now()));
     loop {
-        let Planned {
-            job,
-            graph,
-            disk_key,
-        } = match rx.try_recv() {
+        let coming = match rx.try_recv() {
             Ok(job) => job,
             Err(TryRecvError::Disconnected) => return,
             Err(TryRecvError::Empty) => {
@@ -2119,6 +1834,16 @@ fn render_worker(
                     }
                 }
             }
+        };
+        let urgent = coming.urgent;
+        bae_gpu::warm_up::raise_priority(urgent);
+        let Some(Planned {
+            job,
+            graph,
+            disk_key,
+        }) = coming.wait(&shared)
+        else {
+            continue;
         };
         // Superseded by a seek, an edit or a stop while it waited.
         if shared.state.lock().unwrap().epoch != job.epoch {
@@ -2443,6 +2168,7 @@ fn render_worker(
                     ram::Pending::start(&gpu, &slot, buffers.try_recv().unwrap_or_default())
                 });
                 let pending = CacheWrite {
+                    urgent,
                     readback,
                     epoch,
                     scene,
@@ -2465,6 +2191,7 @@ fn render_worker(
 /// Cache writes carry their time and scene generation independently of the
 /// order in which CPU copies finish. The GPU callback drives presentation.
 struct CacheWrite {
+    urgent: bool,
     epoch: u64,
     scene: Arc<Scene>,
     slot: Arc<Slot>,
@@ -2487,6 +2214,7 @@ fn cache_worker(
         // Drop the receiver lock before mapping or copying any pixels.
         let received = rx.lock().unwrap().recv();
         let Ok(write) = received else { return };
+        bae_gpu::warm_up::raise_priority(write.urgent);
         {
             let state = shared.state.lock().unwrap();
             if state.shutdown {
