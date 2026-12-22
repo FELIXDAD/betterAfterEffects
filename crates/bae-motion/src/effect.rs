@@ -351,7 +351,9 @@ impl bae_model::Command for ApplyPreset {
                         || bae_interop_ae::aep::is_compositing_attr(attr)
                 };
                 for (attr, value) in &e.values {
-                    if attr.starts_with("param:") || bae_interop_ae::aep::is_compositing_attr(attr)
+                    if attr.starts_with("param:")
+                        || bae_interop_ae::aep::is_compositing_attr(attr)
+                        || attr == bae_model::effect::STATE_ATTR
                     {
                         set(tx, &effect, attr, value.clone())?;
                     }

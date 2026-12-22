@@ -738,6 +738,9 @@ impl Chunks {
         props.subgroup(builtin, compositing);
         stream.list(b"parT", part.map_or(table, |p| Chunks(p.to_vec())));
         stream.list(b"tdgp", props.end());
+        if let Some(Value::Bytes(state)) = value(effect, bae_model::effect::STATE_ATTR) {
+            stream.leaf(b"sdat", state);
+        }
         stream.leaf(b"pgui", &[0; 16]);
         Ok((mn, stream))
     }

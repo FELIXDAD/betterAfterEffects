@@ -416,6 +416,10 @@ pub(crate) fn preset_of(stage: &Stage, effects: &[PrimPath], t: Time) -> Preset 
                     preset.values.insert(a, v);
                 }
             }
+            let state = bae_model::effect::STATE_ATTR;
+            if let Some(v) = view.value(state) {
+                preset.values.insert(state.to_owned(), v.clone());
+            }
             Some(preset)
         })
         .collect();
