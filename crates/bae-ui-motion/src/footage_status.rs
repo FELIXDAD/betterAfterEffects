@@ -285,7 +285,7 @@ fn check(inputs: &Inputs, library: Option<&bae_media::MediaLibrary>) -> Snapshot
             Ok(assets) => assets,
             Err(e) => {
                 tracing::warn!("footage status: {e}");
-                return Snapshot::default();
+                bae_render::AssetFiles::beside(path)
             }
         },
         None => bae_render::AssetFiles::new(None),
@@ -497,6 +497,37 @@ mod tests {
         assert_ne!(offline.generation, online.generation);
         assert!(online.files.contains_key(&item));
         assert!(!online.items.contains_key(&item));
+    }
+
+    /// An open After Effects project is a file, but none of BAE's with footage
+    /// in it, and a BAE project's file may be damaged: the footage next to
+    /// them is found all the same.
+    #[test]
+    fn footage_next_to_any_project_file_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("Assets")).unwrap();
+        let path = dir.path().join("Assets/Paper.png");
+        std::fs::write(&path, b"a picture").unwrap();
+        let item = PrimPath::new("/assets/paper").unwrap();
+        for (name, bytes) in [("Film.aep", b"RIFX\0\0"), ("Film.bae", b"damage")] {
+            let project = dir.path().join(name);
+            std::fs::write(&project, bytes).unwrap();
+            let mut file = AssetFile::from_path(&path, Some(&project), false).unwrap();
+            // Where it was on the computer of whoever made the project.
+            file.original = "/Users/somebody/Assets/Paper.png".into();
+            let inputs = Inputs {
+                project: Some(project),
+                files: vec![(item.clone(), Some(file))],
+                ..Inputs::default()
+            };
+            let found = check(&inputs, None);
+            assert_eq!(found.items.get(&item), None, "{name}");
+            assert_eq!(
+                found.files.get(&item).and_then(|p| p.file_name()),
+                path.file_name(),
+                "{name}"
+            );
+        }
     }
 
     /// A file that is gone is missing; one the decoders failed to open

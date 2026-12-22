@@ -63,8 +63,14 @@ impl AssetFiles {
             .unwrap_or_default();
         Self::for_location(location, mappings).unwrap_or_else(|error| {
             tracing::warn!("{}: {error}", location.display());
-            Self::new(None)
+            Self::beside(location)
         })
+    }
+
+    /// The files next to a project whose own file cannot be read: what is in
+    /// it is missing, but not the footage around it.
+    pub fn beside(location: &Path) -> Self {
+        Self::new(bae_model::project::base_dir(location).map(Path::to_owned))
     }
 
     fn from_locator(locator: AssetLocator, location: Option<&Path>) -> Self {

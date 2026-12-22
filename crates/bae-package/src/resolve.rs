@@ -123,6 +123,22 @@ impl FileSource {
     }
 }
 
+/// `location` is a project of BAE's in one file. (An open After Effects
+/// project is a file too, with nothing in it to look in.)
+fn is_single_file(location: &Path) -> bool {
+    use std::io::Read as _;
+    let named = location
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("bae"));
+    let zip = || {
+        let mut start = [0; 2];
+        std::fs::File::open(location)
+            .and_then(|mut f| f.read_exact(&mut start))
+            .is_ok_and(|()| start == *b"PK")
+    };
+    location.is_file() && (named || zip())
+}
+
 /// Finds asset files for one project.
 #[derive(Clone, Debug, Default)]
 pub struct AssetLocator {
@@ -154,7 +170,7 @@ impl AssetLocator {
         let base_dir = location.and_then(bae_model::project::base_dir);
         let package = match location {
             // A `.baez` that is not there is an error: its footage is in it.
-            Some(l) if is_baez(l) || l.is_file() => Some(PackageReader::open(l)?),
+            Some(l) if is_baez(l) || is_single_file(l) => Some(PackageReader::open(l)?),
             _ => None,
         };
         Ok(AssetLocator {

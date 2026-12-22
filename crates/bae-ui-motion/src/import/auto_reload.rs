@@ -96,7 +96,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Vec<Updated>>) {
         let assets = match &scan.project {
             Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
                 Ok(assets) => assets,
-                Err(_) => continue,
+                Err(_) => bae_render::AssetFiles::beside(path),
             },
             None => bae_render::AssetFiles::new(None),
         };
