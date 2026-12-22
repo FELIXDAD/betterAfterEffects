@@ -29,12 +29,14 @@
 //! Shadows: casters in the same 3D group, tested per pixel (`shadow` in
 //! `composite.wgsl`).
 
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use glam::{DAffine2, DMat4, DVec2, DVec3};
 
 use crate::geom::Rect;
 use crate::graph::NodeId;
+use crate::input::hash_light;
 
 /// AE light type (AE-CMP-431).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -276,6 +278,56 @@ impl Lighting {
             CasterPixels::Image(id) => Some(id),
             CasterPixels::Solid(_) => None,
         })
+    }
+
+    /// Hashes how the layer is lit; `key`: the key of a caster's image.
+    /// `None` when that is missing, or models cast shadows on the layer.
+    pub(crate) fn hash_into(
+        &self,
+        key: impl Fn(NodeId) -> Option<u64>,
+        h: &mut impl Hasher,
+    ) -> Option<()> {
+        if !self.models.is_empty() {
+            return None;
+        }
+        self.hash_shadows(key, h)?;
+        self.material.hash_into(h);
+        for l in self.lights.iter() {
+            hash_light(l, h);
+        }
+        self.eye.to_array().map(f64::to_bits).hash(h);
+        self.world_per_pixel.to_bits().hash(h);
+        for s in self.samples.iter() {
+            s.matrix.to_cols_array().map(f64::to_bits).hash(h);
+            for l in s.lights.iter() {
+                hash_light(l, h);
+            }
+            s.eye.to_array().map(f64::to_bits).hash(h);
+        }
+        Some(())
+    }
+
+    /// Hashes the layer's plane and the planes casting shadows on it.
+    pub(crate) fn hash_shadows(
+        &self,
+        key: impl Fn(NodeId) -> Option<u64>,
+        h: &mut impl Hasher,
+    ) -> Option<()> {
+        let rect = |r: &Rect| [r.x0, r.y0, r.x1, r.y1].map(f64::to_bits);
+        self.matrix.to_cols_array().map(f64::to_bits).hash(h);
+        rect(&self.rect).hash(h);
+        for c in self.casters.iter() {
+            c.matrix.to_cols_array().map(f64::to_bits).hash(h);
+            rect(&c.rect).hash(h);
+            c.opacity.to_bits().hash(h);
+            c.transmission.to_bits().hash(h);
+            c.shadow_color.map(f32::to_bits).hash(h);
+            match c.pixels {
+                CasterPixels::Solid(color) => color.map(f32::to_bits).hash(h),
+                CasterPixels::Image(id) => key(id)?.hash(h),
+            }
+        }
+        Some(())
     }
 
     /// Vec4s of the GPU records (one per motion-blur sample when sampled).
@@ -734,6 +786,27 @@ impl Default for Material {
             metal: 100.0,
             shadow_color: [0.0; 3],
         }
+    }
+}
+
+impl Material {
+    pub(crate) fn hash_into(&self, h: &mut impl Hasher) {
+        (
+            self.casts_shadows,
+            self.accepts_shadows,
+            self.accepts_lights,
+            [
+                self.light_transmission,
+                self.ambient,
+                self.diffuse,
+                self.specular_intensity,
+                self.specular_shininess,
+                self.metal,
+            ]
+            .map(f32::to_bits),
+            self.shadow_color.map(f32::to_bits),
+        )
+            .hash(h);
     }
 }
 
