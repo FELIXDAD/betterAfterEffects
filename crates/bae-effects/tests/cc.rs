@@ -406,6 +406,47 @@ fn light_and_vignette_shade_as_in_ae() {
 }
 
 #[test]
+fn flo_motion_reads_where_ae_does() {
+    check(
+        "CC Flo Motion",
+        &[
+            p(2, 160., 90.),
+            f(3, 6.),
+            p(4, 320., 180.),
+            f(5, -4.),
+            b(6, false),
+            f(8, 1.),
+        ],
+        [
+            at(62.5, 59.0),
+            at(279.8, 122.5),
+            at(305.4, 188.4),
+            at(350.4, 76.9),
+            at(334.2, 197.0),
+        ],
+    );
+    // Mirrored at the edges, with another Falloff.
+    check(
+        "CC Flo Motion",
+        &[
+            p(2, 160., 90.),
+            f(3, 60.),
+            p(4, 320., 180.),
+            f(5, 0.),
+            b(6, true),
+            f(8, 1.5),
+        ],
+        [
+            at(15.5, 42.5),
+            at(286.4, 116.5),
+            at(354.8, 241.9),
+            at(474.4, 36.0),
+            at(397.7, 228.5),
+        ],
+    );
+}
+
+#[test]
 fn spheres_and_cylinders_show_what_ae_does() {
     // Only ambient light: the picture as it lies on them.
     let sphere = |more: &[(u32, Value)]| {
