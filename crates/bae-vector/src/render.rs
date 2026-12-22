@@ -1270,7 +1270,7 @@ fn collect_outlines(items: &[DrawItem], out: &mut bae_render::source::Outlines) 
                 };
                 color[3] *= f.opacity;
                 let mut contours: Vec<Vec<[f64; 2]>> = Vec::new();
-                kurbo::flatten(f.transform * &f.path, 0.25, |el| match el {
+                bae_render::mask::flatten(f.transform * &f.path, 0.25, |el| match el {
                     kurbo::PathEl::MoveTo(p) => contours.push(vec![[p.x, p.y]]),
                     kurbo::PathEl::LineTo(p) => {
                         if let Some(c) = contours.last_mut() {

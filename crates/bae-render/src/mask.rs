@@ -789,6 +789,24 @@ pub(crate) fn intersect(a: &Rect, b: &Rect) -> Rect {
     if r.is_empty() { Rect::default() } else { r }
 }
 
+/// [`kurbo::flatten`] of a path anywhere: points nothing can be drawn at come
+/// to the edge of what can ([`bae_model::drawable`]).
+pub fn flatten(
+    path: impl IntoIterator<Item = PathEl>,
+    tolerance: f64,
+    callback: impl FnMut(PathEl),
+) {
+    let near = |p: Point| Point::new(bae_model::drawable(p.x), bae_model::drawable(p.y));
+    let path = path.into_iter().map(|el| match el {
+        PathEl::MoveTo(p) => PathEl::MoveTo(near(p)),
+        PathEl::LineTo(p) => PathEl::LineTo(near(p)),
+        PathEl::QuadTo(a, p) => PathEl::QuadTo(near(a), near(p)),
+        PathEl::CurveTo(a, b, p) => PathEl::CurveTo(near(a), near(b), near(p)),
+        PathEl::ClosePath => PathEl::ClosePath,
+    });
+    kurbo::flatten(path, tolerance, callback);
+}
+
 /// AE's vertex + relative-tangent form as a kurbo path (one closed sub-path).
 pub fn to_bez_path(path: &BezierPath) -> BezPath {
     let mut out = BezPath::new();
@@ -796,7 +814,7 @@ pub fn to_bez_path(path: &BezierPath) -> BezPath {
     if n == 0 {
         return out;
     }
-    let point = |p: [f64; 2]| Point::new(p[0], p[1]);
+    let point = |p: [f64; 2]| Point::new(bae_model::drawable(p[0]), bae_model::drawable(p[1]));
     let tangent = |list: &[[f64; 2]], k: usize| list.get(k).copied().unwrap_or([0.0, 0.0]);
     out.move_to(point(path.vertices[0]));
     let segments = if path.closed { n } else { n - 1 };
@@ -918,7 +936,7 @@ fn plan_raster(
                         },
                     });
                 };
-                kurbo::flatten(el_path.iter(), tolerance, |el| match el {
+                flatten(el_path.iter(), tolerance, |el| match el {
                     PathEl::MoveTo(p) => {
                         if last != start {
                             edge(last, start);
@@ -964,7 +982,7 @@ fn plan_raster(
                 let mut segment = |a: Point, b: Point| {
                     segments.push([a.x - ox, a.y - oy, b.x - ox, b.y - oy]);
                 };
-                kurbo::flatten(path.iter(), tolerance, |el| match el {
+                flatten(path.iter(), tolerance, |el| match el {
                     PathEl::MoveTo(p) => {
                         if last != start {
                             segment(last, start);
@@ -1079,6 +1097,28 @@ mod tests {
             linear_falloff: false,
             motion: Vec::new(),
         }
+    }
+
+    /// Vertices of a damaged project, or out of an expression: a few lines,
+    /// not more of them than there is memory for.
+    #[test]
+    fn a_path_to_nowhere_is_cut_into_few_lines() {
+        let far = [1e200, f64::INFINITY];
+        let path = BezierPath {
+            vertices: vec![[0.0, 0.0], far, [f64::NAN, 5.0]],
+            in_tangents: vec![[-1e300, 3.0]; 3],
+            out_tangents: vec![[4.0, 1e300]; 3],
+            closed: true,
+            feather: Vec::new(),
+        };
+        let mut lines = 0;
+        flatten(to_bez_path(&path).iter(), 0.05, |el| {
+            if let PathEl::MoveTo(p) | PathEl::LineTo(p) = el {
+                assert!(p.x.is_finite() && p.y.is_finite());
+            }
+            lines += 1;
+        });
+        assert!((4..200_000).contains(&lines), "{lines}");
     }
 
     #[test]
