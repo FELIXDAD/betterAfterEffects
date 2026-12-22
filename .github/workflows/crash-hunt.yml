@@ -1,0 +1,61 @@
+name: Crash hunt
+on:
+  push:
+    branches: ['release/*-crash*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  hunt:
+    name: hunt ${{ matrix.n }}
+    runs-on: windows-latest
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install || rustup show
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          shared-key: x86_64-pc-windows-msvc-build
+          save-if: false
+      - name: Full dumps of processes that crash
+        shell: pwsh
+        run: |
+          $k = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item -Path $k -Force | Out-Null
+          New-Item -ItemType Directory -Force C:\dumps | Out-Null
+          New-ItemProperty -Path $k -Name DumpFolder -Value 'C:\dumps' -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpCount -Value 3 -PropertyType DWord -Force | Out-Null
+          Test-Path 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+      - run: cargo test --locked -p bae-render --lib --no-run
+      - name: Again and again
+        env:
+          BAE_GPU_VALIDATION: '0'
+          RUST_BACKTRACE: 1
+        run: |
+          failed=0
+          for i in $(seq 14); do
+            if cargo test --locked -p bae-render --lib > run$i.txt 2>&1; then echo "$i ok"; else echo "$i FAILED"; tail -40 run$i.txt; failed=1; fi
+            [ -n "$(ls /c/dumps 2>/dev/null)" ] && break
+          done
+          exit $failed
+      - name: The stacks
+        if: ${{ failure() }}
+        shell: pwsh
+        run: |
+          $env:_NT_SYMBOL_PATH = 'srv*C:\symbols*https://msdl.microsoft.com/download/symbols'
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          Get-ChildItem C:\dumps -Filter *.dmp | Select-Object -First 2 | ForEach-Object {
+            & $cdb -z $_.FullName -lines -c '.ecxr; r; kn 60; !analyze -v; ~*kn 30; lm m d3d*; q' | Select-Object -First 1500
+          }
