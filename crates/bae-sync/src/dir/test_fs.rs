@@ -119,6 +119,14 @@ impl File {
             _reader: guard,
         })
     }
+    pub(super) fn open_uncached(p: &Path) -> io::Result<Self> {
+        delay();
+        let guard = Reader::open(p);
+        bae_model::durable::open_uncached(p).map(|f| Self {
+            inner: f,
+            _reader: guard,
+        })
+    }
     pub(super) fn create(p: impl AsRef<Path>) -> io::Result<Self> {
         delay();
         std::fs::File::create(p).map(|f| Self {
