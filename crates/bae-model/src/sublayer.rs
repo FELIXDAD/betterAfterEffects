@@ -781,6 +781,14 @@ impl Sublayer {
             } {
                 self.read_children(parent);
             }
+            // Mostly some came and the others are as they were.
+            let mut others = before.iter().peekable();
+            let now = self.child_ids(parent).iter().copied();
+            let more: Vec<TreeID> = now.filter(|id| others.next_if_eq(&id).is_none()).collect();
+            if others.peek().is_none() {
+                came.extend(more);
+                continue;
+            }
             let was: FxHashSet<TreeID> = before.iter().copied().collect();
             let is: FxHashSet<TreeID> = self.child_ids(parent).iter().copied().collect();
             came.extend(is.difference(&was).copied());
@@ -829,28 +837,16 @@ impl Sublayer {
                 },
                 _ => continue,
             };
-            let mut stack = vec![(path, parent)];
-            while let Some((parent_path, parent)) = stack.pop() {
-                let mut taken = FxHashSet::default();
-                for id in self.child_ids(parent).to_vec() {
-                    let mut read = None;
-                    let node = self.nodes.get(&id);
-                    let name = match node {
-                        Some(node) if !named_apart(node.path.name(), id) => {
-                            let renamed = names.get(&id).cloned();
-                            renamed.unwrap_or_else(|| node.path.name().to_owned())
-                        }
-                        _ => {
-                            let Ok(meta) = self.tree.get_meta(id) else {
-                                continue;
-                            };
-                            let (name, spec) = read_spec(&meta);
-                            read = node.is_none().then_some(spec);
-                            name
-                        }
-                    };
-                    let path = child_path(&parent_path, &name, id, |p| taken.contains(p));
-                    taken.insert(path.clone());
+            // The rest of its children keep their paths, if they can.
+            let some = self.children_if(&path, parent, |id| {
+                came.contains(&id) || names.contains_key(&id)
+            });
+            let mut stack = vec![(path, parent, some)];
+            while let Some((parent_path, parent, some)) = stack.pop() {
+                let placed = some
+                    .and_then(|some| self.place(&parent_path, &some, &names, true))
+                    .or_else(|| self.place(&parent_path, self.child_ids(parent), &names, false));
+                for (id, path, read) in placed.unwrap_or_default() {
                     match (self.nodes.get_mut(&id), read) {
                         (Some(node), _) if node.path == path => continue,
                         (Some(node), _) => {
@@ -860,14 +856,14 @@ impl Sublayer {
                             Arc::make_mut(node).path = path.clone();
                         }
                         (None, spec) => {
-                            let spec = spec.expect("read above");
+                            let spec = spec.expect("read with its name");
                             let path = path.clone();
                             self.nodes.insert(id, Arc::new(Node { path, spec }));
                             new.insert(id);
                             self.read_children(TreeParentId::Node(id));
                         }
                     }
-                    stack.push((path, TreeParentId::Node(id)));
+                    stack.push((path, TreeParentId::Node(id), None));
                 }
             }
         }
@@ -1322,6 +1318,75 @@ impl Sublayer {
         self.kids.get(&parent).map_or(&[], Vec::as_slice)
     }
 
+    /// The children of `parent` (at `path`) that `may` have another path than
+    /// before the import, and those not read yet. `None`: all may, as the
+    /// parent has another one itself, or one of them has a name made up
+    /// because of a sibling's.
+    fn children_if(
+        &self,
+        path: &PrimPath,
+        parent: TreeParentId,
+        may: impl Fn(TreeID) -> bool,
+    ) -> Option<Vec<TreeID>> {
+        if let TreeParentId::Node(id) = parent
+            && self.by_path.get(path) != Some(&id)
+        {
+            return None;
+        }
+        let mut some = Vec::new();
+        for &id in self.child_ids(parent) {
+            match self.nodes.get(&id) {
+                Some(node) if !may(id) => {
+                    if named_apart(node.path.name(), id) {
+                        return None;
+                    }
+                }
+                _ => some.push(id),
+            }
+        }
+        Some(some)
+    }
+
+    /// The paths of `ids` below `parent`, siblings in their order, and the spec
+    /// of each that is not in the mirror yet. `names`: those that have a new
+    /// one. `None` if they are `some` of the siblings and another has one of
+    /// the paths: which of the two gets it depends on the order of all.
+    fn place(
+        &self,
+        parent: &PrimPath,
+        ids: &[TreeID],
+        names: &FxHashMap<TreeID, String>,
+        some: bool,
+    ) -> Option<Vec<(TreeID, PrimPath, Option<PrimSpec>)>> {
+        let mut taken = FxHashSet::default();
+        let mut placed = Vec::with_capacity(ids.len());
+        for &id in ids {
+            let mut read = None;
+            let node = self.nodes.get(&id);
+            let name = match node {
+                Some(node) if !named_apart(node.path.name(), id) => {
+                    let renamed = names.get(&id).cloned();
+                    renamed.unwrap_or_else(|| node.path.name().to_owned())
+                }
+                _ => {
+                    let Ok(meta) = self.tree.get_meta(id) else {
+                        continue;
+                    };
+                    let (name, spec) = read_spec(&meta);
+                    read = node.is_none().then_some(spec);
+                    name
+                }
+            };
+            let path = child_path(parent, &name, id, |p| taken.contains(p));
+            if some && self.by_path.get(&path).is_some_and(|other| *other != id) {
+                return None;
+            }
+            taken.insert(path.clone());
+            placed.push((id, path, read));
+        }
+        Some(placed)
+    }
+
     /// Takes `parent`'s children from Loro again.
     fn read_children(&mut self, parent: TreeParentId) {
         match self.tree.children(parent) {
@@ -1493,7 +1558,9 @@ fn apart(id: TreeID) -> String {
 
 /// `name` may be one [`child_path`] made up for the node `id`.
 fn named_apart(name: &str, id: TreeID) -> bool {
-    name.ends_with(|c: char| c.is_ascii_digit()) && name.ends_with(&apart(id))
+    // (Asked of a thousand siblings: most are told by the last number.)
+    let number = name.rsplit_once('_').and_then(|(_, n)| n.parse().ok());
+    number == Some(id.counter) && name.ends_with(&apart(id))
 }
 
 /// Waits (5 s at most) for the edit another thread is in the middle of: an
