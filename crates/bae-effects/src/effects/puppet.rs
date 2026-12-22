@@ -1,34 +1,37 @@
 //! AE's Puppet (`ADBE FreePin3`), the effect the Puppet tools create: a
-//! triangle mesh over the layer, pulled by its pins and kept as rigid as
-//! possible (as-rigid-as-possible deformation, solved on the CPU), each output
-//! pixel reading the layer where its triangle rested. Pixels outside the mesh
-//! are transparent, as in AE.
+//! triangle mesh over the layer that follows its pins
+//! ([`bae_anim::puppet`]), each output pixel reading the layer where its
+//! triangle rested. Pixels outside the mesh are transparent, as in AE.
 //!
 //! The pins are the effect's `PuppetPin` prims, packed into parameter 0 by the
-//! comp conversion ([`bae_render::puppet`]). Position (and Bend / Advanced)
-//! pins hold their point; Starch pins stiffen the mesh around them; Overlap
-//! pins draw the mesh near them in front. Mesh Rotation Refinement is the
-//! number of solver rounds. AE keeps Density and Expansion per mesh (Mesh 1);
-//! here they are effect parameters.
+//! comp conversion ([`bae_render::puppet`]). AE keeps Density and Expansion
+//! per mesh (Mesh 1); here they are effect parameters.
 //!
-//! The mesh covers where the layer is opaque (AE's auto-traced shapes): the
-//! first render without a traced outline reads the layer's alpha back once,
-//! asynchronously and at mesh precision ([`take_trace`]); the viewer stores it
-//! in Auto-traced Shapes (`puppet.set_mesh`, AE's Create Puppet Mesh), and
-//! from then on the mesh is built from it, the same in every render.
-//! Separate parts get separate meshes; a part with no pin stays still. Until
-//! the outline is stored the mesh is a grid over the layer's bounds.
+//! A project from AE brings its meshes along ([`MESHES`]) and deforms as
+//! there for as long as the pins, Density and Expansion stay what they were
+//! made for. Otherwise the mesh covers where the layer is opaque (AE's
+//! auto-traced shapes): the first render without a traced outline reads the
+//! layer's alpha back once, asynchronously and at mesh precision
+//! ([`take_trace`]); the viewer stores it in Auto-traced Shapes
+//! (`puppet.set_mesh`, AE's Create Puppet Mesh), and from then on the mesh is
+//! built from it, the same in every render. Separate parts get separate
+//! meshes; a part with no pin stays still. Until the outline is stored the
+//! mesh is a grid over the layer's bounds.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+use bae_anim::EvaluatedPrim;
+use bae_anim::puppet::{Mesh, Rig, drawing_order, made_for, rig_of_ae};
 use bae_gpu::wgpu::{self, util::DeviceExt};
 use bae_model::{EffectDef, ParamKind, PrimPath, Value};
 use bae_render::puppet::{self, Pin, PinKind};
 use bae_render::{Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError};
 use glam::DVec2;
+use rustc_hash::FxHasher;
 
 use super::image_grid;
 use crate::gpu::{self, Binding, Kernel, KernelKey, KernelSource, Resource, UniformWriter};
@@ -38,7 +41,7 @@ use crate::{Builtin, EffectTarget, TargetEffect, catalog::DefBuilder, params::Pa
 pub const MATCH_NAME: &str = puppet::PUPPET_EFFECT;
 /// Parameter: Puppet Engine (1 Legacy, 2 Advanced).
 pub const ENGINE: u32 = 1;
-/// Parameter: Mesh Rotation Refinement (1–20): solver rounds.
+/// Parameter: Mesh Rotation Refinement (1–20).
 pub const REFINEMENT: u32 = 2;
 /// Parameter: On Transparent.
 pub const ON_TRANSPARENT: u32 = 3;
@@ -48,6 +51,8 @@ pub const EXPANSION: u32 = 4;
 pub const DENSITY: u32 = 5;
 /// Parameter: Auto-traced Shapes, the layer's traced alpha ([`Mask::to_value`]).
 pub const OUTLINES: u32 = 6;
+/// Parameter: the meshes a project from AE has ([`rig_of_ae`]).
+pub const MESHES: u32 = 7;
 
 const LABEL: &str = "bae.effects.puppet";
 const UNIFORM_SIZE: u32 = 64;
@@ -111,12 +116,21 @@ pub(crate) fn puppet_effect() -> Builtin {
     );
     let mut def = def.ae_match_name("ADBE FreePin3 Outlines").static_param();
     def.hide_last();
+    def.push(
+        MESHES,
+        "Mesh",
+        "网格",
+        ParamKind::ArbitraryData,
+        Some(Value::Bytes(Vec::new())),
+    );
+    let mut def = def.ae_match_name("ADBE FreePin3 Mesh").static_param();
+    def.hide_last();
     let (def, names) = def.build();
     crate::rust_builtin(
         (
             Arc::new(Puppet {
                 def,
-                cache: Mutex::default(),
+                last: Mutex::default(),
             }),
             names,
         ),
@@ -131,17 +145,6 @@ pub(crate) fn options_zh(id: u32) -> Option<&'static [&'static str]> {
         ENGINE => Some(&["旧版", "高级"]),
         _ => None,
     }
-}
-
-/// A triangle mesh over a layer (layer pixels).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Mesh {
-    /// Vertices where they rest.
-    pub rest: Vec<DVec2>,
-    /// Triangles as vertex indices.
-    pub tris: Vec<[u32; 3]>,
-    /// Each vertex's neighbours along mesh edges.
-    neighbours: Vec<Vec<u32>>,
 }
 
 /// Where a layer is opaque, on a grid of cells (layer pixels): its alpha
@@ -282,12 +285,13 @@ impl Mask {
 /// one, else a grid over the bounds grown by `expansion`. The renderer and the
 /// viewer's Show Mesh both build it here.
 pub fn mesh_of(outlines: Option<&Value>, bounds: IRect, expansion: f64, density: f64) -> Mesh {
-    let grow = expansion.max(0.0);
+    // As far as AE takes it.
+    let grow = 1.5 * expansion.max(0.0);
     let min = DVec2::new(f64::from(bounds.x0), f64::from(bounds.y0)) - grow;
     let max = DVec2::new(f64::from(bounds.x1), f64::from(bounds.y1)) + grow;
     match outlines.and_then(Mask::from_value) {
-        Some(mask) => Mesh::traced(min, max, density, &mask.grown(grow)),
-        None => Mesh::grid(min, max, density),
+        Some(mask) => traced(min, max, density, &mask.grown(grow)),
+        None => grid(min, max, density),
     }
 }
 
@@ -407,142 +411,122 @@ pub fn take_trace(effect: &PrimPath) -> Option<Value> {
     }
 }
 
-impl Mesh {
-    /// A grid of about `35 × density` triangles over `min .. max`.
-    pub fn grid(min: DVec2, max: DVec2, density: f64) -> Mesh {
-        let size = (max - min).max(DVec2::ONE);
-        Mesh::build(min, max, cell_for(size.x * size.y, density), |_| true)
-    }
+/// A grid of about `35 × density` triangles over `min .. max`.
+pub fn grid(min: DVec2, max: DVec2, density: f64) -> Mesh {
+    let size = (max - min).max(DVec2::ONE);
+    build(min, max, cell_for(size.x * size.y, density), |_| true)
+}
 
-    /// The mesh over the shape `mask` traces (AE's auto-traced outline):
-    /// about `35 × density` triangles over its area, triangles kept where
-    /// the shape is, so separate parts get separate meshes. A layer with
-    /// nothing opaque gets the whole grid.
-    pub fn traced(min: DVec2, max: DVec2, density: f64, mask: &Mask) -> Mesh {
-        let area = mask.area();
-        if area <= 0.0 {
-            return Mesh::grid(min, max, density);
-        }
-        let mut mesh = Mesh::build(min, max, cell_for(area, density), |t| {
-            let centre = (t[0] + t[1] + t[2]) / 3.0;
-            mask.at(centre) || t.iter().any(|v| mask.at(*v))
-        });
-        mesh.hug(mask);
-        mesh
+/// The mesh over the shape `mask` traces (AE's auto-traced outline): about
+/// `35 × density` triangles over its area, triangles kept where the shape is,
+/// so separate parts get separate meshes. A layer with nothing opaque gets the
+/// whole grid.
+pub fn traced(min: DVec2, max: DVec2, density: f64, mask: &Mask) -> Mesh {
+    let area = mask.area();
+    if area <= 0.0 {
+        return grid(min, max, density);
     }
+    let mut mesh = build(min, max, cell_for(area, density), |t| {
+        let centre = (t[0] + t[1] + t[2]) / 3.0;
+        mask.at(centre) || t.iter().any(|v| mask.at(*v))
+    });
+    hug(&mut mesh, mask);
+    mesh
+}
 
-    /// Pulls the outline vertices that lie off `mask` onto its edge, so the
-    /// mesh follows the traced shape instead of the grid's staircase.
-    fn hug(&mut self, mask: &Mask) {
-        let mut uses: HashMap<(u32, u32), u8> = HashMap::new();
-        for t in &self.tris {
-            for k in 0..3 {
-                let (u, v) = (t[k], t[(k + 1) % 3]);
-                *uses.entry((u.min(v), u.max(v))).or_default() += 1;
+/// Pulls the outline vertices of `mesh` that lie off `mask` onto its edge, so
+/// the mesh follows the traced shape instead of the grid's staircase.
+fn hug(mesh: &mut Mesh, mask: &Mask) {
+    let mut uses: HashMap<(u32, u32), u8> = HashMap::new();
+    let mut neighbours = vec![Vec::new(); mesh.rest.len()];
+    for t in &mesh.tris {
+        for k in 0..3 {
+            let (u, v) = (t[k], t[(k + 1) % 3]);
+            *uses.entry((u.min(v), u.max(v))).or_default() += 1;
+            if !neighbours[u as usize].contains(&v) {
+                neighbours[u as usize].push(v);
+                neighbours[v as usize].push(u);
             }
-        }
-        let mut outline = vec![false; self.rest.len()];
-        for ((u, v), n) in uses {
-            if n == 1 {
-                outline[u as usize] = true;
-                outline[v as usize] = true;
-            }
-        }
-        let rest = self.rest.clone();
-        for (i, on) in outline.into_iter().enumerate() {
-            let p = rest[i];
-            if !on || mask.at(p) {
-                continue;
-            }
-            // Towards the middle of its neighbours inside the shape.
-            let inside: Vec<DVec2> = self.neighbours[i]
-                .iter()
-                .map(|n| rest[*n as usize])
-                .filter(|q| mask.at(*q))
-                .collect();
-            if inside.is_empty() {
-                continue;
-            }
-            let target = inside.iter().copied().sum::<DVec2>() / inside.len() as f64;
-            if !mask.at(target) {
-                continue;
-            }
-            let (mut out, mut ins) = (p, target);
-            for _ in 0..10 {
-                let m = (out + ins) / 2.0;
-                if mask.at(m) {
-                    ins = m;
-                } else {
-                    out = m;
-                }
-            }
-            self.rest[i] = ins;
         }
     }
-
-    /// Grid triangles of side `cell` over `min .. max` that `keep` accepts,
-    /// with only the vertices they use.
-    fn build(min: DVec2, max: DVec2, cell: f64, keep: impl Fn([DVec2; 3]) -> bool) -> Mesh {
-        let size = (max - min).max(DVec2::ONE);
-        let cols = ((size.x / cell).ceil() as usize).clamp(1, 200);
-        let rows = ((size.y / cell).ceil() as usize).clamp(1, 200);
-        let step = size / DVec2::new(cols as f64, rows as f64);
-        let grid: Vec<DVec2> = (0..=rows)
-            .flat_map(|j| (0..=cols).map(move |i| (i, j)))
-            .map(|(i, j)| min + DVec2::new(i as f64, j as f64) * step)
-            .collect();
-        let at = |i: usize, j: usize| j * (cols + 1) + i;
-        let mut index = vec![u32::MAX; grid.len()];
-        let mut rest = Vec::new();
-        let mut tris = Vec::with_capacity(cols * rows * 2);
-        for j in 0..rows {
-            for i in 0..cols {
-                let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
-                // Alternate the diagonal so the mesh has no grain.
-                let pair = if (i + j) % 2 == 0 {
-                    [[a, b, c], [a, c, d]]
-                } else {
-                    [[a, b, d], [b, c, d]]
-                };
-                for t in pair {
-                    if !keep(t.map(|v| grid[v])) {
-                        continue;
-                    }
-                    tris.push(t.map(|v| {
-                        if index[v] == u32::MAX {
-                            index[v] = rest.len() as u32;
-                            rest.push(grid[v]);
-                        }
-                        index[v]
-                    }));
-                }
-            }
-        }
-        let mut neighbours = vec![Vec::new(); rest.len()];
-        for t in &tris {
-            for k in 0..3 {
-                let (u, v) = (t[k], t[(k + 1) % 3]);
-                if !neighbours[u as usize].contains(&v) {
-                    neighbours[u as usize].push(v);
-                    neighbours[v as usize].push(u);
-                }
-            }
-        }
-        Mesh {
-            rest,
-            tris,
-            neighbours,
+    let mut outline = vec![false; mesh.rest.len()];
+    for ((u, v), n) in uses {
+        if n == 1 {
+            outline[u as usize] = true;
+            outline[v as usize] = true;
         }
     }
-
-    /// The vertex closest to `p`.
-    pub fn nearest(&self, p: DVec2) -> usize {
-        self.rest
+    let rest = mesh.rest.clone();
+    for (i, on) in outline.into_iter().enumerate() {
+        let p = rest[i];
+        if !on || mask.at(p) {
+            continue;
+        }
+        // Towards the middle of its neighbours inside the shape.
+        let inside: Vec<DVec2> = neighbours[i]
             .iter()
-            .enumerate()
-            .min_by(|a, b| a.1.distance_squared(p).total_cmp(&b.1.distance_squared(p)))
-            .map_or(0, |(i, _)| i)
+            .map(|n| rest[*n as usize])
+            .filter(|q| mask.at(*q))
+            .collect();
+        if inside.is_empty() {
+            continue;
+        }
+        let target = inside.iter().copied().sum::<DVec2>() / inside.len() as f64;
+        if !mask.at(target) {
+            continue;
+        }
+        let (mut out, mut ins) = (p, target);
+        for _ in 0..10 {
+            let m = (out + ins) / 2.0;
+            if mask.at(m) {
+                ins = m;
+            } else {
+                out = m;
+            }
+        }
+        mesh.rest[i] = ins;
     }
+}
+
+/// Grid triangles of side `cell` over `min .. max` that `keep` accepts,
+/// with only the vertices they use.
+fn build(min: DVec2, max: DVec2, cell: f64, keep: impl Fn([DVec2; 3]) -> bool) -> Mesh {
+    let size = (max - min).max(DVec2::ONE);
+    let cols = ((size.x / cell).ceil() as usize).clamp(1, 200);
+    let rows = ((size.y / cell).ceil() as usize).clamp(1, 200);
+    let step = size / DVec2::new(cols as f64, rows as f64);
+    let grid: Vec<DVec2> = (0..=rows)
+        .flat_map(|j| (0..=cols).map(move |i| (i, j)))
+        .map(|(i, j)| min + DVec2::new(i as f64, j as f64) * step)
+        .collect();
+    let at = |i: usize, j: usize| j * (cols + 1) + i;
+    let mut index = vec![u32::MAX; grid.len()];
+    let mut rest = Vec::new();
+    let mut tris = Vec::with_capacity(cols * rows * 2);
+    for j in 0..rows {
+        for i in 0..cols {
+            let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+            // Alternate the diagonal so the mesh has no grain.
+            let pair = if (i + j) % 2 == 0 {
+                [[a, b, c], [a, c, d]]
+            } else {
+                [[a, b, d], [b, c, d]]
+            };
+            for t in pair {
+                if !keep(t.map(|v| grid[v])) {
+                    continue;
+                }
+                tris.push(t.map(|v| {
+                    if index[v] == u32::MAX {
+                        index[v] = rest.len() as u32;
+                        rest.push(grid[v]);
+                    }
+                    index[v]
+                }));
+            }
+        }
+    }
+    Mesh { rest, tris }
 }
 
 /// The cell side giving about `35 × density` triangles over `area`.
@@ -551,300 +535,136 @@ fn cell_for(area: f64, density: f64) -> f64 {
     (2.0 * area.max(1.0) / triangles).sqrt().max(2.0)
 }
 
-fn rotate(v: DVec2, (s, c): (f64, f64)) -> DVec2 {
-    DVec2::new(c * v.x - s * v.y, s * v.x + c * v.y)
+/// Rigs made lately, by what they were made of: it takes milliseconds, and
+/// the renderer and the viewer's Show Mesh want the same ones.
+static RIGS: LazyLock<Mutex<Vec<KeptRig>>> = LazyLock::new(Mutex::default);
+type KeptRig = (u64, Arc<Rig>);
+const RIGS_KEPT: usize = 16;
+
+/// A Puppet effect's pins at a frame as its engine takes them. The Legacy
+/// engine's Starch pins only make the mesh stiffer, they do not hold it;
+/// that is left out so far.
+pub fn pins_of(children: &[EvaluatedPrim], engine: Option<f64>) -> Vec<Pin> {
+    let pins = puppet::pins(children);
+    for_engine(pins, engine)
 }
 
-/// Where the mesh's vertices go with `pins` (layer pixels): each pulling pin
-/// holds its nearest vertex at its Position, the rest of the mesh keeps its
-/// shape as well as it can (`rounds` local / global rounds of
-/// as-rigid-as-possible deformation); Starch pins make the mesh stiffer
-/// within their Extent.
-pub fn deform(mesh: &Mesh, pins: &[Pin], rounds: usize) -> Vec<DVec2> {
-    let n = mesh.rest.len();
-    let mut fixed: Vec<Option<(DVec2, f64)>> = vec![None; n];
-    for pin in pins.iter().filter(|p| p.kind.pulls()) {
-        let k = mesh.nearest(pin.rest);
-        let target = pin.position + (mesh.rest[k] - pin.rest);
-        let (sum, count) = fixed[k].unwrap_or((DVec2::ZERO, 0.0));
-        fixed[k] = Some((sum + target, count + 1.0));
+fn for_engine(mut pins: Vec<Pin>, engine: Option<f64>) -> Vec<Pin> {
+    if engine == Some(LEGACY) {
+        for p in pins.iter_mut().filter(|p| p.kind == PinKind::Starch) {
+            (p.kind, p.in_front) = (PinKind::Overlap, 0.0);
+        }
     }
-    let fixed: Vec<Option<DVec2>> = fixed
-        .into_iter()
-        .map(|f| f.map(|(sum, count)| sum / count))
-        .collect();
-    if fixed.iter().all(Option::is_none) {
-        return mesh.rest.clone();
+    pins
+}
+
+/// [`ENGINE`]'s first choice.
+const LEGACY: f64 = 1.0;
+
+/// The mesh of a Puppet effect bound to `pins`. `parameter`: the effect's.
+pub fn rig<'a>(
+    pins: &[Pin],
+    bounds: IRect,
+    parameter: impl Fn(u32) -> Option<&'a Value>,
+    density: f64,
+    expansion: f64,
+) -> Arc<Rig> {
+    let (outlines, meshes) = (parameter(OUTLINES), parameter(MESHES));
+    let mut h = FxHasher::default();
+    [bounds.x0, bounds.y0, bounds.x1, bounds.y1].hash(&mut h);
+    [density, expansion].map(f64::to_bits).hash(&mut h);
+    for pin in pins {
+        pin.kind.deforms().hash(&mut h);
+        pin.rest.to_array().map(f64::to_bits).hash(&mut h);
     }
-    // Edge weights: 1, stiffer near Starch pins.
-    let stiffness = |a: DVec2, b: DVec2| {
-        let mid = (a + b) / 2.0;
-        pins.iter()
-            .filter(|p| p.kind == PinKind::Starch && p.extent > 0.0)
-            .filter(|p| p.rest.distance(mid) <= p.extent)
-            .fold(1.0, |w, p| w * (1.0 + 9.0 * p.amount.max(0.0)))
+    for v in [outlines, meshes].into_iter().flatten() {
+        match v {
+            Value::FloatList(f) => f.iter().for_each(|v| v.to_bits().hash(&mut h)),
+            Value::Bytes(b) => b.hash(&mut h),
+            _ => {}
+        }
+    }
+    let key = h.finish();
+    let mut rigs = RIGS.lock().unwrap();
+    if let Some(i) = rigs.iter().position(|(k, _)| *k == key) {
+        let kept = rigs.remove(i);
+        rigs.push(kept);
+        return rigs[rigs.len() - 1].1.clone();
+    }
+    drop(rigs);
+    let from_ae = match meshes {
+        Some(Value::Bytes(m)) if made_for(m).is_none_or(|made| made == [density, expansion]) => {
+            rig_of_ae(m, pins, f64::from(bounds.width().max(bounds.height())))
+        }
+        _ => None,
     };
-    let weights: Vec<Vec<f64>> = (0..n)
-        .map(|i| {
-            mesh.neighbours[i]
-                .iter()
-                .map(|&j| stiffness(mesh.rest[i], mesh.rest[j as usize]))
-                .collect()
-        })
-        .collect();
-    let mut x: Vec<DVec2> = (0..n).map(|i| fixed[i].unwrap_or(mesh.rest[i])).collect();
-    // Bend and Advanced pins: their Rotation and Scale turn the mesh around
-    // them (the vertex and its neighbours), as a scaled rotation.
-    let mut turns: Vec<Option<(f64, f64)>> = vec![None; n];
-    for pin in pins
-        .iter()
-        .filter(|p| matches!(p.kind, PinKind::Bend | PinKind::Advanced))
-        .filter(|p| p.rotation != 0.0 || p.scale != 100.0)
-    {
-        let k = mesh.nearest(pin.rest);
-        let (sin, cos) = pin.rotation.to_radians().sin_cos();
-        let scale = (pin.scale / 100.0).max(0.01);
-        for v in std::iter::once(k as u32).chain(mesh.neighbours[k].iter().copied()) {
-            turns[v as usize] = Some((scale * sin, scale * cos));
-        }
+    let rig = Arc::new(
+        from_ae.unwrap_or_else(|| Rig::new(mesh_of(outlines, bounds, expansion, density), pins)),
+    );
+    let mut rigs = RIGS.lock().unwrap();
+    if rigs.len() == RIGS_KEPT {
+        rigs.remove(0);
     }
-    // Parts of the mesh no pin reaches stay where they rest (AE: each traced
-    // shape is its own mesh).
-    let pulled: Vec<usize> = (0..n).filter(|&i| fixed[i].is_some()).collect();
-    let mut reached = vec![false; n];
-    let mut stack = pulled.clone();
-    for &i in &stack {
-        reached[i] = true;
-    }
-    while let Some(i) = stack.pop() {
-        for &j in &mesh.neighbours[i] {
-            if !reached[j as usize] {
-                reached[j as usize] = true;
-                stack.push(j as usize);
-            }
-        }
-    }
-    // One pin: its part moves with it, unrotated.
-    if let [k] = pulled[..]
-        && turns.iter().all(Option::is_none)
-    {
-        let d = x[k] - mesh.rest[k];
-        return (0..n)
-            .map(|i| mesh.rest[i] + if reached[i] { d } else { DVec2::ZERO })
-            .collect();
-    }
-    let free: Vec<usize> = (0..n)
-        .filter(|&i| fixed[i].is_none() && reached[i])
-        .collect();
-    let mut index = vec![usize::MAX; n];
-    for (u, &i) in free.iter().enumerate() {
-        index[i] = u;
-    }
-    let p = &mesh.rest;
-    // The first round starts from the turns spread over the mesh (inverse
-    // square distance; the other pulling pins hold theirs at none), so a
-    // large turn does not have to crawl out vertex by vertex.
-    let sources: Vec<(DVec2, f64, f64)> = pins
-        .iter()
-        .filter(|p| p.kind.pulls() || matches!(p.kind, PinKind::Bend | PinKind::Advanced))
-        .map(|p| {
-            let turned = matches!(p.kind, PinKind::Bend | PinKind::Advanced);
-            let (angle, scale) = if turned {
-                (p.rotation.to_radians(), (p.scale / 100.0).max(0.01))
-            } else {
-                (0.0, 1.0)
-            };
-            (p.rest, angle, scale)
-        })
-        .collect();
-    let any_turn = turns.iter().any(Option::is_some);
-    let mut rot: Vec<(f64, f64)> = (0..n)
-        .map(|i| {
-            if let Some(t) = turns[i] {
-                return t;
-            }
-            if !any_turn {
-                return (0.0, 1.0);
-            }
-            let (mut w_sum, mut angle, mut scale) = (0.0, 0.0, 0.0);
-            for (at, a, s) in &sources {
-                let w = 1.0 / mesh.rest[i].distance_squared(*at).max(1e-6);
-                w_sum += w;
-                angle += w * a;
-                scale += w * s;
-            }
-            let (sin, cos) = (angle / w_sum).sin_cos();
-            let scale = scale / w_sum;
-            (scale * sin, scale * cos)
-        })
-        .collect();
-    // Each vertex keeps its scale; the rounds only find its rotation.
-    let scales: Vec<f64> = rot.iter().map(|(s, c)| s.hypot(*c)).collect();
-    for round in 0..rounds.max(1) {
-        // Local: each vertex's best rotation (none in the first round; a
-        // Bend or Advanced pin's around it).
-        if round > 0 {
-            for i in (0..n).filter(|&i| turns[i].is_none()) {
-                let (mut dot, mut cross) = (0.0, 0.0);
-                for (k, &j) in mesh.neighbours[i].iter().enumerate() {
-                    let j = j as usize;
-                    let (ep, ex) = (p[i] - p[j], x[i] - x[j]);
-                    dot += weights[i][k] * ep.dot(ex);
-                    cross += weights[i][k] * (ep.x * ex.y - ep.y * ex.x);
-                }
-                let (sin, cos) = cross.atan2(dot).sin_cos();
-                rot[i] = (scales[i] * sin, scales[i] * cos);
-            }
-        }
-        // Global: the positions that best follow those rotations.
-        let mut b = vec![DVec2::ZERO; free.len()];
-        for (u, &i) in free.iter().enumerate() {
-            for (k, &j) in mesh.neighbours[i].iter().enumerate() {
-                let j = j as usize;
-                let w = weights[i][k];
-                let e = p[i] - p[j];
-                b[u] += w / 2.0 * (rotate(e, rot[i]) + rotate(e, rot[j]));
-                if let Some(q) = fixed[j] {
-                    b[u] += w * q;
-                }
-            }
-        }
-        let apply = |y: &[DVec2], out: &mut [DVec2]| {
-            for (u, &i) in free.iter().enumerate() {
-                let mut acc = DVec2::ZERO;
-                for (k, &j) in mesh.neighbours[i].iter().enumerate() {
-                    let w = weights[i][k];
-                    acc += w * y[u];
-                    let v = index[j as usize];
-                    if v != usize::MAX {
-                        acc -= w * y[v];
-                    }
-                }
-                out[u] = acc;
-            }
-        };
-        let mut y: Vec<DVec2> = free.iter().map(|&i| x[i]).collect();
-        conjugate_gradient(apply, &b, &mut y, 400);
-        for (u, &i) in free.iter().enumerate() {
-            x[i] = y[u];
-        }
-    }
-    x
+    rigs.push((key, rig.clone()));
+    rig
 }
 
-/// Solves `A y = b` for a symmetric positive definite `A` (given as its
-/// product), both coordinates at once, starting from `y`.
-fn conjugate_gradient(
-    apply: impl Fn(&[DVec2], &mut [DVec2]),
-    b: &[DVec2],
-    y: &mut [DVec2],
-    max: usize,
-) {
-    let n = b.len();
-    let dot = |a: &[DVec2], c: &[DVec2]| a.iter().zip(c).fold(DVec2::ZERO, |s, (a, c)| s + *a * *c);
-    let mut ay = vec![DVec2::ZERO; n];
-    apply(y, &mut ay);
-    let mut r: Vec<DVec2> = b.iter().zip(&ay).map(|(b, a)| *b - *a).collect();
-    let mut d = r.clone();
-    let mut rs = dot(&r, &r);
-    let limit = (dot(b, b).max_element() * 1e-14).max(1e-18);
-    let mut ad = vec![DVec2::ZERO; n];
-    for _ in 0..max {
-        if rs.max_element() <= limit {
-            break;
-        }
-        apply(&d, &mut ad);
-        let dad = dot(&d, &ad);
-        let alpha = DVec2::new(
-            if dad.x.abs() > 1e-300 {
-                rs.x / dad.x
-            } else {
-                0.0
-            },
-            if dad.y.abs() > 1e-300 {
-                rs.y / dad.y
-            } else {
-                0.0
-            },
-        );
-        for i in 0..n {
-            y[i] += alpha * d[i];
-            r[i] -= alpha * ad[i];
-        }
-        let next = dot(&r, &r);
-        let beta = DVec2::new(
-            if rs.x > 0.0 { next.x / rs.x } else { 0.0 },
-            if rs.y > 0.0 { next.y / rs.y } else { 0.0 },
-        );
-        for i in 0..n {
-            d[i] = r[i] + beta * d[i];
-        }
-        rs = next;
-    }
-}
-
-/// The last mesh and its deformation, reused while nothing changes.
-#[derive(Default)]
-struct Cache {
-    mesh: Option<(Vec<u64>, Arc<Mesh>)>,
-    deformed: Option<(Vec<u64>, Arc<[DVec2]>)>,
+/// The mesh at one frame.
+struct Posed {
+    rig: Arc<Rig>,
+    /// Where its vertices are.
+    to: Vec<DVec2>,
+    /// The triangles from the back to the front.
+    order: Vec<u32>,
 }
 
 struct Puppet {
     def: EffectDef,
-    cache: Mutex<Cache>,
+    /// The last frame, reused while nothing changes.
+    last: Mutex<Option<(Posing, Arc<Posed>)>>,
+}
+
+/// What a [`Posed`] mesh was made from.
+struct Posing {
+    rig: Arc<Rig>,
+    pins: Vec<Pin>,
+    refinement: f64,
 }
 
 impl Puppet {
     /// The mesh and where its vertices go at this frame; `None` without pins.
-    fn solve(&self, p: &EffectParams<'_>) -> Option<(Arc<Mesh>, Arc<[DVec2]>)> {
+    fn solve(&self, p: &EffectParams<'_>) -> Option<Arc<Posed>> {
         let pins = p.effect.param(puppet::PINS_PARAM).map(puppet::unpack)?;
         if pins.is_empty() || p.layer_bounds.is_empty() {
             return None;
         }
         let v = Params::new(&self.def, p);
-        let b = p.layer_bounds;
-        let grow = v.f(EXPANSION).max(0.0);
-        let density = v.f(DENSITY);
-        let mesh_key = vec![
-            b.x0 as u64,
-            b.y0 as u64,
-            b.x1 as u64,
-            b.y1 as u64,
-            grow.to_bits(),
-            density.to_bits(),
-        ];
-        let outlines = v
-            .value(OUTLINES)
-            .filter(|o| !matches!(o, Value::FloatList(f) if f.is_empty()));
-        let mut mesh_key = mesh_key;
-        if let Some(Value::FloatList(f)) = outlines {
-            mesh_key.extend(f.iter().map(|v| v.to_bits()));
-        }
-        let rounds = v.f(REFINEMENT).round().clamp(1.0, 20.0) as usize;
-        let mut cache = self.cache.lock().unwrap();
-        let mesh = match &cache.mesh {
-            Some((key, mesh)) if *key == mesh_key => mesh.clone(),
-            _ => {
-                let mesh = Arc::new(mesh_of(outlines, b, grow, density));
-                cache.mesh = Some((mesh_key.clone(), mesh.clone()));
-                mesh
-            }
+        let pins = for_engine(pins, Some(v.f(ENGINE)));
+        let posing = Posing {
+            rig: rig(
+                &pins,
+                p.layer_bounds,
+                |id| v.value(id),
+                v.f(DENSITY),
+                v.f(EXPANSION).max(0.0),
+            ),
+            pins,
+            refinement: v.f(REFINEMENT),
         };
-        let mut key = mesh_key;
-        key.push(rounds as u64);
-        if let bae_model::Value::FloatList(f) = puppet::pack(&pins) {
-            key.extend(f.iter().map(|v| v.to_bits()));
+        let mut last = self.last.lock().unwrap();
+        if let Some((of, posed)) = &*last
+            && Arc::ptr_eq(&of.rig, &posing.rig)
+            && (&of.pins, of.refinement) == (&posing.pins, posing.refinement)
+        {
+            return Some(posed.clone());
         }
-        let deformed = match &cache.deformed {
-            Some((k, d)) if *k == key => d.clone(),
-            _ => {
-                let d: Arc<[DVec2]> = deform(&mesh, &pins, rounds).into();
-                cache.deformed = Some((key, d.clone()));
-                d
-            }
-        };
-        Some((mesh, deformed))
+        let posed = Arc::new(Posed {
+            to: posing.rig.pose(&posing.pins, posing.refinement),
+            order: drawing_order(&posing.rig.mesh, &posing.pins),
+            rig: posing.rig.clone(),
+        });
+        *last = Some((posing, posed.clone()));
+        Some(posed)
     }
 }
 
@@ -873,14 +693,14 @@ impl Effect for Puppet {
 
     fn output_bounds(&self, p: &EffectParams<'_>, input: IRect) -> IRect {
         match self.solve(p) {
-            Some((_, deformed)) => bounds(&deformed, p.scale),
+            Some(posed) => bounds(&posed.to, p.scale),
             None => input,
         }
     }
 
     fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
         match self.solve(p) {
-            Some((mesh, _)) => bounds(&mesh.rest, p.scale),
+            Some(posed) => bounds(&posed.rig.mesh.rest, p.scale),
             None => roi,
         }
     }
@@ -904,39 +724,28 @@ impl TargetEffect for Puppet {
         input: &GpuImage,
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        let Some((mesh, deformed)) = self.solve(p) else {
+        let Some(posed) = self.solve(p) else {
             return Ok(input.clone());
         };
         if roi.is_empty() {
             return Ok(input.clone());
         }
-        let stored = matches!(
-            Params::new(&self.def, p).value(OUTLINES),
-            Some(Value::FloatList(f)) if !f.is_empty()
-        );
+        let stored = outlined(Params::new(&self.def, p).value(OUTLINES));
         if !stored {
             trace(target, p, input)?;
         }
-        let pins = p
-            .effect
-            .param(puppet::PINS_PARAM)
-            .map(puppet::unpack)
-            .unwrap_or_default();
+        let mesh = &posed.rig.mesh;
         let grid = image_grid::grid_scale(p, input);
         let [columns, rows] = roi.size().map(|v| v.div_ceil(TILE));
         let mut tiles = vec![Vec::new(); (columns * rows) as usize];
         let origin = DVec2::new(f64::from(roi.x0), f64::from(roi.y0));
         let mut data: Vec<u8> = Vec::with_capacity(mesh.tris.len() * 64);
-        for (index, t) in mesh.tris.iter().enumerate() {
-            let at = t.map(|v| deformed[v as usize] / grid);
+        // From the front to the back: a tile's first triangle over a pixel is
+        // the one to see.
+        for (index, t) in posed.order.iter().rev().enumerate() {
+            let t = mesh.tris[*t as usize];
+            let at = t.map(|v| posed.to[v as usize] / grid);
             let from = t.map(|v| mesh.rest[v as usize] / grid);
-            // Overlap pins: the mesh near them draws in front.
-            let centre = t.iter().map(|&v| mesh.rest[v as usize]).sum::<DVec2>() / 3.0;
-            let front = pins
-                .iter()
-                .filter(|p| p.kind == PinKind::Overlap && p.rest.distance(centre) <= p.extent)
-                .map(|p| p.in_front)
-                .fold(0.0f64, f64::max);
             for k in 0..3 {
                 data.extend(
                     [at[k].x, at[k].y, from[k].x, from[k].y]
@@ -945,11 +754,6 @@ impl TargetEffect for Puppet {
                         .flat_map(f32::to_le_bytes),
                 );
             }
-            data.extend(
-                [front as f32, 0.0, 0.0, 0.0]
-                    .into_iter()
-                    .flat_map(f32::to_le_bytes),
-            );
             let (lo, hi) = at.iter().fold(
                 (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
                 |(lo, hi), q| (lo.min(*q), hi.max(*q)),
@@ -1019,6 +823,15 @@ impl TargetEffect for Puppet {
             });
         gpu::dispatch(&mut pass, &pipeline, &group, &[offset], roi.size());
         Ok(out)
+    }
+}
+
+/// Whether a layer's outline is known.
+fn outlined(outlines: Option<&Value>) -> bool {
+    match outlines {
+        Some(Value::FloatList(f)) => !f.is_empty(),
+        Some(Value::Bytes(b)) => !b.is_empty(),
+        _ => false,
     }
 }
 
@@ -1213,6 +1026,36 @@ mod tests {
         }
     }
 
+    /// The mesh with `pins` on it and where they take it.
+    struct Moved {
+        rest: Vec<DVec2>,
+        to: Vec<DVec2>,
+    }
+
+    fn deform(mesh: &Mesh, pins: &[Pin], refinement: usize) -> Moved {
+        let rig = Rig::new(mesh.clone(), pins);
+        let to = rig.pose(pins, refinement as f64);
+        Moved {
+            rest: rig.mesh.rest,
+            to,
+        }
+    }
+
+    fn nearest(rest: &[DVec2], p: DVec2) -> usize {
+        let far = |i: usize| rest[i].distance_squared(p);
+        (0..rest.len())
+            .min_by(|a, b| far(*a).total_cmp(&far(*b)))
+            .unwrap()
+    }
+
+    impl Moved {
+        /// The vertex closest to `p` at rest: where it rests and where it is.
+        fn at(&self, x: f64, y: f64) -> (DVec2, DVec2) {
+            let i = nearest(&self.rest, DVec2::new(x, y));
+            (self.rest[i], self.to[i])
+        }
+    }
+
     #[test]
     fn traced_meshes_follow_the_outline() {
         // A disc of radius 30 in an 80 × 80 layer, cells of 1 px: the grid's
@@ -1225,7 +1068,7 @@ mod tests {
             })
             .collect();
         let mask = Mask::from_alpha(DVec2::ZERO, 1.0, n, n, &alpha, 0.0);
-        let mesh = Mesh::traced(DVec2::ZERO, DVec2::splat(80.0), 10.0, &mask);
+        let mesh = traced(DVec2::ZERO, DVec2::splat(80.0), 10.0, &mask);
         assert!(
             mesh.rest.iter().all(|p| mask.at(*p)),
             "every vertex on the shape"
@@ -1253,19 +1096,19 @@ mod tests {
             .collect();
         let mask = Mask::from_alpha(DVec2::ZERO, 2.0, cols, rows, &alpha, 0.0);
         assert_eq!(Mask::from_value(&mask.to_value()), Some(mask.clone()));
-        let mesh = Mesh::traced(DVec2::ZERO, DVec2::new(80.0, 20.0), 10.0, &mask);
+        let mesh = traced(DVec2::ZERO, DVec2::new(80.0, 20.0), 10.0, &mask);
         assert!(
             mesh.rest.iter().all(|p| p.x <= 24.0 || p.x >= 56.0),
             "no vertices in the gap"
         );
         // A pin on the left blob moves it; the right one stays.
-        let left = mesh.rest[mesh.nearest(DVec2::new(10.0, 10.0))];
+        let left = mesh.rest[nearest(&mesh.rest, DVec2::new(10.0, 10.0))];
         let pins = [pin(PinKind::Position, left, left + DVec2::new(5.0, 0.0))];
         let moved = deform(&mesh, &pins, 5);
-        let l = mesh.nearest(DVec2::new(0.0, 0.0));
-        let r = mesh.nearest(DVec2::new(80.0, 0.0));
-        assert!((moved[l].x - mesh.rest[l].x - 5.0).abs() < 1e-6);
-        assert_eq!(moved[r], mesh.rest[r]);
+        let (rest, to) = moved.at(0.0, 0.0);
+        assert!((to.x - rest.x - 5.0).abs() < 1e-6);
+        let (rest, to) = moved.at(80.0, 0.0);
+        assert_eq!(to, rest);
         // Expansion grows it: the gap narrows.
         let grown = mesh_of(Some(&mask.to_value()), IRect::new(0, 0, 80, 20), 6.0, 10.0);
         assert!(grown.rest.iter().any(|p| p.x > 21.0 && p.x < 30.0));
@@ -1273,30 +1116,30 @@ mod tests {
 
     #[test]
     fn a_bend_pin_turns_the_mesh_around_it() {
-        let mesh = Mesh::grid(DVec2::ZERO, DVec2::new(100.0, 20.0), 10.0);
-        let centre = mesh.rest[mesh.nearest(DVec2::new(50.0, 10.0))];
+        let mesh = grid(DVec2::ZERO, DVec2::new(100.0, 20.0), 10.0);
+        let centre = mesh.rest[nearest(&mesh.rest, DVec2::new(50.0, 10.0))];
         let mut bend = pin(PinKind::Bend, centre, centre);
         bend.rotation = 90.0;
         let turned = deform(&mesh, &[bend], 20);
         // Clockwise on screen: the right end swings down below the pin.
-        let end = turned[mesh.nearest(DVec2::new(100.0, 10.0))];
+        let (_, end) = turned.at(100.0, 10.0);
         let want = centre + DVec2::new(0.0, 100.0 - centre.x);
         assert!(end.distance(want) < 12.0, "{end} vs {want}");
         // Scale 50 %: the ends come in.
         let mut small = pin(PinKind::Advanced, centre, centre);
         small.scale = 50.0;
         let shrunk = deform(&mesh, &[small], 20);
-        let end = shrunk[mesh.nearest(DVec2::new(100.0, 10.0))];
+        let (_, end) = shrunk.at(100.0, 10.0);
         assert!(end.x < 90.0 && end.x > centre.x, "{end}");
     }
 
     #[test]
     fn one_pin_moves_the_mesh_and_two_pins_stretch_it_rigidly() {
-        let mesh = Mesh::grid(DVec2::ZERO, DVec2::new(100.0, 40.0), 10.0);
+        let mesh = grid(DVec2::ZERO, DVec2::new(100.0, 40.0), 10.0);
         assert!(mesh.tris.len() >= 300, "{}", mesh.tris.len());
-        // Nothing pulled: unchanged.
-        let still = deform(&mesh, &[pin(PinKind::Starch, DVec2::ZERO, DVec2::ONE)], 5);
-        assert_eq!(still, mesh.rest);
+        // An Overlap pin pulls nothing: unchanged.
+        let still = deform(&mesh, &[pin(PinKind::Overlap, DVec2::ZERO, DVec2::ONE)], 5);
+        assert_eq!(still.to, mesh.rest);
         // One pin: a translation.
         let one = [pin(
             PinKind::Position,
@@ -1304,11 +1147,14 @@ mod tests {
             DVec2::new(60.0, 25.0),
         )];
         let moved = deform(&mesh, &one, 5);
-        let d = moved[0] - mesh.rest[0];
+        let d = moved.to[0] - moved.rest[0];
         assert!((d - DVec2::new(10.0, 5.0)).length() < 1.0, "{d}");
         // Two pins turned a quarter round about the left one: the far end
         // follows and the middle stays between them (rigid, not squashed).
-        let left = DVec2::new(mesh.rest[mesh.nearest(DVec2::new(0.0, 20.0))].x, 20.0);
+        let left = DVec2::new(
+            mesh.rest[nearest(&mesh.rest, DVec2::new(0.0, 20.0))].x,
+            20.0,
+        );
         let right = DVec2::new(100.0, 20.0);
         let pins = [
             pin(PinKind::Position, left, left),
@@ -1319,8 +1165,7 @@ mod tests {
             ),
         ];
         let turned = deform(&mesh, &pins, 20);
-        let mid = mesh.nearest(DVec2::new(50.0, 20.0));
-        let m = turned[mid];
+        let (_, m) = turned.at(50.0, 20.0);
         assert!(
             (m.x - left.x).abs() < 8.0,
             "middle near the turned axis: {m}"

@@ -3263,6 +3263,76 @@ fn wiggle_transforms_import_and_round_trip() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// build_puppet.jsx: a Puppet effect comes in with its settings, outlines,
+/// meshes and pins (kinds, keyframes, Overlap), with no report line, and
+/// deforms its layer as AE does.
+#[test]
+fn puppet_pins_deform_as_in_ae() {
+    use bae_anim::puppet::{pins, rig_of_ae};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "puppet");
+    let dropped: Vec<_> = report.of(EntryKind::Property).collect();
+    assert!(dropped.is_empty(), "{dropped:#?}");
+    let export: Vec<_> = report.of(EntryKind::Export).collect();
+    assert!(export.is_empty(), "{export:#?}");
+    let comp = report
+        .comps
+        .iter()
+        .find(|c| r.value(c.as_str(), "name") == Some(Value::String("Puppet".into())))
+        .unwrap();
+    let effect = |name: &str, t: f64| {
+        let ec = bae_anim::evaluate_comp(&r.stage, comp, Time::from_seconds(t)).unwrap();
+        let layer = ec.layers.iter().find(|l| &*l.name == name).unwrap();
+        layer.effects[0].clone()
+    };
+    // From where in the layer to where at 1 s, as `sampleImage` counts in AE:
+    // from the middle of the first pixel.
+    for (name, refinement, from, to) in [
+        ("position", 20.0, [59.497, 29.5981], [62.5, 54.5]),
+        ("position", 20.0, [189.9043, 25.1932], [180.5, 26.5]),
+        ("bend", 8.0, [47.6465, 7.7893], [62.5, -3.5]),
+        ("bend", 8.0, [121.6288, 14.1515], [146.5, 20.5]),
+        ("advanced", 8.0, [98.2831, 19.0998], [122.5, 50.5]),
+        ("advanced", 8.0, [3.4071, 68.4675], [-3.5, 56.5]),
+    ] {
+        let e = effect(name, 1.0);
+        assert_eq!(
+            e.param(2).and_then(Value::as_f64).unwrap_or(20.0),
+            refinement
+        );
+        assert!(matches!(e.param(6), Some(Value::Bytes(b)) if b.len() > 100));
+        let Some(Value::Bytes(meshes)) = e.param(7) else {
+            panic!("{name}: no meshes");
+        };
+        let pins = pins(&e.children);
+        assert_eq!(pins.len(), 3, "{name}");
+        let rig = rig_of_ae(meshes, &pins, 200.0).expect("the pins the mesh is for");
+        let posed = rig.pose(&pins, refinement);
+        let p = from.map(|v| v + 0.5);
+        let at = rig.mesh.tris.iter().find_map(|t| {
+            let [a, b, c] = t.map(|v| rig.mesh.rest[v as usize]);
+            let cross = |u: [f64; 2], v: [f64; 2]| u[0] * v[1] - u[1] * v[0];
+            let edge = |b: [f64; 2]| [b[0] - a.x, b[1] - a.y];
+            let (u, v, w) = (edge(b.into()), edge(c.into()), edge(p));
+            let area = cross(u, v);
+            let (s, t2) = (cross(w, v) / area, cross(u, w) / area);
+            let [a, b, c] = t.map(|v| posed[v as usize]);
+            let p = a * (1.0 - s - t2) + b * s + c * t2;
+            (s >= 0.0 && t2 >= 0.0 && s + t2 <= 1.0).then_some([p.x - 0.5, p.y - 0.5])
+        });
+        let at = at.expect("a point on the mesh");
+        assert!(
+            (at[0] - to[0]).abs() < 0.005 && (at[1] - to[1]).abs() < 0.005,
+            "{name}: {from:?} went to {at:?}, in AE to {to:?}"
+        );
+    }
+    let folded = effect("overlap", 1.0);
+    let over = pins(&folded.children).pop().unwrap();
+    assert_eq!(over.kind.token(), "overlap");
+    assert_eq!([over.position.x, over.position.y], [170.0, 50.0]);
+    assert_eq!([over.in_front, over.extent], [-80.0, 30.0]);
+}
+
 /// build_t31.jsx: Shape Direction 1, 2 and 3 on each kind of shape path
 /// (AE draws 2 exactly like 1, AE-SHP-014) import as BAE's direction with no
 /// report line, and come back from BAE's own `.aep`.

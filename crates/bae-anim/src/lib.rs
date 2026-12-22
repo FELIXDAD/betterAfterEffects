@@ -28,6 +28,7 @@ mod error;
 mod eval;
 mod evaluated;
 mod expr;
+pub mod puppet;
 mod reads;
 mod rename;
 mod samples;

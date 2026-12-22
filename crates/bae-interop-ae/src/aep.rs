@@ -42,6 +42,7 @@ pub use write::{
 mod ffx;
 mod legacy;
 mod pard;
+mod puppet;
 mod trackers;
 mod update;
 use crate::import::{sanitize, unique_name};
@@ -2883,6 +2884,9 @@ const PARAM_NO_VALUE: &[u8] = &[9, 13, 14, 15];
 /// parameter) -9999990, and numbers of any length. Negative numbers key as
 /// their 32 bits, as the plug-in runner keys AE's ids.
 fn param_key(mn: &str) -> Option<(i32, String)> {
+    if let Some((_, id)) = puppet::PARAMS.iter().find(|(name, _)| *name == mn) {
+        return Some((*id, bae_model::effect::param_attr(*id as u32)));
+    }
     let (head, digits) = mn.rsplit_once('-')?;
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
@@ -2964,10 +2968,22 @@ impl Effects<'_> {
             "ADBE Easy Levels2" => levels_shown(&mut spec),
             _ => {}
         }
+        let mut children = Vec::new();
+        if let Some(arap) = group
+            .filter(|_| match_name == puppet::EFFECT)
+            .and_then(|g| g.group_item(puppet::GROUP))
+        {
+            let cx = PropContext {
+                clock: self.clock,
+                layer: self.layer,
+                path: &path,
+            };
+            children = puppet::read(arap, &mut spec, self.size, &cx, report);
+        }
         PrimTree {
             name,
             spec,
-            children: Vec::new(),
+            children,
         }
     }
 
@@ -3017,6 +3033,8 @@ impl Effects<'_> {
             };
             if mn == "ADBE Effect Built In Params" {
                 self.compositing(c, spec, path, report);
+            } else if mn == puppet::GROUP {
+                // `puppet::read` has it.
             } else if c.is_list(b"tdgp") {
                 self.params(c, spec, path, written, report);
             } else if c.is_list(b"tdbs") {

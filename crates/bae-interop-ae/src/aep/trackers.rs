@@ -197,7 +197,7 @@ fn tracker(
 }
 
 /// A group's name in AE, or `kind` and its number when it has none.
-fn given_name(group: &Chunk<'_>, kind: &str, n: &str) -> String {
+pub(super) fn given_name(group: &Chunk<'_>, kind: &str, n: &str) -> String {
     group
         .child(b"tdsn")
         .and_then(|n| nested_utf8(n.data))
