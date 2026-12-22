@@ -18,6 +18,7 @@ use bae_aex_host::ipc::{
     ParamCurve, ParamKey, ParamKeys, PreRendered, Rect, Runner, RunnerError,
 };
 use bae_aex_host::params::{ParamDescriptor, ParamKind, ParamValue};
+use bae_aex_host::turns::Turns;
 use bae_gpu::wgpu;
 use bae_model::{EffectDef, PrimPath, Time, Value};
 use bae_plugin::{Notice, NoticeKind, Notices};
@@ -558,6 +559,19 @@ impl Plugin {
         }
     }
 
+    /// Starts a runner for it.
+    pub(crate) fn start_runner(&self) -> Result<Runner, RunnerError> {
+        // Of runners whose first frames follow one another at once, every
+        // fourth takes 2 s more (on Windows 30 s were seen); with 100 ms
+        // between them none does.
+        static SAPPHIRE: Turns = Turns::new(Duration::from_millis(100));
+        let mut runner = Runner::start(&self.runner_exe)?;
+        if self.match_name.starts_with("S_") {
+            runner.starts_alone(&SAPPHIRE);
+        }
+        Ok(runner)
+    }
+
     fn notice(&self, kind: NoticeKind, detail: String) {
         self.notices.post(Notice {
             kind,
@@ -643,7 +657,7 @@ impl Plugin {
             return Ok(());
         }
         let started = Instant::now();
-        let mut runner = Runner::start(&self.runner_exe).map_err(|e| e.to_string())?;
+        let mut runner = self.start_runner().map_err(|e| e.to_string())?;
         runner.watch_cpu(bae_platform::process::cpu_time);
         match runner.load(&self.path, self.effect) {
             Ok(info) => {
@@ -883,7 +897,7 @@ impl Plugin {
     /// ahead that fails does), so runners are not started over and over.
     fn start_ahead_runner(&self, warm: &WarmUp) {
         let began = Instant::now();
-        let started = Runner::start(&self.runner_exe).and_then(|mut r| {
+        let started = self.start_runner().and_then(|mut r| {
             r.watch_cpu(bae_platform::process::cpu_time);
             r.load(&self.path, self.effect)?;
             Ok(r)
