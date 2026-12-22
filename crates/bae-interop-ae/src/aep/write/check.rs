@@ -5,7 +5,7 @@
 use super::definitions::Definitions;
 use super::effects::{self, EffectDefs};
 use super::layer_styles::{self, Problem};
-use super::{Importer, children, extension, name, split_path, string};
+use super::{children, name, string};
 use crate::Interchange;
 use bae_model::{PrimTree, Value};
 
@@ -22,8 +22,6 @@ pub struct NotWritable {
 pub enum Unwritable {
     /// A layer of a kind AE files have no place for here.
     LayerKind(String),
-    /// Footage in a format this writer does not know (its extension).
-    FootageFormat(String),
     /// An effect whose own data BAE keeps in its own form and does not lay
     /// out as AE's yet (Mesh Warp's grid, Cryptomatte's and EXtractoR's
     /// settings), or data out of AE's range (more than 16 curve points).
@@ -67,7 +65,6 @@ impl std::fmt::Display for NotWritable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let what = match &self.what {
             Unwritable::LayerKind(k) => format!("a layer of kind {k}"),
-            Unwritable::FootageFormat(e) => format!("footage in .{e} format"),
             Unwritable::EffectData(e) => format!("the data of the effect {e}"),
             Unwritable::EffectParameter(e) => format!("a parameter of the effect {e}"),
             Unwritable::UnknownEffect(e) => format!("the effect {e}, which BAE does not know"),
@@ -152,22 +149,14 @@ fn walk(t: &PrimTree, place: &str, out: &mut Vec<NotWritable>, defs: &Definition
             if let Some(path) = string(t, "file:original")
                 && !solid
                 && !placeholder
+                && let Some(Value::Int(key)) = super::value(t, bae_model::psd::LayerImage::KEY)
+                && let Ok(id) = u32::try_from(*key)
+                && super::psd_index_of(path, id).is_none()
             {
-                let ext = extension(split_path(path).1)
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if Importer::of(&ext).is_none() {
-                    push(name(t), Unwritable::FootageFormat(ext));
-                } else if let Some(Value::Int(key)) =
-                    super::value(t, bae_model::psd::LayerImage::KEY)
-                    && let Ok(id) = u32::try_from(*key)
-                    && super::psd_index_of(path, id).is_none()
-                {
-                    // A layer BAE keys by Photoshop's id, which AE cannot
-                    // find without its index (the file cannot be read, or
-                    // the layer is gone).
-                    push(name(t), Unwritable::PsdLayer);
-                }
+                // A layer BAE keys by Photoshop's id, which AE cannot
+                // find without its index (the file cannot be read, or
+                // the layer is gone).
+                push(name(t), Unwritable::PsdLayer);
             }
         }
         "Layer" => {

@@ -5419,3 +5419,59 @@ fn a_plug_ins_custom_data_has_its_default() {
     // And in the effect itself, which has none of its own.
     assert_eq!(count(&bytes), 2);
 }
+
+/// Footage in each format AE imports (`build_formats.jsx`) comes back from
+/// BAE's own `.aep`, and so do formats only BAE has and a file without an
+/// extension: AE opens the project, says it cannot read those and shows them
+/// as missing, with their path.
+#[test]
+fn footage_of_any_format_goes_into_a_new_aep() {
+    assert_fresh_aep_round_trip("formats");
+
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "formats");
+    let others = [
+        ("movie.mkv", "movie.webm"),
+        ("sound.mp3", "sound.flac"),
+        ("still.png", "still.jp2"),
+        ("still.webp", "still"),
+    ];
+    let folder = "/private/tmp/bae-aep-formats/";
+    let mut renamed = 0;
+    for asset in &report.assets {
+        let path = r.value(asset.as_str(), "file:original").unwrap();
+        let from = path.as_str().unwrap().strip_prefix(folder).unwrap();
+        let Some((_, to)) = others.iter().find(|(f, _)| *f == from) else {
+            continue;
+        };
+        let set = |attr: &str, value: Value| bae_model::Op::SetValue {
+            path: asset.clone(),
+            attr: attr.into(),
+            value: Some(value),
+        };
+        let path = format!("/private/tmp/bae-no-such-folder/{to}");
+        let ops = [
+            set("file:original", Value::String(path)),
+            set("name", Value::String((*to).to_owned())),
+            // AE keeps whole seconds.
+            set("file:mtime", Value::Int(1_797_956_520_000)),
+        ];
+        r.stage
+            .transact(&r.author, "Other", |tx| {
+                ops.into_iter().try_for_each(|op| tx.apply(op))
+            })
+            .unwrap();
+        renamed += 1;
+    }
+    assert_eq!(renamed, others.len());
+    let doc = bae_interop_ae::export::export(&r.stage, &Default::default());
+    let bytes = bae_interop_ae::aep::encode(&doc, &|_: &str| None).unwrap();
+    if let Some(out) = std::env::var_os("BAE_NEW_AEP_OUT") {
+        std::fs::write(Path::new(&out).join("other_formats_bae.aep"), &bytes).unwrap();
+    }
+    let dir = tempdir();
+    let file = dir.join("other.aep");
+    std::fs::write(&file, bytes).unwrap();
+    assert_reads_back_as("other formats", &r, &report, &file, false);
+    std::fs::remove_dir_all(&dir).ok();
+}
