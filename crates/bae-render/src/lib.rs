@@ -133,6 +133,13 @@ pub fn is_interactive_thread() -> bool {
     INTERACTIVE.with(|c| c.get())
 }
 
+/// Where a pipeline is compiled: never on the UI thread, which would stand
+/// still meanwhile (seconds where the driver is slow).
+#[track_caller]
+pub(crate) fn compiling(what: &str) {
+    debug_assert!(!is_interactive_thread(), "{what} compiled on the UI thread");
+}
+
 /// The error for `what` still being prepared by the warm-up.
 pub fn warming_up(what: &str) -> RenderError {
     RenderError::WarmingUp(what.to_owned())

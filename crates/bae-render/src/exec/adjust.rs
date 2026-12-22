@@ -9,6 +9,7 @@ use rustc_hash::FxHashMap;
 use crate::source::{GpuImage, ImageAlpha};
 
 /// The mix pipelines (one per working format), created on first use.
+#[derive(Clone)]
 pub(crate) struct MixPipelines {
     module: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
@@ -63,6 +64,11 @@ impl MixPipelines {
         }
     }
 
+    /// Keeps what `other`, a copy of `self`, compiled since.
+    pub(crate) fn adopt(&mut self, other: Self) {
+        self.pipelines.extend(other.pipelines);
+    }
+
     /// Compiles the pipeline for `format` (the warm-up).
     pub(crate) fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
         self.pipeline(device, format);
@@ -75,6 +81,7 @@ impl MixPipelines {
     ) -> &wgpu::RenderPipeline {
         let (module, layout) = (&self.module, &self.pipeline_layout);
         self.pipelines.entry(format).or_insert_with(|| {
+            crate::compiling("an adjustment layer's pipeline");
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("bae-render.adjust"),
                 layout: Some(layout),

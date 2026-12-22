@@ -104,6 +104,7 @@ thread_local! {
 
 /// The depth-of-field pipelines (per working format and pass), created on
 /// first use or by the warm-up.
+#[derive(Clone)]
 pub(crate) struct DofPipelines {
     module: wgpu::ShaderModule,
     layout: wgpu::BindGroupLayout,
@@ -255,6 +256,7 @@ impl DofPipelines {
                 (layout, pipeline_layout, module)
             });
         let pipeline = self.compute.entry((format, pass)).or_insert_with(|| {
+            crate::compiling("depth of field");
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("bae-render.dof-compute"),
                 layout: Some(pipeline_layout),
@@ -267,10 +269,35 @@ impl DofPipelines {
         (layout, pipeline)
     }
 
-    /// Compiles every pass for `format` (the warm-up).
+    /// Keeps what `other`, a copy of `self`, compiled since.
+    pub(crate) fn adopt(&mut self, other: Self) {
+        self.pipelines.extend(other.pipelines);
+        // Each with the layout it was compiled for.
+        for (format, layouts) in other.compute_layouts {
+            if let std::collections::hash_map::Entry::Vacant(e) = self.compute_layouts.entry(format)
+            {
+                e.insert(layouts);
+                let of = |k: &(wgpu::TextureFormat, Pass)| k.0 == format;
+                self.compute.extend(
+                    other
+                        .compute
+                        .iter()
+                        .filter(|(k, _)| of(k))
+                        .map(|(k, p)| (*k, p.clone())),
+                );
+            }
+        }
+    }
+
+    /// Compiles every pass for `format` (the warm-up), as the frame's depth of
+    /// field runs ([`batches`]).
     pub(crate) fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
         for pass in Pass::ALL {
-            self.pipeline(device, format, pass);
+            if batches(device, format) {
+                self.compute(device, format, pass);
+            } else {
+                self.pipeline(device, format, pass);
+            }
         }
     }
 
@@ -282,6 +309,7 @@ impl DofPipelines {
     ) -> &wgpu::RenderPipeline {
         let (module, layout) = (&self.module, &self.pipeline_layout);
         self.pipelines.entry((format, pass)).or_insert_with(|| {
+            crate::compiling("depth of field");
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("bae-render.dof"),
                 layout: Some(layout),

@@ -180,6 +180,314 @@ pub(crate) struct MeshPipelines {
     compare: wgpu::Sampler,
 }
 
+/// What [`MeshPipelines::compile`] makes ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Need {
+    /// Models of opaque materials, and the picture behind them.
+    Opaque(wgpu::TextureFormat),
+    /// Models of materials that let light through (their back, then their front).
+    SeeThrough(wgpu::TextureFormat),
+    /// Shadows on models, and those of models on other layers.
+    Shadows,
+}
+
+/// Whether `node` draws with [`Need::SeeThrough`]; `true` also where only a
+/// texture's pixels tell.
+pub(crate) fn maybe_see_through(node: &MeshNode) -> bool {
+    use crate::model::AlphaMode;
+    node.models
+        .iter()
+        .flat_map(|m| &m.model.materials)
+        .any(|m| {
+            m.transmission > 0.
+                || match m.alpha_mode {
+                    AlphaMode::Auto => m.base_color[3] < 1. || m.base_texture.is_some(),
+                    AlphaMode::Blend => true,
+                    _ => false,
+                }
+        })
+}
+
+/// Whether lights may cast shadows on `node`'s models.
+pub(crate) fn may_have_shadows(node: &MeshNode) -> bool {
+    (node.models.iter().any(|m| m.casts_shadows) || !node.planes.is_empty())
+        && node
+            .models
+            .iter()
+            .any(|m| m.accepts_shadows && !m.lights.is_empty())
+}
+
+/// The pass through the camera, for a key of [`MeshPipelines::pipelines`].
+fn camera_pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::PipelineLayout,
+    (format, cull, count): (wgpu::TextureFormat, Option<wgpu::Face>, u32),
+) -> wgpu::RenderPipeline {
+    crate::compiling("3D models");
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("bae-render.mesh"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module,
+            entry_point: Some("vs_mesh"),
+            compilation_options: Default::default(),
+            buffers: &[Some(vertex_layout())],
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: cull,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH,
+            depth_write_enabled: Some(cull.is_none()),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState {
+            count,
+            ..Default::default()
+        },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs_mesh"),
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants: &[("SAMPLES", f64::from(count))],
+                ..Default::default()
+            },
+            targets: &[
+                Some(wgpu::ColorTargetState {
+                    format,
+                    blend: cull.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+                Some(wgpu::ColorTargetState {
+                    format: DEPTH_OUT,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                }),
+            ],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// See [`MeshPipelines::shadow_pipeline`].
+fn shadow_pipeline(
+    device: &wgpu::Device,
+    material_layout: &wgpu::BindGroupLayout,
+) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+    crate::compiling("the shadows of 3D models");
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("bae-render.mesh.shadow"),
+        source: wgpu::ShaderSource::Wgsl(
+            bae_gpu::wgsl_str!(concat!(
+                include_str!("../gpu/mesh_material.wgsl"),
+                "\n",
+                include_str!("../gpu/model_shadow.wgsl")
+            ))
+            .into(),
+        ),
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("bae-render.mesh.shadow"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("bae-render.mesh.shadow"),
+        bind_group_layouts: &[Some(&layout), Some(material_layout)],
+        immediate_size: 0,
+    });
+
+    let min = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Min,
+    };
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("bae-render.mesh.shadow"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_shadow"),
+            compilation_options: Default::default(),
+            buffers: &[Some(vertex_layout())],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_shadow"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: super::shadowmap::FORMAT,
+                blend: Some(wgpu::BlendState {
+                    color: min,
+                    alpha: min,
+                }),
+                write_mask: wgpu::ColorWrites::COLOR,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    (layout, pipeline)
+}
+
+/// See [`MeshPipelines::caster_pipeline`].
+fn caster_pipeline(
+    device: &wgpu::Device,
+    shadow_layout: &wgpu::BindGroupLayout,
+    material_layout: &wgpu::BindGroupLayout,
+) -> wgpu::RenderPipeline {
+    crate::compiling("the shadows of 3D models");
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("bae-render.mesh.caster"),
+        source: wgpu::ShaderSource::Wgsl(
+            bae_gpu::wgsl_str!(concat!(
+                include_str!("../gpu/mesh_material.wgsl"),
+                "\n",
+                include_str!("../gpu/model_shadow.wgsl")
+            ))
+            .into(),
+        ),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("bae-render.mesh.caster"),
+        bind_group_layouts: &[Some(shadow_layout), Some(material_layout)],
+        immediate_size: 0,
+    });
+
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("bae-render.mesh.caster"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_shadow"),
+            compilation_options: Default::default(),
+            buffers: &[Some(vertex_layout())],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: LIGHT_MAP,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            // Slope-scaled: no acne on surfaces facing away from the light.
+            bias: wgpu::DepthBiasState {
+                constant: 2,
+                slope_scale: 2.0,
+                clamp: 0.0,
+            },
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_caster"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// See [`MeshPipelines::plane_caster_pipeline`].
+fn plane_caster_pipeline(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+    crate::compiling("the shadows of 3D models");
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("bae-render.mesh.plane-caster"),
+        source: wgpu::ShaderSource::Wgsl(
+            bae_gpu::wgsl_str!(concat!(
+                include_str!("../gpu/mesh_material.wgsl"),
+                "\n",
+                include_str!("../gpu/model_shadow.wgsl")
+            ))
+            .into(),
+        ),
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("bae-render.mesh.plane-caster"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("bae-render.mesh.plane-caster"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("bae-render.mesh.plane-caster"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_plane"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: LIGHT_MAP,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Less),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState {
+                constant: 2,
+                slope_scale: 2.0,
+                clamp: 0.0,
+            },
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_plane"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    (layout, pipeline)
+}
+
 impl MeshPipelines {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -352,16 +660,74 @@ impl MeshPipelines {
         }
     }
 
-    /// Compiles the pipelines for `format` (the warm-up).
-    pub(crate) fn warm(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) {
-        self.pipeline(device, format, None, 1);
-        if format == wgpu::TextureFormat::Rgba16Float {
-            self.pipeline(device, format, None, 4);
+    /// Compiles what `need` draws with and `slot` does not have yet. The lock
+    /// is not held meanwhile: other threads draw with what there is.
+    pub(crate) fn compile(
+        slot: &parking_lot::Mutex<Option<Self>>,
+        device: &wgpu::Device,
+        need: Need,
+    ) {
+        if slot.lock().is_none() {
+            let new = Self::new(device);
+            slot.lock().get_or_insert(new);
         }
-        self.env.warm(device, format);
-        self.shadow_pipeline(device);
-        self.caster_pipeline(device);
-        self.plane_caster_pipeline(device);
+        let with = |f: &mut dyn FnMut(&mut Self)| f(slot.lock().as_mut().expect("made above"));
+        let mut kit = None;
+        with(&mut |p| {
+            kit = Some((
+                p.module.clone(),
+                p.pipeline_layout.clone(),
+                p.material_layout.clone(),
+                p.env.kit(),
+            ));
+        });
+        let (module, layout, material_layout, sky) = kit.expect("set above");
+        let camera = |format, culls: &[Option<wgpu::Face>]| {
+            // The multisampled ones only where the format resolves.
+            let counts: &[u32] = match format {
+                wgpu::TextureFormat::Rgba16Float => &[4, 1],
+                _ => &[1],
+            };
+            for &count in counts {
+                for &cull in culls {
+                    let key = (format, cull, count);
+                    if slot
+                        .lock()
+                        .as_ref()
+                        .is_some_and(|p| p.pipelines.contains_key(&key))
+                    {
+                        continue;
+                    }
+                    let made = camera_pipeline(device, &module, &layout, key);
+                    with(&mut |p| {
+                        p.pipelines.entry(key).or_insert_with(|| made.clone());
+                    });
+                }
+            }
+        };
+        match need {
+            Need::Opaque(format) => {
+                camera(format, &[None]);
+                let made = sky.sky(device, format);
+                with(&mut |p| p.env.keep_sky(format, &made));
+            }
+            Need::SeeThrough(format) => {
+                camera(format, &[Some(wgpu::Face::Front), Some(wgpu::Face::Back)]);
+            }
+            Need::Shadows => {
+                let shadow = shadow_pipeline(device, &material_layout);
+                let caster = caster_pipeline(device, &shadow.0, &material_layout);
+                let plane = plane_caster_pipeline(device);
+                with(&mut |p| {
+                    // All or none: the caster is laid out as the shadow is.
+                    if p.shadow.is_none() && p.caster.is_none() {
+                        p.shadow = Some(shadow.clone());
+                        p.caster = Some(caster.clone());
+                    }
+                    p.plane_caster.get_or_insert_with(|| plane.clone());
+                });
+            }
+        }
     }
 
     /// Light-view depth of planes (alpha-tested quads).
@@ -369,148 +735,17 @@ impl MeshPipelines {
         &mut self,
         device: &wgpu::Device,
     ) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
-        if let Some(p) = &self.plane_caster {
-            return p.clone();
-        }
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bae-render.mesh.plane-caster"),
-            source: wgpu::ShaderSource::Wgsl(
-                bae_gpu::wgsl_str!(concat!(
-                    include_str!("../gpu/mesh_material.wgsl"),
-                    "\n",
-                    include_str!("../gpu/model_shadow.wgsl")
-                ))
-                .into(),
-            ),
-        });
-        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("bae-render.mesh.plane-caster"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bae-render.mesh.plane-caster"),
-            bind_group_layouts: &[Some(&layout)],
-            immediate_size: 0,
-        });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("bae-render.mesh.plane-caster"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_plane"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: LIGHT_MAP,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
-                },
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_plane"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        self.plane_caster = Some((layout.clone(), pipeline.clone()));
-        (layout, pipeline)
+        self.plane_caster
+            .get_or_insert_with(|| plane_caster_pipeline(device))
+            .clone()
     }
 
     /// Light-view depth of models (the light maps).
     fn caster_pipeline(&mut self, device: &wgpu::Device) -> wgpu::RenderPipeline {
-        if let Some(p) = &self.caster {
-            return p.clone();
-        }
         let layout = self.shadow_pipeline(device).0.clone();
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("bae-render.mesh.caster"),
-            source: wgpu::ShaderSource::Wgsl(
-                bae_gpu::wgsl_str!(concat!(
-                    include_str!("../gpu/mesh_material.wgsl"),
-                    "\n",
-                    include_str!("../gpu/model_shadow.wgsl")
-                ))
-                .into(),
-            ),
-        });
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("bae-render.mesh.caster"),
-            bind_group_layouts: &[Some(&layout), Some(&self.material_layout)],
-            immediate_size: 0,
-        });
-
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("bae-render.mesh.caster"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_shadow"),
-                compilation_options: Default::default(),
-                buffers: &[Some(vertex_layout())],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: LIGHT_MAP,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Less),
-                stencil: wgpu::StencilState::default(),
-                // Slope-scaled: no acne on surfaces facing away from the light.
-                bias: wgpu::DepthBiasState {
-                    constant: 2,
-                    slope_scale: 2.0,
-                    clamp: 0.0,
-                },
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_caster"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        self.caster = Some(pipeline.clone());
-        pipeline
+        self.caster
+            .get_or_insert_with(|| caster_pipeline(device, &layout, &self.material_layout))
+            .clone()
     }
 
     /// The light maps of `key` (lights, their projections and the casting
@@ -582,72 +817,8 @@ impl MeshPipelines {
         &mut self,
         device: &wgpu::Device,
     ) -> &(wgpu::BindGroupLayout, wgpu::RenderPipeline) {
-        self.shadow.get_or_insert_with(|| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("bae-render.mesh.shadow"),
-                source: wgpu::ShaderSource::Wgsl(
-                    bae_gpu::wgsl_str!(concat!(
-                        include_str!("../gpu/mesh_material.wgsl"),
-                        "\n",
-                        include_str!("../gpu/model_shadow.wgsl")
-                    ))
-                    .into(),
-                ),
-            });
-            let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("bae-render.mesh.shadow"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }],
-            });
-            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("bae-render.mesh.shadow"),
-                bind_group_layouts: &[Some(&layout), Some(&self.material_layout)],
-                immediate_size: 0,
-            });
-
-            let min = wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Min,
-            };
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("bae-render.mesh.shadow"),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &module,
-                    entry_point: Some("vs_shadow"),
-                    compilation_options: Default::default(),
-                    buffers: &[Some(vertex_layout())],
-                },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs_shadow"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: super::shadowmap::FORMAT,
-                        blend: Some(wgpu::BlendState {
-                            color: min,
-                            alpha: min,
-                        }),
-                        write_mask: wgpu::ColorWrites::COLOR,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            });
-            (layout, pipeline)
-        })
+        self.shadow
+            .get_or_insert_with(|| shadow_pipeline(device, &self.material_layout))
     }
 
     fn pipeline(
@@ -658,57 +829,10 @@ impl MeshPipelines {
         count: u32,
     ) -> &wgpu::RenderPipeline {
         let (module, layout) = (&self.module, &self.pipeline_layout);
+        let key = (format, cull, count);
         self.pipelines
-            .entry((format, cull, count))
-            .or_insert_with(|| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                    label: Some("bae-render.mesh"),
-                    layout: Some(layout),
-                    vertex: wgpu::VertexState {
-                        module,
-                        entry_point: Some("vs_mesh"),
-                        compilation_options: Default::default(),
-                        buffers: &[Some(vertex_layout())],
-                    },
-                    primitive: wgpu::PrimitiveState {
-                        cull_mode: cull,
-                        ..Default::default()
-                    },
-                    depth_stencil: Some(wgpu::DepthStencilState {
-                        format: DEPTH,
-                        depth_write_enabled: Some(cull.is_none()),
-                        depth_compare: Some(wgpu::CompareFunction::Greater),
-                        stencil: wgpu::StencilState::default(),
-                        bias: wgpu::DepthBiasState::default(),
-                    }),
-                    multisample: wgpu::MultisampleState {
-                        count,
-                        ..Default::default()
-                    },
-                    fragment: Some(wgpu::FragmentState {
-                        module,
-                        entry_point: Some("fs_mesh"),
-                        compilation_options: wgpu::PipelineCompilationOptions {
-                            constants: &[("SAMPLES", f64::from(count))],
-                            ..Default::default()
-                        },
-                        targets: &[
-                            Some(wgpu::ColorTargetState {
-                                format,
-                                blend: cull.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                                write_mask: wgpu::ColorWrites::ALL,
-                            }),
-                            Some(wgpu::ColorTargetState {
-                                format: DEPTH_OUT,
-                                blend: None,
-                                write_mask: wgpu::ColorWrites::ALL,
-                            }),
-                        ],
-                    }),
-                    multiview_mask: None,
-                    cache: None,
-                })
-            })
+            .entry(key)
+            .or_insert_with(|| camera_pipeline(device, module, layout, key))
     }
 
     /// The model's GPU data (uploaded on first use; models gone are dropped).

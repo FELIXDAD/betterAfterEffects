@@ -1335,8 +1335,18 @@ fn needed_nodes(
     let mut reached = vec![false; n];
     let mut env_only = vec![false; n];
     reached[graph.output.index()] = true;
-    let mut mesh = mesh.lock();
-    if let Some(p) = mesh.as_mut() {
+    // Without models there is nothing to wait for (another thread draws some).
+    let models = graph
+        .nodes
+        .iter()
+        .any(|n| matches!(n.kind, NodeKind::Mesh(_) | NodeKind::Sky(_)));
+    let mut mesh = if models {
+        Some(mesh.lock())
+    } else {
+        mesh.try_lock()
+    };
+    let mut mesh = mesh.as_mut().and_then(|p| p.as_mut());
+    if let Some(p) = &mut mesh {
         p.begin_frame();
     }
     for index in (0..n).rev() {
