@@ -16,6 +16,7 @@ use crate::ids::SublayerId;
 use crate::op::Op;
 use crate::path::PrimPath;
 use crate::prim::{PrimType, Reference, Specifier};
+use crate::proposal_meta;
 use crate::stage::Transaction;
 use crate::time::Time;
 use crate::value::Value;
@@ -239,7 +240,9 @@ pub struct MovePrimParams {
     pub index: Option<usize>,
 }
 
-fn move_everywhere(
+/// Moves `from` in every sublayer that has something there, so overrides and
+/// agents' proposals follow their prim, with what is noted about them.
+pub fn move_everywhere(
     tx: &mut Transaction<'_>,
     from: &PrimPath,
     to: &PrimPath,
@@ -273,6 +276,33 @@ fn move_everywhere(
                 index,
             },
         )?;
+        if from != to && id.is_agent_proposal() {
+            move_notes(tx, &id, from, to)?;
+        }
+    }
+    Ok(())
+}
+
+/// What `proposal` noted about the attributes of `from` and below is about those
+/// of `to` now.
+fn move_notes(
+    tx: &mut Transaction<'_>,
+    proposal: &SublayerId,
+    from: &PrimPath,
+    to: &PrimPath,
+) -> Result<(), CommandError> {
+    for prefix in [proposal_meta::COVER, proposal_meta::KEPT] {
+        let layer = tx.stage().sublayer(proposal).expect("in the stack");
+        let mut notes = Vec::new();
+        for (key, path, attr) in proposal_meta::entries_under(layer, prefix, Some(from)) {
+            let new = path.reparent(from, to).expect("below it");
+            let value = layer.meta(&key).map(str::to_owned);
+            notes.push((proposal_meta::key(prefix, &new, &attr), value));
+            notes.push((key, None));
+        }
+        for (key, value) in notes {
+            tx.apply_to(proposal, Op::SetMeta { key, value })?;
+        }
     }
     Ok(())
 }
@@ -404,7 +434,7 @@ impl Command for ClearAttr {
     type Output = ();
     const ID: &'static str = "attr.clear";
     const TITLE: &'static str = "Clear Attribute";
-    const DESCRIPTION: &'static str = "Remove the edit target's opinion (value, keyframes, expression) about an attribute, revealing weaker sublayers.";
+    const DESCRIPTION: &'static str = "Remove the edit target's opinion (value, keyframes, expression) about an attribute, revealing weaker sublayers. For a person without one: what an agent proposes there.";
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         require_prim(tx, &p.path)?;
@@ -419,6 +449,9 @@ impl Command for ClearAttr {
                 attr: p.attr,
                 spec: None,
             })?;
+        } else {
+            // A person can only mean what an agent proposes.
+            tx.clear_attr(&p.path, &p.attr)?;
         }
         Ok(())
     }

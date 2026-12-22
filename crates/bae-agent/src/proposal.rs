@@ -889,6 +889,62 @@ mod tests {
         assert!(proposals(stage).iter().all(ProposalSummary::is_empty));
     }
 
+    /// A person moves or renames what an agent proposed changes to: the
+    /// proposal goes along, and accepting it does the same as before.
+    #[test]
+    fn a_proposal_follows_what_is_moved() {
+        for untouched in [true, false] {
+            let (mut ws, user, _) = fingerprinted();
+            let stage = &mut ws.project.stage;
+            let before = stage.flatten();
+            let mut run = |id: &str, p| ws.registry.execute(stage, &user, id, p).unwrap();
+            run(
+                "prim.create",
+                json!({"path": "/folder", "prim_type": "Folder"}),
+            );
+            run("prim.move", json!({"from": "/comp", "to": "/folder/moved"}));
+            let keys = [
+                "cover opacity /folder/moved",
+                "cover rotation /folder/moved",
+            ];
+            assert_eq!(meta_keys(stage), keys);
+            stage.undo(&user).unwrap();
+            stage.undo(&user).unwrap();
+            assert_eq!(stage.flatten(), before);
+            assert_eq!(
+                meta_keys(stage),
+                ["cover opacity /comp", "cover rotation /comp"]
+            );
+            stage.redo(&user).unwrap();
+            stage.redo(&user).unwrap();
+            assert_eq!(meta_keys(stage), keys);
+
+            let path = PrimPath::new("/folder/moved").unwrap();
+            if !untouched {
+                let op = Op::SetValue {
+                    path: path.clone(),
+                    attr: "opacity".into(),
+                    value: Some(Value::Float(80.0)),
+                };
+                stage
+                    .apply_edits(
+                        &AuthorId::new("user:colleague").unwrap(),
+                        "set",
+                        vec![bae_model::Edit::new(SublayerId::root(), op)],
+                    )
+                    .unwrap();
+            }
+            let accept = json!({"sublayer": "agent/claude"});
+            (ws.registry)
+                .execute(stage, &user, "proposal.accept", accept)
+                .unwrap();
+            let value = |attr: &str| stage.prim(&path).unwrap().value(attr).cloned();
+            let opacity = if untouched { 50.0 } else { 80.0 };
+            assert_eq!(value("opacity"), Some(Value::Float(opacity)));
+            assert_eq!(value("rotation"), Some(Value::Float(10.0)));
+        }
+    }
+
     /// Someone changed the value after the agent proposed: accepting keeps
     /// theirs and sets the proposed one aside, listed until the user picks it
     /// or keeps the current one. Each step undoes.
