@@ -359,6 +359,7 @@ pub fn prewarm(gpu: &Arc<GpuContext>, format: wgpu::TextureFormat) -> Result<(),
                     if i >= total {
                         break;
                     }
+                    bae_gpu::warm_up::give_way();
                     let result = match modules.get(i) {
                         Some(warm) => warm(&rt, format),
                         None => declarative[i - modules.len()].prewarm(gpu, format),

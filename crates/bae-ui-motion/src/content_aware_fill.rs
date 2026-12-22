@@ -22,6 +22,9 @@ impl WarmUp for TargetPreview {
     fn name(&self) -> &str {
         "content-aware fill target"
     }
+    fn waits(&self) -> bool {
+        true
+    }
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         let mut preview = GpuPreview::with(gpu.clone(), self.registry.clone());
         preview.display.channel = 4;

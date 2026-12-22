@@ -70,6 +70,7 @@ pub fn restore(app: &mut App, doc: &Document) {
     let stage = doc.stage();
     #[cfg(windows)]
     prepare_project_effects(app, doc);
+    read_project_plugins_first(app, stage);
     if let Some(dialogs) = app.resource::<bae_ui_motion::SharedDialogs>() {
         let warn = (doc.location().is_some() || doc.origin().is_some())
             && !app
@@ -113,6 +114,43 @@ pub fn restore(app: &mut App, doc: &Document) {
             }
         }
     }
+}
+
+/// The installed AE plug-ins that the project uses are read before the
+/// others, also while the user plays.
+fn read_project_plugins_first(app: &App, stage: &Stage) {
+    let Some(pending) = app.resource::<bae_app::PendingRegistrations>() else {
+        return;
+    };
+    let (pending, read) = (pending.clone(), stage.snapshot_reader());
+    let spawned = std::thread::Builder::new()
+        .name("bae-project-plugins".into())
+        .spawn(move || match read() {
+            Ok(stage) => pending.first(effects_used(&stage)),
+            Err(error) => tracing::warn!("the project's plug-ins: {error}"),
+        });
+    if let Err(error) = spawned {
+        tracing::warn!("the project's plug-ins: {error}");
+    }
+}
+
+/// The match names of the project's effects, each once.
+fn effects_used(stage: &Stage) -> Vec<String> {
+    let mut names = Vec::new();
+    for path in stage.traverse() {
+        let Some(effect) = stage
+            .prim(&path)
+            .filter(|p| p.is_a(&bae_model::PrimType::EFFECT))
+        else {
+            continue;
+        };
+        if let Some(name) = effect.value("match_name").and_then(|v| v.as_str())
+            && !names.iter().any(|n| n == name)
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names
 }
 
 #[cfg(windows)]
@@ -298,6 +336,44 @@ mod tests {
             doc.run(&Invocation::with_params(id, params)),
             Outcome::Changed
         ));
+    }
+
+    /// Opened while the plug-ins are still being read, and all others wait: the
+    /// one the project uses is read.
+    #[test]
+    fn the_plugins_a_project_uses_are_read_first() {
+        let (mut app, mut doc) = app_and_doc();
+        run(
+            &mut doc,
+            "prim.create",
+            json!({"path": "/fuse", "prim_type": "Effect"}),
+        );
+        run(
+            &mut doc,
+            "attr.set",
+            json!({"path": "/fuse", "attr": "match_name",
+                "value": {"type": "string", "value": "Vendor Fuse"}}),
+        );
+        let (pending, scanner) = bae_app::PendingRegistrations::start();
+        app.insert_resource(pending);
+        restore(&mut app, &doc);
+        let (read, reads) = std::sync::mpsc::channel();
+        let quit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (told, wait) = (std::sync::atomic::Ordering::Relaxed, quit.clone());
+        let scan = std::thread::spawn(move || {
+            let entries = ["Vendor Glow", "Vendor Fuse"].map(|name| {
+                let read = read.clone();
+                (vec![name.to_owned()], move |wanted| {
+                    read.send((name, wanted)).unwrap();
+                })
+            });
+            scanner.run_paced(entries, 1, move |_| !wait.load(told));
+        });
+        let next = || reads.recv_timeout(std::time::Duration::from_secs(5));
+        assert_eq!(next(), Ok(("Vendor Fuse", true)));
+        quit.store(true, told);
+        assert_eq!(next(), Ok(("Vendor Glow", false)));
+        scan.join().unwrap();
     }
 
     fn active(app: &App) -> Option<String> {

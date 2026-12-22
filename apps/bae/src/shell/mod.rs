@@ -582,6 +582,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         floats: Default::default(),
         redrawn: false,
         pressed_in: None,
+        dragging: false,
         native_menus: Vec::new(),
         native_menu_shown: None,
         repaint_at: None,
@@ -778,6 +779,8 @@ struct Shell {
     /// The window the mouse button went down in (it hears the pointer until
     /// the button goes up).
     pressed_in: Option<WindowId>,
+    /// A mouse button is down.
+    dragging: bool,
     /// System menus asked for in the last frame by popups too big for their
     /// floating panel window (`bae_ui::native_menu`), shown in `about_to_wait`.
     native_menus: Vec<bae_ui::native_menu::Request>,
@@ -4247,6 +4250,18 @@ impl ApplicationHandler<UserEvent> for Shell {
         ) {
             self.document.note_activity();
         }
+        // Moving the pointer alone holds nothing back.
+        match &event {
+            WindowEvent::MouseInput { state, .. } => {
+                self.dragging = state.is_pressed();
+                bae_gpu::warm_up::note_input();
+            }
+            WindowEvent::CursorMoved { .. } if !self.dragging => {}
+            WindowEvent::KeyboardInput { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::CursorMoved { .. } => bae_gpu::warm_up::note_input(),
+            _ => {}
+        }
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -4530,13 +4545,14 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.redrawn = false;
         // Playing counts as busy too (#1110).
-        if self
+        let playing = self
             .app
             .resource::<bae_ui_motion::SharedSession>()
-            .is_some_and(|s| s.lock().is_playing())
-        {
+            .is_some_and(|s| s.lock().is_playing());
+        if playing {
             self.document.note_activity();
         }
+        bae_gpu::warm_up::set_playing(playing);
         // macOS: floating panel windows float above the main window while
         // the app is in front.
         if let Some(view) = self.view.as_ref().filter(|v| v.native) {

@@ -85,6 +85,7 @@ pub fn load_installed(app: &mut bae_app::App, wait: bool) {
             &cache,
             &folders,
             registering,
+            !wait,
         );
         for p in &done.problems {
             tracing::info!("AE plug-in not loaded: {p}");

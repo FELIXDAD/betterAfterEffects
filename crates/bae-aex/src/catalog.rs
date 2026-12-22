@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::UNIX_EPOCH;
 
@@ -254,6 +255,11 @@ impl Drop for SaveOnExit {
 /// `cache_file` (or described by another build of `runner_exe`) with
 /// `runner_exe`, and registers them. Publish the PiPL index before starting
 /// any runner so project readers can load individual files. Off the UI thread.
+///
+/// At most [`AT_ONCE`] files are described at a time. In the `background`
+/// (the app: nobody waits for the menus to be complete) with little
+/// priority, and none is begun while the user plays or drags, except what the
+/// open project uses ([`bae_app::PendingRegistrations::first`]).
 pub fn register_installed(
     registries: &AppEffectRegistries,
     notices: &Notices,
@@ -261,6 +267,7 @@ pub fn register_installed(
     cache_file: &CacheFile,
     folders: &[PathBuf],
     registering: bae_app::Registering,
+    background: bool,
 ) -> Registered {
     let runner = runner_exe.to_owned();
     register_with(
@@ -270,9 +277,14 @@ pub fn register_installed(
         cache_file,
         scan(folders),
         registering,
-        Box::new(move |path| {
+        Box::new(move |path, wanted| {
             let start = std::time::Instant::now();
-            let result = Runner::start(&runner).and_then(|mut r| r.describe(path));
+            let result = Runner::start(&runner).and_then(|mut r| {
+                if background && !wanted {
+                    r.stay_in_background(bae_platform::process::lower_priority);
+                }
+                r.describe(path)
+            });
             tracing::debug!(file = ?path.file_name(), elapsed = ?start.elapsed(), "AE plug-in describe");
             result
         }),
@@ -282,8 +294,12 @@ pub fn register_installed(
 /// What a runner says a plug-in file's effects set up.
 type Described = Result<Vec<Result<EffectInfo, String>>, RunnerError>;
 
-/// Reads a plug-in file's effects (in a runner).
-type Describe = Box<dyn Fn(&Path) -> Described + Send + Sync>;
+/// Reads a plug-in file's effects (in a runner), for somebody who waits for it
+/// or not.
+type Describe = Box<dyn Fn(&Path, bool) -> Described + Send + Sync>;
+
+/// Plug-in files described at a time.
+const AT_ONCE: usize = 2;
 
 /// [`register_installed`], reading files with `describe`.
 fn register_with(
@@ -336,12 +352,14 @@ fn register_with(
     // before any unrelated runner can block or crash. Keep file order
     // within each group. A project reader may still claim any job.
     let mut files: Vec<_> = files.into_iter().collect();
-    files.sort_by_cached_key(|(path, _)| {
+    let unread = |path: &PathBuf| {
         cache
             .files
             .get(path)
             .is_none_or(|file| file.stamp != stamp(path))
-    });
+    };
+    files.sort_by_cached_key(|(path, _)| unread(path));
+    let known = files.partition_point(|(path, _)| !unread(path));
     let learned = Arc::new(crate::learned::Learned::load(
         cache_file.path.with_file_name("aex-learned.json"),
     ));
@@ -358,14 +376,24 @@ fn register_with(
         .active
         .set(Arc::downgrade(&scan))
         .expect("one scan per cache file");
-    registering.run(files.into_iter().map(|(path, effects)| {
+    // Known ones that are not in the menus yet.
+    let left = Arc::new(AtomicUsize::new(known));
+    let entries = files.into_iter().enumerate().map(|(at, (path, effects))| {
         let names = effects
             .iter()
             .map(|e| e.descriptor.match_name.as_str().to_owned())
             .collect();
-        let scan = scan.clone();
-        (names, move || scan.register_file(path, effects))
-    }));
+        let (scan, left) = (scan.clone(), left.clone());
+        (names, move |wanted| {
+            scan.register_file(path, effects, wanted);
+            if at < known {
+                left.fetch_sub(1, Ordering::Release);
+            }
+        })
+    });
+    registering.run_paced(entries, AT_ONCE, |at| {
+        at >= known && (left.load(Ordering::Acquire) > 0 || bae_gpu::warm_up::user_is_busy())
+    });
     cache_file.save();
     std::mem::take(&mut *scan.done.lock())
 }
@@ -381,7 +409,7 @@ struct Scan {
 }
 
 impl Scan {
-    fn register_file(&self, path: PathBuf, effects: Vec<Installed>) {
+    fn register_file(&self, path: PathBuf, effects: Vec<Installed>, wanted: bool) {
         let stamp = stamp(&path);
         let blocked = blocked_quarantine(&path);
         let mut cache = self.cache.lock();
@@ -413,7 +441,7 @@ impl Scan {
                 // A project reader must be able to describe a different file
                 // while this runner is loading its plug-in.
                 let described = MutexGuard::unlocked(&mut cache, || {
-                    let first = (self.describe)(&path);
+                    let first = (self.describe)(&path, wanted);
                     // A crash that does not happen again is passed over (a
                     // quarantined file would only hang again, and so would
                     // a plug-in that did not answer: it is tried next start).
@@ -423,7 +451,7 @@ impl Scan {
                                 "AE plug-in {}: the runner crashed reading its effects ({why}); reading them once more",
                                 path.display()
                             );
-                            (self.describe)(&path)
+                            (self.describe)(&path, wanted)
                         }
                         _ => first,
                     }
@@ -630,7 +658,7 @@ mod tests {
                     &cache,
                     (files, Vec::new()),
                     registering,
-                    Box::new(move |file| {
+                    Box::new(move |file, _| {
                         if file.ends_with("Blocked.plugin") {
                             started.send(()).unwrap();
                             wait.lock().recv_timeout(Duration::from_secs(5)).unwrap();
@@ -660,7 +688,7 @@ mod tests {
                 &CacheFile::new(path),
                 (found, Vec::new()),
                 bae_app::PendingRegistrations::start().1,
-                Box::new(move |file| {
+                Box::new(move |file, _| {
                     assert!(file.ends_with("Blocked.plugin"));
                     assert!(definitions.get(&registry_id("Needed")).is_some());
                     Ok(Vec::new())
@@ -678,8 +706,6 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_plugin_that_hangs_is_not_read_again_and_the_scan_goes_on() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
         use bae_aex_host::caps::EffectCaps;
         let root = std::env::temp_dir().join(format!("bae-aex-hang-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -695,7 +721,7 @@ mod tests {
         std::fs::write(&runner, "1").unwrap();
         let stuck_reads = Arc::new(AtomicUsize::new(0));
         let counted = stuck_reads.clone();
-        let describe: Describe = Box::new(move |path| {
+        let describe: Describe = Box::new(move |path, _| {
             if path.ends_with("Stuck.plugin") {
                 counted.fetch_add(1, Ordering::SeqCst);
                 return Err(RunnerError::Crashed(
@@ -781,7 +807,7 @@ mod tests {
             &CacheFile::new(cache),
             scan(std::slice::from_ref(&folder)),
             bae_app::PendingRegistrations::start().1,
-            Box::new(|path| panic!("{} was read", path.display())),
+            Box::new(|path, _| panic!("{} was read", path.display())),
         );
         assert_eq!((done.effects, notices.take()), (0, Vec::new()));
         assert!(done.problems.is_empty(), "{:?}", done.problems);
@@ -793,8 +819,6 @@ mod tests {
     /// again.
     #[test]
     fn what_a_plugin_lacks_is_said_once() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
         let root = std::env::temp_dir().join(format!("bae-aex-lacks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let path = root.join("Movie.plugin");
@@ -822,7 +846,7 @@ mod tests {
                 &CacheFile::new(root.join("cache.json")),
                 (found.clone(), Vec::new()),
                 bae_app::PendingRegistrations::start().1,
-                Box::new(move |_| {
+                Box::new(move |_, _| {
                     counted.fetch_add(1, Ordering::SeqCst);
                     let why = format!("GLOBAL_SETUP failed (13); {NOT_PROVIDED}SP Suites Suite v2");
                     Ok(vec![Err(why)])
@@ -853,8 +877,6 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn a_file_that_crashed_the_runner_is_tried_again() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-
         use bae_aex_host::caps::EffectCaps;
         let root = std::env::temp_dir().join(format!("bae-aex-catalog-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -889,7 +911,7 @@ mod tests {
         let reading = |crashes: usize| {
             let reads = Arc::new(AtomicUsize::new(0));
             let counted = reads.clone();
-            let describe: Describe = Box::new(move |_| {
+            let describe: Describe = Box::new(move |_, _| {
                 if counted.fetch_add(1, Ordering::SeqCst) < crashes {
                     crash()
                 } else {

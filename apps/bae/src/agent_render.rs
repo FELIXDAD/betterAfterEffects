@@ -275,6 +275,10 @@ impl bae_gpu::WarmUp for GpuFrames {
         90
     }
 
+    fn waits(&self) -> bool {
+        true
+    }
+
     fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
         self.set_gpu(gpu.clone());
         let enabled = self
