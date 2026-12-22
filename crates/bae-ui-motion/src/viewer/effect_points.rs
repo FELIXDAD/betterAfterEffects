@@ -320,10 +320,10 @@ fn crypto_pick(
         if ui.input(|i| i.pointer.primary_pressed()) {
             let p = view.to_comp(pos);
             let inverse = layer.effect_to_comp().inverse();
-            let q = if let Some((camera, size)) = view.camera.filter(|_| {
-                layer.switches.three_d
-                    && !bae_model::effect::effects_in_comp_space(layer.kind.as_str())
-            }) {
+            let q = if let Some((camera, size)) = view
+                .camera
+                .filter(|_| layer.switches.three_d && !layer.effects_in_comp_space())
+            {
                 let (origin, dir) = super::gizmo3d::ray(&camera, size, p);
                 let origin = inverse.transform_point3(origin);
                 let dir = inverse.transform_vector3(dir);

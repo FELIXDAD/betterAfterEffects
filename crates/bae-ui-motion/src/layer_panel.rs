@@ -265,7 +265,7 @@ pub(crate) fn isolated(
     effect_view: bool,
 ) -> Option<(EvaluatedComp, DVec2)> {
     let mut l = comp.layer(layer)?.clone();
-    let placed = effect_view && bae_model::effect::effects_in_comp_space(l.kind.as_str());
+    let placed = effect_view && l.effects_in_comp_space();
     let (min, max) = if placed {
         l.layer_styles = None;
         render::effect_bounds(comp, &l)?

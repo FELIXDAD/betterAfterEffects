@@ -1,4 +1,4 @@
-//! Pre-comps with Collapse Transformations on and 3D layers (AE-CMP-053,
+//! Pre-comps with Collapse Transformations on (AE-CMP-051, AE-CMP-053,
 //! AE-CMP-424): where and in which colour AE 26.2.1 (Classic 3D) draws them,
 //! from frames it rendered of the same 480 × 270 comps.
 
@@ -231,17 +231,20 @@ fn color(got: [u8; 3], ae: [u8; 3], what: &str) {
     );
 }
 
+fn aside(r: IRect, by: i32) -> IRect {
+    IRect::new(r.x0 + by, r.y0, r.x1 + by, r.y1)
+}
+
 fn renderer() -> Option<Renderer> {
     let gpu = bae_gpu::testing::shared_context();
     if gpu.is_none() {
         eprintln!("no GPU adapter; skipping");
     }
     let mut r = Renderer::new(gpu?);
-    for yellow in [false, true] {
+    for id in [COPY, YELLOW, ASIDE] {
         r.effects_mut().register(Arc::new(TestEffect {
-            yellow,
             def: EffectDef {
-                match_name: if yellow { YELLOW } else { COPY }.into(),
+                match_name: id.into(),
                 name: "Test".into(),
                 category: String::new(),
                 plugin: None,
@@ -259,14 +262,30 @@ const COPY: &str = "test.copy";
 /// An effect that turns everything yellow.
 const YELLOW: &str = "test.yellow";
 
+/// An effect that moves its input 40 pixels to the right.
+const ASIDE: &str = "test.aside";
+
 struct TestEffect {
-    yellow: bool,
     def: EffectDef,
 }
 
 impl Effect for TestEffect {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+
+    fn output_bounds(&self, _: &EffectParams<'_>, input: IRect) -> IRect {
+        match self.def.match_name.as_str() {
+            ASIDE => aside(input, 40),
+            _ => input,
+        }
+    }
+
+    fn input_roi(&self, _: &EffectParams<'_>, output_roi: IRect) -> IRect {
+        match self.def.match_name.as_str() {
+            ASIDE => aside(output_roi, -40),
+            _ => output_roi,
+        }
     }
 
     fn render(
@@ -276,8 +295,12 @@ impl Effect for TestEffect {
         input: &GpuImage,
         output_roi: IRect,
     ) -> Result<GpuImage, RenderError> {
-        if !self.yellow {
-            return Ok(input.clone());
+        if self.def.match_name != YELLOW {
+            let mut out = input.clone();
+            if self.def.match_name == ASIDE {
+                out.rect = aside(out.rect, 40);
+            }
+            return Ok(out);
         }
         let out = ctx.allocate(output_roi, input.pixel_scale)?;
         ctx.encoder()
@@ -643,10 +666,14 @@ fn adjustment_layers_of_a_collapsed_pre_comp_reach_below_it() {
 fn collapsed_layers_blur_by_their_own_switch() {
     let Some(mut r) = renderer() else { return };
     let blur = |on: bool| ("motion_blur", Value::Bool(on));
-    for (inside, outside, ae) in [
-        (true, true, Some([300, 414])),
-        (true, false, Some([300, 414])),
-        (false, true, None),
+    let (moved, moved_3d) = (Some([300, 418]), Some([300, 414]));
+    for (flat, inside, outside, ae) in [
+        (false, true, true, moved_3d),
+        (false, true, false, moved_3d),
+        (false, false, true, None),
+        (true, true, true, moved),
+        (true, true, false, moved),
+        (true, false, true, None),
     ] {
         let mut s = Scene::new();
         let (main, moving) = (s.main.clone(), s.comp("moving"));
@@ -661,7 +688,7 @@ fn collapsed_layers_blur_by_their_own_switch() {
             WHITE,
             [20, 60],
             place,
-            &[THREE_D, blur(inside)],
+            &[("three_d", Value::Bool(!flat)), blur(inside)],
         );
         let pre = s.collapsed(&main, &moving, &[blur(outside)]);
         for (frame, x) in [(0, 100.0), (2, 500.0)] {
@@ -671,11 +698,215 @@ fn collapsed_layers_blur_by_their_own_switch() {
         }
         let frame = s.draw_at(&mut r, FrameRate::FPS_25.frame_to_time(1));
         let [left, _, right, _] = frame.bounds(|p| p[0] > 3);
-        let name = format!("switches: {inside}, {outside}");
+        let name = format!("2D {flat}, switches: {inside}, {outside}");
         match ae {
             Some([l, r]) => at([left, 0, right, 0], [l, 0, r, 0], &name),
             // Sharp.
             None => assert!(right - left <= 21, "{name}: {left}..{right}"),
         }
     }
+}
+
+const GRAY: [f64; 4] = [0.25, 0.25, 0.25, 1.0];
+const RED: [f64; 4] = [0.5, 0.0, 0.0, 1.0];
+const BLUE: [f64; 4] = [0.0, 0.0, 0.5, 1.0];
+
+/// The colour of a pixel, by what it shows.
+type Shown<'a> = &'a [((usize, usize), [u8; 3])];
+
+/// A pre-comp of 2D layers is drawn layer by layer over what is below it: its
+/// opacity fades each, its own blending mode and Preserve Underlying
+/// Transparency are ignored, and its layers' modes, stencils and adjustments
+/// reach the comp's layers. With a mask it is one picture first.
+#[test]
+fn flat_layers_are_drawn_one_by_one() {
+    let Some(mut r) = renderer() else { return };
+    // In the red solid alone, in both, in the blue one alone, beside them.
+    let [red, both, blue, beside] = [(150, 120), (200, 120), (250, 120), (100, 220)];
+    let half = ("transform:opacity", Value::Float(50.0));
+    let add = ("blend_mode", Value::Enum("add".into()));
+    let stencil = ("blend_mode", Value::Enum("stencil_alpha".into()));
+    let preserve = ("preserve_transparency", Value::Bool(true));
+    let cases: [(&str, Attrs<'_>, Attrs<'_>, bool, Shown<'_>); 8] = [
+        (
+            "opacity",
+            &[],
+            std::slice::from_ref(&half),
+            false,
+            &[
+                (red, [96, 32, 32]),
+                (both, [48, 16, 80]),
+                (blue, [32, 32, 96]),
+            ],
+        ),
+        (
+            "its mode",
+            &[],
+            std::slice::from_ref(&add),
+            false,
+            &[(red, [128, 0, 0]), (both, [0, 0, 128]), (blue, [0, 0, 128])],
+        ),
+        (
+            "its transparency",
+            &[],
+            std::slice::from_ref(&preserve),
+            false,
+            &[(red, [128, 0, 0]), (blue, [0, 0, 128])],
+        ),
+        (
+            "add",
+            std::slice::from_ref(&add),
+            &[],
+            false,
+            &[(both, [128, 0, 128]), (blue, [64, 64, 192])],
+        ),
+        (
+            "add at half",
+            std::slice::from_ref(&add),
+            std::slice::from_ref(&half),
+            false,
+            &[
+                (red, [96, 32, 32]),
+                (both, [96, 32, 96]),
+                (blue, [64, 64, 128]),
+            ],
+        ),
+        (
+            "add, masked",
+            std::slice::from_ref(&add),
+            std::slice::from_ref(&half),
+            true,
+            &[(both, [96, 32, 96]), (blue, [32, 32, 96])],
+        ),
+        (
+            "stencil",
+            std::slice::from_ref(&stencil),
+            &[],
+            false,
+            &[
+                (red, [0, 0, 0]),
+                (both, [128, 0, 0]),
+                (blue, [64, 64, 64]),
+                (beside, [0, 0, 0]),
+            ],
+        ),
+        (
+            "stencil, masked",
+            std::slice::from_ref(&stencil),
+            &[],
+            true,
+            &[
+                (both, [128, 0, 0]),
+                (blue, [64, 64, 64]),
+                (beside, [64, 64, 64]),
+            ],
+        ),
+    ];
+    for (name, top, attrs, masked, shown) in cases {
+        let mut s = Scene::new();
+        let (main, over) = (s.main.clone(), s.comp("over"));
+        s.solid(&over, "b", BLUE, [100, 60], [120.0, 80.0, 0.0], top);
+        s.solid(&over, "r", RED, [100, 60], [80.0, 80.0, 0.0], &[]);
+        let pre = s.collapsed(&main, &over, attrs);
+        if masked {
+            let right = rect_path(80.0, 0.0, 200.0, 160.0);
+            s.b.mask(&pre, "m", right, "add").unwrap();
+        }
+        s.solid(&main, "g", GRAY, [300, 200], [240.0, 135.0, 0.0], &[]);
+        let frame = s.draw(&mut r);
+        for &((x, y), ae) in shown {
+            color(frame.px(x, y), ae, &format!("{name} at {x}, {y}"));
+        }
+    }
+}
+
+/// Its adjustment layers reach what is below the pre-comp, faded by both
+/// opacities; in a masked one only its own layers.
+#[test]
+fn adjustment_layers_of_flat_pre_comps() {
+    let Some(mut r) = renderer() else { return };
+    // Gray below the adjustment, red in it, red outside its frame.
+    let [below, inside, outside] = [(150, 60), (265, 120), (315, 120)];
+    for (masked, opacity, shown) in [
+        (false, 50.0, [[112, 112, 48], [136, 88, 24], [96, 32, 32]]),
+        (true, 100.0, [[64, 64, 64], [192, 128, 0], [64, 64, 64]]),
+    ] {
+        let mut s = Scene::new();
+        let (main, pre) = (s.main.clone(), s.comp("adjusted"));
+        let half = ("transform:opacity", Value::Float(50.0));
+        let on = ("adjustment_layer", Value::Bool(true));
+        let middle = [100.0, 80.0, 0.0];
+        let a = s.solid(&pre, "adj", WHITE, [200, 160], middle, &[on, half]);
+        s.effect(&a, YELLOW);
+        s.solid(&pre, "r", RED, [100, 60], [180.0, 80.0, 0.0], &[]);
+        let l = s.collapsed(&main, &pre, &[("transform:opacity", Value::Float(opacity))]);
+        if masked {
+            let right = rect_path(80.0, 0.0, 200.0, 160.0);
+            s.b.mask(&l, "m", right, "add").unwrap();
+        }
+        s.solid(&main, "g", GRAY, [300, 200], [240.0, 135.0, 0.0], &[]);
+        let frame = s.draw(&mut r);
+        for ((x, y), ae) in [below, inside, outside].into_iter().zip(shown) {
+            color(frame.px(x, y), ae, &format!("masked {masked} at {x}, {y}"));
+        }
+    }
+}
+
+/// Effects on a collapsed pre-comp work in the comp's pixels, after its
+/// transform, as on text and shapes: here a shadow's direction (AE's Drop
+/// Shadow, 40 pixels to the right of a pre-comp turned by 90°).
+#[test]
+fn effects_on_a_collapsed_pre_comp_work_in_the_comp() {
+    let Some(mut r) = renderer() else { return };
+    for (collapse, ae) in [(true, [211, 61, 299, 209]), (false, [171, 121, 259, 269])] {
+        let mut s = Scene::new();
+        let (main, one) = (s.main.clone(), s.comp("one"));
+        s.solid(&one, "s", WHITE, [100, 60], [110.0, 70.0, 0.0], &[]);
+        let pre = s.collapsed(
+            &main,
+            &one,
+            &[
+                ("transform:scale", v3(150.0, 150.0, 100.0)),
+                ("transform:rotation", Value::Float(90.0)),
+                ("collapse_transformation", Value::Bool(collapse)),
+            ],
+        );
+        s.effect(&pre, ASIDE);
+        at(
+            s.draw(&mut r).bounds(white),
+            ae,
+            &format!("collapsed: {collapse}"),
+        );
+    }
+}
+
+/// Text magnified by a collapsed pre-comp stays sharp.
+#[test]
+fn vectors_in_a_magnified_pre_comp_stay_sharp() {
+    use bae_render::LayerContent;
+    let mut s = Scene::new();
+    let (main, inner) = (s.main.clone(), s.comp("inner"));
+    let text = s.b.layer(&inner, "t", "text", None).unwrap();
+    let scale = |v: f64| ("transform:scale", v3(v, v, 100.0));
+    let pre = s.collapsed(&main, &inner, &[scale(300.0)]);
+    let stage = s.b.into_stage();
+    let mut eval = AnimEvaluator::new(None);
+    let rc = eval.evaluate(&stage, &main, Time::ZERO).unwrap();
+    // Drawn at its final size, not magnified.
+    let l = rc.layers.iter().find(|l| l.path == text).expect("the text");
+    assert_eq!(l.transform.matrix2.x_axis.x, 3.0);
+    // Smaller, its picture can stay while the pre-comp layer moves.
+    let mut s = Scene::new();
+    let (main, inner) = (s.main.clone(), s.comp("inner"));
+    s.b.layer(&inner, "t", "text", None).unwrap();
+    s.collapsed(&main, &inner, &[scale(50.0)]);
+    let stage = s.b.into_stage();
+    let rc = AnimEvaluator::new(None).evaluate(&stage, &main, Time::ZERO);
+    let rc = rc.unwrap();
+    let l = rc
+        .layers
+        .iter()
+        .find(|l| l.path == pre)
+        .expect("one picture");
+    assert!(matches!(l.content, LayerContent::Comp(_)));
 }

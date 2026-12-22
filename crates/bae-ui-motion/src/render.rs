@@ -333,7 +333,7 @@ pub(crate) fn effect_bounds(
     comp: &EvaluatedComp,
     layer: &EvaluatedLayer,
 ) -> Option<(DVec2, DVec2)> {
-    if bae_model::effect::effects_in_comp_space(layer.kind.as_str()) {
+    if layer.effects_in_comp_space() {
         Some((
             DVec2::ZERO,
             DVec2::new(comp.width.into(), comp.height.into()),
