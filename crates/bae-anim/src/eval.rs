@@ -1057,6 +1057,9 @@ fn compile_layer(stage: &Stage, v: &PrimView<'_>, comp_duration: Time) -> Compil
                 .and_then(|sv| setting_f64(&sv, &PrimType::COMP, c::PIXEL_ASPECT))
                 .unwrap_or(1.0),
         ),
+        // Text and shapes are drawn in square pixels whatever the comp's; a
+        // null or another layer without a source has the comp's (AE 26.2.1).
+        CompiledSource::None if matches!(kind, LayerKind::Text | LayerKind::Shape) => Some(1.0),
         CompiledSource::None => None,
     };
     let time_remap = setting_bool(v, lt, l::TIME_REMAP_ENABLED)
