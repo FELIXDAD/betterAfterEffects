@@ -6,7 +6,8 @@
 use bae_prefs::keys;
 use egui::{Color32, RichText, Ui, vec2};
 
-use super::{SettingsDialog, field_label, tr};
+use super::{SettingsDialog, button_enabled, field_label, tall, tr};
+use crate::dialog;
 use crate::skin::{self, KeyColor, Skin};
 use crate::theme::color;
 use crate::widgets;
@@ -33,17 +34,19 @@ impl SettingsDialog {
         let mut index = skins.iter().position(|s| s.id == current).unwrap_or(0);
         let names: Vec<&str> = skins.iter().map(Skin::display_name).collect();
         let presets = skin::presets().len();
-        ui.horizontal(|ui| {
-            field_label(ui, tr("Skin"));
-            let response = widgets::dropdown_with_source(
-                ui,
-                keys::SKIN,
-                &mut index,
-                &names,
-                220.0,
-                // The user's skins are named by the user.
-                |i| (i >= presets).then_some(crate::a11y::VERBATIM_VALUE),
-            );
+        super::line(ui, true, |ui| {
+            self.label(ui, tr("Skin"));
+            let response = tall(ui, |ui| {
+                widgets::dropdown_with_source(
+                    ui,
+                    keys::SKIN,
+                    &mut index,
+                    &names,
+                    220.0,
+                    // The user's skins are named by the user.
+                    |i| (i >= presets).then_some(crate::a11y::VERBATIM_VALUE),
+                )
+            });
             if response.changed() {
                 self.skin_edit = None;
                 self.set(keys::SKIN, skins[index].id.clone());
@@ -53,21 +56,18 @@ impl SettingsDialog {
         });
         let selected = skins[index].clone();
         ui.horizontal(|ui| {
-            if ui.button(tr("Duplicate as Custom Skin")).clicked() {
+            if dialog::button(ui, tr("Duplicate as Custom Skin"), 0.0).clicked() {
                 self.duplicate_skin(&selected);
             }
             for (id, label) in [
                 (IMPORT_SKIN, "Import Skin..."),
                 (EXPORT_SKIN, "Export Skin..."),
             ] {
-                if ui
-                    .add_enabled(self.handles(id), egui::Button::new(tr(label)))
-                    .clicked()
-                {
+                if button_enabled(ui, self.handles(id), tr(label)) {
                     self.requests.push(id.to_owned());
                 }
             }
-            if selected.is_custom() && ui.button(tr("Delete Skin")).clicked() {
+            if selected.is_custom() && dialog::button(ui, tr("Delete Skin"), 0.0).clicked() {
                 self.delete_skin(&selected);
             }
         });

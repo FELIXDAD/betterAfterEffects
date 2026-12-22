@@ -6,6 +6,8 @@
 //! `comp.set_settings` with the settings that changed (one undo step; resizing
 //! moves layers with the Advanced tab's anchor).
 
+use std::ops::RangeInclusive;
+
 use bae_model::{PrimPath, Stage, Time};
 use bae_motion::ResizeAnchor;
 use bae_motion::query::{self, CompInfo};
@@ -13,7 +15,7 @@ use bae_ui::Accessible as _;
 use bae_ui::color_picker::{self, ColorEdit};
 use bae_ui::dialog::{self, Outcome};
 use bae_ui::theme::color;
-use bae_ui::widgets::menu_dropdown;
+use bae_ui::widgets::{HotNumber, menu_dropdown};
 use bae_ui::{PanelContext, tr};
 use egui::{Id, Sense, Ui, vec2};
 use serde_json::json;
@@ -412,7 +414,9 @@ impl CompSettings {
             .fps_question
             .then(|| dialog::alert(ctx, id.with("fps-question"), &fps_question(self.values.fps)))
             .flatten();
-        let shown = dialog::window(ctx, id, tr("Composition Settings"), |ui| self.body(ui, id));
+        let title = tr("Composition Settings");
+        let inset = egui::Margin::ZERO;
+        let shown = dialog::window_inset(ctx, id, title, inset, |ui| self.body(ui, id));
         if std::mem::take(&mut self.presets_changed) {
             let mut d = dialogs.lock();
             d.comp.presets = self.presets.clone();
@@ -514,7 +518,6 @@ impl CompSettings {
     }
 
     fn body(&mut self, ui: &mut Ui, id: Id) -> Outcome {
-        ui.set_width(520.0);
         // The name accepts the dialog's default button. The other text
         // editors in this form commit a number or timecode first.
         let editing_number = self.naming.is_none()
@@ -522,31 +525,32 @@ impl CompSettings {
             && ui.memory(|m| m.focused()).is_some_and(|focus| {
                 focus != id.with("name") && egui::TextEdit::load_state(ui.ctx(), focus).is_some()
             });
-        ui.horizontal(|ui| {
-            ui.label(tr("Composition Name:"));
-            fields::name_field(
-                ui,
-                id.with("name"),
-                &mut self.name,
-                300.0,
-                tr("Composition Name"),
-                &mut self.name_focused,
-            );
+        // Labels longer than AE's Chinese ones move everything after them to
+        // the right and make the dialog that much wider.
+        let end = LEFT + widest(ui, BASIC_LABELS);
+        let shift = (end - LABEL_END).max(0.0).ceil();
+        let size = SIZE + vec2(shift, 0.0);
+        let (area, _) = ui.allocate_exact_size(size, Sense::hover());
+        let mut form = ui.new_child(egui::UiBuilder::new().max_rect(area));
+        let ui = &mut form;
+        ui.spacing_mut().interact_size.y = dialog::CONTROL_H;
+        row_at(ui, 15.0, 24.0, |ui| {
+            dialog::label_to(ui, 176.0, tr("Composition Name:"));
+            dialog::at_x(ui, 184.0);
+            let (name, focused) = (&mut self.name, &mut self.name_focused);
+            let label = tr("Composition Name");
+            fields::name_field(ui, id.with("name"), name, 270.0, label, focused);
         });
-        ui.add_space(4.0);
-        tabs(ui, &mut self.tab, &["Basic", "Advanced", "3D Renderer"]);
-        egui::Frame::new()
-            .stroke(egui::Stroke::new(1.0, color::DIVIDER))
-            .inner_margin(egui::Margin::same(10))
-            .show(ui, |ui| {
-                ui.set_min_height(300.0);
-                ui.set_width(ui.available_width());
-                match self.tab {
-                    0 => self.basic(ui, id),
-                    1 => self.advanced(ui),
-                    _ => self.renderer(ui),
-                }
-            });
+        row_at(ui, 49.0, 26.0, |ui| {
+            dialog::at_x(ui, 15.0);
+            let names = [tr("Basic"), tr("Advanced"), tr("3D Renderer")];
+            dialog::tabs(ui, &mut self.tab, &names);
+        });
+        match self.tab {
+            0 => self.basic(ui, id, shift),
+            1 => self.advanced(ui),
+            _ => self.renderer(ui),
+        }
         // Sub-dialogs first: they take Enter and Esc before this dialog.
         self.choose_name(ui.ctx(), id);
         self.custom_resolution(ui.ctx(), id);
@@ -554,12 +558,15 @@ impl CompSettings {
             ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
         }
         let mut out = Outcome::None;
-        ui.horizontal(|ui| {
+        row_at(ui, 482.0, 24.0, |ui| {
+            dialog::at_x(ui, 15.0);
             // Live preview of edits is not implemented yet: shown like AE, off.
-            ui.add_enabled_ui(false, |ui| {
+            dialog::enabled_ui(ui, false, |ui| {
                 bae_ui::widgets::checkbox(ui, &mut self.preview, tr("Preview"));
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(15.0);
+                ui.spacing_mut().item_spacing.x = 8.0;
                 out = dialog::buttons(ui, self.valid());
             });
         });
@@ -640,11 +647,17 @@ impl CompSettings {
         }
     }
 
-    fn basic(&mut self, ui: &mut Ui, id: Id) {
-        const LW: f32 = 128.0;
+    /// The Basic tab; everything after the labels is `shift` pt further right
+    /// than in AE's Chinese dialog.
+    fn basic(&mut self, ui: &mut Ui, id: Id, shift: f32) {
         let v = &mut self.values;
-        // Preset
-        dialog::row(ui, LW, tr("Preset:"), |ui| {
+        let field = LABEL_END + shift + LABEL_GAP;
+        let labeled = |ui: &mut Ui, label: &str| {
+            dialog::label_to(ui, LABEL_END + shift, tr(label));
+            dialog::at_x(ui, field);
+        };
+        row_at(ui, 93.0, 26.0, |ui| {
+            labeled(ui, "Preset:");
             let user = self.presets.iter().position(|p| p.matches(v));
             let label = match (v.preset(), user) {
                 (Some(i), _) => preset_label(i),
@@ -666,7 +679,7 @@ impl CompSettings {
             }
             let first_user = PRESETS.len() + 2;
             if let Some(picked) =
-                menu_dropdown(ui, id.with("preset"), &label, &items, 300.0, tr("Preset"))
+                menu_dropdown(ui, id.with("preset"), &label, &items, 275.0, tr("Preset"))
             {
                 let size = if let Some(Some((_, w, h, par, fps))) =
                     picked.checked_sub(1).and_then(|i| PRESETS.get(i))
@@ -688,6 +701,7 @@ impl CompSettings {
             }
             // Save Custom Preset is always available; Delete only for a
             // saved preset.
+            dialog::at_x(ui, 397.0 + shift);
             if icon_button(ui, bae_ui::Icon::Save, "Save Custom Preset", true).clicked() {
                 self.naming = Some((String::new(), false));
             }
@@ -704,48 +718,42 @@ impl CompSettings {
                 self.presets_changed = true;
             }
         });
-        ui.add_space(4.0);
-        // Width / height with the aspect lock.
+        // Width / height with the aspect lock between them at the right. Tab
+        // goes from Width to Height, as in AE.
         let (mut w, mut h) = (f64::from(v.width), f64::from(v.height));
         let ratio = frame_aspect_text(v.width, v.height, 1.0);
-        let mut lock_rect = None;
-        dialog::row(ui, LW, tr("Width:"), |ui| {
-            if fields::number(ui, &mut w, 1.0..=30000.0, 0, tr("px"), tr("Width")).changed() {
+        let px = |ui: &mut Ui, value: &mut f64, label: &str| {
+            number(ui, Number(value, 1.0..=30000.0, " px", label)).changed()
+        };
+        row_at(ui, 131.0, 24.0, |ui| {
+            labeled(ui, "Width:");
+            if px(ui, &mut w, "Width") {
                 v.width = w as u32;
                 if self.lock_aspect {
                     v.height = ((w / self.aspect).round() as u32).clamp(1, 30000);
                 }
             }
-            ui.add_space(24.0);
-            // The lock is drawn after Height (below) so Tab goes from Width
-            // to Height, as in AE.
-            let (r, _) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 18.0), egui::Sense::hover());
-            lock_rect = Some(r);
         });
-        dialog::row(ui, LW, tr("Height:"), |ui| {
-            if fields::number(ui, &mut h, 1.0..=30000.0, 0, tr("px"), tr("Height")).changed() {
+        row_at(ui, 167.0, 24.0, |ui| {
+            labeled(ui, "Height:");
+            if px(ui, &mut h, "Height") {
                 v.height = h as u32;
                 if self.lock_aspect {
                     v.width = ((h * self.aspect).round() as u32).clamp(1, 30000);
                 }
             }
         });
-        if let Some(r) = lock_rect {
-            let mut row = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(r)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
+        row_at(ui, 149.0, 24.0, |ui| {
+            dialog::at_x(ui, 194.0 + shift);
             let mut lock = self.lock_aspect;
             let label = tr("Lock Aspect Ratio to {ratio}").replace("{ratio}", &ratio);
-            if bae_ui::widgets::checkbox(&mut row, &mut lock, &label).changed() {
+            if bae_ui::widgets::checkbox(ui, &mut lock, &label).changed() {
                 self.lock_aspect = lock;
                 self.aspect = f64::from(v.width) / f64::from(v.height);
             }
-        }
-        ui.add_space(4.0);
-        dialog::row(ui, LW, tr("Pixel Aspect Ratio:"), |ui| {
+        });
+        row_at(ui, 203.0, 26.0, |ui| {
+            labeled(ui, "Pixel Aspect Ratio:");
             let current = PIXEL_ASPECTS
                 .iter()
                 .position(|(_, a)| (a - v.pixel_aspect).abs() < 1e-3);
@@ -762,28 +770,24 @@ impl CompSettings {
                 id.with("par"),
                 &label,
                 &items,
-                220.0,
+                275.0,
                 tr("Pixel Aspect Ratio"),
             ) {
                 v.pixel_aspect = PIXEL_ASPECTS[i].1;
             }
-            ui.add_space(8.0);
-            ui.vertical(|ui| {
-                ui.label(egui::RichText::new(tr("Frame Aspect Ratio:")).color(color::TEXT_DIM));
-                ui.label(
-                    egui::RichText::new(frame_aspect_text(v.width, v.height, v.pixel_aspect))
-                        .color(color::TEXT),
-                );
-            });
         });
-        dialog::row(ui, LW, tr("Frame Rate:"), |ui| {
+        let frame_aspect = frame_aspect_text(v.width, v.height, v.pixel_aspect);
+        for (y, text) in [(203.0, tr("Frame Aspect Ratio:")), (222.0, &frame_aspect)] {
+            row_at(ui, y, 19.0, |ui| {
+                dialog::at_x(ui, 397.0 + shift);
+                ui.label(text);
+            });
+        }
+        row_at(ui, 253.0, 26.0, |ui| {
+            labeled(ui, "Frame Rate:");
             let mut text = self.fps_text.clone().unwrap_or_else(|| fps_text(v.fps));
             let r = ui
-                .add(
-                    egui::TextEdit::singleline(&mut text)
-                        .desired_width(52.0)
-                        .text_color(color::TEXT_STRONG),
-                )
+                .add(fields::boxed(&mut text, 60.0))
                 .labeled(egui::WidgetType::TextEdit, tr("Frame Rate"));
             if r.changed() {
                 self.fps_text = Some(text.clone());
@@ -798,14 +802,18 @@ impl CompSettings {
             }
             let items: Vec<Option<String>> =
                 FRAME_RATES.iter().map(|f| Some(fps_text(*f))).collect();
-            if let Some(i) = menu_button(ui, id.with("fps-menu"), &items, tr("Frame Rate Presets"))
-            {
+            dialog::at_x(ui, 182.0 + shift);
+            let presets = dialog::chevron_button(ui, tr("Frame Rate Presets"));
+            if let Some(i) = popup_items(&presets, id.with("fps-menu"), &items, 90.0) {
                 v.set_fps(FRAME_RATES[i]);
                 self.fps_text = None;
             }
+            dialog::at_x(ui, 218.0 + shift);
             ui.label(tr("frames per second"));
+            ui.add_space(12.0);
+            dialog::at_x(ui, 271.0 + shift);
             let df = bae_ui::widgets::supports_drop_frame(v.fps);
-            ui.add_enabled_ui(df, |ui| {
+            dialog::enabled_ui(ui, df, |ui| {
                 let names = [tr("Drop Frame").to_owned(), tr("Non-Drop Frame").to_owned()];
                 let label = if v.drop_frame && df {
                     &names[0]
@@ -814,13 +822,15 @@ impl CompSettings {
                 };
                 let items: Vec<Option<String>> = names.iter().cloned().map(Some).collect();
                 if let Some(i) =
-                    menu_dropdown(ui, id.with("df"), label, &items, 120.0, tr("Timecode"))
+                    menu_dropdown(ui, id.with("df"), label, &items, 160.0, tr("Timecode"))
                 {
                     v.drop_frame = i == 0;
                 }
             });
         });
-        dialog::row(ui, LW, tr("Resolution:"), |ui| {
+        rule_at(ui, 291.0);
+        row_at(ui, 305.0, 26.0, |ui| {
+            labeled(ui, "Resolution:");
             let custom = RESOLUTIONS.len() - 1;
             let current = RESOLUTIONS
                 .iter()
@@ -836,7 +846,7 @@ impl CompSettings {
                 tr(RESOLUTIONS[current].0)
             };
             if let Some(i) =
-                menu_dropdown(ui, id.with("res"), label, &items, 110.0, tr("Resolution"))
+                menu_dropdown(ui, id.with("res"), label, &items, 156.0, tr("Resolution"))
             {
                 match RESOLUTIONS[i].1 {
                     0 => {
@@ -849,17 +859,14 @@ impl CompSettings {
                 v.width.div_ceil(v.resolution[0].max(1)),
                 v.height.div_ceil(v.resolution[1].max(1)),
             );
+            dialog::at_x(ui, 278.0 + shift);
             ui.label(
-                egui::RichText::new(
-                    tr("{w} x {h}, {size} per 8bpc frame")
-                        .replace("{w}", &rw.to_string())
-                        .replace("{h}", &rh.to_string())
-                        .replace("{size}", &frame_size_text(rw, rh)),
-                )
-                .color(color::TEXT_DIM),
+                tr("{w} x {h}, {size} per 8bpc frame")
+                    .replace("{w}", &rw.to_string())
+                    .replace("{h}", &rh.to_string())
+                    .replace("{size}", &frame_size_text(rw, rh)),
             );
         });
-        ui.add_space(4.0);
         let df = v.drop_frame && bae_ui::widgets::supports_drop_frame(v.fps);
         let base = bae_ui::widgets::timecode_base(v.fps);
         let fps = v.fps;
@@ -871,10 +878,11 @@ impl CompSettings {
                 )
                 .replace("{base}", &base.to_string())
         };
-        dialog::row(ui, LW, tr("Start Timecode:"), |ui| {
+        row_at(ui, 343.0, 24.0, |ui| {
+            labeled(ui, "Start Timecode:");
             let mut f = v.frames(v.start);
             let max = (MAX_START_S * v.fps) as i64;
-            if fields::timecode_field(
+            if fields::timecode_edit(
                 ui,
                 Id::new("cs.start"),
                 &mut f,
@@ -887,12 +895,14 @@ impl CompSettings {
             {
                 v.start = v.time(f);
             }
-            ui.label(egui::RichText::new(is_text(f)).color(color::TEXT_DIM));
+            dialog::at_x(ui, 195.0 + shift);
+            ui.label(is_text(f));
         });
-        dialog::row(ui, LW, tr("Duration:"), |ui| {
+        row_at(ui, 379.0, 24.0, |ui| {
+            labeled(ui, "Duration:");
             let mut f = v.frames(v.duration).max(1);
             let max = (MAX_DURATION_S * v.fps) as i64;
-            if fields::timecode_field(
+            if fields::timecode_edit(
                 ui,
                 Id::new("cs.duration"),
                 &mut f,
@@ -905,109 +915,102 @@ impl CompSettings {
             {
                 v.duration = v.time(f);
             }
-            ui.label(egui::RichText::new(is_text(f)).color(color::TEXT_DIM));
+            dialog::at_x(ui, 195.0 + shift);
+            ui.label(is_text(f));
         });
-        ui.add_space(4.0);
-        dialog::row(ui, LW, tr("Background Color:"), |ui| {
+        rule_at(ui, 415.0);
+        row_at(ui, 429.0, 24.0, |ui| {
+            labeled(ui, "Background Color:");
+            dialog::at_x(ui, field + 4.0);
             let title = tr("Background Color");
+            let size = vec2(40.0, 22.0);
             if let ColorEdit::Commit(c) =
-                color_picker::color_button(ui, "comp-bg", &mut v.bg, vec2(36.0, 16.0), title, title)
+                color_picker::color_button(ui, "comp-bg", &mut v.bg, size, title, title)
             {
                 v.bg = c;
             }
+            dialog::at_x(ui, 169.0 + shift);
             if let Some(rgb) = color_picker::eyedropper_button(ui, id.with("bg-dropper")) {
                 v.bg = [rgb[0], rgb[1], rgb[2], 1.0];
             }
             if v.bg[..3].iter().all(|c| *c == 0.0) {
-                ui.label(egui::RichText::new(tr("Black")).color(color::TEXT));
+                dialog::at_x(ui, 202.0 + shift);
+                ui.label(tr("Black"));
             }
         });
     }
 
     fn advanced(&mut self, ui: &mut Ui) {
-        const LW: f32 = 128.0;
+        const ANCHOR_END: f32 = 97.0;
         let editing = !self.is_new();
-        dialog::row(ui, LW, tr("Anchor:"), |ui| {
-            // AE: only when editing, and only once the size changed.
-            let resized = match &self.target {
-                Target::Edit { initial, .. } => {
-                    (initial.width, initial.height) != (self.values.width, self.values.height)
-                }
-                Target::New { .. } => false,
-            };
-            ui.add_enabled_ui(editing && resized, |ui| anchor_grid(ui, &mut self.anchor));
+        // Only resizing moves the layers with the anchor: AE has it off in New
+        // Composition.
+        row_at(ui, 93.0, 74.0, |ui| {
+            dialog::label_to(ui, ANCHOR_END, tr("Anchor:"));
+            dialog::at_x(ui, 108.0);
+            dialog::enabled_ui(ui, editing, |ui| anchor_grid(ui, &mut self.anchor));
         });
-        ui.add_space(6.0);
         let v = &mut self.values;
-        bae_ui::widgets::checkbox(
-            ui,
-            &mut v.preserve_frame_rate,
-            tr("Preserve frame rate when nested or in render queue"),
-        );
-        bae_ui::widgets::checkbox(
-            ui,
-            &mut v.preserve_resolution,
-            tr("Preserve resolution when nested"),
-        );
-        dialog::group(ui, tr("Motion Blur"), |ui| {
-            dialog::row(ui, LW - 20.0, tr("Shutter Angle:"), |ui| {
-                ui.add(
-                    egui::Slider::new(&mut v.shutter_angle, 0.0..=720.0)
-                        .show_value(false)
-                        .integer(),
-                )
-                .labeled(egui::WidgetType::Slider, tr("Shutter Angle"));
-                fields::number(
-                    ui,
-                    &mut v.shutter_angle,
-                    0.0..=720.0,
-                    0,
-                    "°",
-                    tr("Shutter Angle Value"),
-                );
+        let frame_rate = tr("Preserve frame rate when nested or in render queue");
+        let resolution = tr("Preserve resolution when nested");
+        for (y, on, label) in [
+            (178.0, &mut v.preserve_frame_rate, frame_rate),
+            (207.0, &mut v.preserve_resolution, resolution),
+        ] {
+            row_at(ui, y, 24.0, |ui| {
+                dialog::at_x(ui, 57.0);
+                bae_ui::widgets::checkbox(ui, on, label);
             });
-            dialog::row(ui, LW - 20.0, tr("Shutter Phase:"), |ui| {
-                ui.add(
-                    egui::Slider::new(&mut v.shutter_phase, -360.0..=360.0)
-                        .show_value(false)
-                        .integer(),
-                )
-                .labeled(egui::WidgetType::Slider, tr("Shutter Phase"));
-                fields::number(
-                    ui,
-                    &mut v.shutter_phase,
-                    -360.0..=360.0,
-                    0,
-                    "°",
-                    tr("Shutter Phase Value"),
-                );
-            });
-            dialog::row(ui, LW - 20.0, tr("Samples Per Frame:"), |ui| {
-                let mut s = v.samples as f64;
-                if fields::number(ui, &mut s, 2.0..=64.0, 0, "", tr("Samples Per Frame")).changed()
-                {
-                    v.samples = s as i64;
-                }
-                ui.add_space(16.0);
-                ui.label(tr("Adaptive Sample Limit:"));
-                let mut a = v.adaptive_limit as f64;
-                if fields::number(ui, &mut a, 64.0..=256.0, 0, "", tr("Adaptive Sample Limit"))
-                    .changed()
-                {
-                    v.adaptive_limit = a as i64;
-                }
-            });
-            ui.add_space(4.0);
-            ui.add(
-                egui::Label::new(egui::RichText::new(tr(MOTION_BLUR_HELP)).color(color::TEXT_DIM))
-                    .wrap(),
-            );
+        }
+        // Two columns of values: the labels of each end on one line.
+        const INSET: f32 = LEFT + 10.0;
+        let first = widest(ui, &["Shutter Angle:", "Samples Per Frame:"]);
+        let second = widest(ui, &["Shutter Phase:", "Adaptive Sample Limit:"]);
+        let first = (INSET + first).max(97.0);
+        let second = (first + 70.0 + second).max(253.0);
+        let width = ui.max_rect().width() - LEFT - RIGHT;
+        let mut group = child_at(ui, LEFT, 247.0, vec2(width, 160.0));
+        dialog::group(&mut group, tr("Motion Blur"), |ui| {
+            ui.allocate_space(vec2(ui.available_width(), 124.0));
         });
+        let value = |ui: &mut Ui, end: f32, label: &str, value: Number<'_>| {
+            dialog::label_to(ui, end, tr(label));
+            dialog::at_x(ui, end + LABEL_GAP);
+            number(ui, value);
+        };
+        let (mut samples, mut limit) = (v.samples as f64, v.adaptive_limit as f64);
+        let (angle, phase) = (&mut v.shutter_angle, &mut v.shutter_phase);
+        row_at(ui, 276.0, 24.0, |ui| {
+            let angle = Number(angle, 0.0..=720.0, " °", "Shutter Angle Value");
+            value(ui, first, "Shutter Angle:", angle);
+            let phase = Number(phase, -360.0..=360.0, " °", "Shutter Phase Value");
+            value(ui, second, "Shutter Phase:", phase);
+        });
+        let area = ui.max_rect();
+        let x = egui::Rangef::new(area.left() + INSET, area.right() - RIGHT - 10.0);
+        dialog::rule(ui, x, area.top() + 311.0);
+        row_at(ui, 326.0, 24.0, |ui| {
+            let samples = Number(&mut samples, 2.0..=64.0, "", "Samples Per Frame");
+            value(ui, first, "Samples Per Frame:", samples);
+            let limit = Number(&mut limit, 64.0..=256.0, "", "Adaptive Sample Limit");
+            value(ui, second, "Adaptive Sample Limit:", limit);
+        });
+        v.samples = samples as i64;
+        v.adaptive_limit = limit as i64;
+        let mut note = child_at(ui, INSET, 361.0, vec2(width - 20.0, 40.0));
+        note.add(egui::Label::new(tr(MOTION_BLUR_HELP)).wrap());
     }
 
     fn renderer(&mut self, ui: &mut Ui) {
+        let width = ui.max_rect().width() - LEFT - RIGHT;
+        let mut help = child_at(ui, LEFT, 93.0, vec2(width, 36.0));
+        help.add(egui::Label::new(tr(RENDERER_HELP)).wrap());
         let v = &mut self.values;
-        dialog::row(ui, 80.0, tr("Renderer:"), |ui| {
+        let end = LEFT + widest(ui, &["Renderer:"]).max(39.0);
+        let field = end + LABEL_GAP;
+        row_at(ui, 141.0, 26.0, |ui| {
+            dialog::label_to(ui, end, tr("Renderer:"));
+            dialog::at_x(ui, field);
             let current = RENDERERS
                 .iter()
                 .position(|(_, t)| *t == v.renderer)
@@ -1022,41 +1025,112 @@ impl CompSettings {
                 Id::new("cs.renderer"),
                 &label,
                 &items,
-                160.0,
+                210.0,
                 tr("Renderer"),
             ) {
                 v.renderer = RENDERERS[i].1.to_owned();
             }
+            dialog::at_x(ui, field + 251.0);
+            ui.spacing_mut().item_spacing.x = 12.0;
             // The renderer options and About windows are not implemented yet.
-            ui.add_enabled_ui(false, |ui| {
-                let _ = ui.button(tr("Options..."));
-                let _ = ui.button(tr("About..."));
+            dialog::enabled_ui(ui, false, |ui| {
+                let _ = dialog::button(ui, tr("Options..."), 80.0);
+                let _ = dialog::button(ui, tr("About..."), 80.0);
             });
         });
-        ui.add_space(8.0);
-        let dim = |t: &str| egui::RichText::new(tr(t)).color(color::TEXT_DIM);
-        ui.add(egui::Label::new(dim(RENDERER_HELP)).wrap());
-        ui.add_space(6.0);
         let (about, lists) = match v.renderer.as_str() {
             "cinema_4d" => (ABOUT_C4D, Some((ENABLED_C4D, DISABLED_C4D))),
             "advanced_3d" => (ABOUT_ADVANCED, Some((ENABLED_ADVANCED, DISABLED_ADVANCED))),
             _ => (ABOUT_CLASSIC, None),
         };
-        ui.add(egui::Label::new(dim(about)).wrap());
+        let width = ui.max_rect().width() - RIGHT - field;
+        let mut text = child_at(ui, field, 180.0, vec2(width, 290.0));
+        text.add(egui::Label::new(tr(about)).wrap());
         // AE lists what the renderer adds and leaves out (not for Classic 3D).
         if let Some((enabled, disabled)) = lists {
-            ui.add_space(8.0);
-            ui.columns(2, |cols| {
+            text.add_space(8.0);
+            text.columns(2, |cols| {
                 for (col, (title, text)) in cols
                     .iter_mut()
                     .zip([("Enabled", enabled), ("Disabled", disabled)])
                 {
                     col.label(egui::RichText::new(tr(title)).color(color::TEXT_STRONG));
-                    col.add(egui::Label::new(dim(text)).wrap());
+                    col.add(egui::Label::new(tr(text)).wrap());
                 }
             });
         }
     }
+}
+
+// AE 26 puts this dialog's controls at fixed positions. The numbers in this
+// file are from its Chinese dialog at 100 %, below the title bar.
+
+/// Size of the dialog.
+const SIZE: egui::Vec2 = vec2(580.0, 521.0);
+/// Left edge of the widest label, of the rules and of the group boxes.
+const LEFT: f32 = 35.0;
+/// Between the rules and group boxes and the dialog's right edge.
+const RIGHT: f32 = 25.0;
+/// Where the Basic tab's labels end.
+const LABEL_END: f32 = 102.0;
+/// Between a label and its control.
+const LABEL_GAP: f32 = 8.0;
+
+/// The Basic tab's labels.
+const BASIC_LABELS: &[&str] = &[
+    "Preset:",
+    "Width:",
+    "Height:",
+    "Pixel Aspect Ratio:",
+    "Frame Rate:",
+    "Resolution:",
+    "Start Timecode:",
+    "Duration:",
+    "Background Color:",
+];
+
+/// A whole number: value, range, unit after it and accessible name.
+struct Number<'a>(&'a mut f64, RangeInclusive<f64>, &'a str, &'a str);
+
+/// AE's dialogs show a number and its unit without the panels' underline.
+fn number(ui: &mut Ui, Number(value, range, unit, name): Number<'_>) -> egui::Response {
+    let hot = HotNumber::new(value).range(range).decimals(0).suffix(unit);
+    ui.add(hot.label(tr(name)))
+}
+
+/// Width of the widest of the (English) `labels` in the current language.
+fn widest(ui: &Ui, labels: &[&str]) -> f32 {
+    let width = |label: &&str| {
+        let text = tr(label).to_owned();
+        let galley = ui
+            .painter()
+            .layout_no_wrap(text, bae_ui::theme::body(), color::TEXT);
+        galley.size().x
+    };
+    labels.iter().map(width).fold(0.0, f32::max)
+}
+
+/// The part of the dialog's `ui` at (`x`, `y`).
+fn child_at(ui: &mut Ui, x: f32, y: f32, size: egui::Vec2) -> Ui {
+    let rect = egui::Rect::from_min_size(ui.max_rect().min + vec2(x, y), size);
+    ui.new_child(egui::UiBuilder::new().max_rect(rect))
+}
+
+/// A row `height` pt high at `y`: place its controls with [`dialog::at_x`].
+fn row_at<R>(ui: &mut Ui, y: f32, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = vec2(ui.max_rect().width(), height);
+    let rect = egui::Rect::from_min_size(ui.max_rect().min + vec2(0.0, y), size);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    let mut row = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout));
+    row.spacing_mut().item_spacing.x = 0.0;
+    add(&mut row)
+}
+
+/// The line between two parts of the Basic tab.
+fn rule_at(ui: &Ui, y: f32) {
+    let area = ui.max_rect();
+    let x = egui::Rangef::new(area.left() + LEFT, area.right() - RIGHT);
+    dialog::rule(ui, x, area.top() + y);
 }
 
 /// The Advanced tab's note under Motion Blur (AE's text).
@@ -1201,7 +1275,8 @@ fn icon_button(ui: &mut Ui, icon: bae_ui::Icon, label: &str, enabled: bool) -> e
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(18.0), sense);
+    let size = egui::Vec2::splat(dialog::CONTROL_H);
+    let (rect, resp) = ui.allocate_exact_size(size, sense);
     let resp = resp.labeled(egui::WidgetType::Button, tr(label));
     let fg = if !enabled {
         color::TEXT_DISABLED
@@ -1210,7 +1285,7 @@ fn icon_button(ui: &mut Ui, icon: bae_ui::Icon, label: &str, enabled: bool) -> e
     } else {
         color::TEXT
     };
-    bae_ui::icons::paint(ui.painter(), rect.shrink(2.0), icon, fg);
+    bae_ui::icons::paint(ui.painter(), rect.shrink(4.0), icon, fg);
     resp.on_hover_text(tr(label))
 }
 
@@ -1224,36 +1299,6 @@ pub(crate) fn preset_buttons(ui: &mut Ui) {
         let _ = resp.labeled(egui::WidgetType::Button, tr(label));
         bae_ui::icons::paint(ui.painter(), rect.shrink(2.0), icon, color::TEXT_DISABLED);
     }
-}
-
-/// AE dialog tabs: a row of names, the selected one underlined.
-fn tabs(ui: &mut Ui, selected: &mut usize, names: &[&str]) {
-    ui.horizontal(|ui| {
-        for (i, name) in names.iter().enumerate() {
-            let text = tr(name);
-            let on = *selected == i;
-            let galley = ui.painter().layout_no_wrap(
-                text.to_owned(),
-                bae_ui::theme::body(),
-                if on { color::TEXT_STRONG } else { color::TEXT },
-            );
-            let (rect, resp) =
-                ui.allocate_exact_size(galley.size() + vec2(16.0, 10.0), Sense::click());
-            let resp = resp.labeled_toggle(egui::WidgetType::RadioButton, text, on);
-            if resp.clicked() {
-                *selected = i;
-            }
-            let p = ui.painter();
-            p.galley(rect.center() - galley.size() / 2.0, galley, color::TEXT);
-            if on {
-                p.hline(
-                    rect.x_range(),
-                    rect.bottom() - 1.0,
-                    egui::Stroke::new(2.0, color::ACCENT),
-                );
-            }
-        }
-    });
 }
 
 /// A small chevron button opening a menu (the frame rate presets, here and in
@@ -1313,13 +1358,15 @@ fn anchor_grid(ui: &mut Ui, anchor: &mut ResizeAnchor) {
         "Bottom",
         "Bottom Right",
     ];
-    let cell = 18.0;
-    let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(cell * 3.0 + 4.0), Sense::hover());
+    let cell = 24.0;
+    let gap = 1.0;
+    let (rect, _) =
+        ui.allocate_exact_size(egui::Vec2::splat(cell * 3.0 + gap * 2.0), Sense::hover());
     let enabled = ui.is_enabled();
     for (i, a) in ANCHORS.iter().enumerate() {
         let (r, c) = ((i / 3) as f32, (i % 3) as f32);
         let cr = egui::Rect::from_min_size(
-            rect.min + vec2(c * (cell + 2.0), r * (cell + 2.0)),
+            rect.min + vec2(c * (cell + gap), r * (cell + gap)),
             egui::Vec2::splat(cell),
         );
         let resp = ui
@@ -1334,28 +1381,24 @@ fn anchor_grid(ui: &mut Ui, anchor: &mut ResizeAnchor) {
         }
         let p = ui.painter();
         let on = anchor == a;
-        p.rect_filled(cr, 2.0, if on { color::ACCENT_DIM } else { color::FIELD });
-        p.rect_stroke(
-            cr,
-            2.0,
-            egui::Stroke::new(1.0, color::DIVIDER),
-            egui::StrokeKind::Inside,
-        );
+        let fg = dialog::cell(p, cr, on, enabled, resp.hovered());
         // An arrow pointing away from the selected cell (where the frame grows).
         let sel = ANCHORS.iter().position(|x| x == anchor).unwrap_or(4);
         let (dr, dc) = (r - (sel / 3) as f32, c - (sel % 3) as f32);
-        let fg = if enabled {
-            color::TEXT_STRONG
-        } else {
-            color::TEXT_DISABLED
-        };
-        if on {
-            p.circle_filled(cr.center(), 3.0, fg);
-        } else if dr.abs() <= 1.0 && dc.abs() <= 1.0 {
-            let dir = vec2(dc, dr).normalized() * 5.0;
-            p.arrow(cr.center() - dir, dir * 2.0, egui::Stroke::new(1.2, fg));
+        if !on && dr.abs() <= 1.0 && dc.abs() <= 1.0 {
+            arrow(p, cr.center(), vec2(dc, dr).normalized(), fg);
         }
     }
+}
+
+/// AE's anchor arrow: 11 pt long with a filled head.
+fn arrow(p: &egui::Painter, center: egui::Pos2, dir: egui::Vec2, ink: egui::Color32) {
+    let (tip, tail) = (center + dir * 5.5, center - dir * 5.5);
+    let neck = tip - dir * 5.0;
+    let side = dir.rot90() * 3.5;
+    p.line_segment([tail, neck], egui::Stroke::new(2.0, ink));
+    let head = vec![tip, neck + side, neck - side];
+    p.add(egui::Shape::convex_polygon(head, ink, egui::Stroke::NONE));
 }
 
 /// The question OK asks before using `fps` (above [`CONFIRM_FPS_ABOVE`]):
@@ -1396,7 +1439,6 @@ pub(crate) const STRINGS: &[&str] = &[
     "Width",
     "Height:",
     "Height",
-    "px",
     "Lock Aspect Ratio to {ratio}",
     "Pixel Aspect Ratio:",
     "Pixel Aspect Ratio",
