@@ -162,3 +162,158 @@ impl BackgroundImports {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{History, Imported};
+    use bae_model::{AuthorId, EventOrigin, Op, PrimPath, PrimType, Specifier, Stage, SublayerId};
+    use std::time::{Duration, Instant};
+
+    fn create(stage: &mut Stage, prefix: &str, count: usize) {
+        stage
+            .transact(&author(), "paste", |tx| {
+                for i in 0..count {
+                    tx.apply(Op::CreatePrim {
+                        path: PrimPath::new(&format!("/{prefix}_{i}")).unwrap(),
+                        prim_type: Some(PrimType::LAYER),
+                        specifier: Specifier::Def,
+                        index: None,
+                    })?;
+                }
+                Ok::<_, bae_model::ModelError>(())
+            })
+            .unwrap();
+    }
+
+    fn author() -> AuthorId {
+        AuthorId::new("user:test").unwrap()
+    }
+
+    fn updates(stage: &Stage, since: &VersionVector) -> (VersionVector, Vec<u8>) {
+        let layer = stage.sublayer(&SublayerId::root()).unwrap();
+        (layer.version(), layer.export_updates(since).unwrap())
+    }
+
+    fn receive(
+        stage: &mut Stage,
+        queue: &mut BackgroundImports,
+        batch: &[(VersionVector, Vec<u8>)],
+    ) -> Imported {
+        let mut history = History::new();
+        let mut docs = ProjectDocs::new(stage, &mut history);
+        docs.defer_imports(queue);
+        docs.import_batch(&DocKey::sublayer(&SublayerId::root()), batch)
+            .unwrap()
+    }
+
+    fn pump(stage: &mut Stage, queue: &mut BackgroundImports) -> Vec<StageEvent> {
+        let mut history = History::new();
+        let mut docs = ProjectDocs::new(stage, &mut history);
+        let mut out = ConnectionOutcome::default();
+        if let Some(event) = queue.poll(&mut docs).unwrap() {
+            out.events.push(event);
+        }
+        queue.start(&mut docs, Arc::new(|| {}), &mut out);
+        assert!(out.errors.is_empty(), "{:?}", out.errors);
+        out.events
+    }
+
+    fn drain(stage: &mut Stage, queue: &mut BackgroundImports) -> Vec<StageEvent> {
+        let mut events = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while queue.active.is_some() || !queue.queued.is_empty() {
+            assert!(Instant::now() < deadline);
+            events.extend(pump(stage, queue));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        events
+    }
+
+    #[test]
+    fn paste_and_undo_are_atomic_even_when_an_edit_wins_the_race() {
+        let mut local = Stage::new();
+        let mut remote = Stage::new();
+        let id = SublayerId::root();
+        let peer = local.sublayer(&id).unwrap().doc().peer_id();
+        let mut queue = BackgroundImports::default();
+        create(&mut remote, "pasted", 200);
+        let batch = [updates(&remote, &VersionVector::default())];
+        assert!(matches!(
+            receive(&mut local, &mut queue, &batch),
+            Imported::Done(None)
+        ));
+        assert!(pump(&mut local, &mut queue).is_empty());
+        assert!(queue.active.is_some());
+        // Before publication the version summary must not acknowledge the paste.
+        assert!(local.sublayer(&id).unwrap().version().is_empty());
+        assert!(matches!(
+            receive(&mut local, &mut queue, &batch),
+            Imported::Done(None)
+        ));
+        assert!(queue.queued.is_empty());
+        create(&mut local, "local", 1);
+        let pasted = drain(&mut local, &mut queue);
+        assert_eq!(pasted.len(), 1);
+        assert_eq!(pasted[0].origin, EventOrigin::Remote);
+        assert_eq!(local.sublayer(&id).unwrap().paths().count(), 201);
+        assert_eq!(local.sublayer(&id).unwrap().doc().peer_id(), peer);
+        remote.undo(&author()).unwrap();
+        let undo = [updates(&remote, &batch[0].0)];
+        assert!(matches!(
+            receive(&mut local, &mut queue, &undo),
+            Imported::Done(None)
+        ));
+        assert_eq!(drain(&mut local, &mut queue).len(), 1);
+        assert_eq!(local.sublayer(&id).unwrap().paths().count(), 1);
+        assert!(local.prim(&PrimPath::new("/local_0").unwrap()).is_some());
+        local.undo(&author()).unwrap();
+        assert_eq!(local.sublayer(&id).unwrap().paths().count(), 0);
+        assert!(
+            local
+                .sublayer(&id)
+                .unwrap()
+                .version()
+                .includes_vv(&undo[0].0)
+        );
+    }
+
+    #[test]
+    fn a_followup_cannot_overtake_the_paste_and_pending_ops_are_preserved() {
+        let mut remote = Stage::new();
+        create(&mut remote, "pasted", 200);
+        let paste = [updates(&remote, &VersionVector::default())];
+        create(&mut remote, "after", 1);
+        let followup = [updates(&remote, &paste[0].0)];
+        for reversed in [false, true] {
+            let mut local = Stage::new();
+            let mut queue = BackgroundImports::default();
+            let (first, second) = if reversed {
+                (&followup, &paste)
+            } else {
+                (&paste, &followup)
+            };
+            receive(&mut local, &mut queue, first);
+            assert!(pump(&mut local, &mut queue).is_empty());
+            receive(&mut local, &mut queue, second);
+            drain(&mut local, &mut queue);
+            let layer = local.sublayer(&SublayerId::root()).unwrap();
+            assert_eq!(layer.version(), followup[0].0);
+            assert_eq!(layer.paths().count(), 201);
+        }
+    }
+
+    #[test]
+    fn ordinary_edits_do_not_wait_for_a_worker() {
+        let mut a = Stage::new();
+        let mut b = Stage::new();
+        create(&mut b, "single", 1);
+        let mut queue = BackgroundImports::default();
+        let batch = [updates(&b, &VersionVector::default())];
+        assert!(matches!(
+            receive(&mut a, &mut queue, &batch),
+            Imported::Done(Some(_))
+        ));
+        assert!(queue.active.is_none() && queue.queued.is_empty());
+    }
+}
