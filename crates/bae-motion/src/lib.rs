@@ -112,7 +112,7 @@ pub mod proxy;
 pub mod puppet;
 pub mod query;
 pub mod replace_source;
-mod roto;
+pub mod roto;
 pub mod scene_edit;
 pub mod shape;
 pub mod shape_paint;
@@ -202,6 +202,7 @@ pub fn register_commands(r: &mut CommandRegistry) {
         r.register(comp_from_items::CompFromItems),
         r.register(paint::AddStroke),
         r.register(roto::Freeze),
+        r.register(roto::EditSpan),
         r.register(fill::AddFillLayer),
         r.register(fill::AddReferenceFrame),
         r.register(fill::DeleteUnusedFills),

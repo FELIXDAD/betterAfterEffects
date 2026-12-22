@@ -1,5 +1,7 @@
 //! Bake layer-space frames on a low-priority worker. Only finished sequences
 //! reach the document. Dropping a job cancels it and removes partial output.
+mod inputs;
+
 use crate::gpu_preview::{PreviewEffects, PreviewSources};
 use bae_anim::{
     EvaluatedComp, Evaluator,
@@ -13,6 +15,7 @@ use bae_render::{
     export::{ExportReadback, ReadbackFormat},
 };
 use bae_ui::{PanelContext, tr};
+use inputs::FreezeInputs;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -65,6 +68,12 @@ pub(super) fn register(app: &mut bae_app::AppBuilder) {
     app.insert_resource(jobs.clone());
     let _ = app.register_arc::<dyn bae_ui::DialogHost>("vision.jobs", Arc::new(jobs));
     bae_ui::i18n::register(&[
+        ("Freezing @0 of @1", "正在冻结第 @0 帧，共 @1 帧"),
+        ("Cancel Freeze", "取消冻结"),
+        (
+            "Object Matte changed during freezing. Freeze again.",
+            "冻结时对象遮罩已更改，请重新冻结。",
+        ),
         ("Sequence renderer stopped.", "序列渲染已停止。"),
         (
             "The sequence renderer is warming up.",
@@ -143,6 +152,7 @@ struct Job {
     frames: u64,
     start: Time,
     duration: Time,
+    freeze_inputs: Option<FreezeInputs>,
 }
 
 /// What the panel that started a job shows.
@@ -175,6 +185,15 @@ pub fn last_failure(resources: &bae_app::Resources) -> Option<String> {
 }
 
 impl Jobs {
+    pub(super) fn freezing(&self, effect: &PrimPath) -> bool {
+        self.0
+            .lock()
+            .unwrap()
+            .running
+            .iter()
+            .any(|job| matches!(&job.mode,Mode::Freeze(fx) if fx == effect))
+    }
+
     /// The job for `target` (the Object Matte effect, the layer to fill); a
     /// failure is reported once.
     pub(super) fn status(&self, target: &PrimPath) -> Option<Status> {
@@ -195,6 +214,38 @@ impl Jobs {
         jobs.running.retain(|j| j.target() != target);
     }
 
+    /// Queue a completed but not yet imported matte for cancellation tests.
+    #[cfg(test)]
+    pub(super) fn queued_freeze(
+        &self,
+        effect: PrimPath,
+        stage: &bae_model::Stage,
+        dir: TempDir,
+    ) -> Arc<AtomicBool> {
+        let (sender, updates) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let file = serde_json::from_value(serde_json::json!({"path":dir.path().join("frame.png")}))
+            .unwrap();
+        sender
+            .send(Update::End(Ok(Sequence {
+                dir,
+                file,
+                origin: [0.; 2],
+            })))
+            .unwrap();
+        self.add(Job {
+            updates,
+            stop: stop.clone(),
+            freeze_inputs: Some(FreezeInputs::capture(stage, &effect).unwrap()),
+            mode: Mode::Freeze(effect),
+            done: 1,
+            frames: 1,
+            start: Time::ZERO,
+            duration: Time::from_seconds(1.),
+        });
+        stop
+    }
+
     fn add(&self, job: Job) {
         let mut jobs = self.0.lock().unwrap();
         let target = job.target().clone();
@@ -206,10 +257,42 @@ impl Jobs {
 
 impl bae_ui::DialogHost for Jobs {
     fn is_open(&self, _: &bae_app::Resources) -> bool {
-        false
+        self.0
+            .lock()
+            .unwrap()
+            .running
+            .iter()
+            .any(|j| matches!(j.mode, Mode::Freeze(_)))
     }
 
-    fn ui(&self, _: &egui::Context, cx: &mut PanelContext<'_>) {
+    fn ui(&self, ctx: &egui::Context, cx: &mut PanelContext<'_>) {
+        // Keep Stop accessible even when the tool changes or the panel closes.
+        // Drop the receiver before polling: a queued End cannot publish after
+        // the user cancels on the last frame.
+        let freeze = {
+            let jobs = self.0.lock().unwrap();
+            jobs.running
+                .iter()
+                .find(|j| matches!(j.mode, Mode::Freeze(_)))
+                .map(|j| (j.target().clone(), j.done, j.frames))
+        };
+        if let Some((effect, done, frames)) = freeze {
+            let dialog = egui::Modal::new(egui::Id::new("roto.freeze")).show(ctx, |ui| {
+                ui.set_min_width(300.);
+                ui.heading(tr("Object Matte"));
+                ui.label(
+                    tr("Freezing @0 of @1")
+                        .replace("@0", &done.to_string())
+                        .replace("@1", &frames.to_string()),
+                );
+                ui.add(egui::ProgressBar::new(done as f32 / frames as f32).show_percentage());
+                ui.button(tr("Cancel Freeze")).clicked()
+            });
+            if dialog.inner || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.cancel(&effect);
+                ctx.request_repaint();
+            }
+        }
         let mut jobs = self.0.lock().unwrap();
         let mut i = 0;
         while i < jobs.running.len() {
@@ -248,8 +331,8 @@ impl Job {
     }
 
     /// Moves the job on; at its end, adds the result to the project. Edits
-    /// made meanwhile keep it (it shows the frames as they were when it
-    /// started, as in AE), unless its layer or effect is gone.
+    /// made during a fill keep it unless its layer is gone. For freezes,
+    /// concurrent edits matter only if they changed the rendered inputs.
     fn poll(&mut self, cx: &mut PanelContext<'_>) -> Option<Result<(), String>> {
         loop {
             match self.updates.try_recv() {
@@ -260,6 +343,15 @@ impl Job {
                         return Some(Err(
                             tr("The layer was removed during generation.").to_owned()
                         ));
+                    }
+                    if result.is_ok()
+                        && let Some(inputs) = &self.freeze_inputs
+                        && FreezeInputs::capture(cx.stage, self.target()).as_ref() != Some(inputs)
+                    {
+                        return Some(Err(tr(
+                            "Object Matte changed during freezing. Freeze again.",
+                        )
+                        .to_owned()));
                     }
                     return Some(result.map(|seq| {
                         let _directory = seq.dir.keep();
@@ -350,6 +442,12 @@ pub(super) fn start(
         frames,
         start: Time(first * step),
         duration: Time((end - first) * step),
+        freeze_inputs: match &mode {
+            Mode::Freeze(effect) => {
+                Some(FreezeInputs::capture(cx.stage, effect).ok_or("Missing Object Matte")?)
+            }
+            _ => None,
+        },
     };
     let stop = job.stop.clone();
     let ui = ui.clone();

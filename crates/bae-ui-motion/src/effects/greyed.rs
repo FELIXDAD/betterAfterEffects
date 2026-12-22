@@ -26,6 +26,20 @@ fn menu(read: Read<'_>, id: u32) -> i64 {
 /// any parameter's shown value.
 pub(super) fn greyed(match_name: &str, id: u32, read: Read<'_>) -> bool {
     match match_name {
+        bae_vision::ROTO => match id {
+            1..=10 if matches!(read(bae_vision::FROZEN), Some(Value::PrimRef(_))) => true,
+            7..=10 => menu(read, 1) > 1 && !on(read, 6),
+            14..=18 => !on(read, 13),
+            20..=29 if bae_vision::segments(read(bae_vision::EDGE_STROKES).as_ref()).is_empty() => {
+                true
+            }
+            21..=29 if !on(read, 20) => true,
+            23..=29 if !on(read, 22) => true,
+            29 => menu(read, 28) < 3,
+            32..=35 => !on(read, 31),
+            38..=42 => !on(read, 37),
+            _ => false,
+        },
         "ADBE HUE SATURATION" => match id {
             2 | 4..=6 => on(read, 7),
             8..=10 => !on(read, 7),
@@ -325,6 +339,16 @@ mod tests {
                 a.parse().unwrap()..=b.parse().unwrap()
             })
             .collect()
+    }
+
+    #[test]
+    fn roto_frozen_locks_propagation_but_keeps_matte_controls() {
+        let frozen = Value::PrimRef(bae_model::PrimPath::new("/matte").unwrap());
+        let disabled = greyed_ids(bae_vision::ROTO, &[(bae_vision::FROZEN, frozen)]);
+        assert!(ids("1 2 4 7-10").is_subset(&disabled));
+        assert!(ids("12 13 15 16").is_disjoint(&disabled));
+        let live = greyed_ids(bae_vision::ROTO, &[]);
+        assert!(ids("1 4").is_disjoint(&live));
     }
 
     /// Every effect's rows greyed at its defaults, as AE 26.2.1 shows them.

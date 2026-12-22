@@ -372,7 +372,12 @@ fn roto_views_show_the_whole_layer_with_the_boundary_or_an_overlay() {
         )];
         if view != 0 {
             params.push((bae_vision::VIEW, Value::Int(view)));
-            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., 0.5])));
+            let opacity = if view == bae_vision::VIEW_BOUNDARY {
+                1.
+            } else {
+                0.5
+            };
+            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., opacity])));
         }
         layer.effects.push(effect("roto", bae_vision::ROTO, params));
         comp.layers.push(layer);
@@ -443,7 +448,12 @@ fn roto_view_screenshots() {
         )];
         if view != 0 {
             params.push((bae_vision::VIEW, Value::Int(view)));
-            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., 0.5])));
+            let opacity = if view == bae_vision::VIEW_BOUNDARY {
+                1.
+            } else {
+                0.5
+            };
+            params.push((bae_vision::VIEW_COLOR, Value::Color([1., 0., 1., opacity])));
         }
         layer.effects.push(effect("roto", bae_vision::ROTO, params));
         comp.layers.push(layer);
@@ -481,5 +491,114 @@ fn roto_view_screenshots() {
                 .unwrap();
         }
         assert_eq!(view != 0, magenta > 0, "{name}: {magenta} magenta texels");
+    }
+}
+
+#[test]
+fn roto_connects_a_multicolour_subject_without_selecting_the_backdrop() {
+    use common::{F16, Pixels};
+    let Some(gpu) = common::context() else { return };
+    let rect = bae_render::IRect::new(0, 0, 160, 144);
+    let subject = |x: i32, y: i32| {
+        if (x - 80).pow(2) + (y - 34).pow(2) < 23 * 23 {
+            if y < 27 { 1 } else { 2 }
+        } else if (53..107).contains(&x) && (52..129).contains(&y) {
+            3
+        } else if (36..124).contains(&x) && (58..113).contains(&y) {
+            2
+        } else {
+            0
+        }
+    };
+    let pixels = Pixels::new(rect, |x, y| match subject(x, y) {
+        1 => [0.09, 0.06, 0.04, 1.],
+        2 => [0.94, 0.68, 0.49, 1.],
+        3 if (x + y) % 8 < 3 => [0.52, 0.10, 0.08, 1.],
+        3 => [0.83, 0.21, 0.14, 1.],
+        _ => [0.27, 0.5, 0.64, 1.],
+    });
+    let mask = common::run(
+        &gpu,
+        F16,
+        common::builtin(bae_vision::ROTO),
+        vec![(0, Value::FloatList(vec![0., 4., 75., 78., 88., 82.]))],
+        &pixels,
+        rect,
+        1.,
+    );
+    let mut hit = [0; 4];
+    let mut total = [0; 4];
+    for y in 0..144 {
+        for x in 0..160 {
+            let class = subject(x, y);
+            total[class] += 1;
+            hit[class] += i32::from(mask.get(x, y)[3] > 0.5);
+        }
+    }
+    eprintln!("hits {hit:?} of {total:?}");
+    assert!(hit[0] < total[0] / 50 && (1..4).all(|i| hit[i] * 10 > total[i] * 9));
+}
+
+#[test]
+fn roto_corrections_follow_each_arrow_and_stop_at_the_next_span() {
+    use bae_vision::{SPAN, STROKE_MODES, STROKES, Span, append_stroke, span_value};
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let at = Time::from_seconds;
+    let scene = |t: Time| {
+        let mut comp = RenderComp::new(path("/comps/main"), 64, 8);
+        comp.time = t;
+        let mut layer = solid(CLIP, 64, [1.; 4]);
+        layer.time = t;
+        let mut data = Vec::new();
+        for (seed, x, radius) in [
+            (1., 6., 2.),
+            (1.04, 25., 2.),
+            (0.96, 40., 2.),
+            (1.08, 6., -2.),
+            (1.2, 54., 2.),
+        ] {
+            append_stroke(&mut data, at(seed), radius, &[[x, 4.]]);
+        }
+        layer.effects.push(effect(
+            "roto",
+            bae_vision::ROTO,
+            vec![
+                (STROKES, Value::FloatList(data)),
+                (STROKE_MODES, Value::FloatList(vec![1.; 5])),
+                (
+                    SPAN,
+                    span_value(&[
+                        Span {
+                            start: at(0.92),
+                            base: at(1.),
+                            end: at(1.08),
+                        },
+                        Span {
+                            start: at(1.12),
+                            base: at(1.2),
+                            end: at(1.28),
+                        },
+                    ]),
+                ),
+            ],
+        ));
+        comp.layers.push(layer);
+        comp
+    };
+    for (t, expected) in [
+        (0.92, [true, false, true, false]),
+        (1., [true, false, false, false]),
+        (1.04, [true, true, false, false]),
+        (1.08, [false, true, false, false]),
+        (1.12, [false, false, false, true]),
+    ] {
+        let frame = pixels(&mut renderer, scene, t);
+        assert_eq!(
+            [6usize, 25, 40, 54].map(|x| frame[(4 * 64 + x) * 4 + 3] > 127),
+            expected,
+            "at {t}"
+        );
     }
 }
