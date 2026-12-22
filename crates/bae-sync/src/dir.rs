@@ -56,6 +56,8 @@ const PRESENCE_GC: Duration = Duration::from_secs(24 * 3600);
 /// Between scans of the folder while we drag something. (Those who have the
 /// project open are followed without them.)
 const WHILE_DRAGGING: Duration = Duration::from_secs(10);
+/// Whoever wrote no heartbeat for this long does not have the project open.
+const GONE_AFTER: Duration = Duration::from_secs(60);
 /// Logs started before anything is written to them, at most.
 const STARTED_LOGS: usize = 4;
 /// How long a reading of the file server's clock is reused (plus the time
@@ -599,6 +601,11 @@ pub struct DirTransport {
     poll_now: bool,
     last_poll: Option<Instant>,
     wake: Arc<AtomicBool>,
+    /// The file system told of a log or a heartbeat somebody wrote.
+    heard: Arc<AtomicBool>,
+    /// Who has the project open, by their heartbeats, and whether their edits
+    /// come with their live file ([`live`]).
+    here: BTreeMap<PathBuf, bool>,
     last_error: Option<String>,
     /// Bumped whenever `last_error` changes or a document enters or leaves
     /// `newer`, `behind`, `too_large` or `unsplittable`
@@ -896,6 +903,8 @@ impl DirTransport {
             poll_now: true,
             last_poll: None,
             wake: Arc::new(AtomicBool::new(false)),
+            heard: Arc::default(),
+            here: BTreeMap::new(),
             last_error: None,
             notes_seq: 0,
             stats: DirStats::default(),
@@ -1106,19 +1115,32 @@ impl DirTransport {
     #[cfg(feature = "watch")]
     fn start_watcher(&mut self) {
         use notify::{RecursiveMode, Watcher};
-        let wake = self.wake.clone();
+        let (wake, heard) = (self.wake.clone(), self.heard.clone());
+        let ours = format!("{}.", self.client);
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            // The motion reader follows its own handles. A full directory
-            // scan on each cursor sample would swamp a network share.
-            if let Ok(event) = res
-                && (event.paths.is_empty()
-                    || event
-                        .paths
-                        .iter()
-                        .any(|p| p.extension().and_then(|s| s.to_str()) != Some(live::LIVE_EXT)))
-            {
-                wake.store(true, Ordering::Relaxed);
+            let Ok(event) = res else {
+                return;
+            };
+            // The live files are followed by their own readers, and what we
+            // write is no news. (One of ours that goes is.)
+            let gone = matches!(event.kind, notify::EventKind::Remove(_));
+            let ext = |p: &Path| p.extension().and_then(|e| e.to_str()).map(str::to_owned);
+            let news = |p: &&PathBuf| {
+                let name = p.file_name().unwrap_or_default().to_string_lossy();
+                ext(p).as_deref() != Some(live::LIVE_EXT) && (gone || !name.starts_with(&ours))
+            };
+            let mut news = event.paths.iter().filter(news).peekable();
+            if news.peek().is_none() && !event.paths.is_empty() {
+                return;
             }
+            let written = !gone
+                && !event.paths.is_empty()
+                && news.all(|p| {
+                    let ext = ext(p).unwrap_or_default();
+                    ext == LOG_EXT || ext == PRESENCE_EXT || ext.starts_with("tmp-")
+                });
+            let flag = if written { &heard } else { &wake };
+            flag.store(true, Ordering::Relaxed);
         });
         match watcher {
             Ok(mut w) => {
@@ -1359,6 +1381,7 @@ impl DirTransport {
         };
         let now = local_now();
         let mut named = Vec::new();
+        let mut beating = BTreeSet::new();
         for entry in entries.flatten() {
             let path = entry.path();
             let Some(owner) = path.file_stem().and_then(|s| s.to_str()) else {
@@ -1411,6 +1434,9 @@ impl DirTransport {
                     continue;
                 }
             }
+            if !motion && age < GONE_AFTER {
+                beating.insert(path.clone());
+            }
             if motion || self.presence_seen.get(&path) == Some(&stamp) {
                 continue;
             }
@@ -1436,19 +1462,24 @@ impl DirTransport {
                 {
                     named.extend(versions.into_iter().map(|(doc, _)| (doc, owner.clone())));
                 }
-                if let Some(live) = &self.live
-                    && records.last() == Some(&live::READY)
-                    && let Message::Presence {
-                        seq,
-                        state: Some(_),
-                        ..
-                    } = &msg
+                let ready = records.last() == Some(&live::READY);
+                if let Message::Presence {
+                    seq,
+                    state: Some(_),
+                    ..
+                } = &msg
                 {
-                    live.peer(&path, client.clone(), *seq);
+                    self.here.insert(path.clone(), ready);
+                    if let Some(live) = self.live.as_ref().filter(|_| ready) {
+                        live.peer(&path, client.clone(), *seq);
+                    }
+                } else {
+                    self.here.remove(&path);
                 }
                 self.inbox.push_back(msg);
             }
         }
+        self.here.retain(|path, _| beating.contains(path));
         for (doc, owner) in named {
             self.read_named_log(doc, &owner);
         }
@@ -3169,10 +3200,17 @@ impl Transport for DirTransport {
             // Existing peers are followed independently. Still run a full
             // discovery/repair scan at least every few seconds.
             let writing = self.live.as_ref().is_some_and(|l| l.busy(now));
+            // Nor often while the edits of everyone here come with their
+            // live files: a scan finds who else comes, and repairs.
+            let interval = self.config.poll_interval;
             let interval = if writing {
-                self.config.poll_interval.max(Duration::from_secs(4))
+                interval.max(Duration::from_secs(4))
+            } else if self.live.is_none() || self.here.values().any(|live| !live) {
+                interval
+            } else if self.here.is_empty() {
+                interval * 2
             } else {
-                self.config.poll_interval
+                interval * 4
             };
             // A scan takes a second and more on a slow share, and what is sent
             // meanwhile waits for it. While we drag, scan rarely, so that the
@@ -3183,8 +3221,14 @@ impl Transport for DirTransport {
             let due = !hold
                 && (std::mem::take(&mut self.poll_now)
                     | self.wake.swap(false, Ordering::Relaxed)
+                    | (self.heard.load(Ordering::Relaxed)
+                        && (self.live.is_none()
+                            || self
+                                .last_poll
+                                .is_none_or(|t| since(t) >= self.config.poll_interval)))
                     | self.last_poll.is_none_or(|t| since(t) >= interval));
             if due {
+                self.heard.store(false, Ordering::Relaxed);
                 self.last_poll = Some(now);
                 self.check_folder()?;
                 self.poll();
@@ -4328,6 +4372,53 @@ mod tests {
         a.send(updates(&b.v2, &b.update)).unwrap();
         assert_eq!(summary_of(&path).records, 1);
         assert_eq!(drain(&mut other).len(), 1);
+    }
+
+    /// The folder is scanned less often while the edits of everyone who has
+    /// the project open come without: a scan holds up what we write.
+    #[test]
+    fn those_who_are_followed_need_few_scans() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = DirConfig {
+            poll_interval: Duration::from_millis(200),
+            watch: false,
+            ..DirConfig::default()
+        };
+        let presence = |id: &str| Message::Presence {
+            client: ClientId::new(id).unwrap(),
+            seq: 2,
+            ttl_ms: 60_000,
+            state: serde_json::to_vec(&crate::PresenceState::default()).ok(),
+        };
+        let mut t = transport(tmp.path(), "t", config);
+        let _front = t.start_live(Arc::new(|| {})).unwrap();
+        let polls_in = |t: &mut DirTransport, time: u64| {
+            let (before, end) = (
+                t.stats().polls,
+                Instant::now() + Duration::from_millis(time),
+            );
+            while Instant::now() < end {
+                drain(t);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            t.stats().polls - before
+        };
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        sent.send(presence("a")).unwrap();
+        let limit = Instant::now() + Duration::from_secs(5);
+        while t.here.values().copied().collect::<Vec<_>>() != [true] {
+            drain(&mut t);
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(polls_in(&mut t, 1700) <= 3);
+        // Somebody without a live file: as often as before.
+        let mut old = transport(tmp.path(), "old", quick());
+        old.send(presence("old")).unwrap();
+        polls_in(&mut t, 900);
+        assert_eq!(t.here.len(), 2);
+        assert!(polls_in(&mut t, 1700) >= 5);
     }
 
     /// A scan would hold up the value a drag ends with.
