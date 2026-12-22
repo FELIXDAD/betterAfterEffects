@@ -10,6 +10,8 @@
 //   __h.compByName(name) -> number                   comp id or -1
 //   __h.effect(c, l, nameOrIndex) -> object|null     effect path, active and layerControl
 //   __h.param(c, l, effectPath, nameOrIndex) -> string|null   param attr name
+//   __h.puppet(c, l, effectPath) -> object|null      a Puppet effect's engine (legacy) and pins
+//                                                    (path, name, kind, mesh), top first
 //   __h.mask(c, l, nameOrIndex) -> object|undefined  mask path, name, index, inverted
 //   __h.tracker(c, l, nameOrIndex) -> object|undefined  motion tracker name, index, points
 //                                                    (path, name)
@@ -1378,6 +1380,117 @@ function __trackPoint(c, l, point, index) {
   });
   return g;
 }
+// ---- the Puppet effect's group (AE 26.2.1): effect("Puppet").arap.mesh("Mesh 1")
+// .deform("Puppet Pin 1").position ----
+// A group of `items` in AE's order, each [expression name, AE's name, Chinese
+// name, match name, getter]. One without a getter is hidden: numbers count it,
+// nothing reads it.
+function __aeGroup(name, index, items) {
+  var g = __callableGroup(name, function (which) {
+    for (var i = 0; i < items.length; i++) {
+      if (which === i + 1 || items[i].indexOf(which, 1) >= 0) {
+        if (items[i][4]) return items[i][4]();
+        break;
+      }
+    }
+    if (typeof which === "number" && !(which >= 1 && which <= items.length)) throw new Error("index out of range");
+    throw __noMember(which, "Group");
+  });
+  g.propertyIndex = index;
+  g.numProperties = items.length;
+  g.toString = function () { return name; };
+  items.forEach(function (item) {
+    if (item[0] && item[4]) Object.defineProperty(g, item[0], { get: item[4] });
+  });
+  return g;
+}
+// BAE's names of pins and meshes, which the UI shows as AE's Chinese ones.
+var __PUPPET_WORDS = { "\u7f51\u683c": "Mesh", "\u64cd\u63a7\u70b9": "Puppet Pin", "\u91cd\u53e0": "Overlap", "\u786c\u5ea6": "Starch" };
+function __puppetName(name) {
+  var m = /^(\S+) (\d+)$/.exec(name);
+  return m && Object.prototype.hasOwnProperty.call(__PUPPET_WORDS, m[1]) ? __PUPPET_WORDS[m[1]] + " " + m[2] : name;
+}
+// A list of pins or meshes: called with a name (else its translation) or number.
+function __puppetList(name, items, make) {
+  var g = __callableGroup(name, function (which) {
+    if (typeof which === "number") {
+      if (!(which >= 1 && which <= items.length)) throw new Error("index out of range");
+      return make(items[which - 1], which);
+    }
+    for (var pass = 0; pass < 2; pass++) {
+      for (var i = 0; i < items.length; i++) {
+        var same = pass ? __puppetName(items[i].name) === __puppetName(which) : items[i].name === which;
+        if (same) return make(items[i], i + 1);
+      }
+    }
+    throw __noMember(which, "Group");
+  });
+  g.numProperties = items.length;
+  g.toString = function () { return name; };
+  return g;
+}
+var __PIN_TYPES = ["position", "starch", "bend", "advanced"];
+function __puppetPin(c, l, legacy, pin, index) {
+  function own(attr) { return function () { return __prop(c, l, pin.path, attr); }; }
+  if (pin.group === "overlap") {
+    return __aeGroup(pin.name, index, [
+      ["position", "Position", "\u4f4d\u7f6e", "ADBE FreePin3 HghtPin Position", own("position")],
+      ["inFront", "In Front", "\u524d\u9762", "ADBE FreePin3 HghtPin InFront", own("in_front")],
+      ["extent", "Extent", "\u7a0b\u5ea6", "ADBE FreePin3 HghtPin Extent", own("extent")],
+    ]);
+  }
+  if (pin.group === "starch") {
+    return __aeGroup(pin.name, index, [
+      ["position", "Position", "\u4f4d\u7f6e", "ADBE FreePin3 StrchPin Position", own("position")],
+      ["amount", "Amount", "\u6570\u91cf", "ADBE FreePin3 StrchPin Amount", own("amount")],
+      ["extent", "Extent", "\u7a0b\u5ea6", "ADBE FreePin3 StrchPin Extent", own("extent")],
+    ]);
+  }
+  var turns = !legacy && (pin.kind === "bend" || pin.kind === "advanced");
+  return __aeGroup(pin.name, index, [
+    ["", "Vertex Offset", "\u9876\u70b9\u4f4d\u79fb", "ADBE FreePin3 PosPin Vtx Offset"],
+    ["", "Vertex Index", "\u9876\u70b9\u7d22\u5f15", "ADBE FreePin3 PosPin Vtx Index"],
+    ["pinType", "Pin Type", "\u56fa\u5b9a\u7c7b\u578b", "ADBE FreePin3 PosPin Type",
+      function () { return __fixed(__PIN_TYPES.indexOf(pin.kind) + 1); }],
+    ["position", "Position", "\u4f4d\u7f6e", "ADBE FreePin3 PosPin Position", own("position")],
+    ["scale", "Scale", "\u7f29\u653e", "ADBE FreePin3 PosPin Scale", turns && own("scale")],
+    ["rotation", "Rotation", "\u65cb\u8f6c", "ADBE FreePin3 PosPin Rotation", turns && own("rotation")],
+  ]);
+}
+function __puppetGroup(c, l, effect, info) {
+  // Starch pins are the Legacy engine's own; the Advanced one has them among the others.
+  var meshes = [];
+  info.pins.forEach(function (pin) {
+    pin.group = pin.kind === "overlap" || pin.kind === "starch" && info.legacy ? pin.kind : "deform";
+    var mesh = meshes.find(function (m) { return m.name === pin.mesh; });
+    if (!mesh) meshes.push(mesh = { name: pin.mesh, pins: [] });
+    mesh.pins.push(pin);
+  });
+  function mesh(m, index) {
+    function pins(name, group) {
+      var of = m.pins.filter(function (p) { return p.group === group; });
+      return function () {
+        return __puppetList(name, of, function (pin, i) { return __puppetPin(c, l, info.legacy, pin, i); });
+      };
+    }
+    function number(id) { return function () { return __prop(c, l, effect, id); }; }
+    return __aeGroup(m.name, index, [
+      ["", "Mesh", "\u7f51\u683c", "ADBE FreePin3 Mesh", function () { return __aeGroup("Mesh", 1, []); }],
+      ["triangles", "Triangles", "\u4e09\u89d2\u5f62", "ADBE FreePin3 Mesh Tri Count",
+        info.legacy && function () { return __fixed(Math.round(35 * number("param:0005")().value)); }],
+      ["density", "Density", "\u5bc6\u5ea6", "ADBE FreePin3 Mesh Tri Density", !info.legacy && number("param:0005")],
+      ["expansion", "Expansion", "\u6269\u5c55", "ADBE FreePin3 Mesh Expansion", number("param:0004")],
+      ["deform", "Deform", "\u53d8\u5f62", "ADBE FreePin3 PosPins", pins("Deform", "deform")],
+      ["overlap", "Overlap", "\u91cd\u53e0", "ADBE FreePin3 HghtPins", pins("Overlap", "overlap")],
+      ["", "Starch", "\u786c\u5ea6", "ADBE FreePin3 StarchPins", info.legacy && pins("Starch", "starch")],
+    ]);
+  }
+  return __aeGroup("arap", 4, [
+    ["", "Auto-traced Shapes", "\u81ea\u52a8\u8ffd\u8e2a\u5f62\u72b6", "ADBE FreePin3 Outlines",
+      function () { return __aeGroup("Auto-traced Shapes", 1, []); }],
+    ["mesh", "Mesh", "\u7f51\u683c", "ADBE FreePin3 Mesh Group", function () { return __puppetList("Mesh", meshes, mesh); }],
+  ]);
+}
 // A callable layer (`thisLayer("Effects")`), made without `new` (the object
 // `new` would make is not the layer) from an arrow (cheaper to create).
 function Layer(c, l) {
@@ -1505,7 +1618,9 @@ Layer.prototype = {
       throw __missing("effect", nameOrIndex);
     }
     var c = this.__c, l = this.__l, p = effect.path;
+    function arap() { return __puppetGroup(c, l, p, __h.puppet(c, l, p)); }
     var fx = function (param) {
+      if (effect.puppet && (param === 4 || param === "arap" || param === "ADBE FreePin3 ARAP Group")) return arap();
       var a = __h.param(c, l, p, param);
       if (a == null) throw __noMember(param, "Group");
       if (effect.layerControl) {
@@ -1515,6 +1630,7 @@ Layer.prototype = {
       return __prop(c, l, p, a);
     };
     fx.param = fx;
+    if (effect.puppet) Object.defineProperty(fx, "arap", { get: arap });
     Object.defineProperty(fx, "name", { value: effect.name });
     fx.propertyIndex = effect.index;
     fx.active = effect.active;

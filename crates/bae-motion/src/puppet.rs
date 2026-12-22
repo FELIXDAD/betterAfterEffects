@@ -184,6 +184,13 @@ impl Command for SetMesh {
     }
 }
 
+/// Whether a Puppet effect's Puppet Engine is Legacy.
+pub fn is_legacy(stage: &bae_model::Stage, effect: &PrimPath) -> bool {
+    let attr = bae_model::effect::param_attr(1);
+    let engine = stage.prim(effect).and_then(|v| v.value(&attr).cloned());
+    engine.as_ref().and_then(Value::as_f64) == Some(1.0)
+}
+
 /// The layer's Puppet effect, added at the bottom of its stack if missing.
 fn puppet_effect(
     tx: &mut Transaction<'_>,

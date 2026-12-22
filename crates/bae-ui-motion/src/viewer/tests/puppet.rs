@@ -287,3 +287,42 @@ fn a_pin_goes_on_the_selected_layer() {
     assert_eq!(bae_motion::effect::effects_of(&h.stage, &solid).len(), 1);
     assert!(bae_motion::effect::effects_of(&h.stage, &over).is_empty());
 }
+
+/// A null that follows a pin by the pick whip's expression moves with it
+/// while it is dragged, not only once it is let go.
+#[test]
+fn what_follows_a_pin_moves_while_it_is_dragged() {
+    let mut h = H::new();
+    let solid = h.solid([200.0, 100.0], [320.0, 180.0]);
+    let follower = h.solid([10.0, 10.0], [0.0, 0.0]);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    h.tools().lock().set(Tool::PuppetPosition);
+    let r = h.click(320.0, 180.0, Modifiers::NONE);
+    h.apply(&r);
+    let effect = bae_motion::effect::effects_of(&h.stage, &solid)[0].clone();
+    let pin = bae_motion::puppet::pins_of(&h.stage, &effect)[0].clone();
+    let source = crate::expr::reference(&h.stage, &follower, &pin, Some("position")).unwrap();
+    let name = query::display_name_of(&h.stage, &solid);
+    assert_eq!(
+        source,
+        format!(
+            "thisComp.layer(\"{name}\").effect(\"Puppet\").arap.mesh(\"Mesh 1\")\
+             .deform(\"Puppet Pin 1\").position"
+        )
+    );
+    let params = json!({"path": follower, "attr": "transform:position", "source": source});
+    h.reg
+        .execute(&mut h.stage, &h.author, "attr.set_expression", params)
+        .unwrap();
+    h.frame(Vec::new(), Modifiers::NONE);
+    let at = |h: &H| {
+        let comp = h.viewer.last_comp.clone().unwrap();
+        comp.layer(&follower).unwrap().transform.position.x
+    };
+    assert!((at(&h) - 100.0).abs() < 1e-6, "{}", at(&h));
+    h.drag_to((320.0, 180.0), (360.0, 180.0), Modifiers::NONE);
+    h.frame(Vec::new(), Modifiers::NONE);
+    assert!((at(&h) - 140.0).abs() < 1.0, "{}", at(&h));
+    h.release((360.0, 180.0), Modifiers::NONE);
+}

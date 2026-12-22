@@ -1067,6 +1067,7 @@ pub static SCHEMAS: &[PrimSchema] = &[
             float("amount", 0.3).doc("Starch: how stiff the mesh is around the pin."),
             float("extent", 15.0).doc("Starch and Overlap: reach in pixels."),
             float("in_front", 0.0).doc("Overlap: higher draws in front."),
+            string("mesh").fixed().doc("The name of the mesh the pin is on in the After Effects project it is from (none: Mesh 1)."),
         ],
     },
     PrimSchema {

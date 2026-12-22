@@ -1638,6 +1638,88 @@ fn motion_trackers_in_expressions() {
     assert_eq!(ec.layers[0].transform.rotation.z, 21_008_305_105.0);
 }
 
+/// A Puppet effect's pins by AE's names (26.2.1): `effect("Puppet").arap
+/// .mesh("Mesh 1").deform("Puppet Pin 1").position`, by name, translation,
+/// match name and number. What the engine or the pin's type hides is counted
+/// but cannot be read.
+#[test]
+fn puppet_pins_in_expressions() {
+    let s = stage(|b| {
+        let l = b.layer(MAIN, "S", "solid");
+        b.prim(&format!("{l}/effects"), PrimType::FOLDER);
+        for (effect, engine) in [("Puppet", 2.0), ("Old", 1.0)] {
+            let e = format!("{l}/effects/{effect}");
+            b.prim(&e, PrimType::EFFECT)
+                .set(&e, "match_name", "ADBE FreePin3")
+                .set(&e, "name", effect)
+                .set(&e, "param:0001", engine)
+                .set(&e, "param:0004", 3.0)
+                .set(&e, "param:0005", 10.0);
+            for (prim, name, kind, mesh, x) in [
+                ("pin_2", "Puppet Pin 2", "bend", "", 20.0),
+                ("pin_1", "Puppet Pin 1", "position", "", 10.0),
+                ("starch_1", "Starch 1", "starch", "", 40.0),
+                ("overlap_1", "重叠 1", "overlap", "", 30.0),
+                ("pin_3", "Hand", "position", "网格 2", 50.0),
+            ] {
+                let pin = format!("{e}/{prim}");
+                let mut position = AttrSpec::default();
+                let at = |x: f64| Keyframe::linear(Value::Vec2([x, 1.0]));
+                position.keyframes.insert(secs(0.0), at(x));
+                position.keyframes.insert(secs(1.0), at(x + 10.0));
+                b.prim(&pin, PrimType::PUPPET_PIN)
+                    .set(&pin, "name", name)
+                    .set(&pin, "pin_type", Value::Enum(kind.into()))
+                    .set(&pin, "mesh", mesh)
+                    .set(&pin, "in_front", 50.0)
+                    .set(&pin, "rotation", 7.0)
+                    .spec(&pin, "position", position);
+            }
+        }
+        // The number of the first that is not so.
+        let source = r#"
+            var e = thisComp.layer("S").effect("Puppet"), old = thisComp.layer("S").effect("Old");
+            var m = e.arap.mesh("Mesh 1"), p = m.deform("Puppet Pin 1"), n = old.arap.mesh(1);
+            var fails = function (f) { try { f(); return false; } catch (x) { return true; } };
+            [
+                p.position[0] === 15 && p.position.valueAtTime(1)[0] === 20,
+                m.deform("操控点 1").position[0] === 15,
+                e("arap")("Mesh")("网格 1")("变形")(2)("位置")[0] === 15,
+                e(4)(2)(1)(5)(2)(4)[0] === 15,
+                m.deform(2)("ADBE FreePin3 PosPin Position")[0] === 15,
+                e.arap.name === "arap" && e.arap.numProperties === 2,
+                m.name === "Mesh 1" && String(m) === "Mesh 1" && m.propertyIndex === 1,
+                e.arap.mesh.numProperties === 2 && m.numProperties === 7,
+                p.name === "Puppet Pin 1" && p.propertyIndex === 2 && p.numProperties === 6,
+                p.pinType == 1 && m.deform(1).pinType == 3,
+                p.rotation === undefined && m.deform(1).rotation == 7,
+                m.density == 10 && m.expansion == 3 && m.triangles === undefined,
+                n.triangles == 350 && n.density === undefined && fails(function () { n("Density"); }),
+                m.overlap(1).inFront == 50 && m.overlap("Overlap 1")("Position")[0] === 35,
+                m.deform.numProperties === 3 && m.deform("Starch 1").position[0] === 45,
+                n.deform.numProperties === 2 && n("Starch")("Starch 1").position[0] === 45,
+                m.starch === undefined && fails(function () { m("Starch"); }),
+                e.arap.mesh("网格 2").deform("Hand").position[0] === 55,
+                e.arap.mesh(2).deform(1).position[0] === 55,
+                fails(function () { m.deform("Hand"); }) && fails(function () { m.deform(9); }),
+                p.position.propertyGroup(1).name === "Puppet Pin 1",
+                p.position.propertyGroup(6).name === "Puppet",
+            ].indexOf(false)"#;
+        let reader = b.layer(MAIN, "N", "null");
+        b.expr(&reader, "transform:rotation", 0.0, source).expr(
+            &reader,
+            "transform:position",
+            Value::Vec3([0.0; 3]),
+            r#"thisComp.layer("S").effect("Puppet").arap.mesh("Mesh 1").deform("Puppet Pin 2").position"#,
+        );
+    });
+    let ec = eval(&s, 0.5);
+    assert!(ec.errors.is_empty(), "{:?}", ec.errors);
+    let n = ec.layers.iter().find(|l| &*l.name == "N").unwrap();
+    assert_eq!(n.transform.rotation.z, -1.0);
+    assert_eq!(n.transform.position.x, 25.0);
+}
+
 /// What is below an effect (a paint stroke) has expressions of its own, and
 /// they run even when nothing else in the comp has one.
 #[test]
