@@ -19,6 +19,7 @@ use anyhow::{Context as _, Result, bail};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
+use crate::dmg;
 use crate::icon;
 use crate::size::Budgets;
 use crate::util::{
@@ -67,6 +68,8 @@ fn copy_third_party_notices(ws: &Workspace, dest: &Path) -> Result<()> {
 
 const BUNDLE_ID: &str = "io.github.felixdad.bae";
 const BUNDLE_NAME: &str = "BAE";
+/// The disk image's link to `/Applications`.
+const APPLICATIONS: &str = "Applications";
 const MIN_MACOS: &str = "12.0";
 /// `Contents/Resources/<ICON_NAME>.icns` (`CFBundleIconFile`).
 const ICON_NAME: &str = "bae";
@@ -124,10 +127,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
         let app = assemble_macos_bundle(&ws, binaries, &version, &stage)?;
         sign_bundle_ad_hoc(&app)?;
         // The disk image holds BAE.app and a link to /Applications to drag it
-        // onto, as Mac installers do.
+        // onto, as Mac installers do, in a window that says so.
         #[cfg(unix)]
-        std::os::unix::fs::symlink("/Applications", stage.join("Applications"))
+        std::os::unix::fs::symlink("/Applications", stage.join(APPLICATIONS))
             .context("failed to link /Applications into the disk image")?;
+        dmg::add_layout(
+            &ws.workspace_root,
+            &stage,
+            BUNDLE_NAME,
+            &file_name(&app),
+            APPLICATIONS,
+        )?;
         let dmg = dist.join(format!("{name}.dmg"));
         util::run(
             Command::new("hdiutil")
