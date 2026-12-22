@@ -831,3 +831,56 @@ fn three_d_gizmo_knob_moves_and_shift_press_draws_a_marquee() {
     assert_eq!(h.v3(&l, "transform:scale"), [100.0, 100.0, 100.0]);
     assert_eq!(h.session().lock().selected_layers, std::slice::from_ref(&l));
 }
+
+/// A 2D layer under a tilted 3D null lies as if the null were 2D (AE-ANI-016):
+/// dragged, it stays under the pointer, and its motion path goes through it.
+#[test]
+fn a_2d_layer_under_a_tilted_null_is_dragged_with_the_pointer() {
+    let mut h = H::new();
+    let tilted = path(&h.run("layer.create", json!({"comp": h.comp, "kind": "null"}))["path"]);
+    let on = json!({"layers": [tilted], "attr": "three_d", "value": Value::Bool(true)});
+    h.run("layer.set_attr", on);
+    for (attr, v) in [
+        ("orientation", Value::Vec3([50.0, 40.0, 0.0])),
+        ("rotation", Value::Float(30.0)),
+        ("scale", Value::Vec3([200.0, 150.0, 100.0])),
+        ("position", Value::Vec3([300.0, 150.0, 120.0])),
+    ] {
+        let attr = format!("transform:{attr}");
+        h.run(
+            "attr.set",
+            json!({"path": tilted, "attr": attr, "value": v}),
+        );
+    }
+    let solid = h.solid([60.0, 40.0], [320.0, 180.0]);
+    h.run(
+        "layer.set_parent",
+        json!({"layers": [solid], "parent": tilted}),
+    );
+    let on = json!({"path": solid, "attr": "transform:position", "animated": true, "time": 0});
+    h.run("attr.set_animated", on);
+    h.select(&[&solid]);
+    h.frame(Vec::new(), Modifiers::NONE);
+    let square = |h: &H| h.viewer.motion_path.last.keys[0].1;
+    assert!(
+        square(&h).distance(h.screen(320.0, 180.0)) < 0.5,
+        "the keyframe's square"
+    );
+    h.drag_to((320.0, 180.0), (390.0, 210.0), Modifiers::NONE);
+    let r = h.release((390.0, 210.0), Modifiers::NONE);
+    h.apply(&r);
+    assert!(
+        square(&h).distance(h.screen(390.0, 210.0)) < 0.5,
+        "{:?}",
+        square(&h)
+    );
+    let comp = h.viewer.last_comp.clone().unwrap();
+    let layer = comp.layer(&solid).unwrap();
+    let anchor = layer
+        .world_matrix
+        .transform_point3(layer.transform.anchor_point);
+    assert!(
+        (anchor.x - 390.0).abs() < 0.5 && (anchor.y - 210.0).abs() < 0.5,
+        "{anchor}"
+    );
+}

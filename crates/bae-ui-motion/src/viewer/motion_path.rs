@@ -282,10 +282,7 @@ fn layer_paths(
             continue;
         }
         let spec = edited(spec, &l.path, POSITION, edits);
-        let to_comp = l
-            .parent
-            .and_then(|i| comp.layers.get(i))
-            .map_or(DMat4::IDENTITY, |p| p.world_matrix);
+        let to_comp = comp.parent_space(l);
         out.push(LayerPath {
             layer: l.path.clone(),
             prim: l.path.clone(),
