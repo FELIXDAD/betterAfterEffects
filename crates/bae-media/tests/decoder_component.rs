@@ -229,3 +229,26 @@ fn h264_high_depth_survives_import() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires generated samples and an offline component"]
+fn library_uses_movie_decoder_in_sequence_modes() {
+    use bae_media::{FrameCache, MediaLibrary, SequenceMode};
+    let path = samples().join("avc422.mp4");
+    let library = MediaLibrary::new(
+        MediaFormats::builtin(),
+        std::sync::Arc::new(FrameCache::new(1 << 20)),
+    );
+    for sequence in [
+        SequenceMode::Single,
+        SequenceMode::Sequence,
+        SequenceMode::Alphabetical,
+    ] {
+        let options = OpenOptions {
+            sequence,
+            ..Default::default()
+        };
+        let info = library.info(&path, &options).unwrap();
+        assert_eq!(info.video.as_ref().unwrap().bit_depth, 10);
+    }
+}

@@ -829,39 +829,6 @@ impl MediaLibrary {
         &self.cache
     }
 
-    fn open_source(
-        &self,
-        path: &Path,
-        options: &OpenOptions,
-    ) -> Result<(Box<dyn MediaSource>, Option<crate::ImageSequenceSource>), MediaError> {
-        use crate::SequenceMode;
-        if options.sequence == SequenceMode::Single || options.psd_layer.is_some() {
-            return self
-                .formats
-                .open_for_library(path, options)
-                .map(|s| (s, None));
-        }
-        // Retain the concrete sequence for parallel access without opening
-        // another decoder or scanning the directory for every worker.
-        let format = self.formats.find(path)?;
-        if format.is_image() {
-            let sequence = match options.sequence {
-                SequenceMode::Alphabetical => Some(crate::sequence::alphabetical_sequence(path)?),
-                SequenceMode::Sequence => crate::sequence::detect_sequence(path)?,
-                SequenceMode::Single => unreachable!(),
-            };
-            if let Some(sequence) = sequence {
-                let source = crate::ImageSequenceSource::open(
-                    format,
-                    sequence,
-                    options.sequence_frame_rate,
-                )?;
-                return Ok((Box::new(source.clone()), Some(source)));
-            }
-        }
-        Ok((format.open_for_library(path)?, None))
-    }
-
     fn file(&self, path: &Path, options: &OpenOptions) -> Result<Arc<OpenFile>, MediaError> {
         let key = SourceKey {
             path: path.to_owned(),
@@ -895,7 +862,7 @@ impl MediaLibrary {
         }
         // Open outside the sources lock: probing a movie can take milliseconds.
         let generation = self.generation.load(Ordering::Acquire);
-        let (source, sequence) = match self.open_source(path, options) {
+        let (source, sequence) = match self.formats.open_for_library(path, options) {
             Ok(source) => source,
             Err(error) => {
                 if self.generation.load(Ordering::Acquire) == generation {
@@ -1069,7 +1036,7 @@ impl MediaLibrary {
         }
         let decoder = match file.unopened.lock().take() {
             Some(source) => source,
-            None => self.formats.open_for_library(path, options)?,
+            None => self.formats.open_for_library(path, options)?.0,
         };
         let session = Session::new(decoder, self.now(), &self.load);
         session.asked.store(index, Ordering::Relaxed);

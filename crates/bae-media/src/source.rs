@@ -312,6 +312,11 @@ impl fmt::Debug for MediaFormats {
     }
 }
 
+// A sequence shares its file table and metadata with parallel readers.
+// All other sources, including movies picked with sequence detection on,
+// go through exactly the same decoder selection as a single-file import.
+type OpenedSource = (Box<dyn MediaSource>, Option<ImageSequenceSource>);
+
 impl MediaFormats {
     /// The formats compiled into this crate for the current platform.
     pub fn builtin() -> Self {
@@ -362,13 +367,14 @@ impl MediaFormats {
         options: &OpenOptions,
     ) -> Result<Box<dyn MediaSource>, MediaError> {
         self.open_using(path, options, |format| format.open(path))
+            .map(|(source, _)| source)
     }
 
     pub(crate) fn open_for_library(
         &self,
         path: &Path,
         options: &OpenOptions,
-    ) -> Result<Box<dyn MediaSource>, MediaError> {
+    ) -> Result<OpenedSource, MediaError> {
         self.open_using(path, options, |format| format.open_for_library(path))
     }
 
@@ -377,9 +383,9 @@ impl MediaFormats {
         path: &Path,
         options: &OpenOptions,
         open: impl FnOnce(&dyn MediaFormat) -> Result<Box<dyn MediaSource>, MediaError>,
-    ) -> Result<Box<dyn MediaSource>, MediaError> {
+    ) -> Result<OpenedSource, MediaError> {
         if let Some(layer) = options.psd_layer {
-            return crate::psd::open(path, Some(layer));
+            return crate::psd::open(path, Some(layer)).map(|source| (source, None));
         }
         if path
             .extension()
@@ -388,20 +394,17 @@ impl MediaFormats {
             return Err(MediaError::UnsupportedRaw("Blackmagic RAW (BRAW)"));
         }
         let format = self.find(path)?;
-        if options.sequence == SequenceMode::Alphabetical && format.is_image() {
-            let seq = sequence::alphabetical_sequence(path)?;
-            return Ok(Box::new(ImageSequenceSource::open(
-                format,
-                seq,
-                options.sequence_frame_rate,
-            )?));
-        }
-        if options.sequence == SequenceMode::Sequence
-            && format.is_image()
-            && let Some(seq) = sequence::detect_sequence(path)?
-        {
-            let source = ImageSequenceSource::open(format, seq, options.sequence_frame_rate)?;
-            return Ok(Box::new(source));
+        if format.is_image() {
+            let sequence = match options.sequence {
+                SequenceMode::Alphabetical => Some(sequence::alphabetical_sequence(path)?),
+                SequenceMode::Sequence => sequence::detect_sequence(path)?,
+                SequenceMode::Single => None,
+            };
+            if let Some(sequence) = sequence {
+                let source =
+                    ImageSequenceSource::open(format, sequence, options.sequence_frame_rate)?;
+                return Ok((Box::new(source.clone()), Some(source)));
+            }
         }
         let result = open(format.as_ref());
         if result.is_err()
@@ -426,7 +429,9 @@ impl MediaFormats {
             )
         {
             if crate::component::installed() {
-                return crate::component::Movies.open(path);
+                return crate::component::Movies
+                    .open(path)
+                    .map(|source| (source, None));
             }
             if matches!(
                 &result,
@@ -438,7 +443,7 @@ impl MediaFormats {
                 return Err(MediaError::DecoderComponentRequired);
             }
         }
-        result
+        result.map(|source| (source, None))
     }
 }
 
