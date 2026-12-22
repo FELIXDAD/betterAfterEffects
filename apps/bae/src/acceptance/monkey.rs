@@ -3,8 +3,8 @@
 //! frame, leave an undo that does not lead back, or make a project that does
 //! not come back from its file as it was.
 //!
-//! The same seed does the same things. A failure prints the seed and the last
-//! things done. Longer runs, one seed after the other:
+//! The same seed does the same things. A failure prints the seed and what was
+//! done since the last check. Longer runs, one seed after the other:
 //!
 //! ```text
 //! BAE_MONKEY_SEEDS=100..140 BAE_MONKEY_STEPS=1500 cargo test --release -p bae monkey
@@ -72,6 +72,8 @@ struct Monkey {
     /// What it did, the last things last.
     did: Vec<String>,
     slowest: (Duration, String),
+    /// How much of it was done when all was well.
+    checked: usize,
 }
 
 const KEYS: &[Key] = &[
@@ -174,6 +176,7 @@ impl Monkey {
             rng: Rng(seed),
             did: Vec::new(),
             slowest: (Duration::ZERO, String::new()),
+            checked: 0,
         }
     }
 
@@ -391,19 +394,37 @@ impl Monkey {
     fn check(&mut self, dir: &Path) {
         self.leave();
         let now = self.project();
+        // Each step back, then each step forth: the same states again.
         let doc = &mut self.h.state_mut().doc;
-        let mut run = |id| matches!(doc.run(&Invocation::new(id)), Outcome::Changed);
-        let times = (0..12).take_while(|_| run(ids::UNDO)).count();
-        for i in 0..times {
-            assert!(run(ids::REDO), "redo {i} of {times}");
+        let run =
+            |doc: &mut Document, id| matches!(doc.run(&Invocation::new(id)), Outcome::Changed);
+        let mut states = vec![now.clone()];
+        while states.len() <= 12 && run(doc, ids::UNDO) {
+            states.push(lines(doc.stage()));
+        }
+        states.pop();
+        while let Some(before) = states.pop() {
+            let step = doc.undo_state().1.unwrap_or_default();
+            assert!(run(doc, ids::REDO), "{step} can be done again");
+            let what = format!("undo and redo of “{step}”");
+            same(&before, &lines(doc.stage()), &what);
         }
         settle(&mut self.h);
-        same(&now, &self.project(), &format!("undo and redo of {times}"));
+        same(&now, &self.project(), "undo and redo");
 
+        // An earlier version is only looked at. A branch is saved with the
+        // main line, which is what opens.
+        let doc = &self.h.state().doc;
+        if doc.versions().lock().viewing.is_some() {
+            return;
+        }
         let file = dir.join("monkey.bae");
-        self.h.state().doc.save_copy(&file).expect("save");
-        let again = bae_model::Project::open(&file).expect("open what was saved");
-        same(&now, &lines(&again.stage), "save and open");
+        doc.save_copy(&file).expect("save");
+        let mut again = Document::new(None);
+        again.open(&file).expect("open what was saved");
+        again.switch_line(&doc.line()).expect("the branch is there");
+        same(&now, &lines(again.stage()), "save and open");
+        self.checked = self.did.len();
     }
 }
 
@@ -454,13 +475,12 @@ fn run(seed: u64, steps: usize) {
         monkey.slowest,
     );
     if let Err(why) = done {
-        let last = monkey.did.len().saturating_sub(25);
         println!(
-            "seed {seed}, the last things done:\n  {}",
-            monkey.did[last..].join("\n  ")
+            "seed {seed}, done since all was well:\n  {}",
+            monkey.did[monkey.checked..].join("\n  ")
         );
         // Its state is what broke: not dropped, which could panic again.
-        std::mem::forget(monkey);
+        let _ = std::mem::ManuallyDrop::new(monkey);
         std::panic::resume_unwind(why);
     }
 }
