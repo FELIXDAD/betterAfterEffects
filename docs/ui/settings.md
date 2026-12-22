@@ -57,6 +57,7 @@ AE 没有这些项。生成脚本开头的 `BAE_ITEMS`（放在页首）和 `BAE
   - macOS：用 LaunchServices（`NSWorkspace setDefaultApplicationAtURL:toOpenContentType:`）改默认应用。BAE 不是从 .app 包运行时，"设为 BAE"置灰。
   - Windows：系统只允许用户自己在"设置"里改默认应用（Windows 10 起"打开方式"选择框只会弹一个"请到设置里改"的提示）。两个按钮都打开"设置 ▸ 应用 ▸ 默认应用"：Windows 11 直达 BAE 那一页（`ms-settings:defaultapps?registeredAppUser=BAE`，需要 `RegisteredApplications` 里的 BAE 注册），Windows 10 或深链接打不开时打开默认应用列表。按钮下有两行说明："Windows 要求在系统设置中更改默认应用。""在打开的页面中点 .aep，选择应用。"首选项开着时，BAE 窗口重新拿到焦点就重读并刷新显示。BAE 从不写 `UserChoice`。
   - 安装和启动都不会改默认应用：macOS 的 `Info.plist` 以 Alternate 级别声明 .aep；Windows 启动时只为当前用户注册"打开方式"。
+  - 双击 `.bae`、`.baez` 由最新的 BAE 打开。Windows：启动时如果登记的是更旧的 BAE（比 exe 里的编译时间），就换成自己；登记的更新，或者是别的软件，都不动。文件名不是 `bae.exe` 的、调试版、带 `BAE_HOME` 启动的，都不登记。macOS：系统按 `CFBundleVersion` 选，打包时写入打包时间，启动过一次就换过来。
 
 ## 存储
 
