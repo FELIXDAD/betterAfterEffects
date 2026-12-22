@@ -607,6 +607,9 @@ struct Mailbox {
     lanes: usize,
     /// Processor time the lanes had for a frame, and how long it took.
     worked: Vec<(Duration, Duration)>,
+    /// How long a lane that knew the comp took for its last frame: evaluated
+    /// and planned.
+    work: Option<(u64, Duration)>,
     /// Frames going from RAM to the GPU ([`upload_worker`]).
     uploading: Vec<Time>,
     failed: Vec<Time>,
@@ -1118,6 +1121,13 @@ impl PlaybackPreview {
         self.shared
             .prepared
             .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// How long it takes to put a frame of `comp` together, from the last one
+    /// of it.
+    pub(super) fn frame_work(&self, comp: &PrimPath) -> Option<Duration> {
+        let work = self.shared.state.lock().unwrap().work?;
+        (work.0 == lanes::comp_id(comp)).then_some(work.1)
     }
 
     /// Tests: how often a lane compiled the comp on screen before it played.
