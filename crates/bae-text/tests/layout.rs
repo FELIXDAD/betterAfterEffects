@@ -344,6 +344,7 @@ fn provider_measures_text_and_shapes_for_expressions() {
     let text = bae_anim::SourceText {
         doc: &doc,
         animators: &[],
+        anchor: Default::default(),
         path: None,
     };
     let [left, top, w, h] = provider.text(&text).expect("text bounds");

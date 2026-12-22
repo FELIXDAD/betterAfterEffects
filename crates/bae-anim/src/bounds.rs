@@ -16,6 +16,8 @@ pub struct SourceText<'a> {
     pub doc: &'a TextDocument,
     /// The text animators, evaluated.
     pub animators: &'a [EvaluatedPrim],
+    /// What they turn characters around.
+    pub anchor: crate::TextAnchor,
     /// Path Options: the mask path the text runs along.
     pub path: Option<(&'a BezierPath, &'a TextPathOptions)>,
 }
@@ -59,6 +61,7 @@ pub fn layer_source_rect(
             source_bounds()?.text(&SourceText {
                 doc,
                 animators: &layer.text_animators,
+                anchor: layer.text_anchor,
                 path,
             })
         }),

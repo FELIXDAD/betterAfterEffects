@@ -1141,7 +1141,7 @@ fn panel_menus_match_chinese_and_selection() {
     ] {
         assert!(brush.contains(&(label.into(), enabled, false)), "{label}");
     }
-    assert!(menu_states(&fx, &mut crate::paint_panels::PaintPanel).is_empty());
+    assert!(menu_states(&fx, &mut crate::paint_panels::PaintPanel::default()).is_empty());
     assert!(
         menu_states(&fx, &mut crate::EffectControlsPanel::default())
             .iter()

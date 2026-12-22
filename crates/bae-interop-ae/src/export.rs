@@ -382,6 +382,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "locked",
         "guide",
         "three_d",
+        "text:per_char_3d",
         "adjustment_layer",
         "collapse_transformation",
         "motion_blur",

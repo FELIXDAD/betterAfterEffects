@@ -366,6 +366,16 @@ const LAYER: &[AttrDef] = &[
         .kinds(&["text"])
         .doc("Pixels along the path after the text."),
     choice(
+        "text:anchor_grouping",
+        "character",
+        crate::AnchorGrouping::TOKENS,
+    )
+    .kinds(&["text"])
+    .doc("Text > More Options > Anchor Point Grouping: what an animator's rotation, scale and skew turn around."),
+    vec2("text:grouping_alignment", [0.0; 2])
+        .kinds(&["text"])
+        .doc("Text > More Options > Grouping Alignment, in percent: 100 is the group's right edge, and as far below the baseline as half the font size and half its capitals' height (All: the edges of the drawn text)."),
+    choice(
         "text:fill_and_stroke",
         "per_character",
         crate::FillAndStroke::TOKENS,

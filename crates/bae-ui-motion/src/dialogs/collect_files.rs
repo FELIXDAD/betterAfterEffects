@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 
-use bae_model::{PrimPath, PrimType, Project, ProjectManifest, Stage};
+use bae_model::{PrimPath, PrimType, ProjectManifest, Stage};
 use bae_motion::query;
 use bae_package::{AssetStatus, PackOptions, PackSource, PackageError, PackageReport};
 use bae_ui::dialog::{self, Outcome};
@@ -277,6 +277,9 @@ impl CollectFilesDialog {
                     ui.label(tr("Determining what to collect..."));
                 }
             }
+            if !self.report_only {
+                super::no_history_note(ui);
+            }
             ui.add_space(6.0);
             let ok = if self.report_only {
                 "Save..."
@@ -536,14 +539,12 @@ impl Job {
             (true, _) => Some(bae_package::scan(&from, &self.options).map_err(|e| err(&e))?),
             (false, Sources::None) => {
                 // The project alone: its files stay where they are.
-                let mut project = Project::from_stage(copy(stage)?);
-                if let Some(m) = manifest {
-                    project.manifest = m;
-                }
-                if project_dir.exists() {
-                    return Err(format!("{} exists", project_dir.display()));
-                }
-                project.save_as(&project_dir).map_err(|e| err(&e))?;
+                let alone = PackOptions {
+                    project_only: true,
+                    ..self.options.clone()
+                };
+                bae_package::collect_files(&from, &project_dir, &alone)
+                    .map_err(|e| cancelled_or(&e))?;
                 None
             }
             (false, _) => Some(
@@ -569,11 +570,6 @@ fn cancelled_or(e: &PackageError) -> String {
         PackageError::Cancelled => String::new(),
         other => other.to_string(),
     }
-}
-
-/// An independent copy of `stage` (the same sublayers).
-fn copy(stage: &Stage) -> Result<Stage, String> {
-    stage.snapshot_reader()().map_err(|e| e.to_string())
 }
 
 /// The comps a collection covers: the roots and the comps nested in them
@@ -631,7 +627,10 @@ fn report_text(
         lines.push(format!(
             "{}{}",
             tr("Source files collected to: "),
-            project_dir.display()
+            project_dir
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
         ));
     }
     if let Some(report) = report {
@@ -640,8 +639,9 @@ fn report_text(
             .iter()
             .filter(|a| a.status == AssetStatus::Packed)
         {
+            // Names only: the report goes along with the project.
             if let Some(src) = &a.source {
-                lines.push(format!("    {src}"));
+                lines.push(format!("    {}", bae_model::asset::name_of(src)));
             }
         }
     }
@@ -659,7 +659,7 @@ fn report_text(
             let name = a.name.clone().unwrap_or_else(|| a.path.to_string());
             lines.push(format!(
                 "    {name}  {}",
-                a.original.as_deref().unwrap_or("")
+                a.original.as_deref().map_or("", bae_model::asset::name_of)
             ));
         }
     }

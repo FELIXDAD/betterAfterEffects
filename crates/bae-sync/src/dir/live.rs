@@ -11,16 +11,40 @@ type Input = Result<Message, SyncError>;
 
 pub(crate) struct Front {
     incoming: Receiver<Input>,
-    presence: Option<Sender<Publish>>,
-    latest: Arc<Mutex<Option<Message>>>,
+    publishers: Vec<Mailbox>,
+}
+
+/// Each writer can be behind by at most one replaceable sample. A sharing
+/// violation on the heartbeat must never tie up the motion writer.
+#[derive(Clone)]
+struct Mailbox {
+    tx: Sender<Publish>,
+    latest: Pending,
+}
+
+impl Mailbox {
+    fn new() -> (Self, Receiver<Publish>) {
+        let (tx, rx) = mpsc::channel();
+        (
+            Self {
+                tx,
+                latest: Arc::default(),
+            },
+            rx,
+        )
+    }
 }
 
 impl Front {
     pub(crate) fn send(&self, msg: Message) -> Result<(), SyncError> {
-        if let Some(tx) = &self.presence
-            && self.latest.lock().unwrap().replace(msg).is_none()
-        {
-            tx.send(Publish::State).map_err(|_| SyncError::Closed)?;
+        let msg = Arc::new(msg);
+        for writer in &self.publishers {
+            if writer.latest.lock().unwrap().replace(msg.clone()).is_none() {
+                writer
+                    .tx
+                    .send(Publish::State)
+                    .map_err(|_| SyncError::Closed)?;
+            }
         }
         Ok(())
     }
@@ -53,13 +77,14 @@ struct Tail {
 
 enum Watch {
     Log(PathBuf, Tail),
-    Presence(PathBuf, u64),
+    Presence(PathBuf, ClientId, u64),
     Stop,
 }
 
 enum Publish {
     State,
     Logs(Vec<DocKey>),
+    Slots(bool),
     Stop,
 }
 
@@ -69,16 +94,19 @@ pub(super) struct Live {
     log: Sender<Watch>,
     peers: Sender<Watch>,
     publish: Option<Sender<Publish>>,
+    motion: Option<Sender<Publish>>,
     workers: Vec<JoinHandle<()>>,
     pub(super) wrote: Option<Instant>,
     active: Arc<Mutex<Option<Instant>>>,
+    /// Who began to drag since the transport last looked.
+    dragging: Arc<Mutex<Vec<ClientId>>>,
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
         let _ = self.log.send(Watch::Stop);
         let _ = self.peers.send(Watch::Stop);
-        if let Some(tx) = &self.publish {
+        for tx in self.publish.iter().chain(&self.motion) {
             let _ = tx.send(Publish::Stop);
         }
         for w in self.workers.drain(..) {
@@ -98,44 +126,56 @@ impl DirTransport {
             log,
             peers,
             publish: None,
+            motion: None,
             workers: Vec::new(),
             wrote: None,
             active,
+            dragging: Arc::default(),
         };
         let follow = sink.clone();
         live.workers
             .push(spawn("bae-log-tail", move || tails(logs, follow))?);
         let receive = sink.clone();
         let scan = self.wake.clone();
+        let dragging = Arc::clone(&live.dragging);
         live.workers.push(spawn("bae-peer-read", move || {
-            peers_read(subscriptions, receive, scan)
+            peers_read(subscriptions, receive, scan, dragging)
         })?);
-        let latest = Arc::default();
+        let mut publishers = Vec::new();
         if !self.is_read_only() {
-            let (tx, rx) = mpsc::channel();
             let writer = Writer {
                 root: self.root.clone(),
                 client: self.client.clone(),
                 limit: self.record_limit(),
                 sink,
-                published: Arc::default(),
             };
-            let pending = Arc::clone(&latest);
+            // The connector runs off the UI thread. Create the file before
+            // publishing even the first heartbeat, including on reconnect:
+            // macOS SMB caches an early negative lookup for many seconds.
+            let slots = writer.create_slots(&writer.path()).ok();
+            let ready = slots.is_some();
+            let (status, rx) = Mailbox::new();
+            let announce = status.tx.clone();
+            let (motion, move_rx) = Mailbox::new();
+            let pending = Arc::clone(&motion.latest);
             let pointer = writer.clone();
-            let (move_tx, move_rx) = mpsc::channel();
-            live.workers
-                .push(spawn("bae-pointer", move || pointer.moves(move_rx))?);
-            live.workers.push(spawn("bae-presence", move || {
-                writer.run(rx, move_tx, pending)
+            live.workers.push(spawn("bae-pointer", move || {
+                pointer.moves(move_rx, pending, slots, announce)
             })?);
-            live.publish = Some(tx);
+            live.motion = Some(motion.tx.clone());
+            publishers.push(motion);
+
+            let pending = Arc::clone(&status.latest);
+            live.workers.push(spawn("bae-presence", move || {
+                writer.run(rx, pending, ready)
+            })?);
+            live.publish = Some(status.tx.clone());
+            publishers.push(status);
         }
-        let presence = live.publish.clone();
         self.live = Some(live);
         Ok(Front {
             incoming,
-            presence,
-            latest,
+            publishers,
         })
     }
 }
@@ -151,6 +191,9 @@ impl Live {
             .flatten()
             .any(|t| now.saturating_duration_since(*t) < Duration::from_millis(360))
     }
+    pub(super) fn dragging(&self) -> Vec<ClientId> {
+        std::mem::take(&mut *self.dragging.lock().unwrap())
+    }
     pub(super) fn log(&self, path: &Path, file: File, offset: u64) {
         let now = Instant::now();
         let _ = self.log.send(Watch::Log(
@@ -163,8 +206,10 @@ impl Live {
             },
         ));
     }
-    pub(super) fn peer(&self, path: &Path, seq: u64) {
-        let _ = self.peers.send(Watch::Presence(path.to_owned(), seq));
+    pub(super) fn peer(&self, path: &Path, client: ClientId, seq: u64) {
+        let _ = self
+            .peers
+            .send(Watch::Presence(path.with_extension(LIVE_EXT), client, seq));
     }
     pub(super) fn announce(&self, logs: impl Iterator<Item = DocKey>) {
         if let Some(tx) = &self.publish {
@@ -235,81 +280,239 @@ fn tails(rx: Receiver<Watch>, sink: Sink) {
                 } else {
                     Duration::from_millis(240)
                 };
-            idle < Duration::from_secs(5)
+            // A drag writes to the log only when it ends.
+            let moved = sink.2.lock().unwrap().map_or(idle, |t| t.elapsed());
+            idle.min(moved) < Duration::from_secs(5)
         });
     }
 }
 
-// Presence and pointer motion do not make the log reader wait. A peer's
-// heartbeat in the ordinary scan renews this short subscription.
-fn peers_read(rx: Receiver<Watch>, sink: Sink, scan: Arc<AtomicBool>) {
-    let mut peers = BTreeMap::<PathBuf, (u64, Instant, Instant, bool)>::new();
+// The ordinary heartbeat discovers live peers. A single bounded read of
+// two slots keeps either version usable during a short or torn write.
+pub(super) const LIVE_EXT: &str = "live";
+// Optional trailing heartbeat record. Legacy readers use only the presence
+// and log announcements. Never probe for motion until its file is ready.
+pub(super) const READY: &[u8] = b"bae.live.1";
+const SLOT: usize = 32 * 1024;
+const MAX_SLOT: usize = 1024 * 1024;
+// A zero-filled new file uses the initial stride. On growth write the
+// complete second slot beyond the old pair before switching the stride.
+// Slot zero stays at byte four across every transition.
+const PREFIX: usize = 4;
+
+struct Slots {
+    file: File,
+    stride: usize,
+    second: bool,
+}
+
+impl Slots {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        let size = (bytes.len() + PREFIX).next_power_of_two();
+        if size > self.stride {
+            self.file.set_len((size * 2) as u64)?;
+            self.file.seek(SeekFrom::Start((size + PREFIX) as u64))?;
+            self.file.write_all(bytes)?;
+            self.file.rewind()?;
+            self.file.write_all(&(size as u32).to_le_bytes())?;
+            self.stride = size;
+            self.second = false;
+        } else {
+            let offset = PREFIX + if self.second { self.stride } else { 0 };
+            self.file.seek(SeekFrom::Start(offset as u64))?;
+            self.file.write_all(bytes)?;
+            self.second = !self.second;
+        }
+        Ok(())
+    }
+}
+
+fn read_slots(file: &mut File, buf: &mut Vec<u8>, stride: &mut usize) -> io::Result<()> {
+    file.rewind()?;
+    buf.resize(*stride * 2, 0);
+    file.read_exact(buf)?;
+    let size = u32::from_le_bytes(buf[..PREFIX].try_into().unwrap()) as usize;
+    if size != 0 && (!(SLOT..=MAX_SLOT).contains(&size) || !size.is_power_of_two()) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let old = buf.len();
+    *stride = size.max(SLOT);
+    buf.resize(*stride * 2, 0);
+    if old < buf.len() {
+        file.read_exact(&mut buf[old..])?;
+    }
+    Ok(())
+}
+
+// Very large selections travel intact on the normal heartbeat. Bound
+// motion memory even for pathological input, preserving cursor and time.
+fn motion_record(msg: &Message, limit: usize) -> Option<Vec<u8>> {
+    let cap = limit.min(MAX_SLOT - RECORD_HEADER - PREFIX);
+    if msg.encoded_len() <= cap {
+        return encode_record(&msg.encode(), cap).ok();
+    }
+    let Message::Presence {
+        client,
+        seq,
+        ttl_ms,
+        state: Some(bytes),
+    } = msg
+    else {
+        return None;
+    };
+    let p = serde_json::from_slice::<crate::PresenceState>(bytes).ok()?;
+    let small = crate::PresenceState {
+        user: p.user,
+        name: p.name,
+        color: p.color,
+        line: p.line,
+        pointer: p.pointer,
+        playhead: p.playhead,
+        ..Default::default()
+    };
+    let msg = Message::Presence {
+        client: client.clone(),
+        seq: *seq,
+        ttl_ms: *ttl_ms,
+        state: Some(serde_json::to_vec(&small).ok()?),
+    };
+    encode_record(&msg.encode(), cap).ok()
+}
+
+struct Peer {
+    client: ClientId,
+    file: Option<File>,
+    stride: usize,
+    seq: u64,
+    due: Instant,
+    last: Instant,
+    moving: bool,
+}
+
+fn newest(bytes: &[u8], client: &ClientId, after: u64) -> Option<Message> {
+    let stride = bytes.len() / 2;
+    bytes
+        .get(PREFIX..)?
+        .chunks(stride)
+        .take(2)
+        .filter_map(|slot| {
+            let (payload, _) = next_record(slot)?;
+            let msg = Message::decode(payload).ok()?;
+            match &msg {
+                Message::Presence {
+                    client: owner, seq, ..
+                } if owner == client && *seq > after => Some((*seq, msg)),
+                _ => None,
+            }
+        })
+        .max_by_key(|(seq, _)| *seq)
+        .map(|(_, msg)| msg)
+}
+
+impl Peer {
+    fn poll(
+        &mut self,
+        path: &Path,
+        buf: &mut Vec<u8>,
+        sink: &Sink,
+        scan: &AtomicBool,
+        dragging: &Mutex<Vec<ClientId>>,
+    ) {
+        let now = Instant::now();
+        if self.due > now {
+            return;
+        }
+        let mut read = || -> io::Result<()> {
+            if self.file.is_none() {
+                // File::open allows shared reads, writes and deletes on
+                // Windows. Use the log reader's uncached mode on macOS.
+                self.file = Some(open_log_to_read(path)?);
+                self.stride = SLOT;
+            }
+            read_slots(self.file.as_mut().unwrap(), buf, &mut self.stride)
+        };
+        if read().is_err() {
+            self.file = None;
+        } else if let Some(msg) = newest(buf, &self.client, self.seq)
+            && let Message::Presence { seq, state, .. } = &msg
+        {
+            self.seq = *seq;
+            self.last = now;
+            let was_moving = self.moving;
+            self.moving = state
+                .as_ref()
+                .and_then(|b| serde_json::from_slice::<crate::PresenceState>(b).ok())
+                .is_some_and(|s| s.extra.contains_key("preview"));
+            if self.moving {
+                *sink.2.lock().unwrap() = Some(now);
+                if !was_moving {
+                    dragging.lock().unwrap().push(self.client.clone());
+                }
+            } else if was_moving {
+                // The final value travels on the durable channel.
+                scan.store(true, Ordering::Relaxed);
+            }
+            sink.send(Ok(msg));
+        }
+        let idle = self.last.elapsed();
+        self.due = now
+            + Duration::from_millis(if self.moving && idle < Duration::from_millis(500) {
+                75
+            } else if idle < Duration::from_secs(1) {
+                120
+            } else {
+                320
+            });
+    }
+}
+
+fn peers_read(
+    rx: Receiver<Watch>,
+    sink: Sink,
+    scan: Arc<AtomicBool>,
+    dragging: Arc<Mutex<Vec<ClientId>>>,
+) {
+    let mut peers = BTreeMap::<PathBuf, Peer>::new();
+    let mut buf = vec![0; 2 * SLOT];
     loop {
         let next = peers
             .values()
-            .map(|p| p.1)
+            .map(|p| p.due)
             .min()
             .map_or(Duration::from_secs(60), |due| {
                 due.saturating_duration_since(Instant::now())
             });
         match rx.recv_timeout(next) {
-            Ok(Watch::Presence(path, seq)) => {
+            Ok(Watch::Presence(path, client, seq)) => {
                 let now = Instant::now();
-                peers
-                    .entry(path)
-                    .or_insert((seq, now + Duration::from_millis(90), now, false));
+                let peer = peers.entry(path).or_insert(Peer {
+                    client,
+                    file: None,
+                    stride: SLOT,
+                    seq,
+                    due: now,
+                    last: now,
+                    moving: false,
+                });
+                // A reconnect may have replaced the file under our handle.
+                if seq > peer.seq {
+                    peer.file = None;
+                    peer.last = now;
+                    peer.due = now;
+                    peer.seq = seq;
+                }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             _ => return,
         }
-        peers.retain(|path, (seq, due, last, moving)| {
-            let now = Instant::now();
-            if *due > now {
-                return true;
-            }
-            let Ok(bytes) = fs::read(path) else {
-                return false;
-            };
-
-            if let Some(msg @ Message::Presence { .. }) = parse_records(&bytes)
-                .0
-                .first()
-                .and_then(|p| Message::decode(p).ok())
-                && let Message::Presence {
-                    seq: new, state, ..
-                } = &msg
-                && new > seq
-            {
-                *seq = *new;
-                *last = now;
-                let was_moving = *moving;
-                *moving = state
-                    .as_ref()
-                    .and_then(|b| serde_json::from_slice::<crate::PresenceState>(b).ok())
-                    .is_some_and(|s| s.extra.contains_key("preview"));
-                if *moving {
-                    *sink.2.lock().unwrap() = Some(now);
-                } else if was_moving {
-                    // The durable final value follows the last preview. Ask
-                    // for a scan even if this was the peer's first edit.
-                    scan.store(true, Ordering::Relaxed);
-                }
-                sink.send(Ok(msg));
-            }
-            *due = now
-                + Duration::from_millis(
-                    if *moving && last.elapsed() < Duration::from_millis(350) {
-                        75
-                    } else if last.elapsed() < Duration::from_secs(1) {
-                        160
-                    } else {
-                        450
-                    },
-                );
-            last.elapsed() < Duration::from_secs(3)
+        peers.retain(|path, peer| {
+            peer.poll(path, &mut buf, &sink, &scan, &dragging);
+            peer.last.elapsed() < Duration::from_secs(12)
         });
     }
 }
+
+type Pending = Arc<Mutex<Option<Arc<Message>>>>;
 
 #[derive(Clone)]
 struct Writer {
@@ -317,26 +520,103 @@ struct Writer {
     client: ClientId,
     limit: usize,
     sink: Sink,
-    published: Arc<Mutex<u64>>,
+}
+
+fn sharing_violation(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::PermissionDenied
+        || cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
 impl Writer {
-    // Pointer-only samples are replaceable. Selection, leave and log
-    // announcements bypass that queue. Both use the same atomic file for
-    // compatibility: an older, slow write cannot replace a newer one.
-    fn run(
+    fn path(&self) -> PathBuf {
+        self.root
+            .join(PRESENCE)
+            .join(format!("{}.{LIVE_EXT}", self.client))
+    }
+
+    // The client lock gives us exclusive write access. Keep existing
+    // readers on the same file across reconnects: unlinking an open file
+    // can leave its name delete-pending on Windows.
+    fn create_slots(&self, path: &Path) -> io::Result<Slots> {
+        let mut stride = SLOT;
+        let f = match fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_file() => {
+                let size = (meta.len() / 2) as usize;
+                if (SLOT..=MAX_SLOT).contains(&size) && size.is_power_of_two() {
+                    stride = size;
+                }
+                let mut file = OpenOptions::new().write(true).open(path)?;
+                // Clear both record headers before resetting the stride.
+                file.seek(SeekFrom::Start((stride + PREFIX) as u64))?;
+                file.write_all(&[0; RECORD_HEADER])?;
+                file.rewind()?;
+                let mut first = [0; PREFIX + RECORD_HEADER];
+                first[..PREFIX].copy_from_slice(&(stride as u32).to_le_bytes());
+                file.write_all(&first)?;
+                file
+            }
+            Ok(_) => return Err(io::ErrorKind::InvalidInput.into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                OpenOptions::new().write(true).create_new(true).open(path)?
+            }
+            Err(e) => return Err(e),
+        };
+        f.set_len((2 * stride) as u64)?;
+        Ok(Slots {
+            file: f,
+            stride,
+            second: false,
+        })
+    }
+
+    fn moves(
         self,
         rx: Receiver<Publish>,
-        motion: Sender<(u64, Vec<u8>)>,
-        pending: Arc<Mutex<Option<Message>>>,
+        pending: Pending,
+        mut file: Option<Slots>,
+        announce: Sender<Publish>,
     ) {
+        let path = self.path();
+        while let Ok(Publish::State) = rx.recv() {
+            let Some(msg) = pending.lock().unwrap().take() else {
+                continue;
+            };
+            if !matches!(&*msg, Message::Presence {client, ..} if *client == self.client) {
+                continue;
+            }
+            let Some(bytes) = motion_record(&msg, self.limit) else {
+                continue;
+            };
+            let ready = file.is_some();
+            if !ready {
+                file = self.create_slots(&path).ok();
+            }
+            if let Some(f) = &mut file
+                && f.write(&bytes).is_err()
+            {
+                file = None;
+            }
+            if ready != file.is_some() {
+                let _ = announce.send(Publish::Slots(file.is_some()));
+            }
+        }
+        // The file stays, for the day after which the presence scan clears it.
+        // While a peer has it open, a server keeps a deleted file's name taken
+        // (SMB's "delete pending"), so a link made again within seconds could
+        // neither open nor create it, and that peer would see no motion.
+    }
+
+    // Keep the legacy heartbeat, selection, leave and log announcements.
+    // Motion samples never require an atomic rename, even during a drag that
+    // lasts longer than the heartbeat interval.
+    fn run(self, rx: Receiver<Publish>, pending: Pending, mut ready: bool) {
         let mut latest = None;
         let mut previous = None;
         let mut logs = Vec::new();
-        let mut order = 0;
+        let mut due = Instant::now();
         while let Ok(first) = rx.recv() {
             let mut stop = false;
-            let mut urgent = false;
+            let mut announce = false;
             let mut dirty = false;
             for item in std::iter::once(first).chain(rx.try_iter()) {
                 match item {
@@ -344,46 +624,74 @@ impl Writer {
                         latest = pending.lock().unwrap().take();
                         dirty = true;
                     }
+                    Publish::Slots(available) => {
+                        ready = available;
+                        announce = true;
+                    }
                     Publish::Logs(docs) => {
                         logs = docs;
-                        urgent = true;
-                        dirty = true;
+                        announce = true;
                     }
                     Publish::Stop => stop = true,
                 }
             }
-            if dirty
-                && let Some(msg @ Message::Presence { state, client, .. }) = &latest
+            if (dirty || announce)
+                && let Some(Message::Presence {
+                    state,
+                    client,
+                    seq,
+                    ttl_ms,
+                }) = latest.as_deref()
                 && *client == self.client
             {
                 let mut next = state
                     .as_ref()
                     .and_then(|s| serde_json::from_slice::<crate::PresenceState>(s).ok());
-                if let Some(p) = next.as_mut() {
+                let playhead = next.as_mut().and_then(|p| {
+                    p.extra.remove("preview");
                     p.pointer = None;
-                    p.playhead = None;
-                }
-                urgent |= next.is_none() || next != previous;
-                previous = next;
-                if let Ok(mut bytes) = encode_record(&msg.encode(), self.limit) {
-                    if state.is_some() && !logs.is_empty() {
-                        let named = logs
-                            .iter()
-                            .cloned()
-                            .map(|d| (d, VersionVector::new()))
-                            .collect();
-                        if let Ok(r) = encode_record(
-                            &Message::hello(client.clone(), named).encode(),
-                            self.limit,
-                        ) {
-                            bytes.extend(r);
-                        }
+                    p.playhead.take()
+                });
+                if announce || next.is_none() || next != previous || Instant::now() >= due {
+                    let mut snapshot = next.clone();
+                    if let Some(p) = &mut snapshot {
+                        p.playhead = playhead;
                     }
-                    order += 1;
-                    if urgent {
-                        self.write(order, bytes);
-                    } else {
-                        let _ = motion.send((order, bytes));
+                    let msg = Message::Presence {
+                        client: client.clone(),
+                        seq: seq.saturating_sub(u64::from(state.is_some())),
+                        ttl_ms: *ttl_ms,
+                        state: snapshot.as_ref().and_then(|p| serde_json::to_vec(p).ok()),
+                    };
+                    if let Ok(mut bytes) = encode_record(&msg.encode(), self.limit) {
+                        if state.is_some() && !logs.is_empty() {
+                            let named = logs
+                                .iter()
+                                .cloned()
+                                .map(|d| (d, VersionVector::new()))
+                                .collect();
+                            if let Ok(r) = encode_record(
+                                &Message::hello(client.clone(), named).encode(),
+                                self.limit,
+                            ) {
+                                bytes.extend(r);
+                            }
+                        }
+                        if state.is_some()
+                            && ready
+                            && let Ok(marker) = encode_record(READY, self.limit)
+                        {
+                            bytes.extend(marker);
+                        }
+                        match self.write(bytes) {
+                            Err(e) => self.sink.send(Err(e)),
+                            Ok(false) => {}
+                            Ok(true) => {
+                                previous = next;
+                                due = Instant::now()
+                                    + Duration::from_millis(u64::from(*ttl_ms / 3).min(4000));
+                            }
+                        }
                     }
                 }
             }
@@ -392,37 +700,277 @@ impl Writer {
             }
         }
     }
-    fn moves(self, rx: Receiver<(u64, Vec<u8>)>) {
-        let mut due = Instant::now();
-        while let Ok(mut item) = rx.recv() {
-            while let Some(wait) = due.checked_duration_since(Instant::now())
-                && let Ok(new) = rx.recv_timeout(wait)
-            {
-                item = new;
-            }
-            due = Instant::now() + Duration::from_millis(300);
-            self.write(item.0, item.1);
-        }
-    }
-    fn write(&self, order: u64, bytes: Vec<u8>) {
+
+    fn write(&self, bytes: Vec<u8>) -> Result<bool, SyncError> {
         let dir = self.root.join(PRESENCE);
         let path = dir.join(format!("{}.{PRESENCE_EXT}", self.client));
         let tmp = dir.join(format!("{}.tmp-{}", self.client, new_generation()));
-        let write = || -> Result<(), SyncError> {
-            require_dir(&self.root.join(UPDATES))?;
-            fs::write(&tmp, bytes).map_err(SyncError::io(&path))?;
-            let mut latest = self.published.lock().unwrap();
-            if *latest >= order {
-                let _ = fs::remove_file(&tmp);
-                return Ok(());
-            }
-            fs::rename(&tmp, &path).map_err(SyncError::io(&path))?;
-            *latest = order;
-            Ok(())
-        };
-        if let Err(e) = write() {
+        require_dir(&self.root.join(UPDATES))?;
+        if let Err(e) = fs::write(&tmp, bytes) {
             let _ = fs::remove_file(&tmp);
-            self.sink.send(Err(e));
+            return Err(SyncError::io(&path)(e));
         }
+        let rename = || {
+            for ms in [10, 35, 100] {
+                match fs::rename(&tmp, &path) {
+                    Err(e) if sharing_violation(&e) => {
+                        std::thread::sleep(Duration::from_millis(ms))
+                    }
+                    result => return result,
+                }
+            }
+            fs::rename(&tmp, &path)
+        };
+        if let Err(e) = rename() {
+            let _ = fs::remove_file(&tmp);
+            // A locked heartbeat can wait for the next sample. Never
+            // disconnect a healthy document over a sharing violation.
+            if sharing_violation(&e) {
+                return Ok(false);
+            }
+            return Err(SyncError::io(&path)(e));
+        }
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{PointerPos, PresenceState};
+
+    fn sample(seq: u64, name: &str) -> Message {
+        let mut p = PresenceState {
+            name: name.into(),
+            pointer: Some(PointerPos {
+                at: Some([seq as f64, 0.]),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        p.extra.insert("preview".into(), seq.into());
+        Message::Presence {
+            client: ClientId::new("writer").unwrap(),
+            seq,
+            ttl_ms: 15_000,
+            state: Some(serde_json::to_vec(&p).unwrap()),
+        }
+    }
+
+    #[test]
+    fn torn_or_stale_slots_cannot_rewind_a_peer_or_impersonate_another() {
+        let writer = ClientId::new("writer").unwrap();
+        let mut buf = vec![0; SLOT * 2];
+        let record = |n| encode_record(&sample(n, "test").encode(), SLOT - RECORD_HEADER).unwrap();
+        let old = record(20);
+        let new = record(28);
+        buf[SLOT + PREFIX..SLOT + PREFIX + old.len()].copy_from_slice(&old);
+        buf[PREFIX..PREFIX + new.len()].copy_from_slice(&new);
+        assert!(matches!(
+            newest(&buf, &writer, 19),
+            Some(Message::Presence { seq: 28, .. })
+        ));
+        assert!(newest(&buf, &writer, 28).is_none());
+        assert!(newest(&buf, &ClientId::new("other").unwrap(), 0).is_none());
+        buf[PREFIX + new.len() - 1] ^= 1;
+        assert!(matches!(
+            newest(&buf, &writer, 19),
+            Some(Message::Presence { seq: 20, .. })
+        ));
+        assert!(newest(&buf, &writer, 20).is_none());
+        assert!(newest(&buf[..SLOT + old.len() - 1], &writer, 0).is_none());
+    }
+
+    #[test]
+    fn slots_precede_publication_even_on_reconnect_and_grow_for_a_thousand_layers() {
+        use bae_model::{PrimPath, Time};
+        let tmp = tempfile::tempdir().unwrap();
+        let client = ClientId::new("writer").unwrap();
+        let path = tmp.path().join(PRESENCE).join("writer.live");
+        for seq in [2, 4] {
+            let mut link =
+                DirTransport::open(tmp.path(), client.clone(), DirConfig::default()).unwrap();
+            let front = link.start_live(Arc::new(|| {})).unwrap();
+            // We haven't even sent the first heartbeat yet.
+            let mut reader = open_log_to_read(&path).unwrap();
+            let mut stride = SLOT;
+            let mut buf = Vec::new();
+            read_slots(&mut reader, &mut buf, &mut stride).unwrap();
+            // The second link goes on with the file the first one grew.
+            assert_eq!(stride > SLOT, seq == 4);
+            assert!(newest(&buf, &client, 0).is_none());
+            let mut msg = sample(seq, "editor");
+            let Message::Presence {
+                state: Some(bytes), ..
+            } = &mut msg
+            else {
+                unreachable!()
+            };
+            let mut p: PresenceState = serde_json::from_slice(bytes).unwrap();
+            p.selection = (0..1000)
+                .map(|i| PrimPath::new(&format!("/comps/main/layers/selected_layer_{i}")).unwrap())
+                .collect();
+            p.playhead = Some(crate::Playhead {
+                comp: PrimPath::new("/comps/main").unwrap(),
+                time: Time::ZERO,
+            });
+            *bytes = serde_json::to_vec(&p).unwrap();
+            assert!(msg.encoded_len() > SLOT);
+            front.send(msg.clone()).unwrap();
+            let start = Instant::now();
+            loop {
+                read_slots(&mut reader, &mut buf, &mut stride).unwrap();
+                if let Some(got) = newest(&buf, &client, 0) {
+                    assert_eq!(got.encode(), msg.encode());
+                    assert!(stride > SLOT);
+                    break;
+                }
+                assert!(start.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // Even over the hard cap, keep the pointer and playhead.
+            let small = motion_record(&msg, SLOT).unwrap();
+            let Message::Presence {
+                state: Some(bytes), ..
+            } = Message::decode(next_record(&small).unwrap().0).unwrap()
+            else {
+                panic!()
+            };
+            let reduced: PresenceState = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(reduced.pointer, p.pointer);
+            assert_eq!(reduced.playhead, p.playhead);
+        }
+    }
+
+    #[cfg(feature = "test-nas")]
+    fn wait(mut ready: impl FnMut() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !ready() {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(feature = "test-nas")]
+    #[test]
+    fn reconnect_reuses_a_held_file_and_a_missing_file_never_blocks_the_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = ClientId::new("writer").unwrap();
+        let open = || {
+            let mut link =
+                DirTransport::open(tmp.path(), client.clone(), DirConfig::default()).unwrap();
+            let front = link.start_live(Arc::new(|| {})).unwrap();
+            (link, front)
+        };
+        let path = tmp.path().join(PRESENCE).join("writer.live");
+        let heartbeat = path.with_extension(PRESENCE_EXT);
+        let (link, front) = open();
+        let hold = test_fs::Reader::hold(&path);
+        let mut reader = open_log_to_read(&path).unwrap();
+        let mut buf = vec![0; SLOT * 2];
+        let mut read = || {
+            reader.rewind().unwrap();
+            reader.read_exact(&mut buf).unwrap();
+            newest(&buf, &client, 0)
+        };
+        for seq in [2, 4] {
+            front.send(sample(seq, "first")).unwrap();
+            wait(|| matches!(read(), Some(Message::Presence { seq: n, .. }) if n == seq));
+        }
+        drop(front);
+        drop(link);
+        assert!(path.exists());
+        let (link, front) = open();
+        assert!(read().is_none());
+        front.send(sample(6, "second")).unwrap();
+        wait(|| matches!(read(), Some(Message::Presence { seq: 6, .. })));
+        drop(reader);
+        drop(hold);
+        drop(front);
+        drop(link);
+        // Kept for whoever still has it open; see `moves`.
+        assert!(path.exists());
+        std::fs::remove_file(&path).unwrap();
+
+        // A name that is still delete-pending. Heartbeats and the
+        // connection remain usable. A later sample reenables preview.
+        let denied = test_fs::Reader::hold(&path);
+        let (_link, front) = open();
+        front.send(sample(8, "fallback")).unwrap();
+        let announced = |seq, ready| {
+            fs::read(&heartbeat).is_ok_and(|bytes| {
+            let (records, _) = parse_records(&bytes);
+            matches!(records.first().and_then(|p| Message::decode(p).ok()), Some(Message::Presence {seq:n, ..}) if n==seq)
+                && (records.last() == Some(&READY)) == ready
+        })
+        };
+        wait(|| announced(7, false));
+        assert!(!path.exists());
+        assert!(front.recv().is_none());
+        drop(denied);
+        front.send(sample(10, "fallback")).unwrap();
+        wait(|| announced(9, true));
+        assert!(matches!(
+            newest(&fs::read(path).unwrap(), &client, 0),
+            Some(Message::Presence { seq: 10, .. })
+        ));
+    }
+
+    #[cfg(feature = "test-nas")]
+    #[test]
+    fn sharing_conflict_on_heartbeat_does_not_block_motion_or_break_legacy_readers() {
+        let tmp = tempfile::tempdir().unwrap();
+        let writer = ClientId::new("writer").unwrap();
+        let mut t = DirTransport::open(tmp.path(), writer.clone(), DirConfig::default()).unwrap();
+        let front = t.start_live(Arc::new(|| {})).unwrap();
+        let dir = tmp.path().join(PRESENCE);
+        let heartbeat = dir.join("writer.presence");
+        let live = dir.join("writer.live");
+        front.send(sample(2, "initial")).unwrap();
+        wait(|| heartbeat.exists() && live.exists());
+        let first = fs::read(&heartbeat).unwrap();
+        let hold = test_fs::Reader::hold(&heartbeat);
+        let _open = test_fs::Reader::hold(&live);
+        let mut reader = open_log_to_read(&live).unwrap();
+        let mut buf = vec![0; 2 * SLOT];
+        let mut follow = |seq| {
+            wait(|| {
+                reader.rewind().unwrap();
+                reader.read_exact(&mut buf).unwrap();
+                matches!(newest(&buf, &writer, 0), Some(Message::Presence { seq: n, .. }) if n == seq)
+            });
+        };
+        follow(2);
+        for seq in [4, 8, 10, 16] {
+            front.send(sample(seq, "changed")).unwrap();
+            follow(seq);
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(fs::read(&heartbeat).unwrap(), first);
+        assert!(front.recv().is_none());
+        drop(hold);
+        front.send(sample(18, "available")).unwrap();
+        follow(18);
+        wait(|| fs::read(&heartbeat).is_ok_and(|b| b != first));
+        let mut legacy = DirTransport::open_read_only(
+            tmp.path(),
+            ClientId::new("legacy").unwrap(),
+            DirConfig::default(),
+        )
+        .unwrap();
+        legacy.poll_presence();
+        let Message::Presence {
+            seq: 17,
+            state: Some(bytes),
+            ..
+        } = legacy.inbox.pop_front().unwrap()
+        else {
+            panic!("missing heartbeat")
+        };
+        let state: PresenceState = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(state.name, "available");
+        assert!(state.pointer.is_none() && !state.extra.contains_key("preview"));
+        assert!(legacy.inbox.is_empty());
+        assert_eq!(reader.metadata().unwrap().len(), (2 * SLOT) as u64);
     }
 }

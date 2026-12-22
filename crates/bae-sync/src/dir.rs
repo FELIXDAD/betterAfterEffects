@@ -1083,7 +1083,15 @@ impl DirTransport {
         use notify::{RecursiveMode, Watcher};
         let wake = self.wake.clone();
         let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if res.is_ok() {
+            // The motion reader follows its own handles. A full directory
+            // scan on each cursor sample would swamp a network share.
+            if let Ok(event) = res
+                && (event.paths.is_empty()
+                    || event
+                        .paths
+                        .iter()
+                        .any(|p| p.extension().and_then(|s| s.to_str()) != Some(live::LIVE_EXT)))
+            {
                 wake.store(true, Ordering::Relaxed);
             }
         });
@@ -1324,16 +1332,19 @@ impl DirTransport {
         let Ok(entries) = fs::read_dir(&dir) else {
             return;
         };
-        let own = format!("{}.{PRESENCE_EXT}", self.client);
         let now = local_now();
         let mut named = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
-            let name = entry.file_name();
-            let Some(name) = name.to_str() else {
+            let Some(owner) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if name == own || path.extension().and_then(|e| e.to_str()) != Some(PRESENCE_EXT) {
+            let motion = match path.extension().and_then(|e| e.to_str()) {
+                Some(PRESENCE_EXT) => false,
+                Some(live::LIVE_EXT) if !self.is_read_only() => true,
+                _ => continue,
+            };
+            if owner.eq_ignore_ascii_case(self.client.as_str()) || ClientId::new(owner).is_err() {
                 continue;
             }
             let Ok(meta) = entry.metadata() else {
@@ -1341,9 +1352,6 @@ impl DirTransport {
             };
             let mtime = meta.modified().ok();
             let stamp = (meta.len(), mtime);
-            if self.presence_seen.get(&path) == Some(&stamp) {
-                continue;
-            }
             let age = mtime
                 .and_then(|m| now.duration_since(m).ok())
                 .unwrap_or_default();
@@ -1360,9 +1368,26 @@ impl DirTransport {
                         .is_some_and(|age| age > PRESENCE_GC)
                 });
                 if old {
-                    let _ = fs::remove_file(&path);
+                    // A reconnect creates its slots before the first heartbeat.
+                    // Never unlink them while their writer holds the client lock.
+                    let guard = self.lock_owner(owner);
+                    if !matches!(guard, OwnerLock::Busy) {
+                        if motion {
+                            if fs::metadata(path.with_extension(PRESENCE_EXT))
+                                .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+                            {
+                                let _ = fs::remove_file(&path);
+                            }
+                        } else if fs::remove_file(&path).is_ok() {
+                            self.presence_seen.remove(&path);
+                            let _ = fs::remove_file(path.with_extension(live::LIVE_EXT));
+                        }
+                    }
                     continue;
                 }
+            }
+            if motion || self.presence_seen.get(&path) == Some(&stamp) {
+                continue;
             }
             let Ok(bytes) = fs::read(&path) else {
                 continue;
@@ -1387,13 +1412,14 @@ impl DirTransport {
                     named.extend(versions.into_iter().map(|(doc, _)| (doc, owner.clone())));
                 }
                 if let Some(live) = &self.live
+                    && records.last() == Some(&live::READY)
                     && let Message::Presence {
                         seq,
                         state: Some(_),
                         ..
                     } = &msg
                 {
-                    live.peer(&path, *seq);
+                    live.peer(&path, client.clone(), *seq);
                 }
                 self.inbox.push_back(msg);
             }
@@ -1594,6 +1620,33 @@ impl DirTransport {
             self.deliver(msg);
         }
         Ok(())
+    }
+
+    /// Watch the logs `owner` wrote to last without waiting for the next scan:
+    /// they are dragging something, and where they let go of it is one record
+    /// after a while without any.
+    fn follow_logs(&self, owner: &ClientId) {
+        let Some(live) = &self.live else {
+            return;
+        };
+        let name = format!("{owner}.{LOG_EXT}");
+        let mut logs: Vec<_> = self
+            .sources
+            .iter()
+            .filter(|(path, s)| {
+                matches!(s.kind, SourceKind::Log)
+                    && s.generation.is_some()
+                    && path
+                        .file_name()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&name))
+            })
+            .collect();
+        logs.sort_by_key(|(_, s)| std::cmp::Reverse(s.seen.and_then(|(_, written)| written)));
+        for (path, s) in logs.into_iter().take(4) {
+            if let Ok(file) = open_log_to_read(path) {
+                live.log(path, file, s.offset);
+            }
+        }
     }
 
     /// Read this client's existing log for `doc` (left by an earlier session):
@@ -3058,6 +3111,9 @@ impl Transport for DirTransport {
     }
 
     fn recv(&mut self) -> Result<Option<Message>, SyncError> {
+        for owner in self.live.iter().flat_map(live::Live::dragging) {
+            self.follow_logs(&owner);
+        }
         if self.inbox.is_empty() {
             let now = Instant::now();
             // During continuous writes, give priority to the next append.
@@ -4125,6 +4181,61 @@ mod tests {
         std::iter::from_fn(|| t.recv().unwrap()).collect()
     }
 
+    /// What a drag ends with is one record in a log that was silent all the
+    /// while: it must not wait for the next scan of the folder.
+    #[test]
+    fn a_log_is_followed_again_once_its_owner_drags() {
+        let tmp = tempfile::tempdir().unwrap();
+        let b = blobs();
+        let mut a = transport(tmp.path(), "a", quick());
+        let sent = a.start_live(Arc::new(|| {})).unwrap();
+        let presence = |seq: u64, preview: bool| {
+            let mut state = crate::PresenceState::default();
+            if preview {
+                state.extra.insert("preview".into(), seq.into());
+            }
+            Message::Presence {
+                client: ClientId::new("a").unwrap(),
+                seq,
+                ttl_ms: 60_000,
+                state: serde_json::to_vec(&state).ok(),
+            }
+        };
+        a.send(updates(&b.v1, &b.snap1)).unwrap();
+        sent.send(presence(2, false)).unwrap();
+        let heartbeat = tmp.path().join(PRESENCE).join("a.presence");
+        let until = |what: &str, ready: &mut dyn FnMut() -> bool| {
+            let limit = Instant::now() + Duration::from_secs(5);
+            while !ready() {
+                assert!(Instant::now() < limit, "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        until("no heartbeat", &mut || heartbeat.exists());
+
+        // Scans once, when it opens.
+        let once = DirConfig {
+            poll_interval: Duration::from_secs(3600),
+            ..quick()
+        };
+        let mut r = transport(tmp.path(), "r", once);
+        let got = r.start_live(Arc::new(|| {})).unwrap();
+        drain(&mut r);
+        std::thread::sleep(Duration::from_millis(5300));
+        while got.recv().is_some() {}
+
+        sent.send(presence(4, true)).unwrap();
+        until("no preview", &mut || {
+            matches!(got.recv(), Some(Ok(Message::Presence { seq: 4, .. })))
+        });
+        drain(&mut r);
+        a.send(updates(&b.v2, &b.update)).unwrap();
+        until("the edit waits for a scan", &mut || {
+            assert!(drain(&mut r).is_empty(), "not by a scan");
+            matches!(got.recv(), Some(Ok(Message::Updates { .. })))
+        });
+    }
+
     fn summary_of(path: &Path) -> LogSummary {
         summarize(&fs::read(path).unwrap(), &root(), (0, None))
     }
@@ -4479,7 +4590,7 @@ mod tests {
         const SHARE_ALL: u32 = 0x1 | 0x2 | 0x4;
         // Open like that program, and close again after a moment.
         fn hold(path: &Path, share: u32) -> std::thread::JoinHandle<()> {
-            let f = OpenOptions::new()
+            let f = std::fs::OpenOptions::new()
                 .read(true)
                 .share_mode(share)
                 .open(path)
@@ -4542,7 +4653,7 @@ mod tests {
         drain(&mut t);
         t.send(updates(&b.v1, &b.snap1)).unwrap();
         let path = t.log_path(&root());
-        let held = OpenOptions::new()
+        let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(0x1)
             .open(&path)
@@ -4876,20 +4987,39 @@ mod tests {
         let mut t = transport(tmp.path(), "a", quick());
         drain(&mut t);
         let heartbeat = tmp.path().join(PRESENCE).join("r.presence");
+        let motion = heartbeat.with_extension("live");
+        let orphan = heartbeat.with_file_name("orphan.live");
+        let fresh = heartbeat.with_file_name("fresh.live");
+        let active = heartbeat.with_file_name("active.live");
+        let active_link = transport(tmp.path(), "active", quick());
+        for path in [&motion, &orphan, &fresh, &active] {
+            fs::write(path, b"slots").unwrap();
+        }
         fs::write(&heartbeat, b"written just now").unwrap();
         seam::set_clock_ahead(Duration::from_secs(2 * 24 * 3600));
         drain(&mut t);
-        assert!(heartbeat.exists());
+        assert!(heartbeat.exists() && motion.exists() && orphan.exists());
         // One that is a day old on the server's clock too goes.
-        File::options()
-            .write(true)
-            .open(&heartbeat)
-            .unwrap()
-            .set_modified(SystemTime::now() - Duration::from_secs(25 * 3600))
-            .unwrap();
+        for path in [&heartbeat, &orphan, &active] {
+            File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(25 * 3600))
+                .unwrap();
+        }
+        let mut reader =
+            DirTransport::open_read_only(tmp.path(), ClientId::new("reader").unwrap(), quick())
+                .unwrap();
+        drain(&mut reader);
+        assert!(heartbeat.exists() && motion.exists() && orphan.exists());
         drain(&mut t);
         seam::set_clock_ahead(Duration::ZERO);
-        assert!(!heartbeat.exists());
+        assert!(!heartbeat.exists() && !motion.exists() && !orphan.exists());
+        assert!(fresh.exists() && active.exists());
+        drop(active_link);
+        drain(&mut t);
+        assert!(!active.exists());
     }
 
     /// Two cleaners in one pass each, interleaved: b's whole pass runs while a

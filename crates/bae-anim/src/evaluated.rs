@@ -116,6 +116,8 @@ pub struct EvaluatedLayer {
     pub text_path: Option<TextPathOptions>,
     /// Text layers: More Options > Fill & Stroke.
     pub text_fill_and_stroke: bae_model::FillAndStroke,
+    /// Text layers: what the animators turn characters around.
+    pub text_anchor: TextAnchor,
     pub camera: Option<CameraState>,
     pub light: Option<LightState>,
     /// 3D layers' Material Options.
@@ -618,4 +620,12 @@ pub struct AttrError {
     /// The expression line it happened on (AE names it in the error banner).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<u32>,
+}
+
+/// A text layer's More Options > Anchor Point Grouping and Grouping Alignment
+/// (percent) at one time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct TextAnchor {
+    pub grouping: bae_model::AnchorGrouping,
+    pub alignment: [f64; 2],
 }

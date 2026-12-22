@@ -8,6 +8,8 @@ use bae_anim::EvaluatedEffect;
 use bae_gpu::{GpuContext, ViewportTextureRegistry, WarmUp};
 use bae_model::{PrimPath, Time, Value};
 use bae_motion::query;
+use bae_ui::dialog;
+use bae_ui::form;
 use bae_ui::{Panel, PanelContext, PanelKind, tr};
 use bae_vision::{FillMethod, FillSettings};
 use std::sync::{Arc, Mutex};
@@ -88,11 +90,20 @@ const UNUSED_FILLS: &str = "Detected @0 of unused Content-Aware Fill footage.\n\
 /// Fill footage items no layer uses and the files of each.
 type UnusedFills = Vec<(PrimPath, Vec<std::path::PathBuf>)>;
 
+/// Lighting Correction's strength; AE starts with Strong.
+struct Strength(usize);
+impl Default for Strength {
+    fn default() -> Self {
+        Self(2)
+    }
+}
 #[derive(Default)]
 struct FillPanel {
     eval: common::EvalCache,
     method: usize,
-    lighting: usize,
+    /// Lighting Correction, and its strength (Subtle, Moderate, Strong).
+    light: bool,
+    lighting: Strength,
     range: usize,
     message: String,
     /// Delete Unused Fill Footage asks first.
@@ -138,7 +149,7 @@ impl FillPanel {
     /// AE's Delete Unused Fill Footage question; Delete removes the items
     /// (one undo step) and then their files.
     fn confirm_ui(&mut self, ui: &egui::Ui, cx: &mut PanelContext<'_>) {
-        use bae_ui::dialog::{self, Outcome};
+        use bae_ui::dialog::Outcome;
         let Some(unused) = &self.confirm else { return };
         let files: Vec<_> = unused.iter().flat_map(|(_, f)| f).collect();
         let bytes: u64 = files
@@ -204,20 +215,18 @@ const RANGE_TIP: &str =
 const REFERENCE_TIP: &str =
     "Open an editable still image for Content-Aware Fill to refer to when creating content.";
 const GENERATE_TIP: &str = "Generate an image sequence to replace the fill target.";
-fn choice(ui: &mut egui::Ui, label: &str, tip: Option<&str>, value: &mut usize, options: &[&str]) {
-    let row = ui.horizontal(|ui| {
-        ui.label(tr(label));
-        egui::ComboBox::from_id_salt(label)
-            .selected_text(tr(options[*value]))
-            .show_ui(ui, |ui| {
-                for (i, name) in options.iter().enumerate() {
-                    ui.selectable_value(value, i, tr(name));
-                }
-            });
-    });
-    if let Some(tip) = tip {
-        row.response.on_hover_text(tr(tip));
-    }
+/// A dropdown across the panel's column.
+fn choice(ui: &mut egui::Ui, id: &str, value: &mut usize, options: &[&str], width: f32) {
+    let names: Vec<&str> = options.iter().map(|o| tr(o)).collect();
+    bae_ui::widgets::dropdown(ui, id, value, &names, width);
+}
+/// The Fill Target's black box across the column (AE: 158 by 88).
+fn target_area(ui: &mut egui::Ui) -> egui::Rect {
+    let width = ui.available_width();
+    let size = egui::vec2(width, (width * 9. / 16.).round());
+    let (area, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    ui.painter().rect_filled(area, 0., egui::Color32::BLACK);
+    area
 }
 impl FillPanel {
     fn preview(
@@ -230,9 +239,7 @@ impl FillPanel {
     ) {
         let session = common::session(cx.resources);
         let time = session.lock().time(&comp.path);
-        let (area, _) =
-            ui.allocate_exact_size(egui::vec2(ui.available_width(), 80.), egui::Sense::hover());
-        ui.painter().rect_filled(area, 0., egui::Color32::BLACK);
+        let area = target_area(ui);
         let Some(preview) = cx.resources.get::<Arc<TargetPreview>>() else {
             return;
         };
@@ -307,11 +314,10 @@ impl Panel for FillPanel {
             (query::owning_comp(cx.stage, &layer) == Some(comp.path.clone()))
                 .then_some((layer, comp))
         });
-        const EXPANSION: &str = "vision:fill_expansion";
         let drag_id = ui
             .id()
             .with((EXPANSION, source.as_ref().map(|(layer, _)| layer)));
-        let mut expansion = ui
+        let expansion = ui
             .data(|d| d.get_temp::<f64>(drag_id))
             .or_else(|| {
                 let (layer, comp) = source.as_ref()?;
@@ -326,12 +332,35 @@ impl Panel for FillPanel {
                 .as_f64()
             })
             .unwrap_or_default();
-        ui.label(tr("Fill Target"))
-            .on_hover_text(tr(FILL_TARGET_TIP));
+        form::column(ui, 164.0, |ui, width| {
+            self.controls(ui, cx, width, source, expansion, drag_id);
+        });
+    }
+}
+const EXPANSION: &str = "vision:fill_expansion";
+impl FillPanel {
+    fn controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        cx: &mut PanelContext<'_>,
+        width: f32,
+        source: Option<(PrimPath, query::CompInfo)>,
+        mut expansion: f64,
+        drag_id: egui::Id,
+    ) {
+        let session = common::session(cx.resources);
+        form::heading(ui, tr("Fill Target")).on_hover_text(tr(FILL_TARGET_TIP));
         if let Some((layer, comp)) = &source {
             self.preview(ui, cx, layer, comp, expansion as u32);
         } else {
-            ui.label(tr("Select a layer to fill."));
+            let area = target_area(ui);
+            ui.painter().text(
+                area.center(),
+                egui::Align2::CENTER_CENTER,
+                tr("Select a layer to fill."),
+                bae_ui::theme::body(),
+                bae_ui::widgets::DISABLED_INK,
+            );
         }
         // The fill runs on whether this panel is shown or not; its layer is
         // added when it ends.
@@ -344,71 +373,92 @@ impl Panel for FillPanel {
             Some(Status::Running { done, frames }) => Some((done, frames)),
             _ => None,
         };
-        ui.add_enabled_ui(running.is_none(), |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tr("Alpha Expansion"))
-                    .on_hover_text(tr(ALPHA_EXPANSION_TIP));
-                let response = ui
-                    .add_enabled(
-                        source.is_some(),
-                        bae_ui::widgets::HotNumber::new(&mut expansion)
-                            .range(0.0..=64.0)
-                            .decimals(0)
-                            .speed(1.0)
-                            .suffix(" px")
-                            .label(tr("Alpha Expansion")),
-                    )
-                    .on_hover_text(tr(ALPHA_EXPANSION_TIP));
+        dialog::enabled_ui(ui, running.is_none(), |ui| {
+            dialog::enabled_ui(ui, source.is_some(), |ui| {
+                // The value at the column's end, the slider under both.
+                let row = ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    ui.label(tr("Alpha Expansion"))
+                        .on_hover_text(tr(ALPHA_EXPANSION_TIP));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add(
+                            bae_ui::widgets::HotNumber::new(&mut expansion)
+                                .range(0.0..=64.0)
+                                .decimals(0)
+                                .speed(1.0)
+                                .label(tr("Alpha Expansion")),
+                        )
+                        .on_hover_text(tr(ALPHA_EXPANSION_TIP))
+                    })
+                    .inner
+                });
+                let (line, _) =
+                    ui.allocate_exact_size(egui::vec2(width, 14.0), egui::Sense::hover());
+                let slider = bae_ui::widgets::ae_slider(
+                    ui,
+                    line,
+                    &mut expansion,
+                    0.0..=64.0,
+                    tr("Alpha Expansion"),
+                );
+                let pressed = slider.is_pointer_button_down_on();
+                let response = row.inner.union(slider);
                 if let Some((layer, comp)) = &source {
                     let time = session.lock().time(&comp.path);
                     let v = Value::Int(expansion.round() as i64);
-                    let edit = if response.drag_stopped() {
-                        ui.data_mut(|d| d.remove::<f64>(drag_id));
-                        common::Edit::Commit(v)
-                    } else if response.dragged() {
+                    let live = response.dragged() || pressed;
+                    let was_live = ui.data(|d| d.get_temp::<f64>(drag_id)).is_some();
+                    let edit = if live {
                         ui.data_mut(|d| d.insert_temp(drag_id, expansion));
                         common::Edit::Live(v)
+                    } else if was_live {
+                        ui.data_mut(|d| d.remove::<f64>(drag_id));
+                        common::Edit::Commit(v)
                     } else if response.changed() {
                         common::Edit::Commit(v)
                     } else {
                         common::Edit::None
                     };
                     common::apply_edit(cx, &session, layer, EXPANSION, time, edit);
-                    if response.dragged() {
+                    if live {
                         ui.ctx().request_repaint();
                     }
                 }
             });
-            choice(
-                ui,
-                "Fill Method",
-                Some(FILL_METHOD_TIP),
-                &mut self.method,
-                &["Object", "Surface", "Edge Blend"],
-            );
-            ui.add_enabled_ui(self.method == 0, |ui| {
-                choice(
-                    ui,
-                    "Lighting Correction",
-                    None,
-                    &mut self.lighting,
-                    &["None", "Subtle", "Moderate", "Strong"],
-                )
+            form::heading(ui, tr("Fill Method")).on_hover_text(tr(FILL_METHOD_TIP));
+            let methods = ["Object", "Surface", "Edge Blend"];
+            choice(ui, "fill_method", &mut self.method, &methods, width);
+            dialog::enabled_ui(ui, self.method == 0, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().interact_size.y = 18.0;
+                    bae_ui::widgets::checkbox(ui, &mut self.light, tr("Lighting Correction"));
+                });
+                dialog::enabled_ui(ui, self.light, |ui| {
+                    ui.horizontal(|ui| {
+                        // Under the checkbox's text.
+                        ui.add_space(18.0);
+                        let strengths = ["Subtle", "Moderate", "Strong"];
+                        choice(
+                            ui,
+                            "lighting",
+                            &mut self.lighting.0,
+                            &strengths,
+                            width - 22.0,
+                        );
+                    });
+                });
             });
             // AE's Content-Aware Fill panel words these differently from the
             // timeline's shared "Work Area"/"Entire Duration" strings.
             let zh = bae_ui::i18n::lang() == bae_ui::i18n::Lang::Zh;
-            choice(
-                ui,
-                "Range",
-                Some(RANGE_TIP),
-                &mut self.range,
-                if zh {
-                    &["工作区", "整体持续时间"]
-                } else {
-                    &["Work Area", "Entire Duration"]
-                },
-            );
+            form::heading(ui, tr("Range")).on_hover_text(tr(RANGE_TIP));
+            let ranges = if zh {
+                ["工作区", "整体持续时间"]
+            } else {
+                ["Work Area", "Entire Duration"]
+            };
+            choice(ui, "fill_range", &mut self.range, &ranges, width);
+            ui.add_space(4.0);
             let settings = FillSettings {
                 method: [
                     FillMethod::Object,
@@ -416,17 +466,17 @@ impl Panel for FillPanel {
                     FillMethod::EdgeBlend,
                 ][self.method],
                 expansion: expansion.round() as u32,
-                lighting: [0., 0.33, 0.66, 1.][self.lighting],
+                lighting: if self.light {
+                    [0.33, 0.66, 1.][self.lighting.0]
+                } else {
+                    0.
+                },
                 whole_frame: false,
             };
             // The current frame filled, as a still layer above the target
             // that later fills follow (AE opens it in Photoshop to touch up;
             // here it is painted on in the Layer panel).
-            if ui
-                .add_enabled(
-                    source.is_some(),
-                    egui::Button::new(tr("Create Reference Frame")),
-                )
+            if form::button_enabled(ui, source.is_some(), tr("Create Reference Frame"), width)
                 .on_hover_text(tr(REFERENCE_TIP))
                 .clicked()
                 && let Some((layer, comp)) = source.clone()
@@ -451,11 +501,7 @@ impl Panel for FillPanel {
                     self.message = e;
                 }
             }
-            if ui
-                .add_enabled(
-                    source.is_some(),
-                    egui::Button::new(tr("Generate Fill Layer")),
-                )
+            if form::button_enabled(ui, source.is_some(), tr("Generate Fill Layer"), width)
                 .on_hover_text(tr(GENERATE_TIP))
                 .clicked()
                 && let Some((layer, comp)) = source.clone()
@@ -486,7 +532,7 @@ impl Panel for FillPanel {
                 egui::ProgressBar::new(done as f32 / frames as f32)
                     .text(format!("{done} / {frames}")),
             );
-            if ui.button(tr("Cancel")).clicked() {
+            if form::button(ui, tr("Cancel"), width).clicked() {
                 jobs.cancel(layer);
             }
         }

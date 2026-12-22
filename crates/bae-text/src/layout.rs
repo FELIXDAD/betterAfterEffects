@@ -237,6 +237,11 @@ pub struct TextChar {
     pub origin: Point,
     /// Advance to the next character, including tracking, in layer pixels.
     pub advance: f64,
+    /// The tracking in `advance`.
+    pub tracking: f64,
+    /// Half the font size and half the height of the font's capitals, at the
+    /// vertical scale: AE's unit of Grouping Alignment up and down.
+    pub rise: f64,
     pub kind: CharKind,
 }
 
@@ -841,6 +846,16 @@ fn box_ascender(
     run: &parley::layout::Run<'_, impl parley::Brush>,
     nominal_size: f64,
 ) -> Option<f64> {
+    letter_height(run, 'd', nominal_size)
+}
+
+/// The height of `letter` in the font of `run` at `nominal_size`; the font's
+/// ascent when it has no such letter.
+fn letter_height(
+    run: &parley::layout::Run<'_, impl parley::Brush>,
+    letter: char,
+    nominal_size: f64,
+) -> Option<f64> {
     let data = run.font();
     let font = skrifa::FontRef::from_index(data.data.as_ref(), data.index).ok()?;
     let coords: Vec<_> = run
@@ -852,7 +867,7 @@ fn box_ascender(
     let size = Size::new(nominal_size as f32);
     let height = font
         .charmap()
-        .map('d')
+        .map(letter)
         .and_then(|id| font.glyph_metrics(size, location).bounds(id))
         .map_or_else(
             || font.metrics(size, location).ascent,
@@ -1223,6 +1238,11 @@ fn shape_paragraph(
                         + synthesis.skew().unwrap_or(0.),
                     glyphs: Vec::new(),
                 };
+                let nominal = size(style);
+                let capitals = letter_height(&run, 'H', nominal).unwrap_or(nominal);
+                let rise =
+                    (nominal + capitals) / 2.0 * (style.vertical_scale / 100.).clamp(0.01, 100.);
+                let tracking = nominal * style.tracking / 1000. * h_scale(style);
                 while let Some(cluster) =
                     clusters.next_if(|c| std::ptr::eq(style, line_style(c.text_range().start)))
                 {
@@ -1267,6 +1287,8 @@ fn shape_paragraph(
                         word,
                         origin,
                         advance: f64::from(cluster.advance()),
+                        tracking,
+                        rise,
                         kind,
                     });
                 }

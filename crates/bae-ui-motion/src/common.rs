@@ -287,6 +287,8 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
         "text:first_margin" => "First Margin",
         "text:last_margin" => "Last Margin",
         "text:fill_and_stroke" => "Fill & Stroke",
+        "text:anchor_grouping" => "Anchor Point Grouping",
+        "text:grouping_alignment" => "Grouping Alignment",
         // Text animators (AE: Animator N > Range Selector N, properties).
         "animator:anchor_point" => "Anchor Point",
         "animator:position" => "Position",
@@ -478,8 +480,13 @@ pub(crate) fn attr_label(prim_type: Option<&PrimType>, attr: &str, three_d: bool
 /// Unit drawn after a value.
 fn suffix(attr: &str) -> &'static str {
     match attr {
-        "transform:scale" | "transform:opacity" | "opacity" | "roundness" | "inner_roundness"
-        | "outer_roundness" => "%",
+        "transform:scale"
+        | "transform:opacity"
+        | "opacity"
+        | "roundness"
+        | "inner_roundness"
+        | "outer_roundness"
+        | "text:grouping_alignment" => "%",
         "transform:rotation"
         | "transform:rotation_x"
         | "transform:rotation_y"

@@ -79,7 +79,15 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "{n} file(s) ({size}) will be packaged.",
         "将打包 {n} 个文件 ({size})。",
     ),
-    (DETERMINING, "正在确定要打包的内容..."),
+    (
+        "{n} file(s) (about {size}) will be packaged.",
+        "将打包 {n} 个文件（约 {size}）。",
+    ),
+    (
+        super::NO_HISTORY,
+        "不包含编辑历史，也不包含这台电脑上的文件夹路径。",
+    ),
+    (DETERMINING, "正在计算要打包的文件和大小..."),
     ("Package...", "打包..."),
     ("Packaging “{file}” ({n})...", "正在打包“{file}”({n})..."),
     ("Reveal in Finder when finished", "完成时在 Finder 中显示"),
@@ -111,6 +119,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
 struct Summary {
     files: u64,
     bytes: u64,
+    /// `bytes` is an estimate: movies are trimmed only when packaged.
+    about: bool,
     missing: usize,
     missing_fonts: usize,
 }
@@ -353,8 +363,13 @@ impl PackageProjectDialog {
             ui.add_space(6.0);
             match &self.summary {
                 Some(Ok(s)) => {
+                    let text = if s.about {
+                        "{n} file(s) (about {size}) will be packaged."
+                    } else {
+                        "{n} file(s) ({size}) will be packaged."
+                    };
                     ui.label(
-                        tr("{n} file(s) ({size}) will be packaged.")
+                        tr(text)
                             .replace("{n}", &s.files.to_string())
                             .replace("{size}", &crate::project::format_bytes(s.bytes)),
                     );
@@ -376,6 +391,7 @@ impl PackageProjectDialog {
                 }
                 None => {}
             }
+            super::no_history_note(ui);
             ui.add_space(6.0);
             let reveal = if cfg!(windows) {
                 "Reveal in Explorer when finished"
@@ -589,7 +605,8 @@ fn spawn(stage: &Stage, location: Option<PathBuf>, ui: egui::Context) -> Arc<Wor
 fn summary(report: &PackageReport) -> Summary {
     Summary {
         files: report.stats.files,
-        bytes: report.stats.asset_bytes,
+        bytes: report.stats.expected_bytes,
+        about: report.stats.expected_bytes != report.stats.asset_bytes,
         missing: report.stats.missing,
         missing_fonts: report.missing_fonts().count(),
     }

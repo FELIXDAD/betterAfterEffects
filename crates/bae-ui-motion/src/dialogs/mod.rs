@@ -349,6 +349,19 @@ pub(crate) fn open(resources: &Resources, dialog: Dialog) {
     }
 }
 
+/// Packing for somebody else ([`bae_model::Stage::without_history`]).
+pub(crate) const NO_HISTORY: &str =
+    "Without the edit history, and without the folder paths of this computer.";
+
+/// [`NO_HISTORY`], in a dialog that packs the project.
+pub(crate) fn no_history_note(ui: &mut egui::Ui) {
+    ui.label(
+        egui::RichText::new(bae_ui::tr(NO_HISTORY))
+            .small()
+            .color(bae_ui::theme::color::TEXT_DIM),
+    );
+}
+
 /// Show an alert (AE's error dialogs): `message` and OK. Waits for the open
 /// dialog to close first when one is open.
 pub(crate) fn alert(cx: &PanelContext<'_>, title: &str, message: String) {

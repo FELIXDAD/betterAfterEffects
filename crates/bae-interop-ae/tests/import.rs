@@ -2143,8 +2143,7 @@ fn every_comp_and_layer_setting_exports_without_a_report() {
             "mesh:invert_slice",
             "mesh:shape",
             "mesh:slice_caps",
-            "mesh:top_cap",
-            "text:per_char_3d"
+            "mesh:top_cap"
         ],
         "{:#?}",
         doc.report.unsupported
@@ -3186,4 +3185,38 @@ fn motion_trackers_import_and_round_trip() {
     let confidence = bae_anim::evaluate_attribute(&r.stage, point, "confidence", at).unwrap();
     assert!((confidence.as_f64().unwrap() - 88.846_153).abs() < 1e-3);
     assert_fresh_aep_round_trip("t38");
+}
+
+/// build_t39.jsx: a text layer's Anchor Point Grouping and Grouping
+/// Alignment, plain, keyed and by an expression, and a layer's Per-character
+/// 3D. Nothing is reported, the values are AE's, and BAE's `.aep` brings them
+/// back.
+#[test]
+fn text_anchor_grouping_imports_and_round_trips() {
+    use bae_model::AnchorGrouping::{All, Character, Line, Word};
+    let mut r = Run::new();
+    let report = import_aep(&mut r, "t39");
+    assert_eq!(report.of(EntryKind::Property).count(), 0, "{report:#?}");
+    let at = |t: f64| {
+        let time = Time::from_seconds(t);
+        bae_anim::evaluate_comp(&r.stage, &report.comps[0], time).unwrap()
+    };
+    let (first, later) = (at(0.0), at(0.6));
+    for (name, grouping, start, end) in [
+        ("expr", All, [10.0, 0.0], [10.0, 30.0]),
+        ("keys", Word, [0.0, -50.0], [60.0, 10.0]),
+        ("line", Line, [25.0, -75.0], [25.0, -75.0]),
+        ("plain", Character, [0.0, 0.0], [0.0, 0.0]),
+    ] {
+        for (comp, want) in [(&first, start), (&later, end)] {
+            assert!(comp.errors.is_empty(), "{:?}", comp.errors);
+            let layer = comp.layers.iter().find(|l| l.path.name() == name).unwrap();
+            assert_eq!(layer.text_anchor.grouping, grouping, "{name}");
+            assert_eq!(layer.switches.per_char_3d, name == "expr", "{name}");
+            let got = layer.text_anchor.alignment;
+            let close = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-3);
+            assert!(close, "{name}: {got:?}, AE {want:?}");
+        }
+    }
+    assert_fresh_aep_round_trip("t39");
 }
