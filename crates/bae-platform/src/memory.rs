@@ -10,6 +10,41 @@ pub fn total_bytes() -> Option<u64> {
 
 pub use platform::{available_bytes, resident_bytes, under_pressure};
 
+/// Minimum headroom shared by previews and movie decoders. Only a
+/// user-selected reserve overrides the machine-size rule.
+pub fn reserve(installed: Option<u64>, requested: u64) -> u64 {
+    (2 << 30)
+        .max(installed.unwrap_or_default().div_ceil(8))
+        .max(requested)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pressure {
+    Normal,
+    Warning,
+    Critical,
+}
+
+/// On macOS the kernel accounts for reclaimable and compressed memory.
+/// On Windows the available figure also accounts for the commit limit.
+pub fn pressure(available: Option<u64>, reserve: u64) -> Pressure {
+    #[cfg(target_os = "macos")]
+    let level = platform::pressure_level();
+    #[cfg(not(target_os = "macos"))]
+    let level = 0;
+    classify(available, reserve, level, cfg!(windows))
+}
+
+fn classify(available: Option<u64>, reserve: u64, level: i32, windows: bool) -> Pressure {
+    if level >= 4 || (windows && available.is_some_and(|n| n < 512 << 20)) {
+        Pressure::Critical
+    } else if level >= 2 || available.is_some_and(|n| n < reserve.div_ceil(2)) {
+        Pressure::Warning
+    } else {
+        Pressure::Normal
+    }
+}
+
 /// Memory set aside for BAE's helper processes, the AE plug-ins' runners
 /// rendering frames ahead (bae-aex): their share of the machine, and what
 /// they hold of it now. The RAM preview counts the part of the share they
@@ -154,6 +189,10 @@ mod platform {
     /// is at warning (2) or critical (4), as Activity Monitor's graph turns
     /// yellow or red.
     pub fn under_pressure() -> bool {
+        pressure_level() >= 2
+    }
+
+    pub(super) fn pressure_level() -> i32 {
         let mut level: libc::c_int = 0;
         let mut size = size_of::<libc::c_int>();
         // SAFETY: the level is an int and both output pointers are valid.
@@ -166,7 +205,7 @@ mod platform {
                 0,
             )
         };
-        result == 0 && level >= 2
+        if result == 0 { level } else { 0 }
     }
 
     /// Current resident working set of the BAE process.
@@ -229,6 +268,23 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn preview_reserve_and_pressure_thresholds() {
+        use super::{Pressure::*, classify, reserve};
+        let gib = 1 << 30;
+        for (total, kept) in [(8, 2), (16, 2), (32, 4), (64, 8), (128, 16)] {
+            let limit = reserve(Some(total * gib), 0);
+            assert_eq!(limit, kept * gib);
+            assert_eq!(classify(Some(limit / 2), limit, 0, true), Normal);
+            assert_eq!(classify(Some(limit / 2 - 1), limit, 0, true), Warning);
+        }
+        assert_eq!(reserve(Some(16 * gib), 6 * gib), 6 * gib);
+        assert_eq!(classify(Some(gib / 2), 2 * gib, 0, true), Warning);
+        assert_eq!(classify(Some(gib / 2 - 1), 2 * gib, 0, true), Critical);
+        assert_eq!(classify(Some(6 * gib), 2 * gib, 2, false), Warning);
+        assert_eq!(classify(Some(6 * gib), 2 * gib, 4, false), Critical);
+    }
+
     #[test]
     fn available_memory_is_some_of_the_installed_memory() {
         let total = super::total_bytes().unwrap();

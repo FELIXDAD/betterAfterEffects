@@ -12,7 +12,6 @@ use rustc_hash::FxHashMap;
 use crate::geom::IRect;
 use crate::gpu::{BlendKind, DrawData, Variant, flags};
 use crate::graph::{CompositeNode, NodeId};
-use crate::light::CasterPixels;
 use crate::source::{GpuImage, ImageAlpha};
 
 /// Texels between atlas entries (bilinear lookups stay inside their entry).
@@ -34,10 +33,8 @@ pub(crate) fn casters(c: &CompositeNode, skipped: impl Fn(NodeId) -> bool) -> Ve
         else {
             continue;
         };
-        for caster in lighting.casters.iter() {
-            if let CasterPixels::Image(id) = caster.pixels
-                && !ids.contains(&id)
-            {
+        for id in lighting.caster_images() {
+            if !ids.contains(&id) {
                 ids.push(id);
             }
         }

@@ -120,6 +120,74 @@ pub(crate) fn timecode_field(
     resp
 }
 
+/// A text field `width` pt wide and [`dialog::CONTROL_H`] high.
+pub(crate) fn boxed(text: &mut String, width: f32) -> TextEdit<'_> {
+    TextEdit::singleline(text)
+        .desired_width(width)
+        .margin(vec2(8.0, 5.0))
+        .text_color(color::TEXT_STRONG)
+}
+
+/// A timecode typed in a text field (AE's Composition Settings): the text
+/// counts when the field is left or Enter is pressed, and what is no timecode
+/// brings the old one back. Entering the field selects all of it.
+pub(crate) fn timecode_edit(
+    ui: &mut Ui,
+    id: Id,
+    frames: &mut i64,
+    fps: f64,
+    drop_frame: bool,
+    range: (i64, i64),
+    label: &str,
+) -> Response {
+    #[derive(Clone, Default)]
+    struct Editing {
+        text: Option<String>,
+        /// Select all once the button that entered the field is up.
+        select: bool,
+    }
+    let mut state: Editing = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    let format = TimeFormat::timecode_drop(fps, drop_frame);
+    let mut text = state.text.take().unwrap_or_else(|| format.format(*frames));
+    let mut resp = ui
+        .add(boxed(&mut text, 80.0).id(id.with("edit")))
+        .labeled(egui::WidgetType::TextEdit, label);
+    if resp.gained_focus() {
+        state.select = true;
+    }
+    if state.select && !ui.input(|i| i.pointer.any_down()) {
+        state.select = false;
+        select_all(ui, resp.id, &text);
+    }
+    if resp.has_focus() {
+        state.text = Some(text);
+    } else if resp.lost_focus() {
+        state = Editing::default();
+        let escaped = ui.input(|i| i.key_pressed(Key::Escape));
+        if let Some(v) = format.parse(&text).filter(|_| !escaped) {
+            let v = v.clamp(range.0, range.1);
+            if v != *frames {
+                *frames = v;
+                resp.mark_changed();
+            }
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, state));
+    resp
+}
+
+/// Selects all of `text` in the text edit `id`.
+fn select_all(ui: &Ui, id: Id, text: &str) {
+    if let Some(mut state) = TextEdit::load_state(ui.ctx(), id) {
+        let all = egui::text::CCursorRange::two(
+            egui::text::CCursor::new(0),
+            egui::text::CCursor::new(text.chars().count()),
+        );
+        state.cursor.set_char_range(Some(all));
+        state.store(ui.ctx(), id);
+    }
+}
+
 /// A hot number with a unit label after it ("1920 px").
 pub(crate) fn number(
     ui: &mut Ui,
@@ -218,7 +286,8 @@ pub(crate) fn preview_and_buttons(ui: &mut Ui, preview: &mut bool, ok_enabled: b
 
 /// A dialog's name field. The first time it is drawn it takes the focus with
 /// its text selected, so typing replaces the default name (AE); `focused`
-/// remembers that this happened.
+/// remembers that this happened. The field is [`boxed`] in a dialog with high
+/// controls (`interact_size`).
 pub(crate) fn name_field(
     ui: &mut Ui,
     id: Id,
@@ -227,26 +296,19 @@ pub(crate) fn name_field(
     label: &str,
     focused: &mut bool,
 ) -> Response {
+    let edit = if ui.spacing().interact_size.y < dialog::CONTROL_H {
+        TextEdit::singleline(name)
+            .desired_width(width)
+            .text_color(color::TEXT_STRONG)
+    } else {
+        boxed(name, width)
+    };
     let r = ui
-        .add(
-            TextEdit::singleline(name)
-                .id(id)
-                .desired_width(width)
-                .text_color(color::TEXT_STRONG),
-        )
+        .add(edit.id(id))
         .labeled(egui::WidgetType::TextEdit, label);
     if !*focused {
         r.request_focus();
-        if let Some(mut state) = TextEdit::load_state(ui.ctx(), r.id) {
-            let end = egui::text::CCursor::new(name.chars().count());
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::two(
-                    egui::text::CCursor::new(0),
-                    end,
-                )));
-            state.store(ui.ctx(), r.id);
-        }
+        select_all(ui, r.id, name);
         *focused = true;
     }
     r

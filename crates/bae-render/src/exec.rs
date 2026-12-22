@@ -832,14 +832,7 @@ pub(crate) fn execute(
                     let reuse: Vec<Option<(GpuImage, u32)>> =
                         map.slot_keys.iter().map(|k| shadow_maps.slot(*k)).collect();
                     let draw: Vec<bool> = reuse.iter().map(Option::is_none).collect();
-                    let casters: Vec<NodeId> = l
-                        .casters
-                        .iter()
-                        .filter_map(|c| match c.pixels {
-                            crate::light::CasterPixels::Image(id) => Some(id),
-                            crate::light::CasterPixels::Solid(_) => None,
-                        })
-                        .collect();
+                    let casters: Vec<NodeId> = l.caster_images().collect();
                     let atlas = if casters.is_empty() || !draw.contains(&true) {
                         None
                     } else {
@@ -1229,14 +1222,8 @@ fn part_readers(graph: &RenderGraph) -> Vec<bool> {
                     whole(o.mesh);
                 }
                 if let Some(lighting) = &op.lighting {
-                    if let Some(map) = lighting.shadow_map {
-                        whole(map);
-                    }
-                    for caster in lighting.casters.iter() {
-                        if let crate::light::CasterPixels::Image(id) = caster.pixels {
-                            whole(id);
-                        }
-                    }
+                    lighting.shadow_map.into_iter().for_each(&mut whole);
+                    lighting.caster_images().for_each(whole);
                 }
             }
         } else {
@@ -1326,7 +1313,7 @@ fn schedule(graph: &RenderGraph) -> Vec<usize> {
     let mut level = vec![0u32; graph.nodes.len()];
     for (index, node) in graph.nodes.iter().enumerate() {
         let mut deepest = None;
-        each_dependency(&node.kind, |id| {
+        node.kind.for_each_input(|id| {
             deepest = deepest.max(Some(level[id.index()]));
         });
         level[index] = deepest.map_or(0, |l| l + 1);
@@ -1353,24 +1340,6 @@ fn schedule(graph: &RenderGraph) -> Vec<usize> {
         (level[i], rank(&node.kind), effect, i)
     });
     order
-}
-
-/// The nodes `kind` reads: its inputs, and the shadow maps and shadow-casting
-/// layer images its lit layers read.
-fn each_dependency(kind: &NodeKind, mut f: impl FnMut(NodeId)) {
-    kind.for_each_input(&mut f);
-    if let NodeKind::Composite(c) = kind {
-        for lighting in c.ops.iter().filter_map(|op| op.lighting.as_ref()) {
-            if let Some(map) = lighting.shadow_map {
-                f(map);
-            }
-            for caster in lighting.casters.iter() {
-                if let crate::light::CasterPixels::Image(id) = caster.pixels {
-                    f(id);
-                }
-            }
-        }
-    }
 }
 
 fn needed_nodes(

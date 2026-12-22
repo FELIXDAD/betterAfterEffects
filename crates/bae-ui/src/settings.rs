@@ -22,20 +22,25 @@ use egui::{Color32, Key, RichText, Ui, vec2};
 use serde_json::Value;
 
 use crate::a11y::Accessible as _;
+use crate::color_picker::{self, ColorEdit};
+use crate::dialog;
 use crate::theme::color;
 use crate::widgets;
 
 /// Action id that opens the dialog; parameter `{"page": "<page id>"}`.
 pub const ACTION: &str = "app.settings";
 
-/// Dialog size in points: AE 26's window at 96 DPI (948 × 801 px).
-pub const SIZE: egui::Vec2 = vec2(948.0, 801.0);
+/// The window's content in points, inside its title bar and margins (AE 26.2.1
+/// on macOS: a 932 × 829 window).
+pub const SIZE: egui::Vec2 = vec2(892.0, 757.0);
 /// Page list width and row height (R1: 210 px, 24 px rows).
 const LIST_W: f32 = 210.0;
 const LIST_ROW: f32 = 24.0;
-/// Content column (593 px) and button column (60 × 24 px buttons, 8 px apart).
-const CONTENT_W: f32 = 593.0;
-const BUTTON: egui::Vec2 = vec2(60.0, 24.0);
+/// The groups' column, with the page list before and the buttons after it.
+const CONTENT_X: f32 = LIST_W + 20.0;
+const CONTENT_GAP: f32 = 8.0;
+/// Width of OK, Cancel, Previous and Next (wider for longer texts).
+const BUTTON_W: f32 = 62.0;
 const BUTTON_GAP: f32 = 8.0;
 
 /// Several AE 26 group titles stay in English in the Chinese Preferences dialog.
@@ -358,6 +363,13 @@ pub struct SettingsDialog {
     /// Inside a line of several dropdowns: each fits its options instead of
     /// the usual 220 pt, so the line stays inside its box.
     fit_dropdowns: bool,
+    /// Width of the current group's label column (0: labels stand before
+    /// their fields).
+    column: f32,
+    /// The same for the second fields of its rows of two.
+    second: f32,
+    /// The color a picker opened on, to go back to on Cancel.
+    color_before: Option<(&'static str, String)>,
     /// A custom skin's color being picked: the skin before, for Cancel.
     skin_edit: Option<skins::SkinEdit>,
 }
@@ -513,62 +525,57 @@ impl SettingsDialog {
         let mut window_open = true;
         // Enter is OK even on a focused button or menu (AE); Space clicks it.
         let enter = crate::dialog::take_enter(ctx);
-        egui::Window::new(tr(title()))
-            .id(egui::Id::new("bae-settings"))
-            .order(egui::Order::Foreground)
-            .open(&mut window_open)
-            .collapsible(false)
-            .resizable(false)
-            .fixed_size(SIZE)
-            .default_pos(screen.center() - SIZE / 2.0)
-            .show(ctx, |ui| outcome = self.contents(ui));
+        let id = egui::Id::new("bae-settings");
+        if let Some(o) = dialog::window(ctx, id, tr(title()), |ui| self.contents(ui)) {
+            outcome = o;
+        } else if dialog::closed_by_title_bar(ctx, id) {
+            window_open = false;
+        }
         if let Some(name) = &mut self.save_theme_name {
-            let mut closed = false;
-            egui::Modal::new(egui::Id::new("save-expression-theme")).show(ctx, |ui| {
-                ui.heading(tr("Save Theme"));
-                let label = ui.label(tr("Theme name"));
-                let input = ui.text_edit_singleline(name).labelled_by(label.id);
-                if !input.has_focus() && ui.ctx().memory(|m| m.focused().is_none()) {
-                    input.request_focus();
-                }
-                ui.horizontal(|ui| {
-                    let available = self.draft.can_save_expression_theme(name);
-                    if ui
-                        .add_enabled(available, egui::Button::new(tr("Save")))
-                        .clicked()
-                        || available && ui.input(|i| i.key_pressed(Key::Enter))
-                    {
-                        self.draft.save_expression_theme(name);
-                        closed = true;
-                    }
-                    if ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(Key::Escape))
-                    {
-                        closed = true;
+            let id = egui::Id::new("save-expression-theme");
+            let draft = &self.draft;
+            let shown = dialog::window(ctx, id, tr("Save Theme"), |ui| {
+                ui.set_width(280.0);
+                dialog::line(ui, dialog::CONTROL_H, |ui| {
+                    let label = ui.label(tr("Theme name"));
+                    ui.add_space(8.0);
+                    let width = ui.available_width();
+                    let input = ui.add(text_field(name, width)).labelled_by(label.id);
+                    if !input.has_focus() && ui.ctx().memory(|m| m.focused().is_none()) {
+                        input.request_focus();
                     }
                 });
+                let available = draft.can_save_expression_theme(name);
+                dialog::buttons_labeled(ui, available, tr("Save"), tr("Cancel"))
             });
-            if closed {
+            let closed = shown.is_none() && dialog::closed_by_title_bar(ctx, id);
+            if shown == Some(dialog::Outcome::Ok) {
+                self.draft.save_expression_theme(name);
+            }
+            if closed || matches!(shown, Some(dialog::Outcome::Ok | dialog::Outcome::Cancel)) {
                 self.save_theme_name = None;
             }
             return Outcome::None;
         }
         if self.confirm_reset {
-            egui::Modal::new(egui::Id::new("reset-all-preferences")).show(ctx, |ui| {
+            let id = egui::Id::new("reset-all-preferences");
+            let shown = dialog::window(ctx, id, tr(title()), |ui| {
+                ui.set_width(340.0);
                 ui.label(tr("Reset All Preferences to Default..."));
-                ui.horizontal(|ui| {
-                    if ui.button(tr("OK")).clicked() || enter {
-                        self.draft = self.draft.factory_defaults();
-                        self.request_disk_measurement();
-                        self.display_changed = true;
-                        self.confirm_reset = false;
-                    }
-                    if ui.button(tr("Cancel")).clicked()
-                        || ctx.input(|i| i.key_pressed(Key::Escape))
-                    {
-                        self.confirm_reset = false;
-                    }
-                });
+                dialog::buttons(ui, true)
             });
+            let ok = shown == Some(dialog::Outcome::Ok) || enter;
+            if ok {
+                self.draft = self.draft.factory_defaults();
+                self.request_disk_measurement();
+                self.display_changed = true;
+            }
+            if ok
+                || shown == Some(dialog::Outcome::Cancel)
+                || shown.is_none() && dialog::closed_by_title_bar(ctx, id)
+            {
+                self.confirm_reset = false;
+            }
             self.preview_language(false);
             return Outcome::None;
         }
@@ -604,61 +611,121 @@ impl SettingsDialog {
     /// Page list | current page | OK, Cancel, Previous, Next at the top right.
     fn contents(&mut self, ui: &mut Ui) -> Outcome {
         let mut outcome = Outcome::None;
-        let body_h = SIZE.y - 24.0;
-        ui.horizontal_top(|ui| {
-            egui::Frame::new()
-                .fill(color::FIELD)
-                .inner_margin(2)
-                .show(ui, |ui| {
-                    ui.set_width(LIST_W);
-                    ui.set_height(body_h);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    ui.vertical(|ui| self.page_list(ui));
-                });
-            ui.add_space(16.0);
-            ui.vertical(|ui| {
-                ui.set_width(CONTENT_W);
-                ui.set_height(body_h);
-                egui::ScrollArea::vertical()
-                    .id_salt(PAGES[self.page].id)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| self.items(ui, PAGES[self.page].items));
+        // Lower where the app's window is.
+        let room = ui.ctx().content_rect().height() - dialog::TITLE_BAR_H - 2.0 * dialog::MARGIN;
+        let height = SIZE.y.min(room - 24.0).max(200.0);
+        let texts = [tr("OK"), tr("Cancel"), tr("Previous"), tr("Next")];
+        let button_w = texts
+            .iter()
+            .map(|t| crate::form::button_width(ui, t) + 4.0)
+            .fold(BUTTON_W, f32::max);
+        let (all, _) = ui.allocate_exact_size(vec2(SIZE.x, height), egui::Sense::hover());
+        let part = |ui: &mut Ui, x: f32, width: f32| {
+            let rect = egui::Rect::from_min_size(all.min + vec2(x, 0.0), vec2(width, height));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            child.set_clip_rect(rect.expand(1.0).intersect(ui.clip_rect()));
+            child
+        };
+        let list = egui::Rect::from_min_size(all.min, vec2(LIST_W, height));
+        ui.painter().rect(
+            list,
+            4.0,
+            color::FIELD,
+            egui::Stroke::new(1.0, color::FIELD_BORDER),
+            egui::StrokeKind::Inside,
+        );
+        let mut pages = part(ui, 1.0, LIST_W - 2.0);
+        pages.spacing_mut().item_spacing.y = 0.0;
+        pages.add_space(2.0);
+        egui::ScrollArea::vertical()
+            .id_salt("pages")
+            .auto_shrink([false, false])
+            .show(&mut pages, |ui| self.page_list(ui));
+        let content_w = SIZE.x - CONTENT_X - CONTENT_GAP - button_w;
+        let mut page = part(ui, CONTENT_X, content_w);
+        egui::ScrollArea::vertical()
+            .id_salt(PAGES[self.page].id)
+            .auto_shrink([false, false])
+            .show(&mut page, |ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
+                self.items(ui, PAGES[self.page].items);
             });
-            ui.add_space(16.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = BUTTON_GAP;
-                let button = |text: &str| egui::Button::new(tr(text)).min_size(BUTTON);
-                if ui.add(button("OK")).clicked() {
-                    outcome = Outcome::Ok(self.draft.clone());
-                }
-                if ui.add(button("Cancel")).clicked() {
-                    outcome = Outcome::Cancel;
-                }
-                // Previous / Next wrap around and are never disabled (AE 26).
-                let n = PAGES.len();
-                if ui.add(button("Previous")).clicked() {
-                    self.page = (self.page + n - 1) % n;
-                }
-                if ui.add(button("Next")).clicked() {
-                    self.page = (self.page + 1) % n;
-                }
-            });
+        let mut buttons = part(ui, SIZE.x - button_w, button_w);
+        buttons.spacing_mut().item_spacing.y = BUTTON_GAP;
+        let clicked = texts.map(|text| {
+            dialog::pill_width(&mut buttons, text, text == texts[0], true, button_w).clicked()
         });
+        // Previous / Next wrap around and are never disabled (AE 26).
+        let n = PAGES.len();
+        match clicked.iter().position(|c| *c) {
+            Some(0) => outcome = Outcome::Ok(self.draft.clone()),
+            Some(1) => outcome = Outcome::Cancel,
+            Some(2) => self.page = (self.page + n - 1) % n,
+            Some(3) => self.page = (self.page + 1) % n,
+            _ => {}
+        }
         outcome
     }
 
     fn page_list(&mut self, ui: &mut Ui) {
         for (i, page) in PAGES.iter().enumerate() {
             let selected = i == self.page;
-            let text = RichText::new(tr(page.title)).color(if selected {
-                color::TEXT_STRONG
+            let size = vec2(ui.available_width(), LIST_ROW);
+            let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
+            let title = tr(page.title);
+            let resp = resp.labeled_toggle(egui::WidgetType::SelectableLabel, title, selected);
+            let fill = if selected {
+                Some(color::HOVER)
+            } else if resp.hovered() {
+                Some(color::PANEL)
             } else {
-                color::TEXT
-            });
-            let button = egui::Button::selectable(selected, text).frame_when_inactive(false);
-            if ui.add_sized(vec2(LIST_W, LIST_ROW), button).clicked() {
+                None
+            };
+            if let Some(fill) = fill {
+                ui.painter().rect_filled(rect, 0.0, fill);
+            }
+            ui.painter().text(
+                rect.left_center() + vec2(6.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                title,
+                crate::theme::body(),
+                if selected {
+                    color::TEXT_STRONG
+                } else {
+                    color::TEXT
+                },
+            );
+            if resp.clicked() {
                 self.page = i;
             }
+        }
+    }
+
+    /// `items` with the labels of their fields right-aligned in one column.
+    fn aligned(&mut self, ui: &mut Ui, items: &'static [Item]) {
+        let widest = |ui: &Ui, label: fn(&'static Item) -> Option<&'static str>| {
+            items.iter().filter_map(label).fold(0.0_f32, |width, text| {
+                let font = crate::theme::body();
+                let galley = ui
+                    .painter()
+                    .layout_no_wrap(text.to_owned(), font, color::TEXT);
+                width.max(galley.size().x.ceil())
+            })
+        };
+        let outer = (self.column, self.second);
+        (self.column, self.second) = (widest(ui, column_label), widest(ui, second_label));
+        self.items(ui, items);
+        (self.column, self.second) = outer;
+    }
+
+    /// A field's label: at the end of the group's label column, or where the
+    /// field stands in a row after other controls just before it.
+    fn label(&self, ui: &mut Ui, label: &str) {
+        if label.is_empty() {
+        } else if self.column > 0.0 {
+            crate::form::label_to(ui, self.column, label);
+        } else {
+            ui.label(label);
         }
     }
 
@@ -688,73 +755,69 @@ impl SettingsDialog {
                     })
                     .count();
                 let outer = std::mem::replace(&mut self.fit_dropdowns, dropdowns > 1);
-                ui.horizontal(|ui| {
-                    for item in *list {
+                // Two labelled fields side by side: the second ones of a
+                // group's rows line up too (AE's Grids & Guides).
+                let pair = second_label(item).is_some();
+                line(ui, list.iter().any(is_tall), |ui| {
+                    let column = self.column;
+                    let half = ui.available_width() / 2.0;
+                    for (i, item) in list.iter().enumerate() {
+                        if i == 1 && pair && self.second > 0.0 {
+                            dialog::at_x(ui, half);
+                            self.column = self.second;
+                        }
                         self.item(ui, item);
+                        // Only the row's first label is in the column.
+                        self.column = 0.0;
                         ui.add_space(10.0);
                     }
+                    self.column = column;
                 });
                 self.fit_dropdowns = outer;
             }
             Item::Cols(cols) => {
                 ui.columns(cols.len(), |uis| {
                     for (ui, col) in uis.iter_mut().zip(cols.iter()) {
-                        self.items(ui, col);
+                        self.aligned(ui, col);
                     }
                 });
             }
             Item::Group(title, list) => {
-                ui.add_space(4.0);
-                ui.add_enabled_ui(!Item::unsupported(list), |ui| {
-                    ui.label(RichText::new(tr(title)).color(color::TEXT_STRONG));
-                    egui::Frame::new()
-                        .stroke(egui::Stroke::new(1.0, color::DIVIDER))
-                        .corner_radius(3)
-                        .inner_margin(8)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width() - 4.0);
-                            self.items(ui, list);
-                        });
+                dialog::enabled_ui(ui, !Item::unsupported(list), |ui| {
+                    dialog::group(ui, tr(title), |ui| self.aligned(ui, list));
                 });
-                ui.add_space(4.0);
+                ui.add_space(8.0);
             }
             Item::Button(id, label) => {
                 if *id == "scripting_expressions.expr_save_theme" {
-                    if ui.button(tr(label)).clicked() {
+                    if dialog::button(ui, tr(label), 0.0).clicked() {
                         self.save_theme_name = Some(String::new());
                     }
                     return;
                 }
                 if *id == "scripting_expressions.expr_delete_theme" {
-                    if ui
-                        .add_enabled(
-                            self.draft.selected_expression_theme().is_some(),
-                            egui::Button::new(tr(label)),
-                        )
-                        .clicked()
-                    {
+                    let saved = self.draft.selected_expression_theme().is_some();
+                    if button_enabled(ui, saved, tr(label)) {
                         self.draft.delete_selected_expression_theme();
                     }
                     return;
                 }
                 if *id == "startup_repair.reset_all_preferences" {
-                    if ui.button(tr(label)).clicked() {
+                    if dialog::button(ui, tr(label), 0.0).clicked() {
                         self.confirm_reset = true;
                     }
                     return;
                 }
-                if ui
-                    .add_enabled(self.handles(id), egui::Button::new(tr(label)))
-                    .clicked()
-                {
+                if button_enabled(ui, self.handles(id), tr(label)) {
                     self.requests.push((*id).to_owned());
                 }
             }
+            Item::Info(note, "") => {
+                ui.add(egui::Label::new(tr(note)).wrap());
+            }
             Item::Info(label, value) => {
                 ui.horizontal(|ui| {
-                    if !label.is_empty() {
-                        ui.label(tr(label));
-                    }
+                    self.label(ui, tr(label));
                     if *label == "Sample Rate:" && self.page() == "audio" {
                         let rate = if self.audio_rate == 0 {
                             "—".to_owned()
@@ -816,7 +879,7 @@ impl SettingsDialog {
             Item::Preview(_) => expression_preview::show(ui, &self.draft),
             Item::When(w, item) => {
                 let on = self.draft.holds(w);
-                ui.add_enabled_ui(on, |ui| self.item(ui, item));
+                dialog::enabled_ui(ui, on, |ui| self.item(ui, item));
             }
             Item::Only(os, item) => {
                 if os.current() {
@@ -845,8 +908,8 @@ impl SettingsDialog {
         let adobe = p.key != bae_prefs::keys::COLOR_THEME
             || self.draft.str(bae_prefs::keys::SKIN) == crate::skin::ADOBE;
         let enabled = !p.unsupported && self.draft.enabled(p) && adobe;
-        ui.add_enabled_ui(enabled, |ui| {
-            ui.horizontal(|ui| {
+        dialog::enabled_ui(ui, enabled, |ui| {
+            line(ui, tall_kind(&p.kind), |ui| {
                 if p.indent {
                     ui.add_space(18.0);
                 }
@@ -886,7 +949,7 @@ impl SettingsDialog {
                 } else {
                     max
                 };
-                field_label(ui, shown);
+                self.label(ui, shown);
                 let mut v = draft.int(p.key) as f64;
                 let r = ui.add(
                     widgets::HotNumber::new(&mut v)
@@ -900,7 +963,7 @@ impl SettingsDialog {
                 field_label(ui, unit);
             }
             Kind::Float { min, max, decimals } => {
-                field_label(ui, shown);
+                self.label(ui, shown);
                 let mut v = draft.float(p.key);
                 let r = ui.add(
                     widgets::HotNumber::new(&mut v)
@@ -920,21 +983,18 @@ impl SettingsDialog {
                 left,
                 right,
             } => {
-                field_label(ui, shown);
+                self.label(ui, shown);
                 ui.label(RichText::new(tr(left)).color(color::TEXT_DIM));
                 let mut v = draft.float(p.key);
-                let r = ui.add(
-                    egui::Slider::new(&mut v, min..=max)
-                        .step_by(1.0)
-                        .show_value(false),
-                );
+                let (line, _) = ui.allocate_exact_size(vec2(236.0, 18.0), egui::Sense::hover());
+                let r = widgets::ae_slider(ui, line, &mut v, min..=max, a11y_name(p));
                 if r.on_hover_text(a11y_name(p)).changed() {
-                    self.set(p.key, v);
+                    self.set(p.key, v.round());
                 }
                 ui.label(RichText::new(tr(right)).color(color::TEXT_DIM));
             }
             Kind::AudioOutput => {
-                field_label(ui, shown);
+                self.label(ui, shown);
                 let device = if self.system_output.is_empty() {
                     "—"
                 } else {
@@ -962,8 +1022,10 @@ impl SettingsDialog {
                     i if i < available => Some(crate::a11y::VERBATIM_VALUE),
                     _ => None, // The unavailable-device fallback is UI text.
                 };
-                if widgets::dropdown_with_source(ui, p.key, &mut selected, &labels, 220.0, source)
-                    .changed()
+                if tall(ui, |ui| {
+                    widgets::dropdown_with_source(ui, p.key, &mut selected, &labels, 260.0, source)
+                })
+                .changed()
                 {
                     self.set(p.key, choices[selected].0.to_owned());
                 }
@@ -972,7 +1034,7 @@ impl SettingsDialog {
                 let current = draft.str(p.key).to_owned();
                 match style {
                     Style::Dropdown if p.key == bae_prefs::keys::EXPR_THEME => {
-                        field_label(ui, shown);
+                        self.label(ui, shown);
                         let built_in = options.iter().map(|o| tr(o.label));
                         let names: Vec<_> =
                             built_in.chain(draft.saved_expression_themes()).collect();
@@ -982,7 +1044,10 @@ impl SettingsDialog {
                             .map(|i| i + options.len())
                             .or_else(|| options.iter().position(|o| o.value == current))
                             .unwrap_or(0);
-                        if widgets::dropdown(ui, p.key, &mut selected, &names, 220.0).changed() {
+                        let r = tall(ui, |ui| {
+                            widgets::dropdown(ui, p.key, &mut selected, &names, 220.0)
+                        });
+                        if r.changed() {
                             if let Some(o) = options.get(selected) {
                                 self.set(p.key, o.value);
                             } else {
@@ -992,7 +1057,7 @@ impl SettingsDialog {
                         }
                     }
                     Style::Dropdown => {
-                        field_label(ui, shown);
+                        self.label(ui, shown);
                         if matches!(p.key, "audio.audio_map_left" | "audio.audio_map_right") {
                             let device = if self.audio_device.is_empty() {
                                 "—"
@@ -1010,17 +1075,18 @@ impl SettingsDialog {
                             };
                             selected = selected.min(names.len() - 1);
                             let labels: Vec<_> = names.iter().map(String::as_str).collect();
-                            ui.add_enabled_ui(self.audio_channels > 0, |ui| {
-                                if widgets::dropdown_with_source(
-                                    ui,
-                                    p.key,
-                                    &mut selected,
-                                    &labels,
-                                    220.0,
-                                    |_| Some(crate::a11y::VERBATIM_VALUE),
-                                )
-                                .changed()
-                                {
+                            dialog::enabled_ui(ui, self.audio_channels > 0, |ui| {
+                                let r = tall(ui, |ui| {
+                                    widgets::dropdown_with_source(
+                                        ui,
+                                        p.key,
+                                        &mut selected,
+                                        &labels,
+                                        260.0,
+                                        |_| Some(crate::a11y::VERBATIM_VALUE),
+                                    )
+                                });
+                                if r.changed() {
                                     self.set(p.key, options[selected].value);
                                 }
                             });
@@ -1028,12 +1094,16 @@ impl SettingsDialog {
                         }
                         let names: Vec<&str> = options.iter().map(|o| tr(o.label)).collect();
                         let mut i = options.iter().position(|o| o.value == current).unwrap_or(0);
+                        // As wide as its longest choice (AE), not less than a
+                        // short one unless several share the row.
+                        let fit = crate::form::dropdown_width(ui, &names);
                         let width = if self.fit_dropdowns {
-                            widgets::dropdown_fit_width(ui, &names)
+                            fit
                         } else {
-                            220.0
+                            fit.clamp(120.0, 300.0)
                         };
-                        let response = widgets::dropdown(ui, p.key, &mut i, &names, width);
+                        let response =
+                            tall(ui, |ui| widgets::dropdown(ui, p.key, &mut i, &names, width));
                         if p.key == "audio.audio_latency_ms"
                             && let Some(ms) = self.audio_buffer_ms
                         {
@@ -1048,6 +1118,8 @@ impl SettingsDialog {
                     }
                     Style::Radio => {
                         ui.vertical(|ui| {
+                            // The buttons are 24 pt apart (AE).
+                            ui.spacing_mut().interact_size.y = 18.0;
                             field_label(ui, shown);
                             for o in options {
                                 if crate::widgets::radio(ui, current == o.value, tr(o.label))
@@ -1073,25 +1145,46 @@ impl SettingsDialog {
                 }
             }
             Kind::Label => {
-                field_label(ui, shown);
+                self.label(ui, shown);
                 let index = draft.int(p.key).clamp(0, 16) as usize;
                 swatch(ui, crate::theme::label_color(index));
                 let names: Vec<String> = (0..17).map(|i| label_name(draft, i)).collect();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
                 let mut i = index;
-                if widgets::dropdown(ui, p.key, &mut i, &names, 140.0).changed() {
+                let r = tall(ui, |ui| widgets::dropdown(ui, p.key, &mut i, &names, 120.0));
+                if r.changed() {
                     self.set(p.key, i as i64);
                 }
             }
             Kind::Color => {
-                field_label(ui, shown);
-                let mut rgb = draft.color(p.key);
-                if ui.color_edit_button_srgb(&mut rgb).changed() {
-                    self.set(p.key, bae_prefs::format_color(rgb));
+                self.label(ui, shown);
+                let rgb = draft.color(p.key);
+                let mut rgba = [rgb[0], rgb[1], rgb[2], 255].map(|v| f64::from(v) / 255.0);
+                let id = ui.id().with(p.key);
+                let size = vec2(38.0, 20.0);
+                let name = a11y_name(p);
+                let edit = color_picker::color_button(ui, id, &mut rgba, size, name, name);
+                match edit {
+                    ColorEdit::Live(c) | ColorEdit::Commit(c) => {
+                        let before = draft.str(p.key).to_owned();
+                        if matches!(edit, ColorEdit::Commit(_)) {
+                            self.color_before = None;
+                        } else if self.color_before.is_none() {
+                            self.color_before = Some((p.key, before));
+                        }
+                        let rgb = [c[0], c[1], c[2]].map(|v| (v * 255.0).round() as u8);
+                        self.set(p.key, bae_prefs::format_color(rgb));
+                    }
+                    ColorEdit::Cancel => {
+                        if let Some((key, before)) = self.color_before.take() {
+                            self.set(key, before);
+                        }
+                    }
+                    ColorEdit::None => {}
                 }
             }
             Kind::Text => {
-                field_label(ui, shown);
+                self.label(ui, shown);
                 let mut s = draft.str(p.key).to_owned();
                 if p.key.starts_with("labels.label_name_") {
                     s = label_name(draft, label_index(p.key));
@@ -1102,23 +1195,19 @@ impl SettingsDialog {
                     // ("Solids" → "纯色"), as BAE names the folder (#206).
                     s = tr(d).to_owned();
                 }
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut s)
-                        .desired_width(160.0)
-                        .hint_text(a11y_name(p)),
-                );
+                let r = ui.add(text_field(&mut s, 144.0).hint_text(a11y_name(p)));
                 if r.changed() {
                     self.set(p.key, s);
                 }
             }
             Kind::Timecode => {
-                field_label(ui, shown);
+                self.label(ui, shown);
                 // Edited as text; a well-formed timecode is stored when typed.
                 let id = ui.id().with(p.key);
                 let mut s = ui
                     .data(|d| d.get_temp::<String>(id))
                     .unwrap_or_else(|| draft.str(p.key).to_owned());
-                let r = ui.add(egui::TextEdit::singleline(&mut s).desired_width(90.0));
+                let r = ui.add(text_field(&mut s, 80.0));
                 if r.changed() && parse_timecode(&s).is_some() {
                     self.set(p.key, s.clone());
                 }
@@ -1161,6 +1250,100 @@ fn visual_setting(key: &str) -> bool {
         || key.starts_with("appearance.")
         || key.starts_with("labels.")
         || key.starts_with("scripting_expressions.expr_")
+}
+
+/// The label `item` puts in its group's label column.
+fn column_label(item: &'static Item) -> Option<&'static str> {
+    let label = match item {
+        Item::P(p) if p.quiet || p.indent => return None,
+        Item::P(p) => match p.kind {
+            Kind::Bool
+            | Kind::Path
+            | Kind::Choice {
+                style: Style::Radio | Style::Theme,
+                ..
+            } => return None,
+            _ => p.label,
+        },
+        Item::Info(_, "") => return None,
+        Item::Info(label, _) => label,
+        Item::Row(list) => return column_label(list.first()?),
+        Item::When(_, item) => return column_label(item),
+        Item::Only(os, item) if os.current() => return column_label(item),
+        _ => return None,
+    };
+    (!label.is_empty()).then(|| tr(label))
+}
+
+/// The second label of a row of two labelled fields.
+fn second_label(item: &'static Item) -> Option<&'static str> {
+    match item {
+        Item::Row([first, second]) => column_label(first).and(column_label(second)),
+        Item::When(_, item) => second_label(item),
+        Item::Only(os, item) if os.current() => second_label(item),
+        _ => None,
+    }
+}
+
+/// Whether the control is as tall as a dropdown.
+fn tall_kind(kind: &Kind) -> bool {
+    match kind {
+        Kind::AudioOutput
+        | Kind::Label
+        | Kind::Color
+        | Kind::Text
+        | Kind::Timecode
+        | Kind::Choice {
+            style: Style::Dropdown,
+            ..
+        } => true,
+        Kind::Choice { .. }
+        | Kind::Bool
+        | Kind::Int { .. }
+        | Kind::Float { .. }
+        | Kind::Slider { .. }
+        | Kind::Path => false,
+    }
+}
+
+fn is_tall(item: &'static Item) -> bool {
+    match item {
+        Item::P(p) => tall_kind(&p.kind),
+        Item::Button(..) => true,
+        Item::When(_, item) | Item::Only(_, item) => is_tall(item),
+        _ => false,
+    }
+}
+
+/// A row of controls, their middles on one line.
+fn line(ui: &mut Ui, high: bool, add: impl FnOnce(&mut Ui)) {
+    if high {
+        tall(ui, |ui| ui.horizontal(add));
+    } else {
+        ui.horizontal(add);
+    }
+}
+
+/// `add` with controls as tall as a dialog's (24 pt; the check boxes' rows
+/// are lower).
+fn tall<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let before = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = dialog::CONTROL_H;
+    let out = add(ui);
+    ui.spacing_mut().interact_size.y = before;
+    out
+}
+
+/// A text field as tall as the dropdowns, `width` wide.
+fn text_field(text: &mut String, width: f32) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text)
+        .desired_width(width)
+        .margin(vec2(8.0, 5.0))
+}
+
+/// Whether the button was clicked, greyed unless `enabled`.
+fn button_enabled(ui: &mut Ui, enabled: bool, label: &str) -> bool {
+    dialog::enabled_ui(ui, enabled, |ui| dialog::button(ui, label, 0.0)).clicked()
 }
 
 fn field_label(ui: &mut Ui, label: &str) {
