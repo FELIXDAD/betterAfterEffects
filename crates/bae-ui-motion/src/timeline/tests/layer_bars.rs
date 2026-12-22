@@ -529,3 +529,70 @@ fn the_work_area_ends_drag_one_at_a_time() {
     let got = dragged(&mut h, pos2(bar.right(), y), 30.0 * second);
     assert_eq!(got, (start, info.duration));
 }
+
+/// A paint stroke's row (AE): its eye and blend mode, and its duration bar,
+/// which moves and trims in layer time.
+#[test]
+fn a_paint_strokes_row_switches_mixes_and_drags() {
+    let mut h = H::new();
+    let layer = h.layer.clone();
+    h.run(
+        "paint.add_stroke",
+        json!({"layer": layer, "points": [[10.0, 10.0], [50.0, 20.0]], "time": 0}),
+    );
+    let effect = bae_motion::effect::effects_of(&h.stage, &layer).remove(0);
+    let stroke = bae_motion::paint::strokes_of(&h.stage, &effect).remove(0);
+    let span = json!({"stroke": stroke, "in_point": SEC, "out_point": 3 * SEC});
+    h.run("paint.set_span", span);
+    let mut tl = TimelinePanel::default();
+    for id in [
+        layer.to_string(),
+        format!("{layer}#effects"),
+        format!("{layer}#{effect}"),
+        format!("{layer}#{stroke}"),
+        format!("{layer}#{stroke}#options"),
+    ] {
+        tl.expanded.insert(id);
+    }
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let span = |h: &H| {
+        let view = h.stage.prim(&stroke).unwrap();
+        ["in_point", "out_point"].map(|a| view.value(a).and_then(|v| v.as_time()).unwrap())
+    };
+    let bar = bar_rect(&tl, &stroke);
+    assert!((bar.left() - x_of(&tl, 1.0)).abs() < 1.0, "{bar:?}");
+    assert!((bar.right() - x_of(&tl, 3.0)).abs() < 1.0, "{bar:?}");
+    // The body moves both ends, an end trims.
+    let second = vec2(x_of(&tl, 2.0) - x_of(&tl, 1.0), 0.0);
+    let r = h.drag(
+        &mut tl,
+        bar.center(),
+        bar.center() + second,
+        Modifiers::NONE,
+    );
+    assert_eq!(r.invocations[0].id, "paint.set_span");
+    h.apply(&r);
+    assert_eq!(span(&h), [Time(2 * SEC), Time(4 * SEC)]);
+    h.undo();
+    h.frame(&mut tl, Vec::new(), Modifiers::NONE);
+    let end = pos2(bar.right() - 1.0, bar.center().y);
+    let r = h.drag(&mut tl, end, end + second, Modifiers::NONE);
+    h.apply(&r);
+    assert_eq!(span(&h), [Time(SEC), Time(4 * SEC)]);
+    // Clone settings are the Clone Stamp's only; the Brush has a color.
+    let rows = |h: &H| {
+        let props = crate::props::all_props(&h.stage, &layer);
+        let of = props.into_iter().filter(|(p, _)| *p == stroke);
+        of.map(|(_, attr)| attr).collect::<Vec<_>>()
+    };
+    assert!(rows(&h).contains(&"color".to_owned()));
+    assert!(!rows(&h).iter().any(|a| a.starts_with("clone:")));
+    let tool = json!({"path": stroke, "attr": "tool", "value": {"type": "enum", "value": "clone"}});
+    h.run("attr.set", tool);
+    let shown = rows(&h);
+    for attr in ["clone:source", "clone:offset", "clone:time_shift"] {
+        assert!(shown.contains(&attr.to_owned()), "{shown:?}");
+    }
+    assert!(!shown.contains(&"color".to_owned()), "{shown:?}");
+}
