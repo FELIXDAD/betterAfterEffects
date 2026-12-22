@@ -19,6 +19,8 @@ fn attr(stage: &Stage, path: &PrimPath, key: &str) -> Option<Value> {
 }
 pub const MATCH_NAME: &str = "ADBE 3D Tracker";
 pub const ERROR: &str = "tracker:average_error";
+/// What the shot was solved as ([`Method::name`]).
+pub const METHOD: &str = "tracker:method";
 pub const SOLUTION: &str = "tracker:solution";
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
 pub struct Settings {
@@ -135,6 +137,16 @@ mod packed {
         Ok(samples.collect())
     }
 }
+impl Method {
+    /// Its name in the Solve Method menu.
+    pub fn name(self) -> &'static str {
+        match self {
+            Method::Typical => "Typical",
+            Method::Flat => "Mostly Flat Scene",
+            Method::Tripod => "Tripod Pan",
+        }
+    }
+}
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Solution {
     pub settings: Settings,
@@ -226,6 +238,7 @@ pub struct Record;
 pub struct Recording {
     pub effect: PrimPath,
     pub settings: Settings,
+    pub method: Method,
     pub error: f64,
     pub data: Value,
     pub samples: bae_model::AttrSpec,
@@ -295,6 +308,7 @@ impl Recording {
         Ok(Self {
             effect: effect.clone(),
             settings: solution.settings,
+            method: solution.method,
             error: solution.error,
             data,
             samples,
@@ -344,6 +358,8 @@ impl Command for Record {
             p.samples,
         )?;
         set(tx, &p.effect, ERROR, Value::Float(p.error))?;
+        let method = p.method.name().to_owned();
+        set(tx, &p.effect, METHOD, Value::String(method))?;
         set(
             tx,
             &p.effect,

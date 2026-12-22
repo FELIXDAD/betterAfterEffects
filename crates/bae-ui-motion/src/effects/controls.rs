@@ -414,6 +414,46 @@ const SLIDER_AREA_H: f32 = 41.0;
 /// The text of a row another parameter greys (AE 26.2.1).
 const GREYED_TEXT: Color32 = Color32::from_rgb(0x6a, 0x6a, 0x6a);
 
+/// The rows of the 3D Camera Tracker's analysis: what it does, and AE's
+/// Analyze, Cancel and Create Camera buttons.
+fn camera_rows(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    effect: &PrimPath,
+    param: u32,
+    depth: usize,
+    now: Time,
+) -> bool {
+    use crate::tracker::camera::{ANALYZE, CANCEL, CREATE_CAMERA, RESULT, press, rows};
+    if !matches!(param, ANALYZE | CANCEL | CREATE_CAMERA | RESULT) {
+        return false;
+    }
+    for row in rows(cx, effect, param) {
+        ae_row(ui, |ui, left| {
+            goto(ui, left + 27.0 + STEP * depth.saturating_sub(1) as f32);
+            let end = left + value_x(ui) - 4.0;
+            let Some((caption, enabled)) = row.button else {
+                ui.label(row.text);
+                return;
+            };
+            let size = vec2((end - ui.cursor().left()).max(0.0), ROW_H);
+            let text = egui::RichText::new(&row.text).color(GREYED_TEXT);
+            let label = egui::Label::new(text).truncate().halign(egui::Align::Min);
+            ui.allocate_ui(size, |ui| ui.add(label));
+            goto(ui, left + value_x(ui));
+            let width = (ui.max_rect().right() - GUTTER - 5.0 - ui.cursor().left()).max(60.0);
+            let button = egui::Button::new(tr(caption))
+                .min_size(vec2(width, ROW_H - 2.0))
+                .fill(Color32::from_gray(if enabled { 88 } else { 50 }))
+                .corner_radius(ROW_H / 2.0);
+            if ui.add_enabled(enabled, button).clicked() {
+                press(ui.ctx(), cx, effect, param, now);
+            }
+        });
+    }
+    true
+}
+
 /// One AE row: [`ROW_H`] tall, laid out left to right with no spacing from
 /// the panel's left edge (`left`), then the dark rule under it.
 fn ae_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui, f32) -> R) -> egui::InnerResponse<R> {
@@ -474,7 +514,7 @@ pub(crate) fn show(
         let def = registries.as_ref().and_then(|r| r.def(&match_name));
         header(ui, cx, state, effect, def.as_deref(), &match_name, now);
         if match_name == bae_motion::camera_track::MATCH_NAME {
-            crate::tracker::camera::controls(ui, cx, effect);
+            crate::tracker::camera::update(ui, cx, effect);
         }
         if state.collapsed.contains(effect.as_str()) {
             continue;
@@ -892,21 +932,18 @@ fn params(
             }
             _ => {}
         }
+        if def.match_name == bae_motion::camera_track::MATCH_NAME
+            && hidden_from.is_none_or(|d| depth < d)
+            && camera_rows(ui, cx, effect, param.id, depth, now)
+        {
+            continue;
+        }
         if param.flags.hidden || hidden_from.is_some_and(|d| depth >= d) {
             continue;
         }
         if hidden_by(def, param, &mut |id| {
             shown_value(session, eval, cx.stage, effect, def, id, now)
         }) {
-            continue;
-        }
-        if def.match_name == bae_motion::camera_track::MATCH_NAME && param.id == 313 {
-            let error = crate::tracker::camera::average_error(cx, effect);
-            ui.label(format!(
-                "{}: {}",
-                tr("Average Error"),
-                error.map_or_else(|| "-".into(), |v| format!("{v:.2} {}", tr("pixels")))
-            ));
             continue;
         }
         if def.match_name == bae_effects::effects::liquify::MATCH_NAME
