@@ -6,6 +6,7 @@ use std::{
     collections::BTreeMap,
     hash::{Hash, Hasher},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 use bae_gpu::{GpuContext, wgpu};
@@ -23,10 +24,18 @@ const BUDGET: u64 = 256 << 20;
 /// older state while the project goes on changing).
 const CHAINS: usize = 3;
 /// Frames' pictures one render asks for at most, in bytes and in number; the
-/// user interface's thread stops sooner.
+/// user interface's thread stops sooner ([`Mattes::pace`]).
 const PICTURES: u64 = 256 << 20;
 const FRAMES: u64 = 8;
-const FRAMES_UI: u64 = 3;
+/// What one turn on the user interface's thread should take: the window
+/// answers in between.
+const TURN: [Duration; 2] = [Duration::from_millis(12), Duration::from_millis(24)];
+/// Another Object Matte in the same frame is planned sooner than this.
+const SAME_TURN: Duration = Duration::from_millis(8);
+
+/// Frames whose pictures are remembered to be asked for: those a preview plans
+/// ahead, of every Object Matte in them.
+const ASKED: usize = 256;
 
 /// Times in a row a way is started over because the picture has changed.
 const DOUBTS: u32 = 3;
@@ -197,6 +206,10 @@ struct Store {
     /// Frames asked for by [`super::Roto::layer_dependencies`], by effect
     /// and time.
     asked: Vec<(PrimPath, Time, Vec<Time>)>,
+    /// The latest turn on the user interface's thread, and how many frames
+    /// more than one it goes through ([`Mattes::pace`]).
+    turn: Option<Instant>,
+    more: u64,
 }
 
 /// The mattes of every Object Matte.
@@ -285,6 +298,28 @@ impl Store {
 }
 
 impl Mattes {
+    /// Before a frame is planned: the user interface's thread goes through as
+    /// many frames a turn as the GPU has done by the next one, but no more
+    /// (its own drawing waits behind them).
+    pub fn pace(&self) {
+        if !bae_render::is_interactive_thread() {
+            return;
+        }
+        let mut store = self.0.lock();
+        let now = Instant::now();
+        let took = store.turn.map_or(Duration::MAX, |t| now - t);
+        if took < SAME_TURN {
+            return;
+        }
+        store.turn = Some(now);
+        if took < TURN[0] {
+            store.more = (store.more + 1).min(FRAMES - 1);
+        } else if took > TURN[1] && took < Duration::from_secs(1) {
+            // (Longer: nothing was on its way.)
+            store.more /= 2;
+        }
+    }
+
     /// The way to this frame from what is kept. `key` stands for the grid
     /// and the settings the mattes depend on.
     pub fn plan(&self, p: &EffectParams<'_>, route: &Route<'_>, key: u64) -> Plan {
@@ -294,7 +329,8 @@ impl Mattes {
         let from = store.track(p, key).and_then(|track| {
             // An edit elsewhere in the project leaves the mattes right. A
             // preview takes that for granted until the picture says
-            // otherwise ([`Self::agrees`]); a final render does not.
+            // otherwise ([`Self::agrees`]); a final render does not. Where
+            // there was no picture nothing would say so.
             let known = track
                 .chains
                 .iter()
@@ -307,10 +343,10 @@ impl Mattes {
                 .filter(|(_, c)| lenient || c.documents.contains(&p.document))
                 .filter_map(|(n, chain)| {
                     let i = route.frames.iter().rposition(|t| {
-                        chain
-                            .frames
-                            .get(&t.0)
-                            .is_some_and(|kept| kept.strokes == route.hash(*t))
+                        chain.frames.get(&t.0).is_some_and(|kept| {
+                            kept.strokes == route.hash(*t)
+                                && (known || kept.matte.is_some() && kept.shown == *t)
+                        })
                     })?;
                     Some((i, n, chain))
                 })
@@ -319,16 +355,16 @@ impl Mattes {
             kept.used = clock;
             Some((i, (kept.clone(), chain.id)))
         });
+        let most = if bae_render::is_interactive_thread() {
+            1 + store.more
+        } else {
+            FRAMES
+        };
         drop(store);
         let start = from.as_ref().map_or(0, |(i, _)| i + 1);
         let [w, h] = p.layer_bounds.size().map(f64::from);
         let picture = (w * h * p.scale * p.scale) as u64 * 8;
-        let most = if bae_render::is_interactive_thread() {
-            FRAMES_UI
-        } else {
-            FRAMES
-        };
-        let most = (PICTURES / picture.max(1)).clamp(2, most) as usize;
+        let most = (PICTURES / picture.max(1)).max(2).min(most) as usize;
         let end = (start + most).min(route.frames.len());
         Plan {
             from: from.map(|f| f.1),
@@ -341,9 +377,12 @@ impl Mattes {
     /// picture that did not come can be told from one not asked for.
     pub fn ask(&self, p: &EffectParams<'_>, route: &Route<'_>, plan: Plan) -> Vec<Time> {
         let mut store = self.0.lock();
-        let from = plan.from.filter(|_| !plan.frames.is_empty());
-        let from = from.iter().map(|(kept, _)| kept.shown);
-        let mut times: Vec<Time> = from.chain(plan.frames).collect();
+        let on = !plan.frames.is_empty();
+        let from = plan
+            .from
+            .filter(|(kept, _)| on && kept.matte.is_some())
+            .map(|(kept, _)| kept.shown);
+        let mut times: Vec<Time> = from.into_iter().chain(plan.frames).collect();
         if let [.., before, _] = route.frames[..]
             && times.len() > 2
         {
@@ -369,7 +408,7 @@ impl Mattes {
         if let (Some(first), Some(_)) = (same.next(), same.next()) {
             store.asked.remove(first);
         }
-        if store.asked.len() >= 32 {
+        if store.asked.len() >= ASKED {
             store.asked.remove(0);
         }
         store
@@ -389,20 +428,21 @@ impl Mattes {
         lists.peek().is_some() && lists.all(|(.., times)| times.contains(&time))
     }
 
-    /// Whether the picture a kept matte was made from is still that one. When
-    /// it is not, the mattes on this way are of another state of the project.
+    /// Whether the picture a kept matte was made from is still that one (none:
+    /// it is gone). When it is not, the mattes on this way are of another
+    /// state of the project.
     pub fn agrees(
         &self,
         p: &EffectParams<'_>,
         key: u64,
         (kept, chain): &(Kept, u64),
-        picture: &GpuImage,
+        picture: Option<&GpuImage>,
     ) -> bool {
         let role = usize::from(kept.shown != p.time);
-        let now = picture.content_key();
+        let now = picture.and_then(GpuImage::content_key);
         let mut same = match (kept.pictures[role], now) {
             (Some(a), Some(b)) => a == b,
-            _ => true,
+            _ => picture.is_some(),
         };
         let mut store = self.0.lock();
         // A picture that is another one every time does not start it all over

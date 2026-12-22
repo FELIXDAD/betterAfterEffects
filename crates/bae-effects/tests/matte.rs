@@ -330,6 +330,46 @@ fn roto_without_its_seed_frame_still_renders() {
     assert_eq!(frame[(4 * 64 + 45) * 4 + 3], 255);
 }
 
+/// The way from a base frame without strokes: what it left on the frames
+/// before the first stroke is taken up again when they are drawn.
+#[test]
+fn roto_frames_before_the_first_stroke_render_again() {
+    let Some(mut renderer) = renderer() else {
+        return;
+    };
+    let step = bae_model::FrameRate::FPS_30.frame_duration();
+    let at = |frame: i64| Time(frame * step.0);
+    let scene = |t: Time| {
+        let mut comp = RenderComp::new(path("/comps/main"), 64, 8);
+        comp.time = t;
+        comp.frame_rate = bae_model::FrameRate::FPS_30;
+        let mut layer = solid(CLIP, 64, [1.; 4]);
+        layer.time = t;
+        let span = bae_vision::Span {
+            start: at(0),
+            base: at(0),
+            end: at(9),
+        };
+        let stroke = vec![at(3).0 as f64, 2., 3., 4., 6., 4.];
+        layer.effects.push(effect(
+            "roto",
+            bae_vision::ROTO,
+            vec![
+                (bae_vision::STROKES, Value::FloatList(stroke)),
+                (bae_vision::SPAN, bae_vision::span_value(&[span])),
+            ],
+        ));
+        comp.layers.push(layer);
+        comp
+    };
+    let mut far = |frame| {
+        let image = pixels(&mut renderer, scene, at(frame).as_seconds());
+        image[(4 * 64 + 45) * 4 + 3]
+    };
+    far(5);
+    assert_eq!([far(1), far(2), far(0)], [255; 3], "nothing selected yet");
+}
+
 /// Freezing before any stroke stores "nothing masked out", not the layer's
 /// own pixels as a matte.
 #[test]

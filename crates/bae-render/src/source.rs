@@ -221,6 +221,8 @@ pub struct EncodeContext<'a> {
     /// Parts of the frame recorded before `encoder` that may still be on their
     /// way to the queue.
     pub(crate) before: Option<&'a crate::exec::submitter::Submitter>,
+    /// See [`Self::late`].
+    pub(crate) late: bool,
 }
 
 impl EncodeContext<'_> {
@@ -289,7 +291,16 @@ impl EncodeContext<'_> {
             effect_masks,
             compute: None,
             before: self.before,
+            late: self.late,
         }
+    }
+
+    /// Whether something the effect reads is not what it will be: a file still
+    /// being opened, a pipeline still compiling on the user interface's
+    /// thread. The frame is drawn again, so the effect must not keep what it
+    /// makes of it.
+    pub fn late(&self) -> bool {
+        self.late
     }
 
     /// Reads a derived GPU surface previously encoded for these inputs.

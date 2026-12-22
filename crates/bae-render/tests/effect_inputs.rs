@@ -139,6 +139,30 @@ impl Effect for White {
     }
 }
 
+/// Notes whether what it reads is still to change.
+struct Careful(EffectDef, Arc<std::sync::Mutex<Vec<bool>>>);
+
+impl Effect for Careful {
+    fn def(&self) -> &EffectDef {
+        &self.0
+    }
+
+    fn layer_dependencies(&self, params: &EffectParams<'_>) -> Vec<LayerDependency> {
+        dependency(params).into_iter().collect()
+    }
+
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        _params: &EffectParams<'_>,
+        input: &GpuImage,
+        _output_roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.1.lock().unwrap().push(ctx.late());
+        Ok(input.clone())
+    }
+}
+
 fn renderer(gpu: Arc<GpuContext>) -> Renderer {
     let mut r = Renderer::new(gpu);
     r.effects_mut().register(Arc::new(Read(def("test.read"))));
@@ -423,4 +447,41 @@ fn other_frames_come_from_the_frame_source() {
         "{:?}",
         frame.warnings
     );
+}
+
+/// An effect that keeps what it makes hears that the layer it reads is still
+/// drawn without an effect whose pipeline compiles.
+#[test]
+fn an_effect_is_told_what_it_reads_is_still_to_change() {
+    let Some(gpu) = gpu() else { return };
+    let mut renderer = renderer(gpu);
+    let heard = Arc::default();
+    renderer
+        .effects_mut()
+        .register(Arc::new(Careful(def("test.careful"), Arc::clone(&heard))));
+    let careful = |layer| RenderEffect {
+        effect: "test.careful".into(),
+        ..read(layer, 2, 0., false)
+    };
+    let shown = |reads| {
+        let mut comp = scene(RED, careful(reads));
+        comp.layers[1].effects = vec![RenderEffect {
+            path: p("/comps/main/layers/a/effects/white"),
+            effect: "test.white".into(),
+            enabled: true,
+            params: Vec::new(),
+        }];
+        // Late as well, but nothing the effect reads.
+        comp.layers[1].visible = true;
+        comp
+    };
+    bae_render::set_interactive_thread(true);
+    for layer in ["a", "none"] {
+        let frame = renderer.render_frame(&shown(layer), &RenderRequest::default());
+        assert!(frame.unwrap().incomplete);
+    }
+    bae_render::set_interactive_thread(false);
+    let frame = renderer.render_frame(&shown("a"), &RenderRequest::default());
+    assert!(!frame.unwrap().incomplete);
+    assert_eq!(*heard.lock().unwrap(), [true, false, false]);
 }

@@ -92,27 +92,58 @@ fn patch_origin(i: vec2i, size: vec2i) -> vec2i {
     return clamp(i * stride(), vec2i(0), max(size - block_extent(), vec2i(0)));
 }
 
-// Mean-normalised SSD of the patch at `o` displaced by `d` (level px).
-fn patch_cost(o: vec2i, d: vec2f, size: vec2i) -> f32 {
-    var ma = 0.0;
-    var mb = 0.0;
-    if u.flags.y != 0u {
-        for (var y = 0; y < PATCH; y++) {
-            for (var x = 0; x < PATCH; x++) {
-                let p = o + sample_offset(x,y);
-                ma += lum(p, size, false);
-                mb += lum_bilinear(vec2f(p) + d, size, true);
-            }
+// The patch's samples in the template: PATCH x PATCH of them, a small block has
+// several on one texel. Gradient, luma, how many there are on the texel.
+struct Template { offsets: array<vec2i, 64>, texels: array<vec4f, 64>, count: i32, mean: f32 }
+
+fn template_at(o: vec2i, size: vec2i) -> Template {
+    var along: array<vec2i, 8>;
+    var n = 0;
+    for (var x = 0; x < PATCH; x++) {
+        let at = sample_offset(x, x).x;
+        if n > 0 && along[n - 1].x == at { along[n - 1].y++; continue; }
+        along[n] = vec2i(at, 1);
+        n++;
+    }
+    var t: Template;
+    t.count = n * n;
+    var sum = 0.0;
+    for (var y = 0; y < n; y++) {
+        for (var x = 0; x < n; x++) {
+            let offset = vec2i(along[x].x, along[y].x);
+            let p = o + offset;
+            let g = 0.5 * vec2f(
+                lum(p + vec2i(1, 0), size, false) - lum(p - vec2i(1, 0), size, false),
+                lum(p + vec2i(0, 1), size, false) - lum(p - vec2i(0, 1), size, false));
+            let weight = f32(along[x].y * along[y].y);
+            let a = lum(p, size, false);
+            t.offsets[y * n + x] = offset;
+            t.texels[y * n + x] = vec4f(g, a, weight);
+            sum += weight * a;
         }
     }
-    let shift = select(0.0, (mb-ma) / f32(PATCH*PATCH), u.flags.y != 0u);
+    t.mean = sum / f32(PATCH * PATCH);
+    return t;
+}
+
+// How much brighter the patch is where it is found (`flags.y`).
+fn shift_at(t: ptr<function, Template>, o: vec2f, size: vec2i) -> f32 {
+    if u.flags.y == 0u { return 0.0; }
+    var sum = 0.0;
+    for (var i = 0; i < (*t).count; i++) {
+        sum += (*t).texels[i].w * lum_bilinear(o + vec2f((*t).offsets[i]), size, true);
+    }
+    return sum / f32(PATCH * PATCH) - (*t).mean;
+}
+
+// Mean-normalised SSD of the patch found at `o` (level px).
+fn patch_cost(t: ptr<function, Template>, o: vec2f, size: vec2i) -> f32 {
+    let shift = shift_at(t, o, size);
     var e = 0.0;
-    for (var y = 0; y < PATCH; y++) {
-        for (var x = 0; x < PATCH; x++) {
-            let p = o + sample_offset(x,y);
-            let r = lum_bilinear(vec2f(p) + d, size, true) - lum(p, size, false) - shift;
-            e += r * r;
-        }
+    for (var i = 0; i < (*t).count; i++) {
+        let texel = (*t).texels[i];
+        let r = lum_bilinear(o + vec2f((*t).offsets[i]), size, true) - texel.z - shift;
+        e += texel.w * r * r;
     }
     return e;
 }
@@ -122,27 +153,21 @@ fn patch_cost(o: vec2i, d: vec2f, size: vec2i) -> f32 {
 fn search(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= u.size.zw) { return; }
     let size = vec2i(u.size.xy);
-    let o = patch_origin(vec2i(id.xy), size);
+    let corner = patch_origin(vec2i(id.xy), size);
+    let o = vec2f(corner);
     let scale = u.data.x;
     var d = vec2f(0.0);
     if u.flags.w != 0u {
-        let centre = vec2f(o) + f32(block_extent()) * 0.5;
+        let centre = o + f32(block_extent()) * 0.5;
         d = flow_at(tex2, centre * 0.5, vec2i(u.coarse.xy)) / scale;
     }
-    // Template gradients and Hessian.
+    var t = template_at(corner, size);
+    // The Hessian.
     var h = vec3f(1e-4, 0.0, 1e-4);
-    var ma = 0.0;
-    for (var y = 0; y < PATCH; y++) {
-        for (var x = 0; x < PATCH; x++) {
-            let p = o + sample_offset(x,y);
-            let g = 0.5 * vec2f(
-                lum(p + vec2i(1, 0), size, false) - lum(p - vec2i(1, 0), size, false),
-                lum(p + vec2i(0, 1), size, false) - lum(p - vec2i(0, 1), size, false));
-            h += vec3f(g.x * g.x, g.x * g.y, g.y * g.y);
-            ma += lum(p, size, false);
-        }
+    for (var i = 0; i < t.count; i++) {
+        let g = t.texels[i].xy;
+        h += t.texels[i].w * vec3f(g.x * g.x, g.x * g.y, g.y * g.y);
     }
-    ma /= f32(PATCH * PATCH);
     // Penalise movement away from the coarse estimate in low-texture patches.
     let stiffness = exp2(clamp(u.data.y, -5.0, 5.0)*2.0) * 0.0001;
     h.x += stiffness;
@@ -150,25 +175,12 @@ fn search(@builtin(global_invocation_id) id: vec3u) {
     let det = h.x * h.z - h.y * h.y;
     let start = d;
     for (var it = 0u; it < u.flags.z; it++) {
-        var mb = 0.0;
-        if u.flags.y != 0u {
-            for (var y = 0; y < PATCH; y++) {
-                for (var x = 0; x < PATCH; x++) {
-                    mb += lum_bilinear(vec2f(o + sample_offset(x,y)) + d, size, true);
-                }
-            }
-        }
-        mb /= f32(PATCH * PATCH);
+        let shift = shift_at(&t, o + d, size);
         var b = vec2f(0.0);
-        for (var y = 0; y < PATCH; y++) {
-            for (var x = 0; x < PATCH; x++) {
-                let p = o + sample_offset(x,y);
-                let g = 0.5 * vec2f(
-                    lum(p + vec2i(1, 0), size, false) - lum(p - vec2i(1, 0), size, false),
-                    lum(p + vec2i(0, 1), size, false) - lum(p - vec2i(0, 1), size, false));
-                let e = lum_bilinear(vec2f(p) + d, size, true) - lum(p, size, false) - select(0.0, mb-ma, u.flags.y != 0u);
-                b += g * e;
-            }
+        for (var i = 0; i < t.count; i++) {
+            let texel = t.texels[i];
+            let e = lum_bilinear(o + vec2f(t.offsets[i]) + d, size, true) - texel.z - shift;
+            b += texel.w * e * texel.xy;
         }
         b += stiffness * (d - start);
         let step = vec2f(h.z * b.x - h.y * b.y, h.x * b.y - h.y * b.x) / det;
@@ -176,7 +188,7 @@ fn search(@builtin(global_invocation_id) id: vec3u) {
         if dot(step, step) < 1e-4 { break; }
     }
     // Keep the coarser estimate when the search made the match worse.
-    if patch_cost(o, d, size) > patch_cost(o, start, size) {
+    if patch_cost(&t, o + d, size) > patch_cost(&t, o + start, size) {
         d = start;
     }
     textureStore(out_tex, id.xy, pack(d * scale));
