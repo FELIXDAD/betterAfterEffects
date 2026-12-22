@@ -306,7 +306,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                     path.curve_to(Point::new(n(0), n(1)), p, p);
                     current = p;
                 }
-                b"h" => path.close_path(),
+                b"h" => close(&mut path),
                 b"re" => {
                     let (x, y, w, h) = (n(0), n(1), n(2), n(3));
                     path.move_to((x, y));
@@ -319,7 +319,7 @@ impl<'a, 'f> Interp<'a, 'f> {
                 // ---- painting
                 b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {
                     if matches!(op.as_slice(), b"s" | b"b" | b"b*") {
-                        path.close_path();
+                        close(&mut path);
                     }
                     let fill = match op.as_slice() {
                         b"f" | b"F" | b"B" | b"b" => Some(FillRule::NonZero),
@@ -1113,6 +1113,14 @@ impl<'a, 'f> Interp<'a, 'f> {
                 bounds,
             });
         }
+    }
+}
+
+/// Closes the subpath; nothing without one (a stray `h`): a path must not
+/// start with it.
+fn close(path: &mut BezPath) {
+    if !path.elements().is_empty() {
+        path.close_path();
     }
 }
 
