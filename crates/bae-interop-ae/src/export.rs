@@ -21,7 +21,7 @@ use bae_model::{
 };
 
 use crate::format::{AssetEntry, Generator, Interchange, ReportItem};
-use crate::mapping::{self, Conv, SelectorLayout};
+use crate::mapping::{self, Conv, Layout};
 use crate::names::{self, Segment};
 use crate::time;
 
@@ -73,7 +73,7 @@ pub fn export_mapped(
             if let Some(ty) = &t.spec.prim_type {
                 ex.types.insert(path.clone(), ty.as_str().to_owned());
             }
-            ex.selectors.insert(path.clone(), selector_layout(t));
+            ex.layouts.insert(path.clone(), layout_of(t));
             if t.spec
                 .prim_type
                 .as_ref()
@@ -205,8 +205,9 @@ struct Exporter {
     stats: [u64; 4],
     /// BAE path → prim type.
     types: HashMap<String, String>,
-    /// How text selectors (BAE paths) lay out their properties in AE.
-    selectors: HashMap<String, SelectorLayout>,
+    /// Where AE keeps the properties of text selectors and mesh layers (BAE
+    /// paths).
+    layouts: HashMap<String, Layout>,
     /// Comp (BAE path) → its published properties by entry name: target
     /// (BAE path) and attribute.
     essential: HashMap<String, HashMap<String, (String, String)>>,
@@ -256,10 +257,13 @@ fn rate_of(tree: &PrimTree) -> Option<FrameRate> {
     }
 }
 
-/// How a text selector lays out its properties in AE.
-fn selector_layout(tree: &PrimTree) -> SelectorLayout {
+/// Where AE keeps a text selector's or mesh layer's properties.
+fn layout_of(tree: &PrimTree) -> Layout {
     let token = |a| static_value(tree, a).and_then(Value::as_str);
-    SelectorLayout::of(token("selector_type"), token("units"))
+    if token("kind") == Some("mesh") {
+        return Layout::Mesh(mapping::mesh::number(token("mesh:shape")));
+    }
+    Layout::of(token("selector_type"), token("units"))
 }
 
 fn static_value<'a>(tree: &'a PrimTree, attr: &str) -> Option<&'a Value> {
@@ -269,7 +273,7 @@ fn static_value<'a>(tree: &'a PrimTree, attr: &str) -> Option<&'a Value> {
 /// The settings both BAE and the file call the same (interchange §6).
 /// A layer's unset attributes that AE has a property or setting for, at
 /// their schema default (for the layer's kind).
-fn unset_layer_defaults(tree: &PrimTree) -> Vec<(String, AttrSpec)> {
+fn unset_layer_defaults(tree: &PrimTree, layout: Layout) -> Vec<(String, AttrSpec)> {
     let kind = static_value(tree, "kind")
         .and_then(Value::as_str)
         .unwrap_or("solid");
@@ -278,7 +282,7 @@ fn unset_layer_defaults(tree: &PrimTree) -> Vec<(String, AttrSpec)> {
         .filter(|d| d.kinds.is_empty() || d.kinds.contains(&kind))
         .filter(|d| !tree.spec.attrs.contains_key(d.name))
         .filter(|d| {
-            mapping::property_of_attr("Layer", d.name).is_some()
+            property_of_attr("Layer", d.name, layout).is_some()
                 || mapping::setting_of_attr("Layer", d.name).is_some()
                 || shared_setting("Layer", d.name)
                 // Written as the anchor point (`Exporter::prim`): AE's own
@@ -400,6 +404,7 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
         "sampling",
         "transform:separate_dimensions",
         "light:type",
+        "mesh:shape",
     ];
     const MASK: &[&str] = &[
         "name",
@@ -477,17 +482,18 @@ fn shared_setting(prim_type: &str, attr: &str) -> bool {
     list.contains(&attr)
 }
 
-/// The AE property of `attr` of a `prim_type` prim (`layout`: a text
-/// selector's).
+/// The AE property of `attr` of a `prim_type` prim laid out as `layout`.
 fn property_of_attr(
     prim_type: &str,
     attr: &str,
-    layout: SelectorLayout,
+    layout: Layout,
 ) -> Option<&'static mapping::PropertyMap> {
-    if prim_type == "TextSelector" {
-        mapping::selector_property_of_attr(attr, layout)
-    } else {
-        mapping::property_of_attr(prim_type, attr)
+    match (prim_type, layout) {
+        ("TextSelector", _) => mapping::selector_property_of_attr(attr, layout),
+        ("Layer", Layout::Mesh(shape)) => mapping::mesh::of(shape)
+            .find(|m| m.attr == attr)
+            .or_else(|| mapping::property_of_attr(prim_type, attr)),
+        _ => mapping::property_of_attr(prim_type, attr),
     }
 }
 
@@ -731,12 +737,12 @@ impl Exporter {
                 static_value(tree, "kind").and_then(Value::as_str),
                 Some("camera" | "light")
             );
-        let layout = selector_layout(tree);
+        let layout = layout_of(tree);
         let mut camera_type = None;
         // A layer's unset attributes are at their default (see
         // `bae_model::schema`): AE gets them written out, as AE wrote them.
         let defaults = if prim_type == "Layer" {
-            unset_layer_defaults(tree)
+            unset_layer_defaults(tree, layout)
         } else {
             Vec::new()
         };
@@ -964,23 +970,20 @@ impl Exporter {
             .map(|(_, out)| out)
     }
 
-    /// The layout of the text selector at `target` (BAE path).
-    fn layout(&self, target: &str) -> SelectorLayout {
-        self.selectors
-            .get(target)
-            .copied()
-            .unwrap_or(SelectorLayout::Range)
+    /// The layout of the prim at `target` (BAE path).
+    fn layout(&self, target: &str) -> Layout {
+        self.layouts.get(target).copied().unwrap_or(Layout::Range)
     }
 
     /// One attribute in the file's words, or `None` when AE has no place for
-    /// it; `layout`: a text selector's.
+    /// it; `layout`: where AE keeps the prim's.
     fn attr(
         &mut self,
         prim_type: &str,
         name: &str,
         spec: &AttrSpec,
         path: &str,
-        layout: SelectorLayout,
+        layout: Layout,
         ctx: &Ctx,
     ) -> Option<(String, AttrSpec)> {
         // Only an expression (BAE keeps only what was set): AE's file needs
@@ -1109,6 +1112,10 @@ impl Exporter {
                     ..AttrSpec::default()
                 },
             ));
+        }
+        // An option of another shape than the mesh layer's: it shows none.
+        if name.starts_with("mesh:") && matches!(layout, Layout::Mesh(_)) {
+            return None;
         }
         self.unsupported(
             "no_ae_equivalent",
