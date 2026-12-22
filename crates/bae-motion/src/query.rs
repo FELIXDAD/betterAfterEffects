@@ -461,8 +461,7 @@ pub fn sample_attr(stage: &Stage, path: &PrimPath, attr: &str, t: Time) -> Optio
     let view = stage.prim(path)?;
     match view.attr(attr) {
         Some(spec) if spec.is_animated() => {
-            let curve =
-                bae_anim::Curve::new(&spec.keyframes, bae_anim::schema::curve_kind(attr, spec))?;
+            let curve = bae_anim::curve_of(&view, attr, spec)?;
             Some(curve.sample(t))
         }
         None if attr.starts_with(bae_model::essential::OVERRIDE_PREFIX) => {

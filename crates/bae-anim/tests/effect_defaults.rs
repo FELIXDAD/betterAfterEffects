@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use bae_anim::evaluate_comp;
 use bae_model::{
-    AttrSpec, AuthorId, Expression, Op, PrimPath, PrimType, Stage, Time, Transaction, Value,
+    AttrSpec, AuthorId, Expression, Keyframe, Op, PrimPath, PrimType, Stage, Time, Transaction,
+    Value,
 };
 
 /// The app's effect definitions, as far as the Slider Control goes.
@@ -39,6 +40,9 @@ impl bae_anim::EffectParams for Controls {
         } else {
             Vec::new()
         }
+    }
+    fn counts(&self, match_name: &str, id: u32) -> bool {
+        match_name == SCENE && id == 1
     }
     fn is_plugin(&self, match_name: &str) -> bool {
         match_name == SCENE
@@ -197,4 +201,65 @@ fn a_plugin_gets_what_it_keeps_besides_the_parameters() {
     };
     assert_eq!(kept(SCENE), Some(Value::Bytes(vec![1, 2])));
     assert_eq!(kept(SLIDER), None);
+}
+
+/// A plug-in's slider of whole numbers passes through them between its keys,
+/// rounded (AE 26.2, CC Star Burst's Grid Spacing keyed 10, 12, 9); a menu next
+/// to it, a number as well, keeps its choice until the next key.
+#[test]
+fn whole_numbers_count_between_keys_and_menus_wait() {
+    bae_anim::set_effect_params(Arc::new(Controls));
+    let mut stage = Stage::new();
+    let fx = "/comps/main/layers/L/effects/Scene";
+    let keyed = || {
+        let keys = [(0.0, 10), (1.0, 12), (2.0, 9)];
+        let keys = keys.map(|(t, v)| (Time::from_seconds(t), Keyframe::linear(v)));
+        AttrSpec {
+            keyframes: keys.into(),
+            ..Default::default()
+        }
+    };
+    stage
+        .transact(&AuthorId::new("user:test").unwrap(), "build", |tx| {
+            prim(tx, "/comps", PrimType::FOLDER);
+            prim(tx, "/comps/main", PrimType::COMP);
+            let duration = Value::Time(Time::from_seconds(3.0));
+            apply(
+                tx,
+                "/comps/main",
+                "duration",
+                AttrSpec::with_value(duration),
+            );
+            prim(tx, "/comps/main/layers", PrimType::FOLDER);
+            layer(tx, "L", None);
+            prim(tx, fx, PrimType::EFFECT);
+            let name = AttrSpec::with_value(Value::String(SCENE.into()));
+            apply(tx, fx, "match_name", name);
+            apply(tx, fx, "param:0001", keyed());
+            apply(tx, fx, "param:0002", keyed());
+            Ok::<_, bae_model::ModelError>(())
+        })
+        .unwrap();
+    let at = |seconds: f64, id: u32| {
+        let ec = evaluate_comp(&stage, &p("/comps/main"), Time::from_seconds(seconds)).unwrap();
+        let mut all = ec.layers[0].effects.iter();
+        let fx = all.find(|e| e.match_name == SCENE).unwrap();
+        fx.param(id).cloned().unwrap()
+    };
+    let want = [
+        (0.2, 10),
+        (0.3, 11),
+        (0.7, 11),
+        (0.8, 12),
+        (1.2, 11),
+        (1.6, 10),
+        (1.9, 9),
+        (2.5, 9),
+    ];
+    for (t, v) in want {
+        assert_eq!(at(t, 1), Value::Int(v), "at {t}");
+    }
+    for (t, v) in [(0.9, 10), (1.0, 12), (1.9, 12), (2.0, 9)] {
+        assert_eq!(at(t, 2), Value::Int(v), "the menu at {t}");
+    }
 }
