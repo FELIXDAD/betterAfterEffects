@@ -1320,9 +1320,8 @@ fn want(
 }
 
 /// Makes `jobs` on a thread of its own, one after another, each from a copy
-/// of the live sublayer taken under the document's barrier (as long as a
-/// snapshot export: the app's edits wait that long at most), so replaying
-/// it blocks nobody. A sublayer that is not wanted any more by the time its
+/// of the live sublayer taken while the app edits on
+/// ([`bae_model::copy_in_steps`]), so replaying it blocks nobody. A sublayer that is not wanted any more by the time its
 /// turn comes is skipped. `done` runs when all are made (or failed).
 fn make(jobs: Vec<Job>, done: impl FnOnce() + Send + 'static) {
     let spawned = std::thread::Builder::new()
@@ -1335,7 +1334,9 @@ fn make(jobs: Vec<Job>, done: impl FnOnce() + Send + 'static) {
                 if !wanted {
                     continue;
                 }
-                let made = past_layer(&id, &doc.fork(), &vv);
+                let copy = bae_model::copy_in_steps(&doc);
+                let made =
+                    (copy.map_err(SyncError::from)).and_then(|doc| past_layer(&id, &doc, &vv));
                 let mut list = prepared_list();
                 let slot = list.iter().position(|p| p.layer == id && p.version == vv);
                 match (made, slot) {

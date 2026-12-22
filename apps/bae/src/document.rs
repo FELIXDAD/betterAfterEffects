@@ -2057,7 +2057,7 @@ impl Document {
     /// versions, so it can be taken after every change.
     pub fn crash_snapshot(&self) -> CrashSnapshot {
         CrashSnapshot {
-            read: self.main_stage().snapshot_reader(),
+            read: self.main_stage().crash_reader(),
             manifest: self.project.manifest.clone(),
         }
     }

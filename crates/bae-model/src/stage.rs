@@ -140,16 +140,27 @@ impl Stage {
 
     /// Pin this composed stage, including linked projects. Call the returned
     /// reader on a worker to materialize it without serializing the project on the UI thread.
+    /// The stage can be edited on while it does (not by the thread that reads).
     pub fn snapshot_reader(&self) -> Box<dyn FnOnce() -> Result<Self> + Send> {
+        self.reader(true)
+    }
+
+    /// [`Stage::snapshot_reader`] for after a crash: whoever edited the stage may
+    /// have stopped in the middle of it and is not waited for.
+    pub fn crash_reader(&self) -> Box<dyn FnOnce() -> Result<Self> + Send> {
+        self.reader(false)
+    }
+
+    fn reader(&self, aside: bool) -> Box<dyn FnOnce() -> Result<Self> + Send> {
         let layers: Vec<_> = self
             .stack
             .iter()
-            .map(|id| self.sublayers[id].snapshot_reader())
+            .map(|id| self.sublayers[id].snapshot_reader(aside))
             .collect();
         let linked: Vec<_> = self
             .externals
             .iter()
-            .map(|(k, v)| (k.clone(), v.snapshot_reader()))
+            .map(|(k, v)| (k.clone(), v.reader(aside)))
             .collect();
         Box::new(move || {
             let mut stage = Self::from_sublayers(
