@@ -77,6 +77,10 @@ pub struct RenderSettings {
     span: Span,
     resolution: QueueResolution,
     proxy_use: bae_render::ProxyUse,
+    /// Use this frame rate, not the comp's.
+    other_rate: bool,
+    /// Its value.
+    rate: f64,
     /// The custom time span (comp frames, inclusive).
     start: i64,
     end: i64,
@@ -105,6 +109,9 @@ impl RenderSettings {
             title: it.comp_name.clone(),
             resolution: it.resolution,
             proxy_use: it.proxy_use,
+            other_rate: it.frame_rate.is_some(),
+            // AE's Best Settings have 30 there.
+            rate: it.frame_rate.map_or(30.0, |r| r.as_f64()),
             span,
             start: it.start,
             end: it.end,
@@ -148,6 +155,9 @@ impl RenderSettings {
                     it.end = end;
                     it.resolution = self.resolution;
                     it.proxy_use = self.proxy_use;
+                    it.frame_rate = self
+                        .other_rate
+                        .then(|| bae_model::FrameRate::from_fps(self.rate));
                 }
                 false
             }
@@ -303,17 +313,28 @@ impl RenderSettings {
                 dialog::group_box(ui, GroupTitle::Text(tr("Frame Rate")), |ui| {
                     dialog::line(ui, dialog::CONTROL_H, |ui| {
                         dialog::at_x(ui, 3.0);
-                        let _ = bae_ui::widgets::radio(ui, true, tr("Use comp's frame rate"));
+                        let own = tr("Use comp's frame rate");
+                        bae_ui::widgets::radio_value(ui, &mut self.other_rate, false, own);
                         dialog::at_x(ui, 141.0);
                         ui.label(format!("{rate:.2}"));
                     });
-                    dialog::enabled_ui(ui, false, |ui| {
-                        dialog::line(ui, dialog::CONTROL_H, |ui| {
-                            dialog::at_x(ui, 3.0);
-                            let _ = bae_ui::widgets::radio(ui, false, tr("Use this frame rate:"));
-                            dialog::at_x(ui, 129.0);
-                            ui.label(mbps(rate));
-                        });
+                    dialog::line(ui, dialog::CONTROL_H, |ui| {
+                        dialog::at_x(ui, 3.0);
+                        let other = tr("Use this frame rate:");
+                        bae_ui::widgets::radio_value(ui, &mut self.other_rate, true, other);
+                        dialog::at_x(ui, 129.0);
+                        let typed = super::fields::value(
+                            ui,
+                            &mut self.rate,
+                            1.0..=999.0,
+                            3,
+                            "",
+                            other,
+                            &mut false,
+                            64.0,
+                        );
+                        // Typing one means using it.
+                        self.other_rate |= typed.changed();
                     });
                 });
                 ui.add_space(14.0);
