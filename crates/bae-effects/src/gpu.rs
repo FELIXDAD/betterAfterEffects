@@ -82,9 +82,14 @@ pub(crate) struct KernelKey {
 
 /// Kernel-cache discriminator of a texture format.
 pub(crate) fn format_key(format: wgpu::TextureFormat) -> u64 {
-    use std::hash::{Hash, Hasher};
+    hash_key(&format)
+}
+
+/// Kernel-cache discriminator of whatever tells two variants apart.
+pub(crate) fn hash_key(variant: &impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher;
     let mut h = rustc_hash::FxHasher::default();
-    format.hash(&mut h);
+    variant.hash(&mut h);
     h.finish()
 }
 

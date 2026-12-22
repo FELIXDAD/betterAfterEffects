@@ -10,11 +10,23 @@ pub(super) fn at_size(out: &mut Vec<Case>, size: [u32; 2], tag: &str) {
             size,
         });
     }
-    for (r, n) in [(5.0, 1), (20.0, 3), (100.0, 3)] {
+    for (r, n) in [(5.0, 1), (10.0, 3), (20.0, 3), (100.0, 3)] {
         out.push(Case {
             name: format!("{tag} fast box blur r{r} x{n}"),
             match_name: "ADBE Box Blur2",
             params: vec![(1, Value::Float(r)), (2, Value::Int(n))],
+            size,
+        });
+    }
+}
+
+/// Glow and Drop Shadow as they are when applied.
+pub(super) fn defaults(out: &mut Vec<Case>, size: [u32; 2], tag: &str) {
+    for effect in ["ADBE Glo2", "ADBE Drop Shadow"] {
+        out.push(Case {
+            name: format!("{tag} {effect} as applied"),
+            match_name: effect,
+            params: vec![],
             size,
         });
     }
