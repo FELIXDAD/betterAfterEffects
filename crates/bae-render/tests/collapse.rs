@@ -852,6 +852,36 @@ fn adjustment_layers_of_flat_pre_comps() {
     }
 }
 
+/// An adjustment layer's effects see what is outside the part of the pre-comp
+/// that shows: here a solid beyond the comp's left edge, moved into it.
+#[test]
+fn adjustment_layers_of_a_cut_off_pre_comp_read_all_of_it() {
+    let Some(mut r) = renderer() else { return };
+    // The second one reads what the first one moved.
+    for (layers, ae) in [(1, [15, 100, 25, 140]), (2, [55, 100, 65, 140])] {
+        let mut s = Scene::new();
+        let (main, pre) = (s.main.clone(), s.comp("cut"));
+        let on = ("adjustment_layer", Value::Bool(true));
+        for i in 0..layers {
+            let middle = [100.0, 80.0, 0.0];
+            let name = format!("adj{i}");
+            let a = s.solid(&pre, &name, WHITE, [200, 160], middle, std::slice::from_ref(&on));
+            s.effect(&a, ASIDE);
+        }
+        s.solid(&pre, "s", WHITE, [10, 40], [10.0, 80.0, 0.0], &[]);
+        s.collapsed(
+            &main,
+            &pre,
+            &[
+                ("transform:position", v3(70.0, 120.0, 0.0)),
+                ("collapse_transformation", Value::Bool(false)),
+            ],
+        );
+        let shown = s.draw(&mut r).bounds(white);
+        at(shown, ae, &format!("{layers} adjustment layers"));
+    }
+}
+
 /// Effects on a collapsed pre-comp work in the comp's pixels, after its
 /// transform, as on text and shapes: here a shadow's direction (AE's Drop
 /// Shadow, 40 pixels to the right of a pre-comp turned by 90°).
