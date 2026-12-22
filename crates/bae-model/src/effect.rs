@@ -40,6 +40,9 @@ pub const MASK_ATTR: &str = "compositing:mask";
 /// (an [`EffectDef`] as JSON), from the project or preset that brought it.
 pub const DEFINITION_ATTR: &str = "definition";
 
+/// Per-instance AE control labels, popup choices and UI flags by parameter ID.
+pub const AEX_CONTROLS_ATTR: &str = "aex:controls";
+
 /// Whether `match_name` names a pseudo effect: one AE users define in XML
 /// (`Pseudo/…`; Dropdown Menu Controls among them). It draws nothing; its
 /// definition travels with its instances ([`DEFINITION_ATTR`]).

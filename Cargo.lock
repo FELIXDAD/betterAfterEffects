@@ -1166,6 +1166,7 @@ name = "bae-ui-motion"
 version = "0.2.0"
 dependencies = [
  "arboard",
+ "bae-aex",
  "bae-anim",
  "bae-app",
  "bae-color",

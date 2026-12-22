@@ -116,6 +116,7 @@ fn info(module: &Module) -> EffectInfo {
         match_name: d.match_name.as_str().to_owned(),
         caps: module.caps(),
         params: module.params(),
+        options_button: module.options_button.clone(),
         idle: bae_aex_runner::has_idle_hooks(),
     }
 }
@@ -451,6 +452,9 @@ impl State {
                 }
                 Err(e) => Reply::Failed(e.to_string()),
             },
+            Request::Dialog { .. } | Request::DialogPixels { .. } => {
+                Reply::Failed("unexpected dialog request".into())
+            }
             Request::Render {
                 instance,
                 at,
@@ -667,7 +671,13 @@ fn serve() -> u8 {
         }
     };
     #[cfg(windows)]
-    let mut input = io::stdin().lock();
+    let mut input = {
+        use std::os::windows::io::AsHandle;
+        let Ok(handle) = io::stdin().as_handle().try_clone_to_owned() else {
+            return 1;
+        };
+        std::fs::File::from(handle)
+    };
     let mut state = State::default();
     loop {
         let Ok(bytes) = read_message(&mut input) else {
@@ -681,6 +691,41 @@ fn serve() -> u8 {
             }
         };
         let reply = match request {
+            // An editor owns its runner until the window closes. Some plug-ins
+            // request source frames on another thread during their modal loop.
+            Request::Dialog {
+                plugin,
+                effect,
+                dialog,
+            } => {
+                let Ok(mut pipe) = output.try_clone() else {
+                    return 1;
+                };
+                let mut mapping: Option<Mapping> = None;
+                let frames = move |at, scale| {
+                    write_message(&mut pipe, &Reply::DialogFrame(at, scale)).ok()?;
+                    let bytes = read_message(&mut input).ok()?;
+                    let Request::DialogPixels { size: [w, h], shm } =
+                        serde_json::from_slice(&bytes).ok()?
+                    else {
+                        return None;
+                    };
+                    if let Some(spec) = shm {
+                        mapping = Some(spec.open().ok()?);
+                    }
+                    let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+                    if len == 0 {
+                        return None;
+                    }
+                    Some(([w, h], mapping.as_ref()?.get(..len)?.to_vec()))
+                };
+                let reply =
+                    match Module::dialog(&plugin, effect as usize, *dialog, Box::new(frames)) {
+                        Ok(r) => Reply::Dialog(r),
+                        Err(e) => failure(e),
+                    };
+                return u8::from(write_message(&mut output, &reply).is_err());
+            }
             // Scripts the idle hooks run go to BAE and back meanwhile.
             Request::Idle { active_comp, stamp } => {
                 let mut script = |source: &str| -> Result<String, String> {

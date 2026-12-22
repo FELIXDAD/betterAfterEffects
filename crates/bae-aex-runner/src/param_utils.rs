@@ -126,16 +126,18 @@ fn state(
     })
 }
 
-/// PF_UpdateParamUI: cosmetic (name, UI flags, slider range); BAE's Effect
-/// Controls do not take plug-ins' changes yet, so nothing changes.
+/// Copy strings while the caller's temporary definition is still live.
 unsafe extern "C" fn update_param_ui(
-    _: ae::PF_ProgPtr,
+    effect_ref: ae::PF_ProgPtr,
     index: ae::PF_ParamIndex,
     def: *const ae::PF_ParamDef,
 ) -> ae::PF_Err {
-    if index < 1 || def.is_null() {
+    if index < 1 || def.is_null() || effect_ref.is_null() {
         return bad();
     }
+    // SAFETY: the plug-in supplies its call and a complete parameter definition.
+    let (call, def) = unsafe { (call(effect_ref), *def) };
+    crate::host::dialog::update(call, index as u32, &def);
     ok()
 }
 

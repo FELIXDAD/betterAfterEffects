@@ -630,8 +630,13 @@ fn layer_world(layer: &RenderLayer) -> DMat4 {
 }
 
 /// `comp`'s layers as effects that look them up see them, top first.
-fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
-    comp.layers
+pub fn scene_layers(
+    comp: &RenderComp,
+    frames: Option<&dyn CompFrames>,
+    trees: bool,
+) -> Vec<crate::effect::SceneLayer> {
+    let mut layers: Vec<_> = comp
+        .layers
         .iter()
         .map(|l| crate::effect::SceneLayer {
             path: l.path.clone(),
@@ -662,7 +667,18 @@ fn scene_layers(comp: &RenderComp) -> Arc<[crate::effect::SceneLayer]> {
             tree: None,
             text_outlines: None,
         })
-        .collect()
+        .collect();
+    if let Some(frames) = frames {
+        for l in &mut layers {
+            l.properties = frames.layer_properties(&l.path, comp.time);
+            l.ae_id = frames.ae_id(&l.path);
+            l.facts = frames.layer_facts(&l.path).map(Arc::new);
+            if trees {
+                l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
+            }
+        }
+    }
+    layers
 }
 
 /// The masks of `layer` an effect reads raw ([`Effect::path_dependencies`]).
@@ -4523,17 +4539,7 @@ impl Builder<'_, '_> {
         if let Some(table) = self.tables.get(&key) {
             return table.clone();
         }
-        let mut layers = scene_layers(comp).to_vec();
-        if let Some(frames) = self.frames.as_ref() {
-            for l in &mut layers {
-                l.properties = frames.layer_properties(&l.path, comp.time);
-                l.ae_id = frames.ae_id(&l.path);
-                l.facts = frames.layer_facts(&l.path).map(Arc::new);
-                if trees {
-                    l.tree = frames.layer_tree(&l.path, comp.time).map(Arc::new);
-                }
-            }
-        }
+        let mut layers = scene_layers(comp, self.frames.as_deref(), trees);
         if trees {
             for (l, layer) in layers.iter_mut().zip(&comp.layers) {
                 if let crate::input::LayerContent::Custom(c) = &layer.content

@@ -11,6 +11,11 @@ use bae_ui::i18n::{self, Lang};
 pub const LANG_ENV: &str = "BAE_LANG";
 
 const ZH: &[(&str, &str)] = &[
+    (
+        "The project changed while the plug-in was open. Its changes were not applied.",
+        "插件窗口打开期间项目有改动，未应用插件返回的修改。",
+    ),
+    ("Plug-in dialog failed.", "插件对话框调用失败。"),
     // A user's edit of what an agent proposed (`EditNote`, status bar).
     (
         "Took over {agent}’s proposal for “{property}”",

@@ -801,6 +801,19 @@ impl bae_model::Command for ResetEffects {
                 .unwrap_or_default();
             let def = find_def(&self.defs, &match_name)
                 .ok_or_else(|| fail(format!("unknown effect `{match_name}`")))?;
+            let controls = bae_model::effect::AEX_CONTROLS_ATTR;
+            if tx
+                .stage()
+                .prim(e)
+                .is_some_and(|p| p.attr(controls).is_some())
+            {
+                write_attr(
+                    tx,
+                    e,
+                    controls,
+                    AttrSpec::with_value(Value::String("{}".into())),
+                )?;
+            }
             for param in &def.params {
                 let Some(default) = instance_default(tx.stage(), &layer, param) else {
                     continue;

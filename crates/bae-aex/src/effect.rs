@@ -29,6 +29,8 @@ use parking_lot::Mutex;
 
 use crate::gpu_frame::{FrameBuffers, FramePasses};
 
+pub mod dialog;
+
 /// Crashes within [`CRASH_WINDOW`] that disable the effect.
 const MAX_CRASHES: usize = 3;
 const CRASH_WINDOW: Duration = Duration::from_secs(60);
@@ -83,7 +85,7 @@ struct State {
 }
 
 /// The plug-ins of the registered effects (for idle time).
-static PLUGINS: Mutex<Vec<std::sync::Weak<Plugin>>> = Mutex::new(Vec::new());
+static PLUGINS: Mutex<Vec<std::sync::Weak<AexEffect>>> = Mutex::new(Vec::new());
 
 /// Idle time for registered plug-ins (AEGP idle hooks): those whose runner
 /// asked for it get it when the active comp or the project changed since
@@ -102,6 +104,7 @@ pub fn idle(
         .lock()
         .iter()
         .filter_map(std::sync::Weak::upgrade)
+        .map(|effect| effect.plugin.clone())
         .collect();
     for plugin in plugins {
         let Some(mut state) = plugin.state.try_lock() else {
@@ -484,6 +487,7 @@ fn reclaim_idle(now: Instant) {
         .lock()
         .iter()
         .filter_map(std::sync::Weak::upgrade)
+        .map(|effect| effect.plugin.clone())
         .collect();
     let room = room_for_runner();
     for plugin in plugins {
@@ -539,13 +543,6 @@ impl Plugin {
             learned,
             queued: std::sync::atomic::AtomicBool::new(false),
         }
-    }
-
-    /// Gives `plugin` idle time when its runner asks for it ([`idle`]).
-    pub fn track(plugin: &Arc<Plugin>) {
-        let mut plugins = PLUGINS.lock();
-        plugins.retain(|p| p.strong_count() > 0);
-        plugins.push(Arc::downgrade(plugin));
     }
 
     fn notice(&self, kind: NoticeKind, detail: String) {
@@ -954,9 +951,17 @@ pub struct AexEffect {
     plugin: std::sync::Arc<Plugin>,
     params: Vec<ParamDescriptor>,
     caps: EffectCaps,
+    pub(crate) options_button: Option<String>,
 }
 
 impl AexEffect {
+    /// Registered effects receive idle time and interactive selectors.
+    pub(crate) fn track(effect: &Arc<Self>) {
+        let mut plugins = PLUGINS.lock();
+        plugins.retain(|p| p.strong_count() > 0);
+        plugins.push(Arc::downgrade(effect));
+    }
+
     /// The effect `def` (parameters `params`) rendered by `plugin`.
     pub fn new(
         def: EffectDef,
@@ -969,6 +974,7 @@ impl AexEffect {
             plugin,
             params,
             caps,
+            options_button: None,
         }
     }
 

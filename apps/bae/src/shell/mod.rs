@@ -16,6 +16,7 @@
 //!
 //! See `docs/spec/app-shell.md`.
 
+mod aex_dialog;
 pub(crate) mod builtin_scripts;
 #[cfg(any(target_os = "macos", windows))]
 mod caps_lock;
@@ -215,6 +216,7 @@ enum UserEvent {
     /// The default app for After Effects projects was read (Preferences ▸
     /// File Association).
     AepDefault(crate::file_association::AepDefault),
+    AexDialog(u64, Result<bae_aex::effect::dialog::Changes, String>),
     /// An action from another thread (a script's `app.quit()`).
     Invoke(Invocation),
 }
@@ -546,6 +548,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     }
 
     let mut shell = Shell {
+        aex_dialog: false,
         app,
         proxy,
         smoke: global.smoke_test.map(SmokeTest::new),
@@ -673,6 +676,7 @@ impl SmokeTest {
 }
 
 struct Shell {
+    aex_dialog: bool,
     /// File ▸ Collaborate ▸ Join: share the project being read once it is open.
     join_read: bool,
     /// The offline merge being summarized on a worker.
@@ -1081,6 +1085,7 @@ impl Shell {
                 return;
             }
             ids::ABOUT => self.workspace.show_about(),
+            bae_aex::effect::dialog::ACTION => self.open_aex_dialog(inv.params),
             ids::REVEAL_PROJECT => {
                 if let Some(path) = self.document.location() {
                     bae_platform::reveal(path);
@@ -4284,6 +4289,9 @@ impl ApplicationHandler<UserEvent> for Shell {
                 // Queued behind the edits the last frame produced (about_to_wait
                 // runs them in order), not ahead of them.
                 self.pending.push(inv);
+            }
+            UserEvent::AexDialog(revision, result) => {
+                self.finish_aex_dialog(event_loop, revision, result)
             }
             UserEvent::Invoke(inv) => {
                 self.pending.push(inv);

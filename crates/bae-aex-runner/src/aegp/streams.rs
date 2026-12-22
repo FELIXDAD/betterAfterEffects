@@ -1118,6 +1118,13 @@ unsafe extern "C" fn set_stream_value(
 ) -> ae::A_Err {
     // SAFETY: the plug-in's handle and value.
     let (s, v) = unsafe { (stream(h), value.as_ref()) };
+    if let (Some(StreamRef::Param(index)),Some(value)) = (s,v)
+        // SAFETY: running() is scoped to this selector.
+        && let Some(call) = unsafe {running()}
+        && crate::host::dialog::set_stream(call,index,&value.val).is_some()
+    {
+        return ok();
+    }
     let (Some(StreamRef::Layer { which, .. }), Some(v)) = (s, v) else {
         // SAFETY: called in a command or idle hook.
         return unsafe { change(s, "") };

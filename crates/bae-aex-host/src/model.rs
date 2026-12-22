@@ -242,7 +242,7 @@ pub fn param_def(p: &ParamDescriptor) -> ModelParam {
         reference_point_default: false,
         hidden: ui.invisible,
         disabled: ui.disabled,
-        supervise: f.supervise || matches!(p.kind, ParamKind::Button { .. }),
+        supervise: f.supervise,
         cannot_animate: f.cannot_time_vary || ui.std_control_only,
         cannot_time_vary: f.cannot_time_vary,
         // AE starts a slider closed whatever the flag (it opens one only when
@@ -504,6 +504,25 @@ mod tests {
     /// Each parameter keeps the type the plug-in declared (`PF_Param_*`),
     /// for an .aep: a fixed slider is not a float one, a parameter without
     /// data not a button, though BAE shows them alike.
+    #[test]
+    fn button_flags_are_independent() {
+        let mut button = p(
+            1,
+            ParamKind::Button {
+                label: "Launch".into(),
+            },
+        );
+        for supervise in [false, true] {
+            for disabled in [false, true] {
+                button.flags.supervise = supervise;
+                button.ui.disabled = disabled;
+                let flags = param_def(&button).def.flags;
+                assert_eq!(flags.supervise, supervise);
+                assert_eq!(flags.disabled, disabled);
+            }
+        }
+    }
+
     #[test]
     fn parameters_keep_the_type_the_plugin_declared() {
         let mut kinds = all_kinds();
