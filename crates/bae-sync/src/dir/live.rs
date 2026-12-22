@@ -84,6 +84,7 @@ enum Watch {
 enum Publish {
     State,
     Logs(Vec<DocKey>),
+    Slots(bool),
     Stop,
 }
 
@@ -147,20 +148,23 @@ impl DirTransport {
             // The connector runs off the UI thread. Create the file before
             // publishing even the first heartbeat, including on reconnect:
             // macOS SMB caches an early negative lookup for many seconds.
-            let slots = writer.create_slots(&writer.path())?;
+            let slots = writer.create_slots(&writer.path()).ok();
+            let ready = slots.is_some();
+            let (status, rx) = Mailbox::new();
+            let announce = status.tx.clone();
             let (motion, move_rx) = Mailbox::new();
             let pending = Arc::clone(&motion.latest);
             let pointer = writer.clone();
             live.workers.push(spawn("bae-pointer", move || {
-                pointer.moves(move_rx, pending, slots)
+                pointer.moves(move_rx, pending, slots, announce)
             })?);
             live.motion = Some(motion.tx.clone());
             publishers.push(motion);
 
-            let (status, rx) = Mailbox::new();
             let pending = Arc::clone(&status.latest);
-            live.workers
-                .push(spawn("bae-presence", move || writer.run(rx, pending))?);
+            live.workers.push(spawn("bae-presence", move || {
+                writer.run(rx, pending, ready)
+            })?);
             live.publish = Some(status.tx.clone());
             publishers.push(status);
         }
@@ -277,6 +281,9 @@ fn tails(rx: Receiver<Watch>, sink: Sink) {
 // The ordinary heartbeat discovers live peers. A single bounded read of
 // two slots keeps either version usable during a short or torn write.
 pub(super) const LIVE_EXT: &str = "live";
+// Optional trailing heartbeat record. Legacy readers use only the presence
+// and log announcements. Never probe for motion until its file is ready.
+pub(super) const READY: &[u8] = b"bae.live.1";
 const SLOT: usize = 32 * 1024;
 const MAX_SLOT: usize = 1024 * 1024;
 // A zero-filled new file uses the initial stride. On growth write the
@@ -503,28 +510,49 @@ impl Writer {
             .join(format!("{}.{LIVE_EXT}", self.client))
     }
 
-    // The client lock guards this one writer. Never truncate a pre-existing
-    // path on a shared drive: unlink a leftover and create a fresh file.
+    // The client lock gives us exclusive write access. Keep existing
+    // readers on the same file across reconnects: unlinking an open file
+    // can leave its name delete-pending on Windows.
     fn create_slots(&self, path: &Path) -> io::Result<Slots> {
-        let create = || OpenOptions::new().write(true).create_new(true).open(path);
-        let f = match create() {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                fs::remove_file(path)?;
-                create()?
+        let mut stride = SLOT;
+        let f = match fs::symlink_metadata(path) {
+            Ok(meta) if meta.is_file() => {
+                let size = (meta.len() / 2) as usize;
+                if (SLOT..=MAX_SLOT).contains(&size) && size.is_power_of_two() {
+                    stride = size;
+                }
+                let mut file = OpenOptions::new().write(true).open(path)?;
+                // Clear both record headers before resetting the stride.
+                file.seek(SeekFrom::Start((stride + PREFIX) as u64))?;
+                file.write_all(&[0; RECORD_HEADER])?;
+                file.rewind()?;
+                let mut first = [0; PREFIX + RECORD_HEADER];
+                first[..PREFIX].copy_from_slice(&(stride as u32).to_le_bytes());
+                file.write_all(&first)?;
+                file
             }
-            result => result?,
+            Ok(_) => return Err(io::ErrorKind::InvalidInput.into()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                OpenOptions::new().write(true).create_new(true).open(path)?
+            }
+            Err(e) => return Err(e),
         };
-        f.set_len((2 * SLOT) as u64)?;
+        f.set_len((2 * stride) as u64)?;
         Ok(Slots {
             file: f,
-            stride: SLOT,
+            stride,
             second: false,
         })
     }
 
-    fn moves(self, rx: Receiver<Publish>, pending: Pending, slots: Slots) {
+    fn moves(
+        self,
+        rx: Receiver<Publish>,
+        pending: Pending,
+        mut file: Option<Slots>,
+        announce: Sender<Publish>,
+    ) {
         let path = self.path();
-        let mut file = Some(slots);
         while let Ok(Publish::State) = rx.recv() {
             let Some(msg) = pending.lock().unwrap().take() else {
                 continue;
@@ -535,13 +563,17 @@ impl Writer {
             let Some(bytes) = motion_record(&msg, self.limit) else {
                 continue;
             };
-            if file.is_none() {
+            let ready = file.is_some();
+            if !ready {
                 file = self.create_slots(&path).ok();
             }
             if let Some(f) = &mut file
                 && f.write(&bytes).is_err()
             {
                 file = None;
+            }
+            if ready != file.is_some() {
+                let _ = announce.send(Publish::Slots(file.is_some()));
             }
         }
         if file.is_some() {
@@ -553,7 +585,7 @@ impl Writer {
     // Keep the legacy heartbeat, selection, leave and log announcements.
     // Motion samples never require an atomic rename, even during a drag that
     // lasts longer than the heartbeat interval.
-    fn run(self, rx: Receiver<Publish>, pending: Pending) {
+    fn run(self, rx: Receiver<Publish>, pending: Pending, mut ready: bool) {
         let mut latest = None;
         let mut previous = None;
         let mut logs = Vec::new();
@@ -567,6 +599,10 @@ impl Writer {
                     Publish::State => {
                         latest = pending.lock().unwrap().take();
                         dirty = true;
+                    }
+                    Publish::Slots(available) => {
+                        ready = available;
+                        announce = true;
                     }
                     Publish::Logs(docs) => {
                         logs = docs;
@@ -616,6 +652,12 @@ impl Writer {
                             ) {
                                 bytes.extend(r);
                             }
+                        }
+                        if state.is_some()
+                            && ready
+                            && let Ok(marker) = encode_record(READY, self.limit)
+                        {
+                            bytes.extend(marker);
                         }
                         match self.write(bytes) {
                             Err(e) => self.sink.send(Err(e)),
@@ -776,6 +818,78 @@ mod tests {
     }
 
     #[cfg(feature = "test-nas")]
+    fn wait(mut ready: impl FnMut() -> bool) {
+        let limit = Instant::now() + Duration::from_secs(5);
+        while !ready() {
+            assert!(Instant::now() < limit);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[cfg(feature = "test-nas")]
+    #[test]
+    fn reconnect_reuses_a_held_file_and_a_missing_file_never_blocks_the_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let client = ClientId::new("writer").unwrap();
+        let open = || {
+            let mut link =
+                DirTransport::open(tmp.path(), client.clone(), DirConfig::default()).unwrap();
+            let front = link.start_live(Arc::new(|| {})).unwrap();
+            (link, front)
+        };
+        let path = tmp.path().join(PRESENCE).join("writer.live");
+        let heartbeat = path.with_extension(PRESENCE_EXT);
+        let (link, front) = open();
+        let hold = test_fs::Reader::hold(&path);
+        let mut reader = open_log_to_read(&path).unwrap();
+        let mut buf = vec![0; SLOT * 2];
+        let mut read = || {
+            reader.rewind().unwrap();
+            reader.read_exact(&mut buf).unwrap();
+            newest(&buf, &client, 0)
+        };
+        for seq in [2, 4] {
+            front.send(sample(seq, "first")).unwrap();
+            wait(|| matches!(read(), Some(Message::Presence { seq: n, .. }) if n == seq));
+        }
+        drop(front);
+        drop(link);
+        assert!(path.exists());
+        let (link, front) = open();
+        assert!(read().is_none());
+        front.send(sample(6, "second")).unwrap();
+        wait(|| matches!(read(), Some(Message::Presence { seq: 6, .. })));
+        drop(reader);
+        drop(hold);
+        drop(front);
+        drop(link);
+        assert!(!path.exists());
+
+        // A name that is still delete-pending. Heartbeats and the
+        // connection remain usable. A later sample reenables preview.
+        let denied = test_fs::Reader::hold(&path);
+        let (_link, front) = open();
+        front.send(sample(8, "fallback")).unwrap();
+        let announced = |seq, ready| {
+            fs::read(&heartbeat).is_ok_and(|bytes| {
+            let (records, _) = parse_records(&bytes);
+            matches!(records.first().and_then(|p| Message::decode(p).ok()), Some(Message::Presence {seq:n, ..}) if n==seq)
+                && (records.last() == Some(&READY)) == ready
+        })
+        };
+        wait(|| announced(7, false));
+        assert!(!path.exists());
+        assert!(front.recv().is_none());
+        drop(denied);
+        front.send(sample(10, "fallback")).unwrap();
+        wait(|| announced(9, true));
+        assert!(matches!(
+            newest(&fs::read(path).unwrap(), &client, 0),
+            Some(Message::Presence { seq: 10, .. })
+        ));
+    }
+
+    #[cfg(feature = "test-nas")]
     #[test]
     fn sharing_conflict_on_heartbeat_does_not_block_motion_or_break_legacy_readers() {
         let tmp = tempfile::tempdir().unwrap();
@@ -785,13 +899,6 @@ mod tests {
         let dir = tmp.path().join(PRESENCE);
         let heartbeat = dir.join("writer.presence");
         let live = dir.join("writer.live");
-        fn wait(mut ready: impl FnMut() -> bool) {
-            let limit = Instant::now() + Duration::from_secs(5);
-            while !ready() {
-                assert!(Instant::now() < limit);
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
         front.send(sample(2, "initial")).unwrap();
         wait(|| heartbeat.exists() && live.exists());
         let first = fs::read(&heartbeat).unwrap();

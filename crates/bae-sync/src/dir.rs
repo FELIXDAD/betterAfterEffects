@@ -1293,6 +1293,7 @@ impl DirTransport {
                     named.extend(versions.into_iter().map(|(doc, _)| (doc, owner.clone())));
                 }
                 if let Some(live) = &self.live
+                    && records.last() == Some(&live::READY)
                     && let Message::Presence {
                         seq,
                         state: Some(_),

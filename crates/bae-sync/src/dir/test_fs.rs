@@ -40,7 +40,7 @@ macro_rules! delayed {
         pub(super) fn $name(p:impl AsRef<Path>)->io::Result<$out>{delay();std::fs::$name(p)}
     )*}
 }
-delayed!(read_dir:ReadDir,metadata:Metadata,symlink_metadata:Metadata,remove_dir:(),create_dir:(),remove_file:());
+delayed!(read_dir:ReadDir,metadata:Metadata,symlink_metadata:Metadata,remove_dir:(),create_dir:());
 // Simulate a server refusing to replace an open file, even if the local
 // OS permits renames. Track the entire read round trip (or handle lifetime).
 static READERS: Mutex<BTreeMap<PathBuf, usize>> = Mutex::new(BTreeMap::new());
@@ -79,6 +79,14 @@ pub(super) fn read(p: impl AsRef<Path>) -> io::Result<Vec<u8>> {
     let _guard = Reader::open(p.as_ref());
     delay();
     std::fs::read(p)
+}
+
+pub(super) fn remove_file(p: impl AsRef<Path>) -> io::Result<()> {
+    delay();
+    if READERS.lock().unwrap().contains_key(p.as_ref()) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    std::fs::remove_file(p)
 }
 
 pub(super) fn rename(a: impl AsRef<Path>, b: impl AsRef<Path>) -> io::Result<()> {
@@ -157,7 +165,7 @@ impl Seek for File {
         self.inner.seek(pos)
     }
 }
-pub(super) struct OpenOptions(std::fs::OpenOptions);
+pub(super) struct OpenOptions(std::fs::OpenOptions, bool);
 macro_rules! options {
     ($($option:ident),*)=>{$(
         pub(super) fn $option(&mut self,on:bool)->&mut Self {self.0.$option(on);self}
@@ -165,11 +173,19 @@ macro_rules! options {
 }
 impl OpenOptions {
     pub(super) fn new() -> Self {
-        Self(std::fs::OpenOptions::new())
+        Self(std::fs::OpenOptions::new(), false)
     }
-    options!(read, write, create, create_new, truncate, append);
+    pub(super) fn create_new(&mut self, on: bool) -> &mut Self {
+        self.1 = on;
+        self.0.create_new(on);
+        self
+    }
+    options!(read, write, create, truncate, append);
     pub(super) fn open(&self, p: impl AsRef<Path>) -> io::Result<File> {
         delay();
+        if self.1 && READERS.lock().unwrap().contains_key(p.as_ref()) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
         self.0.open(p).map(|f| File {
             inner: f,
             _reader: None,
