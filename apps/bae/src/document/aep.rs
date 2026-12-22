@@ -269,10 +269,6 @@ fn unwritable_text(what: &aep::Unwritable) -> String {
         Unwritable::StyleParameter(s) => {
             tr("a parameter of the layer style “{style}”").replace("{style}", &style_name(s))
         }
-        Unwritable::PsdLayer => {
-            tr("one layer of a PSD file that cannot be found in it (the file is missing or the layer is gone)")
-                .to_owned()
-        }
         Unwritable::LayerContent(g) => tr("content of kind {kind}").replace("{kind}", g),
     }
 }

@@ -1611,12 +1611,15 @@ fn psd_layers_keyed_by_id_are_written_with_their_index() {
     // Id 2 is the second layer from the bottom: index 1, named "b" in the
     // file (not as the asset was).
     assert!(items.contains(&(1, 1, 2, 2, 1, "b".into())), "{items:?}");
-    // The file gone: AE could not be given the index.
+    // The file gone: the index of no layer, and the layer's name, by which AE
+    // finds it when the index is wrong.
     std::fs::remove_dir_all(&dir).unwrap();
-    let listed = aep::unwritable(&doc, &lookup);
-    assert_eq!(listed.len(), 1, "{listed:?}");
-    assert_eq!(listed[0].what, aep::Unwritable::PsdLayer);
-    assert!(aep::encode(&doc, &lookup).is_err());
+    assert_eq!(aep::unwritable(&doc, &lookup), []);
+    let bytes = aep::encode(&doc, &lookup).unwrap();
+    let mut items = vec![];
+    psd_items(&top(&bytes), &mut items);
+    let gone = items.iter().filter(|i| i.0 == 9999 && i.3 == 2);
+    assert_eq!(gone.count(), 1, "{items:?}");
 }
 
 /// BAE keeps only what was set: a property with nothing but an expression

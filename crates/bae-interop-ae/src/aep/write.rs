@@ -171,7 +171,14 @@ fn children<'a>(trees: &'a [PrimTree], key: &str) -> &'a [PrimTree] {
 fn reference<'a>(t: &'a PrimTree, key: &str) -> Option<&'a str> {
     value(t, key)?.as_prim_ref().map(|p| p.as_str())
 }
+/// A comp's or footage item's size; 1920 by 1080 for footage BAE never saw
+/// the file of.
 fn size(t: &PrimTree) -> Result<(u16, u16)> {
+    let unknown = |k| value(t, k).is_none();
+    let asset = t.spec.prim_type.as_ref() == Some(&PrimType::ASSET);
+    if asset && (unknown("width") || unknown("height")) {
+        return Ok((1920, 1080));
+    }
     let dimension = |k| {
         let x = number(t, k, 0.);
         if !(1.0..=30000.).contains(&x) {
@@ -1280,19 +1287,29 @@ impl Importer {
     }
 }
 
+/// How long footage is that BAE never saw the file of: as long as AE has any.
+const UNKNOWN_LENGTH: f64 = 10_800.;
+
+/// A footage item's length in seconds.
+fn length_of(t: &PrimTree) -> f64 {
+    let duration = time(t, "duration", 0.);
+    if duration > 0. {
+        duration
+    } else {
+        UNKNOWN_LENGTH
+    }
+}
+
 /// A footage item's timing as AE keeps it: its length in frames (times the
 /// rate's denominator) and its rate — numerator and denominator (29.97 is
 /// 2997/100), 16.16 fixed point, and frames per second.
-fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
+fn timing_of(t: &PrimTree) -> (u32, (u32, u32, u32, f64)) {
     let rate = match value(t, "frame_rate") {
-        Some(Value::FrameRate(r)) => *r,
-        _ => return Err(format_error("missing footage frame rate")),
+        Some(Value::FrameRate(r)) if (1.0..=65535.).contains(&r.as_f64()) => *r,
+        _ => FrameRate::from_fps(30.),
     };
     let fps = rate.as_f64();
-    let duration = time(t, "duration", 0.);
-    if duration <= 0. || !(1.0..=65535.).contains(&fps) {
-        return Err(format_error("invalid footage timing"));
-    }
+    let duration = length_of(t);
     // AE's decimal rates: 30000/1001 is 2997/100.
     let (num, den) = if rate.den == 1 {
         (rate.num, 1)
@@ -1300,10 +1317,10 @@ fn timing_of(t: &PrimTree) -> Result<(u32, (u32, u32, u32, f64))> {
         ((fps * 100.).round() as u32, 100)
     };
     let frames = (duration * fps).round() as u32;
-    Ok((
+    (
         frames.saturating_mul(den),
         (num, den, (fps * 65536.).round() as u32, fps),
-    ))
+    )
 }
 
 /// A file path's folder and file name. Split at `/` and `\` on every
@@ -1368,47 +1385,37 @@ struct PsdLayer {
     canvas: bool,
 }
 
+/// The index of a PSD layer that cannot be found (the file is missing, or the
+/// layer gone): of no layer. AE goes by the name when the index is wrong.
+const NO_LAYER: u32 = 9999;
+
 /// The layer of the PSD at `path` an asset is (`bae_model::psd`), with its
 /// name as the file has it now (else as BAE kept it). One BAE keys by
 /// Photoshop's id is looked up in the file for its index.
-fn psd_layer(t: &PrimTree, path: &str) -> Result<Option<PsdLayer>> {
+fn psd_layer(t: &PrimTree, path: &str) -> Option<PsdLayer> {
     let Some(Value::Int(key)) = value(t, bae_model::psd::LayerImage::KEY) else {
-        return Ok(None);
+        return None;
     };
     let canvas = flag(t, bae_model::psd::LayerImage::CANVAS, false);
     let layers = psd_layers(path);
     let (index, id) = match u32::try_from(*key) {
         Ok(id) => {
-            let index = layers
-                .as_ref()
-                .and_then(|l| l.iter().position(|(i, _)| *i == Some(id)))
-                .and_then(|i| u32::try_from(i).ok())
-                .ok_or_else(|| format_error(format!("{}: no layer {id} in {path}", name(t))))?;
-            (index, Some(id))
+            let at = |l: &PsdLayers| l.iter().position(|(i, _)| *i == Some(id));
+            let index = layers.as_ref().and_then(at);
+            (index.map_or(NO_LAYER, |i| i as u32), Some(id))
         }
-        Err(_) => (
-            u32::try_from(!*key).map_err(|_| format_error("invalid PSD layer"))?,
-            None,
-        ),
+        Err(_) => (u32::try_from(!*key).unwrap_or(NO_LAYER), None),
     };
     let name = layers
         .and_then(|l| l.get(index as usize).map(|(_, n)| n.clone()))
         .or_else(|| string(t, "psd:layer_name").map(str::to_owned))
         .unwrap_or_default();
-    Ok(Some(PsdLayer {
+    Some(PsdLayer {
         index,
         id,
         name,
         canvas,
-    }))
-}
-
-/// The index of the layer with Photoshop's id `id` in the PSD at `path`;
-/// `None` when the file cannot be read or has no such layer.
-pub(super) fn psd_index_of(path: &str, id: u32) -> Option<u32> {
-    let layers = psd_layers(path)?;
-    let i = layers.iter().position(|(l, _)| *l == Some(id))?;
-    u32::try_from(i).ok()
+    })
 }
 
 /// A PSD's layer records in order: Photoshop's id and the name.
@@ -1447,8 +1454,24 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     let (w, h) = if !flag(t, "has_video", true) {
         (0, 0)
     } else {
-        size(t)?
+        size(t).unwrap_or((1920, 1080))
     };
+    let file = string(t, "file:original").filter(|f| !f.is_empty());
+    let after = |out: &mut Chunks| {
+        let mut ftgi = [0; 16];
+        word(&mut ftgi, 4, 1);
+        word(&mut ftgi, 8, u32::MAX);
+        word(&mut ftgi, 12, 600);
+        out.leaf(b"ftgi", &ftgi);
+        out.text("");
+    };
+    if let Some(Value::Bytes(kept)) = value(t, super::KEPT_SOURCE)
+        && let Some(source) = super::kept_source(kept, file)
+    {
+        out.list(b"Pin ", Chunks(source));
+        after(out);
+        return Ok(());
+    }
     let mut pin = Chunks::default();
     let mut s = [0; 222];
     let mut opt;
@@ -1468,7 +1491,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             put(&mut opt, 10 + i * 4, (v as f32).to_be_bytes());
         }
         fixed(&mut opt[26..], name(t));
-    } else if string(t, "kind") == Some("placeholder") {
+    } else if string(t, "kind") == Some("placeholder") || file.is_none() {
         // AE's placeholder: no file, its name in the options.
         s[105] = 1;
         s[109] = 1;
@@ -1480,8 +1503,8 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         fixed(&mut opt[10..], name(t));
         s[73] = 3;
         // Its length in seconds (as a fraction), its rate in 16.16.
-        let (_, rate) = timing_of(t)?;
-        let duration = time(t, "duration", 0.);
+        let (_, rate) = timing_of(t);
+        let duration = length_of(t);
         let (length, base) = if duration.fract() == 0. {
             (duration as u32, 1)
         } else {
@@ -1491,10 +1514,18 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         word(&mut s, 42, base);
         word(&mut s, 58, rate.2);
         word(&mut s, 152, rate.2);
-    } else if let Some(path) = string(t, "file:original") {
+    } else if let Some(path) = file {
         let (folder, file_name) = split_path(path);
         let importer = Importer::of_asset(t, file_name);
-        let sequence = string(t, "kind") == Some("sequence");
+        // The frames' numbering (`super::footage_file`).
+        let pattern = string(t, "sequence:pattern")
+            .map(str::to_owned)
+            .unwrap_or_else(|| numbered(file_name));
+        let numbers = Some(pattern.as_str())
+            .zip(folder)
+            .filter(|_| string(t, "kind") == Some("sequence"))
+            .and_then(|(p, folder)| Some((folder, p.split_once('#')?)));
+        let sequence = numbers.is_some();
         let codec = importer.code;
         put(&mut s, 22, codec);
         s[63] = if w > 0 { importer.depth } else { 0 };
@@ -1521,7 +1552,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         // One layer of a PSD: its index in the importer's options (AE finds
         // the layer by it and fills in the rest: Photoshop's id, the bounds,
         // the name), and Photoshop's id when BAE has it.
-        if let Some(layer) = psd_layer(t, path)? {
+        if let Some(layer) = psd_layer(t, path).filter(|_| &codec == b"8BPS") {
             put(&mut opt, 14, (layer.index as i32).to_be_bytes());
             if let Some(id) = layer.id {
                 put(&mut opt, 340, id.to_le_bytes());
@@ -1555,7 +1586,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             put(&mut s, 100, channels.to_be_bytes());
             double(&mut s, 160, f64::from(rate));
         } else if importer.movie || sequence {
-            let (frames, rate) = timing_of(t)?;
+            let (frames, rate) = timing_of(t);
             word(&mut s, 38, frames);
             word(&mut s, 42, rate.0);
             let still = sequence || &codec == b"LDOM";
@@ -1589,18 +1620,12 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         }
         let windows = path.as_bytes().get(1) == Some(&b':') || path.starts_with("//");
         let mut names = Vec::new();
-        let target = if sequence {
-            // The folder, and the frames' numbering (`super::footage_file`).
-            let pattern = string(t, "sequence:pattern")
-                .map(str::to_owned)
-                .unwrap_or_else(|| numbered(file_name));
+        let target = if let Some((folder, (prefix, rest))) = numbers {
+            // The folder, and where the numbers are in the names.
+            let suffix = rest.trim_start_matches('#');
             let first = number(t, "sequence:first_frame", 0.) as u32;
             let digits = pattern.matches('#').count() as u32;
-            let (prefix, suffix) = pattern
-                .split_once('#')
-                .map(|(p, rest)| (p, rest.trim_start_matches('#')))
-                .ok_or_else(|| format_error("sequence pattern without #"))?;
-            let (_, rate) = timing_of(t)?;
+            let (_, rate) = timing_of(t);
             let count = (time(t, "duration", 0.) * rate.3).round() as u32;
             word(&mut s, 168, 2);
             word(&mut s, 172, first);
@@ -1615,7 +1640,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
                     .filter(|n| !n.is_empty())
                     .map(str::to_owned),
             );
-            folder.ok_or_else(|| format_error("sequence without a folder"))?
+            folder
         } else {
             path
         };
@@ -1632,7 +1657,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
         }
         alias = Some((file, after));
     } else {
-        return Err(format_error("missing footage reference"));
+        unreachable!("a placeholder without a file");
     }
     word(&mut s, 30, w.into());
     word(&mut s, 34, h.into());
@@ -1680,12 +1705,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
     pin.list(b"CLRS", colors);
     pin.text("");
     out.list(b"Pin ", pin);
-    let mut ftgi = [0; 16];
-    word(&mut ftgi, 4, 1);
-    word(&mut ftgi, 8, u32::MAX);
-    word(&mut ftgi, 12, 600);
-    out.leaf(b"ftgi", &ftgi);
-    out.text("");
+    after(out);
     Ok(())
 }
 

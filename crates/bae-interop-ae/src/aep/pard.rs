@@ -163,13 +163,7 @@ pub(crate) fn is_kept(attr: &str) -> bool {
 
 /// The definition of `match_name` in `data` ([`plug_ins`]).
 pub(super) fn kept(match_name: &str, data: &[u8]) -> Option<Kept> {
-    let mut chunks = Vec::new();
-    // More than any plug-in has.
-    let limit = 64 << 20;
-    flate2::read::DeflateDecoder::new(data)
-        .take(limit)
-        .read_to_end(&mut chunks)
-        .ok()?;
+    let chunks = inflate(data)?;
     let sspc = Chunk {
         id: *b"LIST",
         list: Some(*b"sspc"),
@@ -194,6 +188,23 @@ pub(super) fn kept(match_name: &str, data: &[u8]) -> Option<Kept> {
         def,
         part: part.data.to_vec(),
     })
+}
+
+pub(super) fn deflate(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    out.write_all(data).ok()?;
+    out.finish().ok()
+}
+
+pub(super) fn inflate(data: &[u8]) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    // More than any plug-in's definition or footage's record has.
+    let limit = 64 << 20;
+    flate2::read::DeflateDecoder::new(data)
+        .take(limit)
+        .read_to_end(&mut out)
+        .ok()?;
+    Some(out)
 }
 
 /// The definitions a project has of effects AE does not come with: attribute
@@ -225,26 +236,20 @@ pub(super) fn plug_ins(root: &[Chunk<'_>]) -> BTreeMap<String, Value> {
         }
     }
     fn deflated(sspc: &Chunk<'_>, part: &Chunk<'_>) -> Option<Vec<u8>> {
-        let mut out = DeflateEncoder::new(Vec::new(), flate2::Compression::default());
-        let mut write = |head: &[&[u8]], data: &[u8]| -> std::io::Result<()> {
-            let len = data.len() + head[1..].iter().map(|h| h.len()).sum::<usize>();
-            out.write_all(head[0])?;
-            out.write_all(
-                &u32::try_from(len)
-                    .map_err(std::io::Error::other)?
-                    .to_be_bytes(),
-            )?;
-            for h in &head[1..] {
-                out.write_all(h)?;
-            }
-            out.write_all(data)?;
-            out.write_all(&[0][..len & 1])
+        let mut chunks = Vec::new();
+        let mut write = |head: &[u8], kind: &[u8], data: &[u8]| {
+            let len = kind.len() + data.len();
+            chunks.extend_from_slice(head);
+            chunks.extend_from_slice(&(len as u32).to_be_bytes());
+            chunks.extend_from_slice(kind);
+            chunks.extend_from_slice(data);
+            chunks.extend_from_slice(&[0][..len & 1]);
         };
         if let Some(name) = sspc.child(b"fnam") {
-            write(&[b"fnam"], name.data).ok()?;
+            write(b"fnam", b"", name.data);
         }
-        write(&[b"LIST", b"parT"], part.data).ok()?;
-        out.finish().ok()
+        write(b"LIST", b"parT", part.data);
+        deflate(&chunks)
     }
     let mut out = BTreeMap::new();
     find(root, &mut out);
