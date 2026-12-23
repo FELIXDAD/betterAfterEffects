@@ -94,15 +94,11 @@ impl RenderSettings {
     pub(crate) fn new(stage: &Stage, queue: &SharedRenderQueue, item: u64) -> Option<Self> {
         let q = queue.lock();
         let it = q.items().iter().find(|i| i.id == item)?;
-        let info = query::comp_info(stage, &it.comp)?;
-        let (wa_start, wa_end) = work_area(&info);
-        let last = info.frame_count() - 1;
-        let span = if (it.start, it.end) == (wa_start, wa_end) {
-            Span::WorkArea
-        } else if (it.start, it.end) == (0, last) {
-            Span::Comp
-        } else {
-            Span::Custom
+        query::comp_info(stage, &it.comp)?;
+        let span = match it.time_span() {
+            render_queue::Span::WorkArea => Span::WorkArea,
+            render_queue::Span::Composition => Span::Comp,
+            render_queue::Span::Custom(..) => Span::Custom,
         };
         Some(RenderSettings {
             item,
@@ -150,11 +146,14 @@ impl RenderSettings {
         }
         match shown {
             Some(Outcome::Ok) => {
-                let (start, end) = self.range(&info);
+                let span = match self.span {
+                    Span::Comp => render_queue::Span::Composition,
+                    Span::WorkArea => render_queue::Span::WorkArea,
+                    Span::Custom => render_queue::Span::frames(info.frame_rate, self.range(&info)),
+                };
                 let queue = render_queue::shared(cx.resources);
                 if let Some(it) = queue.lock().item_mut(self.item) {
-                    it.start = start;
-                    it.end = end;
+                    it.set_time_span(span, &info);
                     it.resolution = self.resolution;
                     it.proxy_use = self.proxy_use;
                     it.skip_existing = self.skip_existing;
@@ -175,7 +174,7 @@ impl RenderSettings {
         let last = info.frame_count() - 1;
         match self.span {
             Span::Comp => (0, last),
-            Span::WorkArea => work_area(info),
+            Span::WorkArea => render_queue::Span::WorkArea.range(info),
             Span::Custom => {
                 let s = self.start.clamp(0, last);
                 (s, self.end.clamp(s, last))
@@ -556,16 +555,6 @@ impl CustomSpan {
             None => dialog::closed_by_title_bar(ctx, id).then_some(None),
         }
     }
-}
-
-/// The work area as comp frames (inclusive), as the queue adds items.
-fn work_area(info: &CompInfo) -> (i64, i64) {
-    let rate = info.frame_rate;
-    let start = rate.time_to_frame(info.work_area.start);
-    (
-        start,
-        (rate.time_to_frame(info.work_area.end) - 1).max(start),
-    )
 }
 
 /// QuickTime is a container; the video codec is a separate output setting
