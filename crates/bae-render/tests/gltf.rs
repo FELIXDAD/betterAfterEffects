@@ -525,7 +525,7 @@ fn a_model_under_lamps_is_lit_as_in_after_effects() {
         (
             "matt, ambient",
             matt,
-            vec![ambient.clone()],
+            vec![ambient],
             [115, 115, 115, 115, 115, 115],
         ),
         (
