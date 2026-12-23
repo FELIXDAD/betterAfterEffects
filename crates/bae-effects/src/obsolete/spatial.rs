@@ -1,4 +1,4 @@
-//! Legacy blur, transform, matte, spill and fill controls.
+//! Legacy blur, transform, matte and fill controls.
 use super::*;
 use crate::catalog::DefBuilder;
 
@@ -73,7 +73,6 @@ pub(super) fn register(target: &Builtin, out: &mut Vec<Builtin>) {
                 Some(|p| Translation::replace([(2, p.value(1).unwrap().clone())])),
             )
         }
-        "ADBE Spill2" => spill(target),
         _ => return,
     };
     out.push(alias);
@@ -120,47 +119,6 @@ fn fast_blur(target: &Builtin) -> Builtin {
                 (2, Value::Int(3)),
                 (3, Value::Int(p.popup(2))),
                 (4, Value::Bool(p.b(3))),
-            ])
-        }),
-    )
-}
-
-fn spill(target: &Builtin) -> Builtin {
-    let mut a = Definition::inherit(
-        target,
-        "ADBE Spill Suppressor",
-        "spill-suppressor-legacy",
-        "Spill Suppressor",
-        "溢出抑制",
-    );
-    let mut b = DefBuilder::new(&a.def.match_name, &a.def.name, "Obsolete");
-    b.push(
-        1,
-        "Color To Suppress",
-        "要抑制的颜色",
-        ParamKind::Color,
-        Some(Value::Color([0., 0., 1., 1.])),
-    );
-    (a.def, a.info.param_names_zh) = b
-        .slider(
-            3,
-            "Suppression",
-            "抑制",
-            100.,
-            [0., 200.],
-            [0., 200.],
-            1,
-            "percent",
-        )
-        .build();
-    // Ultra accepts a custom key. Its desaturation gain is linear, with unity at 50%.
-    a.finish(
-        target,
-        Some(|p| {
-            Translation::replace([
-                (1, Value::Int(2)),
-                (3, p.value(1).unwrap().clone()),
-                (5, Value::Float(p.f(3) * 0.5)),
             ])
         }),
     )

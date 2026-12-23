@@ -4511,6 +4511,65 @@ fn a_circle_of_parents_can_be_deleted() {
     assert_eq!(fx.value(&child, "parent"), None);
 }
 
+/// Keylight's Screen Balance follows the Screen Colour: 95 for blue, 50 for the
+/// others, whatever it was (AE 26.2.1), in the same undo step.
+#[test]
+fn keylights_balance_follows_its_screen_colour() {
+    let mut fx = Fx::new();
+    let defs = std::sync::Arc::new(bae_app::Registry::<bae_model::EffectDef>::new());
+    for (id, name) in [("keylight", "Keylight 906"), ("other", "Other")] {
+        let def = bae_model::EffectDef {
+            match_name: name.into(),
+            name: name.into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: true,
+            gpu: false,
+        };
+        let owner = bae_app::Owner::plugin("test");
+        defs.register(owner, id.to_owned(), def).unwrap();
+    }
+    bae_motion::effect::register_effect_commands(&mut fx.reg, defs);
+    let comp = fx.comp();
+    let layer = fx.layer(&comp, "solid", json!({}));
+    let start = json!({"param:0006": Value::Float(33.)});
+    let preset = json!([
+        {"match_name": "Keylight 906", "values": start},
+        {"match_name": "Other", "values": start},
+    ]);
+    let out = fx.run(
+        "effect.apply_preset",
+        json!({"layers": [layer], "time": 0, "effects": preset}),
+    );
+    let [keylight, other] = [0, 1].map(|i| p(out["effects"][i].as_str().unwrap()));
+    let edit = |path: &PrimPath, color: [f64; 4]| json!({"path": path, "attr": "param:0004", "time": 0, "value": Value::Color(color)});
+    let balance = |fx: &Fx, path: &PrimPath| fx.value(path, "param:0006");
+    for (color, want) in [
+        ([0.3, 0.1, 0.7, 1.], 95.),
+        ([0., 1., 1., 1.], 50.),
+        ([0., 0., 1., 1.], 95.),
+        ([0.2, 0.8, 0.3, 1.], 50.),
+    ] {
+        fx.run("attr.set_at", edit(&keylight, color));
+        assert_eq!(balance(&fx, &keylight), Some(Value::Float(want)));
+    }
+    fx.run("attr.set_at", edit(&other, [0., 0., 1., 1.]));
+    assert_eq!(balance(&fx, &other), Some(Value::Float(33.)));
+    // As a drag shows it before it ends, and undone at once.
+    let blue = serde_json::from_value(edit(&keylight, [0., 0., 1., 1.])).unwrap();
+    let shown = bae_motion::keys::specs_with_edits(&fx.stage, vec![blue], false);
+    assert_eq!(shown[1].1, "param:0006");
+    assert_eq!(shown[1].2.value, Some(Value::Float(95.)));
+    fx.run(
+        "attr.set_many",
+        json!({"edits": [edit(&keylight, [0., 0., 1., 1.])]}),
+    );
+    assert_eq!(balance(&fx, &keylight), Some(Value::Float(95.)));
+    fx.stage.undo(&fx.author).unwrap();
+    assert_eq!(balance(&fx, &keylight), Some(Value::Float(50.)));
+}
+
 /// What a plug-in keeps besides its parameters (`state`) goes wherever its
 /// effect goes: a copy, another layer, both halves of a split layer, a preset,
 /// a saved project. Undo brings it back.

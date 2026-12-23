@@ -170,6 +170,7 @@ fn controllers_as_theirs(out: &mut [u8], files: Files<'_>) {
 /// without a range: AE takes the file for damaged or incomplete. It leaves some of
 /// AE's effects without data of their own ([`super::write::new_state`]): AE stops
 /// answering. A comp made between two saves can be without its view records.
+/// Shapes drawn in BAE 0.2.0 are without a switch AE draws none without.
 /// `None` when there is nothing to mend, as in every file of AE's.
 pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     let chunks = body(file).ok()?;
@@ -179,7 +180,23 @@ pub fn mended(file: &[u8]) -> Option<Vec<u8>> {
     }
     finish(&mut out, 4).ok()?;
     out.extend_from_slice(&file[12 + chunks.len()..]);
+    // Never a file that cannot be read in the place of one that can.
+    parse_chunks(body(&out).ok()?, 0).ok()?;
     Some(out)
+}
+
+/// Whether `chunks` end where the last one does: another can follow. (Not in a
+/// damaged file, where a length may be off by some bytes.)
+fn ends_whole(chunks: &[u8]) -> bool {
+    let mut at = 0;
+    while let Some(len) = Fields(chunks).u32(at + 4) {
+        let end = (at + 8).checked_add(len as usize);
+        let Some(end) = end.and_then(|end| end.checked_next_multiple_of(2)) else {
+            return false;
+        };
+        at = end;
+    }
+    at == chunks.len()
 }
 
 /// The chunks `raw` written to `out`, mended; whether any was. `sliders`:
@@ -210,6 +227,7 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             }
             if kind == b"tdbs"
                 && sliders.contains(&name)
+                && ends_whole(inside)
                 && let Some((min, max)) = range_without(inside)
             {
                 for (id, v) in [(b"tdum", min), (b"tduM", max)] {
@@ -225,6 +243,10 @@ fn mend(raw: &[u8], out: &mut Vec<u8>, sliders: &[&[u8]], depth: usize, defines:
             out.extend_from_slice(data);
             if id == b"tdmn" {
                 name = data;
+            }
+            if id == b"ldta" && super::write::always_continuous(data) && data[39] & 0x80 == 0 {
+                out[from + 8 + 39] |= 0x80;
+                mended = true;
             }
             let head = Fields(data);
             if id == b"lhd3"

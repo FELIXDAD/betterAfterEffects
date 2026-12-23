@@ -572,6 +572,11 @@ fn what_old_versions_left_out_is_mended() {
     assert_eq!(mended(&effect(10, &without)), Some(whole));
     // Not one: an angle.
     assert_eq!(mended(&effect(3, &without)), None);
+    // In a damaged file: some bytes after the last chunk, which one more would
+    // be out of step with.
+    let [value] = without;
+    let damaged = effect(10, &[value, vec![0; 4]]);
+    assert_eq!(mended(&damaged), None);
 
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
     let mut aes = 0;
@@ -583,6 +588,80 @@ fn what_old_versions_left_out_is_mended() {
         }
     }
     assert!(aes >= 40, "{aes}");
+}
+
+/// Continuously Rasterize is always on for text, shape and parametric mesh
+/// layers: AE lets no one turn it off, and draws no shape without it. BAE wrote
+/// its own switch, off in all it made, up to 0.2.0; those files have it when
+/// saved again.
+#[test]
+fn shapes_and_texts_are_always_rasterised() {
+    use bae_interop_ae::aep::mended;
+    use bae_model::{PrimTree, PrimType};
+    /// Of each layer in `file`: whether it is one of those (its type at byte
+    /// 131), and where its switches are.
+    fn switches(file: &[u8], nodes: &[Node<'_>], out: &mut Vec<(bool, usize)>) {
+        for n in nodes {
+            switches(file, &n.children, out);
+            if n.kind != Some(*b"Layr") {
+                continue;
+            }
+            let record = n.children.iter().find(|c| &c.id == b"ldta").unwrap();
+            let at = record.data.as_ptr() as usize - file.as_ptr() as usize;
+            out.push((matches!(record.data[131], 3 | 4 | 7), at + 39));
+        }
+    }
+    let layers = |file: &[u8]| {
+        let mut out = vec![];
+        switches(file, &top(file), &mut out);
+        out
+    };
+    fn turn_off(trees: &mut [PrimTree]) {
+        for t in trees {
+            if t.spec.prim_type.as_ref() == Some(&PrimType::LAYER) {
+                t.spec.attrs.remove("collapse_transformation");
+            }
+            turn_off(&mut t.children);
+        }
+    }
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/aep");
+    let (mut vectors, mut others) = (0, 0);
+    for entry in std::fs::read_dir(fixtures).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        let Some(name) = name.strip_suffix(".aep.gz") else {
+            continue;
+        };
+        let theirs = fixture(name);
+        for (vector, at) in layers(&theirs) {
+            assert!(!vector || theirs[at] & 0x80 != 0, "{name}: AE's own");
+        }
+        // The same as BAE makes such layers: without the switch.
+        let file = Path::new("/nonexistent").join(format!("{name}.aep"));
+        let doc = bae_interop_ae::read_project_bytes(&file, &theirs).unwrap();
+        let mut stage = Stage::new();
+        bae_interop_ae::open_document_into(&doc, &file, &mut stage, &|_| None).unwrap();
+        let mut doc = export::export(&stage, &Default::default());
+        turn_off(&mut doc.prims);
+        let defs = aep::effect_definitions(&theirs).unwrap();
+        // Mesh Warp's data has no place in a new file.
+        let Ok(written) = aep::encode(&doc, &|m: &str| defs.get(m).cloned()) else {
+            continue;
+        };
+        let mut old = written.clone();
+        for (vector, at) in layers(&written) {
+            assert_eq!(written[at] & 0x80 != 0, vector, "{name}");
+            old[at] &= 0x7f;
+            vectors += usize::from(vector);
+            others += usize::from(!vector);
+        }
+        // As 0.2.0 wrote it.
+        if old == written {
+            assert!(mended(&old).is_none(), "{name}");
+        } else {
+            assert!(mended(&old).unwrap() == written, "{name}");
+        }
+    }
+    assert!(vectors > 50 && others > 100, "{vectors} {others}");
 }
 
 /// A comp made between two saves was written without the view records AE needs

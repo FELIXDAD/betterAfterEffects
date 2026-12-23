@@ -553,9 +553,7 @@ impl<'a> MockPass<'a> {
                     psd_layer: bae_model::psd::LayerImage::from_asset(&src),
                     file,
                     size: (w > 0 && h > 0).then_some([w, h]),
-                    // A packaged trimmed clip starts later in the item's time.
-                    source_time: bae_model::AssetFile::from_prim(&src)
-                        .map_or(local, |f| f.file_time(local)),
+                    source_time: bae_model::asset::picture_time(&src, local),
                     sequence: (asset_kind == "sequence").then(|| match src.value("frame_rate") {
                         Some(Value::FrameRate(rate)) => *rate,
                         _ => FrameRate::FPS_30,
@@ -985,9 +983,7 @@ pub fn layer_facts(stage: &Stage, layer: &PrimPath) -> Option<crate::effect::Lay
             },
             name: string(&item, "name", t).unwrap_or_else(|| path.name().to_owned()),
             size: [count("width"), count("height")],
-            duration: sample(&item, "duration", t)
-                .and_then(|v| v.as_time())
-                .unwrap_or(Time::ZERO),
+            duration: bae_model::asset::item_duration(&item).unwrap_or(Time::ZERO),
             frame_rate: match sample(&item, "frame_rate", t) {
                 Some(Value::FrameRate(r)) => r,
                 _ => FrameRate::FPS_30,

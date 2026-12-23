@@ -383,24 +383,7 @@ impl NodeKind {
         match self {
             NodeKind::Composite(c) => {
                 for op in &c.ops {
-                    if let OpInput::Image(id) = op.input {
-                        f(id);
-                    }
-                    if let Some(m) = &op.matte {
-                        f(m.node);
-                    }
-                    if let Some(m) = &op.mask {
-                        f(m.node);
-                    }
-                    if let Some(o) = &op.occlusion {
-                        f(o.mesh);
-                    }
-                    // Lit layers read their shadow map and the pictures of
-                    // the layers that cast shadows on them.
-                    if let Some(lighting) = &op.lighting {
-                        lighting.shadow_map.into_iter().for_each(&mut f);
-                        lighting.caster_images().for_each(&mut f);
-                    }
+                    op.for_each_input(&mut f);
                 }
             }
             NodeKind::Effect(e) => {
@@ -512,6 +495,28 @@ pub struct LayerOp {
 }
 
 impl LayerOp {
+    /// Calls `f` for every node the draw reads.
+    pub(crate) fn for_each_input(&self, f: &mut impl FnMut(NodeId)) {
+        if let OpInput::Image(id) = self.input {
+            f(id);
+        }
+        if let Some(m) = &self.matte {
+            f(m.node);
+        }
+        if let Some(m) = &self.mask {
+            f(m.node);
+        }
+        if let Some(o) = &self.occlusion {
+            f(o.mesh);
+        }
+        // Lit layers read their shadow map and the pictures of the layers
+        // that cast shadows on them.
+        if let Some(lighting) = &self.lighting {
+            lighting.shadow_map.into_iter().for_each(&mut *f);
+            lighting.caster_images().for_each(f);
+        }
+    }
+
     fn canvas(layer: PrimPath, input: NodeId, bounds: IRect, scale: f64) -> Self {
         Self {
             layer,
@@ -5592,6 +5597,8 @@ fn placed_bounds(
             let near = if *three_d { NEAR } else { 0.0 };
             let maps = motion.as_deref().unwrap_or(std::slice::from_ref(frame));
             let (lb, cr) = (layer_bounds.to_rect(), canvas.to_rect());
+            // A pixel at the canvas's edge reads what lies under all of it.
+            let around = canvas.inflate(1).to_rect();
             let (mut dst, mut src, mut mag) = (None::<Rect>, None::<Rect>, 0.0f64);
             for h in maps {
                 let hu = h
@@ -5602,7 +5609,8 @@ fn placed_bounds(
                     continue;
                 }
                 dst = Some(rect_union(dst, hu.image_bounds(&poly)));
-                src = Some(rect_union(src, points_bounds(&poly)));
+                let read = hu.visible(&lb, &around, near);
+                src = Some(rect_union(src, points_bounds(&read)));
                 mag = mag.max(hu.max_scale(&poly));
             }
             let (Some(dst), Some(src)) = (dst, src) else {

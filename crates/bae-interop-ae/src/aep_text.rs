@@ -15,8 +15,8 @@
 use std::borrow::Cow;
 
 use bae_model::{
-    BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun, TextDocument,
-    TextJoin, TextStyle,
+    AutoKern, BaselineDirection, BaselineOption, LineOrientation, ParagraphStyle, StyleRun,
+    TextDocument, TextJoin, TextStyle,
 };
 
 /// One engine data value. Keys and names borrow from the data.
@@ -434,6 +434,14 @@ fn char_style(l: &Lookup<'_>, fonts: &[&str]) -> TextStyle {
     s.vertical_scale = num("7").map_or(100.0, |v| v * 100.0);
     s.tracking = num("8").unwrap_or(0.0);
     s.baseline_shift = num("9").unwrap_or(0.0);
+    s.auto_kern = match num("11") {
+        Some(0.0) => AutoKern::None,
+        Some(2.0) => AutoKern::Optical,
+        _ => AutoKern::Metrics,
+    };
+    s.ligatures = flag("18");
+    s.no_break = flag("52");
+    s.hindi_digits = num("70") == Some(2.0);
     s.tsume = num("36").map_or(0.0, |v| v * 100.0);
     match num("12") {
         Some(1.0) => s.small_caps = true,
@@ -493,7 +501,9 @@ fn paragraph_style(l: &Lookup<'_>) -> ParagraphStyle {
         right_indent: num("3"),
         space_before: num("4"),
         space_after: num("5"),
-        ..ParagraphStyle::default()
+        top_leading: num("8") == 1.0,
+        hanging_punctuation: l.flag("21") == Some(true),
+        every_line: l.flag("29") == Some(true),
     }
 }
 

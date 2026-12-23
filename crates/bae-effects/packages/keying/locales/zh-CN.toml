@@ -108,3 +108,11 @@ clip_hdr_result = "剪切 HDR 结果"
 
 [effect.unmult.choices]
 background_color = ["黑色", "白色"]
+
+[effect.spill-suppressor-legacy]
+name = "溢出抑制"
+keywords = ["溢出抑制器"]
+
+[effect.spill-suppressor-legacy.params]
+color_to_suppress = "要抑制的颜色"
+suppression = "抑制"
