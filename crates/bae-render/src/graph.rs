@@ -745,6 +745,12 @@ pub struct EffectFrame {
     pub layer_out: Time,
     /// The layer is an adjustment layer.
     pub layer_adjustment: bool,
+    /// See [`crate::EffectParams::layer_draft`].
+    pub layer_draft: bool,
+    /// See [`crate::EffectParams::layer_pixel_aspect`].
+    pub layer_pixel_aspect: f64,
+    /// See [`crate::EffectParams::layer_duration`].
+    pub layer_duration: Time,
     /// The layer is 3D.
     pub layer_3d: bool,
     /// What the layer holds.
@@ -993,6 +999,9 @@ impl EffectFrame {
         (self.layer_start_time, self.layer_in, self.layer_out).hash(h);
         (
             self.layer_adjustment,
+            self.layer_draft,
+            self.layer_pixel_aspect.to_bits(),
+            self.layer_duration,
             self.layer_3d,
             self.layer_kind,
             self.comp_background.map(f32::to_bits),
@@ -1043,6 +1052,9 @@ impl EffectFrame {
             layer_in: self.layer_in,
             layer_out: self.layer_out,
             layer_adjustment: self.layer_adjustment,
+            layer_draft: self.layer_draft,
+            layer_pixel_aspect: self.layer_pixel_aspect,
+            layer_duration: self.layer_duration,
             layer_3d: self.layer_3d,
             layer_kind: self.layer_kind,
             comp_background: self.comp_background,
@@ -3449,6 +3461,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -4322,6 +4337,9 @@ impl Builder<'_, '_> {
             layer_in: layer.in_point,
             layer_out: layer.out_point,
             layer_adjustment: layer.adjustment,
+            layer_draft: layer.draft(),
+            layer_pixel_aspect: layer.pixel_aspect,
+            layer_duration: layer.duration,
             layer_3d: layer.matrix_3d.is_some(),
             layer_kind: crate::effect::LayerKind::of(&layer.content),
             comp_background: comp.background,
@@ -5171,6 +5189,9 @@ impl Builder<'_, '_> {
                 layer_in: layer.in_point,
                 layer_out: layer.out_point,
                 layer_adjustment: layer.adjustment,
+                layer_draft: layer.draft(),
+                layer_pixel_aspect: layer.pixel_aspect,
+                layer_duration: layer.duration,
                 layer_3d: layer.matrix_3d.is_some(),
                 layer_kind: crate::effect::LayerKind::of(&layer.content),
                 comp_background: comp.background,
