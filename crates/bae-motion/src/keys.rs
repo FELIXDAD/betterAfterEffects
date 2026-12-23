@@ -15,6 +15,7 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use bae_model::effect::param_attr;
 use bae_model::{
     AttrSpec, Command, CommandError, Ease, Interpolation, Keyframe, ModelError, PrimPath, Time,
     Transaction, Value,
@@ -222,9 +223,34 @@ impl Command for SetAt {
         ensure_unlocked(tx.stage(), [&p.path])?;
         tx.stage().require_prim(&p.path)?;
         check_value(tx, &p.path, &p.attr, &p.value)?;
-        let spec = spec_with_value_at(tx.stage(), &p.path, &p.attr, p.time, p.value, p.auto_key);
-        write_attr(tx, &p.path, &p.attr, spec)
+        let along = set_along(tx.stage(), &p.path, &p.attr, &p.value);
+        for (attr, value) in std::iter::once((p.attr, p.value)).chain(along) {
+            let spec = spec_with_value_at(tx.stage(), &p.path, &attr, p.time, value, p.auto_key);
+            write_attr(tx, &p.path, &attr, spec)?;
+        }
+        Ok(())
     }
+}
+
+/// What AE sets along with `attr` of `path`: Keylight's Screen Balance goes with
+/// the Screen Colour, to 95 for a blue one and to 50 for any other, whatever it
+/// was before (AE 26.2.1; not for what an expression makes of the colour).
+pub fn set_along(
+    stage: &bae_model::Stage,
+    path: &PrimPath,
+    attr: &str,
+    value: &Value,
+) -> Option<(String, Value)> {
+    const SCREEN_COLOUR: u32 = 4;
+    const SCREEN_BALANCE: u32 = 6;
+    let Value::Color([r, g, b, _]) = value else {
+        return None;
+    };
+    let effect = stage.prim(path)?;
+    let keylight = attr == param_attr(SCREEN_COLOUR)
+        && effect.value("match_name").and_then(Value::as_str) == Some("Keylight 906");
+    let balance = if b > r && b > g { 95. } else { 50. };
+    keylight.then(|| (param_attr(SCREEN_BALANCE), Value::Float(balance)))
 }
 
 /// `attr` of `path` as [`SetAt`] leaves it: a keyframe at `time` (keyframe
@@ -254,6 +280,16 @@ pub fn specs_with_edits(
     auto_key: bool,
 ) -> Vec<(PrimPath, String, AttrSpec)> {
     let mut specs: Vec<(PrimPath, String, AttrSpec)> = Vec::new();
+    let edits = edits.into_iter().flat_map(|e| {
+        let along = set_along(stage, &e.path, &e.attr, &e.value);
+        let along = along.map(|(attr, value)| ValueEdit {
+            path: e.path.clone(),
+            attr,
+            time: e.time,
+            value,
+        });
+        std::iter::once(e).chain(along)
+    });
     for e in edits {
         // Several keyframes of one: the masks that stay put under Pan Behind.
         let at = specs

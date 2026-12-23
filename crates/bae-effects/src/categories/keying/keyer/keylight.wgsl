@@ -1,17 +1,17 @@
 // Screen difference on the dominant axis: the dominant channel minus a mix of
-// the other two in RGB order, Screen Balance weighting the second (AE 26.2:
-// balance 0 compares a green screen with red only, 100 with blue only).
+// the other two, Screen Balance weighting the one that is greater in the key
+// (AE 26.2.1; blue for a pure green screen, green for a pure blue one).
 // Normalized against the sampled backing colour so a lit screen reaches zero
 // alpha at the default gain.
 fn excess(rgb:vec3f, key:vec3f, balance:f32) -> f32 {
     let v=on_axis(rgb,key);
     return v.x-mix(v.y,v.z,balance);
 }
-// The key's dominant channel first, then the other two in RGB order.
+// The key's dominant channel first, then the other two, the key's least before.
 fn on_axis(rgb:vec3f, key:vec3f) -> vec3f {
-    if key.r>=max(key.g,key.b) {return rgb.rgb;}
-    if key.b>=key.g {return rgb.brg;}
-    return rgb.grb;
+    if key.r>=max(key.g,key.b) {return select(rgb.rgb,rgb.rbg,key.g>key.b);}
+    if key.b>key.g {return select(rgb.brg,rgb.bgr,key.r>key.g);}
+    return select(rgb.grb,rgb.gbr,key.r>key.b);
 }
 // x: 1 - the screen amount the colour loses (not limited above: a screen
 // brighter than the key loses more than the key colour); y: 1 - the screen
