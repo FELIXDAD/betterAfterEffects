@@ -333,7 +333,7 @@ BAE 没有的 10 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 
 | 效果 | matchName | BAE 实现 | 状态 |
 |---|---|---|---|
-| Add Grain | `VISINF Grain Implant` | 声明式（计算） | 有对照 16 组，最大差 152 / 平均差 28.95（有偏差） |
+| Add Grain | `VISINF Grain Implant` | Rust | 有对照 25 组：颗粒本身是随机的，最大差 152 / 平均差 28.95；蒙版和颜色匹配 9 组，最大差 1 |
 | Dust & Scratches | `ADBE Dust & Scratches` | 声明式（计算） | 有对照 6 组，最大差 2 / 平均差 0.07（一致） |
 | Fractal Noise | `ADBE Fractal Noise` | Rust | 统计上一致（图案不同，见文末统计对照）；逐像素的 12 组只作回归记录 |
 | Match Grain | `VISINF Grain Duplication` | Rust | 有实现，没对照 |
