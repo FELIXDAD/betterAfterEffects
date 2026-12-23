@@ -265,8 +265,7 @@ fn interactive_cold_program_defers_then_renders_the_same_pixels() {
     }
 }
 
-/// Every write to the queue makes a staging buffer: a frame of 200 layers with
-/// three such effects each spent two thirds of its time on that.
+/// Every write to the queue makes a staging buffer.
 #[test]
 fn effects_recorded_together_are_written_together() {
     let Some(gpu) = context() else { return };
@@ -302,6 +301,58 @@ fn effects_recorded_together_are_written_together() {
         let expected = Pixels::new(rect, |_, _| [mixed(0.5), mixed(0.25), mixed(0.125), 1.0]);
         assert_close(&Pixels::download(&gpu, out), &expected, 1e-6);
     }
+}
+
+/// What recording a frame of 800 declarative effects costs the CPU, without
+/// waiting for the GPU.
+#[test]
+#[ignore = "benchmark: run in release"]
+fn recording_800_effects() {
+    let Some(gpu) = context() else { return };
+    let fx = memory_effect(TINT_MANIFEST, TINT_SHADER);
+    let rect = IRect::from_size(8, 8);
+    let [input, output] =
+        [0.5, 0.0].map(|v| Pixels::new(rect, |_, _| [v, v, v, 1.0]).upload(&gpu, F16));
+    let instances: Vec<_> = (0..800)
+        .map(|i| {
+            let amount = Value::Float(f64::from(i) / 800.0);
+            instance("com.example.tint/tint", vec![(1, amount)])
+        })
+        .collect();
+    let mut ms = Vec::new();
+    for _ in 0..220 {
+        let start = std::time::Instant::now();
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        for instance in &instances {
+            fx.render_with(
+                &gpu,
+                &mut encoder,
+                F16,
+                &mut |_, _, _| Ok(output.clone()),
+                &EffectParams::new(instance),
+                &input,
+                rect,
+            )
+            .unwrap();
+        }
+        let commands = encoder.finish();
+        gpu.flush_writes();
+        gpu.queue().submit([commands]);
+        ms.push(start.elapsed().as_secs_f64() * 1e3);
+        gpu.device()
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+    }
+    // The first frames make the pipeline and the buffers.
+    let mut ms = ms.split_off(20);
+    ms.sort_by(f64::total_cmp);
+    println!(
+        "{}: median {:.3} ms, 95% {:.3} ms, longest {:.3} ms",
+        gpu.adapter_info().name,
+        ms[ms.len() / 2],
+        ms[ms.len() * 95 / 100],
+        ms[ms.len() - 1]
+    );
 }
 
 #[test]
