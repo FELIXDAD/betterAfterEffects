@@ -53,20 +53,26 @@ struct Canvas {
     objects: BTreeMap<usize, Object>,
     made: usize,
     drawing: Vec<DrawCmd>,
-    /// What shows, without the transform: the control, and what was clipped.
+    /// What shows, on the surface: the control, and what was clipped of it.
     clip: [f32; 4],
-    clips: Vec<[f32; 4]>,
+    /// From what the plug-in draws to the surface: x' = a x + c y + e and
+    /// y' = b x + d y + f.
+    matrix: [f32; 6],
+    kept: Vec<([f32; 4], [f32; 6])>,
     scale: f32,
     smooth: ae::DRAWBOT_InterpolationPolicy,
     antialias: ae::DRAWBOT_AntiAliasPolicy,
 }
+
+const AS_IT_IS: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 static CANVAS: Mutex<Canvas> = Mutex::new(Canvas {
     objects: BTreeMap::new(),
     made: 0,
     drawing: Vec::new(),
     clip: [0.0; 4],
-    clips: Vec::new(),
+    matrix: AS_IT_IS,
+    kept: Vec::new(),
     scale: 1.0,
     smooth: ae::kDRAWBOT_InterpolationPolicy_Default as i32,
     antialias: ae::kDRAWBOT_AntiAliasPolicy_Default as i32,
@@ -85,7 +91,8 @@ pub(crate) fn begin(frame: [i32; 4], scale: f32) {
     let mut canvas = canvas();
     canvas.drawing.clear();
     canvas.clip = frame.map(|v| v as f32);
-    canvas.clips.clear();
+    canvas.matrix = AS_IT_IS;
+    canvas.kept.clear();
     canvas.scale = scale;
 }
 
@@ -225,8 +232,8 @@ unsafe extern "C" fn new_brush(
     }
 }
 
-/// The size of the text in BAE's panels.
-const FONT_SIZE: f32 = 11.0;
+/// AE 26.2.1's.
+const FONT_SIZE: f32 = 12.0;
 
 unsafe extern "C" fn default_font_size(_: ae::DRAWBOT_SupplierRef, out: *mut f32) -> ae::SPErr {
     give(out, FONT_SIZE)
@@ -237,9 +244,11 @@ unsafe extern "C" fn new_default_font(
     size: f32,
     out: *mut ae::DRAWBOT_FontRef,
 ) -> ae::SPErr {
-    match size > 0.0 && size < 1000.0 {
-        true => canvas().make(What::Font(size), out),
-        false => bad(),
+    match size {
+        s if s > 0.0 && s < 1000.0 => canvas().make(What::Font(s), out),
+        // (No size is the usual one.)
+        0.0 => canvas().make(What::Font(FONT_SIZE), out),
+        _ => bad(),
     }
 }
 
@@ -484,16 +493,16 @@ pub(crate) static PATH_SUITE: ae::DRAWBOT_PathSuite1 = ae::DRAWBOT_PathSuite1 {
 
 unsafe extern "C" fn push(_: ae::DRAWBOT_SurfaceRef) -> ae::SPErr {
     let mut canvas = canvas();
-    let clip = canvas.clip;
-    canvas.clips.push(clip);
+    let now = (canvas.clip, canvas.matrix);
+    canvas.kept.push(now);
     canvas.draw(DrawCmd::Save)
 }
 
 unsafe extern "C" fn pop(_: ae::DRAWBOT_SurfaceRef) -> ae::SPErr {
     let mut canvas = canvas();
-    match canvas.clips.pop() {
-        Some(clip) => {
-            canvas.clip = clip;
+    match canvas.kept.pop() {
+        Some(kept) => {
+            (canvas.clip, canvas.matrix) = kept;
             canvas.draw(DrawCmd::Restore)
         }
         None => bad(),
@@ -576,6 +585,30 @@ fn common([a, b, c, d]: [f32; 4], [e, f, g, h]: [f32; 4]) -> [f32; 4] {
     [left, top, c.min(g).max(left), d.min(h).max(top)]
 }
 
+/// The least rect (left, top, right, bottom) that has all of `rect` through `m`.
+fn around([left, top, right, bottom]: [f32; 4], m: [f32; 6]) -> [f32; 4] {
+    let corners = [(left, top), (right, top), (left, bottom), (right, bottom)];
+    let none = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    corners.iter().fold(none, |r, (x, y)| {
+        let (x, y) = (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]);
+        [r[0].min(x), r[1].min(y), r[2].max(x), r[3].max(y)]
+    })
+}
+
+/// How many times as large `m` makes an area.
+fn area(m: [f32; 6]) -> f32 {
+    m[0] * m[3] - m[1] * m[2]
+}
+
+fn undone(m: [f32; 6]) -> Option<[f32; 6]> {
+    let area = area(m);
+    let [a, b, c, d, e, f] = m;
+    (area != 0.0).then(|| {
+        let [a, b, c, d] = [d / area, -b / area, -c / area, a / area];
+        [a, b, c, d, -(a * e + c * f), -(b * e + d * f)]
+    })
+}
+
 unsafe extern "C" fn clip(
     _: ae::DRAWBOT_SurfaceRef,
     _: ae::DRAWBOT_SupplierRef,
@@ -585,7 +618,7 @@ unsafe extern "C" fn clip(
         return bad();
     };
     let mut canvas = canvas();
-    canvas.clip = common(canvas.clip, rect);
+    canvas.clip = common(canvas.clip, around(rect, canvas.matrix));
     canvas.draw(DrawCmd::Clip(rect))
 }
 
@@ -593,7 +626,12 @@ unsafe extern "C" fn clip_bounds(
     _: ae::DRAWBOT_SurfaceRef,
     out: *mut ae::DRAWBOT_Rect32,
 ) -> ae::SPErr {
-    let [left, top, right, bottom] = canvas().clip.map(|v| v as i32);
+    // In what the plug-in draws in now, whole numbers around it.
+    let canvas = canvas();
+    let clip = undone(canvas.matrix).map_or([0.0; 4], |back| around(canvas.clip, back));
+    let [left, top] = [clip[0], clip[1]].map(|v| v.floor() as i32);
+    let [right, bottom] = [clip[2], clip[3]].map(|v| v.ceil() as i32);
+    drop(canvas);
     let bounds = ae::DRAWBOT_Rect32 {
         left,
         top,
@@ -611,7 +649,9 @@ unsafe extern "C" fn is_within_clip(
     let Some(rect) = read(rect).map(sides) else {
         return bad();
     };
-    let [left, top, right, bottom] = common(canvas().clip, rect);
+    let canvas = canvas();
+    let [left, top, right, bottom] = common(canvas.clip, around(rect, canvas.matrix));
+    drop(canvas);
     give(out, u8::from(right > left && bottom > top))
 }
 
@@ -622,7 +662,15 @@ unsafe extern "C" fn transform(
     // A point is a row before the matrix, as everywhere in AE.
     match read(matrix).map(|m| m.mat) {
         Some([a, b, c]) if [a, b, c].as_flattened().iter().all(|v| v.is_finite()) => {
-            canvas().draw(DrawCmd::Transform([a[0], a[1], b[0], b[1], c[0], c[1]]))
+            let mut canvas = canvas();
+            let new = [a[0], a[1], b[0], b[1], c[0], c[1]];
+            // The new one first, then what was there.
+            let m = canvas.matrix;
+            let through = |x: f32, y: f32| [m[0] * x + m[2] * y, m[1] * x + m[3] * y];
+            let ([a, b], [c, d]) = (through(new[0], new[1]), through(new[2], new[3]));
+            let [e, f] = through(new[4], new[5]);
+            canvas.matrix = [a, b, c, d, e + m[4], f + m[5]];
+            canvas.draw(DrawCmd::Transform(new))
         }
         _ => bad(),
     }
@@ -725,7 +773,10 @@ unsafe extern "C" fn flush(_: ae::DRAWBOT_SurfaceRef) -> ae::SPErr {
 }
 
 unsafe extern "C" fn screen_scale(_: ae::DRAWBOT_SurfaceRef, out: *mut f32) -> ae::SPErr {
-    give(out, canvas().scale)
+    let canvas = canvas();
+    let scale = canvas.scale * area(canvas.matrix).abs().sqrt();
+    drop(canvas);
+    give(out, scale)
 }
 
 /// Version 2 has the last function, which 1 had not.
@@ -751,10 +802,11 @@ pub(crate) static SURFACE_SUITE: ae::DRAWBOT_SurfaceSuite2 = ae::DRAWBOT_Surface
 
 // ---- AE's own handles ----
 
-/// Handles and guides as AE draws its own (PF_EffectCustomUIOverlayThemeSuite1).
-const FOREGROUND: Rgba = [0.82, 0.82, 0.82, 1.0];
-const SHADOW: Rgba = [0.0, 0.0, 0.0, 0.6];
-const STROKE: f32 = 1.0;
+/// Handles and guides as AE draws its own (PF_EffectCustomUIOverlayThemeSuite1):
+/// what AE 26.2.1 tells a plug-in.
+const FOREGROUND: Rgba = [0.7, 0.7, 0.7, 1.0];
+const SHADOW: Rgba = [0.3, 0.3, 0.3, 0.75];
+const STROKE: f32 = 2.0;
 const VERTEX: f32 = 5.0;
 const SHADOW_OFFSET: i32 = 1;
 

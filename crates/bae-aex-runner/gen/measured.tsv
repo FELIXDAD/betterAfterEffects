@@ -3,12 +3,26 @@
 arbitrary data function	PF_Arbitrary	PF_Arbitrary_INTERP_FUNC	bae-anim curve.rs: AE's answers
 callback	PF_PreRenderExtra->cb	checkout_layer	20-aex-compat: the part asked for; a layer parameter at none
 callback	PF_SmartRenderExtra->cb	checkout_layer_pixels	20-aex-compat: the part asked for; a layer parameter at none
+callback	in_data->utils	area_sample	20-aex-compat: samples and iterate origins
+callback	in_data->utils	area_sample16	20-aex-compat: samples and iterate origins
 callback	in_data->utils	blend	aex-runner host/copy_test.rs: AE's answers
 callback	in_data->utils	copy	aex-runner host/copy_test.rs: AE's answers
+callback	in_data->utils	dispose_world	20-aex-compat: a frame's clock, resolution and rows
 callback	in_data->utils	fill	aex-runner host/copy_test.rs: AE's answers
 callback	in_data->utils	fill16	aex-runner host/copy_test.rs: AE's answers
 callback	in_data->utils	get_pixel_data16	20-aex-compat: pixels of another depth
 callback	in_data->utils	get_pixel_data8	20-aex-compat: pixels of another depth
+callback	in_data->utils	iterate	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_generic	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_lut	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
+callback	in_data->utils	iterate_origin_non_clip_src16	20-aex-compat: samples and iterate origins
+callback	in_data->utils	new_world	20-aex-compat: a frame's clock, resolution and rows
+callback	in_data->utils	subpixel_sample	20-aex-compat: samples and iterate origins
+callback	in_data->utils	subpixel_sample16	20-aex-compat: samples and iterate origins
 callback	in_data->utils	transfer_rect	aex-runner host/transfer_test.rs: AE's answers
 callback	in_data->utils->colorCB	*	aex-runner color.rs: AE's answers
 command	PF_Cmd	PF_Cmd_GET_FLATTENED_SEQUENCE_DATA	20-aex-compat: sequence data for rendering
@@ -19,8 +33,27 @@ field	PF_CheckoutResult	max_result_rect	20-aex-compat: the part asked for
 field	PF_CheckoutResult	ref_height	20-aex-compat: the part asked for
 field	PF_CheckoutResult	ref_width	20-aex-compat: the part asked for
 field	PF_CheckoutResult	result_rect	20-aex-compat: the part asked for
+field	PF_InData	current_time	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	downsample_x	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	downsample_y	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	extent_hint	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	height	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	local_time_step	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	pixel_aspect_ratio	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	quality	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	time_scale	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	time_step	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	total_time	20-aex-compat: a frame's clock, resolution and rows
+field	PF_InData	width	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	data	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	extent_hint	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	height	20-aex-compat: a frame's clock, resolution and rows
 field	PF_LayerDef	origin_x	20-aex-compat: the part asked for
 field	PF_LayerDef	origin_y	20-aex-compat: the part asked for
+field	PF_LayerDef	pix_aspect_ratio	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	rowbytes	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	width	20-aex-compat: a frame's clock, resolution and rows
+field	PF_LayerDef	world_flags	20-aex-compat: a frame's clock, resolution and rows
 field	PF_OutData	global_data	20-aex-compat: global data in out_data
 field	PF_OutData	sequence_data	20-aex-compat: global data in out_data
 field	PF_ParamDef	uu	aex-compat 3.5: a repeated id
@@ -33,17 +66,49 @@ suite	AEGP Layer Suite	AEGP_GetLayerID	20-aex-compat: ae_id
 suite	AEGP Layer Suite	AEGP_GetLayerName	20-aex-compat: layers rendered for plug-ins
 suite	AEGP Render Suite	AEGP_RenderAndCheckoutLayerFrame	20-aex-compat: layers rendered for plug-ins
 suite	AEGP Text Layer Suite	AEGP_GetNewTextOutlines	20-aex-compat: layers rendered for plug-ins
+suite	DRAWBOT Supplier Suite	GetDefaultFontSize	aex-runner drawbot.rs: AE's answers
+suite	DRAWBOT Supplier Suite	NewDefaultFont	aex-runner drawbot.rs: AE's answers
+suite	DRAWBOT Surface Suite	GetClipBounds	aex-runner drawbot.rs: AE's answers
+suite	DRAWBOT Surface Suite	GetTransformToScreenScale	aex-runner drawbot.rs: AE's answers
+suite	PF AE App Suite	PF_AppGetBgColor	aex-runner drawbot.rs: AE's answers
+suite	PF AE App Suite	PF_AppGetColor	aex-runner drawbot.rs: AE's answers
 suite	PF Color Settings Suite	AEGP_GetColorProfileApproximateGamma	aex-runner aegp.rs, param_utils.rs: AE's answers
 suite	PF Color Suite	*	aex-runner color.rs: AE's answers
 suite	PF Color16 Suite	*	aex-runner color.rs: AE's answers
 suite	PF ColorFloat Suite	*	aex-runner color.rs: AE's answers
 suite	PF ColorParamSuite	PF_GetFloatingPointColorFromColorDef	aex-runner aegp.rs, param_utils.rs: AE's answers
+suite	PF Effect Custom UI Overlay Theme Suite	*	aex-runner drawbot.rs: AE's answers
 suite	PF Fill Matte Suite	fill	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	fill16	aex-runner host/copy_test.rs: AE's answers
 suite	PF Fill Matte Suite	fill_float	aex-runner host/copy_test.rs: AE's answers
+suite	PF Iterate8 Suite	iterate	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_generic	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_lut	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_origin	20-aex-compat: samples and iterate origins
+suite	PF Iterate8 Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
 suite	PF Pixel Data Suite	get_pixel_data16	20-aex-compat: pixels of another depth
 suite	PF Pixel Data Suite	get_pixel_data8	20-aex-compat: pixels of another depth
+suite	PF Sampling16 Suite	area_sample16	20-aex-compat: samples and iterate origins
+suite	PF Sampling16 Suite	nn_sample16	20-aex-compat: samples and iterate origins
+suite	PF Sampling16 Suite	subpixel_sample16	20-aex-compat: samples and iterate origins
+suite	PF Sampling8 Suite	area_sample	20-aex-compat: samples and iterate origins
+suite	PF Sampling8 Suite	nn_sample	20-aex-compat: samples and iterate origins
+suite	PF Sampling8 Suite	subpixel_sample	20-aex-compat: samples and iterate origins
+suite	PF SamplingFloat Suite	area_sample_float	20-aex-compat: samples and iterate origins
+suite	PF SamplingFloat Suite	nn_sample_float	20-aex-compat: samples and iterate origins
+suite	PF SamplingFloat Suite	subpixel_sample_float	20-aex-compat: samples and iterate origins
+suite	PF World Suite	PF_DisposeWorld	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	PF_GetPixelFormat	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	PF_NewWorld	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	dispose_world	20-aex-compat: a frame's clock, resolution and rows
+suite	PF World Suite	new_world	20-aex-compat: a frame's clock, resolution and rows
 suite	PF World Transform Suite	blend	aex-runner host/copy_test.rs: AE's answers
 suite	PF World Transform Suite	copy	aex-runner host/copy_test.rs: AE's answers
 suite	PF World Transform Suite	copy_hq	aex-runner host/copy_test.rs: AE's answers
 suite	PF World Transform Suite	transfer_rect	aex-runner host/transfer_test.rs: AE's answers
+suite	PF iterate16 Suite	iterate	20-aex-compat: samples and iterate origins
+suite	PF iterate16 Suite	iterate_origin	20-aex-compat: samples and iterate origins
+suite	PF iterate16 Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins
+suite	PF iterateFloat Suite	iterate	20-aex-compat: samples and iterate origins
+suite	PF iterateFloat Suite	iterate_origin	20-aex-compat: samples and iterate origins
+suite	PF iterateFloat Suite	iterate_origin_non_clip_src	20-aex-compat: samples and iterate origins

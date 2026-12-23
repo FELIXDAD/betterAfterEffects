@@ -2367,9 +2367,31 @@ fn sixteen([red, green, blue]: [u8; 3]) -> ae::PF_App_Color {
     ae::PF_App_Color { red, green, blue }
 }
 
-/// The interface's colour of kind `kind`.
+/// What AE 26.2.1's dark interface answers for kinds 0 to 80 (red, green, blue).
+#[rustfmt::skip]
+const DARK: [u32; 81] = [
+    0x1d_1d_1d, 0x1d_1d_1d, 0xb0_b0_b0, 0x1d_1d_1d, 0x1d_1d_1d, 0xb0_b0_b0, 0xff_ff_ff, 0x1d_1d_1d,
+    0x6a_6a_6a, 0xd0_d0_d0, 0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a, 0x1d_1d_1d, 0x30_30_30,
+    0xff_ff_ff, 0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a, 0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a,
+    0x1d_1d_1d, 0x1d_1d_1d, 0x6a_6a_6a, 0x6a_6a_6a, 0x1d_1d_1d, 0x30_30_30, 0x6a_6a_6a, 0x1d_1d_1d,
+    0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x1d_1d_1d, 0x30_30_30, 0x6a_6a_6a, 0x1d_1d_1d, 0x1d_1d_1d,
+    0x1d_1d_1d, 0x1d_1d_1d, 0x00_00_00, 0x4c_4c_4c, 0x24_24_24, 0x3d_00_0f, 0xff_ff_00, 0x00_38_00,
+    0x4d_4d_4d, 0x40_96_f3, 0xfc_00_00, 0x10_c0_20, 0x10_20_c0, 0xf1_c2_0a, 0x8e_8e_8e, 0x40_96_f3,
+    0x6a_6a_6a, 0x66_66_66, 0xb5_38_38, 0xe4_d8_4c, 0xa9_cb_c7, 0xe5_bc_c9, 0xa9_a9_ca, 0xe7_c1_9e,
+    0xb3_c7_b3, 0x67_7d_e0, 0x4a_a4_4c, 0x8e_2c_9a, 0xe8_92_0d, 0x7f_45_2a, 0xf4_6d_d6, 0x3d_a2_a5,
+    0xa8_96_77, 0x1e_40_1e, 0x7c_b5_81, 0x1d_1d_1d, 0x1d_1d_1d, 0x5e_aa_f7, 0xcc_29_29, 0x00_00_00,
+    0xff_ff_ff,
+];
+
+/// The interface's colour of kind `kind`: AE's own while BAE looks like it, else (a
+/// skin) what is nearest to it in BAE.
 fn color_of(kind: ae::PF_App_ColorType) -> ae::PF_App_Color {
     let ui = *INTERFACE.lock().unwrap_or_else(|e| e.into_inner());
+    let dark = usize::try_from(kind).ok().and_then(|kind| DARK.get(kind));
+    if let Some(color) = dark.filter(|_| ui == Interface::DARK) {
+        let [_, red, green, blue] = color.to_be_bytes();
+        return sixteen([red, green, blue]);
+    }
     let is = |kinds: &[u32]| kinds.iter().any(|k| *k as ae::PF_App_ColorType == kind);
     let rgb = if is(&[
         ae::PF_App_Color_TEXT as u32,
@@ -2638,6 +2660,9 @@ mod tests {
                 in_point: 2.0,
                 out_point: 5.0,
                 stretch: 2.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
@@ -2876,6 +2901,9 @@ mod tests {
                 in_point: 2.0,
                 out_point: 5.0,
                 stretch: 2.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
                 adjustment: false,
                 three_d: true,
                 bounds: [0.0, 0.0, 64.0, 64.0],
@@ -2936,6 +2964,9 @@ mod tests {
                 in_point: 0.0,
                 out_point: 5.0,
                 stretch: 2.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
@@ -2975,6 +3006,9 @@ mod tests {
                 in_point: 0.0,
                 out_point: 5.0,
                 stretch: 1.0,
+                draft: false,
+                pixel_aspect: 1.0,
+                duration: 5.0,
                 adjustment: false,
                 three_d: false,
                 bounds: [0.0, 0.0, 64.0, 64.0],
