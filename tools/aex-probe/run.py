@@ -208,7 +208,7 @@ for (i = 0; i < scenes.length; i += 1) for (t = 0; t < scenes[i].times.length; t
 
 AECTL = str(root / "tools/ae/aectl")
 # The order they are asked in: what could stop AE comes last.
-ORDER = ["suites", "events", "frames", "callbacks", "aegp", "older", "pixels"]
+ORDER = ["suites", "events", "frames", "masks", "callbacks", "aegp", "older", "pixels", "blur"]
 
 
 def aectl(*args, **more):
