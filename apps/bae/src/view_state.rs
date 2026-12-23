@@ -324,7 +324,7 @@ pub fn open_read_project(
     doc: &mut Document,
     workspace: &mut crate::ui::Workspace,
     path: &std::path::Path,
-    opened: bae_package::OpenedProject,
+    opened: impl Into<crate::document::ReadProject>,
     from_ae: Option<crate::document::AepSource>,
 ) {
     remember(app, doc);

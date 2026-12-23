@@ -9,12 +9,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use crate::document::AeRead;
-use bae_package::OpenedProject;
+use crate::document::{AeRead, ReadProject};
 
 use crate::i18n::tr;
 
-type Read = anyhow::Result<(OpenedProject, Option<AeRead>)>;
+type Read = anyhow::Result<(ReadProject, Option<AeRead>)>;
 
 /// A project being read.
 pub(super) struct ProjectRead {
@@ -46,15 +45,13 @@ impl ProjectRead {
         let spawned = std::thread::Builder::new()
             .name("bae-open-project".into())
             .spawn(move || {
-                let read = crate::files::read_project(&file, &lookup);
+                let read = crate::files::read_project(&file, &lookup)
+                    .map(|(opened, report)| (ReadProject::from(opened), report));
                 if crate::collab::on_network_volume(&file) {
                     on_network.store(true, Ordering::Release);
                 }
                 if let Ok((opened, _)) = &read
-                    && opened
-                        .project
-                        .location()
-                        .is_some_and(crate::collab::was_shared)
+                    && opened.location().is_some_and(crate::collab::was_shared)
                 {
                     was_shared.store(true, Ordering::Release);
                 }

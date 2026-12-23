@@ -583,6 +583,47 @@ pub struct SyncPump {
     pub branch_gone: bool,
 }
 
+/// A project with everything of it on its disk that [`Document::replace`]
+/// needs. Open Project makes it on its worker: the UI thread does not wait for
+/// the file server the project is on.
+pub struct ReadProject {
+    opened: OpenedProject,
+    /// It is a `.bae` folder.
+    folder: bool,
+    /// The fonts packed with it.
+    fonts: Vec<Vec<u8>>,
+    history: Result<bae_sync::History, bae_agent::HistoryError>,
+    lines: Result<Lines, bae_sync::SyncError>,
+    /// What paths of footage in it start at.
+    place: Option<Place>,
+}
+
+impl ReadProject {
+    pub fn location(&self) -> Option<&Path> {
+        self.opened.project.location()
+    }
+}
+
+impl From<OpenedProject> for ReadProject {
+    /// Reads what is missing.
+    fn from(mut opened: OpenedProject) -> Self {
+        let dir = opened.project.location().map(Path::to_owned);
+        let history = bae_agent::load_named_versions(&opened.project);
+        let lines = match (&dir, &history) {
+            (Some(dir), Ok(history)) => Lines::load(dir, history, &mut opened.project.stage),
+            _ => Ok(Lines::new()),
+        };
+        ReadProject {
+            place: dir.as_deref().map(Place::of),
+            folder: dir.is_some_and(|d| d.is_dir()),
+            fonts: opened.font_data(),
+            history,
+            lines,
+            opened,
+        }
+    }
+}
+
 /// A version shown read-only (Version History ▸ View).
 struct Viewing {
     /// As the Version History panel lists it.
@@ -1870,7 +1911,7 @@ impl Document {
     }
 
     /// Adopt the exact bytes and model loaded by the Open Project worker.
-    pub fn replace_from_ae(&mut self, opened: OpenedProject, source: AepSource) {
+    pub fn replace_from_ae(&mut self, opened: impl Into<ReadProject>, source: AepSource) {
         self.replace(opened);
         self.aep = Some(source);
         // Every layer is a new operation to encode: do it before the user saves.
@@ -1878,12 +1919,21 @@ impl Document {
     }
 
     /// Replace the open project with a loaded one (unsaved changes are dropped:
-    /// ask first). A shared project stops being shared.
-    pub fn replace(&mut self, opened: OpenedProject) {
+    /// ask first). A shared project stops being shared. Given a [`ReadProject`],
+    /// it reads nothing from the project's disk.
+    pub fn replace(&mut self, opened: impl Into<ReadProject>) {
+        let ReadProject {
+            opened,
+            folder,
+            fonts,
+            history,
+            lines,
+            place,
+        } = opened.into();
         self.leave_saves();
         self.stop_sharing();
         // A package's own fonts win over installed ones (workstream 21).
-        bae_text::add_project_fonts(opened.font_data());
+        bae_text::add_project_fonts(fonts);
         self.aep = None;
         self.generation += 1;
         self.renamed_to = None;
@@ -1906,11 +1956,11 @@ impl Document {
         self.viewing = None;
         self.watching.clear();
         let dir = self.project.location().map(Path::to_owned);
-        self.folder = dir.as_deref().is_some_and(Path::is_dir);
+        self.folder = folder;
         // Versions or branches that cannot be read are not written over
         // while the project is open ([`stored`]).
         self.unread = stored::Unread::default();
-        let history = bae_agent::load_named_versions(&self.project).unwrap_or_else(|error| {
+        let history = history.unwrap_or_else(|error| {
             tracing::warn!("{error}");
             if let Some(dir) = &dir {
                 self.unread.history_unreadable(dir, &error);
@@ -1920,18 +1970,13 @@ impl Document {
         let mut versions = self.versions.lock();
         versions.reset(history);
         self.named_saved.replace(Named::of(&versions.history));
-        self.lines = match dir {
-            Some(dir) if self.unread.history.is_none() => {
-                Lines::load(&dir, &versions.history, &mut self.project.stage).unwrap_or_else(
-                    |error| {
-                        tracing::warn!("branches of {}: {error}", dir.display());
-                        self.unread.branches_unreadable(&dir, &error);
-                        Lines::new()
-                    },
-                )
+        self.lines = lines.unwrap_or_else(|error| {
+            if let Some(dir) = &dir {
+                tracing::warn!("branches of {}: {error}", dir.display());
+                self.unread.branches_unreadable(dir, &error);
             }
-            _ => Lines::new(),
-        };
+            Lines::new()
+        });
         drop(versions);
         self.unread.tell();
         self.mark_saved();
@@ -1939,7 +1984,7 @@ impl Document {
             log.clear();
         }
         self.watch_history();
-        self.note_footage(true, self.project.location().map(Place::of));
+        self.note_footage(true, place);
     }
 
     /// Edit ▸ Purge ▸ Undo (and All Memory): no undo or redo steps left; the
@@ -4717,6 +4762,36 @@ mod tests {
         assert_eq!(reopened.line(), Line::Main);
         reopened.save().unwrap();
         assert!(!path.join("branches").join(id.as_str()).exists());
+    }
+
+    /// What the Open Project worker read is all it takes: the share the project
+    /// is on may stop answering before the UI thread opens it.
+    #[test]
+    fn a_read_project_opens_without_its_disk() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Film.bae");
+        let mut doc = Document::new(None);
+        create(&mut doc, "/Comp1");
+        doc.create_version("Before notes", "").unwrap();
+        let line = doc.create_branch("B", "", None).unwrap();
+        create(&mut doc, "/OnBranch");
+        doc.save_as_folder(&path).unwrap();
+
+        let read = ReadProject::from(Document::load(&path).unwrap());
+        fs::rename(&path, dir.path().join("Away.bae")).unwrap();
+        let mut opened = Document::new(None);
+        opened.replace(read);
+        assert!(opened.location().unwrap().ends_with("Film.bae"));
+        assert!(opened.folder);
+        assert_eq!(opened.unread.message(), None);
+        let named = {
+            let versions = opened.versions().lock();
+            versions.history.named_checkpoints(&Line::Main)
+        };
+        assert_eq!(named.len(), 1);
+        assert!(has(&opened, "/Comp1") && !has(&opened, "/OnBranch"));
+        opened.switch_line(&line).unwrap();
+        assert!(has(&opened, "/OnBranch"));
     }
 
     /// A new project saved straight to a share without `F_FULLFSYNC` (macOS's
