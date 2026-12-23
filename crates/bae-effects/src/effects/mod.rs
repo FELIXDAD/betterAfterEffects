@@ -3,6 +3,7 @@
 //! iterations) or that need resources declarative effects cannot declare.
 
 pub mod blur;
+pub(crate) mod cc_map;
 pub(crate) mod image_grid;
 pub(crate) mod layer_input;
 pub(crate) mod lut;

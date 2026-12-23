@@ -83,6 +83,8 @@ pub enum Shape {
     Tent,
     /// The feather of AE's oldest effects ([`plan_feather`]).
     Bell,
+    /// The softness of the CC effects ([`plan_smooth`]).
+    Smooth,
 }
 
 /// σ of [`Shape::Bell`] for a reach of 1.
@@ -102,6 +104,17 @@ fn bell(t: f64) -> f64 {
 pub(crate) fn plan_feather(input: IRect, reach: f64, output: IRect) -> Plan {
     let sigma = [BELL_SIGMA * reach; 2];
     plan_shape(Shape::Bell, input, sigma, Edge::Transparent, output)
+}
+
+/// σ of [`Shape::Smooth`] for a reach of 1: √(2/15).
+const SMOOTH_SIGMA: f64 = 0.365_148_371_670_110_7;
+
+/// Plans the blur of the CC effects: a pixel at t of `reach` counts 1 − 3t² + 2t³ (what
+/// CC Image Wipe's Blur makes of a line in AE 26.2.1, from 0.3 to 30 pixels, to the last
+/// digit). The edge pixels go on outside.
+pub(crate) fn plan_smooth(input: IRect, reach: f64, output: IRect) -> Plan {
+    let sigma = [SMOOTH_SIGMA * reach; 2];
+    plan_shape(Shape::Smooth, input, sigma, Edge::Repeat, output)
 }
 
 /// Width of the boxes of [`Shape::Tent`].
@@ -125,6 +138,7 @@ impl Shape {
             }
             Shape::Tent => tent_taps(tent_width(sigma)),
             Shape::Bell => ((sigma / BELL_SIGMA - 1e-6).ceil() as i32 - 1).max(0),
+            Shape::Smooth => ((sigma / SMOOTH_SIGMA - 1e-6).ceil() as i32 - 1).max(0),
         }
     }
 
@@ -134,6 +148,13 @@ impl Shape {
             Shape::Gaussian | Shape::ShortGaussian => gaussian_weights(sigma, r),
             Shape::AeGaussianBlur if r == 0 => vec![1.0],
             Shape::Tent => tent_weights(tent_width(sigma), r),
+            Shape::Smooth => {
+                let reach = sigma / SMOOTH_SIGMA;
+                let at = |t: f64| 1.0 - t * t * (3.0 - 2.0 * t);
+                let w: Vec<f64> = (0..=r).map(|k| at(f64::from(k) / reach)).collect();
+                let sum = w[0] + 2.0 * w[1..].iter().sum::<f64>();
+                w.into_iter().map(|x| (x / sum) as f32).collect()
+            }
             Shape::Bell => {
                 let reach = sigma / BELL_SIGMA;
                 let w: Vec<f64> = (0..=r).map(|k| bell(f64::from(k) / reach)).collect();
@@ -172,7 +193,7 @@ impl Shape {
     /// Variance of the shape in units of σ².
     fn variance(self) -> f64 {
         match self {
-            Shape::Gaussian | Shape::Boxes | Shape::Tent | Shape::Bell => 1.0,
+            Shape::Gaussian | Shape::Boxes | Shape::Tent | Shape::Bell | Shape::Smooth => 1.0,
             Shape::AeGaussianBlur => AE_GAUSSIAN_VARIANCE,
             // A normal distribution cut at ±2.25σ.
             Shape::ShortGaussian => 0.8536,
@@ -1362,6 +1383,14 @@ pub(crate) fn prewarm(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), R
         "box_level",
         "box_line",
     ] {
+        kernel(rt, format, entry, None)?;
+    }
+    Ok(())
+}
+
+/// Prewarms the kernels of [`plan_smooth`].
+pub(crate) fn prewarm_smooth(rt: &Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
+    for entry in ["conv_line", "downsample", "upsample"] {
         kernel(rt, format, entry, None)?;
     }
     Ok(())

@@ -735,6 +735,32 @@ Common rule (applies to AE-FX-617…621): every Transition effect except Iris Wi
   Glass Wipe: gone where the mean of R, G, B of the Gradient Layer > 1 - t; this edge under two boxes, Softness and 3/4 of it to
              each side; both layers are read at + 0.63 * Displacement Amount * (stays 8 px on - stays 8 px back), and white is
              laid over where the slope is 0.14 / Softness up and to the left; all layers are stretched to the first one's size
+  Image Wipe: s = Border Softness ; v = the map below, of the gradient (Inverse: 1 - v)
+             stays = clamp((v - (t (1 + s) - s)) / (s + 0.001), 0, 1) ; t = 0 all, t = 1 nothing ; Auto Softness changes nothing
+  Twister:   i = the pixel's corner ; a = Axis, 0 up ; h = the layer's extent along it, w across it
+             turned = clamp(2 t - (1/2 + along(i - the layer's middle) / h), 0, 1) half turns ; k = cos(pi turned)
+             the layer (Backside where k < 0) is read at Center + along + across / |k|, the mean of 2 / |k| - 1 pixels across
+             Shading: e = (1 - |k|) across / (w/2) ; e < 0: colour (1 + e n), n = 3 in front, 1 on the back
+             else colour + (white - colour) e n, n = 1 in front, 3 on the back
+  Card Wipe: a card turns half a turn while the completion goes from its order o (1 - w) to o (1 - w) + w, w = Transition Width
+             o by the card's place: column / (columns - 1), row / (rows - 1), (column + row) / (columns + rows - 2) along a diagonal,
+             the mean of the Gradient Layer's R, G, B at its middle ; Positive: the upper (left) half goes away
+             Columns Follows Rows: as many columns as rows
+             the camera is Z Position widths W of the layer away, its focal length in 35ths of W ; v = R (p - middle) + (middle - Position, Z W),
+             on the screen middle + focal v.xy / v.z ; from the 7th Transform Order on v = R (p - middle + (middle - Position, Z W)) ;
+             R turns by the rotation named first first, Z the other way
+             light: Light Depth W in front of Light Position, n = Shininess ; L to it from the point (Distant Source: from the layer's middle)
+             colour (ambient + intensity diffuse N·L) + white intensity specular (1 + n / 50) (mirrored L · to the camera)^n
+  ```
+
+  The map of a CC effect with a Property and a Softness or Blur b (Image Wipe, Mr. Smoothie):
+
+  ```
+  1. the other layer, premultiplied, on all of the effect's layer: an axis that grows by a line between two pixels (nothing
+     beside the layer), one that shrinks by the mean of what a pixel covers
+  2. Red, Green, Blue, Hue (0 to 1), Saturation (max - min) of the straight colour ; Luminance .3039 R + .5298 G + .1663 B and
+     Lightness (R + G + B) / 3 of the premultiplied one ; Alpha
+  3. on each axis the weights 1 - 3 q^2 + 2 q^3, q = |x| / (b + 1) < 1 ; the edge pixels go on outside
   ```
 - **Priority:** P2
 - **Owner:** bae-effects (+ bae-plugin)

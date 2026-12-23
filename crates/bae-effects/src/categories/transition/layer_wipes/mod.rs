@@ -1,6 +1,6 @@
 //! Wipes that read a second layer or a composition camera.
 mod definitions;
-use crate::effects::{image_grid, layer_input};
+use crate::effects::{cc_map, image_grid, layer_input};
 use crate::{
     EffectTarget, TargetEffect,
     gpu::{self, Resource, UniformWriter},
@@ -23,7 +23,7 @@ struct LayerWipe {
     def: EffectDef,
     mode: Mode,
 }
-const HEADER: usize = 240;
+const HEADER: usize = 256;
 const BYTES: u32 = HEADER as u32 + 16 * 108;
 const LABEL: &str = "bae.effects.layer-wipe";
 
@@ -42,7 +42,7 @@ fn kernel(
 }
 pub(crate) fn prewarm(rt: &gpu::Runtime, format: wgpu::TextureFormat) -> Result<(), RenderError> {
     kernel(rt, format)?;
-    Ok(())
+    cc_map::prewarm(rt)
 }
 
 impl LayerWipe {
@@ -121,52 +121,61 @@ fn corners(q: [DVec2; 4]) -> DMat3 {
     )
 }
 
-fn inverse_projection(v: Params<'_>, rect: IRect) -> DMat3 {
+/// From the screen to the unit square of the cards' plane, and where the camera is, in
+/// pixels of that plane: in front of it is negative.
+fn camera(v: Params<'_>, rect: IRect) -> (DMat3, DVec3) {
     let size = DVec2::new(rect.width().into(), rect.height().into()).max(DVec2::ONE);
-    let matrix = match v.popup(28) {
-        2 => corners([44, 46, 48, 50].map(|id| point(v, id, rect))),
+    let middle = (size * 0.5).extend(0.);
+    let widths = |widths: f64| middle - DVec3::Z * size.x * widths;
+    let (matrix, camera) = match v.popup(28) {
+        2 => {
+            let auto = v.f(52) > 0.5;
+            let away = widths(if auto { 1. } else { v.f(54) / 35. });
+            (corners([44, 46, 48, 50].map(|id| point(v, id, rect))), away)
+        }
         3 if v.p.scene.is_some() => {
             let scale = v.p.scale;
-            DMat3::from_diagonal(DVec3::new(scale, scale, 1.))
+            let matrix = DMat3::from_diagonal(DVec3::new(scale, scale, 1.))
                 * v.p.scene.unwrap().projection
-                * DMat3::from_diagonal((size / scale).extend(1.))
+                * DMat3::from_diagonal((size / scale).extend(1.));
+            (matrix, widths(v.f(40) / 35.))
         }
         _ => {
+            // As AE 26.2.1: the rotation named first in the menu comes first, and Z
+            // turns the other way. The camera moves, Z Position widths of the layer
+            // away; in the second half of the menu it is also what turns.
             let order = v.popup(42) - 1;
             let (axes, angles) = match order % 6 {
-                1 => (EulerRot::XZY, [30, 34, 32]),
-                2 => (EulerRot::YXZ, [32, 30, 34]),
-                3 => (EulerRot::YZX, [32, 34, 30]),
-                4 => (EulerRot::ZXY, [34, 30, 32]),
-                5 => (EulerRot::ZYX, [34, 32, 30]),
-                _ => (EulerRot::XYZ, [30, 32, 34]),
+                1 => (EulerRot::YZX, [32, 34, 30]),
+                2 => (EulerRot::ZXY, [34, 30, 32]),
+                3 => (EulerRot::XZY, [30, 34, 32]),
+                4 => (EulerRot::YXZ, [32, 30, 34]),
+                5 => (EulerRot::XYZ, [30, 32, 34]),
+                _ => (EulerRot::ZYX, [34, 32, 30]),
             };
-            let [x, y, z] = angles.map(|id| v.f(id).to_radians());
-            let rot = DMat3::from_euler(axes, x, y, z);
-            let center = size * 0.5;
+            let turn = |id| if id == 34 { -v.f(id) } else { v.f(id) };
+            let [a, b, c] = angles.map(|id| turn(id).to_radians());
+            let rot = DMat3::from_euler(axes, a, b, c);
             let focal = size.x * v.f(40) / 35.;
-            let pan = point(v, 36, rect) - center;
-            let translate = pan.extend(focal * (v.f(38) / 2. - 1.0));
-            let origin = if order < 6 {
-                rot * (-center.extend(0.)) + translate
+            let pan = point(v, 36, rect) - middle.truncate();
+            let away = (-pan).extend(size.x * v.f(38));
+            let (origin, camera) = if order < 6 {
+                (rot * -middle + away, middle - rot.transpose() * away)
             } else {
-                rot * (translate - center.extend(0.))
+                (rot * (away - middle), middle - away)
             };
-            let projection = |axis: DVec3, w: f64| {
-                let d = axis.z + focal * w;
-                (axis.truncate() * focal + center * d).extend(d)
-            };
-            DMat3::from_cols(
-                projection(rot.x_axis * size.x, 0.),
-                projection(rot.y_axis * size.y, 0.),
-                projection(origin, 1.),
+            let seen = |p: DVec3| (p.truncate() * focal + middle.truncate() * p.z).extend(p.z);
+            let columns = [rot.x_axis * size.x, rot.y_axis * size.y, origin];
+            (
+                DMat3::from_cols_array_2d(&columns.map(|p| seen(p).to_array())),
+                camera,
             )
         }
     };
     if matrix.determinant().abs() < 1e-10 {
-        DMat3::ZERO
+        (DMat3::ZERO, camera)
     } else {
-        matrix.inverse()
+        (matrix.inverse(), camera)
     }
 }
 impl TargetEffect for LayerWipe {
@@ -178,15 +187,23 @@ impl TargetEffect for LayerWipe {
         roi: IRect,
     ) -> Result<GpuImage, RenderError> {
         let grid = image_grid::grid_scale(p, input);
-        let rect = if p.layer_bounds.is_empty() {
-            image_grid::pixel_rect(input.rect, 1. / grid)
-        } else {
-            image_grid::layer_rect(p)
-        };
+        let rect = cc_map::layer_rect(p, input);
         let deps = self.layers(p);
         let resolve =
             |d: &Option<LayerDependency>| d.as_ref().and_then(|d| target.effect_layer(d)).cloned();
-        let [back, map] = deps.each_ref().map(resolve);
+        let [back, mut map] = deps.each_ref().map(resolve);
+        if self.mode == Mode::CcImageWipe {
+            let v = Params::new(&self.def, p);
+            let own = p.value(5).is_none().then_some(input);
+            let property = cc_map::Property {
+                index: v.popup(6) as u32,
+                surface: false,
+            };
+            let gradient = map.as_ref().or(own);
+            map = gradient
+                .map(|image| cc_map::cc_map(target, p, input, image, property, v.f(4)))
+                .transpose()?;
+        }
         let mut u = UniformWriter::with_size(BYTES as usize);
         for (i, img) in [
             input,
@@ -211,7 +228,8 @@ impl TargetEffect for LayerWipe {
                 ],
             );
         if self.mode == Mode::CardWipe {
-            let projection = inverse_projection(v, rect);
+            let (projection, camera) = camera(v, rect);
+            u.f32s(240, &camera.as_vec3().to_array());
             for (i, col) in [projection.x_axis, projection.y_axis, projection.z_axis]
                 .into_iter()
                 .enumerate()
