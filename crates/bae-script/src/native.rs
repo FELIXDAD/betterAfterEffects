@@ -467,7 +467,7 @@ pub(crate) fn interactive(
         }
     };
     // That of the event it ended with.
-    let limit = match bridge(&mut e.vm) {
+    let limit = match self::bridge(&mut e.vm) {
         Bridge::Channel { limit, .. } => *limit,
         Bridge::Direct { .. } => limit,
     };
