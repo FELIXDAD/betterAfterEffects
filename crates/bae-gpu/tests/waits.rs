@@ -25,15 +25,35 @@ const SHADER: &str = "
     atomicAdd(&counted[1], 1u);
 }";
 
+/// The name of the texture the GPU reads.
+const READ: &str = "read by the GPU";
+
+/// Says whether wgpu still keeps the memory of `texture`, whoever deleted it.
+#[cfg(target_os = "macos")]
+fn still_there(_: &GpuContext, texture: &wgpu::Texture) -> impl Fn() -> bool {
+    // SAFETY: only looked at, and let go before anything else.
+    let hal = unsafe { texture.as_hal::<wgpu::hal::api::Metal>() }.unwrap();
+    let texture = objc2::rc::Weak::new(hal.raw_handle());
+    move || texture.load().is_some()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn still_there(gpu: &GpuContext, _: &wgpu::Texture) -> impl Fn() -> bool {
+    || {
+        let report = gpu.device().generate_allocator_report().unwrap();
+        report.allocations.iter().any(|a| a.name == READ)
+    }
+}
+
 /// A texture whose texels are what `value` makes of their number.
-fn texture(gpu: &GpuContext, value: impl Fn(u32) -> u32) -> wgpu::Texture {
+fn texture(gpu: &GpuContext, label: &str, value: impl Fn(u32) -> u32) -> wgpu::Texture {
     let size = wgpu::Extent3d {
         width: SIZE,
         height: SIZE,
         depth_or_array_layers: 1,
     };
     let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
-        label: None,
+        label: Some(label),
         size,
         mip_level_count: 1,
         sample_count: 1,
@@ -128,7 +148,7 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
         counts.map(|n| u32::from_le_bytes(*n)).collect::<Vec<_>>()
     };
     // As much as takes this GPU a quarter of a second.
-    let numbers = texture(&gpu, |n| n);
+    let numbers = texture(&gpu, "", |n| n);
     let mut dispatches = 1;
     let took = loop {
         let took = wait(submit(&numbers, dispatches));
@@ -142,10 +162,11 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
 
     let mut seen = Vec::new();
     for round in 0..ROUNDS {
-        let numbers = texture(&gpu, |n| n);
+        let numbers = texture(&gpu, READ, |n| n);
+        let still_there = still_there(&gpu, &numbers);
         let index = submit(&numbers, dispatches);
         let (sender, begun) = mpsc::channel();
-        let (waited, deleted, written, others) = std::thread::scope(|scope| {
+        let (waited, deleted, written, kept, others) = std::thread::scope(|scope| {
             let waiting = scope.spawn(move || {
                 sender.send(()).unwrap();
                 wait(index)
@@ -160,12 +181,16 @@ fn a_texture_deleted_while_another_thread_waits_stays_for_the_gpu() {
             drop(numbers);
             let deleted = start.elapsed();
             // Its memory would now be somebody else's.
-            let others = [(); 4].map(|()| texture(&gpu, |n| !n));
+            let others = [(); 4].map(|()| texture(&gpu, "other", |n| !n));
             queue.submit([]);
+            let kept = still_there();
             let written = start.elapsed();
-            (waiting.join().unwrap(), deleted, written, others)
+            (waiting.join().unwrap(), deleted, written, kept, others)
         });
         assert_eq!(results(), expected, "round {round}: {seen:?}");
+        // Kept as long as the GPU read it, and no longer.
+        assert!(kept || written > waited, "round {round}: gone too early");
+        assert!(!still_there(), "round {round}: never let go");
         drop(others);
         seen.push((waited, deleted, written));
     }
