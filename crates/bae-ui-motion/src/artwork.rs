@@ -250,8 +250,9 @@ impl Job {
 
     /// Reads what was copied, on any thread.
     pub fn read(&self, source: &dyn Source) -> Result<Copied, String> {
-        let of = source.sequence();
         let native = source.native();
+        // (Not before: while a program puts one kind after the other there, it still rises.)
+        let of = source.sequence();
         self.step("fetch");
         let alone = native.as_deref().map(read_native);
         self.step("read");

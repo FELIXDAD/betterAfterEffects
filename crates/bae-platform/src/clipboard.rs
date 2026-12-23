@@ -629,19 +629,32 @@ mod imp {
     }
 
     pub fn read(kind: Kind) -> Option<Vec<u8>> {
-        let open = Open::new()?;
-        let format = match kind {
-            Kind::Pdf => pdf(),
-            // `CF_UNICODETEXT`.
-            Kind::Text => 13,
-            // (`Adobe Illustrator PGF 14.0`.)
-            Kind::Illustrator => {
-                kinds()
-                    .find(|(_, name)| name.starts_with("Adobe Illustrator PGF"))?
-                    .0
+        // Illustrator makes a kind when it is asked for it, and refuses for a moment after it
+        // has copied (one time in twelve, where it is asked at once).
+        for _ in 0..100 {
+            let open = Open::new()?;
+            let format = match kind {
+                Kind::Pdf => pdf(),
+                // `CF_UNICODETEXT`.
+                Kind::Text => 13,
+                // (`Adobe Illustrator PGF 14.0`.)
+                Kind::Illustrator => {
+                    kinds()
+                        .find(|(_, name)| name.starts_with("Adobe Illustrator PGF"))?
+                        .0
+                }
+            };
+            if let Some(data) = open.read(format) {
+                return Some(data);
             }
-        };
-        open.read(format)
+            // SAFETY: takes a format number only.
+            if unsafe { IsClipboardFormatAvailable(format) } == 0 {
+                return None;
+            }
+            drop(open);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        None
     }
 }
 

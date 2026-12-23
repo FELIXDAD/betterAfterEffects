@@ -397,6 +397,23 @@ fn in_the_way(holders: &BTreeMap<String, u32>) -> String {
         .replace("{program}", &names)
 }
 
+/// What tells Illustrator's new copy from artwork that was on the clipboard already. The
+/// clipboard's number is not enough: on Windows it also rises when a program asks for a kind of
+/// what is there.
+struct Arrival {
+    before: Option<u64>,
+    /// The artwork there can be the one from before: it was never gone.
+    old: bool,
+}
+
+impl Arrival {
+    /// `copied`: Illustrator is done.
+    fn is_here(&mut self, artwork: bool, number: Option<u64>, copied: bool) -> bool {
+        self.old &= artwork && !copied;
+        artwork && !self.old && number != self.before
+    }
+}
+
 fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
     let placing = Placing {
         fit: if asked.fit { Fit::Whole } else { Fit::Middle },
@@ -411,8 +428,15 @@ fn paste(shared: &Arc<Shared>, asked: &Request) -> Progress {
         // The panel was closed and opened again: the copy that comes is for the new paste.
         last.cancel();
     }
-    let old = lock(&shared.before).as_ref().and_then(|(at, _)| *at);
-    while clipboard::sequence() == old || !clipboard::has_artwork() {
+    let mut arrival = Arrival {
+        before: lock(&shared.before).as_ref().and_then(|(at, _)| *at),
+        old: true,
+    };
+    while !arrival.is_here(
+        clipboard::has_artwork(),
+        clipboard::sequence(),
+        matches!(*lock(&shared.copy), Word::Copied(_)),
+    ) {
         let word = *lock(&shared.copy);
         if job.cancelled() || !word.may_come() {
             let why = match word {
@@ -579,6 +603,30 @@ mod tests {
         assert!(who(&[]).contains(bae_ui::tr("another program")));
         let some = who(&[("a", 1), ("b", 9), ("c", 4), ("d", 2)]);
         assert!(some.contains("b, c, d"), "{some}");
+    }
+
+    #[test]
+    fn artwork_from_before_is_not_taken_for_the_new_copy() {
+        let arrival = || Arrival {
+            before: Some(4),
+            old: true,
+        };
+        // Nothing there before: the first artwork is it.
+        let mut a = arrival();
+        assert!(!a.is_here(false, Some(4), false));
+        assert!(!a.is_here(false, Some(5), false));
+        assert!(a.is_here(true, Some(6), false));
+        // Some there, and another program asks for a kind of it.
+        let mut a = arrival();
+        assert!(!a.is_here(true, Some(4), false));
+        assert!(!a.is_here(true, Some(5), false));
+        assert!(!a.is_here(false, Some(6), false));
+        assert!(a.is_here(true, Some(7), false));
+        // Replaced too quickly to be seen: known once Illustrator is done.
+        let mut a = arrival();
+        assert!(!a.is_here(true, Some(22), false));
+        assert!(a.is_here(true, Some(22), true));
+        assert!(!arrival().is_here(true, Some(4), true));
     }
 
     /// Copies as a program does.
