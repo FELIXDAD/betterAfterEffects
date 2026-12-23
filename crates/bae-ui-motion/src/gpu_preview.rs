@@ -413,6 +413,16 @@ impl bae_render::graph::CompFrames for SampledFrames<'_> {
     fn ae_id(&self, layer: &bae_model::PrimPath) -> Option<u32> {
         self.inner.ae_id(layer)
     }
+    fn layer_facts(&self, layer: &bae_model::PrimPath) -> Option<bae_render::effect::LayerFacts> {
+        self.inner.layer_facts(layer)
+    }
+    fn layer_tree(
+        &self,
+        layer: &bae_model::PrimPath,
+        time: Time,
+    ) -> Option<bae_render::effect::TreeNode> {
+        self.inner.layer_tree(layer, time)
+    }
     fn parameters_at(
         &mut self,
         effect: &bae_render::RenderEffect,
@@ -2142,5 +2152,48 @@ mod hdr_tests {
         let white = display_rgba8(&image([2.0, 2.0, 2.0, 1.0]), true);
         assert!(grey[0].abs_diff(188) <= 1, "{grey:?}");
         assert_eq!(white, [255; 4]);
+    }
+}
+
+#[cfg(test)]
+mod frames_tests {
+    use super::*;
+
+    /// An effect that looks at the comp's layers (an AE plug-in) is told the
+    /// same of them in the viewer as in a frame on its own.
+    #[test]
+    fn the_viewer_says_all_of_the_layers() {
+        let mut scene = bae_render::fixture::SceneBuilder::new();
+        let rate = bae_model::FrameRate::FPS_30;
+        let comp = scene.comp("main", 40, 24, rate, Time::ONE_SECOND).unwrap();
+        let red = [1.0, 0.0, 0.0, 1.0];
+        scene
+            .solid_layer(&comp, "red", red, [40, 24], [0.0; 2])
+            .unwrap();
+        let stage = scene.into_stage();
+        let mut evaluator = bae_render::AnimEvaluator::new(None);
+        let rc = bae_render::CompEvaluator::evaluate(&mut evaluator, &stage, &comp, Time::ZERO);
+        let rc = rc.unwrap();
+        let frames = SampledFrames {
+            inner: bae_render::eval::EvaluatorFrames {
+                stage: &stage,
+                evaluator: &mut evaluator,
+            },
+            sampled: false,
+            ahead: &[],
+        };
+        let told = bae_render::graph::scene_layers(
+            &rc,
+            Some(&frames),
+            bae_render::effect::LayerDetail::Trees,
+        );
+        assert!(told[0].facts.as_ref().unwrap().source.is_some());
+        assert!(told[0].tree.is_some());
+        let own = bae_render::graph::scene_layers(
+            &rc,
+            Some(&frames.inner),
+            bae_render::effect::LayerDetail::Trees,
+        );
+        assert_eq!(told, own);
     }
 }

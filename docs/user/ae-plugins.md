@@ -23,7 +23,9 @@ BAE 读 AE 用的插件文件夹，装给 AE 的插件不用再装一次。它�
 | Deep Glow 2、FMT Glyph Flow | 能用，自绘的控件和预设菜单也能用 |
 | 24 个 CC 效果（CC Particle World、CC Bubbles、CC Star Burst、CC Rain 等） | 装了 AE 的电脑上用 AE 自己的插件，和 AE 一致。插件自己算得慢，1080p 一帧从几毫秒到 200 多毫秒，第一遍播放会慢。没装 AE 的，用 BAE 自带的，和 AE 差别较大。每个效果差多少、多快，见[对照表](../effects/ae-accuracy.md) |
 | Element 3D 等把数据存在参数以外的插件 | 插件能读到工程里的数据，改过的也会存下来，能撤消。Element 3D 本身还没有试过 |
-| L3tt3rM4pp3r2、Pixel Sorter 4、Swarm Builder、FMT Metallic Paint | 12 月 22 日在 Windows 上重测，能渲染 |
+| L3tt3rM4pp3r2、Pixel Sorter 4 | 0.2.1 和更早的版本，在 Windows 上新加到图层上会崩溃，画面上没有效果 |
+| Swarm Builder | 要加在和合成一样大的 2D 调整图层上，下面有别的图层。0.2.1 和更早的版本动画那一段没有画面 |
+| FMT Metallic Paint | 要装 FMT 工具箱。加上以后，它会在图层下面自动建一个背景取样图层，建好之前画面上没有效果。命令行渲染不会建，先在界面里打开一次工程再存 |
 | Optical Flares | 能载入，编辑窗口和画面还没有逐项对过 |
 | Cineware、mocha shape | 不支持。工程里已有的原样保留，画面上没有它们 |
 
