@@ -161,6 +161,13 @@ BAE 只实现 JavaScript 引擎（AE 16.0 起的默认引擎），工程设置�
 - 参数的 `propertyIndex` 是它的位置，`effect("X")(p.propertyIndex)` 读回同一个参数。
 - 取值连线写 `effect("X")(位置)`，不写参数名。这样写和界面语言无关，同名的参数（如分形杂色里的两个“随机植入”）也不会读错。
 - 没有定义的效果（例如插件没有加载）仍按参数编号读写。
+- 表达式引擎（`bae-anim`）不认识效果的定义，要问的都走 `bae_anim::EffectParams` 这个 trait，由界面（`bae-ui-motion/src/effects/mod.rs` 的 `ParamNames`）实现，启动时用 `bae_anim::set_effect_params` 装上。必须实现的五个：
+  - `id(效果, 名字)`：名字（英文、界面语言或参数自己的 matchName）→ 参数编号。
+  - `name(效果, 编号)`：参数的英文名。
+  - `count(效果)`：AE 列出几个位置；不认识的效果返回 `None`。
+  - `id_at(效果, 位置)`：位置（从 1 数）→ 参数编号；位置不存在返回 `None`，`effect("X")(n)` 就报错。
+  - `position(效果, 编号)`：`id_at` 反过来。
+  - 其余的（默认值、整数滑块、按百分比显示的滑块、插件效果）有默认实现，不覆盖也能用。
 - 和 AE 不同的只有两个，都是因为 BAE 把一个属性组存成了单独的对象：
   - 操控（`ADBE FreePin3`）：AE 的 4 是装着图钉和网格的 arap 组；BAE 的图钉是单独的对象，4、5 是网格的扩展和密度。
   - 绘画（`ADBE Paint`）：AE 的 2 是描边组；BAE 的描边是单独的对象。

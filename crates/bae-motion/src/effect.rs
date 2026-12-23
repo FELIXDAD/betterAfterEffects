@@ -163,7 +163,9 @@ pub struct PresetEffect {
     /// A pseudo effect's definition (it travels with its presets).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub definition: Option<EffectDef>,
-    /// `param:<id>` → value.
+    /// `param:<id>` → value. A point is in pixels of the layer the effect
+    /// goes on, from its top left corner; one listed in `fractions` is a
+    /// fraction of that layer's size.
     #[serde(default)]
     pub values: std::collections::BTreeMap<String, Value>,
     /// Keys relative to the playhead, in composition time.

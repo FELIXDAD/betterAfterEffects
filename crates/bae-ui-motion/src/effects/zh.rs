@@ -46,6 +46,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Show GPU Capable Effects Only", "仅显示 GPU 能够实现的效果"),
     ("Categories", "类别"),
+    ("Uncategorized", "未分类"),
     ("Alphabetical", "按字母顺序"),
     ("Explorer Folders", "资源管理器文件夹"),
     ("Finder Folders", "查找程序文件夹"),

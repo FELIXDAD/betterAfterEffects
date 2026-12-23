@@ -329,7 +329,7 @@ fn registry_rows(defs: &bae_app::Registry<bae_model::EffectDef>) -> Vec<Row> {
         .map(|def| Row {
             match_name: def.match_name.clone(),
             name: tr(&def.name).to_owned(),
-            category: def.category.clone(),
+            category: super::listed_category(&def.category).to_owned(),
             folder: def
                 .plugin
                 .as_ref()
@@ -686,6 +686,11 @@ mod tests {
         assert_eq!(
             listed("Vendor Glow").map(|r| r.folder.as_str()),
             Some("vendor")
+        );
+        // The group they are in has a title.
+        assert_eq!(
+            listed("Vendor Glow").map(|r| r.category.as_str()),
+            Some("Uncategorized")
         );
         assert!(listed("Vendor Edge").is_some());
         for m in [

@@ -154,7 +154,7 @@ impl EffectManager {
         let text = |row: &InstalledEffect, column: usize| -> String {
             match column {
                 1 => tr(&row.def.name).to_owned(),
-                2 => tr(&row.def.category).to_owned(),
+                2 => tr(super::listed_category(&row.def.category)).to_owned(),
                 3 => version(row).to_owned(),
                 6 => path(row),
                 _ => String::new(),
@@ -358,7 +358,7 @@ impl EffectManager {
             }
             let text = match n {
                 1 => tr(&row.def.name).to_owned(),
-                2 => tr(&row.def.category).to_owned(),
+                2 => tr(super::listed_category(&row.def.category)).to_owned(),
                 3 => version(row).to_owned(),
                 6 => path(row),
                 // BAE keeps no crash record or support link per effect.
