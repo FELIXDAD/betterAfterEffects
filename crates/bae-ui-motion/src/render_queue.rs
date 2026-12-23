@@ -1965,7 +1965,7 @@ pub(crate) fn render_job(
                         report
                             .failed_footage
                             .iter()
-                            .map(bae_render::FailedFootage::warning),
+                            .map(|f| failed_footage(stage, f)),
                     )
                     .chain(report.short_effects.iter().map(|e| short_effect(stage, e)))
                 {
@@ -1987,6 +1987,26 @@ pub(crate) fn render_job(
         warnings,
     })
 }
+
+/// The warning for footage that was drawn as colour bars.
+pub(crate) fn failed_footage(stage: &Stage, failed: &bae_render::FailedFootage) -> String {
+    let names = failed.layers.iter();
+    let layers: Vec<String> = names
+        .map(|layer| bae_motion::query::display_name_of(stage, layer))
+        .collect();
+    let file = Path::new(&failed.file).file_name();
+    let text = match failed.message == bae_render::FILE_IS_MISSING {
+        true => tr(BARS_MISSING).to_owned(),
+        false => tr(BARS_UNREADABLE).replace("{why}", tr(&failed.message)),
+    };
+    text.replace("{file}", &file.unwrap_or_default().to_string_lossy())
+        .replace("{layers}", &layers.join(", "))
+        .replace("{frames}", &bae_render::frame_spans(&failed.frames))
+}
+
+const BARS_MISSING: &str =
+    "The file of “{file}” is missing: colour bars were rendered (layer {layers}, frames {frames})";
+const BARS_UNREADABLE: &str = "“{file}” could not be read: colour bars were rendered (layer {layers}, frames {frames}): {why}";
 
 /// The warning for an effect that drew frames with fewer pictures than its
 /// settings ask for.
@@ -3604,6 +3624,14 @@ pub(crate) fn channels_label(channels: Channels) -> &'static str {
 /// Chinese strings of this module (keys are the English text, see
 /// `bae_ui::i18n`).
 pub(crate) const ZH: &[(&str, &str)] = &[
+    (
+        BARS_MISSING,
+        "“{file}”的文件丢失，渲染成了彩条（图层 {layers}，第 {frames} 帧）",
+    ),
+    (
+        BARS_UNREADABLE,
+        "“{file}”读不出来，渲染成了彩条（图层 {layers}，第 {frames} 帧）：{why}",
+    ),
     ("Duplicate (Render Item)", "复制"),
     ("Duplicate With File Name", "与文件名一起复制"),
     ("Remove Output Module", "移除输出模块"),
@@ -6285,7 +6313,7 @@ mod tests {
                     let [warning] = &warnings[..] else {
                         panic!("{warnings:?}");
                     };
-                    assert!(warning.contains("on frame 3 "), "{warning}");
+                    assert!(warning.contains("frames 3)"), "{warning}");
                     assert!(warning.contains("in_0003.png"), "{warning}");
                 }
                 status => panic!("damaged: {damaged}: {status:?}"),

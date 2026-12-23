@@ -1240,6 +1240,7 @@ impl AexEffect {
             masks: params.mask_paths.iter().map(mask_path).collect(),
             same: Vec::new(),
             kept: Self::kept(params),
+            shutter: (params.motion_blur).then_some([params.shutter_angle, params.shutter_phase]),
         }
     }
 
@@ -3419,6 +3420,37 @@ mod tests {
             values(&[(1036, true), (1048, false)]),
             [none, on(true), on(false)]
         );
+    }
+
+    /// The comp's shutter only for a layer that is motion blurred.
+    #[test]
+    fn a_blurred_layers_plug_in_is_told_the_shutter() {
+        let def = EffectDef {
+            match_name: "TEST Blurs".into(),
+            name: "Blurs".into(),
+            category: String::new(),
+            plugin: None,
+            params: Vec::new(),
+            thread_safe: false,
+            gpu: false,
+        };
+        let effect = AexEffect::new(def, unstartable("Blurs"), vec![], EffectCaps::default());
+        let instance = bae_render::RenderEffect {
+            path: PrimPath::new("/comp/layers/solid/effects/blurs").unwrap(),
+            effect: "TEST Blurs".into(),
+            enabled: true,
+            params: Vec::new(),
+        };
+        let told = |motion_blur| {
+            let params = EffectParams {
+                motion_blur,
+                shutter_angle: 360.0,
+                shutter_phase: 0.0,
+                ..EffectParams::new(&instance)
+            };
+            effect.context(&params).shutter
+        };
+        assert_eq!((told(false), told(true)), (None, Some([360.0, 0.0])));
     }
 
     /// A plug-in whose runner cannot start (its files are not there).
