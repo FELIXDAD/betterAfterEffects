@@ -1777,3 +1777,92 @@ fn layer_geometry_as_ae_reports_it() {
         ])
     );
 }
+
+/// A mask's own attributes: what a new mask has, every value AE takes, what
+/// it refuses, and one undo step for the script (all measured in AE 26.2.1).
+#[test]
+fn masks_have_their_ae_attributes() {
+    let mut fx = Fx::new();
+    fx.ok(r#"
+        var c = app.project.items.addComp("C", 100, 100, 1, 4, 24);
+        c.layers.addSolid([1, 0, 0], "S", 100, 100, 1).property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        0
+    "#);
+    let layer = query::comp_layers(&fx.stage, &fx.comps()[0])[0].clone();
+    let mask = fx.stage.children(&layer.child("masks").unwrap())[0].clone();
+    const ATTRS: [&str; 7] = [
+        "mode",
+        "inverted",
+        "roto_bezier",
+        "locked",
+        "motion_blur",
+        "color",
+        "name",
+    ];
+    let attrs = |fx: &Fx| ATTRS.map(|a| query::sample_attr(&fx.stage, &mask, a, Time::ZERO));
+    let new = attrs(&fx);
+    let out = fx.ok(
+        r#"
+        var s = app.project.item(1).layer("S"), m = s.mask(1);
+        function every(name, values) {
+            var got = [];
+            for (var i = 0; i < values.length; i++) { m[name] = values[i]; got.push(m[name] === values[i]); }
+            return got;
+        }
+        function refused(name, value) {
+            try { m[name] = value; return "taken"; } catch (e) { return e.message.replace("After Effects error: Unable to set ", ""); }
+        }
+        var fresh = [m.maskMode === MaskMode.ADD, m.inverted, m.rotoBezier, m.locked,
+            m.maskMotionBlur === MaskMotionBlur.SAME_AS_LAYER, m.maskFeatherFalloff === MaskFeatherFalloff.FFO_SMOOTH, m.color.length];
+        var modes = every("maskMode", [6812, 6813, 6814, 6815, 6816, 6817, 6818]);
+        var blurs = every("maskMotionBlur", [7012, 7013, 7014]), falloffs = every("maskFeatherFalloff", [7212, 7213]);
+        var no = [refused("maskMode", 5), refused("maskMode", "add"), refused("maskMotionBlur", 7015), refused("inverted", undefined),
+            refused("color", 1), refused("color", [1, 0]), refused("color", [1, 0, "x"])];
+        m.locked = true;
+        m.maskMode = MaskMode.SUBTRACT; m.inverted = 1; m.rotoBezier = "x"; m.color = [0.5, 2, -1]; m.name = "Sky"; m.name = "";
+        m.maskMotionBlur = MaskMotionBlur.OFF;
+        [fresh, modes, blurs, falloffs, no,
+         [s.mask("Sky").maskMode, m.inverted, m.rotoBezier, m.locked, m.maskMotionBlur, m.color[0] * 255, m.color[1], m.color[2], m.name]]
+    "#,
+    );
+    let all = |n: usize| vec![true; n];
+    assert_eq!(
+        out,
+        json!([
+            [true, false, false, false, true, true, 3.0],
+            all(7),
+            all(3),
+            all(2),
+            [
+                "“maskMode”. The enum is of the incorrect type.",
+                "“maskMode”. add is not an unsigned integer.",
+                "“maskMotionBlur”. The enum is of the incorrect type.",
+                "“inverted”. Value is undefined.",
+                "“color”. Value is not an array.",
+                "“color”. The color array does not have 3 values.",
+                "“color”. Value “x” of element 2 of the color array is not a valid floating point number."
+            ],
+            [6814.0, true, true, true, 7014.0, 127.0, 1.0, 0.0, "Sky"]
+        ])
+    );
+    let color = |r, g, b| Some(Value::Color([r, g, b, 1.0]));
+    assert_eq!(
+        attrs(&fx),
+        [
+            Some(Value::Enum("subtract".into())),
+            Some(Value::Bool(true)),
+            Some(Value::Bool(true)),
+            Some(Value::Bool(true)),
+            Some(Value::Enum("off".into())),
+            color(127.0 / 255.0, 1.0, 0.0),
+            Some(Value::String("Sky".into())),
+        ]
+    );
+    fx.stage.undo(&fx.author);
+    assert_eq!(attrs(&fx), new, "one undo step");
+    // A locked mask can be removed too.
+    let left = fx.ok(
+        "var s = app.project.item(1).layer('S'), m = s.mask(1); m.locked = true; m.remove(); s.mask.numProperties",
+    );
+    assert_eq!(left, json!(0.0));
+}

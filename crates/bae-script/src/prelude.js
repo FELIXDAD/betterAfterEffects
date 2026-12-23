@@ -936,9 +936,64 @@
     ["Mask Expansion", "ADBE Mask Offset", "expansion", "maskExpansion"],
   ];
 
+  // AE's words for a value a property does not take.
+  function badValue(name, why) {
+    throw new Error("After Effects error: Unable to set \u201c" + name + "\u201d. " + why);
+  }
+  // A mask's own attributes (they have no Property). Measured in AE 26.2.1,
+  // with what each takes and refuses; a locked mask takes them all.
+  function maskEnum(name, attr, tokens, first) {
+    return {
+      get: function () { return first + tokens.indexOf(H("sample", { path: this._path, attr: attr })); },
+      set: function (v) {
+        if (typeof v !== "number" || v < 0 || v % 1 !== 0) badValue(name, v + " is not an unsigned integer.");
+        var token = tokens[v - first];
+        if (token === undefined) badValue(name, "The enum is of the incorrect type.");
+        H("set", { path: this._path, attr: attr, value: token });
+      },
+    };
+  }
+  function maskFlag(name, attr) {
+    return {
+      get: function () { return H("sample", { path: this._path, attr: attr }) === true; },
+      set: function (v) {
+        if (v === undefined) badValue(name, "Value is undefined.");
+        H("set", { path: this._path, attr: attr, value: !!v });
+      },
+    };
+  }
+
   function MaskPropertyGroup() {}
   MaskPropertyGroup.prototype = Object.create(PropertyGroup.prototype, {
     constructor: { value: MaskPropertyGroup },
+    maskMode: maskEnum("maskMode", "mode",
+      ["none", "add", "subtract", "intersect", "lighten", "darken", "difference"], 6812),
+    maskMotionBlur: maskEnum("maskMotionBlur", "motion_blur", ["same_as_layer", "on", "off"], 7012),
+    maskFeatherFalloff: maskEnum("maskFeatherFalloff", "feather_falloff", ["smooth", "linear"], 7212),
+    inverted: maskFlag("inverted", "inverted"),
+    rotoBezier: maskFlag("rotoBezier", "roto_bezier"),
+    locked: maskFlag("locked", "locked"),
+    color: {
+      get: function () { return H("sample", { path: this._path, attr: "color" }).slice(0, 3); },
+      set: function (v) {
+        if (!Array.isArray(v)) badValue("color", "Value is not an array.");
+        if (v.length !== 3) badValue("color", "The color array does not have 3 values.");
+        // AE keeps 8 bits of each, halves rounded down.
+        H("set", { path: this._path, attr: "color", value: v.map(function (c, i) {
+          if (isNaN(parseFloat(c))) badValue("color", "Value \u201c" + c + "\u201d of element " + i + " of the color array is not a valid floating point number.");
+          return Math.ceil(Math.max(0, Math.min(1, parseFloat(c))) * 255 - 0.5) / 255;
+        }) });
+      },
+    },
+    name: {
+      get: function () { return H("nameOf", { path: this._path }); },
+      // AE keeps the name when it is given an empty one.
+      set: function (v) {
+        if (String(v) === "") return;
+        H("invoke", { id: "attr.set", params: { path: this._path, attr: "name", value: { type: "string", value: String(v) } } });
+      },
+    },
+    remove: { value: function () { H("invoke", { id: "content.delete", params: { prims: [this._path] } }); } },
   });
 
   var masksGroup = function (layer) {
