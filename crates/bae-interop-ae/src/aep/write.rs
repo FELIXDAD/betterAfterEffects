@@ -2039,6 +2039,7 @@ fn asset(t: &PrimTree, id: u32, out: &mut Chunks) -> Result<()> {
             word(&mut s, 176, first.saturating_add(count.max(1) - 1));
             word(&mut s, 180, digits);
             s[184] = 1;
+            s[185] = u8::from(flag(t, "sequence:part", false));
             s[186] = u8::from(!prefix.is_empty());
             s[187] = u8::from(!suffix.is_empty());
             names.extend(

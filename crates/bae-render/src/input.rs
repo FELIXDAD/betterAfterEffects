@@ -449,6 +449,7 @@ impl RenderLayer {
             source_time: Time::ZERO,
             sequence: None,
             alphabetical: false,
+            range: None,
             file_revision: bae_model::asset::file_revision(&view),
             psd_layer: Some(selection),
             blend: None,
@@ -795,6 +796,7 @@ impl LayerContent {
                 f.file.hash(h);
                 f.source_time.hash(h);
                 f.sequence.hash(h);
+                f.range.hash(h);
                 f.psd_layer.hash(h);
                 f.file_revision.hash(h);
                 f.blend.hash(h);
@@ -850,6 +852,9 @@ pub struct FootageRef {
     pub sequence: Option<FrameRate>,
     /// Sequence uses actual filenames sorted alphabetically.
     pub alphabetical: bool,
+    /// The first and the last frame number of the sequence that are used
+    /// ([`bae_model::asset::sequence_range`]).
+    pub range: Option<(i64, i64)>,
     pub file_revision: i64,
     pub psd_layer: Option<bae_model::psd::LayerImage>,
     /// Frame blending, when the comp and layer switches are on.
@@ -1204,6 +1209,7 @@ mod tests {
                 source_time: Time::ZERO,
                 sequence: None,
                 alphabetical: false,
+                range: None,
                 psd_layer: None,
                 file_revision: 0,
                 blend: None,

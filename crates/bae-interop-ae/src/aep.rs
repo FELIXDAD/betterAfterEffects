@@ -433,6 +433,8 @@ struct FootageFile {
     /// there ([`beside_project`]).
     relative: Option<String>,
     sequence: Option<(u32, String)>,
+    /// Only a part of the sequence was imported (AE's `ImportOptions`).
+    part: bool,
     /// A sequence in alphabetical order; `path` is its first frame.
     alphabetical: bool,
     /// The file as AE last read it: when it was modified (seconds since 1970)
@@ -472,6 +474,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
             path: path.to_owned(),
             relative,
             sequence: None,
+            part: false,
             alphabetical: false,
             modified: number(sspc.u16(116).map(u32::from), 118).map(|t| t - MAC_EPOCH),
             length: number(sspc.u32(204), 208),
@@ -493,6 +496,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
             path: format!("{folder}{separator}{name}"),
             relative: relative.map(|folder| format!("{folder}/{name}")),
             sequence: None,
+            part: false,
             alphabetical: true,
             modified: None,
             length: None,
@@ -516,6 +520,7 @@ fn footage_file(pin: &Chunk<'_>, sspc: &Fields<'_>) -> Option<FootageFile> {
         path: format!("{folder}{separator}{name}"),
         relative: relative.map(|folder| format!("{folder}/{name}")),
         sequence: Some((first, format!("{prefix}{}{suffix}", "#".repeat(digits)))),
+        part: sspc.u8(185) == Some(1),
         alphabetical: false,
         modified: None,
         length: None,
@@ -1030,6 +1035,9 @@ impl<'a> Reader<'a> {
                                 "sequence:pattern",
                                 Value::String(pattern.clone()),
                             );
+                            if f.file.as_ref().is_some_and(|f| f.part) {
+                                set(&mut t.spec, "sequence:part", Value::Bool(true));
+                            }
                         }
                         if let Some(kept) = &f.kept {
                             set(&mut t.spec, KEPT_SOURCE, kept.clone());
@@ -4718,6 +4726,8 @@ mod tests {
             fields[180..184].copy_from_slice(&digits.to_be_bytes());
             fields[186] = u8::from(!prefix.is_empty());
             fields[187] = 1;
+            // A part of the sequence only.
+            fields[185] = u8::from(first == 47);
             let mut pin = Chunk {
                 id: *b"LIST",
                 list: Some(*b"Pin "),
@@ -4736,6 +4746,7 @@ mod tests {
             let source = footage_file(&pin, &Fields(&fields)).unwrap();
             assert_eq!(source.path, format!(r"\\server\share\seq\{filename}"));
             assert_eq!(source.sequence, Some((first, pattern.to_owned())));
+            assert_eq!(source.part, first == 47);
         }
     }
 

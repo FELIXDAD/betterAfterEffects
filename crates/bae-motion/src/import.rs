@@ -115,6 +115,7 @@ const ATTRS: &[&str] = &[
     "has_audio",
     "sequence:first_frame",
     "sequence:pattern",
+    "sequence:part",
     "loop",
     "label",
     "color_space",
@@ -586,13 +587,16 @@ impl Command for ReplaceFile {
             .filter(|n| !n.trim().is_empty())
             .or_else(|| path.file_name().map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_else(|| "Footage".to_owned());
+        let shown = query::display_name(&view);
+        let named_after_frames = bae_model::asset::has_sequence_name(&view, &shown);
         if bae_model::psd::LayerImage::from_asset(&view).is_some() {
             let styles = child(&p.item, bae_model::layer_styles::PRIM)?;
             crate::effect::delete_all(tx, &[styles, child(&p.item, "masks")?])?;
         }
-        if !p.keep_name {
+        let old = query::display_name_of(tx.stage(), &p.item);
+        let renames = !p.keep_name || named_after_frames;
+        if renames && old != name {
             let layers = crate::layer::layers_showing(tx.stage(), std::slice::from_ref(&p.item));
-            let old = query::display_name_of(tx.stage(), &p.item);
             set(tx, &p.item, "name", Value::String(name.clone()))?;
             follow_name(tx, &layers, &old, &name)?;
         }

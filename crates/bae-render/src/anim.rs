@@ -244,6 +244,7 @@ impl AnimEvaluator {
                     .and_then(|v| v.as_str())
                     .is_some_and(|s| s.starts_with("*."))
             }),
+            range: view.as_ref().and_then(bae_model::asset::sequence_range),
             sequence: (kind.as_deref() == Some("sequence")).then(|| {
                 match view.as_ref().and_then(|v| v.value("frame_rate")) {
                     Some(bae_model::Value::FrameRate(rate)) => *rate,
@@ -1081,6 +1082,9 @@ impl AnimEvaluator {
                             .and_then(|v| v.as_str())
                             .is_some_and(|s| s.starts_with("*."))
                     }),
+                    range: stage
+                        .prim(asset)
+                        .and_then(|v| bae_model::asset::sequence_range(&v)),
                     sequence: (info.kind == "sequence")
                         .then(|| info.frame_rate.unwrap_or(bae_model::FrameRate::FPS_30)),
                     blend: l

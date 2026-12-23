@@ -1083,8 +1083,19 @@ impl bae_script::ScriptApplication for Desktop {
                 }
                 let path = self.path(args)?;
                 let (sequence, alphabetical) = (&args["sequence"], &args["alphabetical"]);
-                let file =
-                    crate::import::script_footage(&path, *sequence == true, *alphabetical == true)?;
+                let end = |i: usize| args["range"][i].as_i64();
+                // Read again, a part of a sequence is that part.
+                let item = args["item"].as_str().and_then(|p| PrimPath::new(p).ok());
+                let part = item.filter(|_| args["keep"] == true);
+                let part = part.and_then(|item| {
+                    bae_model::asset::sequence_part(&stage.prim(&item)?)
+                });
+                let file = crate::import::script_footage(
+                    &path,
+                    *sequence == true,
+                    *alphabetical == true,
+                    end(0).zip(end(1)).or(part),
+                )?;
                 Ok(json!(file))
             }
             _ => self.file(op, args),

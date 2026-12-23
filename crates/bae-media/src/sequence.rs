@@ -144,17 +144,34 @@ pub struct ImageSequence {
     pub frames: Vec<i64>,
     /// Actual paths in playback order for an alphabetical sequence.
     pub ordered_paths: Vec<PathBuf>,
+    /// The first and the last frame of the part that is used, whether or not
+    /// they are there ([`Self::within`]); `None`: all there are.
+    pub range: Option<(i64, i64)>,
 }
 
 impl ImageSequence {
     /// First frame number.
     pub fn first(&self) -> i64 {
-        self.frames[0]
+        self.range.map_or(self.frames[0], |(first, _)| first)
     }
 
     /// Last frame number.
     pub fn last(&self) -> i64 {
-        self.frames[self.frames.len() - 1]
+        self.range
+            .map_or(self.frames[self.frames.len() - 1], |(_, last)| last)
+    }
+
+    /// Only the frames `first` to `last` of the sequence, what a project
+    /// recorded of it: files before and after them are not of it, and one
+    /// that is gone is missing. The sequence as it is when it has none of
+    /// them (its files got other numbers).
+    pub fn within(mut self, first: i64, last: i64) -> Self {
+        let used = |n: &i64| (first..=last).contains(n);
+        if self.ordered_paths.is_empty() && self.frames.iter().any(used) {
+            self.frames.retain(used);
+            self.range = Some((first, last));
+        }
+        self
     }
 
     /// Number of frames from first to last, gaps included (the source length).
@@ -172,11 +189,15 @@ impl ImageSequence {
         self.frames.binary_search(&number).is_ok()
     }
 
-    /// Frame numbers between first and last that have no file.
+    /// Frame numbers from first to last that have no file.
     pub fn missing(&self) -> Vec<i64> {
-        self.frames
-            .windows(2)
-            .flat_map(|pair| pair[0] + 1..pair[1])
+        let (first, last) = (self.first(), self.last());
+        let ends = self.frames.iter().map(|n| n + 1);
+        let starts = self.frames.iter().copied().chain([last + 1]);
+        std::iter::once(first)
+            .chain(ends)
+            .zip(starts)
+            .flat_map(|(from, to)| from..to)
             .collect()
     }
 
@@ -294,6 +315,7 @@ pub fn detect_sequence(path: &Path) -> Result<Option<ImageSequence>, MediaError>
     };
     Ok(Some(ImageSequence {
         ordered_paths: Vec::new(),
+        range: None,
         dir,
         prefix: reference.prefix,
         suffix,
@@ -319,6 +341,7 @@ pub fn alphabetical_sequence(path: &Path) -> Result<ImageSequence, MediaError> {
         padding: 0,
         frames: (0..ordered_paths.len() as i64).collect(),
         ordered_paths,
+        range: None,
     })
 }
 
@@ -373,6 +396,7 @@ pub fn scan_directory(dir: &Path, extensions: &[&str]) -> Result<Vec<ScannedItem
                 suffix: suffix.clone(),
                 padding: key.padding,
                 frames: vec![*number],
+                range: None,
             };
             items.push(ScannedItem::File(seq.path_for(*number)));
             continue;
@@ -385,6 +409,7 @@ pub fn scan_directory(dir: &Path, extensions: &[&str]) -> Result<Vec<ScannedItem
             suffix,
             padding: key.padding,
             frames: members.into_iter().map(|(number, _)| number).collect(),
+            range: None,
         }));
     }
     items.sort_by_key(item_sort_key);
@@ -415,7 +440,8 @@ impl ImageSequenceSource {
         sequence: ImageSequence,
         frame_rate: FrameRate,
     ) -> Result<Self, MediaError> {
-        let first_path = sequence.path_for(sequence.first());
+        // (The first of the range may be missing.)
+        let first_path = sequence.path_for(sequence.frames[0]);
         let first = format.open(&first_path)?;
         let mut info = first.info().clone();
         info.kind = MediaKind::ImageSequence;
@@ -555,6 +581,35 @@ mod tests {
         assert!(parse_numbered_name(".hidden").is_none());
     }
 
+    /// The part of a sequence a project uses stays that part whatever files
+    /// came before, after or went out of it.
+    #[test]
+    fn a_range_is_of_a_sequence_whatever_there_is() {
+        let of = |frames: &[i64]| ImageSequence {
+            ordered_paths: Vec::new(),
+            dir: PathBuf::from("/footage"),
+            prefix: "s_".into(),
+            suffix: ".png".into(),
+            padding: 4,
+            frames: frames.to_vec(),
+            range: None,
+        };
+        let whole: Vec<i64> = (1..=8).collect();
+        for (there, used, missing) in [
+            (&whole[..], vec![3, 4, 5, 6], vec![]),
+            (&[3, 4, 5, 6], vec![3, 4, 5, 6], vec![]),
+            (&[1, 2, 4, 6, 7], vec![4, 6], vec![3, 5]),
+            (&[1, 3, 9], vec![3], vec![4, 5, 6]),
+        ] {
+            let seq = of(there).within(3, 6);
+            assert_eq!((seq.first(), seq.last(), seq.len()), (3, 6, 4), "{there:?}");
+            assert_eq!((&seq.frames, seq.missing()), (&used, missing), "{there:?}");
+        }
+        // Renumbered: what there is.
+        assert_eq!(of(&[101, 103]).within(3, 6), of(&[101, 103]));
+        assert_eq!(of(&[101, 103]).missing(), [102]);
+    }
+
     #[test]
     fn paths_and_pattern() {
         let seq = ImageSequence {
@@ -564,6 +619,7 @@ mod tests {
             suffix: ".png".into(),
             padding: 4,
             frames: vec![1, 2, 3, 5, 8],
+            range: None,
         };
         assert_eq!(seq.path_for(7), PathBuf::from("/footage/name_0007.png"));
         assert_eq!(
