@@ -782,17 +782,29 @@ fn images_are_read_without_the_pdf() {
         &mut data,
         "|%%EndData|%AI5_EndRaster|N|190 -100 m|190 -60 L|200 -60 L|h|W|n|Q|9 () XW|",
     );
+    // As it is written on the computer that copied it.
+    let (written, file) = match cfg!(windows) {
+        true => (
+            r"C:\\pictures\\Linked \(one\).jpg",
+            r"C:\pictures\Linked (one).jpg",
+        ),
+        false => (
+            r"/pictures/Linked \(one\).jpg",
+            "/pictures/Linked (one).jpg",
+        ),
+    };
     text(
         &mut data,
-        "%AI5_BeginPlace|%%FileType: 1|[0.5 0 0 -0.5 -450 940] 1000 2000 1040 2020 3 4 0|\
-         (/pictures/Linked one.jpg)`|%%IncludeFile:/pictures/Linked one.jpg|\u{1}\u{2}|\
-         %AI5_EndPlace|9 () XW|",
+        &format!(
+            "%AI5_BeginPlace|%%FileType: 1|[0.5 0 0 -0.5 -450 940] 1000 2000 1040 2020 3 4 0|\
+             ({written})`|%%IncludeFile:{file}|\u{1}\u{2}|%AI5_EndPlace|9 () XW|"
+        ),
     );
     text(&mut data, after);
     let copied = read_native(&data).unwrap();
     let art = layers_in(&copied, [500.0, 500.0]).unwrap();
     let names: Vec<_> = art.images.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(names, ["Linked_one", "Photo", "Cat"]);
+    assert_eq!(names, ["Linked__one_", "Photo", "Cat"]);
     let [linked, turned, cat] = [0, 1, 2].map(|i| &art.images[i].1);
     assert_eq!(cat.size, [4, 2]);
     let pixels = cat.pixels.as_ref().unwrap();
@@ -804,10 +816,7 @@ fn images_are_read_without_the_pdf() {
     );
     assert_eq!(pixels[31], 255);
     assert_eq!(turned.pixels.as_ref().unwrap()[..4], [7, 7, 7, 255]);
-    assert_eq!(
-        linked.file.as_deref(),
-        Some(std::path::Path::new("/pictures/Linked one.jpg"))
-    );
+    assert_eq!(linked.file.as_deref(), Some(std::path::Path::new(file)));
     let [linked, turned, cat] = art.layers.as_slice() else {
         panic!("{:?}", art.layers)
     };

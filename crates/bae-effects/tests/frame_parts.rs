@@ -38,9 +38,14 @@ fn renderer() -> Option<Renderer> {
     Some(renderer)
 }
 
-/// The frame's texels, bit for bit.
+/// The frame's texels, bit for bit, of a final render: a preview draws blend
+/// modes with other pipelines, whose last bit differs, until theirs are compiled.
 fn frame(renderer: &mut Renderer, comp: &RenderComp) -> Vec<[u32; 4]> {
-    let frame = renderer.render_frame(comp, &RenderRequest::full()).unwrap();
+    let request = RenderRequest {
+        purpose: bae_render::RenderPurpose::Final,
+        ..RenderRequest::full()
+    };
+    let frame = renderer.render_frame(comp, &request).unwrap();
     let gpu = common::context().unwrap();
     let pixels = bae_render::testing::read_pixels(&gpu, &frame.image).unwrap();
     // 0 and -0 are the same, and so is all that is no number.

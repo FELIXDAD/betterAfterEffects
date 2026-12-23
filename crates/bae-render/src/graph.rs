@@ -3918,7 +3918,9 @@ impl Builder<'_, '_> {
             roi = effect.required_input(&params, roi, bounds_chain[i]);
             rois[i] = roi;
         }
+        // (Where all of it is drawn after all, all of it has to be there.)
         if shown != bounds
+            && !self.sizes_picture
             && let Placement::Affine(t) = &placement
             && let Some(by) = whole_texels(t, scale)
         {
