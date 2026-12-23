@@ -19,6 +19,10 @@
 - “卡片擦除”的位置抖动、旋转抖动改成和 AE 一样，用过它的工程，卡片移动、转动的幅度会小很多：每张卡片各有自己的幅度、快慢和起点，最多移动半张卡片；以前所有卡片都按最大幅度、同一快慢摆。
 - 蒙版路径、形状路径的关键帧缓动改成和 AE 一样：缓动里的速度按一段算（1 就是匀速），不按秒算。以前两个关键帧隔得越远错得越多，路径会冲过头再甩回来。手动调过路径缓动、套过带路径动画的预设或打开过这样的 AE 工程的，中间帧会变；没调过缓动的不变。
 - 装了 AE 的电脑上，下面 15 个效果改由 AE 自己的插件画，画面和 AE 一样（平均差 1 级以内），用过它们的工程画面会变：CC Tiler、CC Time Blend、CC Time Blend FX、CC Threshold、CC Color Offset、CC RepeTile、CC Radial Fast Blur、CC Ripple Pulse、CC Sphere、CC Force Motion Blur、CC Power Pin、CC Wide Time、CC Glass Wipe、CC Mr. Mercury、EXtractoR。以前用 BAE 自己的算法，有些参数下和 AE 差得很多（CC Tiler、CC Time Blend FX、CC Ripple Pulse 平均差过百级）。没装 AE 的电脑不变，还是 BAE 自己的（#1927）。
+- 用过下面这些效果的工程画面会变，变得和 AE 一样（#1937）：
+  - CC Light Burst 2.5：光线的长度、亮度、“Halo Alpha”“Set Color”都按 AE 的来，画面会长到图层外面（最多一成）。以前亮得多、长一倍（和 AE 平均差 78 级，现在 0.2）。
+  - CC Plastic：“Cut Min”“Cut Max”之外的部分变透明；以前这两个参数不裁掉任何东西。
+  - CC Plastic、CC Blobbylize、CC Glass：“Using”选“AE Lights”而合成里没有灯光时，用效果自己的光；以前整个变黑。
 
 ### 新增
 
@@ -36,6 +40,7 @@
 - 脚本能只改一段文字里的几个字了：`characterRange`、`paragraphRange`、`composedLineRange`（AE 24.3 起的接口），规则和 AE 26.2.1 一样。各段不一样的段落属性，`TextDocument` 自己读到 `undefined`，和 AE 一样，以前读到第一段的（#1868）。
 - 脚本能换工程了：`app.newProject`、`app.open`、`app.openFast` 和 `app.project.close`，换完接着在新工程里运行，和 AE 一样；有没保存的修改时先问。以前前三个报错，`close` 要等脚本跑完才关。
 - 脚本的 `app.setTimeout` / `cancelTimeout`（过一会儿跑一次函数）、图层的 `calculateTransformFromPoints`（按三个角点算位置、旋转、缩放）和合成的 `saveDraftFrameToPng` 能用了。
+- 合成里没有摄像机时，三维图层上的第三方插件也能拿到默认摄像机，和 AE 一样；以前拿到空的，按没有三维处理（#1933）。
 
 ### 修复
 

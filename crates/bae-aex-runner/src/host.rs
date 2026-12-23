@@ -909,6 +909,7 @@ impl Call {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary: Vec::new(),
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
@@ -1175,6 +1176,9 @@ pub(crate) struct FrameCall {
     /// The comp's layers, top first (none for an effect rendered on its
     /// own). The effect's own layer's handle is `when`, not its slot's.
     pub(crate) comp: Vec<CompSlot>,
+    /// The camera of a comp without one, once a plug-in asked for it (boxed: its
+    /// handle stays).
+    pub(crate) default_camera: Option<Box<CompSlot>>,
     /// Handles to other layers' effects handed out (boxed: the handles
     /// stay valid while more are added).
     #[allow(clippy::vec_box)]
@@ -1525,8 +1529,17 @@ impl FrameCall {
         self.slot(id).map(|s| (&raw const s.when).cast_mut().cast())
     }
 
+    /// Whether `id` is AE's hidden default camera, which the comp does not have.
+    pub(crate) fn is_default_camera(&self, id: u32) -> bool {
+        let hidden = self.default_camera.as_deref();
+        hidden.is_some_and(|c| c.when.layer.id == id)
+    }
+
     /// Layer `id` of the comp, or of one it shows.
     pub(crate) fn slot(&self, id: u32) -> Option<&CompSlot> {
+        if self.is_default_camera(id) {
+            return self.default_camera.as_deref();
+        }
         let (_, slot) = find_slot(&self.comp, id, None)?;
         // SAFETY: a slot of `self`'s.
         Some(unsafe { &*slot })
@@ -5536,6 +5549,7 @@ impl Module {
                 asked_values: std::sync::Mutex::default(),
                 arbitrary,
                 comp: comp.iter().map(|l| comp_slot(&when, l)).collect(),
+                default_camera: None,
                 other_effects: Vec::new(),
                 renders: renders.iter_mut().map(|(r, w)| (*r, w.layer())).collect(),
                 renders_wanted: Vec::new(),
