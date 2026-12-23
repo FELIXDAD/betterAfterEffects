@@ -198,6 +198,126 @@ fn a_panel_and_a_window_work_after_their_script_ended() {
     assert!(all.iter().all(|shown| *shown == all[0]));
 }
 
+/// A task calls the functions of the script that scheduled it, as in AE, where
+/// all of them are in one engine: with a window or a panel, after it was
+/// closed, and without one.
+#[test]
+fn a_task_runs_where_it_was_scheduled() {
+    let tick = r#"var ticks = 0, out = null;
+        function tick() { alert("tick " + (++ticks)); if (out) out.text = String(ticks); if (ticks === 3) app.cancelTask(timer); }
+        var timer = app.scheduleTask("tick()", 10, true);
+        app.scheduleTask("missing()", 0, false);"#;
+    let window = r#"var w = new Window("palette", "T"); out = w.add("statictext", undefined, "0");
+        w.add("button", undefined, "Close").onClick = function () { w.close(); };
+        w.add("checkbox", undefined, "Ask").onClick = function () { this.text = String(confirm("Go on?")); };
+        w.show();"#;
+    let due = |desk: &mut Desk| -> Vec<ScriptReport> {
+        std::thread::sleep(Duration::from_millis(20));
+        let (due, _) = desk.sessions.due_tasks(Instant::now());
+        due.into_iter().map(|task| desk.run(task)).collect()
+    };
+    let alerts = |reports: &[ScriptReport]| -> Vec<String> {
+        reports.iter().flat_map(|r| r.alerts.clone()).collect()
+    };
+    for (interactive, windowed) in [(false, false), (true, false), (true, true)] {
+        let mut desk = Desk::new(false);
+        let source = format!("{tick}{}", if windowed { window } else { "" });
+        let begun = desk.run(json!({"source": source, "interactive": interactive}));
+        assert_eq!((begun.error, begun.alerts), (None, vec![]));
+        assert_eq!(desk.windows.windows().len(), usize::from(windowed));
+        let first = due(&mut desk);
+        assert_eq!(alerts(&first), ["tick 1"]);
+        let errors: Vec<_> = first.iter().filter_map(|r| r.error.clone()).collect();
+        assert!(
+            errors.len() == 1 && errors[0].contains("missing"),
+            "{errors:?}"
+        );
+        assert_eq!(alerts(&due(&mut desk)), ["tick 2"]);
+        if windowed {
+            assert_eq!(desk.control("statictext")["text"], "2");
+            let close = desk.control("button")["id"].clone();
+            desk.event(&close, "onClick", Json::Null);
+            assert!(desk.windows.windows().is_empty());
+        }
+        // The last one: nothing is left.
+        assert_eq!(alerts(&due(&mut desk)), ["tick 3"]);
+        assert_eq!(due(&mut desk).len(), 0);
+        assert_eq!(desk.sessions.due_tasks(Instant::now()), (vec![], None));
+    }
+}
+
+/// No task runs while its script waits in a dialog; and those of a panel go on
+/// when it is closed (both as measured in AE 26.2).
+#[test]
+fn tasks_wait_for_a_dialog_and_outlive_a_panel() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Test.jsx");
+    let source = r#"(function (panel) {
+        var ticks = 0;
+        $.global.tick = function () { alert("tick " + (++ticks) + " " + panel.visible); if (ticks === 4) app.cancelTask(timer); };
+        var timer = app.scheduleTask("tick()", 1000, true);
+        panel.add("button", undefined, "Ask").onClick = function () {
+            app.scheduleTask("tick()", 1, false);
+            alert(String(confirm("Go on?")));
+        };
+        panel.layout.layout(true);
+    })(this);"#;
+    std::fs::write(&file, source).unwrap();
+    let mut desk = Desk::new(false);
+    let program = Arc::new(PanelProgram::new(file));
+    desk.windows.register_panel("test".into(), program);
+    let opened = desk.run(json!({"source": "", "panel": "test", "interactive": true}));
+    assert_eq!(opened.error, None);
+    let button = desk.control("button")["id"].clone();
+    desk.event(&button, "onClick", Json::Null);
+    let window = desk.windows.windows().remove(0);
+    assert_eq!(window.tree["type"], "dialog");
+    let mut now = Instant::now() + Duration::from_millis(500);
+    // Not now …
+    let (due, _) = desk.sessions.due_tasks(now);
+    assert_eq!(due.len(), 1);
+    let report = desk.run(due[0].clone());
+    assert_eq!((report.error, report.alerts), (None, vec![]));
+    // … but once the dialog is closed.
+    let ok = window.tree["children"][1]["children"][0]["id"].clone();
+    let event = json!({"id": ok, "kind": "onClick"});
+    let answered = desk.run(json!({"window": window.id, "event": event}));
+    assert_eq!(answered.alerts, ["true"]);
+    let mut tick = || {
+        let (due, _) = desk.sessions.due_tasks(now);
+        now += Duration::from_secs(1);
+        let reports = due.into_iter().map(|task| desk.run(task));
+        reports.flat_map(|r| r.alerts).collect::<Vec<_>>()
+    };
+    assert_eq!(tick(), ["tick 1 true"]);
+    assert_eq!(tick(), ["tick 2 true"]);
+    let told = desk.windows.close_panel("test", &desk.sessions);
+    assert_eq!(told.len(), 1);
+    assert_eq!(desk.run(told[0].clone()).error, None);
+    assert!(desk.windows.windows().is_empty());
+    assert_eq!(desk.windows.close_panel("test", &desk.sessions).len(), 0);
+    let mut tick = || {
+        let (due, _) = desk.sessions.due_tasks(now);
+        now += Duration::from_secs(1);
+        let reports = due.into_iter().map(|task| desk.run(task));
+        reports.flat_map(|r| r.alerts).collect::<Vec<_>>()
+    };
+    assert_eq!(tick(), ["tick 3 false"]);
+    assert_eq!(tick(), ["tick 4 false"]);
+    assert_eq!(desk.sessions.due_tasks(now), (vec![], None));
+
+    // Without tasks the script ends with its panel.
+    std::fs::write(
+        folder.path().join("Test.jsx"),
+        "this.add('group'); this.layout.layout(true);",
+    )
+    .unwrap();
+    desk.run(json!({"source": "", "panel": "test", "interactive": true}));
+    assert_eq!(desk.windows.windows().len(), 1);
+    assert_eq!(desk.windows.close_panel("test", &desk.sessions).len(), 0);
+    assert!(desk.windows.windows().is_empty());
+}
+
 /// Tasks, what another program asks of a session (`AEGP_ExecuteScript`, a
 /// CEP page's `evalScript`), and scripts run one after the other in the main
 /// engine: functions made in an earlier run are called.

@@ -5,6 +5,10 @@
 // of and to the nearest it leaves some of free (`half`: more or less than half
 // of), FAR without one.
 const FAR=4096.;
+// What the image of the distance to the outline adds to `x` of a point found,
+// and the offset to it.
+const FOUND=1024.;
+fn found(v: vec4f) -> vec2f {return v.xy-vec2f(FOUND,0)+v.zw;}
 
 // AE's distance between two texels: 12 for a step along an axis, 17 along a
 // diagonal and 27 for a knight's move, in twelfths.
