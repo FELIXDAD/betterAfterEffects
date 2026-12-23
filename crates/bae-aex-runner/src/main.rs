@@ -14,13 +14,8 @@ use std::sync::{Arc, Mutex};
 
 use bae_aex_host::ipc::{
     CompInfo, CompLayer, Depth, DialogAction, EffectInfo, FrameContext, FrameLayout, FrameTime,
-<<<<<<< HEAD
-    IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, Rect, Reply, Request, SourceItem,
-    WORLD_SLACK,
-=======
     IDENTITY, Kept, KeptData, LayerFacts, LayerInfo, LayerKind, LayerStream, Rect, Reply, Request,
-    SourceItem,
->>>>>>> origin/dev
+    SourceItem, WORLD_SLACK,
 };
 use bae_aex_host::params::ParamValue;
 use bae_aex_host::pipl::PluginKind;
